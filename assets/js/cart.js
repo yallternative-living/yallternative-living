@@ -1,15 +1,4 @@
-/**
- * @fileoverview On-site shopping cart engine and slide-out drawer backed by Stripe Checkout.
- *
- * Provides a self-contained, vanilla JavaScript cart implementation with zero runtime
- * dependencies. Handles local persistence in localStorage, cross-tab synchronization,
- * promotional code previews, volume discount pricing, gift card balances, and checkout
- * session handoff to the Cloudflare Worker at `workers/checkout.js`.
- *
- * Backward Compatibility:
- * Reads existing `data-item-*` button attributes (the legacy Snipcart attribute schema;
- * see `docs/STRIPE-MIGRATION.md`), so static HTML markup requires no modifications.
- */
+/** @fileoverview On-site cart engine & drawer backed by Stripe Checkout (reads data-item-* attrs). */
 /* global module, require */
 (function (root) {
   "use strict";
@@ -1616,22 +1605,19 @@
       if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
         if (boxChoices.missing.length) return dropped++;
-        var boxOk = true;
         var boxSum = 0;
         var pickedChoices = boxChoices.choices || {};
-        it.boxProductIds.forEach((bid) => {
+        var boxOk = it.boxProductIds.every((bid) => {
           var bp = catalogProduct(bid);
-          if (!bp || isUnavailableProduct(bp)) {
-            boxOk = false;
-            return;
-          }
-          var chosenLabel = pickedChoices[String(bid)];
+          if (!bp || isUnavailableProduct(bp)) return false;
           var opt =
-            chosenLabel && isArr(bp.variants?.options)
-              ? bp.variants.options.find((o) => o && o.label === chosenLabel)
-              : null;
-          var delta = typeof opt?.priceDelta === "number" ? opt.priceDelta : 0;
-          boxSum += Math.max(0, (Number(bp.price) || 0) + delta);
+            pickedChoices[String(bid)] &&
+            bp.variants?.options?.find((o) => o?.label === pickedChoices[String(bid)]);
+          boxSum += Math.max(
+            0,
+            (Number(bp.price) || 0) + (typeof opt?.priceDelta === "number" ? opt.priceDelta : 0)
+          );
+          return true;
         });
         if (!boxOk) return dropped++;
         if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
@@ -2948,10 +2934,7 @@
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
-    /* Server-side Alt-Points ledger credits whole dollars * rate on paid orders
-       (workers/routes/retention-emails.js) and emails a $5 code automatically
-       at 100 points. Show a live order earn preview here instead of the retired
-       localStorage wallet, and point shoppers to /orders.html for their balance. */
+    /* Alt-Points credit server-side on paid orders; show whole-dollar preview. */
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
     if (loyalty.enabled) {

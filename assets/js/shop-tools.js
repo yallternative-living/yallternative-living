@@ -1,23 +1,24 @@
 /* global module */
-/**
- * @fileoverview The tools only the shop page has: the build-your-own box, the
- * quiz, and the reader for shared cart links. They lived in main.js and cart.js,
- * which every page downloads, until those files outgrew their budgets
- * (scripts/perf-budget-check.js); no other page has the markup they need.
- *
- * shop.html loads this as a plain deferred <script> BEFORE main.js. It
- * publishes window.YL_SHOP_TOOLS (called once by main.js to initialise the
- * custom box and quiz) and window.YL_SHARED_CART (used by cart.js to read
- * shared cart links). In Node (the unit tests) both are imported from this
- * module (`require()` / `.sharedCart`), the same arrangement as markdown.js.
- */
+/** @fileoverview Shop-only tools: custom box, quiz, and shared cart parser. */
 ((root) => {
   "use strict";
 
-  var isArr = Array.isArray;
-  var byId = (id) => document.getElementById(id);
-  var qs = (el, sel) => el.querySelector(sel);
-  var on = (el, ev, fn) => el.addEventListener(ev, fn);
+  var isArr = Array.isArray,
+    byId = (id) => document.getElementById(id),
+    qs = (el, sel) => el.querySelector(sel),
+    qsa = (el, sel) => el.querySelectorAll(sel),
+    ga = (el, k) => el.getAttribute(k),
+    sa = (el, k, v) => el.setAttribute(k, v),
+    on = (el, ev, fn, cap) => el.addEventListener(ev, fn, cap),
+    isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
+    optStr = (opts) =>
+      opts
+        .filter((o) => o && !o.soldOut)
+        .map((o) => {
+          var d = Number(o.priceDelta) || 0;
+          return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
+        })
+        .join("|");
 
   var imgItemSrc = (item) => {
     if (typeof item === "string") return item.trim();
@@ -69,25 +70,23 @@
          with no scent, so fulfilment had to guess). Every catalog option is
          eligible; its priceDelta is folded into the box subtotal before the
          box discount, matching cart.js and workers/checkout.js. */
-      var boxOptions = (p) => {
-        var opts = isArr(p?.variants?.options) ? p.variants.options : [];
-        return opts.filter((o) => typeof o?.label === "string" && o.label);
-      };
-      var boxOpenOptions = (p) => {
-        return boxOptions(p).filter((o) => !o.soldOut);
-      };
-      var hasVariants = (p) => {
-        return !!(isArr(p?.variants?.options) && p.variants.options.length);
-      };
-      var eligibleNow = () => {
-        return (data.products || []).filter((p) => {
-          if (p.comingSoon || p.inStock === false || p.stock === 0) return false;
-          if (p.id === "yallternative-gift-card") return false;
-          if (hasVariants(p) && !boxOpenOptions(p).length) return false;
-          return !eligibleCats.length || eligibleCats.includes(p.category);
-        });
-      };
-      var eligible = eligibleNow();
+      var boxOptions = (p) =>
+          (isArr(p?.variants?.options) ? p.variants.options : []).filter(
+            (o) => typeof o?.label == "string" && o.label
+          ),
+        boxOpenOptions = (p) => boxOptions(p).filter((o) => !o.soldOut),
+        hasVariants = (p) => !!(isArr(p?.variants?.options) && p.variants.options.length),
+        eligibleNow = () =>
+          (data.products || []).filter(
+            (p) =>
+              !p.comingSoon &&
+              p.inStock !== false &&
+              p.stock !== 0 &&
+              p.id !== "yallternative-gift-card" &&
+              (!hasVariants(p) || boxOpenOptions(p).length) &&
+              (!eligibleCats.length || eligibleCats.includes(p.category))
+          ),
+        eligible = eligibleNow();
       if (eligible.length < minItems) {
         section.hidden = true;
         return;
@@ -109,24 +108,21 @@
           ? " (" + (n > 0 ? "+" : "-") + formatMoney(Math.abs(n)).replace(/\.00$/, "") + ")"
           : "";
       };
-      var fullPrice = () => {
-        return chosen.reduce((sum, id) => {
-          var p = eligibleMap.get(id);
-          if (!p) return sum;
-          var open = boxOpenOptions(p);
-          return (
-            sum +
-            Math.max(
-              0,
-              (Number(p.price) || 0) +
-                optionDelta(p, open.length === 1 ? open[0].label : choices[id])
-            )
-          );
-        }, 0);
-      };
-      var boxPrice = () => {
-        return Math.round(fullPrice() * (1 - pct / 100) * 100) / 100;
-      };
+      var fullPrice = () =>
+          chosen.reduce((sum, id) => {
+            var p = eligibleMap.get(id);
+            if (!p) return sum;
+            var open = boxOpenOptions(p);
+            return (
+              sum +
+              Math.max(
+                0,
+                (Number(p.price) || 0) +
+                  optionDelta(p, open.length === 1 ? open[0].label : choices[id])
+              )
+            );
+          }, 0),
+        boxPrice = () => Math.round(fullPrice() * (1 - pct / 100) * 100) / 100;
 
       /* One field per chosen product that comes in more than one open option: a
          <select> with "Choose size…" first and any non-zero priceDelta shown
@@ -566,7 +562,7 @@
           item: item,
           score: score,
           fitsPurpose: fitsPurpose,
-          available: item.comingSoon || item.stock === 0 ? 0 : 1
+          available: isOff(item) ? 0 : 1
         };
       });
       /* What cannot be bought today sorts after everything that can, whatever
@@ -648,20 +644,13 @@
 
       var quizVariantAttrs = (p) => {
         var v = p?.variants;
-        if (!v || !isArr(v.options) || !v.options.length) return "";
-        var open = v.options.filter((o) => o && !o.soldOut);
+        var open = isArr(v?.options) ? v.options.filter((o) => o && !o.soldOut) : [];
         if (!open.length) return "";
-        var optionsStr = open
-          .map((o) => {
-            var d = Number(o.priceDelta) || 0;
-            return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
-          })
-          .join("|");
         return (
           ' data-item-custom1-name="' +
           attrEsc(v.name || "Option") +
           '" data-item-custom1-options="' +
-          attrEsc(optionsStr) +
+          attrEsc(optStr(v.options)) +
           '" data-item-custom1-value="' +
           attrEsc(open[0].label) +
           '"'
@@ -804,50 +793,39 @@
            twice). */
         on(results, "change", (e) => {
           var radio = e.target;
-          if (
-            !radio ||
-            !radio.matches ||
-            !radio.matches(".quiz-rec-variants input[type='radio']")
-          ) {
-            return;
-          }
+          if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
           var addBtn = qs(results, ".quiz-rec-add");
           if (!addBtn) return;
-          addBtn.setAttribute("data-item-custom1-value", radio.value);
+          sa(addBtn, "data-item-custom1-value", radio.value);
           addBtn.classList.add("yl-add-item");
           var price =
-            (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
-            (parseFloat(radio.getAttribute("data-delta")) || 0);
-          var priceEl = qs(results, ".quiz-rec-price");
+              (parseFloat(ga(addBtn, "data-item-price")) || 0) +
+              (parseFloat(ga(radio, "data-delta")) || 0),
+            priceEl = qs(results, ".quiz-rec-price"),
+            pointsEl = qs(results, ".pts-val"),
+            hint = qs(results, ".quiz-rec-hint"),
+            group = qs(results, ".quiz-rec-variants");
           if (priceEl) priceEl.textContent = formatMoney(price);
-          var pointsEl = qs(results, ".pts-val");
           if (pointsEl) pointsEl.textContent = String(Math.floor(price * getLoyaltyConfig().rate));
-          var hint = qs(results, ".quiz-rec-hint");
           if (hint) hint.textContent = "";
-          var group = qs(results, ".quiz-rec-variants");
           if (group) group.classList.remove("is-missing");
         });
       }
 
       var resetQuiz = () => {
         clearTimeout(quizAdvanceTimer);
-        /* Start over means the answers go too. They used to survive a reset,
-           because "no answer" did not exist: the first option was always
-           checked. */
-        var radios = quizSection.querySelectorAll(".quiz-step input[type='radio']");
-        for (var r = 0; r < radios.length; r++) radios[r].checked = false;
+        qsa(quizSection, ".quiz-step input[type='radio']").forEach((r) => {
+          r.checked = false;
+        });
         if (results) {
           results.style.display = "none";
           results.innerHTML = "";
         }
         var steps = quizStepEls();
-        if (steps.length) showQuizStep(steps[0]);
-        else syncQuizControls();
+        steps.length ? showQuizStep(steps[0]) : syncQuizControls();
       };
 
-      if (resetBtn) {
-        on(resetBtn, "click", resetQuiz);
-      }
+      if (resetBtn) on(resetBtn, "click", resetQuiz);
 
       /* Tap an answer to move on. Only a real tap or mouse click does it
          (`detail` counts the presses, so it is 1 or more): the arrow keys and
@@ -975,10 +953,7 @@
           bundles.map((b) => {
             /* A set is on sale while everything in it is (the Worker refuses
                it otherwise), so it ranks like any sold-out product. */
-            var short = (b.productIds || []).some((id) => {
-              var p = getProductMap().get(id);
-              return p && (p.comingSoon || p.stock === 0);
-            });
+            var short = (b.productIds || []).some((id) => isOff(getProductMap().get(id)));
             return Object.assign({}, b, { isBundle: true, stock: short ? 0 : undefined });
           })
         );
@@ -999,42 +974,23 @@
           scored = allItems.map((item) => {
             var score = 0;
             // Backward Compatibility Fallback Sets
-            var vibe =
-              (qs(quizSection, 'input[name="quiz-vibe"]:checked') || {}).value || "gothic-calm";
-            var need =
-              (qs(quizSection, 'input[name="quiz-need"]:checked') || {}).value || "hydration";
-            var intent =
-              (qs(quizSection, 'input[name="quiz-intent"]:checked') || {}).value || "treat-myself";
+            var vibe = qs(quizSection, 'input[name="quiz-vibe"]:checked')?.value || "gothic-calm",
+              need = qs(quizSection, 'input[name="quiz-need"]:checked')?.value || "hydration",
+              intent =
+                qs(quizSection, 'input[name="quiz-intent"]:checked')?.value || "treat-myself",
+              vibeSets = {
+                "gothic-calm": ["sleep-salve", "lavender-soak", "bath-tea", "night-ritual-set"],
+                "ritual-rest": ["shea-butter", "bath-tea", "cleansing-spray", "night-ritual-set"],
+                "hexing-energy": [
+                  "protection-keychain",
+                  "shimmer-oil",
+                  "porch-sweep-spray",
+                  "pride-set"
+                ],
+                "daily-soothe": ["frankincense-salve", "miracle-balm", "hand-scrub", "bug-spray"]
+              };
 
-            var gothicCalmSet = new Set([
-              "sleep-salve",
-              "lavender-soak",
-              "bath-tea",
-              "night-ritual-set"
-            ]);
-            var ritualRestSet = new Set([
-              "shea-butter",
-              "bath-tea",
-              "cleansing-spray",
-              "night-ritual-set"
-            ]);
-            var hexingEnergySet = new Set([
-              "protection-keychain",
-              "shimmer-oil",
-              "porch-sweep-spray",
-              "pride-set"
-            ]);
-            var dailySootheSet = new Set([
-              "frankincense-salve",
-              "miracle-balm",
-              "hand-scrub",
-              "bug-spray"
-            ]);
-
-            if (vibe === "gothic-calm" && gothicCalmSet.has(item.id)) score += 5;
-            if (vibe === "ritual-rest" && ritualRestSet.has(item.id)) score += 5;
-            if (vibe === "hexing-energy" && hexingEnergySet.has(item.id)) score += 5;
-            if (vibe === "daily-soothe" && dailySootheSet.has(item.id)) score += 5;
+            if (vibeSets[vibe]?.includes(item.id)) score += 5;
 
             if (need === "hydration" && (item.category === "salves" || item.category === "body"))
               score += 4;
@@ -1065,7 +1021,7 @@
             if (intent === "treat-myself" && (item.id === "shimmer-oil" || item.featured))
               score += 3;
 
-            if (item.comingSoon || item.stock === 0) score -= 20;
+            if (isOff(item)) score -= 20;
             return { item: item, score: score, fitsPurpose: 0 };
           });
           // Stable, so equal scores keep catalogue order.
@@ -1139,7 +1095,7 @@
 
         var loyalty = getLoyaltyConfig();
         var quizPointsBadgeHTML = loyalty.enabled
-          ? '  <div class="quiz-rec-points"><span class="alt-points-badge">' +
+          ? '<div class="quiz-rec-points"><span class="alt-points-badge">' +
             attrEsc(loyalty.emoji) +
             ' Earn <span class="pts-val">' +
             Math.floor(recPrice * loyalty.rate) +
@@ -1153,22 +1109,19 @@
         });
 
         if (results) {
-          var isGiftCardMatch = match.id === "yallternative-gift-card";
+          var isCardItem = (it) => it.id === "yallternative-gift-card";
+          var itemPriceHtml = (it, priceVal) => {
+            var isCard = isCardItem(it),
+              fl = it.isBundle || isCard ? null : pricePrefixFrom(it);
+            return isCard || fl !== null
+              ? priceFromHTML(fl !== null ? fl : priceVal)
+              : formatMoney(priceVal);
+          };
+          var isGiftCardMatch = isCardItem(match);
           var bundleVariantMembers =
             match.isBundle && isArr(match.productIds)
-              ? match.productIds.filter((pid) => {
-                  var mp = pMap.get(pid);
-                  return (
-                    mp &&
-                    mp.variants &&
-                    isArr(mp.variants.options) &&
-                    mp.variants.options.length > 1
-                  );
-                })
+              ? match.productIds.filter((pid) => pMap.get(pid)?.variants?.options?.length > 1)
               : [];
-          /* A product with more than one option still on sale: the shopper
-             picks it here, on the result, instead of being sent away to the
-             product page to do it. */
           var needsChoice = !isGiftCardMatch && quizNeedsChoice(match);
           var addAttrs =
             ' data-item-id="' +
@@ -1186,11 +1139,11 @@
               ? ' data-item-max-quantity="' + match.stock + '"'
               : "");
           var recCtaHtml = isGiftCardMatch
-            ? '  <a class="btn btn-primary btn-block" href="' +
+            ? '<a class="btn btn-primary btn-block" href="' +
               attrEsc(rootAbsLink("shop.html#gift-cards")) +
               '">Choose Gift Card Amount</a>'
             : bundleVariantMembers.length
-              ? '  <a class="btn btn-primary btn-block" href="' +
+              ? '<a class="btn btn-primary btn-block" href="' +
                 attrEsc(quizItemHref(match)) +
                 '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
                 i18nVarsAttr({ price: formatMoney(recPrice) }) +
@@ -1198,53 +1151,23 @@
                 formatMoney(recPrice) +
                 ")</a>"
               : needsChoice
-                ? /* Not a `.yl-add-item` until an option is picked: the name and
-                     the option list are on it, the chosen value is not. The
-                     `change` listener on the results container completes it. */
-                  '  <button type="button" class="btn btn-primary btn-block quiz-rec-add"' +
+                ? '<button type="button" class="btn btn-primary btn-block quiz-rec-add"' +
                   addAttrs +
                   ' data-item-custom1-name="' +
                   attrEsc(match.variants.name || "Option") +
                   '" data-item-custom1-options="' +
-                  attrEsc(
-                    match.variants.options
-                      .filter((o) => o && !o.soldOut)
-                      .map((o) => {
-                        var d = Number(o.priceDelta) || 0;
-                        return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
-                      })
-                      .join("|")
-                  ) +
-                  '" aria-describedby="quizRecHint">Add to Cart</button>' +
-                  '  <p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
-                : '  <button type="button" class="btn btn-primary btn-block quiz-rec-add yl-add-item"' +
+                  attrEsc(optStr(match.variants.options)) +
+                  '" aria-describedby="quizRecHint">Add to Cart</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
+                : '<button type="button" class="btn btn-primary btn-block quiz-rec-add yl-add-item"' +
                   addAttrs +
                   quizVariantAttrs(match) +
                   ">Add to Cart</button>";
-
-          /* What the price line says before an option is picked: "From $14"
-             when a cheaper size exists, the plain price otherwise. Picking one
-             replaces it with that option's price. */
-          var recFloor = match.isBundle || isGiftCardMatch ? null : pricePrefixFrom(match);
-          var recPriceHtml =
-            isGiftCardMatch || recFloor !== null
-              ? priceFromHTML(recFloor !== null ? recFloor : recPrice)
-              : formatMoney(recPrice);
-
-          /* Two more that fit the same answers, for the shopper the first pick
-             is not right for. Same ranking, next two down; never something that
-             cannot be bought today, and never something no answer pointed at. */
+          var recPriceHtml = itemPriceHtml(match, recPrice);
           var runnersHtml = scored
-            .filter((row) => {
-              return (
-                row.item !== match && row.score > 0 && !row.item.comingSoon && row.item.stock !== 0
-              );
-            })
+            .filter((r) => r.item !== match && r.score > 0 && !isOff(r.item))
             .slice(0, 2)
-            .map((row) => {
-              var it = row.item;
-              var isCard = it.id === "yallternative-gift-card";
-              var floor = it.isBundle || isCard ? null : pricePrefixFrom(it);
+            .map((r) => {
+              var it = r.item;
               return (
                 '<li><a class="quiz-runner" href="' +
                 attrEsc(quizItemHref(it)) +
@@ -1256,58 +1179,41 @@
                 '<span class="quiz-runner-name">' +
                 attrEsc(it.name) +
                 '</span><span class="quiz-runner-price">' +
-                (isCard || floor !== null
-                  ? priceFromHTML(floor !== null ? floor : getRecPrice(it))
-                  : formatMoney(getRecPrice(it))) +
+                itemPriceHtml(it, getRecPrice(it)) +
                 "</span></a></li>"
               );
             })
             .join("");
 
           results.innerHTML =
-            '<div class="card quiz-recommended-card reveal">' +
-            '  <span class="card-cat">Your Apothecary Match</span>' +
-            '  <div class="quiz-rec-main">' +
-            '    <div class="quiz-rec-media">' +
+            '<div class="card quiz-recommended-card reveal"><span class="card-cat">Your Apothecary Match</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
             pictureHTML(
               { name: match.name, image: itemImage },
               { single: true, alt: "", width: 160, height: 160, loading: "eager" }
             ) +
-            "</div>" +
-            '    <div class="quiz-rec-info">' +
-            '      <h3 class="quiz-rec-name">' +
+            '</div><div class="quiz-rec-info"><h3 class="quiz-rec-name">' +
             (match.isBundle
               ? attrEsc(match.name)
               : '<a href="' + attrEsc(quizItemHref(match)) + '">' + attrEsc(match.name) + "</a>") +
-            "</h3>" +
-            '      <p class="quiz-rec-price">' +
+            '</h3><p class="quiz-rec-price">' +
             recPriceHtml +
-            "</p>" +
-            "    </div>" +
-            "  </div>" +
-            '  <p class="quiz-rec-blurb">' +
+            '</p></div></div><p class="quiz-rec-blurb">' +
             attrEsc(match.blurb || "") +
-            "</p>" +
-            '  <p class="quiz-rec-rationale" data-i18n-tpl="tpl.quizPicked" data-i18n-vars="{}">' +
+            '</p><p class="quiz-rec-rationale" data-i18n-tpl="tpl.quizPicked" data-i18n-vars="{}">' +
             attrEsc(rationale) +
             "</p>" +
             (needsChoice ? quizVariantPickerHTML(match) : "") +
             quizPointsBadgeHTML +
             recCtaHtml +
-            '  <a class="quiz-rec-details" href="' +
+            '<a class="quiz-rec-details" href="' +
             attrEsc(quizItemHref(match)) +
-            '">' +
-            "See full details" +
-            "</a>" +
+            '">See full details</a>' +
             (runnersHtml
-              ? '  <div class="quiz-runners"><h4 class="quiz-runners-title">' +
-                "Also a good fit" +
-                '</h4><ul class="quiz-runners-list">' +
+              ? '<div class="quiz-runners"><h4 class="quiz-runners-title">Also a good fit</h4><ul class="quiz-runners-list">' +
                 runnersHtml +
                 "</ul></div>"
               : "") +
-            '  <button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button>' +
-            "</div>";
+            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>';
 
           results.style.display = "block";
           syncQuizControls();
@@ -1369,18 +1275,11 @@
     function parseSharedCartParam(cartStr, catalog) {
       if (!cartStr || typeof cartStr !== "string") return [];
       var cat = catalog;
-      var products = isArr(cat.products) ? cat.products : [];
-      var bundles = isArr(cat.bundles) ? cat.bundles : [];
       var pMap = new Map();
-      products.forEach((p) => {
-        if (p?.id) pMap.set(p.id, p);
-      });
-      bundles.forEach((b) => {
-        if (b?.id) {
-          pMap.set(b.id, b);
-          pMap.set("bundle-" + b.id, b);
-        }
-      });
+      (isArr(cat.products) ? cat.products : []).forEach((p) => p?.id && pMap.set(p.id, p));
+      (isArr(cat.bundles) ? cat.bundles : []).forEach(
+        (b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b)
+      );
 
       var tokens = cartStr.split(",");
       var items = [];
@@ -1400,11 +1299,7 @@
         var product = pMap.get(id);
         if (!product) return;
 
-        /* Gift set: the third field is "~pid=Label|pid=Label" (see
-           generateShareCartUrl). Every pair is re-checked against the real
-           catalog options here -- an unknown or sold-out label drops the whole
-           line rather than rebuilding a set nobody can pack. A set that needs
-           choices and arrives without them is dropped for the same reason. */
+        /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
           var members = bundleVariantMembersFor(sharedBundle, cat);
@@ -1451,37 +1346,22 @@
           return;
         }
 
-        if (isUnavailableProduct(product)) {
-          return;
-        }
-        // Gift cards require a recipient email collected via #giftCardModal and
-        // cannot be safely reconstructed from a ?cart= share link.
-        if (product.id === GIFT_CARD_ID) {
-          return;
-        }
-        var maxQty = product.stock && product.stock > 0 ? product.stock : null;
+        if (isUnavailableProduct(product) || product.id === GIFT_CARD_ID) return;
+        var maxQty = product.stock > 0 ? product.stock : null;
         var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
         var basePrice = Number(product.price) || 0;
         var variantDelta = 0;
-        if (product.variants && isArr(product.variants.options)) {
-          var opt = variantLabel
-            ? product.variants.options.find((o) => {
-                return (
-                  o?.name === variantLabel || o?.label === variantLabel || o?.id === variantLabel
-                );
-              })
-            : product.variants.options.find((o) => o && !o.soldOut);
-          if (!opt || opt.soldOut) {
-            return;
-          }
+        var opts = product.variants?.options;
+        if (isArr(opts)) {
+          var opt = opts.find((o) =>
+            variantLabel
+              ? o?.name === variantLabel || o?.label === variantLabel || o?.id === variantLabel
+              : o && !o.soldOut
+          );
+          if (!opt || opt.soldOut) return;
           variantLabel = opt.label || opt.name || "";
-          if (typeof opt.priceDelta === "number") {
-            variantDelta = opt.priceDelta;
-          }
-        } else {
-          // Ignore arbitrary spoofed variant strings for single-variant items.
-          variantLabel = "";
-        }
+          variantDelta = typeof opt.priceDelta == "number" ? opt.priceDelta : 0;
+        } else variantLabel = "";
 
         items.push({
           id: product.id,

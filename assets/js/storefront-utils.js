@@ -1,30 +1,22 @@
 /* global module */
-/**
- * @fileoverview Shared storefront utility helpers for Y'allternative Living.
- *
- * Consolidates catalog, pricing, date, gift card, formatting, escaping,
- * timeout-fetch, Stripe.js loader, and checkout session helpers shared across
- * storefront scripts. Loaded with `defer` before all consumer scripts in the
- * browser (publishing `window.YL_UTILS` and `window.YL_FETCH_JSON`), and
- * `require()`d in Node with zero DOM side effects on load.
- */
+/** @fileoverview Shared storefront helpers (window.YL_UTILS / YL_FETCH_JSON / Node CJS). */
 (function (root) {
   "use strict";
 
-  var G = globalThis;
-  var P = Promise;
-  var isArr = Array.isArray;
-  var assign = Object.assign;
-  var err = (m) => new Error(m);
-  var str = (v) => String(v ?? "");
-  var isFn = (v) => typeof v === "function";
-  var isNum = (v) => typeof v === "number";
-  var posNum = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
-  var cents = (n) => Math.round((+n || 0) * 100);
-  var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n];
-  var resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0);
-  var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
-  var ts = (n) => (isNum(n) ? n : Date.now());
+  var G = globalThis,
+    P = Promise,
+    isArr = Array.isArray,
+    assign = Object.assign,
+    err = (m) => new Error(m),
+    str = (v) => String(v ?? ""),
+    isFn = (v) => typeof v == "function",
+    isNum = (v) => typeof v == "number",
+    posNum = (v) => (v > 0 && isFinite(v) ? v : 0),
+    cents = (n) => Math.round((+n || 0) * 100),
+    resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n],
+    resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0),
+    once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true }),
+    ts = (n) => (n?.getTime ? +n : isNum(n) ? n : Date.now());
 
   var DEFAULT_VOLUME_PRICING = [
     {
@@ -39,14 +31,14 @@
     }
   ];
 
-  var DEFAULT_TIMEOUT_MS = 15000;
-  var STRIPE_JS_URL = "https://js.stripe.com/v3/";
-  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
+  var DEFAULT_TIMEOUT_MS = 15000,
+    STRIPE_JS_URL = "https://js.stripe.com/v3/",
+    CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
 
   var pMap, pRef, bRef, stripeJsPromise;
 
-  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_\w{6,255}$/.test(id);
-  var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
+  var isSessId = (id) => typeof id == "string" && /^(cs|pi)_\w{6,255}$/.test(id),
+    getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
 
   var api = {
     DEFAULT_VOLUME_PRICING,
@@ -56,60 +48,59 @@
       pMap = pRef = bRef = 0;
     },
 
-    getProductMap(catalog) {
-      var cat = catalog || resolveGlobal("YL_PRODUCTS");
-      var ps = cat?.products || [];
-      var bs = cat?.bundles || [];
+    getProductMap(cat = resolveGlobal("YL_PRODUCTS")) {
+      var ps = cat?.products || [],
+        bs = cat?.bundles || [];
       if (!pMap || pRef !== ps || bRef !== bs || pMap.size !== ps.length + bs.length * 2) {
         pMap = new Map();
         pRef = ps;
         bRef = bs;
-        for (var p of ps) p?.id && pMap.set(p.id, p);
-        for (var b of bs) b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b);
+        ps.forEach((p) => p?.id && pMap.set(p.id, p));
+        bs.forEach((b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b));
       }
       return pMap;
     },
 
-    todayInEastern() {
-      var d = new Date();
-      try {
-        var s = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-        if (s.length === 10 && s[4] === "-") return s;
-      } catch {
-        /* fallback below */
-      }
-      return d.toISOString().slice(0, 10);
+    todayInEastern(now) {
+      var t = ts(now);
+      var u = Date.UTC;
+      var y = +new Date(t).toISOString().slice(0, 4);
+      var d = new Date(u(y, 2, 7)).getUTCDay();
+      return new Date(t - (t >= u(y, 2, 14 - d, 7) && t < u(y, 10, 7 - d, 6) ? 4 : 5) * 36e5)
+        .toISOString()
+        .slice(0, 10);
     },
 
-    getVolumePricingRules(catalog) {
-      var c = catalog || resolveGlobal("YL_PRODUCTS");
+    getVolumePricingRules(c) {
+      c = c || resolveGlobal("YL_PRODUCTS");
       var r = isArr(c?.volumePricing) ? c.volumePricing : c?.shop?.volumePricing;
       return isArr(r) ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
     },
 
-    bundlePriceFor(b, base, delta) {
-      var d = +delta || 0;
-      var f = posNum(b?.price);
-      return cents(f ? f + d : ((+base || 0) + d) * (1 - (b?.discountPercent || 0) / 100)) / 100;
-    },
+    bundlePriceFor: (b, base, d = 0) =>
+      cents(
+        posNum(b?.price)
+          ? posNum(b.price) + +d
+          : ((+base || 0) + +d) * (1 - (b?.discountPercent || 0) / 100)
+      ) / 100,
 
     bundleMembersAvailable(b, map = api.getProductMap()) {
       return (
         !isArr(b?.productIds) ||
         b.productIds.every((id) => {
           var p = map?.get?.(id);
-          return !p || (p.comingSoon !== true && p.stock !== 0 && p.inStock !== false);
+          return !p || (!p.comingSoon && p.stock !== 0 && p.inStock !== false);
         })
       );
     },
 
     rootAbsImage(src) {
-      var s = str(src || "").trim();
+      var s = str(src).trim();
       return !s || /^(\/|([a-z]+:)?\/\/|data:)/i.test(s) ? s : "/" + s.replace(/^(\.\.?\/)+/, "");
     },
 
-    getLoyaltyConfig(content) {
-      var s = (content || resolveGlobal("YL_CONTENT"))?.site || {};
+    getLoyaltyConfig(c) {
+      var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {};
       return {
         name: s.loyaltyPointsName || "Alt-Points",
         singular: s.loyaltyPointsSingular || "Alt-Point",
@@ -131,18 +122,18 @@
       return s && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(s) ? s : "";
     },
 
-    instagramPermalink(url) {
-      var s = api.safeLinkUrl(url);
-      return /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(s)
-        ? s
-        : "";
-    },
+    instagramPermalink: (url) =>
+      /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(
+        (url = api.safeLinkUrl(url))
+      )
+        ? url
+        : "",
 
     normalizeGiftCardCode(code) {
       var r = str(code)
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "");
-      var b = r.slice(4);
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, ""),
+        b = r.slice(4);
       return r.startsWith("YALL") && b
         ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
         : r;
@@ -152,7 +143,7 @@
       try {
         if (isFn(res?.json)) return { isJson: true, data: await res.json() };
         var raw = isFn(res?.text) && (await res.text());
-        if (typeof raw === "string" && raw.trim()) return { isJson: true, data: JSON.parse(raw) };
+        if (raw?.trim?.()) return { isJson: true, data: JSON.parse(raw) };
       } catch {
         /* ignore parse errors */
       }
@@ -161,64 +152,64 @@
 
     readJsonSafely: (res) => api.readJsonWithFlag(res).then((p) => p.data),
 
-    fetchWithTimeoutJson(url, options, timeoutMs) {
-      var { timeoutMs: optMs, fetch: optFetch, ...init } = options || {};
+    fetchWithTimeoutJson(url, opts, timeoutMs) {
+      var { timeoutMs: optMs, fetch: optFetch, ...init } = opts || {};
       var h = [G.window, root, G].find((x) => isFn(x?.fetch));
       var fetchFn = isFn(optFetch) ? optFetch : h?.fetch.bind(h);
       if (!fetchFn) return P.reject(err("fetch unavailable"));
 
-      var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS;
-      var AC = resolveFn("AbortController");
-      var ctrl = AC && new AC();
-      var extSig = init.signal;
-      var onAbort = () => {
-        try {
-          ctrl?.abort();
-        } catch {
-          /* ignore */
-        }
-      };
+      var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS,
+        AC = resolveFn("AbortController"),
+        ctrl = AC && new AC(),
+        extSig = init.signal,
+        onAbort = () => {
+          try {
+            ctrl?.abort();
+          } catch {
+            /* ignore abort errors */
+          }
+        };
 
       if (ctrl) {
         init.signal = ctrl.signal;
         if (extSig) extSig.aborted ? onAbort() : once(extSig, "abort", onAbort);
       }
 
-      return new P((resolve, reject) => {
-        var done;
-        var timer = G.setTimeout?.(() => {
-          onAbort();
-          finish(
-            reject,
-            assign(err("Request timed out after " + ms + "ms"), {
-              name: "AbortError",
-              isTimeout: true
-            })
-          );
-        }, ms);
-        var finish = (fn, val) => {
-          if (done) return;
-          done = 1;
-          G.clearTimeout?.(timer);
-          extSig?.removeEventListener?.("abort", onAbort);
-          fn(val);
-        };
+      return new P((res, rej) => {
+        var done,
+          finish = (fn, v) => {
+            if (done) return;
+            done = 1;
+            G.clearTimeout?.(timer);
+            extSig?.removeEventListener?.("abort", onAbort);
+            fn(v);
+          },
+          timer = G.setTimeout?.(() => {
+            onAbort();
+            finish(
+              rej,
+              assign(err("Request timed out after " + ms + "ms"), {
+                name: "AbortError",
+                isTimeout: true
+              })
+            );
+          }, ms);
 
         try {
           P.resolve(fetchFn(url, init)).then(
-            (res) =>
-              api
-                .readJsonWithFlag(res)
-                .then((p) =>
-                  finish(
-                    resolve,
-                    assign({ res, ok: !!res?.ok, status: isNum(res?.status) ? res.status : 0 }, p)
-                  )
-                ),
-            (e) => finish(reject, e)
+            (r) =>
+              api.readJsonWithFlag(r).then((p) =>
+                finish(res, {
+                  ...p,
+                  res: r,
+                  ok: !!r?.ok,
+                  status: isNum(r?.status) ? r.status : 0
+                })
+              ),
+            (e) => finish(rej, e)
           );
         } catch (e) {
-          finish(reject, e);
+          finish(rej, e);
         }
       });
     },
@@ -234,48 +225,44 @@
       if (stripeJsPromise) return stripeJsPromise;
       var doc = G.document;
       if (!isFn(doc?.createElement)) return P.reject(err("Stripe.js requires a browser document"));
-      return (stripeJsPromise = new P((resolve, reject) => {
-        var fail = (msg) => {
-          stripeJsPromise = 0;
-          reject(err(msg));
-        };
-        var ex = doc.querySelector?.('script[src="' + STRIPE_JS_URL + '"]');
-        var el = ex || assign(doc.createElement("script"), { src: STRIPE_JS_URL, async: true });
-        once(el, "load", () => {
-          var fn = resolveFn("Stripe");
-          fn ? resolve(fn) : fail("Stripe.js loaded without Stripe global");
-        });
+      return (stripeJsPromise = new P((res, rej) => {
+        var fail = (m) => {
+            stripeJsPromise = 0;
+            rej(err(m));
+          },
+          ex = doc.querySelector?.('script[src="' + STRIPE_JS_URL + '"]'),
+          el = ex || assign(doc.createElement("script"), { src: STRIPE_JS_URL, async: true });
+        once(el, "load", () =>
+          resolveFn("Stripe")
+            ? res(resolveFn("Stripe"))
+            : fail("Stripe.js loaded without Stripe global")
+        );
         once(el, "error", () => fail("Failed to load Stripe.js"));
-        if (!ex) (doc.head || doc.body || doc.documentElement).appendChild(el);
+        ex || (doc.head || doc.body || doc.documentElement).appendChild(el);
       }));
     },
 
-    readCheckoutSessions(ttlMs, now, storage) {
-      var ttl = posNum(ttlMs) || 864e5;
-      var at = ts(now);
+    readCheckoutSessions(ttlMs, now, st) {
+      var at = ts(now),
+        ttl = posNum(ttlMs) || 864e5;
       try {
-        var list = JSON.parse(getStore(storage)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]");
-        return isArr(list)
-          ? list.filter((e) => isSessId(e?.id) && isNum(e.at) && at - e.at < ttl).slice(-3)
-          : [];
+        return JSON.parse(getStore(st)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]")
+          .filter((e) => isSessId(e?.id) && isNum(e.at) && at - e.at < ttl)
+          .slice(-3);
       } catch {
         return [];
       }
     },
 
-    rememberCheckoutSession(id, storage, now) {
+    rememberCheckoutSession(id, st, now) {
       if (!isSessId(id)) return;
       try {
-        var s = getStore(storage);
-        var at = ts(now);
+        var s = getStore(st),
+          at = ts(now);
         s?.setItem?.(
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
-            api
-              .readCheckoutSessions(0, at, s)
-              .filter((e) => e.id !== id)
-              .concat({ id, at })
-              .slice(-3)
+            [...api.readCheckoutSessions(0, at, s).filter((e) => e.id !== id), { id, at }].slice(-3)
           )
         );
       } catch {

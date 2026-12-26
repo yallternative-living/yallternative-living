@@ -6,7 +6,6 @@
  * Run: PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/pdp-bundles.browser.test.js
  */
 
-/* global document, window */
 "use strict";
 
 const path = require("path");
@@ -80,7 +79,7 @@ async function newPage(browser, base) {
               now: (c.querySelector(".bundle-price-now") || {}).textContent || "",
               full: (c.querySelector(".bundle-full-price") || {}).textContent || "",
               badge: (c.querySelector(".bundle-savings-badge") || {}).textContent || "",
-              selectCount: c.querySelectorAll(".bundle-variant-select").length
+              selectCount: c.querySelectorAll(".bundle-variant-group").length
             }))
           : [];
         const customBoxHref = (
@@ -159,15 +158,18 @@ async function newPage(browser, base) {
         const card = document.querySelector(
           '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
         );
-        const selects = Array.from(card.querySelectorAll(".bundle-variant-select"));
+        const groups = Array.from(card.querySelectorAll(".bundle-variant-group"));
         const beforeNow = card.querySelector(".bundle-price-now").textContent;
-        selects.forEach((sel) => {
-          const upgraded = Array.from(sel.options).find(
-            (o) => o.value && !o.disabled && Number(o.getAttribute("data-delta")) > 0
+        groups.forEach((grp) => {
+          const open = Array.from(grp.querySelectorAll(".bundle-variant-radio")).filter(
+            (r) => !r.disabled
           );
-          const firstOpen = Array.from(sel.options).find((o) => o.value && !o.disabled);
-          sel.value = (upgraded || firstOpen).value;
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          const upgraded = open.find((r) => Number(r.getAttribute("data-delta")) > 0);
+          const target = upgraded || open[0];
+          if (target) {
+            target.checked = true;
+            target.dispatchEvent(new Event("change", { bubbles: true }));
+          }
         });
         const afterNow = card.querySelector(".bundle-price-now").textContent;
         const btnPrice = card.querySelector(".bundle-add-btn").getAttribute("data-item-price");
@@ -215,20 +217,25 @@ async function newPage(browser, base) {
         const cb = document.querySelector(
           '#customBoxCard input[name="custom_box_items"][value="frankincense-salve"]'
         );
-        const fixedChoice = document.querySelector("#customBoxCard .custom-box-choice-fixed");
+        const choiceGroup = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="frankincense-salve"]'
+        );
+        const choiceValues = choiceGroup
+          ? Array.from(choiceGroup.querySelectorAll(".custom-box-choice-radio")).map((r) => r.value)
+          : [];
         return {
           url: window.location.href,
           visible: Boolean(sec && !sec.hidden),
           checked: Boolean(cb && cb.checked),
-          fixedText: fixedChoice ? fixedChoice.textContent.trim() : ""
+          choiceValues
         };
       });
       check(
-        "Custom-box link opens shop.html#custom-box-section with frankincense-salve pre-selected at base variant",
+        "Custom-box link opens shop.html#custom-box-section with frankincense-salve pre-selected and variant choices",
         boxRes.url.includes("shop.html?box=frankincense-salve#custom-box-section") &&
           boxRes.visible &&
           boxRes.checked &&
-          boxRes.fixedText.includes("2 oz"),
+          boxRes.choiceValues.includes("2 oz"),
         JSON.stringify(boxRes)
       );
 

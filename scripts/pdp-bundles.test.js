@@ -183,8 +183,9 @@ assert(sectionHtml.includes('data-bundle-id="duo-10"'), "Section renders first m
 assert(sectionHtml.includes('data-bundle-id="trio-15"'), "Section renders second matching bundle");
 assert(sectionHtml.includes("Save 15%"), "Bundle card displays savings percentage badge");
 assert(
-  sectionHtml.includes('class="bundle-variant-select"'),
-  "Bundle card renders required variant selector"
+  sectionHtml.includes("bundle-variant-group") &&
+    sectionHtml.includes('class="bundle-variant-radio"'),
+  "Bundle card renders required radio-pill variant picker"
 );
 assert(
   sectionHtml.includes('href="../shop.html?box=test-salve#custom-box-section"'),

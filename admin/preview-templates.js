@@ -89,6 +89,19 @@
         })()
       : null);
 
+  // Resolve shared product card state helpers (browser global from assets/js/product-card-utils.js or Node require)
+  var sharedCardUtils =
+    (root && root.YL_CARD_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/product-card-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : sharedUtils);
+
   var CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
@@ -111,7 +124,7 @@
     "instant-delivery": "Instant Delivery"
   };
 
-  var ALLERGEN_MAP = (sharedUtils && sharedUtils.ALLERGEN_MAP) || {
+  var ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {
     "tree-nuts": "Tree Nuts",
     beeswax: "Beeswax",
     "baking-soda": "Baking Soda",
@@ -411,8 +424,8 @@
   }
 
   function isOptionSoldOut(opt) {
-    if (sharedUtils && typeof sharedUtils.isOptionSoldOut === "function") {
-      return sharedUtils.isOptionSoldOut(opt);
+    if (sharedCardUtils && typeof sharedCardUtils.isOptionSoldOut === "function") {
+      return sharedCardUtils.isOptionSoldOut(opt);
     }
     if (!opt || typeof opt !== "object") return false;
     if (opt.soldOut === true) return true;
@@ -421,8 +434,8 @@
   }
 
   function isSoldOutProduct(p) {
-    if (sharedUtils && typeof sharedUtils.isSoldOutProduct === "function") {
-      return sharedUtils.isSoldOutProduct(p);
+    if (sharedCardUtils && typeof sharedCardUtils.isSoldOutProduct === "function") {
+      return sharedCardUtils.isSoldOutProduct(p);
     }
     if (!p || typeof p !== "object") return false;
     var opts =
@@ -439,8 +452,8 @@
   }
 
   function getCardFlag(p, saleLabel) {
-    if (sharedUtils && typeof sharedUtils.getCardFlag === "function") {
-      return sharedUtils.getCardFlag(p, saleLabel);
+    if (sharedCardUtils && typeof sharedCardUtils.getCardFlag === "function") {
+      return sharedCardUtils.getCardFlag(p, saleLabel);
     }
     if (!p || typeof p !== "object") return null;
     if (p.comingSoon) {
@@ -467,8 +480,8 @@
   }
 
   function cardHasPicker(p) {
-    if (sharedUtils && typeof sharedUtils.cardHasPicker === "function") {
-      return sharedUtils.cardHasPicker(p);
+    if (sharedCardUtils && typeof sharedCardUtils.cardHasPicker === "function") {
+      return sharedCardUtils.cardHasPicker(p);
     }
     if (!p || typeof p !== "object" || p.id === "yallternative-gift-card") return false;
     if (p.comingSoon || isSoldOutProduct(p)) return false;
@@ -482,8 +495,8 @@
   }
 
   function cardDefaultOptionIndex(p) {
-    if (sharedUtils && typeof sharedUtils.cardDefaultOptionIndex === "function") {
-      return sharedUtils.cardDefaultOptionIndex(p);
+    if (sharedCardUtils && typeof sharedCardUtils.cardDefaultOptionIndex === "function") {
+      return sharedCardUtils.cardDefaultOptionIndex(p);
     }
     if (!cardHasPicker(p)) return -1;
     var opts = p.variants.options;

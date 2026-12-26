@@ -16,7 +16,11 @@ const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..");
-const utils = require("../assets/js/storefront-utils.js");
+const utils = Object.assign(
+  {},
+  require("../assets/js/storefront-utils.js"),
+  require("../assets/js/product-card-utils.js")
+);
 
 let passed = 0;
 let failed = 0;
@@ -75,9 +79,15 @@ EXPECTED_HELPERS.forEach((name) => {
 
 (function testBrowserUmd() {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+  const cardSrc = fs.readFileSync(path.join(ROOT, "assets/js/product-card-utils.js"), "utf8");
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(cardSrc, sandbox, { filename: "product-card-utils.js" });
+  assert(
+    sandbox.window.YL_CARD_UTILS && typeof sandbox.window.YL_CARD_UTILS === "object",
+    "publishes window.YL_CARD_UTILS in browser"
+  );
   const browserUtils = sandbox.window.YL_UTILS;
   assert(browserUtils && typeof browserUtils === "object", "publishes window.YL_UTILS in browser");
   EXPECTED_HELPERS.forEach((name) => {

@@ -38,10 +38,15 @@
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
-  var isSoldOutProduct = utils.isSoldOutProduct;
-  var getCardFlag = utils.getCardFlag;
-  var cardHasPicker = utils.cardHasPicker;
-  var cardDefaultOption = utils.cardDefaultOption;
+  var cardUtils =
+    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : utils);
+  var isSoldOutProduct = cardUtils.isSoldOutProduct;
+  var getCardFlag = cardUtils.getCardFlag;
+  var cardHasPicker = cardUtils.cardHasPicker;
+  var cardDefaultOption = cardUtils.cardDefaultOption;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"

@@ -1315,7 +1315,9 @@ async function testMigrations() {
     .first();
   eq(Boolean(topicTable), true, "v16 migration creates the email_topic_preferences table");
   const gcTable = await v15Db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'"
+    )
     .first();
   eq(Boolean(gcTable), true, "v17 migration creates the gift_card_deliveries table");
   const keptUnsub = await v15Db

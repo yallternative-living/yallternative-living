@@ -465,7 +465,10 @@ async function run() {
         if (a) a.scrollIntoView({ block: "center", behavior: "instant" });
         return a;
       });
-      await sleep(400);
+      /* Blink throttles session-history scroll-offset IPC updates (PageState)
+         on a 1000ms timer after history.replaceState; wait past it before
+         clicking away so Chromium commits the scrolled offset rather than 0. */
+      await sleep(1200);
       const beforeNav = await page.evaluate(() => Math.round(window.scrollY));
       const linkEl = link.asElement();
       check("a product title link is on screen to follow", linkEl !== null);
