@@ -2051,7 +2051,9 @@ async function run() {
       const origDoc = global.document;
       const listeners = {};
       let mountHiddenAtCall = null;
+      let mountInertAtCall = null;
       let mountLoadingAttrAtCall = null;
+      let mountAriaHiddenAtCall = null;
       let mountCount = 0;
       let destroyCount = 0;
       const updates = [];
@@ -2069,7 +2071,9 @@ async function run() {
                 mount: (el) => {
                   mountCount++;
                   mountHiddenAtCall = el.hidden;
+                  mountInertAtCall = el.inert;
                   mountLoadingAttrAtCall = el.getAttribute("data-express-loading");
+                  mountAriaHiddenAtCall = el.getAttribute("aria-hidden");
                 },
                 unmount: () => {},
                 destroy: () => {
@@ -2086,6 +2090,7 @@ async function run() {
         const attrs = new Map();
         const mountEl = {
           hidden: true,
+          inert: false,
           setAttribute: (k, v) => attrs.set(k, String(v)),
           getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
           removeAttribute: (k) => attrs.delete(k)
@@ -2102,10 +2107,16 @@ async function run() {
 
         assert.strictEqual(mountCount, 1, "mounted once");
         assert.strictEqual(mountHiddenAtCall, false, "mountEl.hidden is false during mount()");
+        assert.strictEqual(mountInertAtCall, true, "mountEl.inert is true during mount()");
         assert.strictEqual(
           mountLoadingAttrAtCall,
           "true",
           "mountEl has data-express-loading='true' during mount()"
+        );
+        assert.strictEqual(
+          mountAriaHiddenAtCall,
+          "true",
+          "mountEl has aria-hidden='true' during mount()"
         );
         assert.strictEqual(fallbackEl.hidden, false, "fallback remains visible while loading");
 
@@ -2121,21 +2132,52 @@ async function run() {
         assert.strictEqual(destroyCount, 0, "did not destroy on amount update");
         assert.deepStrictEqual(updates, [{ amount: 4500 }]);
         assert.strictEqual(mountEl.hidden, false, "remains unhidden while awaiting ready");
+        assert.strictEqual(mountEl.inert, true, "remains inert while awaiting ready");
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
 
-        // ready with wallet -> visible, loading cleared, fallback hidden
+        // ready with wallet -> visible, loading/inert/aria-hidden cleared, fallback hidden
         listeners.ready({ availablePaymentMethods: { googlePay: true } });
         assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, true);
 
-        // loaderror -> hidden, loading cleared, fallback visible
-        listeners.loaderror();
+        // ready with no wallets -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.ready({ availablePaymentMethods: {} });
         assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, false);
 
+        // loaderror -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.loaderror();
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // unmount while still loading -> hidden, loading/inert/aria-hidden cleared, fallback visible
         freshClient.unmount("cart");
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 4500
+        });
+        assert.strictEqual(mountEl.inert, true, "re-mounted slot is inert while loading");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        freshClient.unmount("cart");
+        assert.strictEqual(mountEl.hidden, true, "unmount hides mountEl");
+        assert.strictEqual(mountEl.inert, false, "unmount clears inert");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false, "unmount restores fallback");
       } finally {
         global.window = origWindow;
         global.document = origDoc;
