@@ -1079,6 +1079,35 @@ body {
   color: #7c350a;
 }
 
+.cms-event-ticket-diagnostic {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(224, 142, 69, 0.5);
+  background: rgba(224, 142, 69, 0.14);
+  color: #f6c992;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.cms-event-ticket-diagnostic.is-error {
+  border-color: rgba(224, 108, 117, 0.55);
+  background: rgba(224, 108, 117, 0.15);
+  color: #f5b7bc;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-event-ticket-diagnostic {
+  background: rgba(185, 86, 20, 0.1);
+  border-color: rgba(185, 86, 20, 0.4);
+  color: #7c350a;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-event-ticket-diagnostic.is-error {
+  background: rgba(168, 36, 36, 0.1);
+  border-color: rgba(168, 36, 36, 0.4);
+  color: #8c1d1d;
+}
+
 .cms-stat-pill.is-warning {
   border-color: rgba(224, 142, 69, 0.7);
   background: rgba(224, 142, 69, 0.16);
@@ -1122,3 +1151,54 @@ body {
   color: #7c350a;
 }
 
+/* Mobile & coarse-pointer 44px touch targets for preview theme toggles and
+   ContentPreview section filter pills across all 8 preview templates.
+   Uses max-width: 540px (rather than 768px) inside the preview iframe because
+   Sveltia's 1280x800 desktop split-pane renders the preview iframe at ~614px
+   wide; portrait phones (375x812, 390x844, <= 540px) and all touch tablets /
+   landscape phones (pointer: coarse) receive 44px targets while desktop
+   split-pane previews with fine pointers stay at baseline dimensions. */
+@media (max-width: 540px), (pointer: coarse) {
+  .cms-preview-wrapper {
+    padding: 18px 12px 32px;
+  }
+
+  .cms-preview-toolbar {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .cms-preview-theme-switch {
+    padding: 3px;
+    gap: 4px;
+  }
+
+  .cms-preview-theme-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 16px;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+  .cms-section-tabs {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .cms-section-tab {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 14px;
+    font-size: 0.85rem;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+}

@@ -317,6 +317,31 @@ async function run() {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument((port) => {
       window.__YL_GITHUB_API_BASE__ = `http://localhost:${port}/mock-github`;
+      window.__YL_TEST_CMS_LISTENERS__ = { preSave: [], postSave: [] };
+      let cmsRef;
+      Object.defineProperty(window, "CMS", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return cmsRef;
+        },
+        set(val) {
+          cmsRef = val;
+          if (val && typeof val.registerEventListener === "function" && !val.__ylTestWrapped) {
+            const orig = val.registerEventListener.bind(val);
+            val.registerEventListener = function (listener) {
+              if (listener && listener.name && typeof listener.handler === "function") {
+                if (!window.__YL_TEST_CMS_LISTENERS__[listener.name]) {
+                  window.__YL_TEST_CMS_LISTENERS__[listener.name] = [];
+                }
+                window.__YL_TEST_CMS_LISTENERS__[listener.name].push(listener.handler);
+              }
+              return orig(listener);
+            };
+            val.__ylTestWrapped = true;
+          }
+        }
+      });
     }, PORT);
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -448,8 +473,24 @@ async function run() {
     }
     console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
 
-    // 2. Signed-out open -> 0 API calls, background inert, Tab trapped, Escape closes
-    await page.click("#fulfillment-toggle");
+    // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
+    // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
+    const signedOutToggle = await page.evaluate(() => {
+      const toggle = document.getElementById("fulfillment-toggle");
+      return {
+        hidden: Boolean(toggle && toggle.hidden),
+        display: toggle ? window.getComputedStyle(toggle).display : ""
+      };
+    });
+    if (!signedOutToggle.hidden || signedOutToggle.display !== "none") {
+      throw new Error(
+        `#fulfillment-toggle must be hidden when signed out, got: ${JSON.stringify(signedOutToggle)}`
+      );
+    }
+    await page.goto(`http://localhost:${PORT}/admin/index.html?panel=fulfillment`, {
+      waitUntil: "networkidle2",
+      timeout: 20000
+    });
     await page.waitForSelector("#fulfillment-workspace:not([hidden])", { timeout: 5000 });
     const modalState = await page.evaluate(() => {
       const toggle = document.getElementById("fulfillment-toggle");
@@ -509,8 +550,16 @@ async function run() {
     });
     await page.waitForFunction(
       () => {
+        const t = document.getElementById("fulfillment-toggle");
         const b = document.getElementById("fulfillment-badge");
-        return b && !b.hidden && b.textContent.trim() === "2";
+        return (
+          t &&
+          !t.hidden &&
+          window.getComputedStyle(t).display !== "none" &&
+          b &&
+          !b.hidden &&
+          b.textContent.trim() === "2"
+        );
       },
       { timeout: 5000 }
     );
@@ -569,8 +618,45 @@ async function run() {
       "  ✓ Publish Now shows live pending count (3), dispatches immediate workflow, and stays visible as a compact bar inside editors"
     );
 
-    // 3c. Unsaved-changes guard intercepts Back arrow when Save is enabled, lets clean exits through
-    const guardCheck = await page.evaluate(() => {
+    // 3c. Unsaved-changes guard: Save & Leave completion, preSave cancellation, and browser Back interception
+    const guardCheck = await page.evaluate(async () => {
+      const waitTick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+      const firePostSave = () => {
+        const list =
+          (window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.postSave) || [];
+        list.forEach((fn) => fn({ entry: {} }));
+      };
+      const fireInvalidPreSave = async () => {
+        const list =
+          (window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.preSave) || [];
+        let threw = false;
+        const mockContext = {
+          products: [],
+          catalogConfig: { categories: [{ id: "salves", label: "Salves" }] },
+          events: { upcoming: [], past: [] },
+          reviews: { reviews: [] },
+          content: {},
+          quiz: {}
+        };
+        for (const fn of list) {
+          try {
+            await fn(
+              {
+                entry: {
+                  collection: "products",
+                  slug: "invalid-product",
+                  data: { id: "invalid-product", name: "", price: -1 }
+                }
+              },
+              { context: mockContext }
+            );
+          } catch (_) {
+            threw = true;
+          }
+        }
+        return threw;
+      };
+
       let backFired = 0;
       let saveFired = 0;
       const bar = document.createElement("div");
@@ -592,51 +678,130 @@ async function run() {
       bar.appendChild(saveBtn);
       document.body.appendChild(bar);
 
+      // Build real history entries: collection list -> dirty entry editor
+      window.location.hash = "#/collections/products";
+      await waitTick();
       window.location.hash = "#/collections/products/entries/beard-salve";
-      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      await waitTick();
 
-      // Dirty Back click -> blocked, opens dialog
-      backBtn.click();
       const dlg = document.getElementById("unsaved-guard-dialog");
+      const postSaveRegistered =
+        ((window.__YL_TEST_CMS_LISTENERS__ && window.__YL_TEST_CMS_LISTENERS__.postSave) || [])
+          .length > 0;
+
+      // 1) Dirty Back click -> blocked, opens dialog
+      backBtn.click();
       const openedOnDirty = Boolean(dlg && dlg.open);
       const backBlockedOnDirty = backFired === 0;
 
-      // "Save & Leave" -> closes dialog and clicks real Save button
+      // 2) "Save & Leave" -> closes dialog, clicks Save, waits for postSave, then exits
       document.getElementById("unsaved-guard-save").click();
       const savedViaGuard = saveFired === 1 && !dlg.open;
+      const stayedBeforePostSave = backFired === 0;
+      firePostSave();
+      const exitedAfterPostSave = backFired === 1 && !dlg.open;
 
-      // Dirty Back click again -> "Leave Without Saving" fires Back handler cleanly
+      // 3) "Save & Leave" blocked by preSave validation -> stays on editor even if postSave fires later
+      backBtn.click();
+      document.getElementById("unsaved-guard-save").click();
+      const validationBlockedSave = await fireInvalidPreSave();
+      const validationBannerVisible = !document.getElementById("cms-validation-banner").hidden;
+      firePostSave();
+      const stayedAfterValidationError = backFired === 1 && !dlg.open;
+      const dismissBtn = document.querySelector("#cms-validation-banner button");
+      if (dismissBtn) dismissBtn.click();
+
+      // 4) Dirty Back click again -> "Leave Without Saving" fires Back handler cleanly
       backBtn.click();
       document.getElementById("unsaved-guard-leave").click();
-      const leftViaGuard = backFired === 1 && !dlg.open;
+      const leftViaGuard = backFired === 2 && !dlg.open;
+      await waitTick(80);
 
-      // Clean editor (Save disabled) -> Back exits immediately with no dialog
+      // 5) Browser Back hash navigation on dirty editor -> intercepted, restores hash, opens dialog
+      let dialogOpenCount = 0;
+      const origShowModal = dlg.showModal.bind(dlg);
+      dlg.showModal = function () {
+        dialogOpenCount += 1;
+        return origShowModal();
+      };
+
+      window.history.back();
+      await waitTick(120);
+      const backHashRestored =
+        window.location.hash === "#/collections/products/entries/beard-salve";
+      const backHashOpenedOnce = Boolean(dlg.open) && dialogOpenCount === 1;
+
+      // Keep Editing keeps user on the editor route
+      document.getElementById("unsaved-guard-stay").click();
+      await waitTick();
+      const stayedOnKeepEditing =
+        !dlg.open && window.location.hash === "#/collections/products/entries/beard-salve";
+
+      // Browser Back again -> Leave Without Saving navigates to destination hash
+      window.history.back();
+      await waitTick(120);
+      const backPromptedAgain = Boolean(dlg.open) && dialogOpenCount === 2;
+      document.getElementById("unsaved-guard-leave").click();
+      await waitTick(120);
+      const navigatedOnHashLeave = !dlg.open && window.location.hash === "#/collections/products";
+
+      // Re-enter dirty editor -> Browser Back -> Save & Leave navigates to destination hash after postSave
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      await waitTick(120);
+      window.history.back();
+      await waitTick(120);
+      document.getElementById("unsaved-guard-save").click();
+      await waitTick();
+      const hashStayedBeforePostSave =
+        !dlg.open && window.location.hash === "#/collections/products/entries/beard-salve";
+      firePostSave();
+      await waitTick(120);
+      const hashNavigatedAfterPostSave =
+        !dlg.open && window.location.hash === "#/collections/products";
+
+      // 6) Clean editor (Save disabled) -> Back button AND browser Back exit immediately with no dialog
+      window.location.hash = "#/collections/products/entries/beard-salve";
+      await waitTick(120);
       saveBtn.disabled = true;
       backBtn.click();
-      const cleanExitedImmediately = backFired === 2 && !dlg.open;
+      const cleanExitedImmediately = backFired === 3 && !dlg.open;
+      window.history.back();
+      await waitTick(120);
+      const cleanHashExitedImmediately =
+        !dlg.open && window.location.hash === "#/collections/products";
 
+      dlg.showModal = origShowModal;
       bar.remove();
       window.location.hash = "#/collections";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
       return {
+        postSaveRegistered,
         openedOnDirty,
         backBlockedOnDirty,
         savedViaGuard,
+        stayedBeforePostSave,
+        exitedAfterPostSave,
+        validationBlockedSave,
+        validationBannerVisible,
+        stayedAfterValidationError,
         leftViaGuard,
-        cleanExitedImmediately
+        backHashRestored,
+        backHashOpenedOnce,
+        stayedOnKeepEditing,
+        backPromptedAgain,
+        navigatedOnHashLeave,
+        hashStayedBeforePostSave,
+        hashNavigatedAfterPostSave,
+        cleanExitedImmediately,
+        cleanHashExitedImmediately
       };
     });
-    if (
-      !guardCheck.openedOnDirty ||
-      !guardCheck.backBlockedOnDirty ||
-      !guardCheck.savedViaGuard ||
-      !guardCheck.leftViaGuard ||
-      !guardCheck.cleanExitedImmediately
-    ) {
+    const failedGuardChecks = Object.entries(guardCheck).filter(([, ok]) => !ok);
+    if (failedGuardChecks.length > 0) {
       throw new Error(`Unsaved-changes guard check failed: ${JSON.stringify(guardCheck)}`);
     }
     console.log(
-      "  ✓ Unsaved-changes guard prompts on Back when dirty, supports Save & Leave / Leave Without Saving, and skips when clean"
+      "  ✓ Unsaved-changes guard completes Save & Leave on postSave, stays on validation errors, guards browser Back hash nav, and skips when clean"
     );
 
     // 3d. Real-time product variant QA guard flags missing priceDelta=0 live and clears once fixed
@@ -949,11 +1114,16 @@ async function run() {
 
     const afterRace = await page.evaluate(() => ({
       appText: document.getElementById("app").textContent,
-      badgeHidden: document.getElementById("fulfillment-badge").hidden
+      badgeHidden: document.getElementById("fulfillment-badge").hidden,
+      toggleHidden: document.getElementById("fulfillment-toggle").hidden
     }));
-    if (afterRace.appText.includes("secret-pii@example.com") || !afterRace.badgeHidden) {
+    if (
+      afterRace.appText.includes("secret-pii@example.com") ||
+      !afterRace.badgeHidden ||
+      !afterRace.toggleHidden
+    ) {
       throw new Error(
-        `In-flight fetch re-painted PII after sign-out: ${JSON.stringify(afterRace)}`
+        `In-flight fetch re-painted PII or left toggle visible after sign-out: ${JSON.stringify(afterRace)}`
       );
     }
     console.log("  ✓ In-flight fetch aborted/discarded on sign-out (zero PII re-paint)");
@@ -976,6 +1146,15 @@ async function run() {
       waitUntil: "networkidle2",
       timeout: 20000
     });
+    // Step 7 signed out; restore signed-in session so authenticated CMS views show #fulfillment-toggle
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "sveltia-cms.user",
+        JSON.stringify({ login: "savanna", token: "gho_test_valid_token" })
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key: "sveltia-cms.user" }));
+    });
+    await page.waitForSelector("#fulfillment-toggle:not([hidden])", { timeout: 5000 });
 
     const mobileViewports = [
       { width: 320, height: 568 },

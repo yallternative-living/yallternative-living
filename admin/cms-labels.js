@@ -80,6 +80,8 @@
     "New Product": "Create a new product page.",
     "New Post": "Write a new Journal post.",
     Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
+    "Sign In with GitHub": "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
+    "Sign In Using Access Token": "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
     "Cancel Editing": "Go back to the list (asks first if you have unsaved changes)."
   };
 
@@ -148,6 +150,36 @@
     }
     if (clean === REVIEW_PROMPT_TEXT) {
       return rawText.replace(REVIEW_PROMPT_TEXT, REVIEW_PROMPT_REPLACEMENT);
+    }
+    if (
+      clean ===
+      "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
+    ) {
+      return rawText.replace(
+        "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
+        "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable."
+      );
+    }
+    if (clean === "Enter your token below. It must have read/write access to the repository content.") {
+      return rawText.replace(
+        "Enter your token below. It must have read/write access to the repository content.",
+        "Paste your backup access key below to sign in to the shop editor."
+      );
+    }
+    if (
+      clean ===
+      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
+    ) {
+      return rawText.replace(
+        "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
+        "Only use this backup option if Sign In with GitHub is unavailable."
+      );
+    }
+    if (clean === "You can generate a token on the") {
+      return rawText.replace(
+        "You can generate a token on the",
+        "Need a backup key? Create one on your"
+      );
     }
     if (allowNav && clean === "Assets") {
       return rawText.replace("Assets", "Photos & Media");
@@ -749,7 +781,7 @@
   function renameJargon() {
     if (typeof document === "undefined") return;
     var targets = document.querySelectorAll(
-      'button, [role="menuitem"], [role="button"], dialog, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
+      'button, [role="menuitem"], [role="button"], dialog, [role="alertdialog"], [role="dialog"], dialog p, dialog div, [role="alertdialog"] p, [role="alertdialog"] div, [role="alertdialog"] a, [role="dialog"] p, [role="dialog"] div, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
     );
     for (var i = 0; i < targets.length; i++) {
       var el = targets[i];
@@ -839,7 +871,8 @@
   /**
    * Classify the active Sveltia CMS hash route so `admin.css` can keep the
    * floating `.fulfillment-link` visible on the login screen and top-level
-   * sections list while hiding it inside entry editors and mobile item lists.
+   * sections list while hiding it inside entry editors, secondary tab-bar
+   * screens, and mobile item lists.
    *
    * - `"home"`: login screen or top-level Contents/Sections view (`""`, `"#"`,
    *   `"#/"`, `"#/collections"`). Safe on both desktop and mobile.
@@ -848,9 +881,14 @@
    *   left sidebar stays open with empty space at the bottom-left; on mobile
    *   the item list fills the viewport so CSS hides the pill.
    * - `"editor"`: any entry editor (`#/collections/.../entries/...`,
-   *   `#/collections/.../new`) or secondary full-screen page (`#/assets`,
-   *   `#/workflow`, `#/search`, etc.). Hidden on both desktop and mobile so it
-   *   never covers form fields or list rows.
+   *   `#/collections/.../new`). Sveltia hides the mobile bottom navigation bar
+   *   here, so Help and Publish Now dock to compact bottom-edge controls and
+   *   `.fulfillment-link` stays hidden on both desktop and mobile.
+   * - `"tab-bar"`: secondary top-level Sveltia CMS routes (`#/assets`,
+   *   `#/assets/...`, `#/menu`, `#/search`, `#/settings`, `#/workflow`, and
+   *   non-editor fallback hashes) where the 56px mobile bottom navigation bar
+   *   remains visible. `.fulfillment-link` stays hidden while Help, Publish
+   *   Now, and banner stacks clear the bottom tab bar on mobile.
    */
   function resolveCmsViewState(hash) {
     var h = typeof hash === "string" ? hash.trim() : "";
@@ -860,7 +898,10 @@
     if (/^#\/collections\/[\w-]+\/?$/.test(h)) {
       return "collection-list";
     }
-    return "editor";
+    if (isEntryEditorRoute(h)) {
+      return "editor";
+    }
+    return "tab-bar";
   }
 
   function syncFulfillmentLink() {
@@ -1724,18 +1765,29 @@
   }
 
   /* ========================================================================
-     Unsaved-changes navigation guard (Back arrow, Escape, and tab reload/close)
+     Unsaved-changes navigation guard (Back arrow, Escape, browser Back/Forward,
+     and tab reload/close)
      ======================================================================== */
+  var SAVE_AND_LEAVE_TIMEOUT_MS = 15000;
   var bypassUnsavedGuard = false;
-  var pendingBackButton = null;
+  var bypassHashNavActive = false;
+  var bypassHashNavTimer = null;
+  var suppressNextHashChange = false;
+  var suppressHashChangeTimer = null;
+  var postSaveListenerRegistered = false;
+  var pendingExit = null;
+  var pendingSaveAndLeave = null;
+  var trackedEditorHash = "";
+  var trackedEditorDirty = false;
+
+  function getCurrentRouteHash() {
+    return typeof location !== "undefined" && typeof location.hash === "string"
+      ? location.hash.trim()
+      : "";
+  }
 
   function isEntryEditorRoute(hash) {
-    var h =
-      typeof hash === "string"
-        ? hash.trim()
-        : typeof location !== "undefined" && typeof location.hash === "string"
-          ? location.hash.trim()
-          : "";
+    var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     return /^#\/collections\/.+\/(?:entries\/.+|new)(?:$|\?)/.test(h);
   }
 
@@ -1760,13 +1812,242 @@
     return scope.querySelector('button[aria-label="Cancel Editing"]');
   }
 
-  function hasUnsavedEditorChanges(root, hash) {
-    if (!isEntryEditorRoute(hash)) return false;
-    var saveBtn = findEditorSaveButton(root);
+  function isSaveButtonDirty(saveBtn) {
     if (!saveBtn) return false;
     if (saveBtn.disabled) return false;
     if (saveBtn.getAttribute && saveBtn.getAttribute("aria-disabled") === "true") return false;
     return true;
+  }
+
+  function hasUnsavedEditorChanges(root, hash) {
+    if (!isEntryEditorRoute(hash)) return false;
+    return isSaveButtonDirty(findEditorSaveButton(root));
+  }
+
+  function normalizePendingExit(target, root) {
+    if (target && typeof target === "object" && target.type === "hash") {
+      return {
+        type: "hash",
+        hash: typeof target.hash === "string" ? target.hash.trim() : ""
+      };
+    }
+    if (target && typeof target === "object" && target.type === "back") {
+      return {
+        type: "back",
+        button: target.button || findEditorBackButton(root)
+      };
+    }
+    if (typeof target === "string") {
+      return {
+        type: "hash",
+        hash: target.trim()
+      };
+    }
+    return {
+      type: "back",
+      button: target || findEditorBackButton(root)
+    };
+  }
+
+  function clearPendingSaveAndLeave() {
+    if (!pendingSaveAndLeave) return;
+    if (pendingSaveAndLeave.timerId !== null && typeof clearTimeout === "function") {
+      clearTimeout(pendingSaveAndLeave.timerId);
+    }
+    if (
+      pendingSaveAndLeave.observer &&
+      typeof pendingSaveAndLeave.observer.disconnect === "function"
+    ) {
+      pendingSaveAndLeave.observer.disconnect();
+    }
+    pendingSaveAndLeave = null;
+  }
+
+  function clearHashNavBypass() {
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+      bypassHashNavTimer = null;
+    }
+    bypassHashNavActive = false;
+    bypassUnsavedGuard = false;
+  }
+
+  function armHashNavBypass(holdUnsavedGuard) {
+    bypassHashNavActive = true;
+    if (holdUnsavedGuard) {
+      bypassUnsavedGuard = true;
+    }
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+    }
+    if (typeof setTimeout === "function") {
+      bypassHashNavTimer = setTimeout(function () {
+        bypassHashNavTimer = null;
+        bypassHashNavActive = false;
+        if (holdUnsavedGuard) {
+          bypassUnsavedGuard = false;
+        }
+      }, 50);
+    }
+  }
+
+  function syncTrackedEditorState(hash, root) {
+    var currentHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (isEntryEditorRoute(currentHash)) {
+      trackedEditorHash = currentHash;
+      var saveBtn = findEditorSaveButton(root);
+      if (saveBtn) {
+        trackedEditorDirty = isSaveButtonDirty(saveBtn);
+      } else {
+        trackedEditorDirty = false;
+      }
+    } else {
+      trackedEditorHash = "";
+      trackedEditorDirty = false;
+    }
+    return {
+      editorHash: trackedEditorHash,
+      dirty: trackedEditorDirty
+    };
+  }
+
+  function shouldInterceptHashNavigation(nextHash, root) {
+    if (bypassUnsavedGuard || bypassHashNavActive) return false;
+    var destination = typeof nextHash === "string" ? nextHash.trim() : getCurrentRouteHash();
+    if (!trackedEditorHash || !isEntryEditorRoute(trackedEditorHash)) return false;
+    if (destination === trackedEditorHash) return false;
+    var saveBtn = findEditorSaveButton(root);
+    if (saveBtn) {
+      return isSaveButtonDirty(saveBtn);
+    }
+    return trackedEditorDirty;
+  }
+
+  function executePendingExit(target, options) {
+    var opts = options || {};
+    var normalized = normalizePendingExit(target, opts.root);
+    clearPendingSaveAndLeave();
+    pendingExit = null;
+
+    if (normalized.type === "hash") {
+      armHashNavBypass(true);
+      trackedEditorHash = isEntryEditorRoute(normalized.hash) ? normalized.hash : "";
+      trackedEditorDirty = false;
+      if (typeof opts.navigateHash === "function") {
+        opts.navigateHash(normalized.hash);
+      } else if (typeof window !== "undefined" && window.location) {
+        window.location.hash = normalized.hash;
+      }
+      return true;
+    }
+
+    var targetBack = normalized.button || findEditorBackButton(opts.root);
+    if (!targetBack || typeof targetBack.click !== "function") return false;
+    armHashNavBypass(false);
+    bypassUnsavedGuard = true;
+    try {
+      targetBack.click();
+    } finally {
+      bypassUnsavedGuard = false;
+    }
+    return true;
+  }
+
+  function completePendingSaveAndLeave(options) {
+    if (!pendingSaveAndLeave) return false;
+    var opts = options || {};
+    var state = pendingSaveAndLeave;
+    var activeHash =
+      typeof opts.currentHash === "string" ? opts.currentHash.trim() : getCurrentRouteHash();
+    if (state.editorHash && activeHash && activeHash !== state.editorHash) {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
+      return false;
+    }
+    return executePendingExit(state.exit, opts);
+  }
+
+  function armPendingSaveAndLeave(exitTarget, editorHash, editorSave, options) {
+    var opts = options || {};
+    clearPendingSaveAndLeave();
+    var normalizedExit = normalizePendingExit(exitTarget, opts.root);
+    var routeHash = typeof editorHash === "string" ? editorHash.trim() : getCurrentRouteHash();
+    var state = {
+      exit: normalizedExit,
+      editorHash: routeHash,
+      timerId: null,
+      observer: null
+    };
+    pendingSaveAndLeave = state;
+
+    var timeoutMs =
+      typeof opts.timeoutMs === "number" && opts.timeoutMs > 0
+        ? opts.timeoutMs
+        : SAVE_AND_LEAVE_TIMEOUT_MS;
+    if (typeof setTimeout === "function") {
+      state.timerId = setTimeout(function () {
+        if (pendingSaveAndLeave === state) {
+          clearPendingSaveAndLeave();
+        }
+      }, timeoutMs);
+    }
+
+    var useCmsPostSave =
+      typeof opts.hasCmsPostSave === "boolean" ? opts.hasCmsPostSave : postSaveListenerRegistered;
+    var ObserverCtor =
+      opts.MutationObserver || (typeof MutationObserver !== "undefined" ? MutationObserver : null);
+    if (!useCmsPostSave && editorSave && ObserverCtor) {
+      var observer = new ObserverCtor(function () {
+        if (pendingSaveAndLeave !== state) return;
+        if (!isSaveButtonDirty(editorSave)) {
+          completePendingSaveAndLeave(opts);
+        }
+      });
+      if (typeof observer.observe === "function") {
+        observer.observe(editorSave, {
+          attributes: true,
+          attributeFilter: ["disabled", "aria-disabled"]
+        });
+        state.observer = observer;
+      }
+    }
+
+    return state;
+  }
+
+  function handlePostSaveLeave() {
+    return completePendingSaveAndLeave();
+  }
+
+  function getUnsavedGuardState() {
+    return {
+      bypassUnsavedGuard: bypassUnsavedGuard,
+      bypassHashNavActive: bypassHashNavActive,
+      postSaveListenerRegistered: postSaveListenerRegistered,
+      pendingExit: pendingExit,
+      pendingSaveAndLeave: pendingSaveAndLeave,
+      trackedEditorHash: trackedEditorHash,
+      trackedEditorDirty: trackedEditorDirty
+    };
+  }
+
+  function resetUnsavedGuardState() {
+    clearPendingSaveAndLeave();
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+      bypassHashNavTimer = null;
+    }
+    if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(suppressHashChangeTimer);
+      suppressHashChangeTimer = null;
+    }
+    bypassUnsavedGuard = false;
+    bypassHashNavActive = false;
+    suppressNextHashChange = false;
+    postSaveListenerRegistered = false;
+    pendingExit = null;
+    trackedEditorHash = "";
+    trackedEditorDirty = false;
   }
 
   function closeUnsavedGuardDialog() {
@@ -1780,11 +2061,11 @@
     }
   }
 
-  function openUnsavedGuardDialog(backBtn) {
+  function openUnsavedGuardDialog(target) {
     if (typeof document === "undefined") return false;
     var dlg = document.getElementById("unsaved-guard-dialog");
     if (!dlg) return false;
-    pendingBackButton = backBtn || findEditorBackButton();
+    pendingExit = normalizePendingExit(target);
     if (!dlg.open) {
       if (typeof dlg.showModal === "function") {
         dlg.showModal();
@@ -1805,33 +2086,111 @@
     var leaveAction = document.getElementById("unsaved-guard-leave");
     if (!dlg || !saveAction || !stayAction || !leaveAction) return;
 
+    syncTrackedEditorState();
+
     saveAction.addEventListener("click", function () {
+      var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
+      var currentHash = getCurrentRouteHash();
       closeUnsavedGuardDialog();
-      pendingBackButton = null;
       var editorSave = findEditorSaveButton();
-      if (editorSave && !editorSave.disabled) {
+      if (editorSave && isSaveButtonDirty(editorSave)) {
+        armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
         editorSave.click();
+      } else {
+        clearPendingSaveAndLeave();
+        pendingExit = null;
       }
     });
 
     stayAction.addEventListener("click", function () {
       closeUnsavedGuardDialog();
-      pendingBackButton = null;
+      clearPendingSaveAndLeave();
+      pendingExit = null;
+    });
+
+    dlg.addEventListener("cancel", function () {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
     });
 
     leaveAction.addEventListener("click", function () {
-      var targetBack = pendingBackButton || findEditorBackButton();
-      pendingBackButton = null;
+      var targetExit = pendingExit || normalizePendingExit(findEditorBackButton());
       closeUnsavedGuardDialog();
-      if (targetBack) {
-        bypassUnsavedGuard = true;
-        try {
-          targetBack.click();
-        } finally {
-          bypassUnsavedGuard = false;
-        }
-      }
+      executePendingExit(targetExit);
     });
+
+    function onEditorActivity(ev) {
+      var target = ev && ev.target;
+      if (target && typeof target.closest === "function" && target.closest("#unsaved-guard-dialog")) {
+        return;
+      }
+      if (pendingSaveAndLeave) {
+        clearPendingSaveAndLeave();
+      }
+      syncTrackedEditorState();
+    }
+
+    document.addEventListener("input", onEditorActivity, true);
+    document.addEventListener("change", onEditorActivity, true);
+
+    function handleHashNavigationGuard(ev) {
+      if (ev.type === "hashchange" && suppressNextHashChange) {
+        suppressNextHashChange = false;
+        if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+          clearTimeout(suppressHashChangeTimer);
+          suppressHashChangeTimer = null;
+        }
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        return;
+      }
+
+      var destinationHash = getCurrentRouteHash();
+
+      if (shouldInterceptHashNavigation(destinationHash)) {
+        var editorHashToRestore = trackedEditorHash;
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        if (ev.type === "popstate") {
+          suppressNextHashChange = true;
+          if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+            clearTimeout(suppressHashChangeTimer);
+          }
+          if (typeof setTimeout === "function") {
+            suppressHashChangeTimer = setTimeout(function () {
+              suppressHashChangeTimer = null;
+              suppressNextHashChange = false;
+            }, 50);
+          }
+        }
+        if (
+          typeof window.history !== "undefined" &&
+          typeof window.history.pushState === "function" &&
+          editorHashToRestore
+        ) {
+          window.history.pushState(null, "", editorHashToRestore);
+        }
+        openUnsavedGuardDialog({ type: "hash", hash: destinationHash });
+        return;
+      }
+
+      if (
+        pendingSaveAndLeave &&
+        pendingSaveAndLeave.editorHash &&
+        destinationHash !== pendingSaveAndLeave.editorHash
+      ) {
+        clearPendingSaveAndLeave();
+      }
+      if (ev.type === "hashchange" && bypassHashNavActive) {
+        clearHashNavBypass();
+      }
+      syncTrackedEditorState(destinationHash);
+    }
+
+    /* Capture phase so we intercept browser Back/Forward hash navigation
+       before Sveltia's bubble-phase router unmounts a dirty editor. */
+    window.addEventListener("popstate", handleHashNavigationGuard, true);
+    window.addEventListener("hashchange", handleHashNavigationGuard, true);
 
     /* Capture phase so we intercept Sveltia's Back arrow before its Svelte
        onclick handler navigates away silently. */
@@ -1849,7 +2208,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-        openUnsavedGuardDialog(backBtn);
+        openUnsavedGuardDialog({ type: "back", button: backBtn });
       },
       true
     );
@@ -1868,7 +2227,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-        openUnsavedGuardDialog(findEditorBackButton());
+        openUnsavedGuardDialog({ type: "back", button: findEditorBackButton() });
       },
       true
     );
@@ -2007,168 +2366,367 @@
     return "";
   }
 
-  // Mirrors the unambiguous drug, pesticide, agency, and FTC phrases in
-  // scripts/lib/copy-claims-rules.js (omitting bare "safe"/"natural"/"organic"
-  // here so routine care notes don't trigger alert fatigue while typing).
-  var LIVE_CLAIM_TERMS = [
-    "heal",
-    "heals",
-    "healing",
-    "cure",
-    "cures",
-    "treat",
-    "treats",
-    "treatment",
-    "relief",
-    "relieve",
-    "relieves",
-    "anti-inflammatory",
-    "antibacterial",
-    "anti-bacterial",
-    "antiseptic",
-    "antifungal",
-    "anti-fungal",
-    "antimicrobial",
-    "anti-microbial",
-    "pain",
-    "inflammation",
-    "eczema",
-    "psoriasis",
-    "dermatitis",
-    "rosacea",
-    "acne",
-    "wound",
-    "infection",
-    "arthritis",
-    "migraine",
-    "insomnia",
-    "anxiety",
-    "helps you sleep",
-    "repel",
-    "repels",
-    "repellent",
-    "mosquito",
-    "mosquitoes",
-    "tick",
-    "ticks",
-    "bug spray",
-    "buzz off",
-    "all natural",
-    "chemical-free",
-    "non-toxic",
-    "preservative-free",
-    "hypoallergenic",
-    "dermatologist tested",
-    "dermatologist-tested",
-    "dermatologically tested",
-    "mocra-compliant",
-    "mocra compliant",
-    "fda-registered",
-    "fda registered",
-    "fda safety-substantiated",
-    "fda safety substantiated"
-  ];
-  var LIVE_CLAIM_PATTERNS = LIVE_CLAIM_TERMS.map(function (term) {
-    var escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return {
-      term: term,
-      re: new RegExp("(?:^|[^A-Za-z0-9])(" + escaped + ")(?:$|[^A-Za-z0-9])", "i")
-    };
-  });
+  var CLAIMS_SCAN_DEBOUNCE_MS = 180;
+  var claimsScanTimer = null;
+
+  function getCopyClaimsRules() {
+    if (typeof window !== "undefined" && window.CopyClaimsRules) {
+      return window.CopyClaimsRules;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./copy-claims-rules.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
 
   function findClaimTermsInText(text) {
     if (!text || typeof text !== "string") return [];
-    var found = [];
-    for (var i = 0; i < LIVE_CLAIM_PATTERNS.length; i++) {
-      var entry = LIVE_CLAIM_PATTERNS[i];
-      if (entry.re.test(text) && found.indexOf(entry.term) === -1) {
-        found.push(entry.term);
+    var rules = getCopyClaimsRules();
+    if (!rules || typeof rules.findLiveClaimMatches !== "function") return [];
+    return rules.findLiveClaimMatches(text);
+  }
+
+  var NON_COPY_CONTAINER_SELECTOR =
+    '#fulfillment-workspace, #unsaved-guard-dialog, .cms-banner-stack, dialog, [role="dialog"], [role="alertdialog"], [role="search"]';
+
+  var NON_COPY_INPUT_TYPES = {
+    hidden: true,
+    number: true,
+    date: true,
+    "datetime-local": true,
+    time: true,
+    month: true,
+    week: true,
+    url: true,
+    email: true,
+    tel: true,
+    color: true,
+    range: true,
+    checkbox: true,
+    radio: true,
+    file: true,
+    submit: true,
+    button: true,
+    reset: true,
+    image: true,
+    search: true,
+    password: true
+  };
+
+  var NON_COPY_KEY_LEAF_RE =
+    /^(?:id|slug|sku|skus|squareSku|squareSkus|mpn|url|href|link|image|images|photo|photos|video|videos|src|path|file|icon|email|handle|code|color|hex|date|startDate|endDate|publishedAt|time|month|year|price|originalPrice|priceDelta|stock|rating|count|step|order|weight|sortOrder|priority|hash|checksum|key)$|(?:Id|Slug|Url|URL|Href|Link|Image|Photo|Src|Path|File|Email|Sku|SKU|Color|Hex|Hash|Checksum)$/;
+
+  var COPY_KEY_ALLOW_RE = /(?:Alt|estimatedBatchDate)$/;
+
+  function extractKeyPath(el) {
+    if (!el) return "";
+    if (typeof el.getAttribute === "function") {
+      var direct = el.getAttribute("data-key-path");
+      if (direct) return String(direct).trim();
+    }
+    if (typeof el.closest === "function") {
+      var carrier = el.closest("[data-key-path]");
+      if (carrier && typeof carrier.getAttribute === "function") {
+        return String(carrier.getAttribute("data-key-path") || "").trim();
       }
     }
-    return found;
+    return "";
+  }
+
+  function isNonCopyKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return false;
+    var parts = keyPath.split(".").filter(function (part) {
+      return part !== "" && !/^\d+$/.test(part);
+    });
+    if (!parts.length) return false;
+    var leaf = parts[parts.length - 1];
+    if (COPY_KEY_ALLOW_RE.test(leaf)) return false;
+    if (NON_COPY_KEY_LEAF_RE.test(leaf)) return true;
+    for (var i = 0; i < parts.length - 1; i++) {
+      if (parts[i] === "squareSkus") return true;
+    }
+    return false;
+  }
+
+  function isElementHidden(el) {
+    if (!el) return true;
+    if (el.hidden) return true;
+    if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") {
+      return true;
+    }
+    if (typeof el.closest === "function" && el.closest('[hidden], [aria-hidden="true"]')) {
+      return true;
+    }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.getComputedStyle === "function" &&
+      typeof Element !== "undefined" &&
+      el instanceof Element
+    ) {
+      try {
+        var style = window.getComputedStyle(el);
+        if (style && (style.display === "none" || style.visibility === "hidden")) {
+          return true;
+        }
+      } catch (e) {
+        // Ignore computed-style errors on detached nodes
+      }
+    }
+    return false;
+  }
+
+  function isNonCopyControl(el, keyPath) {
+    if (!el) return true;
+    if (typeof el.closest === "function" && el.closest(NON_COPY_CONTAINER_SELECTOR)) {
+      return true;
+    }
+    if (isElementHidden(el)) return true;
+    if (el.disabled || el.readOnly) return true;
+
+    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    var role =
+      typeof el.getAttribute === "function"
+        ? String(el.getAttribute("role") || "").toLowerCase()
+        : "";
+    if (role === "combobox" || role === "searchbox" || role === "spinbutton") {
+      return true;
+    }
+
+    if (tag === "INPUT") {
+      var inputType =
+        (typeof el.getAttribute === "function" ? el.getAttribute("type") : null) || el.type || "";
+      var normalizedType = String(inputType).toLowerCase().trim();
+      if (normalizedType && NON_COPY_INPUT_TYPES[normalizedType]) {
+        return true;
+      }
+    }
+
+    var resolvedKeyPath = typeof keyPath === "string" ? keyPath : extractKeyPath(el);
+    if (resolvedKeyPath && isNonCopyKeyPath(resolvedKeyPath)) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function readControlText(el) {
+    if (!el) return "";
+    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || typeof el.value === "string") {
+      return String(el.value || "");
+    }
+    if (typeof el.innerText === "string" && el.innerText.trim()) {
+      return el.innerText;
+    }
+    if (typeof el.textContent === "string") {
+      return el.textContent;
+    }
+    return "";
+  }
+
+  function cleanFieldLabel(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    return raw
+      .replace(ISOLATE, "")
+      .replace(/\s*(?:\*|Required|Optional)\s*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function humanizeKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return "";
+    var parts = keyPath.split(".").filter(function (part) {
+      return part !== "" && !/^\d+$/.test(part);
+    });
+    if (!parts.length) return "";
+    var leaf = parts[parts.length - 1];
+    var spaced = leaf
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .trim();
+    if (!spaced) return "";
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+  }
+
+  var GENERIC_CONTROL_LABEL_RE = /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
+
+  function resolveControlLabel(el, scope) {
+    if (!el) return "";
+    var root = scope || (typeof document !== "undefined" ? document : null);
+
+    if (typeof el.getAttribute === "function") {
+      var ariaLabel = cleanFieldLabel(el.getAttribute("aria-label") || "");
+      if (ariaLabel && !GENERIC_CONTROL_LABEL_RE.test(ariaLabel)) {
+        return ariaLabel;
+      }
+      var labelledBy = el.getAttribute("aria-labelledby");
+      if (labelledBy && root && typeof root.getElementById === "function") {
+        var ids = String(labelledBy).trim().split(/\s+/);
+        var parts = [];
+        for (var i = 0; i < ids.length; i++) {
+          var ref = root.getElementById(ids[i]);
+          var refText = ref ? cleanFieldLabel(ref.textContent || "") : "";
+          if (refText) parts.push(refText);
+        }
+        if (parts.length) return parts.join(" ");
+      }
+      var id = el.id || el.getAttribute("id");
+      if (id && root && typeof root.querySelector === "function") {
+        var escapedId = String(id).replace(/["\\]/g, "\\$&");
+        var explicitLabel = root.querySelector('label[for="' + escapedId + '"]');
+        var explicitText = explicitLabel ? cleanFieldLabel(explicitLabel.textContent || "") : "";
+        if (explicitText) return explicitText;
+      }
+    }
+
+    if (typeof el.closest === "function") {
+      var container =
+        el.closest("[data-key-path]") || el.closest('section, [role="group"], .field');
+      if (container && typeof container.querySelector === "function") {
+        var titleEl =
+          container.querySelector("h4, label") || container.querySelector("header");
+        var titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
+        if (titleText) return titleText;
+      }
+    }
+
+    var keyPath = extractKeyPath(el);
+    return keyPath ? humanizeKeyPath(keyPath) : "";
   }
 
   /**
-   * Non-blocking heads-up for Savanna while editing Product name / description:
-   * mirrors the core terms `claims-review.js` checks after saving, so risky
-   * wording stands out immediately instead of later on GitHub. Never alters
-   * text or stops Save.
+   * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
+   * runs the shared 68-rule copy-claims engine across all visible copy inputs,
+   * textareas, and rich-text/Markdown editors, skipping non-copy controls and
+   * overlays. Reports matched phrases and human-readable field labels, and
+   * never alters text or stops Save.
    */
-  function inspectProductClaimInputs(root, hash) {
-    if (!isProductEditorRoute(hash)) return "";
+  function inspectEditorClaimInputs(root, hash) {
+    if (!isEntryEditorRoute(hash)) return "";
     var scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return "";
+    var rules = getCopyClaimsRules();
+    var looksLikeCopy =
+      rules && typeof rules.looksLikeCopy === "function"
+        ? rules.looksLikeCopy
+        : function (v) {
+            return String(v || "").trim().length >= 2;
+          };
 
     var fields = [];
     var seen = [];
     function pushField(el) {
       if (!el || seen.indexOf(el) !== -1) return;
-      if (el.closest && el.closest("#fulfillment-workspace, #unsaved-guard-dialog")) return;
+      if (
+        el.parentElement &&
+        typeof el.parentElement.closest === "function" &&
+        el.parentElement.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]')
+      ) {
+        return;
+      }
+      var keyPath = extractKeyPath(el);
+      if (isNonCopyControl(el, keyPath)) return;
       seen.push(el);
       fields.push(el);
     }
 
-    var keyed = scope.querySelectorAll(
-      '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
+    var controls = scope.querySelectorAll(
+      'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]'
     );
-    for (var i = 0; i < keyed.length; i++) pushField(keyed[i]);
+    for (var i = 0; i < controls.length; i++) {
+      pushField(controls[i]);
+    }
 
     if (!fields.length) {
-      var sections = scope.querySelectorAll('section, [role="group"], .field');
-      for (var s = 0; s < sections.length; s++) {
-        var sec = sections[s];
-        if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
-          continue;
-        }
-        var titleEl =
-          sec.querySelector && (sec.querySelector("h4, label") || sec.querySelector("header"));
-        var labelText = titleEl
-          ? (titleEl.textContent || "")
-              .replace(ISOLATE, "")
-              .replace(/\s*(?:\*|Required)\s*$/i, "")
-              .trim()
-          : "";
-        if (labelText === "Product name" || labelText === "Product description") {
-          var control =
-            sec.querySelector && sec.querySelector('textarea, input[type="text"], input');
-          pushField(control);
-        }
+      var legacyKeyed = scope.querySelectorAll(
+        '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
+      );
+      for (var k = 0; k < legacyKeyed.length; k++) {
+        pushField(legacyKeyed[k]);
       }
     }
 
     var hits = [];
+    var fieldLabels = [];
     for (var f = 0; f < fields.length; f++) {
-      var val = String(fields[f].value || "");
+      var control = fields[f];
+      var val = readControlText(control);
+      if (!looksLikeCopy(val)) continue;
       var matched = findClaimTermsInText(val);
+      if (!matched.length) continue;
       for (var m = 0; m < matched.length; m++) {
         if (hits.indexOf(matched[m]) === -1) hits.push(matched[m]);
       }
+      var label = resolveControlLabel(control, scope);
+      if (label && fieldLabels.indexOf(label) === -1) {
+        fieldLabels.push(label);
+      }
     }
     if (!hits.length) return "";
-    var shown = hits.slice(0, 4).map(function (t) {
+
+    var shownTerms = hits.slice(0, 4).map(function (t) {
       return '"' + t + '"';
     });
-    var more = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    var moreTerms = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+
+    var fieldClause = "";
+    if (fieldLabels.length) {
+      var shownFields = fieldLabels.slice(0, 4);
+      var moreFields =
+        fieldLabels.length > 4 ? " (+ " + (fieldLabels.length - 4) + " more)" : "";
+      fieldClause = " in " + shownFields.join(", ") + moreFields;
+    }
+
     return (
       "Claims heads-up (still lets you save): " +
-      shown.join(", ") +
-      more +
-      " can read as a health or bug-repellent claim. Describe what it is, how it smells, or how it feels instead."
+      shownTerms.join(", ") +
+      moreTerms +
+      fieldClause +
+      " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead."
     );
   }
 
-  function syncClaimsWarningBanner() {
-    if (typeof document === "undefined") return;
-    var banner = document.getElementById("cms-claims-banner");
+  function inspectProductClaimInputs(root, hash) {
+    return inspectEditorClaimInputs(root, hash);
+  }
+
+  function syncClaimsWarningBanner(root, hash) {
+    if (claimsScanTimer) {
+      clearTimeout(claimsScanTimer);
+      claimsScanTimer = null;
+    }
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.getElementById !== "function") return;
+    var banner = scope.getElementById("cms-claims-banner");
     if (!banner) return;
-    var warning = inspectProductClaimInputs(document);
+    var warning = inspectEditorClaimInputs(scope, hash);
     if (warning) {
       if (banner.textContent !== warning) banner.textContent = warning;
-      banner.hidden = false;
+      if (banner.hidden !== false) banner.hidden = false;
     } else {
-      banner.textContent = "";
-      banner.hidden = true;
+      if (banner.textContent !== "") banner.textContent = "";
+      if (banner.hidden !== true) banner.hidden = true;
     }
+  }
+
+  function scheduleClaimsWarningBanner(delayMs, root, hash) {
+    if (typeof setTimeout !== "function") {
+      syncClaimsWarningBanner(root, hash);
+      return;
+    }
+    if (claimsScanTimer) {
+      clearTimeout(claimsScanTimer);
+      claimsScanTimer = null;
+    }
+    var wait = typeof delayMs === "number" && delayMs >= 0 ? delayMs : CLAIMS_SCAN_DEBOUNCE_MS;
+    claimsScanTimer = setTimeout(function () {
+      claimsScanTimer = null;
+      syncClaimsWarningBanner(root, hash);
+    }, wait);
   }
 
   var preSaveBannerState = {
@@ -2280,6 +2838,7 @@
   }
 
   var PENDING_PRODUCT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+  var PENDING_JOURNAL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
   var PENDING_SINGLETON_FILES = {
     storeConfig: "assets/data/catalog-config.json",
     reviews: "assets/data/site-reviews.json",
@@ -2290,6 +2849,8 @@
     return {
       productsById: {},
       deletedProductIds: {},
+      journalPostsById: {},
+      deletedJournalIds: {},
       storeConfig: null,
       reviews: null,
       content: null
@@ -2323,6 +2884,16 @@
         kind: "products",
         slug: slug,
         path: "assets/data/products/" + slug + ".json"
+      };
+    }
+
+    if (rest.indexOf("journal/") === 0) {
+      var journalSlug = rest.slice("journal/".length);
+      if (!PENDING_JOURNAL_SLUG_RE.test(journalSlug)) return null;
+      return {
+        kind: "journal",
+        slug: journalSlug,
+        path: "assets/data/journal/" + journalSlug + ".json"
       };
     }
 
@@ -2392,7 +2963,7 @@
       return null;
     }
     if (!parsed || typeof parsed !== "object") return null;
-    if (target && target.kind === "products") {
+    if (target && (target.kind === "products" || target.kind === "journal")) {
       if (Array.isArray(parsed)) return null;
       if (!parsed.id && target.slug) {
         parsed = Object.assign({}, parsed, { id: target.slug });
@@ -2417,7 +2988,7 @@
             var missingEntry = {
               kind: target.kind,
               slug: target.slug,
-              deleted: target.kind === "products",
+              deleted: target.kind === "products" || target.kind === "journal",
               data: null,
               failed: false
             };
@@ -2557,6 +3128,73 @@
       mergedDrafts.push(mergedDraftsById[draftIds[m]]);
     }
 
+    var rawLiveJournal = liveExtra ? liveExtra.journalRefsJson : null;
+    var baseJournalPosts =
+      rawLiveJournal && Array.isArray(rawLiveJournal.posts)
+        ? rawLiveJournal.posts
+        : Array.isArray(rawLiveJournal)
+          ? rawLiveJournal
+          : [];
+    var mergedJournalPosts = [];
+    var journalIndexById = {};
+    for (var jIdx = 0; jIdx < baseJournalPosts.length; jIdx++) {
+      var jPost = baseJournalPosts[jIdx];
+      if (!jPost) continue;
+      if (jPost.id) journalIndexById[jPost.id] = mergedJournalPosts.length;
+      mergedJournalPosts.push(jPost);
+    }
+
+    function removeLiveJournalPost(id) {
+      if (!id || !Object.prototype.hasOwnProperty.call(journalIndexById, id)) return;
+      mergedJournalPosts[journalIndexById[id]] = null;
+      delete journalIndexById[id];
+    }
+
+    function upsertLiveJournalPost(id, item) {
+      if (Object.prototype.hasOwnProperty.call(journalIndexById, id)) {
+        mergedJournalPosts[journalIndexById[id]] = item;
+      } else {
+        journalIndexById[id] = mergedJournalPosts.length;
+        mergedJournalPosts.push(item);
+      }
+    }
+
+    function applyJournalOverlay(overlay) {
+      if (!overlay || typeof overlay !== "object") return;
+      if (overlay.deletedJournalIds && typeof overlay.deletedJournalIds === "object") {
+        var delJIds = Object.keys(overlay.deletedJournalIds);
+        for (var dj = 0; dj < delJIds.length; dj++) {
+          var delJId = delJIds[dj];
+          if (!overlay.deletedJournalIds[delJId]) continue;
+          removeLiveJournalPost(delJId);
+        }
+      }
+      var jMap = overlay.journalPostsById;
+      if (!jMap || typeof jMap !== "object") return;
+      var jIds = Object.keys(jMap);
+      for (var jk = 0; jk < jIds.length; jk++) {
+        var jId = jIds[jk];
+        var jItem = jMap[jId];
+        if (!jItem || typeof jItem !== "object") continue;
+        if (jItem.draft === true) {
+          removeLiveJournalPost(jId);
+        } else {
+          upsertLiveJournalPost(
+            jId,
+            jItem.id ? jItem : Object.assign({}, jItem, { id: jId })
+          );
+        }
+      }
+    }
+
+    applyJournalOverlay(pending);
+    applyJournalOverlay(session);
+
+    var finalJournalPosts = [];
+    for (var jp = 0; jp < mergedJournalPosts.length; jp++) {
+      if (mergedJournalPosts[jp]) finalJournalPosts.push(mergedJournalPosts[jp]);
+    }
+
     var mergedProductsJson = live.productsJson
       ? Object.assign({}, live.productsJson, { products: finalProducts })
       : finalProducts.length > 0
@@ -2567,10 +3205,14 @@
     var mergedContentJson = session.content || pending.content || live.contentJson;
     var mergedExtraPayloads = liveExtra
       ? Object.assign({}, liveExtra, {
-          draftProductRefsJson: { drafts: mergedDrafts }
+          draftProductRefsJson: { drafts: mergedDrafts },
+          journalRefsJson: { posts: finalJournalPosts }
         })
-      : mergedDrafts.length > 0
-        ? { draftProductRefsJson: { drafts: mergedDrafts } }
+      : mergedDrafts.length > 0 || finalJournalPosts.length > 0
+        ? {
+            draftProductRefsJson: { drafts: mergedDrafts },
+            journalRefsJson: { posts: finalJournalPosts }
+          }
         : null;
 
     return buildValidationContextFromPayloads(
@@ -2687,6 +3329,15 @@
           } else if (entry.data && entry.data.id) {
             nextOverlay.productsById[entry.data.id] = entry.data;
           }
+        } else if (entry.kind === "journal") {
+          if (entry.deleted && entry.slug) {
+            nextOverlay.deletedJournalIds[entry.slug] = true;
+          } else if (entry.data && (entry.data.id || entry.slug)) {
+            var journalEntryId = entry.data.id || entry.slug;
+            nextOverlay.journalPostsById[journalEntryId] = entry.data.id
+              ? entry.data
+              : Object.assign({}, entry.data, { id: journalEntryId });
+          }
         } else if (entry.data) {
           if (entry.kind === "storeConfig") nextOverlay.storeConfig = entry.data;
           else if (entry.kind === "reviews") nextOverlay.reviews = entry.data;
@@ -2753,6 +3404,19 @@
       if (typeof plainData.id === "string" && plainData.id.trim()) {
         sessionValidationOverlay.productsById[plainData.id.trim()] = plainData;
         delete sessionValidationOverlay.deletedProductIds[plainData.id.trim()];
+      }
+    } else if (target === "journal") {
+      var journalId =
+        typeof plainData.id === "string" && plainData.id.trim()
+          ? plainData.id.trim()
+          : typeof plainData.title === "string" && plainData.title.trim()
+            ? slugifyProductId(plainData.title)
+            : "";
+      if (journalId) {
+        sessionValidationOverlay.journalPostsById[journalId] = plainData.id
+          ? plainData
+          : Object.assign({}, plainData, { id: journalId });
+        delete sessionValidationOverlay.deletedJournalIds[journalId];
       }
     } else if (target === "storeConfig") {
       sessionValidationOverlay.storeConfig = plainData;
@@ -3140,7 +3804,11 @@
     dismissSendForReviewDialog();
     syncFulfillmentLink();
     syncVariantValidationBanner();
-    syncClaimsWarningBanner();
+    if (!isEntryEditorRoute()) {
+      syncClaimsWarningBanner();
+    } else {
+      scheduleClaimsWarningBanner();
+    }
     hideJournalWhenOff();
     renameJargon();
     applyHelpfulTooltips();
@@ -3193,6 +3861,7 @@
     requestAnimationFrame(function () {
       scheduled = false;
       rename();
+      syncTrackedEditorState();
     });
   }
 
@@ -3565,6 +4234,8 @@
           : "";
 
     if (result.errors && result.errors.length > 0) {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
       if (banner) {
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
@@ -3613,10 +4284,15 @@
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
-    if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
+    if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id
+    ) {
       var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
-      if (slug && typeof slug === "string") {
-        plainData = Object.assign({}, plainData, { id: slug });
+      if (slug && typeof slug === "string" && slug.trim()) {
+        plainData = Object.assign({}, plainData, { id: slug.trim() });
       }
     }
 
@@ -3740,6 +4416,17 @@
     return true;
   }
 
+  function registerPostSaveLeaveHandler(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "postSave",
+      handler: handlePostSaveLeave
+    });
+    postSaveListenerRegistered = true;
+    return true;
+  }
+
   var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0";
   var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
 
@@ -3796,6 +4483,7 @@
     registerDecimalNormalizer();
     registerProductIdSync();
     registerPreSaveValidator();
+    registerPostSaveLeaveHandler();
     loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
@@ -3811,12 +4499,31 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      window.addEventListener("hashchange", function () {
+        if (!isEntryEditorRoute()) {
+          syncClaimsWarningBanner();
+        } else {
+          scheduleClaimsWarningBanner();
+        }
+      });
       document.addEventListener("input", clearPreSaveBannerOnEdit, true);
       document.addEventListener("change", clearPreSaveBannerOnEdit, true);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
-      document.addEventListener("input", syncClaimsWarningBanner, true);
-      document.addEventListener("change", syncClaimsWarningBanner, true);
+      document.addEventListener(
+        "input",
+        function () {
+          scheduleClaimsWarningBanner();
+        },
+        true
+      );
+      document.addEventListener(
+        "change",
+        function () {
+          scheduleClaimsWarningBanner();
+        },
+        true
+      );
     });
   }
 
@@ -3833,7 +4540,13 @@
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
+      inspectEditorClaimInputs: inspectEditorClaimInputs,
       inspectProductClaimInputs: inspectProductClaimInputs,
+      syncClaimsWarningBanner: syncClaimsWarningBanner,
+      scheduleClaimsWarningBanner: scheduleClaimsWarningBanner,
+      isNonCopyControl: isNonCopyControl,
+      resolveControlLabel: resolveControlLabel,
+      CLAIMS_SCAN_DEBOUNCE_MS: CLAIMS_SCAN_DEBOUNCE_MS,
       toPlainValue: toPlainValue,
       resolvePreSaveTarget: resolvePreSaveTarget,
       resolvePendingBranchTarget: resolvePendingBranchTarget,
@@ -3854,7 +4567,18 @@
       handlePreSaveSyncProductId: handlePreSaveSyncProductId,
       registerProductIdSync: registerProductIdSync,
       registerPreSaveValidator: registerPreSaveValidator,
+      registerPostSaveLeaveHandler: registerPostSaveLeaveHandler,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
+      normalizePendingExit: normalizePendingExit,
+      armPendingSaveAndLeave: armPendingSaveAndLeave,
+      clearPendingSaveAndLeave: clearPendingSaveAndLeave,
+      completePendingSaveAndLeave: completePendingSaveAndLeave,
+      handlePostSaveLeave: handlePostSaveLeave,
+      executePendingExit: executePendingExit,
+      syncTrackedEditorState: syncTrackedEditorState,
+      shouldInterceptHashNavigation: shouldInterceptHashNavigation,
+      getUnsavedGuardState: getUnsavedGuardState,
+      resetUnsavedGuardState: resetUnsavedGuardState,
       sanitizeViewportContent: sanitizeViewportContent,
       restoreZoomableViewport: restoreZoomableViewport,
       observeViewportMeta: observeViewportMeta,
