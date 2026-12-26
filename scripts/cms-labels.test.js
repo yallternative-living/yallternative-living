@@ -318,12 +318,87 @@ assert.strictEqual(
   true,
   "ingredients list must be collapsed by default to keep product forms scannable"
 );
+assert.strictEqual(
+  ingredientsField.summary,
+  "{{fields.ingredient}}",
+  "ingredients list must define summary '{{fields.ingredient}}'"
+);
+assert.deepStrictEqual(
+  ingredientsField.field,
+  { name: "ingredient", label: "Ingredient", widget: "string" },
+  "ingredients list must declare a single child string field to prevent comma-splitting blends"
+);
 const keywordsField = productsCollection.fields.find((f) => f.name === "keywords");
 assert.strictEqual(
   keywordsField && keywordsField.collapsed,
   true,
   "keywords list must be collapsed by default"
 );
+assert.strictEqual(
+  keywordsField && keywordsField.summary,
+  "{{fields.keyword}}",
+  "keywords list must define summary '{{fields.keyword}}'"
+);
+assert.deepStrictEqual(
+  keywordsField && keywordsField.field,
+  { name: "keyword", label: "Keyword", widget: "string" },
+  "keywords list must declare a single child string field for row-based editing"
+);
+
+// Recursive schema guard: every widget: list in admin/config.yml must declare
+// field, fields, or types so Sveltia CMS never falls back to a comma-delimited input.
+{
+  const bareListPaths = [];
+  let inspectedListWidgets = 0;
+
+  const inspectFields = (fields, prefix) => {
+    if (!Array.isArray(fields)) return;
+    for (const f of fields) {
+      if (!f || typeof f !== "object") continue;
+      const fieldPath = prefix ? `${prefix}.${f.name || "<unnamed>"}` : f.name || "<unnamed>";
+      if (f.widget === "list") {
+        inspectedListWidgets += 1;
+        if (!f.field && !f.fields && !f.types) {
+          bareListPaths.push(fieldPath);
+        }
+      }
+      if (f.field) inspectFields([f.field], fieldPath);
+      if (f.fields) inspectFields(f.fields, fieldPath);
+      if (Array.isArray(f.types)) {
+        for (const t of f.types) {
+          if (t && t.fields) inspectFields(t.fields, `${fieldPath}[${t.name || "<unnamed>"}]`);
+        }
+      }
+    }
+  };
+
+  for (const col of config.collections || []) {
+    if (!col) continue;
+    if (col.fields) inspectFields(col.fields, `collections.${col.name}`);
+    if (Array.isArray(col.files)) {
+      for (const file of col.files) {
+        if (file && file.fields) {
+          inspectFields(file.fields, `collections.${col.name}.${file.name}`);
+        }
+      }
+    }
+  }
+  for (const singleton of config.singletons || []) {
+    if (singleton && singleton.fields) {
+      inspectFields(singleton.fields, `singletons.${singleton.name}`);
+    }
+  }
+
+  assert(
+    inspectedListWidgets >= 20,
+    `Expected recursive bare-list guard to inspect >= 20 list widgets, found ${inspectedListWidgets}`
+  );
+  assert.deepStrictEqual(
+    bareListPaths,
+    [],
+    `Found bare widget: list field(s) omitting field/fields/types in admin/config.yml: ${bareListPaths.join(", ")}`
+  );
+}
 assert(
   productsCollection.view_filters.some((f) => f.label === "Low Stock (1–5)"),
   "products collection must include a Low Stock (1–5) view filter"
@@ -513,6 +588,132 @@ assert.deepStrictEqual(unknownNames, [], "every name on the help page is one the
 [...helpHtml.matchAll(/href="#([\w-]+)"/g)].forEach((m) => {
   assert(helpHtml.includes(`id="${m[1]}"`), `the help page's #${m[1]} link goes somewhere`);
 });
+
+const helpNameSet = new Set(helpNames);
+for (const requiredHelpLabel of [
+  "Save as draft",
+  "Drafts",
+  "Reply from Savanna",
+  "Customer photos"
+]) {
+  assert(
+    helpNameSet.has(requiredHelpLabel),
+    `admin/help.html must document <b>${requiredHelpLabel}</b>`
+  );
+}
+
+/* Validate CMS navigation paths in docs/EDITING-GUIDE.md against labels from
+   admin/config.yml and admin UI screens, while ignoring external UI paths
+   (e.g. Stripe → ..., Square Dashboard → ...). */
+const editingGuide = fs.readFileSync(path.join(ROOT, "docs/EDITING-GUIDE.md"), "utf8");
+for (const staleString of [
+  "⚙️ Site Settings",
+  "Site settings → Shop",
+  "Live Instagram Feed",
+  "Sign in to the CMS"
+]) {
+  assert(
+    !editingGuide.includes(staleString),
+    `docs/EDITING-GUIDE.md must not contain stale string "${staleString}"`
+  );
+}
+
+const cmsLabelsSource = fs.readFileSync(path.join(ROOT, "admin/cms-labels.js"), "utf8");
+const cmsRoots = new Set(["Orders & Fulfillment"]);
+for (const entry of [...(config.collections || []), ...(config.singletons || [])]) {
+  if (typeof entry.label === "string") cmsRoots.add(screenText(entry.label));
+}
+const cmsRootsLower = new Map([...cmsRoots].map((r) => [r.toLowerCase(), r]));
+const allOnScreenLabels = [...onScreen];
+const isKnownCmsLabel = (label) => {
+  if (
+    onScreen.has(label) ||
+    adminScreens.includes(label) ||
+    cmsLabelsSource.includes(`"${label}"`)
+  ) {
+    return true;
+  }
+  if (label.endsWith("…")) {
+    const prefix = label.slice(0, -1).trim();
+    return prefix.length > 0 && allOnScreenLabels.some((candidate) => candidate.startsWith(prefix));
+  }
+  return false;
+};
+
+const guidePathsChecked = [];
+const unknownGuideSegments = [];
+
+// 1. Check inline bold/parenthesized CMS paths (allowing soft line wraps).
+const rootAlternation = [...cmsRoots]
+  .map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("|");
+const boldGuidePaths = [...editingGuide.matchAll(/\*\*([^*]+?(?:→|->)[^*]+?)\*\*/g)].map((m) =>
+  m[1].replace(/\s+/g, " ").trim()
+);
+for (const rawBold of boldGuidePaths) {
+  const rootMatch = rawBold.match(new RegExp(`(${rootAlternation})\\s*(?:→|->)\\s*(.+)$`, "i"));
+  if (!rootMatch) continue;
+  const segments = [rootMatch[1], ...rootMatch[2].split(/\s*(?:→|->)\s*/)]
+    .map((s) => s.replace(/[):.,]+$/, "").trim())
+    .filter(Boolean);
+  guidePathsChecked.push(segments.join(" → "));
+  const canonicalRoot = cmsRootsLower.get(segments[0].toLowerCase());
+  if (!canonicalRoot || canonicalRoot !== segments[0]) {
+    unknownGuideSegments.push(`${segments[0]} (expected ${canonicalRoot || "known CMS root"})`);
+  }
+  for (const seg of segments.slice(1)) {
+    if (!isKnownCmsLabel(seg)) {
+      unknownGuideSegments.push(`${segments.join(" → ")} -> "${seg}"`);
+    }
+  }
+}
+
+// 2. Check backtick-segmented CMS paths (e.g. Quick Reference & settings tables).
+for (const line of editingGuide.split("\n")) {
+  if (!line.includes("→") && !line.includes("->")) continue;
+  const cells = line.startsWith("|") ? line.split("|").map((c) => c.trim()) : [line];
+  for (const cell of cells) {
+    if (!cell.includes("`") || (!cell.includes("→") && !cell.includes("->"))) continue;
+    const rootTickRe = new RegExp(`\`(${rootAlternation})\`\\s*(?:→|->)`, "gi");
+    let m;
+    while ((m = rootTickRe.exec(cell)) !== null) {
+      // Skip matches that appear mid-chain after an external root (e.g. Stripe → `Products` → ...).
+      const beforeMatch = cell.slice(0, m.index).trimEnd();
+      if (beforeMatch.endsWith("→") || beforeMatch.endsWith("->")) continue;
+      const tail = cell.slice(m.index);
+      const rawSegments = tail.split(/\s*(?:→|->)\s*/);
+      const rootText = m[1].trim();
+      const canonicalRoot = cmsRootsLower.get(rootText.toLowerCase());
+      const parsedLabels = [rootText];
+      if (!canonicalRoot || canonicalRoot !== rootText) {
+        unknownGuideSegments.push(`${rootText} (expected ${canonicalRoot || "known CMS root"})`);
+      }
+      for (const seg of rawSegments.slice(1)) {
+        // Strip parenthetical notes outside backticks (e.g. "(add option with `priceDelta`)")
+        // without stripping parentheses inside label names like `Variants (Sizes / Scents)`.
+        const outsideParen = seg.replace(/\s+\([^`]*`[^`]*`[^)]*\)/g, "");
+        for (const tick of outsideParen.matchAll(/`([^`]+)`/g)) {
+          const label = screenText(tick[1]);
+          parsedLabels.push(label);
+          if (!isKnownCmsLabel(label)) {
+            unknownGuideSegments.push(`${tail.trim()} -> "${label}"`);
+          }
+        }
+      }
+      guidePathsChecked.push(parsedLabels.join(" → "));
+    }
+  }
+}
+
+assert(
+  guidePathsChecked.length >= 15,
+  `docs/EDITING-GUIDE.md path check must validate at least 15 CMS paths (checked ${guidePathsChecked.length})`
+);
+assert.deepStrictEqual(
+  unknownGuideSegments,
+  [],
+  "every CMS navigation path segment in docs/EDITING-GUIDE.md must match an on-screen label"
+);
 
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),
@@ -1110,9 +1311,10 @@ assert(
   "401 error message must instruct owner to sign in again"
 );
 assert(
-  classifyPublishError(403).includes("Sign In with GitHub") &&
-    classifyPublishError(403).includes("Contents: Read & write"),
-  "403 error message must point users to Sign In with GitHub or Contents: Read & write"
+  classifyPublishError(403).includes("GitHub account that owns the shop") &&
+    !classifyPublishError(403).includes("Contents: Read & write") &&
+    !/personal access token/i.test(classifyPublishError(403)),
+  "403 error message must give plain wrong-account guidance without mentioning PATs or Contents: Read & write"
 );
 
 assert.strictEqual(
@@ -1611,6 +1813,110 @@ assert.deepStrictEqual(
   "site.instagramFeedId must show conditionally only when enableSocialFeed is true"
 );
 
+// Native Sveltia condition guards on email delay and promo prompt inputs
+const usageDelayField = byName(siteFields, "usageGuideDelayDays");
+assert.deepStrictEqual(
+  usageDelayField && usageDelayField.condition,
+  { field: "enableUsageGuideEmails", eq: true },
+  "site.usageGuideDelayDays must show conditionally only when enableUsageGuideEmails is true"
+);
+const replenishmentDelayField = byName(siteFields, "replenishmentDelayDays");
+assert.deepStrictEqual(
+  replenishmentDelayField && replenishmentDelayField.condition,
+  { field: "enableReplenishmentEmails", eq: true },
+  "site.replenishmentDelayDays must show conditionally only when enableReplenishmentEmails is true"
+);
+const promoPromptField = byName(siteFields, "promoCodePrompt");
+assert.deepStrictEqual(
+  promoPromptField && promoPromptField.condition,
+  { field: "enablePromoCodes", eq: true },
+  "site.promoCodePrompt must show conditionally only when enablePromoCodes is true"
+);
+
+// enableMarketReminders uses customer prefix and sits contiguously with customer email switches
+const marketRemindersField = byName(siteFields, "enableMarketReminders");
+assert.strictEqual(
+  marketRemindersField && marketRemindersField.label,
+  "Emails to customers · Remind subscribers before a market",
+  "site.enableMarketReminders must use the 'Emails to customers ·' label prefix"
+);
+const visibleSiteFields = siteFields.filter((f) => f && f.widget !== "hidden");
+const customerEmailIndices = visibleSiteFields
+  .map((f, idx) =>
+    typeof f.label === "string" && f.label.startsWith("Emails to customers ·") ? idx : -1
+  )
+  .filter((idx) => idx !== -1);
+assert.strictEqual(
+  customerEmailIndices.length,
+  5,
+  "Expected 5 'Emails to customers ·' fields in content.site"
+);
+assert.strictEqual(
+  customerEmailIndices[customerEmailIndices.length - 1] - customerEmailIndices[0] + 1,
+  customerEmailIndices.length,
+  "All 'Emails to customers ·' fields must sit in one contiguous block"
+);
+const customerEmailNames = customerEmailIndices.map((idx) => visibleSiteFields[idx].name);
+for (const expectedName of [
+  "enableUsageGuideEmails",
+  "usageGuideDelayDays",
+  "enableReplenishmentEmails",
+  "replenishmentDelayDays",
+  "enableMarketReminders"
+]) {
+  assert(
+    customerEmailNames.includes(expectedName),
+    `Customer email block must include ${expectedName}`
+  );
+}
+
+// enablePromoCodes and promoCodePrompt sit contiguously in the Shop toggle group
+const shopIndices = visibleSiteFields
+  .map((f, idx) =>
+    typeof f.label === "string" && (f.label.startsWith("Shop ·") || f.label.startsWith("Rewards ·"))
+      ? idx
+      : -1
+  )
+  .filter((idx) => idx !== -1);
+assert(shopIndices.length >= 14, "Expected at least 14 Shop/Rewards fields in content.site");
+assert.strictEqual(
+  shopIndices[shopIndices.length - 1] - shopIndices[0] + 1,
+  shopIndices.length,
+  "All 'Shop ·' (and conditional 'Rewards ·') fields must sit contiguously"
+);
+const shopFieldNames = shopIndices.map((idx) => visibleSiteFields[idx].name);
+assert(
+  shopFieldNames.includes("enablePromoCodes") && shopFieldNames.includes("promoCodePrompt"),
+  "enablePromoCodes and promoCodePrompt must sit inside the contiguous Shop toggle group"
+);
+
+// Preserve all 9 hidden integration keys in content.site and 3 hidden operational keys in site.automations
+for (const hiddenSiteKey of [
+  "stripePublishableKey",
+  "turnstileSiteKey",
+  "kitFormAction",
+  "tawkToPropertyId",
+  "tawkToWidgetId",
+  "formspreeContactId",
+  "formspreeReviewId",
+  "formspreeRestockId",
+  "umamiWebsiteId"
+]) {
+  const hf = byName(siteFields, hiddenSiteKey);
+  assert(
+    hf && hf.widget === "hidden",
+    `content.site.${hiddenSiteKey} must remain declared with widget: hidden`
+  );
+}
+const automationsObject = byName(siteFields, "automations");
+for (const hiddenAutoKey of ["lowStockThreshold", "orderDigestHour", "marketReminderHour"]) {
+  const haf = byName(automationsObject && automationsObject.fields, hiddenAutoKey);
+  assert(
+    haf && haf.widget === "hidden",
+    `content.site.automations.${hiddenAutoKey} must remain declared with widget: hidden`
+  );
+}
+
 const dispatchField = byName(siteFields, "dispatch");
 assert(
   dispatchField &&
@@ -1651,6 +1957,7 @@ assert(
 );
 
 const cmsPublishYml = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+const cmsCompileJs = fs.readFileSync(path.join(ROOT, "scripts/cms-compile.js"), "utf8");
 assert(
   !configYmlText.includes("not iPhone .HEIC") && !configYmlText.includes("export it as JPG first"),
   "No manual .HEIC conversion warnings left in admin/config.yml"
@@ -1659,8 +1966,11 @@ assert(
   cmsPublishYml.includes("assets/data/social-feed.json") &&
     cmsPublishYml.includes("*.webp") &&
     !cmsPublishYml.includes("optimize-images.js --check") &&
-    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 2,
-  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and compile steps"
+    !cmsCompileJs.includes("--check") &&
+    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 1 &&
+    cmsPublishYml.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+    cmsCompileJs.includes('"scripts/optimize-images.js"'),
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and shared compile helper"
 );
 const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
 const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;
@@ -1732,6 +2042,32 @@ assert(
     productOrderField.field.display_fields.includes("name"),
   "storeConfig.productOrder must be a relation list referencing products by id and displaying name"
 );
+assert.strictEqual(
+  productOrderField.summary,
+  undefined,
+  "storeConfig.productOrder must not override relation display names with summary: '{{fields.id}}'"
+);
+assert.strictEqual(
+  productOrderField.collapsed,
+  false,
+  "storeConfig.productOrder must keep rows expanded (collapsed: false) so product names are visible during reordering"
+);
+
+// Collapsed photo lists must define summary templates with alt -> photo fallback
+const productImagesField = byName(productsCollection.fields, "images");
+assert.strictEqual(
+  productImagesField && productImagesField.summary,
+  "{{fields.alt || fields.photo}}",
+  "products.images must declare summary: '{{fields.alt || fields.photo}}'"
+);
+const reviewsSingleton = config.singletons.find((s) => s && s.name === "reviews");
+const reviewsListField = byName(reviewsSingleton && reviewsSingleton.fields, "reviews");
+const reviewPhotosField = byName(reviewsListField && reviewsListField.fields, "photos");
+assert.strictEqual(
+  reviewPhotosField && reviewPhotosField.summary,
+  "{{fields.alt || fields.photo}}",
+  "reviews.reviews.photos must declare summary: '{{fields.alt || fields.photo}}'"
+);
 
 const searchObject = ((contentSingleton && contentSingleton.fields) || []).find(
   (f) => f && f.name === "search"
@@ -1743,6 +2079,17 @@ assert(
     extraSynonymsField.hint.includes("spaces") &&
     !extraSynonymsField.hint.includes("Use underscores"),
   "content.search.extraSynonyms hint must instruct normal words with spaces instead of underscores"
+);
+const extraSynonymsTermsField = byName(extraSynonymsField && extraSynonymsField.fields, "terms");
+assert.strictEqual(
+  extraSynonymsTermsField && extraSynonymsTermsField.label_singular,
+  "Word",
+  "content.search.extraSynonyms[].terms must set label_singular: Word"
+);
+assert.deepStrictEqual(
+  extraSynonymsTermsField && extraSynonymsTermsField.field,
+  { name: "term", label: "Word or phrase", widget: "string" },
+  "content.search.extraSynonyms[].terms must declare a single child string field"
 );
 
 const quizSingleton = config.singletons.find((s) => s && s.name === "quiz");
@@ -2524,9 +2871,158 @@ assert(
       false,
       "#publish-now-control must remain visible (hidden=false) in editor view"
     );
+
+    // 8g. HTTP 401 during polling surfaces visible "expired" mode, preserves pending edits,
+    // stops background polling until a fresh token appears, and clears stale session on click.
+    clearPublishTimers();
+    publishState.mode = "ready";
+    publishState.inFlight = false;
+    publishState.pendingCount = 2;
+    publishState.pendingFingerprint = "cms/products/salve@111";
+    publishState.expiredToken = "";
+    publishState.statusMessage = "";
+    publishState.statusTone = "";
+    store["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: "gho_expired_tok" });
+
+    let pollFetchCount = 0;
+    let assignedUrl = null;
+    global.window.location = {
+      hostname: "localhost",
+      assign: (url) => {
+        assignedUrl = url;
+      }
+    };
+    global.fetch = async () => {
+      pollFetchCount += 1;
+      return { ok: false, status: 401, json: async () => ({ message: "Bad credentials" }) };
+    };
+
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "expired",
+      "HTTP 401 in refreshPublishStatus must transition publishState.mode to 'expired'"
+    );
+    assert.strictEqual(
+      publishState.pendingCount,
+      2,
+      "HTTP 401 must preserve pendingCount until the user signs in again"
+    );
+    assert.strictEqual(
+      publishState.pendingFingerprint,
+      "cms/products/salve@111",
+      "HTTP 401 must preserve pendingFingerprint until the user signs in again"
+    );
+    assert.strictEqual(
+      els["publish-now-control"].hidden,
+      false,
+      "#publish-now-control must stay visible in 'expired' mode instead of hiding silently"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      false,
+      "#publish-now-btn must stay clickable in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].getAttribute("data-state"),
+      "expired",
+      "#publish-now-btn must carry data-state='expired'"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Session expired",
+      "#publish-now-label must display 'Session expired'"
+    );
+    assert.strictEqual(
+      els["publish-now-badge"].hidden,
+      false,
+      "#publish-now-badge must remain visible when pending edits exist in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-badge"].textContent,
+      "2",
+      "#publish-now-badge must preserve the pending edit count in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-status"].hidden,
+      false,
+      "#publish-now-status must be visible in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-status"].getAttribute("data-tone"),
+      "error",
+      "#publish-now-status must use error tone in 'expired' mode"
+    );
+    assert(
+      els["publish-now-status"].textContent.includes("expired"),
+      "#publish-now-status must explain that sign-in expired"
+    );
+    assert.strictEqual(
+      publishState.pollTimer,
+      null,
+      "Background polling must stop while in 'expired' mode"
+    );
+
+    // Subsequent poll attempts with the same stale token must not hit GitHub again
+    const callsAfter401 = pollFetchCount;
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      pollFetchCount,
+      callsAfter401,
+      "refreshPublishStatus must not re-poll GitHub while the same expired token remains"
+    );
+    assert.strictEqual(
+      publishState.pollTimer,
+      null,
+      "pollTimer must stay null while the same expired token remains"
+    );
+
+    // Clicking Publish Now in 'expired' mode clears stale session and navigates to /admin/
+    const expiredClickResult = await triggerImmediatePublish();
+    assert.strictEqual(
+      expiredClickResult,
+      false,
+      "triggerImmediatePublish in 'expired' mode must redirect to sign in instead of dispatching"
+    );
+    assert.strictEqual(
+      store["sveltia-cms.user"],
+      undefined,
+      "Expired-session click must clear stale sveltia-cms.user from localStorage"
+    );
+    assert.strictEqual(
+      assignedUrl,
+      "/admin/",
+      "Expired-session click must navigate to /admin/ sign-in screen"
+    );
+
+    // Once a fresh token appears in storage, polling resumes and recovers cleanly
+    store["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: "gho_fresh_tok" });
+    global.fetch = async (url) => {
+      pollFetchCount += 1;
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "abc123" } }]
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "A fresh token must recover publishState.mode from 'expired' to 'ready'"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Publish Now",
+      "Recovered session must restore 'Publish Now' button label"
+    );
   } finally {
     clearPublishTimers();
     publishState.mode = "idle";
+    publishState.expiredToken = "";
     global.window = savedWindow;
     global.document = savedDocument;
     global.fetch = savedFetch;
@@ -2567,6 +3063,62 @@ assert(
       "reviews",
       "resolvePreSaveTarget must recognize reviews from hash"
     );
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "_singletons", slug: "socialFeed" } }),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize _singletons/socialFeed"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "socialFeed", slug: "socialFeed" } }),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize direct socialFeed collection"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({}, "#/collections/_singletons/entries/socialFeed"),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize socialFeed from hash"
+    );
+
+    // 9a-2. admin/config.yml socialFeed.posts[].url pattern validation
+    {
+      const cmsCfg = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+      const socialSingleton = (cmsCfg.singletons || []).find((s) => s && s.name === "socialFeed");
+      assert(socialSingleton, "socialFeed singleton must exist in admin/config.yml");
+      const postsField = (socialSingleton.fields || []).find((f) => f && f.name === "posts");
+      assert(postsField, "socialFeed.posts field must exist in admin/config.yml");
+      const urlField = (postsField.fields || []).find((f) => f && f.name === "url");
+      assert(
+        urlField && Array.isArray(urlField.pattern) && urlField.pattern.length === 2,
+        "socialFeed.posts[].url must define a [regex, message] pattern"
+      );
+      const urlRe = new RegExp(urlField.pattern[0]);
+      assert.strictEqual(urlRe.test(""), true, "socialFeed url pattern must allow empty string");
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/p/DF12345/"),
+        true,
+        "socialFeed url pattern must allow /p/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://instagram.com/reel/DF99999?igsh=abc"),
+        true,
+        "socialFeed url pattern must allow /reel/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/tv/XYZ_12-3/"),
+        true,
+        "socialFeed url pattern must allow /tv/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/yallternativeliving"),
+        false,
+        "socialFeed url pattern must reject Instagram profile URL"
+      );
+      assert.strictEqual(
+        urlRe.test("http://www.instagram.com/p/DF12345/"),
+        false,
+        "socialFeed url pattern must reject http:// URL"
+      );
+    }
     assert.deepStrictEqual(resolvePendingBranchTarget("cms/products/moon-balm"), {
       kind: "products",
       slug: "moon-balm",
@@ -3192,6 +3744,413 @@ assert(
           site: { announcement: { text: "Free shipping on orders of $50 or more" } }
         }),
         { banner, hash: "#/collections/_singletons/entries/content" }
+      );
+
+      // 9f. Draft/live product partitioning & deleted draft eviction in overlays
+      const CmsValidationRules = require("../admin/cms-validation-rules.js");
+      invalidateValidationContext();
+      const draftGhStore = {
+        "sveltia-cms.user": JSON.stringify({ token: "ghp_draft_overlay_token" })
+      };
+      global.window = {
+        location: { hostname: "localhost" },
+        navigator: { webdriver: false },
+        __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+        localStorage: {
+          getItem: (k) =>
+            Object.prototype.hasOwnProperty.call(draftGhStore, k) ? draftGhStore[k] : null,
+          setItem: (k, v) => {
+            draftGhStore[k] = String(v);
+          },
+          removeItem: (k) => {
+            delete draftGhStore[k];
+          }
+        }
+      };
+
+      const liveDraftRefsPayload = {
+        drafts: [
+          { id: "old-draft", name: "Old Draft" },
+          { id: "paused-oil", name: "Paused Oil" }
+        ]
+      };
+      const draftRefs = [
+        { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "sha-sleep-draft-1" } },
+        { ref: "refs/heads/cms/products/old-draft", object: { sha: "sha-old-draft-del-1" } },
+        { ref: "refs/heads/cms/products/paused-oil", object: { sha: "sha-paused-live-1" } }
+      ];
+
+      global.fetch = async (url) => {
+        if (url === "/assets/data/product-draft-refs.json") {
+          return { ok: true, status: 200, json: async () => liveDraftRefsPayload };
+        }
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => draftRefs };
+        }
+        if (url.includes("/contents/assets/data/products/sleep-salve.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                id: "sleep-salve",
+                name: "Sleep Salve",
+                category: "salves",
+                price: 18,
+                inStock: true,
+                draft: true,
+                ingredients: ["Shea Butter", "Lavender Oil"]
+              })
+            })
+          };
+        }
+        if (url.includes("/contents/assets/data/products/old-draft.json")) {
+          return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+        }
+        if (url.includes("/contents/assets/data/products/paused-oil.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                id: "paused-oil",
+                name: "Paused Oil",
+                category: "body",
+                price: 22,
+                inStock: true,
+                draft: false,
+                ingredients: ["Jojoba Oil"]
+              })
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      const partitionedCtx = await loadValidationContext();
+
+      // Live-to-draft via pending branch: sleep-salve moved from productsById -> draftProductsById
+      assert(
+        !partitionedCtx.productsById["sleep-salve"],
+        "Drafting a live product on a pending branch must remove it from productsById"
+      );
+      assert(
+        partitionedCtx.draftProductsById["sleep-salve"] &&
+          partitionedCtx.draftProductsById["sleep-salve"].name === "Sleep Salve",
+        "Drafting a live product on a pending branch must add it to draftProductsById"
+      );
+
+      // Draft-to-live via pending branch: paused-oil moved from draftProductsById -> productsById
+      assert(
+        partitionedCtx.productsById["paused-oil"],
+        "Republishing a drafted product (draft: false) must move it into productsById"
+      );
+      assert(
+        !partitionedCtx.draftProductsById["paused-oil"],
+        "Republishing a drafted product (draft: false) must remove it from draftProductsById"
+      );
+
+      // Deleted draft eviction: 404 on cms/products/old-draft removes it from both maps
+      assert(
+        !partitionedCtx.productsById["old-draft"] && !partitionedCtx.draftProductsById["old-draft"],
+        "Deleting a previously drafted product (404) must evict it from draftProductsById"
+      );
+
+      // live.extraPayloads.draftProductRefsJson must not be mutated in place
+      assert.deepStrictEqual(
+        liveDraftRefsPayload.drafts.map((d) => d.id),
+        ["old-draft", "paused-oil"],
+        "Overlay merges must not mutate live draftProductRefsJson in place"
+      );
+
+      // Warnings triggered for drafted sleep-salve across bundles, pairings, and journal posts
+      const bundleDraftIssues = CmsValidationRules.validateStoreConfig(
+        {
+          shop: { freeShippingThreshold: 40 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: [
+            {
+              id: "sleep-set",
+              name: "Sleep Set",
+              productIds: ["sleep-salve", "old-balm"],
+              price: 25
+            }
+          ]
+        },
+        partitionedCtx
+      );
+      assert(
+        bundleDraftIssues.some(
+          (i) => i.ruleId === "bundle-draft-product" && i.severity === "warning"
+        ),
+        "Bundle referencing a drafted product must emit bundle-draft-product warning"
+      );
+      assert(
+        !bundleDraftIssues.some((i) => i.ruleId === "bundle-dangling-product"),
+        "Bundle referencing a drafted product must not emit bundle-dangling-product"
+      );
+
+      const pairsDraftIssues = CmsValidationRules.validateProduct(
+        {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          ingredients: ["Beeswax"],
+          pairsWith: ["sleep-salve"]
+        },
+        partitionedCtx
+      );
+      assert(
+        pairsDraftIssues.some(
+          (i) => i.ruleId === "pairs-with-draft-product" && i.severity === "warning"
+        ),
+        "Product pairing with a drafted product must emit pairs-with-draft-product warning"
+      );
+
+      const journalDraftIssues = CmsValidationRules.validateJournalPost(
+        {
+          id: "sleep-story",
+          title: "Sleep Story",
+          featuredProductId: "sleep-salve"
+        },
+        partitionedCtx
+      );
+      assert(
+        journalDraftIssues.some(
+          (i) => i.ruleId === "journal-draft-product" && i.severity === "warning"
+        ),
+        "Journal post featuring a drafted product must emit journal-draft-product warning"
+      );
+
+      // Deleted draft 'old-draft' triggers blocking dangling errors (not draft warnings)
+      let deletedDraftBundleErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("_singletons", "storeConfig", {
+            shop: { freeShippingThreshold: 40 },
+            categories: [{ id: "salves", name: "Salves" }],
+            concerns: [{ id: "sleep", name: "Sleep" }],
+            bundles: [
+              {
+                id: "dead-draft-set",
+                name: "Dead Draft Set",
+                productIds: ["old-balm", "old-draft"],
+                price: 20
+              }
+            ]
+          }),
+          { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+        );
+      } catch (err) {
+        deletedDraftBundleErr = err;
+      }
+      assert(
+        deletedDraftBundleErr &&
+          deletedDraftBundleErr.validationIssues.some(
+            (i) => i.ruleId === "bundle-dangling-product" && i.severity === "error"
+          ) &&
+          !deletedDraftBundleErr.validationIssues.some((i) => i.ruleId === "bundle-draft-product"),
+        "Bundle referencing a deleted draft must throw blocking bundle-dangling-product error"
+      );
+
+      let deletedDraftJournalErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("journal", "dead-draft-post", {
+            id: "dead-draft-post",
+            title: "Dead Draft Post",
+            featuredProductId: "old-draft"
+          }),
+          { banner, hash: "#/collections/journal/entries/dead-draft-post" }
+        );
+      } catch (err) {
+        deletedDraftJournalErr = err;
+      }
+      assert(
+        deletedDraftJournalErr &&
+          deletedDraftJournalErr.validationIssues.some(
+            (i) => i.ruleId === "journal-dangling-product" && i.severity === "error"
+          ) &&
+          !deletedDraftJournalErr.validationIssues.some(
+            (i) => i.ruleId === "journal-draft-product"
+          ),
+        "Journal post featuring a deleted draft must throw blocking journal-dangling-product error"
+      );
+
+      // Session save live-to-draft and draft-to-live round-trip on 'old-balm'
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "old-balm", {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          draft: true,
+          ingredients: ["Beeswax"]
+        }),
+        { banner, hash: "#/collections/products/entries/old-balm" }
+      );
+      const afterSessionDraftCtx = await loadValidationContext();
+      assert(
+        !afterSessionDraftCtx.productsById["old-balm"] &&
+          afterSessionDraftCtx.draftProductsById["old-balm"],
+        "Session save with draft: true must move product from productsById to draftProductsById"
+      );
+
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "old-balm", {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          draft: false,
+          ingredients: ["Beeswax"]
+        }),
+        { banner, hash: "#/collections/products/entries/old-balm" }
+      );
+      const afterSessionRepublishCtx = await loadValidationContext();
+      assert(
+        afterSessionRepublishCtx.productsById["old-balm"] &&
+          !afterSessionRepublishCtx.draftProductsById["old-balm"],
+        "Session save with draft: false must move product back into productsById and remove from draftProductsById"
+      );
+
+      // 9g. Transient error (503, 429, network rejection) retry recovery without locking fingerprint
+      invalidateValidationContext();
+      const retryContentsCalls = [];
+      let flakyAttempts = 0;
+      const retryRefs = [
+        { ref: "refs/heads/cms/products/moon-balm", object: { sha: "sha-moon-ok" } },
+        { ref: "refs/heads/cms/products/flaky-salve", object: { sha: "sha-flaky-1" } }
+      ];
+
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => retryRefs };
+        }
+        if (url.includes("/contents/")) {
+          retryContentsCalls.push(url);
+          if (url.includes("assets/data/products/moon-balm.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "moon-balm",
+                  name: "Moon Balm",
+                  category: "salves",
+                  price: 16,
+                  inStock: true,
+                  ingredients: ["Shea Butter"]
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/products/flaky-salve.json")) {
+            flakyAttempts += 1;
+            if (flakyAttempts === 1) {
+              return {
+                ok: false,
+                status: 503,
+                json: async () => ({ message: "Service Unavailable" })
+              };
+            }
+            if (flakyAttempts === 2) {
+              return { ok: false, status: 429, json: async () => ({ message: "Rate Limited" }) };
+            }
+            if (flakyAttempts === 3) {
+              throw new Error("Transient network reset");
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "flaky-salve",
+                  name: "Flaky Salve",
+                  category: "salves",
+                  price: 19,
+                  inStock: true,
+                  ingredients: ["Shea Butter"]
+                })
+              })
+            };
+          }
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      // Pass 1: moon-balm succeeds (cached), flaky-salve returns 503 (uncached, fingerprint unlocked)
+      const ctxAfter503 = await loadValidationContext();
+      assert(
+        ctxAfter503.productsById["moon-balm"],
+        "Succeeded branch must still apply during partial failure"
+      );
+      assert(
+        !ctxAfter503.productsById["flaky-salve"],
+        "Failed 503 branch must not be in productsById"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        2,
+        "First sync should fetch both pending branches"
+      );
+
+      // Pass 2: unchanged refs -> retries ONLY flaky-salve (hits 429), reuses cached moon-balm
+      await syncPendingBranchOverlayFromRefs(retryRefs);
+      assert.strictEqual(
+        retryContentsCalls.length,
+        3,
+        "After 503, unchanged refs must retry only the failed branch without re-fetching succeeded branches"
+      );
+
+      // Pass 3: unchanged refs via loadValidationContext -> retries ONLY flaky-salve (network error)
+      const ctxAfterNetErr = await loadValidationContext();
+      assert(
+        !ctxAfterNetErr.productsById["flaky-salve"],
+        "Network error branch must remain absent"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        4,
+        "After 429, loadValidationContext must retry only the failed branch"
+      );
+
+      // Pass 4: unchanged refs via loadValidationContext -> flaky-salve recovers (200 OK) and locks fingerprint
+      const ctxRecovered = await loadValidationContext();
+      assert(
+        ctxRecovered.productsById["moon-balm"] && ctxRecovered.productsById["flaky-salve"],
+        "Recovered branch must merge into productsById alongside cached branches"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        5,
+        "Recovery pass must fetch only the previously failed branch"
+      );
+
+      // Pass 5: unchanged refs -> fingerprint is now locked, 0 additional /contents/ calls
+      await syncPendingBranchOverlayFromRefs(retryRefs);
+      await loadValidationContext();
+      assert.strictEqual(
+        retryContentsCalls.length,
+        5,
+        "Once all branches succeed, unchanged refs must not trigger extra /contents/ calls"
       );
     } finally {
       clearPublishTimers();

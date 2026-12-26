@@ -1168,9 +1168,114 @@ async function run() {
     assert.strictEqual(fourth.full, true, "enforces max 3 compare items");
     assert.strictEqual(mainJs.getCompareIds().length, 3);
 
-    const html = mainJs.renderCompareTableHtml(productsJson.products.slice(2, 5));
+    const byId = new Map(productsJson.products.map((p) => [p.id, p]));
+    const salve = {
+      ...byId.get("frankincense-salve"),
+      allergens: ["tree-nuts", "beeswax", "sls"],
+      tags: ["vegan", "essential-oil-free", "sensitive-safe"]
+    };
+    const tank = { ...byId.get("tank-top"), allergens: [], tags: [] };
+    const gift = byId.get("yallternative-gift-card");
+    assert(salve.id && tank.id && gift, "fixture products exist");
+
+    const html = mainJs.renderCompareTableHtml([salve, tank, gift]);
     assert(html.includes('<table class="yl-compare-table">'));
     assert(html.includes("Scent Profile") && html.includes("Key Botanicals"));
+    assert(
+      html.includes("Allergens &amp; Sensitivities"),
+      "includes Allergens & Sensitivities row"
+    );
+    assert(html.includes("Formula"), "includes Formula row");
+
+    // Multi-variant buyable products emit select controls + cart custom1 attrs
+    assert(
+      html.includes('data-compare-variant-for="frankincense-salve"'),
+      "renders variant select for frankincense-salve"
+    );
+    assert(
+      html.includes('data-item-custom1-name="Size"') &&
+        html.includes('data-item-custom1-options="2 oz[+0.00]|1 oz[-6.00]"') &&
+        html.includes('data-item-custom1-value="2 oz"'),
+      "emits custom1 cart attributes for multi-variant product"
+    );
+
+    // Mixed sold-out variants default to first available and exclude sold-out options from cart attrs
+    assert(html.includes('value="S" disabled'), "disables sold-out variant option S");
+    assert(
+      html.includes('value="L" selected'),
+      "defaults selection to first non-sold-out variant L"
+    );
+    assert(
+      html.includes('data-item-custom1-options="L[+0.00]|1X[+0.00]"') &&
+        html.includes('data-item-custom1-value="L"'),
+      "excludes sold-out options from cart custom1 options"
+    );
+
+    // Gift card stays View Product (no direct Add to Cart)
+    assert(
+      !html.includes('data-item-id="yallternative-gift-card"'),
+      "excludes gift card from direct Add to Cart"
+    );
+
+    // Product with all variants sold out stays View Product
+    const allSoldOut = {
+      id: "all-sold-out-test",
+      name: "All Sold Out Test",
+      price: 25,
+      inStock: true,
+      stock: 5,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "S", priceDelta: 0, soldOut: true },
+          { label: "M", priceDelta: 0, soldOut: true }
+        ]
+      }
+    };
+    const soldOutHtml = mainJs.renderCompareTableHtml([allSoldOut]);
+    assert(
+      !soldOutHtml.includes('data-item-id="all-sold-out-test"') &&
+        soldOutHtml.includes("View Product"),
+      "excludes product with all variants sold out from direct Add to Cart"
+    );
+
+    // Allergens, Formula tags, fallbacks, and full (untruncated) ingredients
+    assert(html.includes("Almond Oil / Tree Nuts"), "maps tree-nuts allergen label");
+    assert(html.includes("Beeswax"), "maps beeswax allergen label");
+    assert(html.includes("SLS"), "maps sls allergen label");
+    assert(
+      html.includes("Vegan") &&
+        html.includes("Essential Oil Free") &&
+        html.includes("Sensitive Safe"),
+      "maps formula tag labels"
+    );
+    assert(html.includes("None declared"), "renders None declared fallback for empty allergens");
+    assert(html.includes("N/A"), "renders N/A fallback for empty tags");
+    if (Array.isArray(salve.ingredients) && salve.ingredients.length > 6) {
+      const lastIng = salve.ingredients[salve.ingredients.length - 1];
+      assert(html.includes(lastIng), "renders full ingredient list past index 6 (" + lastIng + ")");
+    }
+
+    // Generated physical PDPs include Compare toggle; gift card PDP does not
+    const salvePdp = fs.readFileSync(
+      path.join(ROOT, "products", "frankincense-salve.html"),
+      "utf8"
+    );
+    assert(
+      salvePdp.includes("card-compare-btn") &&
+        salvePdp.includes('data-compare-id="frankincense-salve"') &&
+        salvePdp.includes('aria-pressed="false"'),
+      "generated physical PDP includes compare toggle button"
+    );
+    const giftPdp = fs.readFileSync(
+      path.join(ROOT, "products", "yallternative-gift-card.html"),
+      "utf8"
+    );
+    assert(
+      !giftPdp.includes('data-compare-id="yallternative-gift-card"'),
+      "gift card PDP omits compare toggle button"
+    );
+
     mainJs.clearCompareIds();
   });
 

@@ -31,12 +31,22 @@
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
+  var instagramPermalink = utils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var cardUtils =
+    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : utils);
+  var isSoldOutProduct = cardUtils.isSoldOutProduct;
+  var getCardFlag = cardUtils.getCardFlag;
+  var cardHasPicker = cardUtils.cardHasPicker;
+  var cardDefaultOption = cardUtils.cardDefaultOption;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -1723,26 +1733,9 @@
   }
 
   /* ---------- shared: a Behold feed permalink must point at Instagram ----------
-     safeUrl() accepts any http(s) or protocol-relative host because the
-     event/social JSON in this repo is trusted CMS content. A Behold feed is a
-     third-party response, so its "View Post" link is held to the one host it
-     can legitimately be: instagram.com. Anything else is dropped. */
-
-  /**
-   * Accepts a permalink only when it is an https Instagram post/reel/tv URL.
-   * Rejects profile-root URLs (e.g. https://www.instagram.com/yallternativeliving).
-   * @param {?string} url Candidate permalink from the feed.
-   * @return {string} The URL, or empty string when it is not an individual Instagram post URL.
-   */
-  function instagramPermalink(url) {
-    var cleaned = safeLinkUrl(url);
-    if (!cleaned) return "";
-    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
-      cleaned
-    )
-      ? cleaned
-      : "";
-  }
+     Canonical implementation lives in assets/js/storefront-utils.js
+     (utils.instagramPermalink) so storefront, CMS validation, preview, and
+     build scripts share one permalink rule. */
 
   /* ---------- shared: only allow an image path into src= ----------
      safeUrl() above is deliberately narrow -- absolute http(s), or a path
@@ -2400,41 +2393,13 @@
 
   var LOW_STOCK_THRESHOLD = 5;
 
-  /* Nothing of this product can be ordered right now: the count is zero, the
-     CMS switched it off, or every size is sold out. The same three tests
-     addToCartHTML() runs for its inert button, so the flag on the photo and
-     the button under it cannot disagree. */
-  function isSoldOutProduct(p) {
-    if (!p) return false;
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var everyVariantSoldOut =
-      options.length > 0 &&
-      !options.some(function (o) {
-        return o && !o.soldOut;
-      });
-    return p.stock === 0 || p.inStock === false || everyVariantSoldOut;
-  }
-
   /* The ONE badge a card wears on its photo, by priority: not for sale yet,
-     sold out, on sale, bestseller. A card used to stack up to three full-width
-     bars in its body (stock, multi-buy, sale) in the same fills as its
-     buttons, and they read as buttons (2026-12 shop audit). The sale label is
-     build-site-data.js's `sale: {label}`; bestseller comes from the CMS
-     boolean `bestseller` field (with a legacy fallback for the "bestseller"
-     tag in older product JSON or search bundles). Low stock is not here on
-     purpose: it follows the size the shopper has picked, so it sits by the
-     price (stockBadgeHTML below). */
+     sold out, on sale, bestseller. Priority resolution lives in
+     storefront-utils.js (getCardFlag) so storefront cards and Sveltia CMS
+     previews never drift. Low stock sits by the price (stockBadgeHTML). */
   function cardFlagHTML(p) {
-    if (!p) return "";
-    if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
-    if (isSoldOutProduct(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
-    if (p.sale && p.sale.label) {
-      return '<span class="card-flag card-flag-sale">' + attrEsc(p.sale.label) + "</span>";
-    }
-    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
-      return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
-    }
-    return "";
+    var flag = getCardFlag(p);
+    return flag ? '<span class="' + flag.className + '">' + attrEsc(flag.label) + "</span>" : "";
   }
 
   /* The stock line beside a card's price: "Only N left" when a tracked count
@@ -2665,7 +2630,7 @@
   function syncPdpSoldOutOptions(p) {
     var group = qs(".pdp-details .pdp-variant-group");
     if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
-    var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
+    var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
     var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
     Array.from(radios).forEach(function (radio) {
@@ -2675,9 +2640,25 @@
       });
       if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
       radio.setAttribute("data-sold-out", "true");
-      if (stickySelect) {
-        Array.from(stickySelect.options).forEach(function (sOpt) {
-          if (sOpt.value === radio.value) sOpt.setAttribute("data-sold-out", "true");
+      if (stickyGroup) {
+        Array.from(stickyGroup.querySelectorAll('input[type="radio"]')).forEach(function (sRadio) {
+          if (sRadio.value !== radio.value) return;
+          sRadio.setAttribute("data-sold-out", "true");
+          var sLabel = sRadio.closest ? sRadio.closest("label") : null;
+          if (sLabel) {
+            sLabel.classList.add("is-sold-out");
+            var sSmall = sLabel.querySelector("small");
+            if (!sSmall) {
+              sSmall = document.createElement("small");
+              var sText = sLabel.querySelector("span");
+              if (sText) {
+                sText.appendChild(document.createTextNode(" "));
+                sText.appendChild(sSmall);
+              }
+            }
+            sSmall.textContent = "sold out";
+            sSmall.classList.remove("pdp-variant-price");
+          }
         });
       }
       var label = radio.closest ? radio.closest("label") : null;
@@ -3040,28 +3021,9 @@
   }
 
   /* ---------- What a product CARD shows as its price ----------
-     A card with an option picker shows the price of the option it has
-     selected, from first paint: the frankincense card opened on "2 oz" with
-     "From $14" beside a button that added $20 (2026-12 shop audit). "From"
-     is for cards with nothing to pick on them: the gift card, and a product
-     that cannot be bought yet, whose card carries no picker. */
-  function cardHasPicker(p) {
-    if (!p || p.id === "yallternative-gift-card") return false;
-    if (p.comingSoon || isSoldOutProduct(p)) return false;
-    return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
-  }
-
-  /* The option a card's picker opens on: the first one that is not sold out
-     (the same one variantSelectHTML marks `selected` and addToCartHTML puts
-     in data-item-custom1-value). */
-  function cardDefaultOption(p) {
-    if (!cardHasPicker(p)) return null;
-    for (var i = 0; i < p.variants.options.length; i++) {
-      var o = p.variants.options[i];
-      if (o && !o.soldOut) return o;
-    }
-    return null;
-  }
+     Picker visibility (cardHasPicker) and default in-stock option selection
+     (cardDefaultOption) are shared from storefront-utils.js so storefront
+     cards and CMS previews agree. */
 
   /* The number a card prints, which is also the number the shop sorts on. */
   function cardDisplayPrice(p) {
@@ -3091,77 +3053,58 @@
   function variantSelectHTML(p) {
     if (p.id === "yallternative-gift-card") return "";
     if (!p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) return "";
-    /* A sold-out option stays visible but disabled -- honest "S — sold out"
-       beats the option silently vanishing (which reads as "we don't make S").
-       `selected` goes explicitly on the first available option: per the HTML
-       spec the browser's default is the first non-disabled option anyway,
-       but being explicit keeps that guaranteed when the first option in the
-       list is the sold-out one. */
     var firstAvailableSelected = false;
-    var selectedLabel = "";
-    var longestLabel = 0;
-    /* The option's own PRICE in its label ("2 oz · $20"), as the product
-       page's size pills have it -- never the delta: "1oz (-$6.00)" read as a
-       mystery discount. Only where the options differ in price; four tee
-       sizes at one price say it once, under the picker. */
+    var basePrice = typeof p.price === "number" ? p.price : 0;
     var pricesDiffer = p.variants.options.some(function (o) {
       return o && Number(o.priceDelta);
     });
+    var radioName = "variant-" + attrEsc(p.id);
     var options = p.variants.options
       .map(function (o) {
-        var delta = o.priceDelta || 0;
-        var priceSuffix = "";
+        var delta = Number(o.priceDelta) || 0;
         var stateAttrs = "";
-        longestLabel = Math.max(longestLabel, String(o.label || "").length);
+        var suffixHtml = "";
         if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true"';
-          priceSuffix = " — sold out";
+          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
+          suffixHtml = " <small>sold out</small>";
         } else {
           if (pricesDiffer && typeof p.price === "number") {
-            priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+            suffixHtml =
+              ' <small class="pdp-variant-price">&middot; ' +
+              formatMoney(basePrice + delta) +
+              "</small>";
           }
           if (!firstAvailableSelected) {
             firstAvailableSelected = true;
-            selectedLabel = String(o.label || "");
-            stateAttrs = " selected";
+            stateAttrs = " checked";
           }
         }
         return (
-          '<option value="' +
+          '<label class="pdp-variant-option' +
+          (o.soldOut ? " is-sold-out" : "") +
+          '">' +
+          '<input type="radio" class="variant-pill-input" name="' +
+          radioName +
+          '" value="' +
           attrEsc(o.label) +
           '" data-delta="' +
           delta +
           '"' +
           stateAttrs +
           ">" +
+          "<span>" +
           attrEsc(o.label) +
-          priceSuffix +
-          "</option>"
+          suffixHtml +
+          "</span>" +
+          "</label>"
         );
       })
       .join("");
-    var selectId = "variant-select-" + attrEsc(p.id);
     return (
-      '<label class="variant-select-wrap" for="' +
-      selectId +
-      '">' +
-      /* Visible, not sr-only -- a bare unlabeled <select> made it easy
-         for a sighted shopper to add to cart without ever noticing a
-         Size/Scent/Blend choice existed at all. aria-label stays on the
-         <select> itself since it's more specific ("Size for Tank Top")
-         than the short visible caption alone would convey out of context. */
-      '<span class="variant-select-label">' +
-      attrEsc(p.variants.name) +
-      "</span>" +
-      /* aria-label carries both the variant name and the product name, so no
-         single English phrase matches every product's version of it --
-         tpl.variantFor fills it in, and re-translates {variant} for free
-         since "Size"/"Scent"/"Blend"/"Amount" are themselves ordinary
-         dictionary phrases (see renderTemplate() in translator.js). */
-      '<select class="variant-select" id="' +
-      selectId +
-      '" name="variant" data-base-price="' +
+      '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
       p.price +
+      '" data-product-id="' +
+      attrEsc(p.id) +
       '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
       i18nVarsAttr({ variant: p.variants.name, product: p.name }) +
       '" aria-label="' +
@@ -3169,22 +3112,13 @@
       " for " +
       attrEsc(p.name) +
       '">' +
+      '<legend class="variant-select-label">' +
+      attrEsc(p.variants.name) +
+      "</legend>" +
       options +
-      "</select>" +
-      /* A closed <select> shows one line and clips the rest: the keychain's
-         "Black Lava & Pink Himalayan Salt (Protection + Self Love)" read
-         "Black Lava & Pink Himalayan Sa" on a phone. Options that long get
-         the chosen one spelled out under the control (syncVariantSelection
-         keeps it current). aria-hidden: the select already announces it. */
-      (longestLabel > VARIANT_LABEL_MIRROR_CHARS
-        ? '<span class="variant-selected-full" aria-hidden="true">' +
-          attrEsc(selectedLabel) +
-          "</span>"
-        : "") +
-      "</label>"
+      "</fieldset>"
     );
   }
-  var VARIANT_LABEL_MIRROR_CHARS = 20;
 
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
@@ -3241,6 +3175,8 @@
     if (typeof btn.closest === "function") {
       var card = btn.closest(".card");
       if (card && typeof card.querySelector === "function") {
+        var pill = card.querySelector('.variant-pill-group input[type="radio"]:checked');
+        if (pill && typeof pill.value === "string") return pill.value.trim();
         var sel = card.querySelector(".variant-select");
         if (sel && typeof sel.value === "string") return sel.value.trim();
       }
@@ -5057,7 +4993,13 @@
      data-item-custom1-value up to date before the shopper can click
      Add to Cart. */
   document.addEventListener("change", function (e) {
-    var select = e.target.closest(".variant-select");
+    var pill = e.target && e.target.closest ? e.target.closest(".variant-pill-input") : null;
+    if (pill) {
+      var group = pill.closest(".variant-pill-group");
+      if (group) syncVariantSelection(group, pill);
+      return;
+    }
+    var select = e.target && e.target.closest ? e.target.closest(".variant-select") : null;
     if (!select) return;
     syncVariantSelection(select);
   });
@@ -5066,54 +5008,59 @@
     return !!opt && (opt.disabled || opt.getAttribute("aria-disabled") === "true");
   }
 
-  /* Puts a <select> back on the option its card's Add button will actually
-     add (the first available one if the button carries none), so what the
-     shopper sees selected is what the cart gets. Setting selectedIndex fires
-     no change event, so this cannot loop back into the handler. */
-  function restoreVariantSelection(select) {
-    var card = typeof select.closest === "function" ? select.closest(".card") : null;
+  function restoreVariantSelection(control) {
+    var card = typeof control.closest === "function" ? control.closest(".card") : null;
     var addBtn = card ? card.querySelector(".yl-add-item") : null;
     var carried = addBtn ? addBtn.getAttribute("data-item-custom1-value") : null;
-    var opts = select.options || [];
-    var firstAvailable = -1;
-    for (var i = 0; i < opts.length; i++) {
-      if (isDisabledOption(opts[i])) continue;
-      if (carried !== null && opts[i].value === carried) {
-        select.selectedIndex = i;
+    if (control.options) {
+      var opts = control.options || [];
+      var firstAvailable = -1;
+      for (var i = 0; i < opts.length; i++) {
+        if (isDisabledOption(opts[i])) continue;
+        if (carried !== null && opts[i].value === carried) {
+          control.selectedIndex = i;
+          return;
+        }
+        if (firstAvailable === -1) firstAvailable = i;
+      }
+      if (firstAvailable !== -1) control.selectedIndex = firstAvailable;
+      return;
+    }
+    var radios = control.querySelectorAll ? control.querySelectorAll('input[type="radio"]') : [];
+    var firstRadio = null;
+    for (var j = 0; j < radios.length; j++) {
+      if (isDisabledOption(radios[j])) continue;
+      if (carried !== null && radios[j].value === carried) {
+        radios[j].checked = true;
         return;
       }
-      if (firstAvailable === -1) firstAvailable = i;
+      if (!firstRadio) firstRadio = radios[j];
     }
-    if (firstAvailable !== -1) select.selectedIndex = firstAvailable;
+    if (firstRadio) firstRadio.checked = true;
   }
 
   /**
-   * Applies the option a variant <select> now shows to its card: visible
-   * price, loyalty points, the Add button's variant, and the multi-buy badge.
-   * @param {!Element} select A `.variant-select` inside a product card.
+   * Applies the chosen variant option to its card: visible price, loyalty
+   * points, Add button's variant, stock badge, and multi-buy note.
+   * @param {!Element} control A `.variant-pill-group` or legacy `.variant-select`.
+   * @param {Element=} chosenRadio The checked radio input when using pills.
    */
-  function syncVariantSelection(select) {
-    var opt = select.options[select.selectedIndex];
+  function syncVariantSelection(control, chosenRadio) {
+    var opt =
+      chosenRadio ||
+      (control.options
+        ? control.options[control.selectedIndex]
+        : control.querySelector('input[type="radio"]:checked'));
     if (!opt) return;
-    /* A sold-out size is rendered `disabled`, so a mouse or keyboard user
-       cannot choose it -- but script can (`select.value = "S"`), and this
-       handler is what copies the choice onto the Add button's
-       data-item-custom1-value. Without this guard that path put a sold-out
-       variant in the cart (live audit, 2026-09-16). The options list the
-       button advertises already omits it; this makes the two agree. Just
-       returning left the select SHOWING the sold-out size while the button
-       still added the previous one, so the select is put back as well. */
     if (isDisabledOption(opt)) {
-      restoreVariantSelection(select);
+      restoreVariantSelection(control);
       return;
     }
     var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-    var basePrice = parseFloat(select.getAttribute("data-base-price")) || 0;
+    var basePrice = parseFloat(control.getAttribute("data-base-price")) || 0;
     var newPrice = basePrice + delta;
-    var card = select.closest(".card");
+    var card = control.closest(".card");
     if (!card) return;
-    // Visible price only -- purely informational, shown to the shopper
-    // before they click Add to Cart.
     var priceEl = card.querySelector(".card-foot .price");
     if (priceEl) priceEl.textContent = formatMoney(newPrice);
     var loyalty = getLoyaltyConfig();
@@ -5131,8 +5078,6 @@
     if (addBtn) {
       addBtn.setAttribute("data-item-custom1-value", opt.value);
     }
-    var fullLabel = card.querySelector(".variant-selected-full");
-    if (fullLabel) fullLabel.textContent = opt.value;
     /* Sizes counted separately: the badge and the cap follow the size. */
     var sizedProduct = card.getAttribute("data-id")
       ? getProductMap().get(card.getAttribute("data-id"))
@@ -5772,60 +5717,63 @@
      in scripts/build-site-data.js run the identical rule and the four MUST
      agree -- the Worker is what actually charges, so a mismatch means the
      card advertises a price the customer is not billed. */
-  function bundleVariantSelectId(bundleId, productId) {
-    return "bundle-variant-" + bundleId + "-" + productId;
-  }
-
   function bundleVariantPickerHTML(bundle, members) {
     if (!members.length) return "";
     var fields = members
       .map(function (m) {
-        var selectId = bundleVariantSelectId(bundle.id, m.productId);
+        var radioName = "bundle-variant-" + bundle.id + "-" + m.productId;
+        var memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
+        var pricesDiffer = m.options.some(function (o) {
+          return o && Number(o.priceDelta);
+        });
         var options = m.options
           .map(function (o) {
             var delta = Number(o.priceDelta) || 0;
-            var suffix = o.soldOut ? " \u2014 sold out" : "";
+            var suffixHtml = o.soldOut
+              ? " <small>sold out</small>"
+              : pricesDiffer && memberBase > 0
+                ? ' <small class="pdp-variant-price">&middot; ' +
+                  formatMoney(memberBase + delta) +
+                  "</small>"
+                : "";
             return (
-              '<option value="' +
+              '<label class="pdp-variant-option' +
+              (o.soldOut ? " is-sold-out" : "") +
+              '">' +
+              '<input type="radio" class="bundle-variant-radio" name="' +
+              attrEsc(radioName) +
+              '" value="' +
               attrEsc(o.label) +
               '" data-delta="' +
               delta +
+              '" data-product-id="' +
+              attrEsc(m.productId) +
               '"' +
-              (o.soldOut ? " disabled" : "") +
+              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
               ">" +
-              attrEsc(o.label + suffix) +
-              "</option>"
+              "<span>" +
+              attrEsc(o.label) +
+              suffixHtml +
+              "</span>" +
+              "</label>"
             );
           })
           .join("");
         return (
-          '<div class="bundle-variant-field">' +
-          /* "Sleep Salve \u2014 Size": the product name varies per bundle member,
-             so it needs tpl.bundleVariantLabel (see translator.js's file
-             header) -- {variant} is re-translated for free since
-             "Size"/"Scent"/"Blend" are ordinary dictionary phrases too. */
-          '<label class="bundle-variant-label" for="' +
-          attrEsc(selectId) +
-          '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+          '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
+          attrEsc(m.productId) +
+          '" data-variant-name="' +
+          attrEsc(m.variantName) +
+          '" data-required="true">' +
+          '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
           i18nVarsAttr({ product: m.product.name, variant: m.variantName }) +
           '">' +
           attrEsc(m.product.name) +
           " \u2014 " +
           attrEsc(m.variantName) +
-          "</label>" +
-          '<select class="bundle-variant-select" id="' +
-          attrEsc(selectId) +
-          '" data-product-id="' +
-          attrEsc(m.productId) +
-          '" data-variant-name="' +
-          attrEsc(m.variantName) +
-          '" required aria-required="true">' +
-          '<option value="">Choose ' +
-          attrEsc(m.variantName.toLowerCase()) +
-          "\u2026</option>" +
+          "</legend>" +
           options +
-          "</select>" +
-          "</div>"
+          "</fieldset>"
         );
       })
       .join("");
@@ -6036,21 +5984,28 @@
   /* Read every option picker on one gift-set card: what has been chosen,
      what is still missing, and what the choices add to the full price. */
   function bundleCardSelection(card) {
-    var selects = card.querySelectorAll(".bundle-variant-select");
+    var groups = card.querySelectorAll(".bundle-variant-field[data-product-id]");
     var chosen = {};
     var missing = null;
+    var missingFields = [];
     var deltaSum = 0;
-    Array.from(selects).forEach(function (sel) {
-      var val = sel.value;
-      if (!val) {
-        if (!missing) missing = sel;
+    Array.from(groups).forEach(function (grp) {
+      var checked = grp.querySelector('input[type="radio"]:checked');
+      if (!checked || !checked.value || checked.disabled) {
+        if (!missing) missing = grp;
+        missingFields.push(grp);
         return;
       }
-      chosen[sel.getAttribute("data-product-id")] = val;
-      var opt = sel.options[sel.selectedIndex];
-      deltaSum += (opt && Number(opt.getAttribute("data-delta"))) || 0;
+      chosen[grp.getAttribute("data-product-id")] = checked.value;
+      deltaSum += Number(checked.getAttribute("data-delta")) || 0;
     });
-    return { chosen: chosen, missing: missing, deltaSum: deltaSum, total: selects.length };
+    return {
+      chosen: chosen,
+      missing: missing,
+      missingFields: missingFields,
+      deltaSum: deltaSum,
+      total: groups.length
+    };
   }
 
   /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
@@ -6079,13 +6034,15 @@
   }
 
   document.addEventListener("change", function (e) {
-    var sel = e.target && e.target.closest ? e.target.closest(".bundle-variant-select") : null;
-    if (!sel) return;
-    var card = sel.closest(".bundle-card");
+    var radio = e.target && e.target.closest ? e.target.closest(".bundle-variant-radio") : null;
+    if (!radio) return;
+    var field = radio.closest(".bundle-variant-field");
+    if (field) field.classList.remove("is-missing");
+    var card = radio.closest(".bundle-card");
     if (!card) return;
-    refreshBundleCardPrice(card);
+    var sel = refreshBundleCardPrice(card);
     var err = card.querySelector(".bundle-variant-error");
-    if (err && sel.value) {
+    if (err && sel && !sel.missing) {
       err.textContent = "";
       err.hidden = true;
     }
@@ -6104,14 +6061,17 @@
       /* Refuse the add and say which choice is outstanding, rather than
          disabling a button with no explanation. role="alert" on the notice
          means a screen reader hears it without moving focus off the set. */
-      var field = sel.missing.closest(".bundle-variant-field");
-      var label = field ? field.querySelector(".bundle-variant-label") : null;
+      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach(function (f) {
+        f.classList.toggle("is-missing", sel.missingFields.indexOf(f) !== -1);
+      });
+      var label = sel.missing.querySelector(".bundle-variant-label");
       if (err) {
         err.textContent =
           "Choose " + (label ? label.textContent : "an option") + " before adding this set.";
         err.hidden = false;
       }
-      sel.missing.focus();
+      var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
+      if (firstRadio) firstRadio.focus();
       return;
     }
     if (err) {
@@ -10455,10 +10415,11 @@
       render();
     });
 
-    /* #set-<id>: one gift set, from a quiz match. The link used to open the
-       whole list of sets and leave the shopper to find theirs. */
+    /* #set-<id> or #bundle-<id>: one gift set, from a quiz match, PDP link, or
+       search result. The link used to open the whole list of sets and leave
+       the shopper to find theirs. */
     function showSetFromHash() {
-      var wanted = /^#set-([a-z0-9-]+)$/.exec(window.location.hash);
+      var wanted = /^#(?:set|bundle)-([a-z0-9-]+)$/.exec(window.location.hash);
       if (!wanted) return;
       var find = function () {
         return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter(function (el) {
@@ -10477,7 +10438,8 @@
       card.focus({ preventScroll: true });
       card.scrollIntoView({ block: "center" });
     }
-    window.addEventListener("load", showSetFromHash);
+    if (document.readyState === "complete") showSetFromHash();
+    else window.addEventListener("load", showSetFromHash);
 
     /* ---------- Phone bottom sheet (<=767px) ----------
        The toolbar above the grid was a 520px wall of pills at 375px wide,
@@ -14594,52 +14556,61 @@
         return "";
       }
       var vName = p.variants.name || "Option";
+      var basePrice = typeof p.price === "number" ? p.price : 0;
+      var pricesDiffer = p.variants.options.some(function (o) {
+        return o && Number(o.priceDelta);
+      });
       var chosen = resolveModalOption(p, preferredLabel);
       var chosenLabel = chosen ? chosen.label : null;
+      var radioName = "modal_ritual_variant_" + attrEsc(p.id);
       var optionsHtml = p.variants.options
         .map(function (o) {
           var delta = Number(o.priceDelta) || 0;
-          var deltaSuffix =
-            delta > 0
-              ? " (+" + formatMoney(delta) + ")"
-              : delta < 0
-                ? " (-" + formatMoney(Math.abs(delta)) + ")"
-                : "";
           var stateAttrs = o.soldOut
-            ? " disabled"
+            ? ' disabled aria-disabled="true" data-sold-out="true"'
             : chosenLabel && o.label === chosenLabel
-              ? " selected"
+              ? " checked"
               : "";
-          var soldOutSuffix = o.soldOut ? " \u2014 sold out" : "";
+          var suffixHtml = o.soldOut
+            ? " <small>sold out</small>"
+            : pricesDiffer && typeof p.price === "number"
+              ? ' <small class="pdp-variant-price">&middot; ' +
+                formatMoney(basePrice + delta) +
+                "</small>"
+              : "";
           return (
-            '<option value="' +
+            '<label class="pdp-variant-option' +
+            (o.soldOut ? " is-sold-out" : "") +
+            '">' +
+            '<input type="radio" class="pdp-ritual-variant-radio" name="' +
+            radioName +
+            '" value="' +
             attrEsc(o.label) +
             '" data-delta="' +
             delta +
+            '" data-product-id="' +
+            attrEsc(p.id) +
             '"' +
             stateAttrs +
             ">" +
-            attrEsc(o.label + deltaSuffix + soldOutSuffix) +
-            "</option>"
+            "<span>" +
+            attrEsc(o.label) +
+            suffixHtml +
+            "</span>" +
+            "</label>"
           );
         })
         .join("");
 
-      /* Enclosing <label> names the <select> without needing an id or for
-         attribute, preserving the zero-duplicate-ID invariant in the modal. */
       return (
-        '<label class="pdp-ritual-variant-wrap">' +
-        '<span class="pdp-ritual-variant-label">' +
-        attrEsc(vName) +
-        "</span>" +
-        '<select class="pdp-ritual-variant-select" name="ritual_variant_' +
-        attrEsc(p.id) +
-        '" data-product-id="' +
+        '<fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
         attrEsc(p.id) +
         '">' +
+        '<legend class="pdp-ritual-variant-label">' +
+        attrEsc(vName) +
+        "</legend>" +
         optionsHtml +
-        "</select>" +
-        "</label>"
+        "</fieldset>"
       );
     }
 
@@ -14870,11 +14841,13 @@
         }
       }
     }
-    var inlineSelect = tileRow ? tileRow.querySelector(".pdp-ritual-variant-select") : null;
-    if (inlineSelect && inlineSelect.value) {
-      var selectLabel = inlineSelect.value;
+    var inlineRadio = tileRow
+      ? tileRow.querySelector('.pdp-ritual-variant-group input[type="radio"]:checked')
+      : null;
+    if (inlineRadio && inlineRadio.value) {
+      var radioVal = inlineRadio.value;
       chosen = variants.options.find(function (o) {
-        return o && o.label === selectLabel && !o.soldOut;
+        return o && o.label === radioVal && !o.soldOut;
       });
     }
     if (!chosen) {
@@ -14913,7 +14886,7 @@
     if (!section) return;
 
     var checkboxes = section.querySelectorAll(".pdp-ritual-checkbox");
-    var variantSelects = section.querySelectorAll(".pdp-ritual-variant-select");
+    var variantRadios = section.querySelectorAll(".pdp-ritual-variant-radio");
     var totalPriceEl =
       section.querySelector("#pdpRitualTotalPrice") ||
       section.querySelector(".pdp-ritual-total-price");
@@ -14928,11 +14901,13 @@
       if (containerEl || !document.body.classList.contains("pdp-page")) return;
       var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
       var thisRow = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
-      var thisSelect = thisRow ? thisRow.querySelector(".pdp-ritual-variant-select") : null;
-      if (!thisSelect) return;
-      var radio = qs('.pdp-variant-group input[type="radio"]:checked');
-      if (radio && radio.value && thisSelect.value !== radio.value) {
-        thisSelect.value = radio.value;
+      var thisGroup = thisRow ? thisRow.querySelector(".pdp-ritual-variant-group") : null;
+      if (!thisGroup) return;
+      var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
+      if (radio && radio.value) {
+        Array.from(thisGroup.querySelectorAll('input[type="radio"]')).forEach(function (r) {
+          if (r.value === radio.value && !r.checked && !r.disabled) r.checked = true;
+        });
       }
     }
 
@@ -14975,15 +14950,15 @@
       var totalAvailable = checkboxes.length;
       checkboxes.forEach(function (cb) {
         var tile = cb.closest(".pdp-ritual-item");
-        var tileSelect = tile ? tile.querySelector(".pdp-ritual-variant-select") : null;
+        var tileGroup = tile ? tile.querySelector(".pdp-ritual-variant-group") : null;
         if (cb.checked) {
           sum += parseFloat(cb.getAttribute("data-price")) || 0;
           count++;
           if (tile) tile.classList.add("is-checked");
-          if (tileSelect) tileSelect.disabled = false;
+          if (tileGroup) tileGroup.disabled = false;
         } else {
           if (tile) tile.classList.remove("is-checked");
-          if (tileSelect) tileSelect.disabled = true;
+          if (tileGroup) tileGroup.disabled = true;
         }
       });
 
@@ -15045,26 +15020,21 @@
       cb.addEventListener("change", updateTotals);
     });
 
-    variantSelects.forEach(function (sel) {
-      sel.addEventListener("change", function () {
-        var row = sel.closest ? sel.closest(".pdp-ritual-item") : null;
+    variantRadios.forEach(function (rad) {
+      rad.addEventListener("change", function () {
+        if (!rad.checked) return;
+        var row = rad.closest ? rad.closest(".pdp-ritual-item") : null;
         var isThisItem = Boolean(row && row.querySelector(".pdp-ritual-checkbox[disabled]"));
         if (isThisItem && !containerEl && document.body.classList.contains("pdp-page")) {
-          var radios = qsa('.pdp-variant-group input[type="radio"]');
+          var radios = qsa('.pdp-details .pdp-variant-group input[type="radio"]');
           for (var i = 0; i < radios.length; i++) {
-            if (radios[i].value === sel.value) {
+            if (radios[i].value === rad.value) {
               if (!radios[i].checked) {
                 radios[i].checked = true;
                 radios[i].dispatchEvent(new Event("change", { bubbles: true }));
               }
               return;
             }
-          }
-          var mainSelect = qs(".pdp-details .variant-select");
-          if (mainSelect && mainSelect.value !== sel.value) {
-            mainSelect.value = sel.value;
-            mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
-            return;
           }
         }
         updateTotals();
@@ -15077,7 +15047,7 @@
     if (!containerEl) {
       pdpRitualRefresh = updateTotals;
       stockListeners.push(updateTotals);
-      qsa('.pdp-variant-group input[type="radio"]').forEach(function (radio) {
+      qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
     }
@@ -15196,12 +15166,34 @@
     var ctaObserver = null;
     var observedHeaderBottom = -1;
 
+    var stickyTrigger = stickyBar.querySelector(".pdp-sticky-variant-trigger");
+    var stickySheet = stickyBar.querySelector(".pdp-sticky-variant-sheet");
+    var stickySheetClose = stickyBar.querySelector(".pdp-sticky-variant-sheet-close");
+    var stickyGroup = stickyBar.querySelector(".pdp-sticky-variant-group");
+    var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
+
+    function setStickySheetOpen(open, restoreFocus) {
+      if (!stickySheet || !stickyTrigger) return;
+      stickySheet.hidden = !open;
+      stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        var target =
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
+          stickySheetClose;
+        if (target && typeof target.focus === "function") target.focus();
+      } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
+        stickyTrigger.focus();
+      }
+    }
+
     function setStickyVisible(show) {
       if (show) {
         stickyBar.classList.add("is-visible");
         syncStickyReserve();
         stickyBar.setAttribute("aria-hidden", "false");
       } else {
+        setStickySheetOpen(false, false);
         stickyBar.classList.remove("is-visible");
         stickyBar.setAttribute("aria-hidden", "true");
       }
@@ -15267,9 +15259,6 @@
       { passive: true }
     );
 
-    var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
-    /* The page's own picker is a radio group (buttons beat a <select> for
-       size/scent on a phone); older markup used a <select>. Both sync. */
     var mainSelect = qs(".pdp-details .variant-select");
     var mainGroup = qs(".pdp-details .pdp-variant-group");
     var variantCurrent = byId("pdpVariantCurrent");
@@ -15289,6 +15278,11 @@
           if (r.value === val && !r.checked) r.checked = true;
         });
       }
+      if (stickyGroup) {
+        stickyGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+          if (r.value === val && !r.checked) r.checked = true;
+        });
+      }
       updatePdpVariantDom(
         val,
         newPrice,
@@ -15299,6 +15293,45 @@
       );
       if (pdpStockRefresh) pdpStockRefresh();
       if (pdpRitualRefresh) pdpRitualRefresh();
+    }
+
+    if (stickyTrigger && stickySheet) {
+      stickyTrigger.addEventListener("click", function () {
+        setStickySheetOpen(stickySheet.hidden, false);
+      });
+      if (stickySheetClose) {
+        stickySheetClose.addEventListener("click", function () {
+          setStickySheetOpen(false, true);
+        });
+      }
+      stickySheet.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setStickySheetOpen(false, true);
+        } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
+          setStickySheetOpen(false, true);
+        }
+      });
+      document.addEventListener("click", function (e) {
+        if (stickySheet.hidden) return;
+        if (stickyBar.contains(e.target)) return;
+        setStickySheetOpen(false, false);
+      });
+    }
+
+    if (stickyGroup) {
+      stickyGroup.addEventListener("change", function (e) {
+        var radio = e.target;
+        if (!radio || radio.type !== "radio" || !radio.checked) return;
+        syncVariant(radio, stickyGroup, mainSelect);
+      });
+      stickyGroup.addEventListener("click", function (e) {
+        var opt = e.target && e.target.closest ? e.target.closest(".pdp-variant-option") : null;
+        if (!opt || !stickySheet || stickySheet.hidden) return;
+        if (e.target && e.target.type === "radio") {
+          setStickySheetOpen(false, true);
+        }
+      });
     }
 
     if (stickySelect) {
@@ -15440,6 +15473,14 @@
     if (stickyPrice) stickyPrice.textContent = formattedPrice;
     var stickySelect = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-select");
     if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
+    var stickyValEl = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-value");
+    if (stickyValEl) stickyValEl.textContent = val;
+    var stickySheetGroup = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-group");
+    if (stickySheetGroup && typeof stickySheetGroup.querySelectorAll === "function") {
+      stickySheetGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+        if (r.value === val && !r.checked) r.checked = true;
+      });
+    }
     var mainAddBtn =
       doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
     var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
@@ -15590,6 +15631,7 @@
       rootAbsImage: rootAbsImage,
       getProductMap: getProductMap,
       priceHTML: priceHTML,
+      cardPriceHTML: cardPriceHTML,
       a11y: a11y,
       focusElementFallback: focusElementFallback
     });
@@ -15971,6 +16013,17 @@
     return true;
   }
   ensureWebMcpLoaded();
+
+  if (typeof window !== "undefined") {
+    window.YL_EVENT_HELPERS = {
+      calendarLocation: calendarLocation,
+      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
+      generateIcsDataUri: generateIcsDataUri,
+      getEventIcsFilename: getEventIcsFilename,
+      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
+      generateAppleMapsDirUrl: generateAppleMapsDirUrl
+    };
+  }
 
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {

@@ -16,7 +16,11 @@ const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..");
-const utils = require("../assets/js/storefront-utils.js");
+const utils = Object.assign(
+  {},
+  require("../assets/js/storefront-utils.js"),
+  require("../assets/js/product-card-utils.js")
+);
 
 let passed = 0;
 let failed = 0;
@@ -51,12 +55,19 @@ const EXPECTED_HELPERS = [
   "getLoyaltyConfig",
   "escapeHtml",
   "safeLinkUrl",
+  "instagramPermalink",
   "normalizeGiftCardCode",
   "readJsonSafely",
   "money",
   "loadStripeJs",
   "readCheckoutSessions",
-  "rememberCheckoutSession"
+  "rememberCheckoutSession",
+  "isOptionSoldOut",
+  "isSoldOutProduct",
+  "getCardFlag",
+  "cardHasPicker",
+  "cardDefaultOptionIndex",
+  "cardDefaultOption"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
@@ -68,9 +79,15 @@ EXPECTED_HELPERS.forEach((name) => {
 
 (function testBrowserUmd() {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+  const cardSrc = fs.readFileSync(path.join(ROOT, "assets/js/product-card-utils.js"), "utf8");
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(cardSrc, sandbox, { filename: "product-card-utils.js" });
+  assert(
+    sandbox.window.YL_CARD_UTILS && typeof sandbox.window.YL_CARD_UTILS === "object",
+    "publishes window.YL_CARD_UTILS in browser"
+  );
   const browserUtils = sandbox.window.YL_UTILS;
   assert(browserUtils && typeof browserUtils === "object", "publishes window.YL_UTILS in browser");
   EXPECTED_HELPERS.forEach((name) => {
@@ -88,6 +105,11 @@ EXPECTED_HELPERS.forEach((name) => {
     browserUtils.normalizeGiftCardCode("yall abcd 1234 efgh"),
     utils.normalizeGiftCardCode("yall abcd 1234 efgh"),
     "browser and Node normalizeGiftCardCode match"
+  );
+  eq(
+    browserUtils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    utils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    "browser and Node instagramPermalink match"
   );
 })();
 
@@ -115,6 +137,55 @@ eq(
   "strips whitespace/control chars before check"
 );
 eq(utils.safeLinkUrl("data:text/html,<script>1</script>"), "", "rejects data: scheme");
+
+/* 3b. instagramPermalink */
+eq(utils.instagramPermalink(""), "", "instagramPermalink empty returns empty");
+eq(utils.instagramPermalink(null), "", "instagramPermalink null returns empty");
+eq(
+  utils.instagramPermalink("https://www.instagram.com/yallternativeliving"),
+  "",
+  "instagramPermalink rejects Instagram profile root URL"
+);
+eq(
+  utils.instagramPermalink("https://instagram.com/yallternativeliving/"),
+  "",
+  "instagramPermalink rejects trailing-slash profile root URL"
+);
+eq(
+  utils.instagramPermalink("http://www.instagram.com/p/DF12345/"),
+  "",
+  "instagramPermalink rejects non-https URL"
+);
+eq(
+  utils.instagramPermalink("https://example.com/p/DF12345/"),
+  "",
+  "instagramPermalink rejects non-Instagram host"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/p/"),
+  "",
+  "instagramPermalink rejects /p/ without shortcode"
+);
+eq(
+  utils.instagramPermalink("javascript:alert(1)"),
+  "",
+  "instagramPermalink rejects javascript: scheme"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+  "https://www.instagram.com/p/DF12345/",
+  "instagramPermalink accepts https /p/ URL"
+);
+eq(
+  utils.instagramPermalink("https://instagram.com/reel/DF99999?igsh=abc"),
+  "https://instagram.com/reel/DF99999?igsh=abc",
+  "instagramPermalink accepts https /reel/ URL with query"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/tv/XYZ_12-3/"),
+  "https://www.instagram.com/tv/XYZ_12-3/",
+  "instagramPermalink accepts https /tv/ URL"
+);
 
 /* 4. normalizeGiftCardCode */
 eq(utils.normalizeGiftCardCode(null), "", "normalizeGiftCardCode(null) -> empty");
@@ -317,7 +388,7 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
   const forbidden = [
     [
       "assets/js/main.js",
-      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig)\s*\(/
+      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig|isSoldOutProduct|cardHasPicker|cardDefaultOption)\s*\(/
     ],
     [
       "assets/js/cart.js",
@@ -457,6 +528,145 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     typeof expressClient.loadStripeJs === "function" &&
       expressClient.loadStripeJs === utils.loadStripeJs,
     "YL_EXPRESS_CHECKOUT.loadStripeJs references shared YL_UTILS.loadStripeJs"
+  );
+})();
+
+/* 10d. Product card state helpers & ALLERGEN_MAP */
+(function testProductCardHelpers() {
+  assert(
+    utils.ALLERGEN_MAP && typeof utils.ALLERGEN_MAP === "object",
+    "ALLERGEN_MAP is exported as an object"
+  );
+  eq(
+    utils.ALLERGEN_MAP.sls,
+    "Sodium Lauryl Sulfate (SLS)",
+    "ALLERGEN_MAP maps sls to Sodium Lauryl Sulfate (SLS)"
+  );
+  eq(utils.ALLERGEN_MAP["tree-nuts"], "Tree Nuts", "ALLERGEN_MAP preserves tree-nuts");
+
+  // isOptionSoldOut handles both CMS stock numbers and built soldOut flags
+  eq(utils.isOptionSoldOut(null), false, "isOptionSoldOut(null) is false");
+  eq(utils.isOptionSoldOut({ soldOut: true }), true, "isOptionSoldOut detects soldOut: true");
+  eq(utils.isOptionSoldOut({ stock: 0 }), true, "isOptionSoldOut detects stock: 0");
+  eq(utils.isOptionSoldOut({ stock: -2 }), true, "isOptionSoldOut detects negative stock");
+  eq(utils.isOptionSoldOut({ stock: 3 }), false, "isOptionSoldOut false for positive stock");
+
+  // isSoldOutProduct handles both raw CMS drafts and built catalog entries
+  eq(utils.isSoldOutProduct(null), false, "isSoldOutProduct(null) is false");
+  eq(utils.isSoldOutProduct({ inStock: false }), true, "isSoldOutProduct detects inStock: false");
+  eq(utils.isSoldOutProduct({ stock: 0 }), true, "isSoldOutProduct detects stock: 0");
+  eq(
+    utils.isSoldOutProduct({ stock: -3, inStock: true }),
+    true,
+    "isSoldOutProduct detects stock < 0"
+  );
+  eq(
+    utils.isSoldOutProduct({ variants: { options: [{ stock: 0 }, { soldOut: true }] } }),
+    true,
+    "isSoldOutProduct true when all variants are sold out (mixed stock:0 and soldOut:true)"
+  );
+  eq(
+    utils.isSoldOutProduct({ variants: { options: [{ stock: 0 }, { stock: 4 }] } }),
+    false,
+    "isSoldOutProduct false when at least one variant is in stock"
+  );
+
+  // getCardFlag priority: Coming Soon > Sold out > Sale > Bestseller > null
+  eq(
+    utils.getCardFlag({ comingSoon: true, stock: 0, sale: { label: "20% Off" }, bestseller: true }),
+    { type: "soon", className: "card-flag card-flag-soon", label: "Coming Soon" },
+    "getCardFlag prioritizes Coming Soon over Sold out, Sale, and Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ stock: 0, sale: { label: "20% Off" }, bestseller: true }),
+    { type: "sold-out", className: "card-flag card-flag-sold-out", label: "Sold out" },
+    "getCardFlag prioritizes Sold out over Sale and Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, sale: { label: "Spring Sale" }, bestseller: true }),
+    { type: "sale", className: "card-flag card-flag-sale", label: "Spring Sale" },
+    "getCardFlag prioritizes Sale over Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, bestseller: true }, "25% Off Soaks"),
+    { type: "sale", className: "card-flag card-flag-sale", label: "25% Off Soaks" },
+    "getCardFlag accepts explicit category sale label override"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, tags: ["vegan", "bestseller"] }),
+    { type: "bestseller", className: "card-flag card-flag-bestseller", label: "Bestseller" },
+    "getCardFlag supports legacy bestseller tag"
+  );
+  eq(utils.getCardFlag({ price: 20 }), null, "getCardFlag returns null for plain product");
+
+  // cardHasPicker & cardDefaultOption / cardDefaultOptionIndex
+  const mixedVariants = {
+    id: "stag-tee",
+    variants: {
+      options: [
+        { label: "S", stock: 0 },
+        { label: "M", stock: 4 },
+        { label: "L", stock: 2 }
+      ]
+    }
+  };
+  eq(utils.cardHasPicker(mixedVariants), true, "cardHasPicker true when an option is in stock");
+  eq(
+    utils.cardDefaultOptionIndex(mixedVariants),
+    1,
+    "cardDefaultOptionIndex skips sold-out option 0"
+  );
+  eq(
+    utils.cardDefaultOption(mixedVariants),
+    { label: "M", stock: 4 },
+    "cardDefaultOption picks first in-stock option"
+  );
+
+  eq(
+    utils.cardHasPicker({
+      id: "yallternative-gift-card",
+      variants: { options: [{ label: "$25", priceDelta: 15 }] }
+    }),
+    false,
+    "cardHasPicker hides picker for yallternative-gift-card"
+  );
+  eq(
+    utils.cardHasPicker({
+      id: "new-salve",
+      comingSoon: true,
+      variants: { options: [{ label: "2 oz", stock: 5 }] }
+    }),
+    false,
+    "cardHasPicker hides picker for comingSoon products"
+  );
+  eq(
+    utils.cardHasPicker({
+      id: "out-tee",
+      variants: {
+        options: [
+          { label: "S", stock: 0 },
+          { label: "M", soldOut: true }
+        ]
+      }
+    }),
+    false,
+    "cardHasPicker hides picker when all variants are sold out"
+  );
+  eq(
+    utils.cardDefaultOptionIndex({
+      id: "out-tee",
+      variants: { options: [{ label: "S", stock: 0 }] }
+    }),
+    -1,
+    "cardDefaultOptionIndex returns -1 when picker is hidden"
+  );
+  eq(
+    utils.cardDefaultOption({
+      id: "out-tee",
+      variants: { options: [{ label: "S", stock: 0 }] }
+    }),
+    null,
+    "cardDefaultOption returns null when picker is hidden"
   );
 })();
 

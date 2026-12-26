@@ -207,14 +207,15 @@ withTempDir((dir) => {
 });
 console.log("✓ CLI execution verified");
 
-// 8. Verify .github/workflows/cms-publish.yml invokes stamp-product-ids.js in both batch QA and compile steps
+// 8. Verify .github/workflows/cms-publish.yml and shared cms-compile.js invoke stamp-product-ids.js in both batch QA and compile steps
 {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const cmsCompile = fs.readFileSync(path.join(ROOT, "scripts/cms-compile.js"), "utf8");
   const occurrences = workflow.match(/node scripts\/stamp-product-ids\.js/g) || [];
   assert.strictEqual(
     occurrences.length,
-    2,
-    "cms-publish.yml must invoke node scripts/stamp-product-ids.js in both batch QA and final compile steps"
+    1,
+    "cms-publish.yml must invoke node scripts/stamp-product-ids.js in batch QA"
   );
   assert(
     /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n\s*node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n(?:\s*node scripts\/[a-z0-9-]+\.js &&\s*\n)*\s*node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
@@ -229,10 +230,12 @@ console.log("✓ CLI execution verified");
     "cms-publish.yml must collect admitted branches for combined batch QA with leave-one-out and sub-batch fallback isolation"
   );
   assert(
-    /node scripts\/stamp-workshop-ids\.js --previous "\$PREVIOUS_EVENTS"[\s\S]*?node scripts\/stamp-product-ids\.js[\s\S]*?node scripts\/build-site-data\.js/.test(
-      workflow
-    ),
-    "Final compile step must run stamp-product-ids.js after stamp-workshop-ids.js and before build-site-data.js"
+    workflow.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+      /scripts\/stamp-workshop-ids\.js", "--previous"/.test(cmsCompile) &&
+      /scripts\/optimize-images\.js[\s\S]*?scripts\/stamp-product-ids\.js[\s\S]*?scripts\/build-site-data\.js/.test(
+        cmsCompile
+      ),
+    "Final compile step must invoke shared scripts/cms-compile.js running stamp-product-ids.js after stamp-workshop-ids.js and optimize-images.js and before build-site-data.js"
   );
 }
 console.log("✓ cms-publish.yml wiring verified");

@@ -308,7 +308,8 @@ html[data-theme="light"] .fulfillment-link {
   cursor: default;
 }
 
-.publish-now-btn[data-state="error"] {
+.publish-now-btn[data-state="error"],
+.publish-now-btn[data-state="expired"] {
   background: #5b1d24;
   color: #ffecee;
   border-color: rgba(255, 173, 173, 0.7);
@@ -331,7 +332,8 @@ html[data-theme="light"] .fulfillment-link {
   background: #6ee7a8;
 }
 
-.publish-now-btn[data-state="error"] .publish-now-btn__dot {
+.publish-now-btn[data-state="error"] .publish-now-btn__dot,
+.publish-now-btn[data-state="expired"] .publish-now-btn__dot {
   background: #ffadad;
 }
 

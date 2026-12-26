@@ -434,13 +434,15 @@ assert(
   "renderRitualSectionHtml wraps ritual tiles in div.pdp-ritual-item"
 );
 assert(
-  ritualHtml.includes('class="pdp-ritual-variant-select"') &&
-    ritualHtml.includes('for="ritual-variant-frankincense-salve"'),
-  "renderRitualSectionHtml renders labeled inline variant picker for multi-variant product"
+  ritualHtml.includes(
+    'class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group"'
+  ) && ritualHtml.includes('class="pdp-ritual-variant-radio"'),
+  "renderRitualSectionHtml renders labeled inline variant radio-pill picker for multi-variant product"
 );
 assert(
-  ritualHtml.includes("1 oz (-$6)"),
-  "renderRitualSectionHtml formats negative priceDelta options"
+  ritualHtml.includes('value="1 oz" data-delta="-6"') &&
+    ritualHtml.includes('class="pdp-variant-price">&middot; $14</small>'),
+  "renderRitualSectionHtml renders option price and negative data-delta for price-tier options"
 );
 
 const soldOutVariantProd = {
@@ -471,14 +473,18 @@ const soldOutRitualHtml = buildScript.renderRitualSectionHtml(
   { soaks: "Soaks" }
 );
 assert(
-  soldOutRitualHtml.includes(
-    '<option value="Small" data-delta="0" disabled>Small — sold out</option>'
-  ),
-  "renderRitualSectionHtml disables soldOut variant options with sold-out suffix"
+  soldOutRitualHtml.includes('class="pdp-variant-option is-sold-out"') &&
+    soldOutRitualHtml.includes(
+      'value="Small" data-delta="0" data-product-id="test-paired" disabled aria-disabled="true" data-sold-out="true"'
+    ) &&
+    soldOutRitualHtml.includes("Small <small>sold out</small>"),
+  "renderRitualSectionHtml disables soldOut variant options with sold-out badge"
 );
 assert(
-  soldOutRitualHtml.includes('<option value="Large" data-delta="8" selected>Large (+$8)</option>'),
-  "renderRitualSectionHtml pre-selects first in-stock option and formats positive priceDelta"
+  soldOutRitualHtml.includes(
+    'value="Large" data-delta="8" data-product-id="test-paired" checked'
+  ) && soldOutRitualHtml.includes('class="pdp-variant-price">&middot; $18</small>'),
+  "renderRitualSectionHtml pre-selects first in-stock option and formats option price"
 );
 assert(
   soldOutRitualHtml.includes('id="pdpRitualTotalPrice">$30</span>'),
@@ -658,9 +664,12 @@ assert(
   "renderModalRitualHtml wraps tiles in non-label div.pdp-ritual-item"
 );
 assert(
-  modalRitualHtml.includes('class="pdp-ritual-variant-select"') &&
+  modalRitualHtml.includes(
+    'class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group"'
+  ) &&
+    modalRitualHtml.includes('class="pdp-ritual-variant-radio"') &&
     modalRitualHtml.includes('data-product-id="frankincense-salve"'),
-  "renderModalRitualHtml renders inline variant select for multi-variant primary product"
+  "renderModalRitualHtml renders inline variant radio pills for multi-variant primary product"
 );
 assert(
   !modalRitualHtml.includes(" for=") && (modalRitualHtml.match(/ id="/g) || []).length === 1,

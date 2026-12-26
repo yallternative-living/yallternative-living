@@ -27,9 +27,8 @@
  */
 
 const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const { spawnSync } = require("child_process");
+const { compileCmsBatch } = require("./cms-compile.js");
 const {
   emitWorkflowError,
   extractMentionedPages,
@@ -110,53 +109,8 @@ function abortMerge(cwd) {
   }
 }
 
-function compileMergedTree(cwd, baseHead) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cms-post-merge-"));
-  const prevEventsPath = path.join(tmpDir, "prev-events.json");
-  try {
-    const showRes = runCmd("git", ["show", `${baseHead}:assets/data/events.json`], cwd);
-    if (showRes.ok) {
-      fs.writeFileSync(prevEventsPath, showRes.output, "utf8");
-      const stampWorkshop = runCmd(
-        process.execPath,
-        ["scripts/stamp-workshop-ids.js", "--previous", prevEventsPath],
-        cwd
-      );
-      if (!stampWorkshop.ok) return stampWorkshop;
-    }
-
-    const steps = [
-      ["scripts/optimize-images.js", "--check"],
-      ["scripts/stamp-product-ids.js"],
-      ["scripts/stamp-catalog-config-ids.js"],
-      ["scripts/build-site-data.js"],
-      ["scripts/build-security-headers.js"]
-    ];
-    for (const args of steps) {
-      const res = runCmd(process.execPath, args, cwd);
-      if (!res.ok) return res;
-    }
-
-    const statusRes = runCmd("git", ["status", "--porcelain"], cwd);
-    if (statusRes.ok && statusRes.output.trim()) {
-      const addRes = runCmd("git", ["add", "-A"], cwd);
-      if (!addRes.ok) return addRes;
-      const commitRes = runCmd(
-        "git",
-        [
-          "commit",
-          "-q",
-          "-m",
-          "build(data): compile catalog, pages, and sitemap from batched CMS edits"
-        ],
-        cwd
-      );
-      if (!commitRes.ok) return commitRes;
-    }
-    return { ok: true, output: "" };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+function compileMergedTree(cwd, baseHead, options) {
+  return compileCmsBatch(Object.assign({}, options, { cwd, baseHead }));
 }
 
 function rebuildAndCompileBatch(cwd, baseHead, branches, compileFn) {
@@ -473,6 +427,7 @@ module.exports = {
   GATES,
   STAGE_GATES,
   DEFAULT_MAX_ATTEMPTS,
+  compileMergedTree,
   extractGateFailureSummary,
   rebuildAndCompileBatch,
   runPostMergeIsolation,

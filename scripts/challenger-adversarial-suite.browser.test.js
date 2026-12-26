@@ -644,18 +644,20 @@ function createStaticServer(port = 8089) {
         }, ctaBottom);
         await new Promise((r) => setTimeout(r, 300));
 
-        // Select 1oz variant in sticky select dropdown
+        // Select 1oz variant via sticky bar trigger + anchored picker sheet
+        await page.click("#pdpStickyVariantTrigger");
         await page.evaluate(() => {
-          const stickySel = document.querySelector(".pdp-sticky-variant-select");
-          if (stickySel) {
-            stickySel.value = "1 oz";
-            stickySel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
+          const radio = document.querySelector(
+            '#pdpStickyVariantSheet input[type="radio"][value="1 oz"]'
+          );
+          if (radio) radio.click();
         });
         await new Promise((r) => setTimeout(r, 200));
 
-        // Check sticky bar synced value and price (19.99 base - 6.00 delta = 13.99)
-        const stickyVal = await page.$eval(".pdp-sticky-variant-select", (el) => el.value);
+        // Check sticky bar synced value and price (20.00 base - 6.00 delta = 14.00)
+        const stickyVal = await page.$eval(".pdp-sticky-variant-value", (el) =>
+          el.textContent.trim()
+        );
         const stickyPrice = await page.$eval(".pdp-sticky-price", (el) => el.textContent.trim());
         const stickyAddBtnPrice = await page.$eval(".pdp-sticky-add-btn", (el) =>
           el.getAttribute("data-item-price")
@@ -664,8 +666,8 @@ function createStaticServer(port = 8089) {
           el.getAttribute("data-item-custom1-value")
         );
 
-        assert.strictEqual(stickyVal, "1 oz", "Sticky select must sync to 1oz");
-        assert.strictEqual(stickyPrice, "$14", "Sticky price must update to $13.99");
+        assert.strictEqual(stickyVal, "1 oz", "Sticky trigger must sync to 1 oz");
+        assert.strictEqual(stickyPrice, "$14", "Sticky price must update to $14");
         // The button keeps the BASE price; cart.js adds the label's delta from
         // data-item-custom1-options. Writing 13.99 here as well made the cart
         // apply -$6 twice and charge $7.99.
@@ -689,30 +691,32 @@ function createStaticServer(port = 8089) {
           `Main price must update to $14 (got ${mainPriceText})`
         );
 
-        // Switch back to 2oz
+        // Switch back to 2oz via sticky picker sheet
+        await page.click("#pdpStickyVariantTrigger");
         await page.evaluate(() => {
-          const stickySel = document.querySelector(".pdp-sticky-variant-select");
-          if (stickySel) {
-            stickySel.value = "2 oz";
-            stickySel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
+          const radio = document.querySelector(
+            '#pdpStickyVariantSheet input[type="radio"][value="2 oz"]'
+          );
+          if (radio) radio.click();
         });
         await new Promise((r) => setTimeout(r, 200));
 
-        const stickyVal2 = await page.$eval(".pdp-sticky-variant-select", (el) => el.value);
+        const stickyVal2 = await page.$eval(".pdp-sticky-variant-value", (el) =>
+          el.textContent.trim()
+        );
         const stickyPrice2 = await page.$eval(".pdp-sticky-price", (el) => el.textContent.trim());
-        assert.strictEqual(stickyVal2, "2 oz", "Sticky select must sync back to 2oz");
-        assert.strictEqual(stickyPrice2, "$20", "Sticky price must update back to $19.99");
+        assert.strictEqual(stickyVal2, "2 oz", "Sticky trigger must sync back to 2 oz");
+        assert.strictEqual(stickyPrice2, "$20", "Sticky price must update back to $20");
 
         // Add the 1oz variant from the sticky bar: a non-zero delta is what
         // exposes the double-application bug (base+delta on the button AND
         // the delta again in cart.js), so the cart line is checked below.
+        await page.click("#pdpStickyVariantTrigger");
         await page.evaluate(() => {
-          const stickySel = document.querySelector(".pdp-sticky-variant-select");
-          if (stickySel) {
-            stickySel.value = "1 oz";
-            stickySel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
+          const radio = document.querySelector(
+            '#pdpStickyVariantSheet input[type="radio"][value="1 oz"]'
+          );
+          if (radio) radio.click();
         });
         await new Promise((r) => setTimeout(r, 200));
 
@@ -760,14 +764,14 @@ function createStaticServer(port = 8089) {
         await page1.setViewport({ width: 375, height: 667 });
         await page1.goto(`${baseUrl}/products/miracle-balm.html`, { waitUntil: "networkidle0" });
 
-        const hasVariantSelect = await page1.$eval(
+        const hasVariantTrigger = await page1.$eval(
           "#pdpStickyBar",
-          (el) => !!el.querySelector(".pdp-sticky-variant-select")
+          (el) => !!el.querySelector(".pdp-sticky-variant-trigger")
         );
         assert.strictEqual(
-          hasVariantSelect,
+          hasVariantTrigger,
           false,
-          "Non-variant PDP must not have variant selector in sticky bar"
+          "Non-variant PDP must not have variant picker trigger in sticky bar"
         );
 
         const ctaBottom1 = await page1.evaluate(() => {

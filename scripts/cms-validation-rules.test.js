@@ -1211,6 +1211,67 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     "product-ingredients-format",
     "Non-exempt product with blank ingredient entry"
   );
+  // Balanced parenthetical blends (including comma-containing live blends) must pass
+  for (const balancedIngredients of [
+    [
+      "Epsom Salt",
+      "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
+    ],
+    [
+      "Pumice",
+      "Surfactant Blend (Water, Sodium Lauryl Sulfate, Sodium Laureth Sulfate, C10-16 Alkyldimethylamine Oxide, Alcohol Denat., Sodium Chloride, Phenoxyethanol, Methylisothiazolinone, Fragrance)"
+    ],
+    ["Beeswax (Cera alba)", "Botanical Extract (Chamomile (German), Calendula)"]
+  ]) {
+    assert.strictEqual(
+      rules.validateProductIngredients({
+        id: "blend-test",
+        category: "soaks",
+        ingredients: balancedIngredients
+      }).length,
+      0,
+      `Balanced parenthetical ingredients must pass: ${JSON.stringify(balancedIngredients)}`
+    );
+  }
+  // Unbalanced parenthetical fragments (e.g. comma-split blends) must fail
+  for (const unbalancedIngredients of [
+    ["Epsom Salt", "Essential Oils (Peppermint", "Lavender", "Rosemary)"],
+    ["Epsom Salt", "Essential Oils (Peppermint"],
+    ["Epsom Salt", "Rosemary)"],
+    ["Epsom Salt", "Broken )( Blend"],
+    ["Epsom Salt", "Essential Oils (Peppermint, Lavender))"]
+  ]) {
+    const directIssues = rules.validateProductIngredients({
+      id: "split-blend",
+      category: "soaks",
+      ingredients: unbalancedIngredients
+    });
+    assert(
+      directIssues.some(
+        (i) =>
+          i.ruleId === "product-ingredients-unbalanced-parens" &&
+          i.severity === "error" &&
+          typeof i.fix === "string" &&
+          i.fix.trim().length > 0
+      ),
+      `validateProductIngredients must reject unbalanced parens: ${JSON.stringify(unbalancedIngredients)}`
+    );
+    assertBlockedWithFix(
+      rules.validateEntry(
+        "products",
+        {
+          id: "split-blend",
+          name: "Split Blend Soak",
+          category: "soaks",
+          price: 10,
+          ingredients: unbalancedIngredients
+        },
+        SAMPLE_CONTEXT
+      ),
+      "product-ingredients-unbalanced-parens",
+      `Unbalanced parenthetical ingredients: ${JSON.stringify(unbalancedIngredients)}`
+    );
+  }
   assertBlockedWithFix(
     rules.validateEntry(
       "products",
@@ -1599,6 +1660,16 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     liveQuizRes.valid,
     true,
     `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
+  );
+  const liveReviewsRes = rules.validateEntry("reviews", liveReviews, liveCtx);
+  assert.strictEqual(
+    liveReviewsRes.valid,
+    true,
+    `Live site-reviews.json must pass validateEntry with zero errors: ${JSON.stringify(liveReviewsRes.errors)}`
+  );
+  assert(
+    liveReviewsRes.warnings.some((w) => w.ruleId === "review-verified-without-order-ref"),
+    "Live legacy Etsy reviews with verifiedBuyer: true and no orderRef should emit non-blocking warnings"
   );
 }
 
@@ -2058,6 +2129,286 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
   assert(journalUnknownRes.errors.some((e) => e.ruleId === "journal-dangling-product"));
 }
 
+// ---------------------------------------------------------------------------
+// 20. Customer Reviews schema default (verifiedBuyer: false) & validateReviews
+// ---------------------------------------------------------------------------
+console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews ---");
+{
+  assert.strictEqual(
+    typeof rules.validateReviews,
+    "function",
+    "validateReviews must be exported on CmsValidationRules"
+  );
+
+  // admin/config.yml invariant: Customer Reviews verifiedBuyer defaults to false
+  const cfg = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+  const reviewsFile = (cfg.singletons || []).find((s) => s.name === "reviews");
+  assert(reviewsFile, "reviews singleton must exist in admin/config.yml");
+  const reviewsListField = (reviewsFile.fields || []).find((f) => f.name === "reviews");
+  assert(reviewsListField, "reviews list field must exist in admin/config.yml");
+  const verifiedBuyerField = (reviewsListField.fields || []).find(
+    (f) => f.name === "verifiedBuyer"
+  );
+  assert(verifiedBuyerField, "verifiedBuyer field must exist in Customer Reviews schema");
+  assert.strictEqual(
+    verifiedBuyerField.default,
+    false,
+    "Customer Reviews verifiedBuyer must default to false to match orderRef guidance"
+  );
+
+  const reviewCtx = {
+    productsById: {
+      "frankincense-salve": { id: "frankincense-salve", name: "Frankincense Salve" }
+    },
+    draftProductsById: {
+      "sleep-salve": { id: "sleep-salve", name: "Sleep Salve" }
+    },
+    liveDataUnavailable: false
+  };
+
+  // Whole-shop review (blank/omitted/null productId) passes with 0 errors and 0 warnings
+  const wholeShopRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "shop-1",
+          name: "Alex",
+          rating: 5,
+          text: "Love everything from this shop!",
+          productId: "",
+          date: "2026-11-12",
+          verifiedBuyer: false
+        },
+        {
+          id: "shop-2",
+          name: "Jamie",
+          rating: 5,
+          text: "Fast shipping and lovely packaging.",
+          productId: null
+        },
+        {
+          id: "shop-3",
+          name: "Morgan",
+          rating: 5,
+          text: "My favorite small business."
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(wholeShopRes.valid, true, "Whole-shop reviews must pass");
+  assert.strictEqual(wholeShopRes.errors.length, 0);
+  assert.strictEqual(wholeShopRes.warnings.length, 0);
+
+  // Valid product review with matched orderRef and valid date passes cleanly
+  const validProdReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "prod-1",
+          name: "Taylor",
+          rating: 5,
+          text: "Best salve I have used.",
+          productId: "frankincense-salve",
+          date: "2026-11-15",
+          verifiedBuyer: true,
+          orderRef: "cs_live_a1b2c3"
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(validProdReviewRes.valid, true);
+  assert.strictEqual(validProdReviewRes.errors.length, 0);
+  assert.strictEqual(validProdReviewRes.warnings.length, 0);
+
+  // Draft productId -> non-blocking warning (review-draft-product), 0 errors
+  const draftReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "draft-1",
+          name: "Sam",
+          rating: 5,
+          text: "Helped me rest.",
+          productId: "sleep-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(draftReviewRes.valid, true, "Review linking a draft product must not block");
+  assert.strictEqual(draftReviewRes.errors.length, 0);
+  assert(
+    draftReviewRes.warnings.some(
+      (w) =>
+        w.ruleId === "review-draft-product" &&
+        w.message.includes("Sleep Salve") &&
+        w.fieldPath === "reviews.0.productId"
+    ),
+    "Draft product review must emit review-draft-product warning"
+  );
+
+  // Unknown productId -> blocking error (review-dangling-product)
+  const unknownReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "bad-1",
+          name: "Casey",
+          rating: 5,
+          text: "Great product.",
+          productId: "deleted-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(
+    unknownReviewRes.valid,
+    false,
+    "Review referencing unknown productId must block"
+  );
+  assert(
+    unknownReviewRes.errors.some(
+      (e) => e.ruleId === "review-dangling-product" && e.fieldPath === "reviews.0.productId"
+    ),
+    "Unknown productId must emit review-dangling-product error"
+  );
+
+  // Offline downgrade: liveDataUnavailable: true downgrades unknown productId to warning
+  const offlineReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "offline-1",
+          name: "Casey",
+          rating: 5,
+          text: "Great product.",
+          productId: "deleted-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    { productsById: {}, draftProductsById: {}, liveDataUnavailable: true }
+  );
+  assert.strictEqual(
+    offlineReviewRes.valid,
+    true,
+    "Offline mode must downgrade unknown review productId to a warning"
+  );
+  assert.strictEqual(offlineReviewRes.errors.length, 0);
+  assert(
+    offlineReviewRes.warnings.some((w) => w.ruleId === "review-dangling-product"),
+    "Offline mode must emit review-dangling-product as a warning"
+  );
+
+  // verifiedBuyer: true without orderRef -> non-blocking warning
+  const unrefVerifiedRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "etsy-legacy",
+          name: "Valerie (Etsy)",
+          rating: 5,
+          text: "Wonderful cream.",
+          productId: "frankincense-salve",
+          date: "2026-11-11",
+          verifiedBuyer: true,
+          orderRef: "   "
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(
+    unrefVerifiedRes.valid,
+    true,
+    "verifiedBuyer without orderRef must be a non-blocking warning"
+  );
+  assert.strictEqual(unrefVerifiedRes.errors.length, 0);
+  assert(
+    unrefVerifiedRes.warnings.some(
+      (w) =>
+        w.ruleId === "review-verified-without-order-ref" &&
+        w.fieldPath === "reviews.0.verifiedBuyer"
+    ),
+    "verifiedBuyer without orderRef must emit review-verified-without-order-ref warning"
+  );
+
+  // Malformed review date -> blocking error (review-date-format); blank date passes
+  const badDateRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "bad-date-1",
+          name: "Riley",
+          rating: 5,
+          text: "Smells amazing.",
+          date: "11/15/2026",
+          verifiedBuyer: false
+        },
+        {
+          id: "bad-date-2",
+          name: "Jordan",
+          rating: 4,
+          text: "Nice texture.",
+          date: "2026-11",
+          verifiedBuyer: false
+        },
+        {
+          id: "blank-date",
+          name: "Quinn",
+          rating: 5,
+          text: "No date set.",
+          date: "",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(badDateRes.valid, false, "Malformed review dates must block");
+  assert.strictEqual(badDateRes.errors.length, 2, "Both malformed dates must emit errors");
+  assert(
+    badDateRes.errors.every((e) => e.ruleId === "review-date-format"),
+    "Malformed dates must emit review-date-format errors"
+  );
+
+  // End-to-end handlePreSaveValidate wiring for reviews singleton
+  assert.throws(
+    () =>
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "_singletons",
+            slug: "reviews",
+            data: {
+              reviews: [{ name: "Bad", rating: 5, text: "Test", productId: "no-such-item" }]
+            }
+          }
+        },
+        { context: reviewCtx }
+      ),
+    /Save blocked/,
+    "handlePreSaveValidate must block saving a review with an unknown productId"
+  );
+
+  console.log("✓ Customer Reviews verifiedBuyer default & validateReviews verified");
+}
+
 // Verify loadValidationContext fetches all 8 data endpoints, handles missing product-draft-refs.json gracefully, and fails open on required errors
 (async function testLoadValidationContext() {
   const prevFetch = global.fetch;
@@ -2160,6 +2511,177 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
   console.log(
     "✓ Product draft toggle, gift-card guard, non-blocking reference notices & context loader verified"
   );
+
+  // ---------------------------------------------------------------------------
+  // 20. Social Feed Backup validation (URL permalinks, draft & dangling products)
+  // ---------------------------------------------------------------------------
+  console.log("--- 20. Social Feed Backup validation ---");
+  {
+    const socialCtx = {
+      productsById: {
+        "shea-butter": { id: "shea-butter", name: "Lavender Shea Body Butter" }
+      },
+      draftProductsById: {
+        "sleep-salve": { id: "sleep-salve", name: "Sleep Salve" }
+      },
+      liveDataUnavailable: false
+    };
+
+    const validSocialRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-1",
+            url: "",
+            productId: "shea-butter",
+            productName: "Lavender Shea Body Butter"
+          },
+          {
+            id: "ugc-2",
+            url: "https://www.instagram.com/p/DF12345/",
+            productId: "shea-butter",
+            productName: "Lavender Shea Body Butter"
+          },
+          {
+            id: "ugc-3",
+            url: "https://instagram.com/reel/DF99999?igsh=abc"
+          },
+          {
+            id: "ugc-4",
+            url: "https://www.instagram.com/tv/XYZ_12-3/"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      validSocialRes.valid,
+      true,
+      "Valid permalinks and blank spotlight URLs must pass: " +
+        JSON.stringify(validSocialRes.issues)
+    );
+    assert.strictEqual(validSocialRes.issues.length, 0);
+
+    const profileUrlRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-bad",
+            url: "https://www.instagram.com/yallternativeliving",
+            productId: "shea-butter"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(profileUrlRes.valid, false, "Instagram profile URL must fail validation");
+    assert(
+      profileUrlRes.errors.some(
+        (e) => e.ruleId === "social-feed-invalid-url" && e.fieldPath === "posts.0.url"
+      ),
+      "Profile URL must emit social-feed-invalid-url error"
+    );
+
+    const draftProdRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-draft",
+            url: "",
+            productId: "sleep-salve",
+            productName: "Sleep Salve"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      draftProdRes.valid,
+      true,
+      "Tagging a draft product must be a non-blocking warning"
+    );
+    assert.strictEqual(draftProdRes.errors.length, 0);
+    assert(
+      draftProdRes.warnings.some(
+        (w) =>
+          w.ruleId === "social-feed-draft-product" &&
+          w.fieldPath === "posts.0.productId" &&
+          w.message.includes("Sleep Salve")
+      ),
+      "Draft product tag must emit social-feed-draft-product warning"
+    );
+
+    const danglingProdRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-missing",
+            url: "",
+            productId: "nonexistent-salve",
+            productName: "Ghost Salve"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      danglingProdRes.valid,
+      false,
+      "Tagging a nonexistent product must block save when live data is available"
+    );
+    assert(
+      danglingProdRes.errors.some(
+        (e) =>
+          e.ruleId === "social-feed-dangling-product" &&
+          e.fieldPath === "posts.0.productId" &&
+          e.message.includes("nonexistent-salve")
+      ),
+      "Nonexistent product tag must emit social-feed-dangling-product error"
+    );
+
+    const offlineDanglingRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [{ id: "ugc-missing", url: "", productId: "nonexistent-salve" }]
+      },
+      Object.assign({}, socialCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineDanglingRes.valid,
+      true,
+      "Offline dangling product check must downgrade to warning"
+    );
+    assert(
+      offlineDanglingRes.warnings.some((w) => w.ruleId === "social-feed-dangling-product"),
+      "Offline dangling product check must emit warning"
+    );
+
+    const liveSocialFeed = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/social-feed.json"), "utf8")
+    );
+    const liveProductsData = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const liveProductsById = {};
+    for (const p of liveProductsData.products || []) {
+      if (p && p.id) liveProductsById[p.id] = p;
+    }
+    const liveSocialRes = rules.validateEntry("socialFeed", liveSocialFeed, {
+      productsById: liveProductsById,
+      liveDataUnavailable: false
+    });
+    assert.strictEqual(
+      liveSocialRes.valid,
+      true,
+      "Live assets/data/social-feed.json must pass validateEntry('socialFeed'): " +
+        JSON.stringify(liveSocialRes.errors)
+    );
+  }
+  console.log("✓ Social Feed Backup validation verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

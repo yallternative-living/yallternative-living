@@ -178,6 +178,140 @@ export async function deriveGiftCardCode(sessionId, unitKey, secret) {
  * `unitKey` is what feeds the code derivation, so it must be stable across
  * redeliveries: it is always `<line>-<unit>`, never a running counter.
  */
+/** Maximum horizon for scheduling a digital gift card delivery (in days). */
+export const GIFT_CARD_MAX_SCHEDULE_DAYS = 365;
+
+const DELIVER_ON_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function nyDateTimeParts(ms) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).formatToParts(new Date(ms));
+  const get = (type) => Number((parts.find((p) => p.type === type) || {}).value);
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour") % 24,
+    minute: get("minute")
+  };
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function formatIsoDateUtc(year, month, day) {
+  return `${String(year).padStart(4, "0")}-${pad2(month)}-${pad2(day)}`;
+}
+
+/**
+ * Parses a `YYYY-MM-DD` send date and normalizes it to 9:00 AM America/New_York
+ * (DST-aware: 14:00 UTC in EST, 13:00 UTC in EDT). Returns `null` if blank or
+ * not a valid calendar date.
+ *
+ * @param {string} rawDate
+ * @returns {{deliverOn: string, deliverAtMs: number}|null}
+ */
+export function parseGiftCardDeliverOn(rawDate) {
+  if (typeof rawDate !== "string") return null;
+  const trimmed = rawDate.trim();
+  if (!trimmed) return null;
+  const m = DELIVER_ON_RE.exec(trimmed);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() + 1 !== month ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  // Start with 14:00 UTC (9:00 AM EST) and adjust to exact 09:00 America/New_York.
+  let ts = Date.UTC(year, month - 1, day, 14, 0, 0);
+  const got = nyDateTimeParts(ts);
+  const gotAsUtc = Date.UTC(got.year, got.month - 1, got.day, got.hour, got.minute, 0);
+  const wantAsUtc = Date.UTC(year, month - 1, day, 9, 0, 0);
+  ts += wantAsUtc - gotAsUtc;
+  const verify = nyDateTimeParts(ts);
+  if (
+    verify.year !== year ||
+    verify.month !== month ||
+    verify.day !== day ||
+    verify.hour !== 9 ||
+    verify.minute !== 0
+  ) {
+    return null;
+  }
+  return {
+    deliverOn: formatIsoDateUtc(year, month, day),
+    deliverAtMs: ts
+  };
+}
+
+/**
+ * Validates an optional buyer-supplied send date against today..+365 days in
+ * America/New_York. Returns `null` when omitted/blank.
+ *
+ * @param {string|undefined|null} rawDate
+ * @param {number} [now]
+ * @returns {{valid: true, deliverOn: string, deliverAtMs: number, isFuture: boolean}|{valid: false, error: string}|null}
+ */
+export function validateGiftCardDeliverOn(rawDate, now = Date.now()) {
+  if (rawDate === undefined || rawDate === null) return null;
+  const trimmed = String(rawDate).trim();
+  if (!trimmed) return null;
+  const parsed = parseGiftCardDeliverOn(trimmed);
+  if (!parsed) {
+    return { valid: false, error: "Please enter a valid send date (YYYY-MM-DD)." };
+  }
+  const todayNy = nyDateTimeParts(now);
+  const todayIso = formatIsoDateUtc(todayNy.year, todayNy.month, todayNy.day);
+  if (parsed.deliverOn < todayIso) {
+    return { valid: false, error: "Send date cannot be in the past." };
+  }
+  const maxDate = new Date(
+    Date.UTC(todayNy.year, todayNy.month - 1, todayNy.day + GIFT_CARD_MAX_SCHEDULE_DAYS)
+  );
+  const maxIso = formatIsoDateUtc(
+    maxDate.getUTCFullYear(),
+    maxDate.getUTCMonth() + 1,
+    maxDate.getUTCDate()
+  );
+  if (parsed.deliverOn > maxIso) {
+    return {
+      valid: false,
+      error: `Gift cards can be scheduled up to ${GIFT_CARD_MAX_SCHEDULE_DAYS} days in advance.`
+    };
+  }
+  return {
+    valid: true,
+    deliverOn: parsed.deliverOn,
+    deliverAtMs: parsed.deliverAtMs,
+    isFuture: parsed.deliverAtMs > now
+  };
+}
+
+function formatDeliverOnReadable(deliverOn) {
+  const parsed = parseGiftCardDeliverOn(deliverOn);
+  if (!parsed) return String(deliverOn || "");
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "long",
+    day: "numeric",
+    year: "numeric"
+  }).format(new Date(parsed.deliverAtMs));
+}
+
 export function giftCardUnitsFrom(metadata) {
   const meta = metadata || {};
   const lines = Object.keys(meta)
@@ -193,13 +327,16 @@ export function giftCardUnitsFrom(metadata) {
     const prefix = `gift_card_${n}`;
     const parsedQty = parseInt(meta[`${prefix}_qty`], 10);
     const qty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+    const parsedDeliverOn = parseGiftCardDeliverOn(meta[`${prefix}_deliver_on`]);
     for (let q = 1; q <= qty; q++) {
       units.push({
         unitKey: `${n}-${q}`,
         amountCents: Number(meta[`${prefix}_amount_cents`]),
         recipientEmail: meta[`${prefix}_recipient`],
         senderName: meta[`${prefix}_sender`],
-        personalMessage: meta[`${prefix}_message`]
+        personalMessage: meta[`${prefix}_message`],
+        deliverOn: parsedDeliverOn ? parsedDeliverOn.deliverOn : null,
+        deliverAtMs: parsedDeliverOn ? parsedDeliverOn.deliverAtMs : null
       });
     }
   }
@@ -304,11 +441,18 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
 }
 
 /** The buyer's backup copy, so a mistyped recipient address is recoverable. */
-export function buyerEmailBody(code, amountCents, recipient, personalMessage, isSelfGift) {
+export function buyerEmailBody(code, amountCents, recipient, personalMessage, isSelfGift, options) {
   const amount = (amountCents / 100).toFixed(2);
-  const lead = isSelfGift
-    ? "Thank you for your order. Your gift card is ready to use whenever you are."
-    : `Thank you for your order. We sent your gift card to <strong>${escapeHtml(recipient)}</strong>.`;
+  const deliverOn = options && typeof options.deliverOn === "string" ? options.deliverOn.trim() : "";
+  const scheduledDateLabel = deliverOn ? formatDeliverOnReadable(deliverOn) : "";
+  const lead = deliverOn
+    ? `Thank you for your order. Your gift card for <strong>${escapeHtml(recipient)}</strong> is scheduled to be emailed on <strong>${escapeHtml(scheduledDateLabel)}</strong> at 9:00 AM ET.`
+    : isSelfGift
+      ? "Thank you for your order. Your gift card is ready to use whenever you are."
+      : `Thank you for your order. We sent your gift card to <strong>${escapeHtml(recipient)}</strong>.`;
+  const recordNote = deliverOn
+    ? `Keep this email for your records. You can send the gift card early or resend it any time from ${emailLink("https://yallternativeliving.com/orders.html", "Your Orders")}.`
+    : "Keep this email for your records. If your recipient has trouble finding theirs, you can share this code directly with them.";
   const bodyHtml =
     emailP(lead) +
     (personalMessage ? renderQuoteWell(personalMessage) : "") +
@@ -317,31 +461,40 @@ export function buyerEmailBody(code, amountCents, recipient, personalMessage, is
       value: code,
       subline: `Value: $${amount} USD — unused balances carry over automatically.`
     }) +
-    emailP(
-      "Keep this email for your records. If your recipient has trouble finding theirs, you can share this code directly with them.",
-      { muted: true }
-    ) +
+    emailP(recordNote, { muted: true }) +
     renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
   const html = renderEmailShell({
-    preheader: isSelfGift
-      ? `Your $${amount} Y'allternative Living gift card is ready.`
-      : `Backup copy of the $${amount} gift card sent to ${recipient}.`,
-    heading: "Gift card confirmation",
+    preheader: deliverOn
+      ? `Your $${amount} gift card for ${recipient} is scheduled for ${scheduledDateLabel}.`
+      : isSelfGift
+        ? `Your $${amount} Y'allternative Living gift card is ready.`
+        : `Backup copy of the $${amount} gift card sent to ${recipient}.`,
+    heading: deliverOn ? "Gift card scheduled" : "Gift card confirmation",
     bodyHtml
   });
+  const textLead = deliverOn
+    ? `Your gift card for ${recipient} is scheduled to be delivered on ${scheduledDateLabel} (${deliverOn}) at 9:00 AM ET.`
+    : isSelfGift
+      ? `Your gift card is ready to use.`
+      : `We've sent the gift card to ${recipient}.`;
+  const textFooter = deliverOn
+    ? `Need to send it early or resend it later? Visit https://yallternativeliving.com/orders.html\n`
+    : `Keep this code for your records or forward it to your recipient if needed.\n`;
   const text =
     `Thank you for your gift card purchase from Y'allternative Living!\n\n` +
-    (isSelfGift ? `Your gift card is ready to use.` : `We've sent the gift card to ${recipient}.`) +
+    textLead +
     `\n\n` +
     `Gift card code (backup copy): ${code}\n` +
     `Value: $${amount} USD\n\n` +
     (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
-    `Keep this code for your records or forward it to your recipient if needed.\n` +
+    textFooter +
     `Redeem at checkout on https://yallternativeliving.com`;
   return {
-    subject: isSelfGift
-      ? `Your $${amount} Y'allternative Living gift card is ready!`
-      : `Gift Card Sent: $${amount} to ${recipient}`,
+    subject: deliverOn
+      ? `Gift Card Scheduled: $${amount} to ${recipient} (${deliverOn})`
+      : isSelfGift
+        ? `Your $${amount} Y'allternative Living gift card is ready!`
+        : `Gift Card Sent: $${amount} to ${recipient}`,
     html,
     text
   };

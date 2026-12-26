@@ -19,10 +19,12 @@ const {
   extractMentionedPages
 } = require("./lib/gh-annotations.js");
 const {
+  compileMergedTree,
   runPostMergeIsolation,
   extractGateFailureSummary,
   writeGitHubOutputs
 } = require("./cms-post-merge-isolation.js");
+const { COMMIT_MESSAGE, POST_MERGE_COMPILE_STEPS } = require("./cms-compile.js");
 
 console.log("Running CMS Post-Merge Gate Isolation & Annotations Test Suite...");
 
@@ -370,6 +372,12 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
     "Accessibility & Text-Layout Gates must NOT receive GITHUB_TOKEN or GH_TOKEN"
   );
   assert(
+    sanitySection.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+      !stripComments(sanitySection).includes("node scripts/optimize-images.js") &&
+      !stripComments(sanitySection).includes("node scripts/build-site-data.js"),
+    "Compile Data & Run Sanity Gates must invoke shared scripts/cms-compile.js instead of duplicating build steps"
+  );
+  assert(
     sanitySection.includes("node scripts/cms-post-merge-isolation.js") &&
       browserSection.includes("node scripts/cms-post-merge-isolation.js"),
     "Both post-merge gate steps must invoke scripts/cms-post-merge-isolation.js on failure"
@@ -389,6 +397,269 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
 }
 console.log("✓ cms-publish.yml credential boundary and post-merge isolation wiring verified");
 
-console.log("==================================================");
-console.log("cms-post-merge-isolation.test.js: All tests passed.");
-console.log("==================================================");
+// 7. Shared compile helper order, commit behavior, and --check rejection
+{
+  const isolationSrc = fs.readFileSync(
+    path.join(ROOT, "scripts", "cms-post-merge-isolation.js"),
+    "utf8"
+  );
+  const compileSrc = fs.readFileSync(path.join(ROOT, "scripts", "cms-compile.js"), "utf8");
+  assert(
+    !isolationSrc.includes("optimize-images.js --check") &&
+      !isolationSrc.includes('"--check"') &&
+      !compileSrc.includes("--check"),
+    "Neither cms-post-merge-isolation.js nor cms-compile.js may pass --check to optimize-images.js"
+  );
+  assert(
+    isolationSrc.includes('require("./cms-compile.js")'),
+    "cms-post-merge-isolation.js must delegate post-merge compilation to scripts/cms-compile.js"
+  );
+  assert.deepStrictEqual(
+    POST_MERGE_COMPILE_STEPS.map((s) => s.args),
+    [
+      ["scripts/optimize-images.js"],
+      ["scripts/stamp-product-ids.js"],
+      ["scripts/stamp-catalog-config-ids.js"],
+      ["scripts/build-site-data.js"],
+      ["scripts/build-security-headers.js"]
+    ],
+    "POST_MERGE_COMPILE_STEPS must run incremental optimize-images.js (without --check) and remaining build steps in order"
+  );
+
+  const calls = [];
+  const res = compileMergedTree(ROOT, "abc1234", {
+    runner: (cmd, args) => {
+      calls.push({ cmd, args: args.slice() });
+      if (cmd === "git" && args[0] === "show") {
+        return { ok: true, status: 0, stdout: "[]\n", stderr: "", output: "[]\n" };
+      }
+      if (cmd === "git" && args[0] === "status") {
+        return {
+          ok: true,
+          status: 0,
+          stdout: " M assets/js/image-manifest.js\n",
+          stderr: "",
+          output: " M assets/js/image-manifest.js\n"
+        };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "", output: "" };
+    }
+  });
+
+  assert.strictEqual(res.ok, true, "compileMergedTree must succeed when all steps succeed");
+  assert.strictEqual(
+    res.committed,
+    true,
+    "compileMergedTree must commit when working tree is dirty"
+  );
+
+  const nodeSteps = calls.filter((c) => c.cmd === process.execPath).map((c) => c.args[0]);
+  assert.deepStrictEqual(
+    nodeSteps,
+    [
+      "scripts/stamp-workshop-ids.js",
+      "scripts/optimize-images.js",
+      "scripts/stamp-product-ids.js",
+      "scripts/stamp-catalog-config-ids.js",
+      "scripts/build-site-data.js",
+      "scripts/build-security-headers.js"
+    ],
+    `compileMergedTree must invoke build steps in exact order, got: ${nodeSteps.join(", ")}`
+  );
+
+  const optimizeCall = calls.find(
+    (c) => c.cmd === process.execPath && c.args[0] === "scripts/optimize-images.js"
+  );
+  assert(
+    optimizeCall && !optimizeCall.args.includes("--check"),
+    "compileMergedTree must invoke scripts/optimize-images.js without --check"
+  );
+
+  const commitCall = calls.find((c) => c.cmd === "git" && c.args[0] === "commit");
+  assert(
+    commitCall && commitCall.args.includes(COMMIT_MESSAGE),
+    "compileMergedTree must commit generated build outputs with the standard commit message"
+  );
+}
+console.log("✓ shared cms-compile.js step order, commit behavior, and --check rejection verified");
+
+// 8. End-to-end multi-branch isolation with a new static photo + failing sibling branch
+async function runStaticPhotoIsolationRegression() {
+  const sharp = require("sharp");
+  const repo = createTempCmsRepo();
+  try {
+    // Keep node_modules gitignored so resetAndClean (`git clean -q -fd`) preserves it
+    fs.writeFileSync(path.join(repo.dir, ".gitignore"), "node_modules/\n", "utf8");
+    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(repo.dir, "node_modules"), "dir");
+
+    // Copy real optimize-images.js and add lightweight stubs for the other build scripts
+    const scriptsDir = path.join(repo.dir, "scripts");
+    fs.mkdirSync(scriptsDir, { recursive: true });
+    fs.copyFileSync(
+      path.join(ROOT, "scripts", "optimize-images.js"),
+      path.join(scriptsDir, "optimize-images.js")
+    );
+    for (const stubName of [
+      "stamp-workshop-ids.js",
+      "stamp-product-ids.js",
+      "stamp-catalog-config-ids.js",
+      "build-site-data.js",
+      "build-security-headers.js"
+    ]) {
+      fs.writeFileSync(path.join(scriptsDir, stubName), '"use strict";\n', "utf8");
+    }
+
+    fs.mkdirSync(path.join(repo.dir, "assets", "img"), { recursive: true });
+    fs.mkdirSync(path.join(repo.dir, "assets", "js"), { recursive: true });
+    fs.writeFileSync(path.join(repo.dir, "assets", "data", "events.json"), "[]\n", "utf8");
+    fs.writeFileSync(
+      path.join(repo.dir, "assets", "js", "image-manifest.js"),
+      "window.YL_IMAGES = {};\n",
+      "utf8"
+    );
+    repo.git(["add", "-A"]);
+    repo.git(["commit", "-q", "-m", "chore: add build scripts and base assets"]);
+    const baseHead = repo.git(["rev-parse", "HEAD"]);
+
+    // Branch 1: valid branch uploading a new static page photo referenced by home.heroImage
+    const photoRel = "assets/img/new-hero-photo.jpg";
+    repo.git(["checkout", "-q", "-b", "cms/pages/home-hero", baseHead]);
+    await sharp({
+      create: { width: 160, height: 100, channels: 3, background: { r: 92, g: 45, b: 110 } }
+    })
+      .jpeg({ quality: 80 })
+      .toFile(path.join(repo.dir, photoRel));
+    fs.writeFileSync(
+      path.join(repo.dir, "assets", "data", "content.json"),
+      JSON.stringify({ home: { heroImage: photoRel } }, null, 2) + "\n",
+      "utf8"
+    );
+    repo.git(["add", "-A"]);
+    repo.git(["commit", "-q", "-m", "content(cms): update home hero photo"]);
+    repo.git(["checkout", "-q", "main"]);
+
+    // Branch 2: unrelated failing sibling branch
+    repo.git(["checkout", "-q", "-b", "cms/pages/broken-faq", baseHead]);
+    fs.writeFileSync(
+      path.join(repo.dir, "assets", "data", "broken-faq.json"),
+      '{"broken":true}\n',
+      "utf8"
+    );
+    repo.git(["add", "-A"]);
+    repo.git(["commit", "-q", "-m", "content(cms): broken faq edit"]);
+    repo.git(["checkout", "-q", "main"]);
+
+    repo.mergeIntoMain("cms/pages/home-hero");
+    repo.mergeIntoMain("cms/pages/broken-faq");
+
+    const emitted = [];
+    const result = runPostMergeIsolation({
+      cwd: repo.dir,
+      stage: "sanity",
+      failedGate: "unit-qa",
+      baseHead,
+      branches: ["cms/pages/home-hero", "cms/pages/broken-faq"],
+      initialLog: "::error title=Unit & QA gate failed::Page: faq.html - broken FAQ entry\n",
+      // Deliberately omit compileFn so real compileMergedTree -> cms-compile.js -> optimize-images.js runs
+      emitError: (title, message) => emitted.push({ title, message }),
+      log: () => {},
+      gateRunner: (gateId, cwd) => {
+        if (fs.existsSync(path.join(cwd, "assets", "data", "broken-faq.json"))) {
+          return {
+            ok: false,
+            status: 1,
+            output: "::error title=Unit & QA gate failed::Page: faq.html - broken FAQ entry\n"
+          };
+        }
+        if (gateId === "unit-qa") {
+          const content = JSON.parse(
+            fs.readFileSync(path.join(cwd, "assets", "data", "content.json"), "utf8")
+          );
+          const heroPath = content.home && content.home.heroImage;
+          if (heroPath) {
+            const manifestSrc = fs.readFileSync(
+              path.join(cwd, "assets", "js", "image-manifest.js"),
+              "utf8"
+            );
+            const sandboxWindow = {};
+            new Function("window", manifestSrc)(sandboxWindow);
+            const entry = sandboxWindow.YL_IMAGES && sandboxWindow.YL_IMAGES[heroPath];
+            if (!entry) {
+              return {
+                ok: false,
+                status: 1,
+                output: `✗ CMS static image home.heroImage (${heroPath}) is missing from image-manifest.js\n`
+              };
+            }
+            const avif = (entry.variants && entry.variants.avif) || [];
+            const webp = (entry.variants && entry.variants.webp) || [];
+            const variants = [...avif, ...webp];
+            if (
+              !avif.length ||
+              !webp.length ||
+              !variants.every((v) => fs.existsSync(path.join(cwd, v.file)))
+            ) {
+              return {
+                ok: false,
+                status: 1,
+                output: `✗ Missing optimized AVIF/WebP variant files for ${heroPath}\n`
+              };
+            }
+          }
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      }
+    });
+
+    assert.strictEqual(result.hasChanges, true, "Surviving static-photo branch must publish");
+    assert.deepStrictEqual(result.mergedBranches, ["cms/pages/home-hero"]);
+    assert.deepStrictEqual(result.rejected, ["cms/pages/broken-faq"]);
+    assert.strictEqual(result.isolationHalted, false);
+
+    // Verify generated manifest entry and AVIF/WebP variant files exist and are committed
+    const manifestSrc = fs.readFileSync(
+      path.join(repo.dir, "assets", "js", "image-manifest.js"),
+      "utf8"
+    );
+    const sandboxWindow = {};
+    new Function("window", manifestSrc)(sandboxWindow);
+    const entry = sandboxWindow.YL_IMAGES && sandboxWindow.YL_IMAGES[photoRel];
+    assert(entry, `image-manifest.js must include generated entry for ${photoRel}`);
+    const avifVariants = (entry.variants && entry.variants.avif) || [];
+    const webpVariants = (entry.variants && entry.variants.webp) || [];
+    assert(avifVariants.length > 0, "Generated manifest entry must include AVIF variants");
+    assert(webpVariants.length > 0, "Generated manifest entry must include WebP variants");
+    for (const variant of [...avifVariants, ...webpVariants]) {
+      assert(
+        fs.existsSync(path.join(repo.dir, variant.file)),
+        `Optimized variant file must exist on disk: ${variant.file}`
+      );
+    }
+    assert.strictEqual(
+      repo.git(["status", "--porcelain"]),
+      "",
+      "Generated image variants and manifest must be committed cleanly"
+    );
+    assert.strictEqual(
+      repo.git(["log", "-1", "--format=%s"]),
+      COMMIT_MESSAGE,
+      "Latest commit must be the shared compile commit"
+    );
+  } finally {
+    fs.rmSync(repo.dir, { recursive: true, force: true });
+  }
+}
+
+runStaticPhotoIsolationRegression()
+  .then(() => {
+    console.log(
+      "✓ multi-branch isolation with new static photo generates AVIF/WebP variants, updates manifest, and passes QA"
+    );
+    console.log("==================================================");
+    console.log("cms-post-merge-isolation.test.js: All tests passed.");
+    console.log("==================================================");
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

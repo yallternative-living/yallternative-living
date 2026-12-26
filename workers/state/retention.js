@@ -42,6 +42,30 @@ export const EMAIL_KINDS = [
   "loyalty-reward"
 ];
 
+/**
+ * The four automated marketing email topics a shopper can manage individually.
+ * Hard bounces in `email_suppression` always outrank all four.
+ */
+export const EMAIL_TOPICS = ["lifecycle", "restock", "market", "birthday"];
+
+/** Maps each `email_queue.kind` to its corresponding email topic. */
+export const EMAIL_KIND_TOPICS = Object.freeze({
+  "usage-guide": "lifecycle",
+  "review-request": "lifecycle",
+  replenishment: "lifecycle",
+  recovery: "lifecycle",
+  "loyalty-reward": "lifecycle",
+  birthday: "birthday"
+});
+
+export function isValidEmailTopic(topic) {
+  return typeof topic === "string" && EMAIL_TOPICS.includes(topic);
+}
+
+export function topicForEmailKind(kind) {
+  return EMAIL_KIND_TOPICS[kind] || null;
+}
+
 /** A queued send is abandoned after this many failed attempts. */
 export const MAX_SEND_ATTEMPTS = 5;
 
@@ -325,7 +349,10 @@ export async function sweepEmailQueue(db, days = 90, now = Date.now()) {
 /* --------------------------------------------------------------- suppression */
 
 /**
- * Opts an address out of every marketing send. Idempotent.
+ * Opts an address out of every marketing send (all four topics). Idempotent.
+ *
+ * Also clears any per-topic re-opt-in rows in `email_topic_preferences` so a
+ * global opt-out or hard bounce immediately blocks every topic.
  *
  * @returns {Promise<{suppressed: boolean, alreadySuppressed: boolean}>}
  */
@@ -343,9 +370,15 @@ export async function suppressEmail(db, email, reason = "unsubscribe", now = Dat
     )
     .bind(key, why, now)
     .run();
+  const cleared = await db
+    .prepare("DELETE FROM email_topic_preferences WHERE email = ?")
+    .bind(key)
+    .run();
   // One change for a new row, one for an unsubscribe upgraded to a bounce,
-  // none for a repeat -- so `alreadySuppressed` reads "nothing new here".
-  const changed = (res && res.meta && res.meta.changes) === 1;
+  // or clearing prior topic overrides -- so `alreadySuppressed` reads
+  // "nothing new here".
+  const changed =
+    (res && res.meta && res.meta.changes) === 1 || (cleared && cleared.meta && cleared.meta.changes) > 0;
   return { suppressed: true, alreadySuppressed: !changed };
 }
 
@@ -372,23 +405,148 @@ export async function suppressionReason(db, email) {
   return typeof row.reason === "string" && row.reason ? row.reason : "manual";
 }
 
+function allTopicsMap(value) {
+  const out = {};
+  for (const topic of EMAIL_TOPICS) out[topic] = Boolean(value);
+  return out;
+}
+
+/**
+ * Effective subscription state for all four topics.
+ *
+ * Resolution order:
+ *   1. Hard bounce (`email_suppression.reason = 'bounce'`) -> all false, `bounced: true`.
+ *   2. Explicit row in `email_topic_preferences` -> `subscribed === 1`.
+ *   3. Fallback -> `false` if present in `email_suppression`, else `true`.
+ *
+ * @returns {Promise<{bounced: boolean, topics: Record<string, boolean>}>}
+ */
+export async function getEmailPreferences(db, email) {
+  let key;
+  try {
+    key = normalizeEmail(email);
+  } catch {
+    return { bounced: false, topics: allTopicsMap(false) };
+  }
+  const reason = await suppressionReason(db, key);
+  if (reason === "bounce") {
+    return { bounced: true, topics: allTopicsMap(false) };
+  }
+  const topics = allTopicsMap(!reason);
+  const res = await db
+    .prepare("SELECT topic, subscribed FROM email_topic_preferences WHERE email = ?")
+    .bind(key)
+    .all();
+  for (const row of (res && res.results) || []) {
+    if (row && isValidEmailTopic(row.topic)) {
+      topics[row.topic] = Number(row.subscribed) === 1;
+    }
+  }
+  return { bounced: false, topics };
+}
+
+/**
+ * Persists all four topic preferences for a non-bounced address.
+ *
+ * Hard-bounced rows are never modified or downgraded. When all four topics are
+ * turned off, delegates to `suppressEmail(db, email, "unsubscribe", now)`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email
+ * @param {Record<string, boolean>} preferences
+ * @returns {Promise<{updated: boolean, bounced: boolean, topics: Record<string, boolean>}>}
+ */
+export async function setEmailPreferences(db, email, preferences, now = Date.now()) {
+  const key = normalizeEmail(email);
+  const reason = await suppressionReason(db, key);
+  if (reason === "bounce") {
+    return { updated: false, bounced: true, topics: allTopicsMap(false) };
+  }
+  const input = preferences && typeof preferences === "object" ? preferences : {};
+  const topics = {};
+  let anyEnabled = false;
+  for (const topic of EMAIL_TOPICS) {
+    const enabled = Boolean(input[topic]);
+    topics[topic] = enabled;
+    if (enabled) anyEnabled = true;
+  }
+  if (!anyEnabled) {
+    await suppressEmail(db, key, "unsubscribe", now);
+    return { updated: true, bounced: false, topics };
+  }
+  // At least one topic is enabled: remove any non-bounce global suppression
+  // row and persist explicit per-topic rows for all four topics.
+  await db
+    .prepare("DELETE FROM email_suppression WHERE email = ? AND reason IS NOT 'bounce'")
+    .bind(key)
+    .run();
+  for (const topic of EMAIL_TOPICS) {
+    await db
+      .prepare(
+        `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(email, topic) DO UPDATE SET
+           subscribed = excluded.subscribed,
+           updated_at = excluded.updated_at`
+      )
+      .bind(key, topic, topics[topic] ? 1 : 0, Math.round(now))
+      .run();
+  }
+  return { updated: true, bounced: false, topics };
+}
+
+/**
+ * Re-enables a single topic for a non-bounced address without affecting any
+ * other topic's opt-out state. Called when a shopper submits a fresh restock,
+ * market-alert, or birthday-club signup.
+ *
+ * @returns {Promise<{enabled: boolean, bounced: boolean}>}
+ */
+export async function enableEmailTopic(db, email, topic, now = Date.now()) {
+  if (!isValidEmailTopic(topic)) {
+    throw new TypeError(`retention: unknown email topic "${topic}".`);
+  }
+  const key = normalizeEmail(email);
+  const reason = await suppressionReason(db, key);
+  if (reason === "bounce") {
+    return { enabled: false, bounced: true };
+  }
+  await db
+    .prepare(
+      `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(email, topic) DO UPDATE SET
+         subscribed = 1,
+         updated_at = excluded.updated_at`
+    )
+    .bind(key, topic, Math.round(now))
+    .run();
+  return { enabled: true, bounced: false };
+}
+
 /**
  * The check every marketing send makes, immediately before the Resend call --
  * never at enqueue time, because someone who unsubscribes on day 3 must not get
  * the review request that was queued on day 0.
+ *
+ * When `topic` is given, checks hard-bounce status AND that specific topic.
+ * When `topic` is omitted, returns true when the address is hard-bounced or
+ * opted out of all four topics.
  */
-export async function isSuppressed(db, email) {
+export async function isSuppressed(db, email, topic) {
+  if (topic !== undefined && !isValidEmailTopic(topic)) {
+    throw new TypeError(`retention: unknown email topic "${topic}".`);
+  }
   let key;
   try {
     key = normalizeEmail(email);
   } catch {
     return true; // an address this module will not normalise is never mailed
   }
-  const row = await db
-    .prepare("SELECT 1 AS hit FROM email_suppression WHERE email = ?")
-    .bind(key)
-    .first();
-  return Boolean(row);
+  const prefs = await getEmailPreferences(db, key);
+  if (prefs.bounced) return true;
+  if (topic !== undefined) return !prefs.topics[topic];
+  return EMAIL_TOPICS.every((t) => !prefs.topics[t]);
 }
 
 /* ------------------------------------------------------------- unsub contacts */

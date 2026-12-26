@@ -154,6 +154,33 @@
           <span class="sr-only" id="copyRefStatus" role="status" aria-live="polite"></span>
         </div>
 
+        <div class="thank-you-pickup" id="thankYouPickupDetails" hidden>
+          <span class="pickup-card-label">Local Market Pick-Up</span>
+          <p class="pickup-card-name" id="thankYouPickupName"></p>
+          <p class="pickup-card-meta" id="thankYouPickupDate" hidden></p>
+          <p class="pickup-card-venue" id="thankYouPickupVenue" hidden></p>
+          <div class="pickup-card-actions">
+            <p class="event-directions-links pickup-directions-links" id="thankYouPickupDirections" hidden>
+              <a class="event-map-link" id="thankYouPickupGoogleMaps" href="#" target="_blank" rel="noopener noreferrer">Google Maps<span class="sr-only"> (opens in new tab)</span></a>
+              <span aria-hidden="true">&middot;</span>
+              <a class="event-map-link" id="thankYouPickupAppleMaps" href="#" target="_blank" rel="noopener noreferrer">Apple Maps<span class="sr-only"> (opens in new tab)</span></a>
+            </p>
+            <div class="pickup-calendar-pills" id="thankYouPickupCalendar" hidden>
+              <a class="event-cal-btn" id="thankYouPickupGoogleCal" href="#" target="_blank" rel="noopener noreferrer">Google Calendar<span class="sr-only"> (opens in new tab)</span></a>
+              <a class="event-cal-btn" id="thankYouPickupIcs" href="#" download="market-pickup.ics">Apple / iCal (.ics)</a>
+            </div>
+          </div>
+        </div>
+
+        <p class="thank-you-pickup-fallback" id="thankYouPickupFallback" hidden>
+          Need market hours or directions? View upcoming markets on our <a href="events.html">Events page</a>.
+        </p>
+
+        <div class="thank-you-loyalty-row" id="thankYouLoyaltyRow" hidden>
+          <span class="thank-you-loyalty-earned" id="thankYouLoyaltyEarned"></span>
+          <a class="thank-you-loyalty-link" id="thankYouLoyaltyLink" href="orders.html">Check balance</a>
+        </div>
+
         <!-- Fulfillment Flow Tracker -->
         <div class="thank-you-timeline" id="thankYouTimeline" hidden>
           <div class="timeline-step step-complete">
