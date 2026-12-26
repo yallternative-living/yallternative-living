@@ -5091,6 +5091,130 @@ assert(
       "✓ Validation context overlays (session, GitHub cms/* branches, publish invalidation, API fallback) verified"
     );
   }
+
+  // 10. WCAG 2.2 SC 1.4.4 viewport restoration & SC 2.5.3 Expand/Collapse CSS label alignment
+  {
+    console.log("--- 10. Testing WCAG 2.2 viewport restoration & toggle label alignment ---");
+    const { sanitizeViewportContent, restoreZoomableViewport, observeViewportMeta } = cmsLabels;
+
+    assert.strictEqual(
+      sanitizeViewportContent(
+        "width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content"
+      ),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must strip maximum-scale=1 and restore width=device-width, initial-scale=1.0"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0, user-scalable=no"),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must strip user-scalable=no"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0"),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
+    );
+
+    const metas = [
+      {
+        content: "width=device-width, initial-scale=1.0",
+        getAttribute(k) {
+          return k === "content" ? this.content : null;
+        },
+        setAttribute(k, v) {
+          if (k === "content") this.content = v;
+        }
+      },
+      {
+        content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+        getAttribute(k) {
+          return k === "content" ? this.content : null;
+        },
+        setAttribute(k, v) {
+          if (k === "content") this.content = v;
+        }
+      }
+    ];
+    const mockHead = {
+      querySelectorAll(sel) {
+        return sel === 'meta[name="viewport"]' ? metas : [];
+      }
+    };
+    assert.strictEqual(
+      restoreZoomableViewport(mockHead),
+      1,
+      "restoreZoomableViewport must update only zoom-blocking viewport meta tags"
+    );
+    assert.strictEqual(
+      metas[1].content,
+      "width=device-width, initial-scale=1.0",
+      "restoreZoomableViewport must restore zoom-safe viewport content on injected meta tag"
+    );
+    assert.strictEqual(
+      restoreZoomableViewport(mockHead),
+      0,
+      "restoreZoomableViewport must be idempotent once restored"
+    );
+
+    const savedMO = global.MutationObserver;
+    let capturedCallback = null;
+    let observedTarget = null;
+    let observedOpts = null;
+    try {
+      global.MutationObserver = class MockHeadObserver {
+        constructor(cb) {
+          capturedCallback = cb;
+        }
+        observe(target, opts) {
+          observedTarget = target;
+          observedOpts = opts;
+        }
+      };
+      metas[1].content = "width=device-width, initial-scale=1, maximum-scale=1";
+      observeViewportMeta(mockHead);
+      assert.strictEqual(
+        observedTarget,
+        mockHead,
+        "observeViewportMeta must observe document.head"
+      );
+      assert.strictEqual(observedOpts.childList, true, "observer must watch childList");
+      assert.strictEqual(observedOpts.attributes, true, "observer must watch attributes");
+      assert.strictEqual(
+        metas[1].content,
+        "width=device-width, initial-scale=1.0",
+        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately"
+      );
+      metas[1].content = "width=device-width, initial-scale=1, user-scalable=no";
+      capturedCallback();
+      assert.strictEqual(
+        metas[1].content,
+        "width=device-width, initial-scale=1.0",
+        "observeViewportMeta callback must sanitize runtime viewport mutations"
+      );
+    } finally {
+      global.MutationObserver = savedMO;
+    }
+
+    const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+    assert(
+      /button\[aria-controls\]\[aria-label="Expand"\][^{]*::after\s*\{\s*content:\s*"Expand";/m.test(
+        adminCss
+      ),
+      'admin/admin.css must render "Expand" in ::after on aria-label="Expand" buttons (WCAG 2.5.3)'
+    );
+    assert(
+      /button\[aria-controls\]\[aria-label="Collapse"\][^{]*::after\s*\{\s*content:\s*"Collapse";/m.test(
+        adminCss
+      ),
+      'admin/admin.css must render "Collapse" in ::after on aria-label="Collapse" buttons (WCAG 2.5.3)'
+    );
+    assert(
+      !/content:\s*"Click to (?:open|close)"/i.test(adminCss),
+      'admin/admin.css must not inject mismatched "Click to open" / "Click to close" labels'
+    );
+    console.log("✓ WCAG 2.2 viewport restoration & toggle label alignment verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");

@@ -14,23 +14,25 @@
     <link rel="stylesheet" href="admin.css" />
   </head>
   <body>
-    <button
-      type="button"
-      id="fulfillment-toggle"
-      class="fulfillment-link"
-      title="View incoming orders, add tracking numbers, print packing slips, and check live stock counts."
-      aria-haspopup="dialog"
-      aria-controls="fulfillment-workspace"
-      aria-expanded="false"
-    >
-      <span class="fulfillment-link__label">Orders &amp; Fulfillment</span>
-      <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
-    </button>
+    <aside class="admin-shortcuts" aria-label="Admin shortcuts">
+      <button
+        type="button"
+        id="fulfillment-toggle"
+        class="fulfillment-link"
+        title="View incoming orders, add tracking numbers, print packing slips, and check live stock counts."
+        aria-haspopup="dialog"
+        aria-controls="fulfillment-workspace"
+        aria-expanded="false"
+      >
+        <span class="fulfillment-link__label">Orders &amp; Fulfillment</span>
+        <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
+      </button>
 
-    <!-- A new tab, so reading the guide never closes an unsaved edit. -->
-    <a id="admin-help-link" class="admin-help-link" href="help.html" target="_blank" rel="noopener"
-      >Help<span class="admin-help-link__note"> (opens in a new tab)</span></a
-    >
+      <!-- A new tab, so reading the guide never closes an unsaved edit. -->
+      <a id="admin-help-link" class="admin-help-link" href="help.html" target="_blank" rel="noopener"
+        >Help<span class="admin-help-link__note"> (opens in a new tab)</span></a
+      >
+    </aside>
 
     <div
       id="publish-now-control"
@@ -261,7 +263,12 @@
               aria-label="Filter waiting orders by email, item, or order ID"
               placeholder="Filter by customer email, item, or order ref..."
             />
-            <span id="fulfillment-filter-count" class="fulfillment-filter-count"></span>
+            <span
+              id="fulfillment-filter-count"
+              class="fulfillment-filter-count"
+              role="status"
+              aria-live="polite"
+            ></span>
             <button
               type="button"
               id="inventory-print-prep"

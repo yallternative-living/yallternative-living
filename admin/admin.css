@@ -7,8 +7,9 @@
    a 24px chevron: <button aria-label="Expand" aria-expanded="false">. The
    whole row is already clickable (measured 760x24), but nothing about it
    says so, and the owner reported not knowing the arrow was a control. This
-   gives that row a border, a background, a hover state and the words "Click
-   to open" / "Click to close", so it reads as the button it already is.
+   gives that row a border, a background, a hover state and the words "Expand"
+   / "Collapse" (matching Sveltia's aria-label for WCAG 2.5.3 Label in Name),
+   so it reads as the button it already is.
 
    Hooks are ARIA attributes, not Sveltia's hashed svelte-* classes, so a
    version bump cannot silently unstyle this -- and if a future release
@@ -49,16 +50,16 @@ button[aria-controls][aria-label="Collapse"]:not(.combobox button):not(.select b
   padding-block: 3px;
 }
 
-/* The label rides in ::after so it is decoration: the button already carries
-   an accessible name ("Expand"/"Collapse"), which screen readers announce
-   along with its aria-expanded state. Disabled toggles (e.g. a list with 0
-   items) keep their compact icon without saying "Click to open". */
+/* The visible text in ::after matches Sveltia's aria-label ("Expand"/"Collapse")
+   verbatim so WCAG 2.2 SC 2.5.3 (Label in Name) holds for voice-control users.
+   Disabled toggles (e.g. a list with 0 items) keep their compact icon without
+   showing the label. */
 button[aria-controls][aria-label="Expand"]:not(.combobox button):not(.select button):not(:disabled):not([aria-disabled="true"])::after {
-  content: "Click to open";
+  content: "Expand";
 }
 
 button[aria-controls][aria-label="Collapse"]:not(.combobox button):not(.select button):not(:disabled):not([aria-disabled="true"])::after {
-  content: "Click to close";
+  content: "Collapse";
 }
 
 button[aria-controls][aria-label="Expand"]:not(.combobox button):not(.select button)::after,
@@ -1197,6 +1198,13 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-muted);
 }
 
+.fulfillment-workspace .empty-state:focus {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.fulfillment-workspace .empty-state h2,
 .fulfillment-workspace .empty-state h3 {
   margin: 0 0 8px;
   font-size: 17px;
@@ -1380,12 +1388,25 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   font-size: 13.5px;
 }
 
+.fulfillment-workspace .inventory-table caption {
+  padding: 10px 14px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fw-muted);
+  border-bottom: 1px solid var(--fw-border);
+}
+
 .fulfillment-workspace .inventory-table th,
 .fulfillment-workspace .inventory-table td {
   padding: 11px 14px;
   text-align: left;
   border-bottom: 1px solid var(--fw-border);
   vertical-align: middle;
+}
+
+.fulfillment-workspace .inventory-table tbody th {
+  font-weight: 400;
 }
 
 .fulfillment-workspace .inventory-table thead th {
@@ -1398,6 +1419,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   white-space: nowrap;
 }
 
+.fulfillment-workspace .inventory-table tbody tr:last-child th,
 .fulfillment-workspace .inventory-table tbody tr:last-child td {
   border-bottom: none;
 }
@@ -1424,6 +1446,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   border-radius: 999px;
   font-weight: 700;
   font-size: 12.5px;
+  white-space: nowrap;
 }
 
 .fulfillment-workspace .inventory-count--ok {

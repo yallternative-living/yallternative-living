@@ -3740,7 +3740,59 @@
     return true;
   }
 
+  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0";
+  var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
+
+  /**
+   * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
+   * injected by @sveltia/cms@5.1.0 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
+   * stays enabled. Returns the input unchanged when already zoom-safe.
+   */
+  function sanitizeViewportContent(content) {
+    var raw = typeof content === "string" ? content.trim() : "";
+    if (!raw) return SAFE_VIEWPORT_CONTENT;
+    if (!ZOOM_BLOCK_RE.test(raw)) return raw;
+    return SAFE_VIEWPORT_CONTENT;
+  }
+
+  function restoreZoomableViewport(root) {
+    var scope =
+      root ||
+      (typeof document !== "undefined" ? document.head || document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var metas = scope.querySelectorAll('meta[name="viewport"]');
+    var updated = 0;
+    for (var i = 0; i < metas.length; i++) {
+      var meta = metas[i];
+      var current = meta.getAttribute ? meta.getAttribute("content") || "" : "";
+      var next = sanitizeViewportContent(current);
+      if (next !== current && typeof meta.setAttribute === "function") {
+        meta.setAttribute("content", next);
+        updated += 1;
+      }
+    }
+    return updated;
+  }
+
+  function observeViewportMeta(head) {
+    var targetHead = head || (typeof document !== "undefined" ? document.head : null);
+    if (!targetHead) return null;
+    restoreZoomableViewport(targetHead);
+    if (typeof MutationObserver === "undefined") return null;
+    var observer = new MutationObserver(function () {
+      restoreZoomableViewport(targetHead);
+    });
+    observer.observe(targetHead, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["content", "name"]
+    });
+    return observer;
+  }
+
   if (typeof document !== "undefined") {
+    observeViewportMeta();
     registerDecimalNormalizer();
     registerProductIdSync();
     registerPreSaveValidator();
@@ -3803,6 +3855,9 @@
       registerProductIdSync: registerProductIdSync,
       registerPreSaveValidator: registerPreSaveValidator,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
+      sanitizeViewportContent: sanitizeViewportContent,
+      restoreZoomableViewport: restoreZoomableViewport,
+      observeViewportMeta: observeViewportMeta,
       parseRepoConfig: parseRepoConfig,
       canUseGitHubApi: canUseGitHubApi,
       resolveGitHubApiBase: resolveGitHubApiBase,

@@ -455,7 +455,7 @@ async function run() {
       const toggle = document.getElementById("fulfillment-toggle");
       const appText = document.getElementById("app").textContent;
       return {
-        toggleInert: Boolean(toggle && toggle.inert),
+        toggleInert: Boolean(toggle && (toggle.inert || toggle.closest("[inert]"))),
         appText
       };
     });
@@ -485,7 +485,10 @@ async function run() {
     await page.keyboard.press("Escape");
     const restoredAfterEsc = await page.evaluate(() => ({
       hidden: document.getElementById("fulfillment-workspace").hidden,
-      toggleInert: Boolean(document.getElementById("fulfillment-toggle").inert)
+      toggleInert: (() => {
+        const t = document.getElementById("fulfillment-toggle");
+        return Boolean(t && (t.inert || t.closest("[inert]")));
+      })()
     }));
     if (!restoredAfterEsc.hidden || restoredAfterEsc.toggleInert) {
       throw new Error(
