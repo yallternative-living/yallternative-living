@@ -4976,6 +4976,78 @@
         "wish.viewCartCheckout",
         "View Cart & Checkout"
       ]
+    },
+    {
+      "key": "orders.giftCardRecipient",
+      "text": "{amount} gift card · {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftCardRecipient"
+      ]
+    },
+    {
+      "key": "orders.giftResendAria",
+      "text": "Resend gift card to {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResendAria"
+      ]
+    },
+    {
+      "key": "orders.giftResentConfirm",
+      "text": "Gift card resent to {email}.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResentConfirm"
+      ]
+    },
+    {
+      "key": "orders.giftResentCount",
+      "text": "Resent {count}/{max}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResentCount"
+      ]
+    },
+    {
+      "key": "orders.giftResentCountDate",
+      "text": "Resent {count}/{max} · last {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResentCountDate"
+      ]
+    },
+    {
+      "key": "orders.giftScheduledFor",
+      "text": "Scheduled for {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftScheduledFor"
+      ]
+    },
+    {
+      "key": "orders.giftSendNowAria",
+      "text": "Send gift card now to {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftSendNowAria"
+      ]
+    },
+    {
+      "key": "orders.giftSentNowConfirm",
+      "text": "Gift card sent to {email}.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftSentNowConfirm"
+      ]
+    },
+    {
+      "key": "orders.giftSentOn",
+      "text": "Sent {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftSentOn"
+      ]
     }
   ]
 }

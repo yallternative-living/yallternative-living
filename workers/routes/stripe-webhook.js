@@ -67,7 +67,8 @@ import {
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
-import { recordOrder } from "../state/retention.js";
+import { hashEmail, recordOrder } from "../state/retention.js";
+import { recordGiftCardDelivery } from "../state/gift-card-deliveries.js";
 import {
   cancelPendingOrderEmails,
   findOrderByPaymentIntent,
@@ -1391,10 +1392,12 @@ async function issuePurchasedCards(session, env, ctx) {
   if (!units.length) return [];
 
   const buyer = buyerEmailOf(session);
+  const buyerEmailHash = buyer ? await hashEmail(buyer) : "";
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
   const shopGiftNote = automations.giftCardRecipientNote || "";
+  const now = Date.now();
   const issued = [];
   for (const unit of units) {
     const recipientEmail = unit.recipientEmail || buyer || "";
@@ -1436,27 +1439,82 @@ async function issuePurchasedCards(session, env, ctx) {
       source: "checkout"
     });
 
-    const recipientBody = recipientEmailBody(
-      code,
-      unit.amountCents,
-      unit.senderName,
-      unit.personalMessage,
-      shopGiftNote
-    );
-    const delivery = await sendEmail(
-      env,
-      {
-        from: fromAddress(env),
-        to: recipientEmail,
-        reply_to: REPLY_TO,
-        ...recipientBody
-      },
-      `gift-email-${session.id}-${unit.unitKey}`
-    );
-    if (!delivery.ok) {
-      // The card exists on the ledger and nobody has been told its code. That
-      // is worth a retry, so it throws.
-      throw new Error(`Resend refused the gift-card email for ${session.id}/${unit.unitKey}`);
+    const isScheduled = Number.isFinite(unit.deliverAtMs) && unit.deliverAtMs > now;
+
+    if (isScheduled) {
+      if (!env.STATE_DB) {
+        throw new Error(
+          `STATE_DB is required to schedule gift card delivery for ${session.id}/${unit.unitKey}`
+        );
+      }
+      await ensureSchema(env.STATE_DB);
+      await recordGiftCardDelivery(
+        env.STATE_DB,
+        {
+          sessionId: session.id,
+          unitKey: unit.unitKey,
+          buyerEmailHash,
+          amountCents: unit.amountCents,
+          recipientEmail,
+          senderName: unit.senderName || "",
+          personalMessage: unit.personalMessage || "",
+          deliverOn: unit.deliverOn,
+          deliverAt: unit.deliverAtMs,
+          status: "scheduled",
+          sentAt: null
+        },
+        now
+      );
+    } else {
+      const recipientBody = recipientEmailBody(
+        code,
+        unit.amountCents,
+        unit.senderName,
+        unit.personalMessage,
+        shopGiftNote
+      );
+      const delivery = await sendEmail(
+        env,
+        {
+          from: fromAddress(env),
+          to: recipientEmail,
+          reply_to: REPLY_TO,
+          ...recipientBody
+        },
+        `gift-email-${session.id}-${unit.unitKey}`
+      );
+      if (!delivery.ok) {
+        // The card exists on the ledger and nobody has been told its code. That
+        // is worth a retry, so it throws.
+        throw new Error(`Resend refused the gift-card email for ${session.id}/${unit.unitKey}`);
+      }
+      if (env.STATE_DB) {
+        try {
+          await ensureSchema(env.STATE_DB);
+          await recordGiftCardDelivery(
+            env.STATE_DB,
+            {
+              sessionId: session.id,
+              unitKey: unit.unitKey,
+              buyerEmailHash,
+              amountCents: unit.amountCents,
+              recipientEmail,
+              senderName: unit.senderName || "",
+              personalMessage: unit.personalMessage || "",
+              deliverOn: null,
+              deliverAt: now,
+              status: "sent",
+              sentAt: now
+            },
+            now
+          );
+        } catch (err) {
+          console.warn(
+            "Non-fatal: failed to record immediate gift card delivery row:",
+            err && err.message
+          );
+        }
+      }
     }
 
     if (buyer) {
@@ -1466,11 +1524,12 @@ async function issuePurchasedCards(session, env, ctx) {
         unit.amountCents,
         recipientEmail,
         unit.personalMessage,
-        isSelfGift
+        isSelfGift,
+        isScheduled ? { deliverOn: unit.deliverOn } : undefined
       );
       try {
-        // Non-fatal: the recipient already has the card. A failed backup copy
-        // must not put the whole webhook into Stripe's retry loop.
+        // Non-fatal: the card is already issued and queued/sent. A failed
+        // backup copy must not put the whole webhook into Stripe's retry loop.
         await sendEmail(
           env,
           { from: fromAddress(env), to: buyer, reply_to: REPLY_TO, ...backup },
@@ -1480,7 +1539,12 @@ async function issuePurchasedCards(session, env, ctx) {
         console.warn("Non-fatal: buyer confirmation email failed:", err && err.message);
       }
     }
-    issued.push({ code, unitKey: unit.unitKey, amountCents: unit.amountCents });
+    issued.push({
+      code,
+      unitKey: unit.unitKey,
+      amountCents: unit.amountCents,
+      ...(isScheduled ? { scheduled: true, deliverOn: unit.deliverOn } : {})
+    });
   }
   return issued;
 }

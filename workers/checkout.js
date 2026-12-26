@@ -31,6 +31,7 @@
  *   GET  /api/orders?token=          the orders behind that link, once
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
+ *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -250,6 +251,8 @@ import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
 import { handleOrderChangeRequest } from "./routes/change-requests.js";
+import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
+import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -1916,6 +1919,22 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         const giftNote = stripControlChars(item.giftMessage);
         if (giftNote) metadata[`${prefix}_message`] = truncate(giftNote, MAX_GIFT_TEXT_LEN);
       }
+      const rawDeliverOn =
+        item.giftDeliverOn !== undefined ? item.giftDeliverOn : item.gift_deliver_on;
+      if (rawDeliverOn !== undefined && rawDeliverOn !== null && String(rawDeliverOn).trim() !== "") {
+        const deliverCheck = validateGiftCardDeliverOn(rawDeliverOn);
+        if (!deliverCheck || !deliverCheck.valid) {
+          throw new ClientError(
+            (deliverCheck && deliverCheck.error) || "Invalid gift card send date.",
+            400
+          );
+        }
+        // Only write deliver_on metadata when a future date was selected so
+        // immediate gift cards do not consume an extra Stripe metadata key.
+        if (deliverCheck.isFuture) {
+          metadata[`${prefix}_deliver_on`] = deliverCheck.deliverOn;
+        }
+      }
     }
 
     // Bundles have no category of their own, but every current bundle is
@@ -2097,6 +2116,7 @@ const ROUTES = {
   "/orders": handleOrdersList,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
+  "/orders/gift-card-resend": handleGiftCardResend,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
@@ -4445,6 +4465,15 @@ export default {
           [
             "reaction export",
             async () => (await import("./routes/reaction-export.js")).runReactionExport(env, ctx)
+          ],
+          [
+            "scheduled gift cards",
+            async () =>
+              (await import("./routes/gift-card-deliveries.js")).runScheduledGiftCardDeliveries(
+                env,
+                ctx,
+                now
+              )
           ],
           ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]
         ];
