@@ -7775,6 +7775,38 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
+.thank-you-loyalty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  font-size: 0.84rem;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.thank-you-loyalty-row[hidden] {
+  display: none;
+}
+.thank-you-loyalty-earned {
+  color: var(--paper);
+  font-weight: 600;
+}
+.thank-you-loyalty-link {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.thank-you-loyalty-link:hover,
+.thank-you-loyalty-link:focus-visible {
+  color: var(--paper);
+}
 .thank-you-retry {
   display: flex;
   flex-direction: column;

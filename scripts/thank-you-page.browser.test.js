@@ -213,6 +213,23 @@ async function testConfirmations(browser, base) {
       ordersHref === `orders.html?session_id=${encodeURIComponent(SESSION)}`,
       ordersHref
     );
+    const loyaltyHidden = await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden);
+    const loyaltyText = await text(page, "#thankYouLoyaltyEarned");
+    const loyaltyHref = await page.$eval("#thankYouLoyaltyLink", (a) => a.getAttribute("href"));
+    if (cents > 0) {
+      check(
+        `${label}: earned Alt-Points row is visible with whole-dollar count`,
+        !loyaltyHidden && loyaltyText.includes("42 Alt-Points"),
+        loyaltyText
+      );
+      check(
+        `${label}: earned Alt-Points row links to orders.html`,
+        loyaltyHref === "orders.html",
+        loyaltyHref
+      );
+    } else {
+      check(`${label}: $0 order hides earned Alt-Points row`, loyaltyHidden);
+    }
     check(
       `${label}: duplicate order-status modal is removed`,
       (await page.$("#order-status-modal")) === null &&
@@ -240,6 +257,10 @@ async function testUnconfirmedAndRetry(browser, base) {
     (await text(page, "#thankYouLede")) === EN["thankYou.notFoundLede"]
   );
   check("the cart is NOT emptied on an unconfirmed order", (await cartLines(page)) === 1);
+  check(
+    "the earned Alt-Points row stays hidden on an unconfirmed order",
+    await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden)
+  );
   const mail = await page.$eval(".thank-you-retry a", (a) => a.getAttribute("href"));
   check(
     "the email link carries the reference in its subject",

@@ -2930,30 +2930,35 @@
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
-    /* Nothing credits Alt-Points and nothing redeems them: the earn promise
-       ("You'll earn 36 Alt-Points with this order!") was never kept, and the
-       redeem buttons called an endpoint that has been deleted. Both are gone.
-       The wallet balance stays visible so anyone holding points can still see
-       them, and the helpers stay exported. */
+    /* Server-side Alt-Points ledger credits whole dollars * rate on paid orders
+       (workers/routes/retention-emails.js) and emails a $5 code automatically
+       at 100 points. Show a live order earn preview here instead of the retired
+       localStorage wallet, and point shoppers to /orders.html for their balance. */
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
     if (loyalty.enabled) {
-      var walletBalance = getWalletPoints();
-      loyaltyHTML =
-        '<div class="yl-cart-loyalty-card">' +
-        '<div class="yl-cart-wallet-block">' +
-        '<div class="yl-cart-wallet-header">' +
-        '<span class="yl-cart-wallet-title">' +
-        escapeHtml(loyalty.name) +
-        " Wallet:</span>" +
-        '<span class="yl-cart-wallet-balance" id="yl-loyalty-wallet-balance"><strong>' +
-        walletBalance +
-        "</strong> " +
-        escapeHtml(loyalty.name) +
-        "</span>" +
-        "</div>" +
-        "</div>" +
-        "</div>";
+      var earnedPts = Math.floor(Math.floor(sub) * loyalty.rate);
+      if (earnedPts > 0) {
+        var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+        loyaltyHTML =
+          '<div class="yl-cart-loyalty-card">' +
+          '<div class="yl-cart-loyalty-earn">' +
+          '<span class="yl-cart-loyalty-earn-text">' +
+          escapeHtml(loyalty.emoji) +
+          ' This order earns <strong id="yl-cart-earn-points">' +
+          earnedPts +
+          "</strong> " +
+          escapeHtml(ptsLabel) +
+          "</span>" +
+          "</div>" +
+          '<div class="yl-cart-loyalty-summary">' +
+          "<span>100 " +
+          escapeHtml(loyalty.name) +
+          " = $5 off code emailed automatically.</span> " +
+          '<a class="yl-cart-loyalty-link" href="/orders.html">Check balance</a>' +
+          "</div>" +
+          "</div>";
+      }
     }
 
     var pickupHTML = "";
@@ -3394,10 +3399,10 @@
 
     var savedFootScroll = captureFootScroll();
     var scrollHTML =
+      loyaltyHTML +
       orderOptionsHTML +
       volumeNudgesHTML +
       upsellHTML() +
-      loyaltyHTML +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
     var dockHeadHTML =
       storageNoticeHTML +

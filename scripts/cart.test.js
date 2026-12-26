@@ -1213,26 +1213,30 @@ eq(YLCart.getWalletPoints(), 150, "Wallet points initialized to 150");
 YLCart.init({ force: true });
 footHTML = drawerFootHTML();
 
-assert(footHTML.includes("yl-cart-loyalty-card"), "Loyalty: Renders loyalty wallet card");
-assert(footHTML.includes("yl-loyalty-wallet-balance"), "Loyalty: Renders wallet balance element");
-assert(footHTML.includes("150"), "Loyalty: Displays current 150 points balance");
-/* Alt-Points are never credited and redeem-points answers 410, so the drawer
-   promises neither. The wallet balance above is all that is left of it. */
+assert(footHTML.includes("yl-cart-loyalty-card"), "Loyalty: Renders loyalty earn preview card");
+assert(
+  footHTML.includes("yl-cart-earn-points"),
+  "Loyalty: Renders live order earn preview element"
+);
+assert(
+  footHTML.includes(">36</strong> Alt-Points"),
+  "Loyalty: Displays exact whole-dollar earn preview (36 Alt-Points for $36 subtotal)"
+);
+assert(
+  footHTML.includes("100 Alt-Points = $5 off code emailed automatically"),
+  "Loyalty: Explains 100-point $5 automatic email reward rule"
+);
+assert(
+  footHTML.includes('href="/orders.html"'),
+  "Loyalty: Links to /orders.html for balance lookup"
+);
+assert(
+  !footHTML.includes("yl-loyalty-wallet-balance") && !footHTML.includes("150"),
+  "Loyalty: Never renders localStorage wallet balance in the cart drawer UI"
+);
 assert(
   !footHTML.includes("Redeem 100") && !footHTML.includes("yl-cart-redeem-btn"),
   "Loyalty: no Alt-Points redeem button is rendered"
-);
-assert(
-  !footHTML.includes("more points to unlock"),
-  "Loyalty: no points-to-next-voucher nudge is rendered"
-);
-assert(
-  !footHTML.includes("You'll earn") && !footHTML.includes("cart-points-count"),
-  "Loyalty: the drawer no longer promises points this order will earn"
-);
-assert(
-  !footHTML.includes("Add physical items to earn"),
-  "Loyalty: the drawer no longer advertises earning points"
 );
 
 (async () => {
