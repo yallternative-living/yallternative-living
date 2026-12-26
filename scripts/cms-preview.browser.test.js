@@ -430,7 +430,23 @@ async function run() {
           upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
         },
         reviews: {
-          reviews: [{ name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true }]
+          reviews: [
+            { name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true },
+            {
+              name: "Jordan",
+              rating: 5,
+              text: "Fast shipping and smells incredible!",
+              verifiedBuyer: false,
+              orderRef: "ORD-2026-001"
+            },
+            {
+              name: "Alex",
+              rating: 4,
+              text: "Picked up at the market.",
+              verifiedBuyer: false,
+              orderRef: "   "
+            }
+          ]
         },
         content: {
           site: { announcement: { enabled: true, text: "Free shipping $40+" } },
@@ -445,6 +461,44 @@ async function run() {
         }
       };
 
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const collectText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join(" ");
+        return getChildren(node).map(collectText).join(" ");
+      };
+      const findCards = (node, acc = []) => {
+        if (!node || typeof node !== "object") return acc;
+        if (Array.isArray(node)) {
+          node.forEach((n) => findCards(n, acc));
+          return acc;
+        }
+        const cls = (node.props && node.props.className) || "";
+        if (typeof cls === "string" && cls.split(/\s+/).includes("cms-review-card")) {
+          acc.push(node);
+        }
+        getChildren(node).forEach((child) => findCards(child, acc));
+        return acc;
+      };
+      const checkReviewsTree = (tree) => {
+        const cards = findCards(tree);
+        const cardTexts = cards.map(collectText);
+        const fullText = collectText(tree);
+        return (
+          cards.length === 3 &&
+          cardTexts[0].includes("Verified Buyer") &&
+          cardTexts[1].includes("Verified Buyer") &&
+          !cardTexts[2].includes("Verified Buyer") &&
+          !fullText.includes("ORD-2026-001")
+        );
+      };
+
       const results = {};
       for (const [key, data] of Object.entries(samples)) {
         const Comp = previews[key];
@@ -455,12 +509,16 @@ async function run() {
         const lightTree = inst.render();
         if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
         results[key] = {
-          darkOk: Boolean(
-            darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
-          ),
-          lightOk: Boolean(
-            lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
-          )
+          darkOk:
+            Boolean(
+              darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(darkTree)),
+          lightOk:
+            Boolean(
+              lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(lightTree))
         };
       }
       return results;

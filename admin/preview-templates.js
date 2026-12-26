@@ -2839,6 +2839,7 @@
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var prodLabel =
                       linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
+                    var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
 
                     return h(
                       "article",
@@ -2847,7 +2848,7 @@
                         "div",
                         { className: "cms-review-head" },
                         h("span", { className: "cms-review-stars", "aria-hidden": "true" }, stars),
-                        r.verifiedBuyer
+                        isVerified
                           ? h("span", { className: "cms-journal-tag" }, "Verified Buyer")
                           : null,
                         r.featured
