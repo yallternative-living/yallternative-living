@@ -15646,6 +15646,7 @@
       rootAbsImage: rootAbsImage,
       getProductMap: getProductMap,
       priceHTML: priceHTML,
+      cardPriceHTML: cardPriceHTML,
       a11y: a11y,
       focusElementFallback: focusElementFallback
     });
