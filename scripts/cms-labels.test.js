@@ -606,6 +606,7 @@ for (const requiredHelpLabel of [
    admin/config.yml and admin UI screens, while ignoring external UI paths
    (e.g. Stripe → ..., Square Dashboard → ...). */
 const editingGuide = fs.readFileSync(path.join(ROOT, "docs/EDITING-GUIDE.md"), "utf8");
+const setupGuide = fs.readFileSync(path.join(ROOT, "docs/SETUP-GUIDE.md"), "utf8");
 for (const staleString of [
   "⚙️ Site Settings",
   "Site settings → Shop",
@@ -617,6 +618,25 @@ for (const staleString of [
     !editingGuide.includes(staleString),
     `docs/EDITING-GUIDE.md must not contain stale string "${staleString}"`
   );
+}
+for (const [guideName, guideText] of [
+  ["docs/EDITING-GUIDE.md", editingGuide],
+  ["docs/SETUP-GUIDE.md", setupGuide]
+]) {
+  for (const staleString of [
+    "Have a code?",
+    "Promo code + gift card notice",
+    "⚙️ Site Settings",
+    "Site Settings → ⚙️ Site Settings",
+    "Site Settings → Emails to me →",
+    "Site settings → Shop →",
+    "in the **Emails to me** group"
+  ]) {
+    assert(
+      !guideText.includes(staleString),
+      `${guideName} must not contain stale string "${staleString}"`
+    );
+  }
 }
 
 const cmsLabelsSource = fs.readFileSync(path.join(ROOT, "admin/cms-labels.js"), "utf8");
@@ -814,9 +834,8 @@ assert.deepStrictEqual(
     );
   }
 
-  // 4. Guard docs/SETUP-GUIDE.md against disabled token-login instructions when
-  //    admin/config.yml locks /admin to auth_methods: [oauth], and against stale Kit URLs.
-  const setupGuide = fs.readFileSync(path.join(ROOT, "docs/SETUP-GUIDE.md"), "utf8");
+  // 4. Guard docs/SETUP-GUIDE.md and docs/EDITING-GUIDE.md against auth_methods
+  //    drift (disabled token instructions or single-button OAuth claims) and stale Kit URLs.
   const authMethods = config.backend && config.backend.auth_methods;
   if (Array.isArray(authMethods) && authMethods.length === 1 && authMethods[0] === "oauth") {
     assert(
@@ -832,10 +851,20 @@ assert.deepStrictEqual(
     authMethods.includes("oauth") &&
     authMethods.includes("token")
   ) {
-    assert(
-      setupGuide.includes("Sign in with GitHub") && /sign in with token/i.test(setupGuide),
-      'docs/SETUP-GUIDE.md must document both "Sign in with GitHub" and "Sign in with Token" when auth_methods is [oauth, token]'
-    );
+    const singleOauthButtonRe = /single\s+(?:\*\*)?Sign in with GitHub(?:\*\*)?\s+OAuth\s+button/i;
+    for (const [guideName, guideText] of [
+      ["docs/SETUP-GUIDE.md", setupGuide],
+      ["docs/EDITING-GUIDE.md", editingGuide]
+    ]) {
+      assert(
+        guideText.includes("Sign in with GitHub") && /sign in with token/i.test(guideText),
+        `${guideName} must document both "Sign in with GitHub" and "Sign in with Token" when auth_methods is [oauth, token]`
+      );
+      assert(
+        !singleOauthButtonRe.test(guideText),
+        `${guideName} must not claim /admin uses a single "Sign in with GitHub" OAuth button when auth_methods is [oauth, token]`
+      );
+    }
   }
   assert(
     !setupGuide.includes("app.kit.com/f/g/"),
