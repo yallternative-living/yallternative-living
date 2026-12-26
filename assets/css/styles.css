@@ -7813,6 +7813,84 @@ dialog.restock-alert-modal {
   background: var(--ink-3);
 }
 
+.thank-you-pickup {
+  padding: 14px 16px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.pickup-card-label {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.pickup-card-name {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+.pickup-card-meta,
+.pickup-card-venue {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+.pickup-card-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pickup-directions-links {
+  justify-content: flex-start;
+  margin: 0;
+  width: auto;
+  text-align: left;
+}
+.pickup-calendar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pickup-calendar-pills .event-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.pickup-calendar-pills .event-cal-btn:hover,
+.pickup-calendar-pills .event-cal-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+.thank-you-pickup-fallback {
+  margin: 0 0 18px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.thank-you-pickup-fallback a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Timeline Tracker inside Receipt Card */
 .thank-you-timeline {
   display: flex;

@@ -197,6 +197,152 @@ async function testBuyerOrderConfirmation() {
     "falls back to metadata product list when Stripe line items are unavailable"
   );
 
+  // 1b-ii. Local market pickup with matched pickupEvent: venue, hours, directions, calendar + XSS escaping
+  const matchedPickupEvent = {
+    id: "trailblazer-market-2026-12-19",
+    name: 'Holiday <script>alert("x")</script> Market',
+    date: "2026-12-19",
+    dateLabel: "December 19, 2026 · Saturday, 11am–3pm <b>rain or shine</b>",
+    venue: 'Trailblazer & "Park"',
+    address: "235 Trailblazer Dr",
+    location: "Travelers Rest, SC",
+    zip: "29690"
+  };
+  const enrichedPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+    siteOrigin: SITE,
+    pickupEvent: matchedPickupEvent
+  });
+  assert(
+    enrichedPickupMail.html.includes(
+      "Trailblazer &amp; &quot;Park&quot;, 235 Trailblazer Dr, Travelers Rest, SC 29690"
+    ) &&
+      enrichedPickupMail.text.includes(
+        'Trailblazer & "Park", 235 Trailblazer Dr, Travelers Rest, SC 29690'
+      ),
+    "pickup email with pickupEvent includes escaped venue and street address"
+  );
+  assert(
+    enrichedPickupMail.html.includes(
+      "December 19, 2026 · Saturday, 11am–3pm &lt;b&gt;rain or shine&lt;/b&gt;"
+    ) &&
+      enrichedPickupMail.text.includes(
+        "When: December 19, 2026 · Saturday, 11am–3pm <b>rain or shine</b>"
+      ),
+    "pickup email with pickupEvent includes escaped dateLabel"
+  );
+  assert(
+    enrichedPickupMail.html.includes("https://www.google.com/maps/dir/?api=1&amp;destination=") &&
+      enrichedPickupMail.text.includes(
+        "Directions: https://www.google.com/maps/dir/?api=1&destination="
+      ),
+    "pickup email with pickupEvent includes Google Maps directions link"
+  );
+  assert(
+    enrichedPickupMail.html.includes(
+      "https://calendar.google.com/calendar/render?action=TEMPLATE"
+    ) &&
+      enrichedPickupMail.html.includes("20261219%2F20261220") &&
+      enrichedPickupMail.text.includes(
+        "Add to Google Calendar: https://calendar.google.com/calendar/render?action=TEMPLATE"
+      ),
+    "pickup email with pickupEvent includes Google Calendar link"
+  );
+  assert(
+    !enrichedPickupMail.html.includes("<script>") &&
+      !enrichedPickupMail.html.includes("<b>rain or shine</b>"),
+    "pickup email escapes all pickupEvent fields in HTML"
+  );
+
+  // 1b-iii. emailBuyerOrderConfirmation loads events.json for pickup orders and falls back on fetch error
+  {
+    const savedFetch = global.fetch;
+    const sentEmails = [];
+    let eventsStatus = 200;
+    const sampleEvent = {
+      id: "aurora-market-2026-12-26",
+      name: "Merry Little Market",
+      date: "2026-12-26",
+      dateLabel: "December 26, 2026 · Saturday, 11am–3pm",
+      venue: "Aurora Farms",
+      address: "1045 Milford Church Rd",
+      location: "Taylors, SC",
+      zip: "29687"
+    };
+    const samplePickupSession = {
+      id: "cs_test_pickup_webhook_1",
+      payment_status: "paid",
+      amount_total: 2400,
+      customer_email: "pickup-buyer@example.com",
+      metadata: {
+        pickup_market: "Merry Little Market — December 26, 2026 · Saturday, 11am–3pm (Taylors, SC)"
+      }
+    };
+    global.fetch = async (url, fetchOpts) => {
+      const u = String(url);
+      if (u.includes("content.json")) {
+        return {
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => ({ site: { enableOrderEmails: true } })
+        };
+      }
+      if (u.includes("events.json")) {
+        if (eventsStatus !== 200) {
+          return { ok: false, status: eventsStatus, json: async () => ({ error: "unavailable" }) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => ({ upcoming: [sampleEvent], workshops: [], past: [] })
+        };
+      }
+      if (/checkout\/sessions\/[^/]+\/line_items/.test(u)) {
+        return { ok: true, status: 200, json: async () => ({ data: items, has_more: false }) };
+      }
+      if (u.includes("api.resend.com")) {
+        sentEmails.push(JSON.parse(fetchOpts.body));
+        return { ok: true, status: 200, json: async () => ({ id: "email_pickup_ok" }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    try {
+      const env = await makeEnv();
+      const res1 = await emailBuyerOrderConfirmation(samplePickupSession, env, null);
+      assert(
+        res1.ok === true && sentEmails.length === 1,
+        "pickup webhook sends confirmation email"
+      );
+      assert(
+        sentEmails[0].html.includes("Aurora Farms, 1045 Milford Church Rd, Taylors, SC 29687") &&
+          sentEmails[0].html.includes(
+            "https://calendar.google.com/calendar/render?action=TEMPLATE"
+          ) &&
+          sentEmails[0].html.includes("https://www.google.com/maps/dir/?api=1"),
+        "pickup webhook loads events.json and renders venue, directions, and calendar link"
+      );
+
+      eventsStatus = 500;
+      const res2 = await emailBuyerOrderConfirmation(
+        { ...samplePickupSession, id: "cs_test_pickup_webhook_fallback" },
+        env,
+        null
+      );
+      assert(
+        res2.ok === true && sentEmails.length === 2,
+        "pickup webhook still delivers email when events.json fails"
+      );
+      assert(
+        sentEmails[1].html.includes("Merry Little Market") &&
+          sentEmails[1].html.includes(`${SITE}/events.html`),
+        "pickup webhook falls back to pickupMarket label and events.html when events.json fails"
+      );
+    } finally {
+      global.fetch = savedFetch;
+    }
+  }
+
   // 1c. End-to-end webhook: checkout.session.completed + async_payment_succeeded + dedupe + switches
   const origFetch = global.fetch;
   let resendCalls = [];
