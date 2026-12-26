@@ -1,10 +1,10 @@
 # Cloudflare Worker config for the checkout backend.
 #
-# This is the REAL config (wrangler.toml.example is the annotated template it
-# was copied from). It's committed on purpose: Workers Builds -- Cloudflare's
-# git integration -- reads this file straight out of the repo and redeploys
-# checkout.js on every push to main, so nobody has to run `wrangler deploy`
-# by hand. See workers/README.md "Option A".
+# This is the single Wrangler configuration reference for the checkout Worker.
+# It is committed on purpose: Workers Builds -- Cloudflare's git integration --
+# reads this file straight out of the repo and redeploys checkout.js on every
+# push to main, so nobody has to run `wrangler deploy` by hand. See
+# workers/README.md "Option A".
 #
 # Nothing secret lives here, and nothing secret ever should. STRIPE_SECRET_KEY
 # is set as a Secret in the Cloudflare dashboard (Settings -> Variables and
