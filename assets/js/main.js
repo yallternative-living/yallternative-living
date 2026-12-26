@@ -4127,6 +4127,9 @@
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
+    if (a11y && typeof a11y.announce === "function") {
+      a11y.announce("", { container: drawer });
+    }
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
     var wishShareBtn = byId("wishShareBtn");
@@ -4213,6 +4216,11 @@
               syncWishShareLabel();
             }, 3000);
             syncWishShareLabel();
+            if (a11y && typeof a11y.announce === "function") {
+              a11y.announce(tr("wish.linkCopied", null, "Wishlist link copied to clipboard"), {
+                container: drawer
+              });
+            }
           },
           function () {
             showShareFallback(url);
@@ -10040,6 +10048,17 @@
         n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther",
         { count: n }
       );
+      var filterSheet = byId("shopFilterSheet");
+      var sheetOpen = !!(filterSheet && (filterSheet.open || filterSheet.hasAttribute("open")));
+      if (sheetOpen && a11y && typeof a11y.announce === "function") {
+        var announcement = (sheetApplyCount.textContent || "")
+          .trim()
+          .replace(/^\((.*)\)$/, "$1")
+          .trim();
+        if (announcement) {
+          a11y.announce(announcement, { container: filterSheet });
+        }
+      }
     }
 
     /* ---------- Active-filter chips + phone Filter badge ----------
@@ -10643,6 +10662,9 @@
           if (!sheet.open) sheet.showModal();
         } else {
           sheet.setAttribute("open", "");
+        }
+        if (a11y && typeof a11y.announce === "function") {
+          a11y.announce("", { container: sheet });
         }
         isOpen = true;
         noteSheetOpened();

@@ -35,7 +35,11 @@ async function run() {
   await listenLoopback(server, 0);
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const browser = await chromium.launch({ headless: true });
+  const launchOpts = { headless: true };
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  const browser = await chromium.launch(launchOpts);
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -376,6 +380,221 @@ async function run() {
       "Activating #reviewsResetBtn moves focus to #reviewSearchInput instead of document.body",
       !reviewsFocus.isBody && reviewsFocus.activeId === "reviewSearchInput",
       JSON.stringify(reviewsFocus)
+    );
+
+    /* 7. Overlay-aware live announcements in #shopFilterSheet and #wishDrawer (WCAG 4.1.3) */
+    console.log("\n[7] Overlay-aware live regions in #shopFilterSheet & #wishDrawer (WCAG 4.1.3)");
+    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => !!window.YL_A11y && !!window.YL_WISHLIST);
+
+    // 7a. Opening #shopFilterSheet via showModal() mounts a non-inert role="status" inside the dialog
+    await page.evaluate(() => {
+      const btn = document.getElementById("shopFilterOpenBtn");
+      if (btn) btn.click();
+    });
+    await page.waitForSelector("#shopFilterSheet[open]");
+
+    const sheetMounted = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      const status = sheet
+        ? sheet.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const applyBtn = document.getElementById("shopSheetApplyBtn");
+      return {
+        isModal: !!(sheet && sheet.matches(":modal")),
+        hasStatus: !!status,
+        live: status ? status.getAttribute("aria-live") : null,
+        atomic: status ? status.getAttribute("aria-atomic") : null,
+        srOnly: !!(status && status.classList.contains("sr-only")),
+        nonInert: !!(status && !status.closest("[inert]")),
+        outsideApplyBtn: !!(status && applyBtn && !applyBtn.contains(status))
+      };
+    });
+    check(
+      "Opening #shopFilterSheet mounts a non-inert sr-only role=status region inside the modal dialog",
+      sheetMounted.isModal &&
+        sheetMounted.hasStatus &&
+        sheetMounted.live === "polite" &&
+        sheetMounted.atomic === "true" &&
+        sheetMounted.srOnly &&
+        sheetMounted.nonInert &&
+        sheetMounted.outsideApplyBtn,
+      JSON.stringify(sheetMounted)
+    );
+
+    // 7b. Toggling a filter inside #shopFilterSheet announces result count without moving focus
+    const filterPill = page.locator('#shopFilterSheet [data-exclude-allergen="tree-nuts"]');
+    await filterPill.focus();
+    await filterPill.click();
+    await page.waitForTimeout(80);
+
+    const afterSheetFilter = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      const status = sheet
+        ? sheet.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const applyCount = document.getElementById("shopSheetApplyCount");
+      const active = document.activeElement;
+      return {
+        statusText: status ? status.textContent.trim() : "",
+        applyCountText: applyCount ? applyCount.textContent.trim() : "",
+        focusStayedOnPill: !!(
+          active && active.getAttribute("data-exclude-allergen") === "tree-nuts"
+        )
+      };
+    });
+    check(
+      "Toggling a filter inside #shopFilterSheet updates in-dialog status region without moving focus",
+      afterSheetFilter.statusText.length > 0 &&
+        afterSheetFilter.applyCountText.includes(afterSheetFilter.statusText) &&
+        afterSheetFilter.focusStayedOnPill,
+      JSON.stringify(afterSheetFilter)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-shop-filter-sheet.png" });
+    }
+
+    // 7c. Closing #shopFilterSheet and changing a filter on the main page does not write to dialog status
+    await page.click("#shopFilterSheetClose");
+    await page.waitForFunction(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      return sheet && !sheet.open;
+    });
+    const closedStatusBefore = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+      );
+      if (status) status.textContent = "__sentinel__";
+      return status ? status.textContent : "";
+    });
+    await page.click('#filterRow [data-filter="salves"]');
+    await page.waitForTimeout(80);
+    const afterClosedFilter = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const shopCount = document.getElementById("shopCount");
+      return {
+        dialogStatusText: status ? status.textContent : "",
+        shopCountText: shopCount ? shopCount.textContent.trim() : ""
+      };
+    });
+    check(
+      "Changing filters when #shopFilterSheet is closed updates #shopCount and does not write to dialog status",
+      closedStatusBefore === "__sentinel__" &&
+        afterClosedFilter.dialogStatusText === "__sentinel__" &&
+        afterClosedFilter.shopCountText.length > 0,
+      JSON.stringify(afterClosedFilter)
+    );
+
+    // 7d. Opening #wishDrawer mounts a non-inert role="status" inside #wishDrawer
+    await page.evaluate(() => {
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: () => Promise.resolve() }
+        });
+      } catch {
+        navigator.clipboard.writeText = () => Promise.resolve();
+      }
+      window.YL_WISHLIST.add("sleep-salve", "2 oz");
+      const toggle = document.getElementById("wishToggle");
+      if (toggle) toggle.click();
+    });
+    await page.waitForSelector("#wishDrawer.open");
+
+    const wishMounted = await page.evaluate(() => {
+      const drawer = document.getElementById("wishDrawer");
+      const status = drawer
+        ? drawer.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const shareBtn = document.getElementById("wishShareBtn");
+      return {
+        hasStatus: !!status,
+        live: status ? status.getAttribute("aria-live") : null,
+        atomic: status ? status.getAttribute("aria-atomic") : null,
+        srOnly: !!(status && status.classList.contains("sr-only")),
+        nonInert: !!(status && !status.closest("[inert]")),
+        outsideShareBtn: !!(status && shareBtn && !shareBtn.contains(status))
+      };
+    });
+    check(
+      "Opening #wishDrawer mounts a non-inert sr-only role=status region inside #wishDrawer",
+      wishMounted.hasStatus &&
+        wishMounted.live === "polite" &&
+        wishMounted.atomic === "true" &&
+        wishMounted.srOnly &&
+        wishMounted.nonInert &&
+        wishMounted.outsideShareBtn,
+      JSON.stringify(wishMounted)
+    );
+
+    // 7e. Activating #wishShareBtn announces copy confirmation on first and consecutive clicks without moving focus
+    await page.focus("#wishShareBtn");
+    await page.click("#wishShareBtn");
+    await page.waitForTimeout(80);
+    const firstCopy = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const btn = document.getElementById("wishShareBtn");
+      return {
+        statusText: status ? status.textContent.trim() : "",
+        btnText: btn ? btn.textContent.trim() : "",
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "Activating #wishShareBtn updates in-drawer status region and keeps focus on #wishShareBtn",
+      firstCopy.statusText.length > 0 &&
+        firstCopy.btnText.includes("Copied") &&
+        firstCopy.activeId === "wishShareBtn",
+      JSON.stringify(firstCopy)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-wish-drawer-copied.png" });
+    }
+
+    // Consecutive click: observe clear + async rewrite via MutationObserver
+    const repeatCopy = await page.evaluate(async () => {
+      const status = document.querySelector(
+        '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const transitions = [];
+      const observer = new MutationObserver(() => {
+        transitions.push(status.textContent.trim());
+      });
+      observer.observe(status, { childList: true, characterData: true, subtree: true });
+      document.getElementById("wishShareBtn").click();
+      await new Promise((r) => setTimeout(r, 120));
+      observer.disconnect();
+      return {
+        transitions,
+        finalText: status.textContent.trim(),
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "Consecutive #wishShareBtn click clears and re-writes in-drawer status region without moving focus",
+      repeatCopy.transitions.includes("") &&
+        repeatCopy.finalText.length > 0 &&
+        repeatCopy.activeId === "wishShareBtn",
+      JSON.stringify(repeatCopy)
+    );
+
+    // Visual label still resets after 3 seconds
+    await page.waitForTimeout(3150);
+    const wishReset = await page.evaluate(() => {
+      const btn = document.getElementById("wishShareBtn");
+      return {
+        btnText: btn ? btn.textContent.trim() : "",
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "#wishShareBtn preserves 3-second visual label reset and retains focus",
+      wishReset.btnText.includes("Share Wishlist") && wishReset.activeId === "wishShareBtn",
+      JSON.stringify(wishReset)
     );
   } finally {
     await browser.close();
