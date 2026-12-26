@@ -2,7 +2,8 @@
 
 > **Ownership boundary:** This file is the single source of truth for the
 > Worker's **HTTP route table, environment variables, secrets, and deployment
-> checklist**. For the 23 `workers/state/` module contracts see
+> checklist**. For the `workers/state/` module inventory, current schema
+> version, D1 table count, and per-module storage contracts see
 > [`workers/state/README.md`](./state/README.md); for system architecture,
 > design trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
@@ -30,7 +31,7 @@ live behind the same router:
 | `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
 | `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
 | `POST /api/market-alerts`             | `{email}` (JSON or form post) -> stores a market-date reminder subscriber with consent text in D1 |
-| `GET/POST /api/unsubscribe`           | `?t=<token>` -> opts an address out of every marketing send (GET renders a confirmation button, POST applies; RFC 8058 one-click) |
+| `GET/POST /api/unsubscribe`           | `?t=<token>` -> 4-topic email preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global unsubscribe (`email_suppression`); GET renders the JS-free preference form without mutating D1, POST saves topic choices or opts out globally (RFC 8058 one-click) |
 | `POST /api/newsletter-signup`         | `{email_address}` (JSON or plain HTML form) -> subscribes in Kit v4 (or public form fallback without `KIT_API_KEY`) and emails a single-use welcome code + signed `welcome.html?t=...` link |
 | `POST /api/kit-webhook`               | authenticated Kit `subscriber.subscriber_activate` webhook for double opt-in (404 without `KIT_WEBHOOK_SECRET`) |
 | `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code (never in response); `{token}` -> verifies signed inbox claim token and returns `{code}` for `welcome.html` |
@@ -57,13 +58,13 @@ headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
 allowlist with `Vary: Origin`. Snipcart is fully removed (see
 `docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
-The handlers live in `workers/routes/`; the 23 state modules they sit on live in
-`workers/state/` (see [`workers/state/README.md`](./state/README.md)). The D1
-database runs `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`
-(v15 added `shipped_at` and `delivery` columns to `orders` via additive
-`SCHEMA_ALTERS` on top of the 24 tables through v14; see
-`workers/state/migrations.js`). [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md)
-explains why that layer looks the way it does and what it costs on the free plan.
+The handlers live in `workers/routes/`; the state modules they sit on live in
+`workers/state/`, and `workers/state/migrations.js` applies `workers/schema.sql`
+automatically on first request (see
+[`workers/state/README.md`](./state/README.md) for the authoritative module
+inventory, current schema version, and D1 table count).
+[`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
+the way it does and what it costs on the free plan.
 
 **`netlify/functions/` no longer exists.** Its four handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
@@ -398,7 +399,9 @@ The production state layer is **live** in `workers/wrangler.toml`:
 (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
 Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
 `workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
-applies `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`.
+applies `workers/schema.sql` automatically (see
+[`workers/state/README.md`](./state/README.md) for the current schema version
+and table inventory).
 
 ### 1. D1 database (`STATE_DB`)
 
@@ -461,7 +464,7 @@ without `STATE_DB`):
 
 | Route                       | Body                | Notes                                                                                                          |
 | --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `POST /api/unsubscribe`     | token in `?t=`      | RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. Also accepts `{token}` JSON. |
+| `GET/POST /api/unsubscribe` | token in `?t=`      | 4-topic preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global opt-out (`email_suppression`) and RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. POST also accepts `{token}` JSON. |
 | `POST /api/newsletter-signup` | `{email_address}` (JSON or form) | Footer signup proxy. Rejects non-empty `footer_website` honeypot, enforces IP and per-address rate limits, subscribes in Kit v4 (`KIT_API_KEY` + `KIT_FORM_ID`, or falls back to Kit's public form endpoint `https://app.kit.com/forms/<KIT_FORM_ID>/subscriptions` when `KIT_API_KEY` is unset; fails closed with 503 if neither is configured), and (unless Kit double opt-in is enabled) mints one Promotion Code (`max_redemptions: 1`, 45-day expiry) and emails the code + signed `welcome.html?t=<token>` claim link. Same neutral 200 for new, existing, suppressed, and returning addresses. |
 | `POST /api/kit-webhook`     | Kit webhook JSON    | Authenticated via `KIT_WEBHOOK_SECRET` (`X-Kit-Signature` HMAC-SHA256 or `X-Kit-Webhook-Secret`; 404 when unset). Mints and emails the welcome code on `subscriber.subscriber_activate` when Kit double opt-in is enabled. |
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
@@ -546,7 +549,8 @@ through which a consumer can report an adverse event; this is it.
 
 **Tables** (`workers/schema.sql`, applied by `workers/state/migrations.js`):
 `order_signals`, `email_queue`, `email_suppression`, `email_contacts`,
-`birthday_club`, `welcome_codes`. See `docs/STATE-LAYER.md` §4.6.
+`birthday_club`, `welcome_codes`, `email_topic_preferences`. See
+`docs/STATE-LAYER.md` §4.6 and `workers/state/README.md`.
 
 **Stripe coupons to create by hand** (Dashboard -> Products -> Coupons). These
 are _coupons_, not codes: one coupon backs unlimited single-use Promotion Codes,
@@ -625,12 +629,14 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order: the daily-gated 90-day retention sweeps
-(`webhook_events`, `burned_tokens`, `analytics_sends`, known admin tokens,
-`order_emails`, `email_queue`, `square_sales`), the hourly `inventory_holds`
-sweep, Square POS reconciliation, the ship-notice sweep, the birthday club,
-restock alerts, low-stock check, order digest, market reminders, monthly
-reaction export, and the email-queue drain (see `steps` in `workers/checkout.js`).
+One hourly tick runs, in order: the daily-gated maintenance sweeps
+(`webhook_events` at its 30-day default, expired `burned_tokens`, and 90-day
+sweeps for `analytics_sends`, known admin tokens, `order_emails`, `email_queue`,
+and `square_sales`), the hourly `inventory_holds` sweep, Square POS
+reconciliation, the ship-notice sweep, the birthday club, restock alerts,
+low-stock check, order digest, market reminders, monthly reaction export,
+scheduled gift card deliveries, and the email-queue drain (see `steps` in
+`workers/checkout.js`).
 Hourly rather than daily because the abandoned-checkout recovery mail and stale
 inventory-hold releases want to run within the hour and because an hourly job
 retries itself; the birthday job is gated to 9am America/New_York and is
