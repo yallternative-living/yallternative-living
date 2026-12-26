@@ -848,11 +848,19 @@
 
   function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
-    var s = String(order.status || "processing")
-      .trim()
-      .toLowerCase();
-    var track = String(order.trackingUrl || "").trim();
-    return s === "processing" && !track;
+    var track = String(
+      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
+    ).trim();
+    if (track) return false;
+    if (typeof order.changeRequestEligible === "boolean") {
+      return order.changeRequestEligible;
+    }
+    var rawStatus =
+      order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
+        ? order.fulfillment.status
+        : order.status || "processing";
+    var s = String(rawStatus).trim().toLowerCase();
+    return s === "processing";
   }
 
   function isEligibleForChangeRequest(order) {
@@ -2761,6 +2769,7 @@
     validateClaimPhotos: validateClaimPhotos,
     setClaimToken: setClaimToken,
     openClaimDrawer: openClaimDrawer,
+    openChangeRequestDrawer: openChangeRequestDrawer,
     paintClaimBadges: paintClaimBadges,
     reorder: reorder,
     printOrderCard: printOrderCard,

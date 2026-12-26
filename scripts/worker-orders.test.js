@@ -1414,7 +1414,9 @@ async function testList() {
    ========================================================================== */
 
 async function testOrderStatusClaimTokenAndEnrichment() {
-  console.log("\n5b. POST /api/order-status (claim token, D1 item enrichment, claims)");
+  console.log(
+    "\n5b. POST /api/order-status (claim token, D1 item enrichment, claims, changeRequests)"
+  );
   const worker = (await import("../workers/checkout.js")).default;
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { recordClaim } = await import("../workers/state/claims.js");
@@ -1424,6 +1426,8 @@ async function testOrderStatusClaimTokenAndEnrichment() {
   const email = "singlelookup@example.com";
   const emailHash = await hashEmail(email);
   const sessionId = "cs_test_status_enriched1";
+  const processingSessionId = "cs_test_status_processing1";
+  const trackedProcessingSessionId = "cs_test_status_tracked1";
   const noD1SessionId = "cs_test_status_nod1only1";
 
   await recordOrderRow(env.STATE_DB, {
@@ -1454,6 +1458,48 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     ]
   });
 
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: processingSessionId,
+    email,
+    paymentIntent: "pi_status_processing1",
+    created: Date.now() - 3600_000,
+    amountTotal: 4800,
+    currency: "usd",
+    status: "processing",
+    trackingUrl: null,
+    items: [
+      {
+        name: "Backroad Recovery Epsom Salt Soak",
+        quantity: 2,
+        unitCents: 2400,
+        productId: "backroad-recovery-soak",
+        variant: "",
+        kind: "product"
+      }
+    ]
+  });
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: trackedProcessingSessionId,
+    email,
+    paymentIntent: "pi_status_tracked1",
+    created: Date.now() - 3600_000,
+    amountTotal: 2400,
+    currency: "usd",
+    status: "processing",
+    trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=94001234",
+    items: [
+      {
+        name: "Backroad Recovery Epsom Salt Soak",
+        quantity: 1,
+        unitCents: 2400,
+        productId: "backroad-recovery-soak",
+        variant: "",
+        kind: "product"
+      }
+    ]
+  });
+
   await recordClaim(env.STATE_DB, {
     id: "YL-RC-1111-2222",
     sessionId,
@@ -1466,7 +1512,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     status: "submitted"
   });
 
-  const makeStripeSession = (id) => ({
+  const makeStripeSession = (id, { fulfillmentStatus = "shipped", trackingUrl = null } = {}) => ({
     id,
     status: "complete",
     payment_status: "paid",
@@ -1486,8 +1532,11 @@ async function testOrderStatusClaimTokenAndEnrichment() {
       ]
     },
     payment_intent: {
-      id: "pi_status_enriched1",
-      metadata: { fulfillment_status: "shipped" }
+      id: `pi_${id}`,
+      metadata: {
+        fulfillment_status: fulfillmentStatus,
+        ...(trackingUrl ? { tracking_url: trackingUrl } : {})
+      }
     }
   });
 
@@ -1503,10 +1552,18 @@ async function testOrderStatusClaimTokenAndEnrichment() {
       text: async () => JSON.stringify(data)
     });
     if (u.includes(`/checkout/sessions/${sessionId}`)) {
-      return jsonRes(makeStripeSession(sessionId));
+      return jsonRes(makeStripeSession(sessionId, { fulfillmentStatus: "shipped" }));
+    }
+    if (u.includes(`/checkout/sessions/${processingSessionId}`)) {
+      return jsonRes(makeStripeSession(processingSessionId, { fulfillmentStatus: "processing" }));
+    }
+    if (u.includes(`/checkout/sessions/${trackedProcessingSessionId}`)) {
+      return jsonRes(
+        makeStripeSession(trackedProcessingSessionId, { fulfillmentStatus: "processing" })
+      );
     }
     if (u.includes(`/checkout/sessions/${noD1SessionId}`)) {
-      return jsonRes(makeStripeSession(noD1SessionId));
+      return jsonRes(makeStripeSession(noD1SessionId, { fulfillmentStatus: "processing" }));
     }
     if (u.includes("api.resend.com")) {
       resendCalls.push(JSON.parse((opts && opts.body) || "{}"));
@@ -1519,7 +1576,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
   };
 
   try {
-    // 1. D1 row present: mints claimToken, enriches items, returns existing claims
+    // 1. Shipped D1 row: mints claimToken, enriches items, returns existing claims, changeRequestEligible: false
     const res = await worker.fetch(post("/api/order-status", { sessionId, email }), env, {});
     eq(res.status, 200, "order-status returns 200 for verified order with D1 row");
     const data = await res.json();
@@ -1535,6 +1592,8 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     );
     eq(data.claims.length, 1, "order-status returns existing claims for the order");
     eq(data.claims[0].id, "YL-RC-1111-2222", "returned claim id matches recorded claim");
+    eq(data.changeRequests, [], "shipped order with no change requests returns empty array");
+    eq(data.changeRequestEligible, false, "shipped order is not eligible for change request");
     eq(data.items[0].productId, "sleep-salve", "first item enriched with productId");
     eq(data.items[0].variant, "2 oz tin", "first item enriched with variant");
     eq(data.items[0].kind, "product", "first item enriched with kind");
@@ -1543,6 +1602,100 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(data.items[1].productId, "gift-card", "gift card enriched with productId");
     eq(data.items[1].kind, "gift-card", "gift card enriched with kind");
     eq(data.items[1].reorderable, false, "gift card line is marked non-reorderable");
+
+    // 1b. Processing D1 row without trackingUrl: changeRequestEligible: true, submits change request, reloads with metadata only
+    const procRes = await worker.fetch(
+      post("/api/order-status", { sessionId: processingSessionId, email }),
+      env,
+      {}
+    );
+    eq(procRes.status, 200, "order-status returns 200 for processing order");
+    const procData = await procRes.json();
+    eq(procData.status, "complete", "Stripe checkout session status remains complete");
+    eq(
+      procData.changeRequestEligible,
+      true,
+      "processing D1 order without trackingUrl is eligible for change request"
+    );
+    eq(procData.changeRequests, [], "processing order starts with empty changeRequests");
+
+    const changeRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: `Bearer ${procData.claimToken}`,
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: processingSessionId,
+          request_type: "edit_address",
+          shipping_address: {
+            name: "Jamie Buyer",
+            line1: "456 Trade St",
+            city: "Landrum",
+            state: "SC",
+            postal_code: "29356"
+          },
+          notes: "Apt 2B"
+        })
+      }),
+      env,
+      {}
+    );
+    eq(
+      changeRes.status,
+      201,
+      "POST /api/orders/change-request accepts the claimToken from /api/order-status"
+    );
+    const changeData = await changeRes.json();
+    assert(
+      typeof changeData.reference === "string" && changeData.reference.startsWith("YL-CR-"),
+      "change-request submission returned a YL-CR- reference"
+    );
+
+    const procReloadRes = await worker.fetch(
+      post("/api/order-status", { sessionId: processingSessionId, email }),
+      env,
+      {}
+    );
+    eq(procReloadRes.status, 200, "order-status reload returns 200");
+    const procReloadData = await procReloadRes.json();
+    eq(
+      procReloadData.changeRequests.length,
+      1,
+      "reloaded order-status includes active changeRequest"
+    );
+    eq(procReloadData.changeRequests[0].id, changeData.reference, "changeRequest id matches");
+    eq(
+      procReloadData.changeRequests[0].requestType,
+      "edit_address",
+      "changeRequest requestType matches"
+    );
+    eq(procReloadData.changeRequests[0].status, "pending", "changeRequest status is pending");
+    const serializedReload = JSON.stringify(procReloadData);
+    assert(
+      !serializedReload.includes("456 Trade St") &&
+        !serializedReload.includes("Jamie Buyer") &&
+        !serializedReload.includes(email) &&
+        !serializedReload.includes("Apt 2B"),
+      "order-status response never leaks street address, name, email, or notes"
+    );
+
+    // 1c. Processing D1 row WITH trackingUrl is not eligible
+    const trackedRes = await worker.fetch(
+      post("/api/order-status", { sessionId: trackedProcessingSessionId, email }),
+      env,
+      {}
+    );
+    eq(trackedRes.status, 200, "order-status returns 200 for tracked processing order");
+    const trackedData = await trackedRes.json();
+    eq(
+      trackedData.changeRequestEligible,
+      false,
+      "order with D1 trackingUrl is not eligible for change request"
+    );
 
     // 2. End-to-end acceptance by POST /api/orders/claims
     const fd = new FormData();
@@ -1587,6 +1740,8 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(noD1Data.claimToken, null, "missing D1 row yields claimToken: null");
     eq(noD1Data.claimTokenExpiresAt, null, "missing D1 row yields claimTokenExpiresAt: null");
     eq(noD1Data.claims, [], "missing D1 row yields empty claims array");
+    eq(noD1Data.changeRequests, [], "missing D1 row yields empty changeRequests array");
+    eq(noD1Data.changeRequestEligible, false, "missing D1 row yields changeRequestEligible: false");
     eq(
       noD1Data.items,
       [
@@ -1607,6 +1762,12 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     const noSecretData = await noSecretRes.json();
     eq(noSecretData.claimToken, null, "missing signingSecret yields claimToken: null");
     eq(noSecretData.claims, [], "missing signingSecret yields empty claims array");
+    eq(noSecretData.changeRequests, [], "missing signingSecret yields empty changeRequests array");
+    eq(
+      noSecretData.changeRequestEligible,
+      false,
+      "missing signingSecret yields changeRequestEligible: false"
+    );
   } finally {
     global.fetch = originalFetch;
   }

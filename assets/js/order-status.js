@@ -19,6 +19,9 @@
     var formatMoney = shared.formatMoney;
     var setTpl = shared.setTpl;
     var siteFlagEnabled = shared.siteFlagEnabled;
+    function isFn(v) {
+      return typeof v === "function";
+    }
     /* ---------- Milestone 6: Dedicated Order Status Page Controller ---------- */
     function maskEmail(email) {
       var parts = String(email).split("@");
@@ -270,19 +273,20 @@
       var doc = container.ownerDocument || document;
       container.textContent = "";
 
-      var card = doc.createElement("div");
-      card.className = "order-status-result";
-      card.setAttribute("role", "status");
+      function el(tag, cls, text) {
+        var n = doc.createElement(tag);
+        if (cls) n.className = cls;
+        if (text != null) n.textContent = text;
+        return n;
+      }
 
-      var heading = doc.createElement("h2");
-      heading.className = "order-status-result-heading";
-      heading.textContent = orderStatusPlainWords(order);
-      card.appendChild(heading);
+      var card = el("div", "order-status-result");
+      card.setAttribute("role", "status");
+      card.appendChild(el("h2", "order-status-result-heading", orderStatusPlainWords(order)));
 
       var nextStep = orderStatusNextStep(order);
       if (nextStep) {
-        var nextP = doc.createElement("p");
-        nextP.className = "order-status-next";
+        var nextP = el("p", "order-status-next");
         var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
         if (market) setTpl(nextP, nextStep, "tpl.statusPickup", { market: market[1] });
         else nextP.textContent = nextStep;
@@ -292,41 +296,38 @@
       var rawTracking = (order && order.fulfillment && order.fulfillment.trackingUrl) || "";
       var trackingUrl = safeLinkUrl(rawTracking);
       if (trackingUrl) {
-        var trackP = doc.createElement("p");
-        var trackA = doc.createElement("a");
-        trackA.className = "btn btn-primary";
+        var trackP = el("p");
+        var trackA = el("a", "btn btn-primary", "Track this shipment");
         trackA.setAttribute("href", trackingUrl);
         trackA.setAttribute("rel", "noopener noreferrer");
         trackA.setAttribute("target", "_blank");
-        trackA.textContent = "Track this shipment";
         trackP.appendChild(trackA);
         card.appendChild(trackP);
       }
 
       var placed = formatOrderPlacedAt(order && order.placedAt);
       if (placed) {
-        var placedP = doc.createElement("p");
-        placedP.className = "order-status-placed";
+        var placedP = el("p", "order-status-placed");
         setTpl(placedP, "Placed " + placed, "orders.placedOn", { date: placed });
         card.appendChild(placedP);
       }
 
       var items = (order && order.items) || [];
       if (items.length) {
-        var itemsHeading = doc.createElement("h3");
-        itemsHeading.textContent = "What's in it";
-        card.appendChild(itemsHeading);
-        var list = doc.createElement("ul");
-        list.className = "order-status-items";
+        card.appendChild(el("h3", "", "What's in it"));
+        var list = el("ul", "order-status-items");
         for (var i = 0; i < items.length; i++) {
           var item = items[i] || {};
           var qty = Number(item.quantity);
-          var li = doc.createElement("li");
-          li.textContent =
-            String(item.name == null ? "Item" : item.name) +
-            " × " +
-            (isFinite(qty) && qty > 0 ? qty : 1);
-          list.appendChild(li);
+          list.appendChild(
+            el(
+              "li",
+              "",
+              String(item.name == null ? "Item" : item.name) +
+                " × " +
+                (isFinite(qty) && qty > 0 ? qty : 1)
+            )
+          );
         }
         card.appendChild(list);
       }
@@ -336,8 +337,7 @@
         order && order.currency
       );
       if (total) {
-        var totalP = doc.createElement("p");
-        totalP.className = "order-status-total";
+        var totalP = el("p", "order-status-total");
         setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total: total });
         card.appendChild(totalP);
       }
@@ -346,50 +346,49 @@
          and this must not start implying that it does. */
       var shipping = (order && order.shipping) || null;
       if (shipping && (shipping.city || shipping.state)) {
-        var where = [shipping.city, shipping.state]
-          .filter(function (part) {
-            return !!part;
-          })
-          .join(", ");
-        var shipP = doc.createElement("p");
-        shipP.className = "order-status-shipping";
+        var where = [shipping.city, shipping.state].filter(Boolean).join(", ");
+        var shipP = el("p", "order-status-shipping");
         setTpl(shipP, "Shipping to " + where, "tpl.shippingTo", { place: where });
         card.appendChild(shipP);
       }
 
       var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
-      if (order && order.claimToken && ordersApi && typeof ordersApi.setClaimToken === "function") {
+      if (order && order.claimToken && ordersApi && isFn(ordersApi.setClaimToken)) {
         ordersApi.setClaimToken(order.claimToken);
       }
 
-      var badgesWrap = doc.createElement("div");
-      badgesWrap.className = "orders-claim-badges";
+      var badgesWrap = el("div", "orders-claim-badges");
       badgesWrap.hidden = true;
       card.appendChild(badgesWrap);
-      if (ordersApi && typeof ordersApi.paintClaimBadges === "function") {
-        ordersApi.paintClaimBadges(badgesWrap, order && order.claims);
+      if (ordersApi && isFn(ordersApi.paintClaimBadges)) {
+        ordersApi.paintClaimBadges(
+          badgesWrap,
+          order && order.claims,
+          order && order.changeRequests
+        );
       }
 
-      var actions = doc.createElement("div");
-      actions.className = "orders-actions";
+      var actions = el("div", "orders-actions");
       var note = null;
+      var sid = order && order.sessionId ? String(order.sessionId) : "";
+      var orderRef =
+        sid && ordersApi && isFn(ordersApi.shortOrderRef) ? ordersApi.shortOrderRef(sid) : "";
 
-      function mkActionBtn(cls, label, onClick) {
-        var b = doc.createElement("button");
+      function mkActionBtn(slug, label, onClick, withRefAria) {
+        var b = el("button", "btn btn-outline btn-sm orders-" + slug + "-btn", label);
         b.type = "button";
-        b.className = "btn btn-outline btn-sm " + cls;
-        b.textContent = label;
+        if (sid) b.setAttribute("data-session-id", sid);
+        if (withRefAria && orderRef) b.setAttribute("aria-label", label + " for order " + orderRef);
         b.addEventListener("click", onClick);
         return b;
       }
 
-      if (ordersApi && typeof ordersApi.reorder === "function") {
-        note = doc.createElement("p");
-        note.className = "orders-reorder-note";
+      if (ordersApi && isFn(ordersApi.reorder)) {
+        note = el("p", "orders-reorder-note");
         note.setAttribute("role", "status");
         note.hidden = true;
         actions.appendChild(
-          mkActionBtn("orders-reorder-btn", "Order again", function () {
+          mkActionBtn("reorder", "Reorder", function () {
             note.hidden = false;
             ordersApi.reorder(order, note);
           })
@@ -397,30 +396,37 @@
       }
 
       actions.appendChild(
-        mkActionBtn("orders-print-btn", "Print receipt", function () {
-          if (ordersApi && typeof ordersApi.printOrderCard === "function") {
-            ordersApi.printOrderCard(card);
-          } else if (typeof window !== "undefined" && typeof window.print === "function") {
-            window.print();
-          }
-        })
+        mkActionBtn(
+          "print",
+          "Print Receipt",
+          function () {
+            if (ordersApi && isFn(ordersApi.printOrderCard)) ordersApi.printOrderCard(card);
+            else if (typeof window !== "undefined" && isFn(window.print)) window.print();
+          },
+          1
+        )
       );
 
-      if (
-        order &&
-        order.sessionId &&
-        order.claimToken &&
-        ordersApi &&
-        typeof ordersApi.openClaimDrawer === "function"
-      ) {
-        var claimBtn = mkActionBtn(
-          "orders-claim-btn",
-          "Request exchange or report damage",
-          function () {
-            ordersApi.openClaimDrawer(order, badgesWrap, claimBtn);
-          }
-        );
-        actions.appendChild(claimBtn);
+      if (sid && order.claimToken && ordersApi) {
+        var addDrawerBtn = function (slug, label, fn) {
+          if (!isFn(fn)) return;
+          var btn = mkActionBtn(
+            slug,
+            label,
+            function () {
+              fn(order, badgesWrap, btn);
+            },
+            1
+          );
+          actions.appendChild(btn);
+        };
+        if (
+          isFn(ordersApi.isEligibleForChangeRequest) &&
+          ordersApi.isEligibleForChangeRequest(order)
+        ) {
+          addDrawerBtn("change", "Cancel or edit address", ordersApi.openChangeRequestDrawer);
+        }
+        addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
       }
 
       card.appendChild(actions);
@@ -494,11 +500,11 @@
           errorEl.textContent = message;
           errorEl.hidden = false;
         }
-        if (field && typeof field.setAttribute === "function") {
+        if (field && isFn(field.setAttribute)) {
           field.setAttribute("aria-invalid", "true");
           /* ...and the message becomes part of the field's description, so it
              is read with the field and not only once as an alert. */
-          if (errorEl && errorEl.id && typeof field.getAttribute === "function") {
+          if (errorEl && errorEl.id && isFn(field.getAttribute)) {
             var described = String(field.getAttribute("aria-describedby") || "");
             if ((" " + described + " ").indexOf(" " + errorEl.id + " ") === -1) {
               field.setAttribute("aria-describedby", (described + " " + errorEl.id).trim());
@@ -508,9 +514,9 @@
       }
       function clearInvalid() {
         [referenceInput, emailInput].forEach(function (input) {
-          if (input && typeof input.removeAttribute === "function") {
+          if (input && isFn(input.removeAttribute)) {
             input.removeAttribute("aria-invalid");
-            if (errorEl && errorEl.id && typeof input.getAttribute === "function") {
+            if (errorEl && errorEl.id && isFn(input.getAttribute)) {
               var kept = String(input.getAttribute("aria-describedby") || "")
                 .split(/\s+/)
                 .filter(function (id) {
@@ -549,13 +555,11 @@
       function land() {
         var shown = section || container;
         if (!shown) return;
-        if (typeof shown.scrollIntoView === "function") shown.scrollIntoView({ block: "start" });
+        if (isFn(shown.scrollIntoView)) shown.scrollIntoView({ block: "start" });
         var first =
-          container && typeof container.querySelector === "function"
-            ? container.querySelector("h2, p")
-            : null;
-        if (first && typeof first.focus === "function") {
-          if (typeof first.setAttribute === "function") first.setAttribute("tabindex", "-1");
+          container && isFn(container.querySelector) ? container.querySelector("h2, p") : null;
+        if (first && isFn(first.focus)) {
+          if (isFn(first.setAttribute)) first.setAttribute("tabindex", "-1");
           try {
             first.focus({ preventScroll: true });
           } catch (_e) {
@@ -763,7 +767,7 @@
             errorEl: errorDiv,
             resultContainer: timelineContainer,
             resultSection: resultSection,
-            submitBtn: byId("orderLookupSubmitBtn"),
+            submitBtn: pageSubmitBtn,
             submitLabel: "Look up this order"
           });
         });
@@ -776,11 +780,10 @@
          (and into any screenshot or shared link) without them typing it. */
       try {
         if (typeof window !== "undefined" && window.location && window.location.search) {
-          var urlParams = new URLSearchParams(window.location.search);
-          var sessionParam = urlParams.get("session_id");
+          var sessionParam = new URLSearchParams(window.location.search).get("session_id");
           if (sessionParam && input && /^cs_[a-zA-Z0-9_]+$/.test(sessionParam)) {
             input.value = sessionParam;
-            var receiptDetails = document.getElementById("ordersReceiptLookup");
+            var receiptDetails = byId("ordersReceiptLookup");
             if (receiptDetails) {
               receiptDetails.open = true;
               if (typeof receiptDetails.setAttribute === "function") {
