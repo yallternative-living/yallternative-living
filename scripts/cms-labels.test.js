@@ -3563,6 +3563,413 @@ assert(
         }),
         { banner, hash: "#/collections/_singletons/entries/content" }
       );
+
+      // 9f. Draft/live product partitioning & deleted draft eviction in overlays
+      const CmsValidationRules = require("../admin/cms-validation-rules.js");
+      invalidateValidationContext();
+      const draftGhStore = {
+        "sveltia-cms.user": JSON.stringify({ token: "ghp_draft_overlay_token" })
+      };
+      global.window = {
+        location: { hostname: "localhost" },
+        navigator: { webdriver: false },
+        __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+        localStorage: {
+          getItem: (k) =>
+            Object.prototype.hasOwnProperty.call(draftGhStore, k) ? draftGhStore[k] : null,
+          setItem: (k, v) => {
+            draftGhStore[k] = String(v);
+          },
+          removeItem: (k) => {
+            delete draftGhStore[k];
+          }
+        }
+      };
+
+      const liveDraftRefsPayload = {
+        drafts: [
+          { id: "old-draft", name: "Old Draft" },
+          { id: "paused-oil", name: "Paused Oil" }
+        ]
+      };
+      const draftRefs = [
+        { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "sha-sleep-draft-1" } },
+        { ref: "refs/heads/cms/products/old-draft", object: { sha: "sha-old-draft-del-1" } },
+        { ref: "refs/heads/cms/products/paused-oil", object: { sha: "sha-paused-live-1" } }
+      ];
+
+      global.fetch = async (url) => {
+        if (url === "/assets/data/product-draft-refs.json") {
+          return { ok: true, status: 200, json: async () => liveDraftRefsPayload };
+        }
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => draftRefs };
+        }
+        if (url.includes("/contents/assets/data/products/sleep-salve.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                id: "sleep-salve",
+                name: "Sleep Salve",
+                category: "salves",
+                price: 18,
+                inStock: true,
+                draft: true,
+                ingredients: ["Shea Butter", "Lavender Oil"]
+              })
+            })
+          };
+        }
+        if (url.includes("/contents/assets/data/products/old-draft.json")) {
+          return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+        }
+        if (url.includes("/contents/assets/data/products/paused-oil.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                id: "paused-oil",
+                name: "Paused Oil",
+                category: "body",
+                price: 22,
+                inStock: true,
+                draft: false,
+                ingredients: ["Jojoba Oil"]
+              })
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      const partitionedCtx = await loadValidationContext();
+
+      // Live-to-draft via pending branch: sleep-salve moved from productsById -> draftProductsById
+      assert(
+        !partitionedCtx.productsById["sleep-salve"],
+        "Drafting a live product on a pending branch must remove it from productsById"
+      );
+      assert(
+        partitionedCtx.draftProductsById["sleep-salve"] &&
+          partitionedCtx.draftProductsById["sleep-salve"].name === "Sleep Salve",
+        "Drafting a live product on a pending branch must add it to draftProductsById"
+      );
+
+      // Draft-to-live via pending branch: paused-oil moved from draftProductsById -> productsById
+      assert(
+        partitionedCtx.productsById["paused-oil"],
+        "Republishing a drafted product (draft: false) must move it into productsById"
+      );
+      assert(
+        !partitionedCtx.draftProductsById["paused-oil"],
+        "Republishing a drafted product (draft: false) must remove it from draftProductsById"
+      );
+
+      // Deleted draft eviction: 404 on cms/products/old-draft removes it from both maps
+      assert(
+        !partitionedCtx.productsById["old-draft"] && !partitionedCtx.draftProductsById["old-draft"],
+        "Deleting a previously drafted product (404) must evict it from draftProductsById"
+      );
+
+      // live.extraPayloads.draftProductRefsJson must not be mutated in place
+      assert.deepStrictEqual(
+        liveDraftRefsPayload.drafts.map((d) => d.id),
+        ["old-draft", "paused-oil"],
+        "Overlay merges must not mutate live draftProductRefsJson in place"
+      );
+
+      // Warnings triggered for drafted sleep-salve across bundles, pairings, and journal posts
+      const bundleDraftIssues = CmsValidationRules.validateStoreConfig(
+        {
+          shop: { freeShippingThreshold: 40 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: [
+            {
+              id: "sleep-set",
+              name: "Sleep Set",
+              productIds: ["sleep-salve", "old-balm"],
+              price: 25
+            }
+          ]
+        },
+        partitionedCtx
+      );
+      assert(
+        bundleDraftIssues.some(
+          (i) => i.ruleId === "bundle-draft-product" && i.severity === "warning"
+        ),
+        "Bundle referencing a drafted product must emit bundle-draft-product warning"
+      );
+      assert(
+        !bundleDraftIssues.some((i) => i.ruleId === "bundle-dangling-product"),
+        "Bundle referencing a drafted product must not emit bundle-dangling-product"
+      );
+
+      const pairsDraftIssues = CmsValidationRules.validateProduct(
+        {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          ingredients: ["Beeswax"],
+          pairsWith: ["sleep-salve"]
+        },
+        partitionedCtx
+      );
+      assert(
+        pairsDraftIssues.some(
+          (i) => i.ruleId === "pairs-with-draft-product" && i.severity === "warning"
+        ),
+        "Product pairing with a drafted product must emit pairs-with-draft-product warning"
+      );
+
+      const journalDraftIssues = CmsValidationRules.validateJournalPost(
+        {
+          id: "sleep-story",
+          title: "Sleep Story",
+          featuredProductId: "sleep-salve"
+        },
+        partitionedCtx
+      );
+      assert(
+        journalDraftIssues.some(
+          (i) => i.ruleId === "journal-draft-product" && i.severity === "warning"
+        ),
+        "Journal post featuring a drafted product must emit journal-draft-product warning"
+      );
+
+      // Deleted draft 'old-draft' triggers blocking dangling errors (not draft warnings)
+      let deletedDraftBundleErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("_singletons", "storeConfig", {
+            shop: { freeShippingThreshold: 40 },
+            categories: [{ id: "salves", name: "Salves" }],
+            concerns: [{ id: "sleep", name: "Sleep" }],
+            bundles: [
+              {
+                id: "dead-draft-set",
+                name: "Dead Draft Set",
+                productIds: ["old-balm", "old-draft"],
+                price: 20
+              }
+            ]
+          }),
+          { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+        );
+      } catch (err) {
+        deletedDraftBundleErr = err;
+      }
+      assert(
+        deletedDraftBundleErr &&
+          deletedDraftBundleErr.validationIssues.some(
+            (i) => i.ruleId === "bundle-dangling-product" && i.severity === "error"
+          ) &&
+          !deletedDraftBundleErr.validationIssues.some((i) => i.ruleId === "bundle-draft-product"),
+        "Bundle referencing a deleted draft must throw blocking bundle-dangling-product error"
+      );
+
+      let deletedDraftJournalErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("journal", "dead-draft-post", {
+            id: "dead-draft-post",
+            title: "Dead Draft Post",
+            featuredProductId: "old-draft"
+          }),
+          { banner, hash: "#/collections/journal/entries/dead-draft-post" }
+        );
+      } catch (err) {
+        deletedDraftJournalErr = err;
+      }
+      assert(
+        deletedDraftJournalErr &&
+          deletedDraftJournalErr.validationIssues.some(
+            (i) => i.ruleId === "journal-dangling-product" && i.severity === "error"
+          ) &&
+          !deletedDraftJournalErr.validationIssues.some(
+            (i) => i.ruleId === "journal-draft-product"
+          ),
+        "Journal post featuring a deleted draft must throw blocking journal-dangling-product error"
+      );
+
+      // Session save live-to-draft and draft-to-live round-trip on 'old-balm'
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "old-balm", {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          draft: true,
+          ingredients: ["Beeswax"]
+        }),
+        { banner, hash: "#/collections/products/entries/old-balm" }
+      );
+      const afterSessionDraftCtx = await loadValidationContext();
+      assert(
+        !afterSessionDraftCtx.productsById["old-balm"] &&
+          afterSessionDraftCtx.draftProductsById["old-balm"],
+        "Session save with draft: true must move product from productsById to draftProductsById"
+      );
+
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "old-balm", {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          draft: false,
+          ingredients: ["Beeswax"]
+        }),
+        { banner, hash: "#/collections/products/entries/old-balm" }
+      );
+      const afterSessionRepublishCtx = await loadValidationContext();
+      assert(
+        afterSessionRepublishCtx.productsById["old-balm"] &&
+          !afterSessionRepublishCtx.draftProductsById["old-balm"],
+        "Session save with draft: false must move product back into productsById and remove from draftProductsById"
+      );
+
+      // 9g. Transient error (503, 429, network rejection) retry recovery without locking fingerprint
+      invalidateValidationContext();
+      const retryContentsCalls = [];
+      let flakyAttempts = 0;
+      const retryRefs = [
+        { ref: "refs/heads/cms/products/moon-balm", object: { sha: "sha-moon-ok" } },
+        { ref: "refs/heads/cms/products/flaky-salve", object: { sha: "sha-flaky-1" } }
+      ];
+
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => retryRefs };
+        }
+        if (url.includes("/contents/")) {
+          retryContentsCalls.push(url);
+          if (url.includes("assets/data/products/moon-balm.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "moon-balm",
+                  name: "Moon Balm",
+                  category: "salves",
+                  price: 16,
+                  inStock: true,
+                  ingredients: ["Shea Butter"]
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/products/flaky-salve.json")) {
+            flakyAttempts += 1;
+            if (flakyAttempts === 1) {
+              return {
+                ok: false,
+                status: 503,
+                json: async () => ({ message: "Service Unavailable" })
+              };
+            }
+            if (flakyAttempts === 2) {
+              return { ok: false, status: 429, json: async () => ({ message: "Rate Limited" }) };
+            }
+            if (flakyAttempts === 3) {
+              throw new Error("Transient network reset");
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "flaky-salve",
+                  name: "Flaky Salve",
+                  category: "salves",
+                  price: 19,
+                  inStock: true,
+                  ingredients: ["Shea Butter"]
+                })
+              })
+            };
+          }
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      // Pass 1: moon-balm succeeds (cached), flaky-salve returns 503 (uncached, fingerprint unlocked)
+      const ctxAfter503 = await loadValidationContext();
+      assert(
+        ctxAfter503.productsById["moon-balm"],
+        "Succeeded branch must still apply during partial failure"
+      );
+      assert(
+        !ctxAfter503.productsById["flaky-salve"],
+        "Failed 503 branch must not be in productsById"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        2,
+        "First sync should fetch both pending branches"
+      );
+
+      // Pass 2: unchanged refs -> retries ONLY flaky-salve (hits 429), reuses cached moon-balm
+      await syncPendingBranchOverlayFromRefs(retryRefs);
+      assert.strictEqual(
+        retryContentsCalls.length,
+        3,
+        "After 503, unchanged refs must retry only the failed branch without re-fetching succeeded branches"
+      );
+
+      // Pass 3: unchanged refs via loadValidationContext -> retries ONLY flaky-salve (network error)
+      const ctxAfterNetErr = await loadValidationContext();
+      assert(
+        !ctxAfterNetErr.productsById["flaky-salve"],
+        "Network error branch must remain absent"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        4,
+        "After 429, loadValidationContext must retry only the failed branch"
+      );
+
+      // Pass 4: unchanged refs via loadValidationContext -> flaky-salve recovers (200 OK) and locks fingerprint
+      const ctxRecovered = await loadValidationContext();
+      assert(
+        ctxRecovered.productsById["moon-balm"] && ctxRecovered.productsById["flaky-salve"],
+        "Recovered branch must merge into productsById alongside cached branches"
+      );
+      assert.strictEqual(
+        retryContentsCalls.length,
+        5,
+        "Recovery pass must fetch only the previously failed branch"
+      );
+
+      // Pass 5: unchanged refs -> fingerprint is now locked, 0 additional /contents/ calls
+      await syncPendingBranchOverlayFromRefs(retryRefs);
+      await loadValidationContext();
+      assert.strictEqual(
+        retryContentsCalls.length,
+        5,
+        "Once all branches succeed, unchanged refs must not trigger extra /contents/ calls"
+      );
     } finally {
       clearPublishTimers();
       publishState.mode = "idle";

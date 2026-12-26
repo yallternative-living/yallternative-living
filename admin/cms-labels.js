@@ -1315,8 +1315,13 @@
           writeLastAutoDispatchedFp("");
           latestPendingRefs = null;
           latestPendingRefsAt = 0;
-          if (pendingBranchFingerprint) {
+          if (
+            pendingBranchFingerprint ||
+            pendingBranchSyncIncomplete ||
+            Object.keys(pendingBranchPayloadCache).length > 0
+          ) {
             pendingBranchFingerprint = "";
+            pendingBranchSyncIncomplete = false;
             pendingBranchOverlay = createEmptyValidationOverlay();
             pendingBranchPayloadCache = {};
             rebuildCachedValidationContext();
@@ -2189,6 +2194,7 @@
   var livePayloadsPromise = null;
   var pendingBranchOverlay = createEmptyValidationOverlay();
   var pendingBranchFingerprint = "";
+  var pendingBranchSyncIncomplete = false;
   var pendingBranchPayloadCache = {};
   var latestPendingRefs = null;
   var latestPendingRefsAt = 0;
@@ -2304,25 +2310,39 @@
               kind: target.kind,
               slug: target.slug,
               deleted: target.kind === "products",
-              data: null
+              data: null,
+              failed: false
             };
             if (sha) pendingBranchPayloadCache[cacheKey] = missingEntry;
             return missingEntry;
           }
-          return null;
+          return {
+            kind: target.kind,
+            slug: target.slug,
+            deleted: false,
+            data: null,
+            failed: true
+          };
         }
         var parsed = parseGitHubContentsJson(res.data, target);
         var entry = {
           kind: target.kind,
           slug: target.slug,
           deleted: false,
-          data: parsed
+          data: parsed,
+          failed: false
         };
         if (sha) pendingBranchPayloadCache[cacheKey] = entry;
         return entry;
       })
       .catch(function () {
-        return null;
+        return {
+          kind: target.kind,
+          slug: target.slug,
+          deleted: false,
+          data: null,
+          failed: true
+        };
       });
   }
 
@@ -2348,38 +2368,102 @@
     for (var i = 0; i < baseProducts.length; i++) {
       var prod = baseProducts[i];
       if (!prod) continue;
-      if (prod.id && pending.deletedProductIds[prod.id]) continue;
       if (prod.id) indexById[prod.id] = mergedProducts.length;
       mergedProducts.push(prod);
     }
 
-    function applyProductMap(map) {
+    var liveExtra =
+      live.extraPayloads && typeof live.extraPayloads === "object" ? live.extraPayloads : null;
+    var rawLiveDrafts = liveExtra ? liveExtra.draftProductRefsJson : null;
+    var baseDrafts =
+      rawLiveDrafts && Array.isArray(rawLiveDrafts.drafts)
+        ? rawLiveDrafts.drafts
+        : Array.isArray(rawLiveDrafts)
+          ? rawLiveDrafts
+          : [];
+    var mergedDraftsById = {};
+    for (var d = 0; d < baseDrafts.length; d++) {
+      var draftProd = baseDrafts[d];
+      if (draftProd && draftProd.id) {
+        mergedDraftsById[draftProd.id] = draftProd;
+      }
+    }
+
+    function removeLiveProduct(id) {
+      if (!id || !Object.prototype.hasOwnProperty.call(indexById, id)) return;
+      mergedProducts[indexById[id]] = null;
+      delete indexById[id];
+    }
+
+    function upsertLiveProduct(id, item) {
+      if (Object.prototype.hasOwnProperty.call(indexById, id)) {
+        mergedProducts[indexById[id]] = item;
+      } else {
+        indexById[id] = mergedProducts.length;
+        mergedProducts.push(item);
+      }
+    }
+
+    function applyProductOverlay(overlay) {
+      if (!overlay || typeof overlay !== "object") return;
+      if (overlay.deletedProductIds && typeof overlay.deletedProductIds === "object") {
+        var deletedIds = Object.keys(overlay.deletedProductIds);
+        for (var delIdx = 0; delIdx < deletedIds.length; delIdx++) {
+          var delId = deletedIds[delIdx];
+          if (!overlay.deletedProductIds[delId]) continue;
+          removeLiveProduct(delId);
+          delete mergedDraftsById[delId];
+        }
+      }
+      var map = overlay.productsById;
       if (!map || typeof map !== "object") return;
       var ids = Object.keys(map);
       for (var k = 0; k < ids.length; k++) {
         var id = ids[k];
         var item = map[id];
         if (!item || typeof item !== "object") continue;
-        if (Object.prototype.hasOwnProperty.call(indexById, id)) {
-          mergedProducts[indexById[id]] = item;
+        if (item.draft === true) {
+          removeLiveProduct(id);
+          mergedDraftsById[id] = {
+            id: id,
+            name: item.name || id
+          };
         } else {
-          indexById[id] = mergedProducts.length;
-          mergedProducts.push(item);
+          delete mergedDraftsById[id];
+          upsertLiveProduct(id, item);
         }
       }
     }
 
-    applyProductMap(pending.productsById);
-    applyProductMap(session.productsById);
+    applyProductOverlay(pending);
+    applyProductOverlay(session);
+
+    var finalProducts = [];
+    for (var p = 0; p < mergedProducts.length; p++) {
+      if (mergedProducts[p]) finalProducts.push(mergedProducts[p]);
+    }
+
+    var mergedDrafts = [];
+    var draftIds = Object.keys(mergedDraftsById);
+    for (var m = 0; m < draftIds.length; m++) {
+      mergedDrafts.push(mergedDraftsById[draftIds[m]]);
+    }
 
     var mergedProductsJson = live.productsJson
-      ? Object.assign({}, live.productsJson, { products: mergedProducts })
-      : mergedProducts.length > 0
-        ? { products: mergedProducts }
+      ? Object.assign({}, live.productsJson, { products: finalProducts })
+      : finalProducts.length > 0
+        ? { products: finalProducts }
         : null;
     var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
     var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
     var mergedContentJson = session.content || pending.content || live.contentJson;
+    var mergedExtraPayloads = liveExtra
+      ? Object.assign({}, liveExtra, {
+          draftProductRefsJson: { drafts: mergedDrafts }
+        })
+      : mergedDrafts.length > 0
+        ? { draftProductRefsJson: { drafts: mergedDrafts } }
+        : null;
 
     return buildValidationContextFromPayloads(
       mergedProductsJson,
@@ -2387,7 +2471,7 @@
       mergedReviewsJson,
       live.offline,
       mergedContentJson,
-      live.extraPayloads
+      mergedExtraPayloads
     );
   }
 
@@ -2407,6 +2491,7 @@
     var fp = fingerprintPendingRefs(refs);
     if (!fp) {
       pendingBranchFingerprint = "";
+      pendingBranchSyncIncomplete = false;
       pendingBranchOverlay = createEmptyValidationOverlay();
       pendingBranchPayloadCache = {};
       rebuildCachedValidationContext();
@@ -2441,9 +2526,13 @@
     return Promise.all(tasks).then(function (entries) {
       if (gen !== validationContextGen) return pendingBranchOverlay;
       var nextOverlay = createEmptyValidationOverlay();
+      var hadTransientFailure = false;
       for (var j = 0; j < entries.length; j++) {
         var entry = entries[j];
-        if (!entry) continue;
+        if (!entry || entry.failed) {
+          hadTransientFailure = true;
+          continue;
+        }
         if (entry.kind === "products") {
           if (entry.deleted && entry.slug) {
             nextOverlay.deletedProductIds[entry.slug] = true;
@@ -2463,7 +2552,8 @@
         }
       }
       pendingBranchOverlay = nextOverlay;
-      pendingBranchFingerprint = fp;
+      pendingBranchFingerprint = hadTransientFailure ? "" : fp;
+      pendingBranchSyncIncomplete = hadTransientFailure;
       rebuildCachedValidationContext();
       return pendingBranchOverlay;
     });
@@ -2536,6 +2626,7 @@
     livePayloadsPromise = null;
     pendingBranchOverlay = createEmptyValidationOverlay();
     pendingBranchFingerprint = "";
+    pendingBranchSyncIncomplete = false;
     pendingBranchPayloadCache = {};
     latestPendingRefs = null;
     latestPendingRefsAt = 0;
@@ -2717,7 +2808,9 @@
   }
 
   function loadValidationContext() {
-    if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
+    if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      return Promise.resolve(cachedValidationContext);
+    }
     if (validationContextPromise) return validationContextPromise;
     var gen = validationContextGen;
     validationContextPromise = Promise.all([
