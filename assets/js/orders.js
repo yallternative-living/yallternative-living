@@ -602,7 +602,8 @@
     });
     actions.appendChild(printBtn);
 
-    if (isEligibleForChangeRequest(order)) {
+    if (isProcessingWithoutTracking(order)) {
+      var activeChange = findActiveChangeRequest(order);
       var changeBtn = el(
         "button",
         "btn btn-outline btn-sm orders-change-btn",
@@ -610,15 +611,19 @@
       );
       changeBtn.type = "button";
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
-      label(
-        changeBtn,
-        ref
-          ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-          : tr("orders.changeBtn", null, "Cancel or edit address")
-      );
-      changeBtn.addEventListener("click", function () {
-        openChangeRequestDrawer(order, badgesWrap, changeBtn);
-      });
+      if (activeChange) {
+        markChangeBtnActiveHold(changeBtn, activeChange.id, ref);
+      } else {
+        label(
+          changeBtn,
+          ref
+            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+            : tr("orders.changeBtn", null, "Cancel or edit address")
+        );
+        changeBtn.addEventListener("click", function () {
+          openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
+        });
+      }
       actions.appendChild(changeBtn);
     }
 
@@ -801,13 +806,56 @@
     return tr("orders.claimStatusSubmitted", null, "Submitted");
   }
 
-  function isEligibleForChangeRequest(order) {
+  var CLOSED_CHANGE_REQUEST_STATUSES = {
+    resolved: true,
+    closed: true,
+    rejected: true,
+    completed: true
+  };
+
+  function findActiveChangeRequest(order) {
+    if (!order || !Array.isArray(order.changeRequests)) return null;
+    for (var i = 0; i < order.changeRequests.length; i++) {
+      var req = order.changeRequests[i];
+      if (!req || typeof req !== "object") continue;
+      var s = String(req.status || "pending")
+        .trim()
+        .toLowerCase();
+      if (!CLOSED_CHANGE_REQUEST_STATUSES[s]) return req;
+    }
+    return null;
+  }
+
+  function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
     var s = String(order.status || "processing")
       .trim()
       .toLowerCase();
     var track = String(order.trackingUrl || "").trim();
     return s === "processing" && !track;
+  }
+
+  function isEligibleForChangeRequest(order) {
+    return isProcessingWithoutTracking(order) && !findActiveChangeRequest(order);
+  }
+
+  function markChangeBtnActiveHold(btn, reference, orderRef) {
+    if (!btn) return;
+    var refText = String(reference || "").trim();
+    btn.disabled = true;
+    btn.textContent = refText
+      ? tr("orders.changeHoldActive", { ref: refText }, "Hold active (" + refText + ")")
+      : tr("orders.changeHoldActiveGeneric", null, "Hold active");
+    label(
+      btn,
+      refText && orderRef
+        ? tr(
+            "orders.changeHoldActiveAria",
+            { ref: refText, order: orderRef },
+            "Hold active (" + refText + ") for order " + orderRef
+          )
+        : btn.textContent
+    );
   }
 
   function changeRequestBadgeLabel(requestType) {
@@ -1551,7 +1599,28 @@
 
   /* -------------------------------------------- pre-fulfillment change requests */
 
-  function validateUsShippingAddress(addr) {
+  var CHANGE_ADDRESS_FIELD_IDS = {
+    line1: "ordersChangeAddrLine1",
+    city: "ordersChangeAddrCity",
+    state: "ordersChangeAddrState",
+    postal_code: "ordersChangeAddrZip"
+  };
+
+  function clearChangeFieldInvalid(input) {
+    if (!input) return;
+    input.removeAttribute("aria-invalid");
+    if (input.getAttribute("aria-describedby") === "ordersChangeError") {
+      input.removeAttribute("aria-describedby");
+    }
+  }
+
+  function clearAllChangeAddressInvalid() {
+    Object.keys(CHANGE_ADDRESS_FIELD_IDS).forEach(function (key) {
+      clearChangeFieldInvalid(document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]));
+    });
+  }
+
+  function validateUsShippingAddressDetailed(addr) {
     var a = addr && typeof addr === "object" ? addr : {};
     var line1 = String(a.line1 || "").trim();
     var city = String(a.city || "").trim();
@@ -1560,30 +1629,47 @@
       .toUpperCase();
     var postalCode = String(a.postal_code || a.postalCode || "").trim();
     if (!line1) {
-      return tr(
-        "orders.changeErrStreet",
-        null,
-        "Please enter a street address for your updated shipping address."
-      );
+      return {
+        field: "line1",
+        message: tr(
+          "orders.changeErrStreet",
+          null,
+          "Please enter a street address for your updated shipping address."
+        )
+      };
     }
     if (!city) {
-      return tr(
-        "orders.changeErrCity",
-        null,
-        "Please enter a city for your updated shipping address."
-      );
+      return {
+        field: "city",
+        message: tr(
+          "orders.changeErrCity",
+          null,
+          "Please enter a city for your updated shipping address."
+        )
+      };
     }
     if (!/^[A-Z]{2}$/.test(state)) {
-      return tr("orders.changeErrState", null, "Please select a US state.");
+      return {
+        field: "state",
+        message: tr("orders.changeErrState", null, "Please select a US state.")
+      };
     }
     if (!/^\d{5}(-\d{4})?$/.test(postalCode)) {
-      return tr(
-        "orders.changeErrZip",
-        null,
-        "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
-      );
+      return {
+        field: "postal_code",
+        message: tr(
+          "orders.changeErrZip",
+          null,
+          "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
+        )
+      };
     }
-    return "";
+    return null;
+  }
+
+  function validateUsShippingAddress(addr) {
+    var err = validateUsShippingAddressDetailed(addr);
+    return err ? err.message : "";
   }
 
   function submitChangeRequest(payload) {
@@ -1822,14 +1908,29 @@
     document.body.appendChild(dlg);
 
     dlg.addEventListener("cancel", function () {
-      if (activeChangeState && activeChangeState.triggerBtn) {
-        activeChangeState.triggerBtn.focus();
-      }
+      restoreChangeDrawerFocus();
+    });
+
+    var addressInputs = {
+      line1: line1F.input,
+      city: cityF.input,
+      state: stateSelect,
+      postal_code: zipF.input
+    };
+
+    [line1F.input, cityF.input, zipF.input].forEach(function (inp) {
+      inp.addEventListener("input", function () {
+        clearChangeFieldInvalid(inp);
+      });
+    });
+    stateSelect.addEventListener("change", function () {
+      clearChangeFieldInvalid(stateSelect);
     });
 
     function syncAddressVisibility() {
       addrFieldset.hidden = typeSelect.value !== "edit_address";
       clearClaimError(errorBox);
+      clearAllChangeAddressInvalid();
     }
 
     typeSelect.addEventListener("change", syncAddressVisibility);
@@ -1838,6 +1939,7 @@
       e.preventDefault();
       if (!activeChangeState) return;
       clearClaimError(errorBox);
+      clearAllChangeAddressInvalid();
 
       var order = activeChangeState.order;
       var requestType = typeSelect.value;
@@ -1869,9 +1971,15 @@
           state: String(stateSelect.value || "").trim(),
           postal_code: String(zipF.input.value || "").trim()
         };
-        var addrErr = validateUsShippingAddress(addr);
+        var addrErr = validateUsShippingAddressDetailed(addr);
         if (addrErr) {
-          showClaimError(errorBox, addrErr);
+          showClaimError(errorBox, addrErr.message);
+          var invalidInput = addressInputs[addrErr.field];
+          if (invalidInput) {
+            invalidInput.setAttribute("aria-invalid", "true");
+            invalidInput.setAttribute("aria-describedby", "ordersChangeError");
+            if (typeof invalidInput.focus === "function") invalidInput.focus();
+          }
           return;
         }
         payload.shipping_address = addr;
@@ -1894,6 +2002,11 @@
             if (!Array.isArray(order.changeRequests)) order.changeRequests = [];
             order.changeRequests.unshift(newReq);
             paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
+            markChangeBtnActiveHold(
+              activeChangeState.triggerBtn,
+              res.data.reference,
+              shortOrderRef(order.sessionId)
+            );
             renderChangeSuccess(
               successBox,
               form,
@@ -1902,6 +2015,27 @@
               Boolean(res.data.emailed)
             );
             return;
+          }
+          if (res.status === 409 && res.data && res.data.reference) {
+            if (!Array.isArray(order.changeRequests)) order.changeRequests = [];
+            var existingRef = String(res.data.reference);
+            var alreadyListed = order.changeRequests.some(function (r) {
+              return r && String(r.id) === existingRef;
+            });
+            if (!alreadyListed) {
+              order.changeRequests.unshift({
+                id: existingRef,
+                sessionId: order.sessionId,
+                requestType: requestType,
+                status: "pending"
+              });
+            }
+            paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
+            markChangeBtnActiveHold(
+              activeChangeState.triggerBtn,
+              existingRef,
+              shortOrderRef(order.sessionId)
+            );
           }
           var msg =
             (res.data && res.data.error) ||
@@ -1974,12 +2108,13 @@
     if (typeof successBox.focus === "function") successBox.focus();
   }
 
-  function openChangeRequestDrawer(order, badgesWrap, triggerBtn) {
+  function openChangeRequestDrawer(order, badgesWrap, triggerBtn, card) {
     var dlg = ensureChangeDialog();
     activeChangeState = {
       order: order,
       badgesWrap: badgesWrap,
-      triggerBtn: triggerBtn
+      triggerBtn: triggerBtn,
+      card: card || (triggerBtn && triggerBtn.closest ? triggerBtn.closest(".orders-card") : null)
     };
 
     var ref = shortOrderRef(order.sessionId);
@@ -2014,6 +2149,7 @@
     zipInput.value = "";
     notesInput.value = "";
     clearClaimError(errorBox);
+    clearAllChangeAddressInvalid();
 
     if (typeof dlg.showModal === "function") {
       dlg.showModal();
@@ -2023,6 +2159,25 @@
     typeSelect.focus();
   }
 
+  function restoreChangeDrawerFocus() {
+    if (!activeChangeState) return;
+    var trigger = activeChangeState.triggerBtn;
+    if (trigger && !trigger.disabled && typeof trigger.focus === "function") {
+      trigger.focus();
+      return;
+    }
+    var fallback = activeChangeState.badgesWrap;
+    if (!fallback || fallback.hidden) {
+      fallback =
+        activeChangeState.card ||
+        (trigger && trigger.closest ? trigger.closest(".orders-card") : null);
+    }
+    if (fallback && typeof fallback.focus === "function") {
+      if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+      fallback.focus();
+    }
+  }
+
   function closeChangeRequestDrawer() {
     if (!changeDialog) return;
     if (typeof changeDialog.close === "function" && changeDialog.open) {
@@ -2030,13 +2185,7 @@
     } else {
       changeDialog.removeAttribute("open");
     }
-    if (
-      activeChangeState &&
-      activeChangeState.triggerBtn &&
-      typeof activeChangeState.triggerBtn.focus === "function"
-    ) {
-      activeChangeState.triggerBtn.focus();
-    }
+    restoreChangeDrawerFocus();
   }
 
   /**
