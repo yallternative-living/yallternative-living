@@ -69,6 +69,7 @@
 
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
+  var SERP_TITLE_MAX = 60;
   var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
   var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
@@ -1635,11 +1636,99 @@
   }
 
   /**
-   * Rule 12b: Journal post featuredProductId referential integrity.
+   * Shared SERP <title> length check (max 60 characters).
+   * - Emits an error when seoTitle exceeds SERP_TITLE_MAX.
+   * - Emits a warning when seoTitle is blank (or absent) and the primary title
+   *   exceeds SERP_TITLE_MAX, because the build will truncate it at 60 characters.
+   */
+  function validateSerpTitle(opts) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    var primaryRaw = opts.primaryTitle;
+    var seoRaw = opts.seoTitle;
+    var hasSeoTitleField = Boolean(opts.hasSeoTitleField);
+    var primary =
+      primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
+    var seo = seoRaw == null ? "" : String(seoRaw).replace(/\s+/g, " ").trim();
+
+    if (hasSeoTitleField && seo) {
+      if (seo.length > SERP_TITLE_MAX) {
+        issues.push(
+          makeIssue(
+            opts.seoRuleId || "seo-title-too-long",
+            "error",
+            opts.seoField || "Google / tab title (optional)",
+            opts.seoFieldPath || "seoTitle",
+            (opts.seoField || "Google / tab title (optional)") +
+              " is " +
+              seo.length +
+              " characters (maximum " +
+              SERP_TITLE_MAX +
+              " for Google search results and browser tabs).",
+            "Shorten Google / tab title (optional) to " +
+              SERP_TITLE_MAX +
+              " characters or fewer."
+          )
+        );
+      }
+      return issues;
+    }
+
+    if (primary.length > SERP_TITLE_MAX) {
+      var fixText = hasSeoTitleField
+        ? "Shorten " +
+          (opts.primaryField || "the title") +
+          " to " +
+          SERP_TITLE_MAX +
+          " characters or fewer, or enter a distinct custom Google / tab title (optional) under " +
+          SERP_TITLE_MAX +
+          " characters so Google results don't truncate or collide with another page."
+        : "Shorten " +
+          (opts.primaryField || "the title") +
+          " to " +
+          SERP_TITLE_MAX +
+          " characters or fewer so Google search results and browser tabs don't truncate it.";
+      issues.push(
+        makeIssue(
+          opts.primaryRuleId || "title-serp-length",
+          "warning",
+          opts.primaryField || "Title",
+          opts.primaryFieldPath || "title",
+          (opts.primaryField || "Title") +
+            " is " +
+            primary.length +
+            " characters (over the " +
+            SERP_TITLE_MAX +
+            "-character Google search title limit); the build will truncate the page <title> to " +
+            SERP_TITLE_MAX +
+            " characters.",
+          fixText
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 12b: Journal post featuredProductId referential integrity and SERP title length.
    */
   function validateJournalPost(post, context) {
     var issues = [];
     if (!post || typeof post !== "object") return issues;
+    issues = issues.concat(
+      validateSerpTitle({
+        primaryTitle: post.title,
+        seoTitle: post.seoTitle,
+        hasSeoTitleField: true,
+        primaryField: "Title",
+        primaryFieldPath: "title",
+        seoField: "Google / tab title (optional)",
+        seoFieldPath: "seoTitle",
+        primaryRuleId: "journal-title-serp-length",
+        seoRuleId: "journal-seo-title-too-long"
+      })
+    );
     var ctx = context || {};
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
       var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
@@ -2791,7 +2880,22 @@
       .concat(validateProductIngredients(product))
       .concat(validateProductVeganConflict(product))
       .concat(validateProductComplianceCopy(product))
-      .concat(validateProductDraftReferences(product, ctx));
+      .concat(validateProductDraftReferences(product, ctx))
+      .concat(
+        product && typeof product === "object"
+          ? validateSerpTitle({
+              primaryTitle: product.name,
+              seoTitle: product.seoTitle,
+              hasSeoTitleField: true,
+              primaryField: "Product name",
+              primaryFieldPath: "name",
+              seoField: "Google / tab title (optional)",
+              seoFieldPath: "seoTitle",
+              primaryRuleId: "product-title-serp-length",
+              seoRuleId: "product-seo-title-too-long"
+            })
+          : []
+      );
 
     // Check bundles containing this product with its updated price (only when live)
     if (
@@ -2869,6 +2973,18 @@
       if (site.announcement) {
         issues = issues.concat(validateAnnouncementCopy(site.announcement, context));
       }
+    }
+    var journal = contentData.journal;
+    if (journal && typeof journal === "object") {
+      issues = issues.concat(
+        validateSerpTitle({
+          primaryTitle: journal.title,
+          hasSeoTitleField: false,
+          primaryField: "Journal page -> Page title",
+          primaryFieldPath: "journal.title",
+          primaryRuleId: "content-journal-title-serp-length"
+        })
+      );
     }
     return issues;
   }
@@ -3324,6 +3440,7 @@
     SEARCH_SYNONYM_BANNED: SEARCH_SYNONYM_BANNED,
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
+    SERP_TITLE_MAX: SERP_TITLE_MAX,
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
@@ -3356,6 +3473,7 @@
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
+    validateSerpTitle: validateSerpTitle,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,

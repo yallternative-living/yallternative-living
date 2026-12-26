@@ -14,7 +14,9 @@ const ROOT = path.resolve(__dirname, "..");
 const productsJsonPath = path.join(ROOT, "assets/data/products.json");
 const productsData = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
 // A size whose own count is 0 is sold out, as the build reads it.
-require("./build-site-data.js").normalizeOptionStock(productsData.products);
+const buildSiteData = require("./build-site-data.js");
+buildSiteData.normalizeOptionStock(productsData.products);
+const pdpPageTitle = buildSiteData.pdpPageTitle;
 const DOMAIN = "https://yallternativeliving.com";
 
 console.log("===================================================================");
@@ -42,26 +44,6 @@ function assert(condition, label, detail = "") {
     console.error(msg);
     errors.push(msg);
   }
-}
-
-const PDP_TITLE_MAX = 60;
-
-/**
- * Formats a product detail page title within search engine length constraints (~60 characters).
- *
- * Long product names pushed the title past the ~60 characters Google renders,
- * and the brand at the end was what got truncated (live audit 2026-09-02, L-7).
- *
- * @param {?string} name Product name to format.
- * @return {string} Formatted title string with appropriate branding suffix.
- */
-function pdpPageTitle(name) {
-  const clean = String(name == null ? "" : name).trim();
-  if (/y'?allternative/i.test(clean)) return clean;
-  const full = clean + " | Y'allternative Living";
-  if (full.length <= PDP_TITLE_MAX) return full;
-  const short = clean + " | Y'allternative";
-  return short.length <= PDP_TITLE_MAX ? short : clean;
 }
 
 /**
@@ -104,13 +86,7 @@ productsData.products.forEach((entry) => {
   const html = fs.readFileSync(pdpPath, "utf8");
 
   // 1. Title & Meta Description
-  const expectedTitle = escapeHtml(
-    product.seoTitle && String(product.seoTitle).trim()
-      ? String(product.seoTitle).trim().includes("|")
-        ? String(product.seoTitle).trim()
-        : pdpPageTitle(String(product.seoTitle).trim())
-      : pdpPageTitle(product.name)
-  );
+  const expectedTitle = escapeHtml(pdpPageTitle(product.name, product.seoTitle));
   const rawDesc = product.description || product.blurb || "";
   const expectedDesc = escapeHtml(rawDesc);
   const expectedMetaDesc = escapeHtml(truncateForMeta(rawDesc, 155));

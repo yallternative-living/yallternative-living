@@ -4454,5 +4454,182 @@ assert(
   assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
 })();
 
+/* SERP <title> clamping via pdpPageTitle and HTML renderers */
+(function testSerpTitleClamping() {
+  const decodeTitle = (html) => {
+    const m = html.match(/<title>([\s\S]*?)<\/title>/);
+    assert(Boolean(m), "rendered HTML contains a <title> tag");
+    return m[1]
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+
+  // Short titles keep full brand suffix verbatim
+  eq(
+    buildScript.pdpPageTitle("Root & Ritual"),
+    "Root & Ritual | Y'allternative Living",
+    "pdpPageTitle preserves short journal title with full brand suffix"
+  );
+  eq(
+    buildScript.pdpPageTitle("Sleep Salve"),
+    "Sleep Salve | Y'allternative Living",
+    "pdpPageTitle preserves short product name with full brand suffix"
+  );
+
+  // Medium titles fall back to shorter brand suffix
+  const mediumName = "Small-Batch Appalachian Cedarwood & Pine"; // 40 chars (+24 = 64 > 60, +17 = 57 <= 60)
+  eq(
+    buildScript.pdpPageTitle(mediumName),
+    mediumName + " | Y'allternative",
+    "pdpPageTitle uses shorter brand suffix when full suffix exceeds 60 chars"
+  );
+
+  // Exact 60-character boundary is preserved verbatim without ellipsis
+  const exact60 = "Small-Batch Botanical Salve Crafted for Appalachian Evenings";
+  eq(exact60.length, 60, "test fixture exact60 is 60 characters");
+  eq(
+    buildScript.pdpPageTitle(exact60),
+    exact60,
+    "pdpPageTitle keeps exact 60-char primary title without truncation"
+  );
+  const exact60WithPipe = "Appalachian Botanical Care & Rituals | Y'allternative Living";
+  eq(exact60WithPipe.length, 60, "test fixture exact60WithPipe is 60 characters");
+  eq(
+    buildScript.pdpPageTitle("Short Name", exact60WithPipe),
+    exact60WithPipe,
+    "pdpPageTitle keeps exact 60-char seoTitle with pipe verbatim"
+  );
+
+  // Over-60 primary title (including brand-containing title) is clamped to <= 60 with ellipsis
+  const longPrimary65 = "Appalachian Botanical Comfort Salve With Slow Infused Calendula Oil";
+  assert(longPrimary65.length > 60, "test fixture longPrimary65 exceeds 60 chars");
+  const clampedPrimary = buildScript.pdpPageTitle(longPrimary65);
+  assert(
+    clampedPrimary.length <= 60 && clampedPrimary.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 primary title to <= 60 chars with ellipsis"
+  );
+
+  const longBrandTitle = "Y'allternative Living Small-Batch Appalachian Botanical Comfort Salve";
+  assert(longBrandTitle.length > 60, "test fixture longBrandTitle exceeds 60 chars");
+  const clampedBrand = buildScript.pdpPageTitle(longBrandTitle);
+  assert(
+    clampedBrand.length <= 60 && clampedBrand.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 brand-containing title to <= 60 chars"
+  );
+
+  // Over-60 seoTitle override (with and without "|") is clamped to <= 60
+  const longSeoPipe = "Handcrafted Appalachian Botanical Comfort Salve | Y'allternative Living";
+  const clampedSeoPipe = buildScript.pdpPageTitle("Short", longSeoPipe);
+  assert(
+    clampedSeoPipe.length <= 60 && clampedSeoPipe.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 seoTitle containing pipe to <= 60 chars"
+  );
+
+  const longSeoNoPipe = "Handcrafted Appalachian Botanical Comfort Salve For Quiet Evenings";
+  const clampedSeoNoPipe = buildScript.pdpPageTitle("Short", longSeoNoPipe);
+  assert(
+    clampedSeoNoPipe.length <= 60 && clampedSeoNoPipe.endsWith("\u2026"),
+    "pdpPageTitle clamps over-60 seoTitle without pipe to <= 60 chars"
+  );
+
+  // Valid seoTitle overrides long primary title
+  eq(
+    buildScript.pdpPageTitle(longPrimary65, "Calendula Comfort Salve"),
+    "Calendula Comfort Salve | Y'allternative Living",
+    "pdpPageTitle prefers short seoTitle override over long primary title"
+  );
+
+  // HTML entities (& and ') are measured on decoded text before escapeHtml
+  const ampTitle = "Pine & Cedar & Sage & Moss & Fern & Birch & Elderberry Botanical Salve";
+  const clampedAmp = buildScript.pdpPageTitle(ampTitle);
+  assert(clampedAmp.length <= 60, "pdpPageTitle clamps raw ampersand title to <= 60 decoded chars");
+
+  // End-to-end HTML rendering for product page and journal post page
+  const prodHtmlLong = buildScript.renderProductPdpHtml(
+    {
+      id: "long-title-salve",
+      name: longPrimary65,
+      price: 18,
+      category: "salves",
+      image: "assets/img/logo.png",
+      description: "Small-batch botanical salve.",
+      inStock: true
+    },
+    "https://yallternativeliving.com",
+    "Salves",
+    {},
+    { salves: "Salves" },
+    {}
+  );
+  const decodedProdTitle = decodeTitle(prodHtmlLong);
+  assert(
+    decodedProdTitle.length <= 60 && decodedProdTitle.endsWith("\u2026"),
+    "renderProductPdpHtml clamps over-60 product name in <title> to <= 60 decoded chars"
+  );
+
+  const prodHtmlSeoLong = buildScript.renderProductPdpHtml(
+    {
+      id: "long-seo-salve",
+      name: "Short Salve",
+      seoTitle: longSeoPipe,
+      price: 18,
+      category: "salves",
+      image: "assets/img/logo.png",
+      description: "Small-batch botanical salve.",
+      inStock: true
+    },
+    "https://yallternativeliving.com",
+    "Salves",
+    {},
+    { salves: "Salves" },
+    {}
+  );
+  const decodedProdSeoTitle = decodeTitle(prodHtmlSeoLong);
+  assert(
+    decodedProdSeoTitle.length <= 60 && decodedProdSeoTitle.endsWith("\u2026"),
+    "renderProductPdpHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+  );
+
+  const postHtmlLong = buildScript.renderJournalPostHtml(
+    {
+      id: "long-journal-post",
+      title: "Why Slow-Infused Appalachian Botanical Oils Take Six Full Weeks",
+      date: "2026-10-01",
+      excerpt: "Notes from the apothecary bench.",
+      content: "Slow infusions reward patience."
+    },
+    { title: "Root & Ritual" },
+    "https://yallternativeliving.com"
+  );
+  const decodedPostTitle = decodeTitle(postHtmlLong);
+  assert(
+    decodedPostTitle.length <= 60 && decodedPostTitle.endsWith("\u2026"),
+    "renderJournalPostHtml clamps over-60 post title in <title> to <= 60 decoded chars"
+  );
+
+  const postHtmlSeoLong = buildScript.renderJournalPostHtml(
+    {
+      id: "long-seo-journal-post",
+      title: "Short Post",
+      seoTitle: longSeoPipe,
+      date: "2026-10-01",
+      excerpt: "Notes from the apothecary bench.",
+      content: "Slow infusions reward patience."
+    },
+    { title: "Root & Ritual" },
+    "https://yallternativeliving.com"
+  );
+  const decodedPostSeoTitle = decodeTitle(postHtmlSeoLong);
+  assert(
+    decodedPostSeoTitle.length <= 60 && decodedPostSeoTitle.endsWith("\u2026"),
+    "renderJournalPostHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

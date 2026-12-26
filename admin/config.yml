@@ -253,7 +253,7 @@ collections:
         label: "Product name"
         widget: string
         comment: "A product name counts as a health claim. Avoid words like heal, cure, relief, recovery, sleep, treat or repel, and any condition name. 'Comfort Salve' or 'Reset Soak' get the idea across without the legal risk."
-        hint: "Shown on the card, the product page, the cart and search. Renaming keeps the product's web link safe, but remember to update Etsy, your jar/bottle label photos, and any FAQ or Journal mentions (Spanish text updates separately)."
+        hint: "Shown on the card, the product page, the cart and search. Keep under 60 characters for Google results (or set a shorter custom Google / tab title below). Renaming keeps the product's web link safe, but remember to update Etsy, your jar/bottle label photos, and any FAQ or Journal mentions (Spanish text updates separately)."
       - name: draft
         label: "Save as draft"
         widget: boolean
@@ -828,7 +828,7 @@ collections:
           name: title,
           label: "Title",
           widget: string,
-          hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save."
+          hint: "Headline shown on the Journal list and top of the post. Also sets the post's URL the first time you save. Keep under 60 characters for Google results, or set a shorter custom Google / tab title below."
         }
       - {
           name: draft,
@@ -3078,7 +3078,12 @@ singletons:
         summary: "journal page heading and intro"
         hint: "The heading and intro line above the list of posts, plus the small links on each post's own page."
         fields:
-          - { name: title, label: "Page title", widget: string, hint: "e.g. Root & Ritual" }
+          - {
+              name: title,
+              label: "Page title",
+              widget: string,
+              hint: "e.g. Root & Ritual. Keep under 60 characters so Google search results and browser tabs don't truncate it."
+            }
           - {
               name: lede,
               label: "Intro line",

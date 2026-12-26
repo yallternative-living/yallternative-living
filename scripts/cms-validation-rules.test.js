@@ -3319,6 +3319,195 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ Unified media validation verified");
+  // ---------------------------------------------------------------------------
+  // SERP title length checks (product name/seoTitle, journal title/seoTitle, content journal.title)
+  // ---------------------------------------------------------------------------
+  console.log("--- Testing SERP title length validation rules ---");
+  {
+    assert.strictEqual(rules.SERP_TITLE_MAX, 60, "SERP_TITLE_MAX must be exported as 60");
+
+    const exact60 = "Small-Batch Botanical Salve Crafted for Appalachian Evenings";
+    const over60 = "Small-Batch Botanical Salve Crafted for Quiet Appalachian Evenings";
+    assert.strictEqual(exact60.length, 60);
+    assert(over60.length > 60);
+
+    // 1. Products: short & exact 60 pass with 0 title issues
+    const shortProd = rules.validateEntry(
+      "products",
+      {
+        id: "test-salve",
+        name: "Sleep Salve",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(shortProd.valid, true, "Short product name passes");
+    assert.strictEqual(
+      shortProd.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Short product name emits no SERP title issues"
+    );
+
+    const exact60Prod = rules.validateEntry(
+      "products",
+      {
+        id: "exact-salve",
+        name: exact60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exact60Prod.valid, true, "Exact 60-char product name passes");
+    assert.strictEqual(
+      exact60Prod.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Exact 60-char product name emits no SERP title issues"
+    );
+
+    // Over-60 product name with blank seoTitle -> warning (non-blocking)
+    const longProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-salve",
+        name: over60,
+        seoTitle: "",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longProd.valid,
+      true,
+      "Over-60 product name without seoTitle does not block"
+    );
+    assert.strictEqual(longProd.errors.length, 0);
+    assert(
+      longProd.warnings.some(
+        (w) => w.ruleId === "product-title-serp-length" && w.fieldPath === "name"
+      ),
+      "Over-60 product name without seoTitle emits product-title-serp-length warning"
+    );
+
+    // Over-60 product name with valid <=60 seoTitle -> 0 title issues
+    const longProdWithSeo = rules.validateEntry(
+      "products",
+      {
+        id: "long-salve-seo",
+        name: over60,
+        seoTitle: exact60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longProdWithSeo.valid, true);
+    assert.strictEqual(
+      longProdWithSeo.issues.filter((i) => i.ruleId.includes("title")).length,
+      0,
+      "Valid <=60 seoTitle suppresses primary title warning on product"
+    );
+
+    // Over-60 product seoTitle -> blocking error
+    const longProdSeoErr = rules.validateEntry(
+      "products",
+      {
+        id: "long-seo-salve",
+        name: "Short Salve",
+        seoTitle: over60,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longProdSeoErr.valid, false, "Over-60 product seoTitle must block save");
+    assert(
+      longProdSeoErr.errors.some(
+        (e) => e.ruleId === "product-seo-title-too-long" && e.fieldPath === "seoTitle"
+      ),
+      "Over-60 product seoTitle emits product-seo-title-too-long error"
+    );
+
+    // 2. Journal posts: exact 60 passes, over-60 primary warns, valid seoTitle suppresses, over-60 seoTitle errors
+    const exact60Post = rules.validateEntry(
+      "journal",
+      { id: "exact-post", title: exact60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exact60Post.valid, true);
+    assert.strictEqual(exact60Post.issues.length, 0, "Exact 60-char journal post title passes");
+
+    const longPost = rules.validateEntry(
+      "journal",
+      { id: "long-post", title: over60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longPost.valid,
+      true,
+      "Over-60 journal post title is a non-blocking warning"
+    );
+    assert.strictEqual(longPost.errors.length, 0);
+    assert(
+      longPost.warnings.some(
+        (w) => w.ruleId === "journal-title-serp-length" && w.fieldPath === "title"
+      ),
+      "Over-60 journal post title emits journal-title-serp-length warning"
+    );
+
+    const longPostWithSeo = rules.validateEntry(
+      "journal",
+      { id: "long-post-seo", title: over60, seoTitle: exact60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longPostWithSeo.valid, true);
+    assert.strictEqual(
+      longPostWithSeo.issues.length,
+      0,
+      "Valid <=60 seoTitle suppresses primary title warning on journal post"
+    );
+
+    const longPostSeoErr = rules.validateEntry(
+      "journal",
+      { id: "long-post-seo-err", title: over60, seoTitle: over60 },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longPostSeoErr.valid, false, "Over-60 journal seoTitle must block save");
+    assert(
+      longPostSeoErr.errors.some(
+        (e) => e.ruleId === "journal-seo-title-too-long" && e.fieldPath === "seoTitle"
+      ),
+      "Over-60 journal seoTitle emits journal-seo-title-too-long error"
+    );
+    assert.strictEqual(
+      longPostSeoErr.warnings.filter((w) => w.ruleId === "journal-title-serp-length").length,
+      0,
+      "When seoTitle is populated, primary title warning is not emitted alongside seoTitle error"
+    );
+
+    // 3. Content singleton journal.title: exact 60 passes, over-60 warns
+    const exact60Content = rules.validateEntry("content", { journal: { title: exact60 } });
+    assert.strictEqual(exact60Content.valid, true);
+    assert.strictEqual(exact60Content.issues.length, 0, "Exact 60-char journal.title passes");
+
+    const longContent = rules.validateEntry("content", { journal: { title: over60 } });
+    assert.strictEqual(longContent.valid, true, "Over-60 journal.title is a non-blocking warning");
+    assert.strictEqual(longContent.errors.length, 0);
+    assert(
+      longContent.warnings.some(
+        (w) => w.ruleId === "content-journal-title-serp-length" && w.fieldPath === "journal.title"
+      ),
+      "Over-60 journal.title emits content-journal-title-serp-length warning"
+    );
+  }
+  console.log("✓ SERP title length validation rules verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

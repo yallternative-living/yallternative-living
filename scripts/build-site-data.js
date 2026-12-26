@@ -2928,14 +2928,16 @@ const PDP_TITLE_MAX = 60;
 function pdpPageTitle(name, seoTitle) {
   const override = String(seoTitle == null ? "" : seoTitle).trim();
   if (override) {
-    return override.includes("|") ? override : pdpPageTitle(override);
+    return override.includes("|")
+      ? truncateForMeta(override, PDP_TITLE_MAX)
+      : pdpPageTitle(override);
   }
   const clean = String(name == null ? "" : name).trim();
-  if (/y'?allternative/i.test(clean)) return clean;
+  if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, PDP_TITLE_MAX);
   const full = clean + " | Y'allternative Living";
   if (full.length <= PDP_TITLE_MAX) return full;
   const short = clean + " | Y'allternative";
-  return short.length <= PDP_TITLE_MAX ? short : clean;
+  return short.length <= PDP_TITLE_MAX ? short : truncateForMeta(clean, PDP_TITLE_MAX);
 }
 
 /* ---------- raster stand-ins for the coming-soon SVG (audit C, H3) ----------
@@ -6507,7 +6509,8 @@ function buildSiteData() {
     const html = fs.readFileSync(pagePath, "utf8");
     let updated = html;
 
-    const title = escapeHtml(journal.title || "Root & Ritual");
+    const rawTitle = journal.title || "Root & Ritual";
+    const title = escapeHtml(rawTitle);
     const lede = escapeHtml(
       journal.lede || "Stories, science, and small-batch updates straight from the kitchen."
     );
@@ -6533,12 +6536,13 @@ function buildSiteData() {
     // journal in /admin used to update the h1 while the browser tab title,
     // Google's search-result title, and the Facebook/Twitter share preview
     // all silently kept saying "Apothecary Journal." Keep the same
-    // "<name> | Y'allternative Living" suffix these tags already use.
+    // "<name> | Y'allternative Living" suffix these tags already use, and
+    // clamp via pdpPageTitle before escapeHtml so decoded <title> stays <= 60.
     // Function-form replacements, never string ones: a title containing "$&"
     // (or $1, $', $`) would otherwise be read as a substitution pattern and
     // splice the whole match back into the page. Same reason the marker
     // replacements above use callbacks.
-    const titleTag = title + " | Y'allternative Living";
+    const titleTag = escapeHtml(pdpPageTitle(rawTitle));
     updated = updated.replace(/<title>[\s\S]*?<\/title>/, function () {
       return "<title>" + titleTag + "</title>";
     });
@@ -13614,6 +13618,7 @@ if (typeof module !== "undefined" && module.exports) {
     jsonLdScriptBlock: jsonLdScriptBlock,
     clampRating: clampRating,
     truncateForMeta: truncateForMeta,
+    pdpPageTitle: pdpPageTitle,
     schemaAvailability: schemaAvailability,
     stripXmlControlChars: stripXmlControlChars,
     validateSiteIds: validateSiteIds,
