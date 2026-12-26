@@ -411,7 +411,7 @@
                   <span class="currency-prefix">$</span>
                   <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">
                 </div>
-                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>
+                <p class="muted" id="customGiftAmountNote" aria-live="polite" aria-atomic="true">Any whole-dollar amount from $10 to $500.</p>
               </div>
             </div>
           </div>
@@ -470,7 +470,7 @@
       <section class="pdp-gc-bal gift-card-controls" id="giftCardBalancePanel" aria-labelledby="pdpBalanceHeading">
         <h2 id="pdpBalanceHeading">Check Gift Card Balance</h2>
         <p class="muted">Enter your code to view remaining balance.</p>
-        <form class="field" id="giftCardBalanceForm">
+        <form class="field" id="giftCardBalanceForm" novalidate>
           <label for="giftCardBalanceInput" class="sr-only">Gift card code</label>
           <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required autocomplete="off">
           <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-outline">Check Balance</button>

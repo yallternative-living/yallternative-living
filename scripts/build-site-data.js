@@ -9809,7 +9809,7 @@ function renderPdpGiftCardBalanceHtml() {
     '      <section class="pdp-gc-bal gift-card-controls" id="giftCardBalancePanel" aria-labelledby="pdpBalanceHeading">\n' +
     '        <h2 id="pdpBalanceHeading">Check Gift Card Balance</h2>\n' +
     '        <p class="muted">Enter your code to view remaining balance.</p>\n' +
-    '        <form class="field" id="giftCardBalanceForm">\n' +
+    '        <form class="field" id="giftCardBalanceForm" novalidate>\n' +
     '          <label for="giftCardBalanceInput" class="sr-only">Gift card code</label>\n' +
     '          <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required autocomplete="off">\n' +
     '          <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-outline">Check Balance</button>\n' +
@@ -9839,7 +9839,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '                  <span class="currency-prefix">$</span>\n' +
       '                  <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
       "                </div>\n" +
-      '                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>\n' +
+      '                <p class="muted" id="customGiftAmountNote" aria-live="polite" aria-atomic="true">Any whole-dollar amount from $10 to $500.</p>\n' +
       "              </div>\n" +
       "            </div>\n" +
       "          </div>\n" +
