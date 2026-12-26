@@ -4496,11 +4496,16 @@ section("Draft products exclusion & stale product page pruning");
 
   var publishedProductIds = [];
   var draftProductIds = [];
+  var expectedDraftRefs = [];
   allProductIds.forEach(function (id) {
     try {
       var parsed = JSON.parse(fs.readFileSync(path.join(productsDataDir, id + ".json"), "utf8"));
       if (parsed && parsed.draft === true) {
         draftProductIds.push(id);
+        expectedDraftRefs.push({
+          id: parsed.id || id,
+          name: parsed.name || parsed.id || id
+        });
       } else {
         publishedProductIds.push(id);
       }
@@ -4508,6 +4513,57 @@ section("Draft products exclusion & stale product page pruning");
       publishedProductIds.push(id);
     }
   });
+  expectedDraftRefs.sort(function (a, b) {
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  var draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  if (!fs.existsSync(draftRefsPath)) {
+    fail(
+      "assets/data/product-draft-refs.json is missing",
+      "re-run npm run build-data to generate the CMS draft product index"
+    );
+  } else {
+    try {
+      var draftRefsParsed = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+      var actualDrafts =
+        draftRefsParsed && Array.isArray(draftRefsParsed.drafts) ? draftRefsParsed.drafts : null;
+      if (!actualDrafts) {
+        fail(
+          "assets/data/product-draft-refs.json must have a top-level drafts array",
+          "re-run npm run build-data"
+        );
+      } else {
+        var extraKeyEntry = actualDrafts.find(function (entry) {
+          if (!entry || typeof entry !== "object") return true;
+          var keys = Object.keys(entry).sort();
+          return keys.length !== 2 || keys[0] !== "id" || keys[1] !== "name";
+        });
+        if (extraKeyEntry) {
+          fail(
+            "assets/data/product-draft-refs.json entries must contain only id and name",
+            JSON.stringify(extraKeyEntry)
+          );
+        } else if (JSON.stringify(actualDrafts) !== JSON.stringify(expectedDraftRefs)) {
+          fail(
+            "assets/data/product-draft-refs.json disagrees with draft === true files in assets/data/products/*.json",
+            "expected=" +
+              JSON.stringify(expectedDraftRefs) +
+              ", actual=" +
+              JSON.stringify(actualDrafts)
+          );
+        } else {
+          ok(
+            "assets/data/product-draft-refs.json matches the " +
+              expectedDraftRefs.length +
+              " drafted product file(s) with minimal { id, name } entries"
+          );
+        }
+      }
+    } catch (e) {
+      fail("assets/data/product-draft-refs.json is invalid JSON", e.message);
+    }
+  }
 
   var publishedSet = new Set(publishedProductIds);
   var compiledIds = PRODUCTS.map(function (p) {

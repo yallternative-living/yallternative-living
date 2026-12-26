@@ -3745,20 +3745,41 @@ assert(
 (function testProductDraftFilteringAndPruning() {
   const productsDir = path.join(__dirname, "../assets/data/products");
   const productsJsonPath = path.join(__dirname, "../assets/data/products.json");
-  const draftSlug = "tmp-draft-product-unit-test";
-  const draftPath = path.join(productsDir, draftSlug + ".json");
+  const draftRefsPath = path.join(__dirname, "../assets/data/product-draft-refs.json");
+  const draftSlugA = "tmp-draft-product-a-unit-test";
+  const draftSlugB = "tmp-draft-product-b-unit-test";
+  const draftPathA = path.join(productsDir, draftSlugA + ".json");
+  const draftPathB = path.join(productsDir, draftSlugB + ".json");
   const beforeProductsJson = fs.readFileSync(productsJsonPath, "utf8");
+  const hadDraftRefsBefore = fs.existsSync(draftRefsPath);
+  const beforeDraftRefsJson = hadDraftRefsBefore ? fs.readFileSync(draftRefsPath, "utf8") : null;
   const before = buildScript.loadCatalog();
   try {
     fs.writeFileSync(
-      draftPath,
+      draftPathB,
       JSON.stringify(
         {
-          id: draftSlug,
+          id: draftSlugB,
+          name: "Unfinished Draft Balm",
+          draft: true,
+          category: "salves",
+          price: 22,
+          description: "Private unpublished description"
+        },
+        null,
+        2
+      )
+    );
+    fs.writeFileSync(
+      draftPathA,
+      JSON.stringify(
+        {
+          id: draftSlugA,
           name: "Unfinished Draft Salve",
           draft: true,
           category: "salves",
-          price: 18
+          price: 18,
+          ingredients: ["Secret Herb"]
         },
         null,
         2
@@ -3771,17 +3792,74 @@ assert(
       "loadCatalog excludes products with draft: true"
     );
     assert(
-      !after.products.some((p) => p.id === draftSlug),
-      "draft product id must not appear in loadCatalog().products"
+      !after.products.some((p) => p.id === draftSlugA || p.id === draftSlugB),
+      "draft product ids must not appear in loadCatalog().products"
     );
     const compiled = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
     assert(
-      !compiled.products.some((p) => p.id === draftSlug),
-      "draft product id must not be written into assets/data/products.json"
+      !compiled.products.some((p) => p.id === draftSlugA || p.id === draftSlugB),
+      "draft product ids must not be written into assets/data/products.json"
+    );
+    const draftRefs = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+    assert(
+      Array.isArray(draftRefs.drafts),
+      "product-draft-refs.json must have a top-level drafts array"
+    );
+    const idxA = draftRefs.drafts.findIndex((d) => d.id === draftSlugA);
+    const idxB = draftRefs.drafts.findIndex((d) => d.id === draftSlugB);
+    assert(
+      idxA !== -1 && idxB !== -1 && idxA < idxB,
+      "product-draft-refs.json includes drafted products sorted deterministically by id"
+    );
+    eq(
+      JSON.stringify(Object.keys(draftRefs.drafts[idxA]).sort()),
+      JSON.stringify(["id", "name"]),
+      "product-draft-refs.json entries only include id and name"
+    );
+    eq(
+      draftRefs.drafts[idxA].name,
+      "Unfinished Draft Salve",
+      "product-draft-refs.json records draft product name"
+    );
+
+    // Toggling draft: false removes the product from product-draft-refs.json and includes it in products.json
+    fs.writeFileSync(
+      draftPathA,
+      JSON.stringify(
+        {
+          id: draftSlugA,
+          name: "Unfinished Draft Salve",
+          draft: false,
+          category: "salves",
+          price: 18
+        },
+        null,
+        2
+      )
+    );
+    const afterPublish = buildScript.loadCatalog();
+    assert(
+      afterPublish.products.some((p) => p.id === draftSlugA),
+      "toggling draft: false restores product into loadCatalog().products"
+    );
+    const draftRefsAfterPublish = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+    assert(
+      !draftRefsAfterPublish.drafts.some((d) => d.id === draftSlugA),
+      "toggling draft: false removes product from product-draft-refs.json"
+    );
+    assert(
+      draftRefsAfterPublish.drafts.some((d) => d.id === draftSlugB),
+      "remaining draft product stays in product-draft-refs.json"
     );
   } finally {
-    if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
+    if (fs.existsSync(draftPathA)) fs.unlinkSync(draftPathA);
+    if (fs.existsSync(draftPathB)) fs.unlinkSync(draftPathB);
     fs.writeFileSync(productsJsonPath, beforeProductsJson, "utf8");
+    if (hadDraftRefsBefore) {
+      fs.writeFileSync(draftRefsPath, beforeDraftRefsJson, "utf8");
+    } else if (fs.existsSync(draftRefsPath)) {
+      fs.unlinkSync(draftRefsPath);
+    }
   }
 
   eq(
