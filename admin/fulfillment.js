@@ -619,6 +619,18 @@
     return { count: combined.length, text: lines.join("\n") };
   }
 
+  function inventoryStatusLabel(available) {
+    var n = Number(available);
+    if (!Number.isFinite(n) || n <= 0) return "Sold out";
+    if (n <= 5) return "Low";
+    return "In stock";
+  }
+
+  function formatInventoryAvailableBadge(available) {
+    var n = Number.isFinite(Number(available)) ? Math.max(0, Math.round(Number(available))) : 0;
+    return String(n) + " · " + inventoryStatusLabel(n);
+  }
+
   var exportedHelpers = {
     CSV_HEADERS: CSV_HEADERS,
     escapeHtml: escapeHtml,
@@ -642,6 +654,8 @@
     matchesInventoryFilter: matchesInventoryFilter,
     sortInventoryItems: sortInventoryItems,
     clampStockDelta: clampStockDelta,
+    inventoryStatusLabel: inventoryStatusLabel,
+    formatInventoryAvailableBadge: formatInventoryAvailableBadge,
     buildMarketPrepSheetHtml: buildMarketPrepSheetHtml,
     easternTodayIso: easternTodayIso,
     buildMarketSocialPost: buildMarketSocialPost
@@ -716,15 +730,15 @@
     '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="forbidden">Switch Account / Sign In</button>';
 
   var EMPTY_UNFULFILLED_STATE =
-    '<div class="empty-state"><h3>All caught up!</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>All caught up!</h2>' +
     "<p>There are no orders waiting to be fulfilled.</p></div>";
 
   var EMPTY_ALL_ORDERS_STATE =
-    '<div class="empty-state"><h3>No orders yet</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>No orders yet</h2>' +
     "<p>Completed storefront orders will appear here once they arrive.</p></div>";
 
   var EMPTY_INVENTORY_STATE =
-    '<div class="empty-state"><h3>No tracked inventory items</h3>' +
+    '<div class="empty-state" tabindex="-1"><h2>No tracked inventory items</h2>' +
     "<p>Products with stock counts configured will appear here.</p></div>";
 
   // Plain-English copy: a shop owner reads this page, not a developer. The
@@ -758,6 +772,8 @@
   var isOpen = false;
   var activeTab = "unfulfilled";
   var activeStatusFilter = "all";
+  var cardErrorSeq = 0;
+  var inventoryFeedbackSeq = 0;
   var activeInventoryFilter = "all";
   var sortInventoryLowFirst = false;
   var pendingCount = null;
@@ -1059,8 +1075,9 @@
         if (!emptyInvEl) {
           emptyInvEl = document.createElement("div");
           emptyInvEl.className = "empty-state fulfillment-filter-empty";
+          emptyInvEl.setAttribute("tabindex", "-1");
           emptyInvEl.innerHTML =
-            "<h3>No matching products</h3><p>Try clearing the filter or searching another name.</p>";
+            "<h2>No matching products</h2><p>Try clearing the filter or searching another name.</p>";
           container.appendChild(emptyInvEl);
         }
       } else if (emptyInvEl) {
@@ -1093,8 +1110,9 @@
       if (!emptyFilterEl) {
         emptyFilterEl = document.createElement("div");
         emptyFilterEl.className = "empty-state fulfillment-filter-empty";
+        emptyFilterEl.setAttribute("tabindex", "-1");
         emptyFilterEl.innerHTML =
-          "<h3>No matching orders</h3><p>Try a different status filter, email, product name, or order ref.</p>";
+          "<h2>No matching orders</h2><p>Try a different status filter, email, product name, or order ref.</p>";
         container.appendChild(emptyFilterEl);
       }
     } else if (emptyFilterEl) {
@@ -1310,9 +1328,9 @@
     updateBadgeUI(null, false);
     updateToolbarAndSummary(activeTab, null, false);
     container.innerHTML =
-      '<div class="empty-state"><h3>' +
+      '<div class="empty-state" tabindex="-1"><h2>' +
       escapeHtml(heading) +
-      "</h3><p>" +
+      "</h2><p>" +
       escapeHtml(message) +
       '</p><div class="empty-state__actions">' +
       primaryAction +
@@ -1328,7 +1346,7 @@
 
   function showError(message) {
     container.innerHTML =
-      '<div class="error-msg"><span>Error: ' +
+      '<div class="error-msg" role="alert"><span>Error: ' +
       escapeHtml(message) +
       '</span><button type="button" id="retry-btn" class="btn-retry">Retry</button></div>';
     wireRetry(start);
@@ -1597,14 +1615,14 @@
         "</a></div>";
     }
 
+    var cardErrorId = "card-error-" + String(++cardErrorSeq);
+
     card.innerHTML =
       '<div class="card-header">' +
       '<div class="order-customer"><strong>' +
       escapeHtml(emailText) +
       "</strong>" +
-      (canCopyEmail
-        ? '<button type="button" class="btn-copy-email" aria-label="Copy customer email">Copy</button>'
-        : "") +
+      (canCopyEmail ? '<button type="button" class="btn-copy-email">Copy</button>' : "") +
       "<span>&bull; " +
       escapeHtml(amountFormatted) +
       "</span></div>" +
@@ -1634,7 +1652,9 @@
       "</ul>" +
       giftHtml +
       fulfillmentAreaHtml +
-      '<div class="card-error" role="alert" hidden></div>' +
+      '<div id="' +
+      escapeHtml(cardErrorId) +
+      '" class="card-error" role="alert" hidden></div>' +
       "</div>";
 
     var copyBtn = card.querySelector(".btn-copy-email");
@@ -1644,6 +1664,11 @@
         if (copyResetTimer) clearTimeout(copyResetTimer);
         copyTextToClipboard(emailText).then(function (ok) {
           copyBtn.textContent = ok ? "Copied!" : "Copy failed";
+          setLiveMessage(
+            ok
+              ? "Copied customer email " + emailText + " to clipboard."
+              : "Could not copy customer email to clipboard."
+          );
           copyResetTimer = setTimeout(function () {
             copyResetTimer = null;
             copyBtn.textContent = "Copy";
@@ -1660,9 +1685,24 @@
     }
 
     var form = card.querySelector("form");
+    var trackingInput = card.querySelector('input[name="tracking"]');
     var select = card.querySelector('select[name="status"]');
     var submitBtn = card.querySelector('button[type="submit"]');
     var cardError = card.querySelector(".card-error");
+
+    if (trackingInput) {
+      trackingInput.addEventListener("input", function () {
+        var val = trackingInput.value ? trackingInput.value.trim() : "";
+        if (!val || /^https?:\/\//i.test(val)) {
+          trackingInput.removeAttribute("aria-invalid");
+          trackingInput.removeAttribute("aria-describedby");
+          if (cardError && !cardError.hidden) {
+            cardError.textContent = "";
+            cardError.hidden = true;
+          }
+        }
+      });
+    }
 
     if (select && submitBtn) {
       select.addEventListener("change", function () {
@@ -1673,6 +1713,10 @@
     if (form) {
       form.addEventListener("submit", function (event) {
         event.preventDefault();
+        if (trackingInput) {
+          trackingInput.removeAttribute("aria-invalid");
+          trackingInput.removeAttribute("aria-describedby");
+        }
         if (cardError) {
           cardError.textContent = "";
           cardError.hidden = true;
@@ -1689,6 +1733,55 @@
     return card;
   }
 
+  function findCardPrimaryControl(cardEl) {
+    if (!cardEl || typeof cardEl.querySelectorAll !== "function") return null;
+    var candidates = cardEl.querySelectorAll(FOCUSABLE_SELECTOR);
+    for (var i = 0; i < candidates.length; i++) {
+      if (isElementVisible(candidates[i])) return candidates[i];
+    }
+    return (
+      cardEl.querySelector(".btn-print-slip") ||
+      cardEl.querySelector('input[name="tracking"]') ||
+      cardEl.querySelector('button[type="submit"]') ||
+      null
+    );
+  }
+
+  function resolveNextCardFocusTarget(removedCard) {
+    if (!container || !removedCard) return null;
+    var cards = Array.prototype.slice.call(container.querySelectorAll(".card"));
+    var idx = cards.indexOf(removedCard);
+    if (idx === -1) return null;
+    for (var i = idx + 1; i < cards.length; i++) {
+      if (!cards[i].hidden) {
+        var nextCtrl = findCardPrimaryControl(cards[i]);
+        if (nextCtrl) return nextCtrl;
+      }
+    }
+    for (var j = idx - 1; j >= 0; j--) {
+      if (!cards[j].hidden) {
+        var prevCtrl = findCardPrimaryControl(cards[j]);
+        if (prevCtrl) return prevCtrl;
+      }
+    }
+    return null;
+  }
+
+  function focusEmptyStateFallback() {
+    if (!container) return;
+    var emptyEl = container.querySelector(".empty-state");
+    if (emptyEl && typeof emptyEl.focus === "function") {
+      if (!emptyEl.hasAttribute("tabindex")) {
+        emptyEl.setAttribute("tabindex", "-1");
+      }
+      emptyEl.focus();
+      return;
+    }
+    if (typeof container.focus === "function") {
+      container.focus();
+    }
+  }
+
   function submitOrder(form, order, paymentIntent, sessionId, cardError) {
     var button = form.querySelector('button[type="submit"]');
     var input = form.querySelector('input[name="tracking"]');
@@ -1701,8 +1794,19 @@
         cardError.textContent = TRACKING_HINT_ERROR;
         cardError.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (cardError && cardError.id) {
+          input.setAttribute("aria-describedby", cardError.id);
+        }
+        input.focus();
+      }
       return;
+    }
+
+    if (input) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
     }
 
     var payload = {
@@ -1749,25 +1853,49 @@
           if (pendingCount && pendingCount > 0) {
             updateBadgeUI(pendingCount - 1, pendingTruncated);
           }
+          var allNextTarget = resolveNextCardFocusTarget(card);
+          var replacement = null;
           if (card) {
-            var replacement = renderOrder(order, { showStatusBadge: true });
+            replacement = renderOrder(order, { showStatusBadge: true });
             card.replaceWith(replacement);
           }
           applyActiveFilter();
+          if (replacement && !replacement.hidden) {
+            var repCtrl = findCardPrimaryControl(replacement);
+            if (repCtrl && typeof repCtrl.focus === "function") {
+              repCtrl.focus();
+              return;
+            }
+          }
+          if (allNextTarget && typeof allNextTarget.focus === "function") {
+            allNextTarget.focus();
+          } else {
+            focusEmptyStateFallback();
+          }
           return;
         }
 
         if (card) card.style.opacity = "0.45";
         setTimeout(function () {
           if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+          var nextFocusTarget = resolveNextCardFocusTarget(card);
           if (card) card.remove();
           cachedOrders.unfulfilled = cachedOrders.unfulfilled.filter(function (o) {
             return o !== order;
           });
           var remaining = container.querySelectorAll(".card").length;
           updateToolbarAndSummary("unfulfilled", remaining, false);
-          if (remaining === 0) container.innerHTML = EMPTY_UNFULFILLED_STATE;
-          else applyActiveFilter();
+          if (remaining === 0) {
+            container.innerHTML = EMPTY_UNFULFILLED_STATE;
+            focusEmptyStateFallback();
+          } else {
+            applyActiveFilter();
+            if (nextFocusTarget && typeof nextFocusTarget.focus === "function") {
+              nextFocusTarget.focus();
+            } else {
+              focusEmptyStateFallback();
+            }
+          }
         }, 250);
       })
       .catch(function (err) {
@@ -1828,13 +1956,14 @@
     var table = document.createElement("table");
     table.className = "inventory-table";
     table.innerHTML =
+      "<caption>Live inventory stock counts</caption>" +
       "<thead><tr>" +
-      "<th>Product</th>" +
-      "<th>On Hand</th>" +
-      "<th>Reserved</th>" +
-      "<th>Available</th>" +
-      "<th>Waitlist</th>" +
-      "<th>Updated</th>" +
+      '<th scope="col">Product</th>' +
+      '<th scope="col">On Hand</th>' +
+      '<th scope="col">Reserved</th>' +
+      '<th scope="col">Available</th>' +
+      '<th scope="col">Waitlist</th>' +
+      '<th scope="col">Updated</th>' +
       "</tr></thead>" +
       "<tbody></tbody>";
 
@@ -1856,6 +1985,7 @@
         ? Math.max(0, Math.round(Number(item.restockWaiting)))
         : 0;
       var updated = item && item.updatedAt ? formatOrderDate(item.updatedAt) : "—";
+      var feedbackId = "inventory-feedback-" + String(++inventoryFeedbackSeq);
 
       var tr = document.createElement("tr");
       tr.className = "inventory-row";
@@ -1863,14 +1993,14 @@
       tr.setAttribute("data-available", String(available));
       tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
-        "<td>" +
+        '<th scope="row">' +
         '<span class="inventory-product-name">' +
         escapeHtml(name) +
         "</span>" +
         '<span class="inventory-product-id">' +
         escapeHtml(productId) +
         "</span>" +
-        "</td>" +
+        "</th>" +
         "<td>" +
         '<form class="inventory-edit-form" novalidate>' +
         '<input type="number" name="onHand" class="inventory-input" min="0" max="10000" step="1" inputmode="numeric" value="' +
@@ -1884,9 +2014,13 @@
         '<button type="button" class="inventory-step-btn" data-step="10" aria-label="Add 10 to ' +
         escapeHtml(name) +
         '">+10</button>' +
-        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary inventory-save-btn">Save</button>' +
+        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary inventory-save-btn" aria-label="Save on-hand stock for ' +
+        escapeHtml(name) +
+        '">Save</button>' +
         "</form>" +
-        '<span class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
+        '<span id="' +
+        escapeHtml(feedbackId) +
+        '" class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
         "</td>" +
         '<td><span class="inventory-count inventory-count--reserved">' +
         escapeHtml(String(reserved)) +
@@ -1894,7 +2028,7 @@
         '<td><span class="inventory-count inventory-available-badge ' +
         inventoryBadgeClass(available) +
         '">' +
-        escapeHtml(String(available)) +
+        escapeHtml(formatInventoryAvailableBadge(available)) +
         "</span></td>" +
         "<td>" +
         (restockWaiting > 0
@@ -1914,6 +2048,24 @@
       var feedbackEl = tr.querySelector(".inventory-row-feedback");
       var availableBadge = tr.querySelector(".inventory-available-badge");
       var updatedCell = tr.querySelector(".inventory-updated");
+
+      if (input) {
+        input.addEventListener("input", function () {
+          if (input.getAttribute("aria-invalid") !== "true") return;
+          var val = String(input.value).trim();
+          var parsed = Number(val);
+          if (/^\d+$/.test(val) && Number.isInteger(parsed) && parsed >= 0 && parsed <= 10000) {
+            input.removeAttribute("aria-invalid");
+            input.removeAttribute("aria-describedby");
+            if (feedbackEl) {
+              feedbackEl.setAttribute("role", "status");
+              feedbackEl.setAttribute("aria-live", "polite");
+              feedbackEl.textContent = "";
+              feedbackEl.hidden = true;
+            }
+          }
+        });
+      }
 
       stepBtns.forEach(function (stepBtn) {
         stepBtn.addEventListener("click", function () {
@@ -1981,21 +2133,42 @@
     if (!/^\d+$/.test(raw)) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
+        feedbackEl.setAttribute("role", "alert");
+        feedbackEl.removeAttribute("aria-live");
         feedbackEl.textContent = "Enter a whole number from 0 to 10,000.";
         feedbackEl.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (feedbackEl && feedbackEl.id) {
+          input.setAttribute("aria-describedby", feedbackEl.id);
+        }
+        input.focus();
+      }
       return;
     }
     var nextOnHand = Number(raw);
     if (!Number.isInteger(nextOnHand) || nextOnHand < 0 || nextOnHand > 10000) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
+        feedbackEl.setAttribute("role", "alert");
+        feedbackEl.removeAttribute("aria-live");
         feedbackEl.textContent = "Stock must be between 0 and 10,000.";
         feedbackEl.hidden = false;
       }
-      if (input) input.focus();
+      if (input) {
+        input.setAttribute("aria-invalid", "true");
+        if (feedbackEl && feedbackEl.id) {
+          input.setAttribute("aria-describedby", feedbackEl.id);
+        }
+        input.focus();
+      }
       return;
+    }
+
+    if (input) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
     }
 
     var previousAvailable = Number.isFinite(Number(item && item.available))
@@ -2015,6 +2188,8 @@
     }
     saveBtn.textContent = "Saving...";
     if (feedbackEl) {
+      feedbackEl.setAttribute("role", "status");
+      feedbackEl.setAttribute("aria-live", "polite");
       feedbackEl.textContent = "";
       feedbackEl.hidden = true;
     }
@@ -2048,7 +2223,7 @@
         if (rowEl) rowEl.setAttribute("data-available", String(savedAvailable));
 
         if (availableBadge) {
-          availableBadge.textContent = String(savedAvailable);
+          availableBadge.textContent = formatInventoryAvailableBadge(savedAvailable);
           availableBadge.className =
             "inventory-count inventory-available-badge " + inventoryBadgeClass(savedAvailable);
         }
@@ -2057,6 +2232,8 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--ok";
+          feedbackEl.setAttribute("role", "status");
+          feedbackEl.setAttribute("aria-live", "polite");
           feedbackEl.textContent =
             previousAvailable <= 0 && savedAvailable > 0 && restockWaiting > 0
               ? "Saved — " + restockWaiting + " waitlisted will be emailed automatically"
@@ -2074,6 +2251,8 @@
         }
         if (feedbackEl) {
           feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
+          feedbackEl.setAttribute("role", "alert");
+          feedbackEl.removeAttribute("aria-live");
           renderInlineFailure(feedbackEl, err);
         }
       })
