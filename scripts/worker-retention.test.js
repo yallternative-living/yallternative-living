@@ -5134,6 +5134,551 @@ async function testRedTeamSuppressionAndLoyalty() {
   }
 }
 
+async function testPreferenceCenterHardening() {
+  console.log("\n16. Preference center hardening: HTML errors, bounce UX, store links, ES/EN");
+  const { default: worker } = await import("../workers/checkout.js");
+  const state = await import("../workers/state/retention.js");
+  const { renderEmailShell } = await import("../workers/routes/email-shell.js");
+
+  // --- renderEmailShell lang option ---
+  assert(
+    renderEmailShell({ heading: "Hi", bodyHtml: "<p>Test</p>" }).includes('<html lang="en">'),
+    'renderEmailShell defaults to lang="en"'
+  );
+  assert(
+    renderEmailShell({ heading: "Hola", bodyHtml: "<p>Prueba</p>", lang: "es" }).includes(
+      '<html lang="es">'
+    ),
+    'renderEmailShell emits lang="es" when requested'
+  );
+  assert(
+    renderEmailShell({ heading: "Hi", bodyHtml: "<p>Test</p>", lang: 'es" onclick="x' }).includes(
+      '<html lang="en">'
+    ),
+    'renderEmailShell falls back to lang="en" on invalid lang tags'
+  );
+
+  const assertPreferenceHtml = (res, html, expectedLang, label) => {
+    const ct = res.headers.get("Content-Type") || "";
+    const csp = res.headers.get("Content-Security-Policy") || "";
+    assert(ct.includes("text/html"), `${label}: returns text/html`);
+    assert(csp.includes("default-src 'none'"), `${label}: preserves strict default-src 'none' CSP`);
+    assert(csp.includes("form-action 'self'"), `${label}: preserves form-action 'self' CSP`);
+    eq(res.headers.get("Cache-Control"), "no-store", `${label}: sets Cache-Control: no-store`);
+    assert(
+      (res.headers.get("X-Robots-Tag") || "").includes("noindex"),
+      `${label}: sets X-Robots-Tag noindex`
+    );
+    assert(!/<script\b/i.test(html), `${label}: contains zero JavaScript`);
+    assert(
+      html.includes(`<html lang="${expectedLang}">`),
+      `${label}: sets <html lang="${expectedLang}">`
+    );
+    assert(html.includes("/shop.html"), `${label}: includes /shop.html storefront link`);
+    assert(html.includes("/index.html"), `${label}: includes /index.html storefront link`);
+  };
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+
+  const activeEmail = "bilingual-shopper@example.com";
+  const activeToken = await state.unsubscribeToken(SIGNING_SECRET, activeEmail);
+  await state.rememberContact(
+    db,
+    await state.unsubscribeId(SIGNING_SECRET, activeEmail),
+    activeEmail
+  );
+  await state.setEmailPreferences(db, activeEmail, {
+    lifecycle: true,
+    restock: false,
+    market: true,
+    birthday: false
+  });
+
+  const bouncedEmail = "hard-bounced-shopper@example.com";
+  const bouncedToken = await state.unsubscribeToken(SIGNING_SECRET, bouncedEmail);
+  await state.rememberContact(
+    db,
+    await state.unsubscribeId(SIGNING_SECRET, bouncedEmail),
+    bouncedEmail
+  );
+  await state.suppressEmail(db, bouncedEmail, "bounce");
+
+  await withMocks(async () => {
+    // --- 1. Browser POST HTML errors on 400, 429, 503, 500 ---
+    const badTokenPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${"a".repeat(32)}.${"b".repeat(32)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html,application/xhtml+xml",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(badTokenPost.status, 400, "browser POST with invalid token returns 400");
+    const badTokenHtml = await badTokenPost.text();
+    assertPreferenceHtml(badTokenPost, badTokenHtml, "en", "POST 400 invalid token");
+    assert(
+      badTokenHtml.includes("hello@yallternativeliving.com"),
+      "POST 400 HTML includes support email"
+    );
+
+    const missingTokenPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save"
+      }),
+      env,
+      noCtx
+    );
+    eq(missingTokenPost.status, 400, "browser POST with missing token returns 400");
+    const missingTokenHtml = await missingTokenPost.text();
+    assertPreferenceHtml(missingTokenPost, missingTokenHtml, "en", "POST 400 missing token");
+
+    // 429 rate limit for browser POST
+    const rlIp = "203.0.113.201";
+    let rlHtmlRes;
+    for (let i = 0; i < 22; i++) {
+      rlHtmlRes = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "text/html",
+            "X-Forwarded-For": rlIp
+          },
+          body: "action=save&topics=lifecycle"
+        }),
+        env,
+        noCtx
+      );
+    }
+    eq(rlHtmlRes.status, 429, "browser POST hitting rate limit returns 429");
+    const rlHtml = await rlHtmlRes.text();
+    assertPreferenceHtml(rlHtmlRes, rlHtml, "en", "POST 429 rate limit");
+    assert(
+      rlHtml.includes("hello@yallternativeliving.com"),
+      "POST 429 HTML includes support email"
+    );
+    assert(
+      rlHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}`),
+      "POST 429 HTML includes safe back link preserving token"
+    );
+
+    // 503 missing STATE_DB for browser POST and GET
+    const noDbEnv = { ...env, STATE_DB: undefined };
+    const noDbPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=lifecycle"
+      }),
+      noDbEnv,
+      noCtx
+    );
+    eq(noDbPost.status, 503, "browser POST with missing STATE_DB returns 503");
+    const noDbPostHtml = await noDbPost.text();
+    assertPreferenceHtml(noDbPost, noDbPostHtml, "en", "POST 503 missing STATE_DB");
+    assert(
+      noDbPostHtml.includes("hello@yallternativeliving.com"),
+      "POST 503 HTML includes support email"
+    );
+
+    const noDbGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET"
+      }),
+      noDbEnv,
+      noCtx
+    );
+    eq(noDbGet.status, 503, "GET with missing STATE_DB returns 503");
+    assertPreferenceHtml(noDbGet, await noDbGet.text(), "en", "GET 503 missing STATE_DB");
+
+    const badGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=invalid-token`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    eq(badGet.status, 400, "GET with invalid token returns 400");
+    assertPreferenceHtml(badGet, await badGet.text(), "en", "GET 400 invalid token");
+
+    // 500 unexpected DB exception on GET and POST (top-level checkout.js catch blocks)
+    const brokenDb = {
+      prepare() {
+        throw new Error("simulated D1 outage");
+      }
+    };
+    const brokenEnv = { ...env, STATE_DB: brokenDb };
+    const errGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errGet.status, 500, "GET with unexpected DB failure returns 500");
+    const errGetHtml = await errGet.text();
+    assertPreferenceHtml(errGet, errGetHtml, "en", "GET 500 unexpected error");
+    assert(
+      errGetHtml.includes("hello@yallternativeliving.com"),
+      "GET 500 HTML includes support email"
+    );
+
+    const errPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=lifecycle"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errPost.status, 500, "browser POST with unexpected DB failure returns 500");
+    const errPostHtml = await errPost.text();
+    assertPreferenceHtml(errPost, errPostHtml, "en", "POST 500 unexpected error");
+    assert(
+      errPostHtml.includes("hello@yallternativeliving.com"),
+      "POST 500 HTML includes support email"
+    );
+
+    // JSON POST with unexpected DB failure still returns 500 JSON
+    const errJsonPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({ token: activeToken, action: "save", topics: ["lifecycle"] })
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(errJsonPost.status, 500, "JSON POST with unexpected DB failure returns 500");
+    assert(
+      (errJsonPost.headers.get("Content-Type") || "").includes("application/json"),
+      "JSON POST 500 stays application/json"
+    );
+    const errJsonBody = await errJsonPost.json();
+    assert(typeof errJsonBody.error === "string", "JSON POST 500 has error field");
+
+    // --- 2. JSON & RFC 8058 One-Click payloads include bounced & updated flags ---
+    const jsonSaveRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          token: activeToken,
+          action: "save",
+          topics: ["lifecycle", "market"]
+        })
+      }),
+      env,
+      noCtx
+    );
+    eq(jsonSaveRes.status, 200, "JSON POST action=save returns 200");
+    const jsonSaveBody = await jsonSaveRes.json();
+    eq(jsonSaveBody.success, true, "JSON save reports success: true");
+    eq(jsonSaveBody.bounced, false, "JSON save reports bounced: false");
+    eq(jsonSaveBody.updated, true, "JSON save reports updated: true");
+
+    const oneClickJsonRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "List-Unsubscribe=One-Click"
+      }),
+      env,
+      noCtx
+    );
+    eq(oneClickJsonRes.status, 200, "RFC 8058 One-Click returns 200");
+    assert(
+      (oneClickJsonRes.headers.get("Content-Type") || "").includes("application/json"),
+      "RFC 8058 One-Click returns JSON"
+    );
+    const oneClickBody = await oneClickJsonRes.json();
+    eq(oneClickBody.success, true, "RFC 8058 One-Click reports success: true");
+    eq(oneClickBody.bounced, false, "RFC 8058 One-Click reports bounced: false");
+    eq(oneClickBody.updated, true, "RFC 8058 One-Click reports updated: true");
+
+    // --- 3. Hard-bounced GET and POST states ---
+    const bounceGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(bounceGet.status, 200, "GET for hard-bounced address returns 200");
+    const bounceGetHtml = await bounceGet.text();
+    assertPreferenceHtml(bounceGet, bounceGetHtml, "en", "GET bounced");
+    assert(!bounceGetHtml.includes('type="checkbox"'), "GET bounced renders no topic checkboxes");
+    assert(!/<form\b/i.test(bounceGetHtml), "GET bounced renders no preference form");
+    assert(!bounceGetHtml.includes(bouncedEmail), "GET bounced never leaks raw email address");
+    assert(
+      bounceGetHtml.includes("Email delivery is paused"),
+      "GET bounced explains delivery pause"
+    );
+    assert(
+      bounceGetHtml.includes("mailto:hello@yallternativeliving.com"),
+      "GET bounced links to hello@yallternativeliving.com"
+    );
+
+    const bouncePostSaveHtmlRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=lifecycle&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePostSaveHtmlRes.status, 200, "browser POST save for hard-bounced address returns 200");
+    const bouncePostSaveHtml = await bouncePostSaveHtmlRes.text();
+    assertPreferenceHtml(bouncePostSaveHtmlRes, bouncePostSaveHtml, "en", "POST save bounced");
+    assert(
+      !bouncePostSaveHtml.includes("You're off the list") &&
+        !bouncePostSaveHtml.includes("You&#39;re off the list"),
+      "POST bounced never displays You're off the list"
+    );
+    assert(
+      bouncePostSaveHtml.includes("Email delivery is paused"),
+      "POST bounced explains bounce pause in HTML"
+    );
+    assert(
+      bouncePostSaveHtml.includes("mailto:hello@yallternativeliving.com"),
+      "POST bounced HTML links to hello@yallternativeliving.com"
+    );
+
+    const bouncePostUnsubHtmlRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=unsubscribe_all"
+      }),
+      env,
+      noCtx
+    );
+    const bouncePostUnsubHtml = await bouncePostUnsubHtmlRes.text();
+    assert(
+      !bouncePostUnsubHtml.includes("You're off the list") &&
+        !bouncePostUnsubHtml.includes("You&#39;re off the list"),
+      "POST unsubscribe_all for bounced address never displays You're off the list"
+    );
+    assert(
+      bouncePostUnsubHtml.includes("Email delivery is paused"),
+      "POST unsubscribe_all for bounced address explains bounce pause"
+    );
+
+    const bouncePostJsonRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({ token: bouncedToken, action: "save", topics: ["lifecycle"] })
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePostJsonRes.status, 200, "JSON POST for hard-bounced address returns 200");
+    const bouncePostJson = await bouncePostJsonRes.json();
+    eq(bouncePostJson.bounced, true, "JSON POST for bounced address returns bounced: true");
+    eq(bouncePostJson.updated, false, "JSON POST for bounced address returns updated: false");
+    eq(
+      await state.suppressionReason(db, bouncedEmail),
+      "bounce",
+      "hard bounce row remains untouched in D1"
+    );
+
+    // --- 4. Bilingual English & Spanish rendering and token-preserving toggle ---
+    const esQueryGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(esQueryGet.status, 200, "GET ?lang=es returns 200");
+    const esQueryHtml = await esQueryGet.text();
+    assertPreferenceHtml(esQueryGet, esQueryHtml, "es", "GET ?lang=es");
+    assert(esQueryHtml.includes("Preferencias de correo"), "Spanish heading rendered");
+    assert(
+      esQueryHtml.includes("Seguimiento de pedidos y lealtad") &&
+        esQueryHtml.includes("Alertas de reposición") &&
+        esQueryHtml.includes("Recordatorios de mercados locales") &&
+        esQueryHtml.includes("Recompensas del club de cumpleaños"),
+      "All four Spanish topic labels rendered"
+    );
+    assert(
+      esQueryHtml.includes("Guardar preferencias") &&
+        esQueryHtml.includes("Cancelar suscripción a todos los correos"),
+      "Spanish action buttons rendered"
+    );
+    assert(
+      esQueryHtml.includes("Empieza a comprar") && esQueryHtml.includes("Volver al inicio"),
+      "Spanish storefront links rendered"
+    );
+    assert(
+      esQueryHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}&amp;lang=en`),
+      "Spanish page language toggle points to lang=en and preserves token"
+    );
+
+    // Accept-Language: es fallback
+    const esHeaderGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET",
+        headers: { "Accept-Language": "es-MX,es;q=0.9,en;q=0.5" }
+      }),
+      env,
+      noCtx
+    );
+    const esHeaderHtml = await esHeaderGet.text();
+    assertPreferenceHtml(esHeaderGet, esHeaderHtml, "es", "GET Accept-Language: es");
+    assert(esHeaderHtml.includes("Preferencias de correo"), "Accept-Language: es renders Spanish");
+
+    // Explicit ?lang=en overrides Accept-Language: es
+    const enOverrideGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=en`, {
+        method: "GET",
+        headers: { "Accept-Language": "es" }
+      }),
+      env,
+      noCtx
+    );
+    const enOverrideHtml = await enOverrideGet.text();
+    assertPreferenceHtml(enOverrideGet, enOverrideHtml, "en", "GET ?lang=en override");
+    assert(enOverrideHtml.includes("Email preferences"), "?lang=en overrides Accept-Language: es");
+    assert(
+      enOverrideHtml.includes(`/api/unsubscribe?t=${encodeURIComponent(activeToken)}&amp;lang=es`),
+      "English page language toggle points to lang=es and preserves token"
+    );
+
+    // Spanish POST save confirmation
+    const esSavePost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(esSavePost.status, 200, "Spanish POST save returns 200");
+    const esSaveHtml = await esSavePost.text();
+    assertPreferenceHtml(esSavePost, esSaveHtml, "es", "POST save Spanish");
+    assert(esSaveHtml.includes("Preferencias guardadas"), "Spanish saved heading rendered");
+    assert(esSaveHtml.includes("Alertas de reposición"), "Spanish saved topic label rendered");
+
+    // Spanish POST unsubscribe_all confirmation
+    const esUnsubPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=unsubscribe_all"
+      }),
+      env,
+      noCtx
+    );
+    const esUnsubHtml = await esUnsubPost.text();
+    assertPreferenceHtml(esUnsubPost, esUnsubHtml, "es", "POST unsubscribe_all Spanish");
+    assert(esUnsubHtml.includes("Ya saliste de la lista"), "Spanish unsubscribed heading rendered");
+
+    // Spanish bounce notice
+    const esBounceGet = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bouncedToken)}&lang=es`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    const esBounceHtml = await esBounceGet.text();
+    assertPreferenceHtml(esBounceGet, esBounceHtml, "es", "GET bounced Spanish");
+    assert(
+      esBounceHtml.includes("El envío de correos está en pausa"),
+      "Spanish bounce heading rendered"
+    );
+
+    // Spanish error page (400 invalid token) and 500 via Accept-Language: es
+    const esBadPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=bad&lang=es`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save"
+      }),
+      env,
+      noCtx
+    );
+    eq(esBadPost.status, 400, "Spanish POST invalid token returns 400");
+    const esBadHtml = await esBadPost.text();
+    assertPreferenceHtml(esBadPost, esBadHtml, "es", "POST 400 Spanish");
+    assert(esBadHtml.includes("Este enlace no es válido"), "Spanish 400 heading rendered");
+
+    const esErrPost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "Accept-Language": "es",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      brokenEnv,
+      noCtx
+    );
+    eq(esErrPost.status, 500, "Spanish POST 500 returns 500");
+    const esErrHtml = await esErrPost.text();
+    assertPreferenceHtml(esErrPost, esErrHtml, "es", "POST 500 Spanish");
+    assert(esErrHtml.includes("Algo salió mal"), "Spanish 500 heading rendered");
+  });
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -5149,6 +5694,7 @@ async function testRedTeamSuppressionAndLoyalty() {
   await testUsageGuideControls();
   await testReplenishmentFlow();
   await testTopicPreferenceCenter();
+  await testPreferenceCenterHardening();
   await testRedTeamSuppressionAndLoyalty();
   testConfig();
   await testFrontEnd();

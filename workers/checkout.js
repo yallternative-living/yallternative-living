@@ -273,7 +273,9 @@ import {
   handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
-  handleWelcomeCode
+  handleWelcomeCode,
+  renderUnsubscribeErrorResponse,
+  wantsUnsubscribeHtml
 } from "./routes/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
@@ -4426,7 +4428,7 @@ export default {
         return await handleUnsubscribeGet(request, env, origin);
       } catch (err) {
         console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Unsubscribe is temporarily unavailable." }, 500, origin, env);
+        return renderUnsubscribeErrorResponse(request, env, 500);
       }
     }
     // Same shape for the birthday-change link (routes/retention.js): the GET
@@ -4466,9 +4468,15 @@ export default {
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
       if (err instanceof ClientError) {
+        if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
+          return renderUnsubscribeErrorResponse(request, env, err.status || 400);
+        }
         return json(clientErrorBody(err), err.status || 400, origin, env);
       }
       console.error(`Route ${route} failed:`, err && err.stack ? err.stack : err);
+      if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
+        return renderUnsubscribeErrorResponse(request, env, 500);
+      }
       return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
     }
   },
