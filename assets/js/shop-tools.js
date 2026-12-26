@@ -107,6 +107,10 @@
         })
       );
 
+      var loc = window.location || {};
+      var sid = loc.search && new URLSearchParams(loc.search).get("box");
+      if (sid && eligibleMap.has(sid)) chosen.push(sid);
+
       function fullPrice() {
         return chosen.reduce(function (sum, id) {
           var p = eligibleMap.get(id);
@@ -468,6 +472,9 @@
       });
 
       render();
+      if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
+        section.scrollIntoView();
+      }
     }
 
     /**

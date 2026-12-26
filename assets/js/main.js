@@ -10523,10 +10523,11 @@
       render();
     });
 
-    /* #set-<id>: one gift set, from a quiz match. The link used to open the
-       whole list of sets and leave the shopper to find theirs. */
+    /* #set-<id> or #bundle-<id>: one gift set, from a quiz match, PDP link, or
+       search result. The link used to open the whole list of sets and leave
+       the shopper to find theirs. */
     function showSetFromHash() {
-      var wanted = /^#set-([a-z0-9-]+)$/.exec(window.location.hash);
+      var wanted = /^#(?:set|bundle)-([a-z0-9-]+)$/.exec(window.location.hash);
       if (!wanted) return;
       var find = function () {
         return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter(function (el) {
@@ -10545,7 +10546,8 @@
       card.focus({ preventScroll: true });
       card.scrollIntoView({ block: "center" });
     }
-    window.addEventListener("load", showSetFromHash);
+    if (document.readyState === "complete") showSetFromHash();
+    else window.addEventListener("load", showSetFromHash);
 
     /* ---------- Phone bottom sheet (<=767px) ----------
        The toolbar above the grid was a 520px wall of pills at 375px wide,

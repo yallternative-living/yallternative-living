@@ -1,0 +1,302 @@
+/**
+ * @fileoverview Unit tests for inline PDP bundle cards, savings jump link,
+ * Pick & Mix custom-box callout, and #set-/#bundle- deep-link handling.
+ * Run: node scripts/pdp-bundles.test.js
+ */
+
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const build = require("./build-site-data.js");
+
+const ROOT = path.resolve(__dirname, "..");
+let passed = 0;
+let failed = 0;
+
+function assert(cond, label) {
+  if (cond) {
+    passed++;
+  } else {
+    failed++;
+    console.error("  ✗ " + label);
+  }
+}
+
+console.log("Running PDP bundle cards & custom-box unit tests...\n");
+
+/* 1. Pure eligibility & rendering tests with synthetic fixture data */
+const fixtureProducts = [
+  {
+    id: "test-salve",
+    name: "Test Salve",
+    category: "salves",
+    price: 14,
+    inStock: true,
+    stock: 10,
+    image: "assets/img/frankincense-salve.jpg",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz tin", priceDelta: 0 },
+        { label: "4 oz tin", priceDelta: 6 }
+      ]
+    }
+  },
+  {
+    id: "test-scrub",
+    name: "Test Scrub",
+    category: "body",
+    price: 12,
+    inStock: true,
+    stock: 8,
+    image: "assets/img/hand-scrub.jpg"
+  },
+  {
+    id: "test-soak",
+    name: "Test Soak",
+    category: "soaks",
+    price: 10,
+    inStock: true,
+    stock: 5,
+    image: "assets/img/lavender-soak.jpg"
+  },
+  {
+    id: "test-tee",
+    name: "Test Tee",
+    category: "apparel",
+    price: 25,
+    inStock: true,
+    stock: 4,
+    image: "assets/img/unisex-tshirt.jpg"
+  },
+  {
+    id: "test-soldout",
+    name: "Sold Out Balm",
+    category: "salves",
+    price: 12,
+    inStock: true,
+    stock: 0,
+    image: "assets/img/miracle-balm.jpg"
+  },
+  {
+    id: "test-comingsoon",
+    name: "Coming Soon Spray",
+    category: "ritual",
+    price: 15,
+    comingSoon: true,
+    image: "assets/img/cleansing-spray.jpg"
+  },
+  {
+    id: "test-upgrade-only",
+    name: "Upgrade Only Item",
+    category: "body",
+    price: 14,
+    inStock: true,
+    stock: 5,
+    image: "assets/img/shea-butter.jpg",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Small", priceDelta: 0, soldOut: true },
+        { label: "Large", priceDelta: 8 }
+      ]
+    }
+  },
+  {
+    id: "yallternative-gift-card",
+    name: "Gift Card",
+    category: "gift-cards",
+    price: 25,
+    inStock: true,
+    image: "assets/img/gift-card.png"
+  }
+];
+
+const byId = Object.fromEntries(fixtureProducts.map((p) => [p.id, p]));
+const fixtureShop = {
+  customBox: {
+    minItems: 3,
+    maxItems: 5,
+    discountPercent: 10,
+    eligibleCategories: ["salves", "body", "soaks", "potions", "ritual"]
+  }
+};
+const fixtureBundles = [
+  {
+    id: "duo-10",
+    name: "Test Duo",
+    productIds: ["test-salve", "test-scrub"],
+    discountPercent: 10,
+    price: 23,
+    blurb: "Two favorites."
+  },
+  {
+    id: "trio-15",
+    name: "Test Trio",
+    productIds: ["test-salve", "test-scrub", "test-soak"],
+    discountPercent: 15,
+    price: 30,
+    blurb: "Three favorites."
+  },
+  {
+    id: "blocked-soldout-bundle",
+    name: "Blocked Set",
+    productIds: ["test-salve", "test-soldout"],
+    discountPercent: 10,
+    price: 23,
+    blurb: "Should be omitted because a member is sold out."
+  },
+  {
+    id: "tee-bundle",
+    name: "Tee Set",
+    productIds: ["test-tee", "test-scrub"],
+    discountPercent: 10,
+    price: 33,
+    blurb: "Apparel bundle."
+  }
+];
+
+const salveSavings = build.getPdpBundleSavings(
+  byId["test-salve"],
+  fixtureBundles,
+  byId,
+  fixtureShop,
+  fixtureProducts,
+  {}
+);
+assert(
+  salveSavings.bundles.length === 2,
+  "Active product matches only active bundles (skips bundle with sold-out member)"
+);
+assert(salveSavings.customBox !== null, "Eligible apothecary product qualifies for customBox");
+assert(salveSavings.maxDiscount === 15, "maxDiscount reflects highest matching bundle discount");
+
+const jumpHtml = build.renderPdpBundleJumpHtml(byId["test-salve"], salveSavings);
+assert(jumpHtml.includes('href="#pdpBundlesSection"'), "Jump link targets #pdpBundlesSection");
+assert(jumpHtml.includes("Save up to 15%"), "Jump link summarizes highest bundle discount");
+assert(jumpHtml.includes("custom box"), "Jump link mentions custom box eligibility");
+
+const sectionHtml = build.renderPdpBundlesSectionHtml(byId["test-salve"], salveSavings, byId, {});
+assert(sectionHtml.includes('id="pdpBundlesSection"'), "Section carries #pdpBundlesSection id");
+assert(sectionHtml.includes('data-bundle-id="duo-10"'), "Section renders first matching bundle");
+assert(sectionHtml.includes('data-bundle-id="trio-15"'), "Section renders second matching bundle");
+assert(sectionHtml.includes("Save 15%"), "Bundle card displays savings percentage badge");
+assert(
+  sectionHtml.includes('class="bundle-variant-select"'),
+  "Bundle card renders required variant selector"
+);
+assert(
+  sectionHtml.includes('href="../shop.html?box=test-salve#custom-box-section"'),
+  "Custom-box card links to shop.html with ?box=<id>#custom-box-section"
+);
+
+const teeSavings = build.getPdpBundleSavings(
+  byId["test-tee"],
+  fixtureBundles,
+  byId,
+  fixtureShop,
+  fixtureProducts,
+  {}
+);
+assert(teeSavings.bundles.length === 1, "Apparel product in a bundle still gets bundle card");
+assert(teeSavings.customBox === null, "Apparel product omits custom-box eligibility");
+
+const upgradeOnlySavings = build.getPdpBundleSavings(
+  byId["test-upgrade-only"],
+  fixtureBundles,
+  byId,
+  fixtureShop,
+  fixtureProducts,
+  {}
+);
+assert(
+  upgradeOnlySavings.customBox === null,
+  "Product with only upgraded open variants is excluded from customBox"
+);
+
+for (const omittedId of ["test-soldout", "test-comingsoon", "yallternative-gift-card"]) {
+  const s = build.getPdpBundleSavings(
+    byId[omittedId],
+    fixtureBundles,
+    byId,
+    fixtureShop,
+    fixtureProducts,
+    {}
+  );
+  assert(
+    s.bundles.length === 0 && s.customBox === null,
+    `Ineligible product '${omittedId}' gets zero bundles and no customBox`
+  );
+  assert(
+    build.renderPdpBundleJumpHtml(byId[omittedId], s) === "",
+    `Ineligible product '${omittedId}' omits jump link`
+  );
+  assert(
+    build.renderPdpBundlesSectionHtml(byId[omittedId], s, byId, {}) === "",
+    `Ineligible product '${omittedId}' omits #pdpBundlesSection`
+  );
+}
+
+/* 2. Verify generated products/*.html against live catalog rules */
+const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+const liveById = Object.fromEntries(catalog.products.map((p) => [p.id, p]));
+let eligibleChecked = 0;
+let omittedChecked = 0;
+
+for (const p of catalog.products) {
+  const htmlPath = path.join(ROOT, "products", p.id + ".html");
+  assert(fs.existsSync(htmlPath), `Generated PDP exists for ${p.id}`);
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const expected = build.getPdpBundleSavings(
+    p,
+    catalog.bundles,
+    liveById,
+    catalog.shop,
+    catalog.products,
+    {}
+  );
+  const shouldShow = expected.bundles.length > 0 || Boolean(expected.customBox);
+  if (shouldShow) {
+    eligibleChecked++;
+    assert(html.includes('class="pdp-bundle-jump"'), `${p.id}.html renders .pdp-bundle-jump`);
+    assert(html.includes('id="pdpBundlesSection"'), `${p.id}.html renders #pdpBundlesSection`);
+    assert(
+      html.indexOf('id="pdpDispatch"') < html.indexOf('class="pdp-bundle-jump"') &&
+        html.indexOf('class="pdp-bundle-jump"') < html.indexOf('class="pdp-blurb"'),
+      `${p.id}.html places jump link below buy box / dispatch and before blurb`
+    );
+    assert(
+      html.indexOf('class="pdp-info"') < html.indexOf('id="pdpBundlesSection"'),
+      `${p.id}.html places #pdpBundlesSection below .pdp-info`
+    );
+  } else {
+    omittedChecked++;
+    assert(!html.includes('class="pdp-bundle-jump"'), `${p.id}.html omits .pdp-bundle-jump`);
+    assert(!html.includes('id="pdpBundlesSection"'), `${p.id}.html omits #pdpBundlesSection`);
+  }
+}
+
+assert(eligibleChecked >= 10, `Checked ${eligibleChecked} eligible generated PDPs`);
+assert(omittedChecked >= 5, `Checked ${omittedChecked} omitted generated PDPs`);
+
+/* 3. Verify main.js hash regex and pdp.css rules */
+const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+assert(
+  mainSrc.includes("/^#(?:set|bundle)-([a-z0-9-]+)$/"),
+  "main.js showSetFromHash resolves both #set-<id> and #bundle-<id>"
+);
+
+const pdpCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
+for (const sel of [
+  ".pdp-bundle-jump",
+  ".pdp-bundles-section",
+  ".bundle-savings-badge",
+  ".pdp-custom-box-card",
+  ':root[data-theme="light"] .pdp-bundle-jump'
+]) {
+  assert(pdpCss.includes(sel), `pdp.css contains ${sel}`);
+}
+
+console.log(`\nPDP bundle unit tests: ${passed} passed, ${failed} failed.`);
+process.exit(failed ? 1 : 0);
