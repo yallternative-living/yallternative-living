@@ -1818,6 +1818,47 @@
     return attrEsc(JSON.stringify(vars));
   }
 
+  function i18nTplAttr(k, v, a) {
+    return (
+      " data-i18n-tpl" +
+      (a === 1 ? "-aria-label" : a || "") +
+      '="' +
+      k +
+      '"' +
+      (v ? ' data-i18n-vars="' + i18nVarsAttr(v) + '"' : "")
+    );
+  }
+
+  function i18nTr(k, v, fb) {
+    var t = typeof window !== "undefined" ? window.YL_T : null;
+    var r = typeof t === "function" ? t(k, v) : "";
+    return r && r !== k ? r : fb;
+  }
+
+  function variantAttrs(p, noVal) {
+    var v = p && p.variants;
+    var open = Array.isArray(v && v.options)
+      ? v.options.filter(function (o) {
+          return o && !o.soldOut;
+        })
+      : [];
+    if (!open.length) return "";
+    return (
+      ' data-item-custom1-name="' +
+      attrEsc(v.name || "Option") +
+      '" data-item-custom1-options="' +
+      attrEsc(
+        open
+          .map(function (o) {
+            var d = +o.priceDelta || 0;
+            return o.label + "[" + (d < 0 ? "-" : "+") + Math.abs(d).toFixed(2) + "]";
+          })
+          .join("|")
+      ) +
+      (noVal ? '"' : '" data-item-custom1-value="' + attrEsc(open[0].label) + '"')
+    );
+  }
+
   /* ---------- shared: "$20" for whole dollars, "$21.60" only when there are cents ----------
      Every product is priced in whole dollars; cents only arise from percentage
      bundle/box discounts, custom gift-card amounts and the totals that include
@@ -4837,6 +4878,12 @@
       attrEsc: attrEsc,
       cssAttrEsc: cssAttrEsc,
       i18nVarsAttr: i18nVarsAttr,
+      i18nTplAttr: i18nTplAttr,
+      i18nTr: i18nTr,
+      variantAttrs: variantAttrs,
+      onLang: function (fn) {
+        document.addEventListener("yl-language-changed", fn);
+      },
       formatMoney: formatMoney,
       pictureHTML: pictureHTML,
       wireReveal: wireReveal,
@@ -6235,6 +6282,23 @@
     }
   });
 
+  function formatBundleMissingError(option) {
+    return i18nTr(
+      "tpl.bundleMissingOption",
+      { option: option },
+      "Choose " + option + " before adding this set."
+    );
+  }
+
+  document.addEventListener("yl-language-changed", function () {
+    qsa(".bundle-card .bundle-variant-error:not([hidden])").forEach(function (err) {
+      var card = err.closest(".bundle-card");
+      var label =
+        card && card.querySelector(".bundle-variant-field.is-missing .bundle-variant-label");
+      err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
+    });
+  });
+
   document.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest ? e.target.closest(".bundle-add-btn") : null;
     if (!btn) return;
@@ -6253,8 +6317,7 @@
       });
       var label = sel.missing.querySelector(".bundle-variant-label");
       if (err) {
-        err.textContent =
-          "Choose " + (label ? label.textContent : "an option") + " before adding this set.";
+        err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
         err.hidden = false;
       }
       var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
@@ -15520,6 +15583,12 @@
     return make({
       qsa: qsa,
       attrEsc: attrEsc,
+      i18nTplAttr: i18nTplAttr,
+      i18nTr: i18nTr,
+      variantAttrs: variantAttrs,
+      onLang: function (fn) {
+        document.addEventListener("yl-language-changed", fn);
+      },
       rootAbsLink: rootAbsLink,
       rootAbsImage: rootAbsImage,
       getProductMap: getProductMap,

@@ -74,6 +74,12 @@
 
   function buildBannerModel(ctx) {
     if (!ctx || ctx.siteConf().enablePromoCodes === false) return null;
+    var tr =
+      typeof ctx.tr === "function"
+        ? ctx.tr
+        : function (k, v, fb) {
+            return fb;
+          };
     var s = ctx.state;
     var applied = s.appliedPromo;
     var pending = ctx.pendingPromo();
@@ -101,8 +107,16 @@
           key: applied.code + ":minimum:" + minCents,
           text:
             remCents > 0
-              ? "Add " + formatMoney(remCents / 100) + " more (" + minStr + " minimum) to apply."
-              : "Needs a subtotal of at least " + minStr + " to apply."
+              ? tr(
+                  "tpl.promoBannerAddMore",
+                  { amount: formatMoney(remCents / 100), min: minStr },
+                  "Add " + formatMoney(remCents / 100) + " more (" + minStr + " minimum) to apply."
+                )
+              : tr(
+                  "tpl.promoBannerNeedsMin",
+                  { min: minStr },
+                  "Needs a subtotal of at least " + minStr + " to apply."
+                )
         };
       }
       return {
@@ -110,7 +124,13 @@
         state: "applied",
         key: applied.code + ":applied",
         text:
-          discount > 0 ? "Applied (" + formatMoney(discount) + " off)." : "Applied to your order."
+          discount > 0
+            ? tr(
+                "tpl.promoBannerAppliedOff",
+                { amount: formatMoney(discount) },
+                "Applied (" + formatMoney(discount) + " off)."
+              )
+            : tr("promo.bannerApplied", null, "Applied to your order.")
       };
     }
 
@@ -133,19 +153,27 @@
         key: pending + ":minimum:" + pendingMinCents,
         text:
           shortfallCents > 0
-            ? "Add " +
-              formatMoney(shortfallCents / 100) +
-              " more (" +
-              thresholdStr +
-              " minimum) to apply."
-            : "Saved (" + thresholdStr + " minimum) — applies automatically."
+            ? tr(
+                "tpl.promoBannerAddMore",
+                { amount: formatMoney(shortfallCents / 100), min: thresholdStr },
+                "Add " +
+                  formatMoney(shortfallCents / 100) +
+                  " more (" +
+                  thresholdStr +
+                  " minimum) to apply."
+              )
+            : tr(
+                "tpl.promoBannerSavedMin",
+                { min: thresholdStr },
+                "Saved (" + thresholdStr + " minimum) — applies automatically."
+              )
       };
     }
     return {
       code: pending,
       state: "staged",
       key: pending + ":staged",
-      text: "Saved — applies automatically when you add an item."
+      text: tr("promo.bannerSaved", null, "Saved — applies automatically when you add an item.")
     };
   }
 
@@ -217,7 +245,12 @@
     var dismissBtn = document.createElement("button");
     dismissBtn.type = "button";
     dismissBtn.className = "yl-promo-banner-dismiss";
-    dismissBtn.setAttribute("aria-label", "Dismiss promo banner");
+    dismissBtn.setAttribute(
+      "aria-label",
+      typeof ctx.tr === "function"
+        ? ctx.tr("promo.bannerDismiss", null, "Dismiss promo banner")
+        : "Dismiss promo banner"
+    );
     dismissBtn.textContent = "\u00d7";
     dismissBtn.addEventListener("click", function () {
       writeDismissed(model.key);
@@ -233,13 +266,29 @@
     return model;
   }
 
-  function stagedDetail(minCents, subCents) {
-    if (!(minCents > 0)) return "Saved — applies automatically when eligible.";
+  function stagedDetail(minCents, subCents, tr) {
+    var t =
+      typeof tr === "function"
+        ? tr
+        : function (k, v, fb) {
+            return fb;
+          };
+    if (!(minCents > 0)) {
+      return t("promo.stagedEligible", null, "Saved — applies automatically when eligible.");
+    }
     var shortfall = Math.max(0, minCents - subCents);
     var minStr = formatMoney(minCents / 100);
     return shortfall > 0
-      ? "Add " + formatMoney(shortfall / 100) + " more (" + minStr + " minimum)."
-      : "This code needs a subtotal of at least " + minStr + ".";
+      ? t(
+          "tpl.promoStagedAddMore",
+          { amount: formatMoney(shortfall / 100), min: minStr },
+          "Add " + formatMoney(shortfall / 100) + " more (" + minStr + " minimum)."
+        )
+      : t(
+          "tpl.promoMinimum",
+          { amount: minStr },
+          "This code needs a subtotal of at least " + minStr + "."
+        );
   }
 
   function failDrawer(ctx, code, reason, data) {
@@ -294,15 +343,16 @@
     var buying = buyingGC(s.items);
     if (!s.items.length || buying) {
       ctx.pendingPromo(code);
-      ctx.showNotice(
-        buying
-          ? ctx.promoGiftCardPurchaseNotice()
-          : ctx.tr(
-              "tpl.promoSaved",
-              { code: code },
-              "Promo code " + code + " saved — applies when you add an item."
-            )
-      );
+      if (buying) {
+        ctx.showNotice(ctx.promoGiftCardPurchaseNotice());
+      } else {
+        var savedSpec = [
+          "tpl.promoSaved",
+          { code: code },
+          "Promo code " + code + " saved — applies when you add an item."
+        ];
+        ctx.showNotice(ctx.tr.apply(null, savedSpec), savedSpec);
+      }
       return Promise.resolve(false);
     }
     var fail = function (reason, data) {
@@ -315,19 +365,19 @@
       .then(function (data) {
         if (ctx.applyPromoCode(data)) {
           var off = ctx.promoDiscountFor(s.appliedPromo, ctx.subtotal(s.items));
-          ctx.showNotice(
+          var appliedSpec =
             off > 0
-              ? ctx.tr(
+              ? [
                   "tpl.promoApplied",
                   { code: s.appliedPromo.code, amount: formatMoney(off) },
                   "Promo code " + s.appliedPromo.code + " applied (" + formatMoney(off) + " off)"
-                )
-              : ctx.tr(
+                ]
+              : [
                   "tpl.promoAppliedSimple",
                   { code: s.appliedPromo.code },
                   "Promo code " + s.appliedPromo.code + " applied."
-                )
-          );
+                ];
+          ctx.showNotice(ctx.tr.apply(null, appliedSpec), appliedSpec);
           return true;
         }
         var reason = ctx.promoReasonClass(data && data.reason);

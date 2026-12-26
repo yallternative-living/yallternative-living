@@ -12,15 +12,7 @@
       p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
     discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
     CHECK_SVG =
-      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
-    optStr = (opts) =>
-      opts
-        .filter((o) => o && !o.soldOut)
-        .map((o) => {
-          var d = +o.priceDelta || 0;
-          return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
-        })
-        .join("|");
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
@@ -32,6 +24,10 @@
     attrEsc,
     cssAttrEsc,
     i18nVarsAttr,
+    i18nTplAttr,
+    i18nTr,
+    variantAttrs,
+    onLang,
     formatMoney,
     pictureHTML,
     wireReveal,
@@ -44,6 +40,8 @@
     quizParamName,
     onStockChange
   }) => {
+    var tpl = i18nTplAttr || (() => ""),
+      tr = i18nTr || ((k, v, fb) => fb);
     var initCustomBox = () => {
       var section = byId("custom-box-section");
       var card = byId("customBoxCard");
@@ -128,13 +126,17 @@
             if (!hasVariants(p)) return "";
             var variantName = p.variants.name || "Option";
             var open = boxOpenOptions(p);
+            var vLbl =
+              tpl("tpl.bundleVariantLabel", { product: p.name, variant: variantName }) +
+              ">" +
+              attrEsc(p.name) +
+              " \u2014 " +
+              attrEsc(variantName);
             if (open.length === 1) {
               return (
-                '<p class="custom-box-choice-fixed">' +
-                attrEsc(p.name) +
-                " \u2014 " +
-                attrEsc(variantName) +
-                ": <strong>" +
+                '<p class="custom-box-choice-fixed"><span' +
+                vLbl +
+                "</span>: <strong>" +
                 attrEsc(open[0].label + formatDelta(open[0].priceDelta)) +
                 "</strong></p>"
               );
@@ -165,12 +167,8 @@
               '<fieldset class="bundle-variant-field pdp-variant-group custom-box-choice-group" data-product-id="' +
               attrEsc(p.id) +
               '" data-required="true">' +
-              '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
-              i18nVarsAttr({ product: p.name, variant: variantName }) +
-              '">' +
-              attrEsc(p.name) +
-              " \u2014 " +
-              attrEsc(variantName) +
+              '<legend class="bundle-variant-label"' +
+              vLbl +
               "</legend>" +
               options +
               "</fieldset>"
@@ -206,41 +204,50 @@
         };
 
       var summaryHTML = () => {
-        var count = chosen.length;
-        var full = fullPrice();
-        var discounted = boxPrice();
-        var saving = Math.round((full - discounted) * 100) / 100;
+        var count = chosen.length,
+          full = fullPrice(),
+          discounted = boxPrice(),
+          saving = Math.round((full - discounted) * 100) / 100,
+          sv = formatMoney(saving),
+          rem = minItems - count;
         if (!count) {
           return (
-            '<span class="custom-box-empty-msg">Nothing picked yet. Select at least ' +
+            '<span class="custom-box-empty-msg"' +
+            tpl("tpl.boxEmpty", { min: minItems }) +
+            ">Nothing picked yet. Select at least " +
             minItems +
             " items to unlock discount.</span>"
           );
         }
         return (
-          '<span class="custom-box-count-pill">' +
+          '<span class="custom-box-count-pill"' +
+          tpl("tpl.boxCnt", { count, max: maxItems }) +
+          ">" +
           count +
           " of " +
           maxItems +
-          " chosen</span> " +
+          ' chosen</span> <span class="custom-box-price-tag">' +
           (count >= minItems
-            ? '<span class="custom-box-price-tag"><s class="custom-box-full-price">' +
+            ? '<s class="custom-box-full-price">' +
               formatMoney(full) +
               "</s> <strong>" +
               formatMoney(discounted) +
               "</strong></span>" +
               (saving > 0
-                ? ' <span class="custom-box-saving">Save ' +
-                  formatMoney(saving) +
+                ? ' <span class="custom-box-saving"' +
+                  tpl("tpl.boxSave", { amount: sv, pct }) +
+                  ">Save " +
+                  sv +
                   " (" +
                   pct +
                   "% off)</span>"
                 : "")
-            : '<span class="custom-box-price-tag"><strong>' +
+            : "<strong>" +
               formatMoney(full) +
-              "</strong></span>" +
-              ' <span class="custom-box-saving">Pick ' +
-              (minItems - count) +
+              '</strong></span> <span class="custom-box-saving"' +
+              tpl("tpl.boxMore", { count: rem, pct }) +
+              ">Pick " +
+              rem +
               " more to unlock " +
               pct +
               "% off</span>")
@@ -266,21 +273,25 @@
               "</span>";
           } else {
             trackerHtml +=
-              '<span class="custom-box-slot' +
-              (s < minItems ? " is-required" : " is-optional") +
-              '">' +
-              (s < minItems ? "+ Item " + (s + 1) : "+ Optional") +
-              "</span>";
+              s < minItems
+                ? '<span class="custom-box-slot is-required"' +
+                  tpl("tpl.boxSlot", { n: s + 1 }) +
+                  ">+ Item " +
+                  (s + 1) +
+                  "</span>"
+                : '<span class="custom-box-slot is-optional">+ Optional</span>';
           }
         }
 
+        var rangeStr = minItems + (maxItems > minItems ? "\u2013" + maxItems : "");
         card.innerHTML =
           '<div class="custom-box-head">' +
           '<span class="eyebrow custom-box-badge">Build Your Own Box</span>' +
           '<h2 id="customBoxHeading">Pick &amp; Mix Your Box</h2>' +
-          '<p class="muted">Choose any ' +
-          minItems +
-          (maxItems > minItems ? "&ndash;" + maxItems : "") +
+          '<p class="muted"' +
+          tpl("tpl.boxSub", { range: rangeStr, pct }) +
+          ">Choose any " +
+          rangeStr +
           " handcrafted goods and unlock " +
           pct +
           "% off your entire custom bundle." +
@@ -331,7 +342,9 @@
                 boxItemId +
                 '" name="custom_box_items" value="' +
                 attrEsc(p.id) +
-                '" aria-label="Include ' +
+                '"' +
+                tpl("tpl.boxInc", { product: p.name }, 1) +
+                ' aria-label="Include ' +
                 attrEsc(p.name) +
                 '"' +
                 (isOn ? " checked" : "") +
@@ -390,6 +403,18 @@
         again?.focus({ preventScroll: true });
       });
 
+      var setMissingErr = (w) => {
+        var err = qs(card, ".custom-box-choice-error");
+        if (!err) return;
+        var vn = w.variants.name || "an option";
+        err.textContent = tr(
+          "tpl.boxMiss",
+          { product: w.name, variant: vn },
+          "Choose " + w.name + " \u2014 " + vn + " before adding this box."
+        );
+        err.hidden = false;
+      };
+
       card.addEventListener("click", (e) => {
         if (!e.target.closest("#customBoxAdd")) return;
         if (chosen.length < minItems || chosen.length > maxItems) return;
@@ -405,15 +430,7 @@
           qsa(card, ".custom-box-choice-group").forEach((g) => {
             g.classList.toggle("is-missing", !choices[g.getAttribute("data-product-id")]);
           });
-          if (err) {
-            err.textContent =
-              "Choose " +
-              waiting.name +
-              " \u2014 " +
-              (waiting.variants.name || "an option") +
-              " before adding this box.";
-            err.hidden = false;
-          }
+          setMissingErr(waiting);
           var target = err || grp;
           target?.scrollIntoView?.({ block: "end" });
           var firstRadio = grp && qs(grp, 'input[type="radio"]:not(:disabled)');
@@ -430,6 +447,12 @@
         chosen = [];
         choices = {};
         render();
+      });
+
+      onLang?.(() => {
+        var err = qs(card, ".custom-box-choice-error"),
+          w = err && !err.hidden && missingChoice();
+        if (w) setMissingErr(w);
       });
 
       /* The live count lands after the list is drawn. A product that has just
@@ -543,20 +566,7 @@
         isArr(p?.variants?.options) &&
         p.variants.options.filter((o) => o && !o.soldOut).length > 1;
 
-      var quizVariantAttrs = (p) => {
-        var v = p?.variants;
-        var open = isArr(v?.options) ? v.options.filter((o) => o && !o.soldOut) : [];
-        if (!open.length) return "";
-        return (
-          ' data-item-custom1-name="' +
-          attrEsc(v.name || "Option") +
-          '" data-item-custom1-options="' +
-          attrEsc(optStr(v.options)) +
-          '" data-item-custom1-value="' +
-          attrEsc(open[0].label) +
-          '"'
-        );
-      };
+      var quizVariantAttrs = variantAttrs || (() => "");
       var results = byId("quiz-results-container");
       var resetBtn = byId("start-apothecary-quiz-btn");
 
@@ -1009,23 +1019,18 @@
             : bundleVariantMembers.length
               ? '<a class="btn btn-primary btn-block" href="' +
                 attrEsc(quizItemHref(match)) +
-                '" data-i18n-tpl="tpl.chooseOptionsAdd" data-i18n-vars="' +
-                i18nVarsAttr({ price: formatMoney(recPrice) }) +
-                '">Choose Options &amp; Add (' +
+                '"' +
+                tpl("tpl.chooseOptionsAdd", { price: formatMoney(recPrice) }) +
+                ">Choose Options &amp; Add (" +
                 formatMoney(recPrice) +
                 ")</a>"
-              : needsChoice
-                ? '<button type="button" class="btn btn-primary btn-block quiz-rec-add"' +
-                  addAttrs +
-                  ' data-item-custom1-name="' +
-                  attrEsc(match.variants.name || "Option") +
-                  '" data-item-custom1-options="' +
-                  attrEsc(optStr(match.variants.options)) +
-                  '" aria-describedby="quizRecHint">Add to Cart</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
-                : '<button type="button" class="btn btn-primary btn-block quiz-rec-add yl-add-item"' +
-                  addAttrs +
-                  quizVariantAttrs(match) +
-                  ">Add to Cart</button>";
+              : '<button type="button" class="btn btn-primary btn-block quiz-rec-add' +
+                (needsChoice
+                  ? '"' +
+                    addAttrs +
+                    quizVariantAttrs(match, 1) +
+                    ' aria-describedby="quizRecHint">Add to Cart</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
+                  : ' yl-add-item"' + addAttrs + quizVariantAttrs(match) + ">Add to Cart</button>");
           var recPriceHtml = itemPriceHtml(match, recPrice);
           var runnersHtml = scored
             .filter((r) => r.item !== match && r.score > 0 && !isOff(r.item))
@@ -1165,14 +1170,13 @@
       var tokens = cartStr.split(",");
       var items = [];
       var lostDetails = [];
-      var addLost = (id, name, requestedVariant, reason) => {
+      var addLost = (id, name, requestedVariant, reason) =>
         lostDetails.push({
           id: id || "",
           name: name || "",
           requestedVariant: requestedVariant || "",
           reason: reason || "unavailable"
         });
-      };
       tokens.forEach((t) => {
         var token = t.trim();
         if (!token) return;
@@ -1263,10 +1267,10 @@
           image: product.image || "",
           category: product.category || "",
           variantName: variantLabel ? product.variants?.name || "Option" : "",
-          variantLabel: variantLabel,
-          variantDelta: variantDelta,
-          maxQty: maxQty,
-          qty: qty
+          variantLabel,
+          variantDelta,
+          maxQty,
+          qty
         });
       });
       items.lostDetails = lostDetails;

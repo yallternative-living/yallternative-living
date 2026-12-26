@@ -9373,9 +9373,9 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       '" data-variant-name="' +
       escapeHtml(vName) +
       '">\n' +
-      '            <span class="pdp-sticky-variant-trigger-text">' +
+      '            <span class="pdp-sticky-variant-trigger-text"><span>' +
       escapeHtml(vName) +
-      ': <strong class="pdp-sticky-variant-value">' +
+      '</span>: <strong class="pdp-sticky-variant-value">' +
       escapeHtml(initialLabel) +
       "</strong></span>\n" +
       '            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>\n' +
@@ -12620,7 +12620,9 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
   }
   const catHeaderHtml =
     o.showSavingsBadge && discountPct > 0
-      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge">Save ' +
+      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge" data-i18n-tpl="tpl.bundleSavePct" data-i18n-vars="' +
+        escapeHtml(JSON.stringify({ pct: discountPct })) +
+        '">Save ' +
         discountPct +
         "%</span></div>"
       : '<span class="card-cat">Gift Set</span>';
@@ -12628,7 +12630,7 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
   const shopLinkHtml = o.showShopLink
     ? '<a class="pdp-bundle-shop-link" href="../shop.html#set-' +
       escapeHtml(b.id) +
-      '">View in Gift Sets</a>'
+      '" data-i18n-tpl="pdp.viewInGiftSets">View in Gift Sets</a>'
     : "";
   return (
     '        <article class="card bundle-card' +
@@ -12818,26 +12820,47 @@ function renderPdpBundleJumpHtml(product, savings) {
   const boxPct = customBox ? customBox.discountPercent : 0;
 
   let text;
+  let tplKey;
+  let tplVars;
   if (bundles.length && customBox) {
     const topPct = Math.max(maxBundlePct, boxPct);
     const hasRange = maxBundlePct !== minBundlePct || (boxPct > 0 && boxPct !== topPct);
     const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
     text = "Save " + (hasRange ? "up to " : "") + topPct + "% in " + setPhrase + " or a custom box";
+    tplKey = hasRange
+      ? bundles.length === 1
+        ? "tpl.pdpJumpUpToOneOrBox"
+        : "tpl.pdpJumpUpToManyOrBox"
+      : bundles.length === 1
+        ? "tpl.pdpJumpOneOrBox"
+        : "tpl.pdpJumpManyOrBox";
+    tplVars = bundles.length === 1 ? { pct: topPct } : { pct: topPct, count: bundles.length };
   } else if (bundles.length) {
+    const hasRange = maxBundlePct !== minBundlePct;
     const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
-    text =
-      "Save " +
-      (maxBundlePct !== minBundlePct ? "up to " : "") +
-      maxBundlePct +
-      "% in " +
-      setPhrase;
+    text = "Save " + (hasRange ? "up to " : "") + maxBundlePct + "% in " + setPhrase;
+    tplKey = hasRange
+      ? bundles.length === 1
+        ? "tpl.pdpJumpUpToOne"
+        : "tpl.pdpJumpUpToMany"
+      : bundles.length === 1
+        ? "tpl.pdpJumpOne"
+        : "tpl.pdpJumpMany";
+    tplVars =
+      bundles.length === 1 ? { pct: maxBundlePct } : { pct: maxBundlePct, count: bundles.length };
   } else {
     text = "Save " + boxPct + "% in a Pick & Mix custom box";
+    tplKey = "tpl.pdpJumpBox";
+    tplVars = { pct: boxPct };
   }
 
   return (
     '        <a class="pdp-bundle-jump" href="#pdpBundlesSection">' +
-    "<span>" +
+    '<span data-i18n-tpl="' +
+    tplKey +
+    '" data-i18n-vars="' +
+    escapeHtml(JSON.stringify(tplVars)) +
+    '">' +
     escapeHtml(text) +
     "</span>" +
     '<svg class="pdp-bundle-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>' +
@@ -12880,12 +12903,22 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
       '<div class="card-body">' +
       '<div class="pdp-bundle-cat-row">' +
       '<span class="card-cat">Build Your Own Box</span>' +
-      '<span class="bundle-savings-badge">Save ' +
+      '<span class="bundle-savings-badge" data-i18n-tpl="tpl.bundleSavePct" data-i18n-vars="' +
+      escapeHtml(JSON.stringify({ pct: customBox.discountPercent })) +
+      '">Save ' +
       customBox.discountPercent +
       "%</span>" +
       "</div>" +
-      "<h3>Pick &amp; Mix Custom Box</h3>" +
-      "<p>Start your " +
+      '<h3 data-i18n-tpl="pdp.customBoxTitle">Pick &amp; Mix Custom Box</h3>' +
+      '<p data-i18n-tpl="tpl.pdpCustomBoxDesc" data-i18n-vars="' +
+      escapeHtml(
+        JSON.stringify({
+          range: rangeText,
+          product: product.name,
+          pct: customBox.discountPercent
+        })
+      ) +
+      '">Start your ' +
       escapeHtml(rangeText) +
       "-item box with " +
       escapeHtml(product.name) +
@@ -12895,7 +12928,7 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
       '<div class="card-foot">' +
       '<a class="btn btn-secondary btn-sm pdp-custom-box-link" href="' +
       escapeHtml(boxHref) +
-      '">Start Custom Box</a>' +
+      '" data-i18n-tpl="pdp.startCustomBox">Start Custom Box</a>' +
       "</div>" +
       "</div>" +
       "</article>";
@@ -12916,15 +12949,33 @@ function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
           " with companion apothecary goods in a Pick & Mix custom box for " +
           customBox.discountPercent +
           "% off.";
+  const subKey =
+    bundles.length && customBox
+      ? "tpl.pdpBundlesSubBoth"
+      : bundles.length
+        ? "tpl.pdpBundlesSubSets"
+        : "tpl.pdpBundlesSubBox";
+  const subVars =
+    bundles.length && customBox
+      ? { product: product.name }
+      : bundles.length
+        ? { product: product.name }
+        : { product: product.name, pct: customBox.discountPercent };
 
   return (
     '    <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">\n' +
     '      <div class="pdp-bundles-header">\n' +
-    '        <span class="eyebrow">Bundle &amp; Save</span>\n' +
-    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title">Save on ' +
+    '        <span class="eyebrow" data-i18n-tpl="pdp.bundleAndSave">Bundle &amp; Save</span>\n' +
+    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title" data-i18n-tpl="tpl.pdpSaveOn" data-i18n-vars="' +
+    escapeHtml(JSON.stringify({ product: product.name })) +
+    '">Save on ' +
     escapeHtml(product.name) +
     "</h2>\n" +
-    '        <p class="pdp-bundles-sub">' +
+    '        <p class="pdp-bundles-sub" data-i18n-tpl="' +
+    subKey +
+    '" data-i18n-vars="' +
+    escapeHtml(JSON.stringify(subVars)) +
+    '">' +
     escapeHtml(subtitle) +
     "</p>\n" +
     "      </div>\n" +

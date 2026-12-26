@@ -4606,7 +4606,7 @@
         ? promoGiftCardPurchaseNotice()
         : !promo
           ? pb
-            ? pb.stagedDetail(minCents, Math.round(subtotal(state.items) * 100))
+            ? pb.stagedDetail(minCents, Math.round(subtotal(state.items) * 100), tr)
             : ""
           : minCents > 0 && !(promoDiscount > 0)
             ? tr(
@@ -5037,6 +5037,7 @@
     document.addEventListener("yl-language-changed", () => {
       if (state.storageNotice && state.noticeSpec) state.storageNotice = tr(...state.noticeSpec);
       if (drawerIsOpen) render();
+      if (state.appliedPromo || pendingPromo()) syncPromoBanner();
     });
 
     // Add to Cart (buttons keep their existing classes/attributes --

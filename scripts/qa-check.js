@@ -7346,6 +7346,84 @@ section("Localization: dictionary coverage");
         "tpl.reviewsFilterProduct",
         "tpl.reviewsFilterRating"
       ]
+    },
+    {
+      surface: "Promo banner and staged promo detail (promo-banner.js)",
+      file: "assets/js/promo-banner.js",
+      keys: [
+        "promo.bannerApplied",
+        "promo.bannerDismiss",
+        "promo.bannerSaved",
+        "promo.stagedEligible",
+        "tpl.promoBannerAddMore",
+        "tpl.promoBannerAppliedOff",
+        "tpl.promoBannerNeedsMin",
+        "tpl.promoBannerSavedMin",
+        "tpl.promoStagedAddMore",
+        "tpl.promoMinimum"
+      ]
+    },
+    {
+      surface: "Product comparison tray and modal (product-compare.js)",
+      file: "assets/js/product-compare.js",
+      keys: [
+        "compare.compare",
+        "compare.comparing",
+        "compare.full",
+        "tpl.cmpBtn",
+        "tpl.cmpBtnOn",
+        "tpl.cmpCnt",
+        "tpl.cmpPick",
+        "tpl.cmpRev1",
+        "tpl.cmpRevN",
+        "tpl.cmpRm",
+        "tpl.cmpSold",
+        "tpl.cmpVar"
+      ]
+    },
+    {
+      surface: "Custom box builder (shop-tools.js)",
+      file: "assets/js/shop-tools.js",
+      keys: [
+        "tpl.boxCnt",
+        "tpl.boxEmpty",
+        "tpl.boxInc",
+        "tpl.boxMiss",
+        "tpl.boxMore",
+        "tpl.boxSave",
+        "tpl.boxSlot",
+        "tpl.boxSub"
+      ]
+    },
+    {
+      surface: "PDP bundles and custom-box callout (build-site-data.js)",
+      file: "scripts/build-site-data.js",
+      keys: [
+        "pdp.bundleAndSave",
+        "pdp.customBoxTitle",
+        "pdp.startCustomBox",
+        "pdp.viewInGiftSets",
+        "tpl.bundleSavePct",
+        "tpl.pdpBundlesSubBoth",
+        "tpl.pdpBundlesSubBox",
+        "tpl.pdpBundlesSubSets",
+        "tpl.pdpCustomBoxDesc",
+        "tpl.pdpJumpBox",
+        "tpl.pdpJumpMany",
+        "tpl.pdpJumpManyOrBox",
+        "tpl.pdpJumpOne",
+        "tpl.pdpJumpOneOrBox",
+        "tpl.pdpJumpUpToMany",
+        "tpl.pdpJumpUpToManyOrBox",
+        "tpl.pdpJumpUpToOne",
+        "tpl.pdpJumpUpToOneOrBox",
+        "tpl.pdpSaveOn"
+      ]
+    },
+    {
+      surface: "Bundle missing-option alert (main.js)",
+      file: "assets/js/main.js",
+      keys: ["tpl.bundleMissingOption"]
     }
   ];
 
