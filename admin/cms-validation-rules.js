@@ -33,6 +33,18 @@
         })()
       : null);
 
+  var workshopUtils =
+    (root && root.YL_WORKSHOP_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/workshop-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   var searchQueryPolicy =
     (root && root.SearchQueryPolicy) ||
     (typeof require === "function"
@@ -44,6 +56,35 @@
           }
         })()
       : null);
+
+  function safeLinkUrl(url) {
+    if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
+      return sharedUtils.safeLinkUrl(url);
+    }
+    // eslint-disable-next-line no-control-regex
+    var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
+    var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+    return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
+  }
+
+  function workshopSpotsGiven(v) {
+    if (workshopUtils && typeof workshopUtils.workshopSpotsGiven === "function") {
+      return workshopUtils.workshopSpotsGiven(v);
+    }
+    return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
+  }
+
+  function workshopSellsOnSite(w) {
+    if (workshopUtils && typeof workshopUtils.workshopSellsOnSite === "function") {
+      return workshopUtils.workshopSellsOnSite(w);
+    }
+    if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
+      return false;
+    }
+    var p = +w.price;
+    var s = +w.spots;
+    return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
+  }
 
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
@@ -1494,6 +1535,145 @@
     var workshops = Array.isArray(events.workshops) ? events.workshops : [];
     for (var j = 0; j < workshops.length; j++) {
       checkEvent(workshops[j], "workshop", "workshops", j);
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 10b: Workshop ticketing completeness, value validity, and external link
+   * override diagnostics (aligned with assets/js/workshop-utils.js).
+   */
+  function validateWorkshopTicketing(events) {
+    var issues = [];
+    if (!events || typeof events !== "object") return issues;
+
+    function checkWorkshop(w, listKey, idx) {
+      if (!w || typeof w !== "object") return;
+      var label = w.name || w.id || "(no name)";
+      var pathPrefix = listKey + "." + idx;
+
+      var priceGiven =
+        typeof w.price === "number" || (typeof w.price === "string" && w.price.trim() !== "");
+      var priceNum = Number(w.price);
+      var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+
+      var spotsGiven = workshopSpotsGiven(w.spots);
+      var spotsNum = Number(w.spots);
+      var validSpots = spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
+
+      var rawUrl = typeof w.ticketUrl === "string" ? w.ticketUrl.trim() : "";
+      var hasUrl = rawUrl !== "";
+      var safeUrl = hasUrl ? safeLinkUrl(rawUrl) : "";
+
+      if (priceGiven && !validPrice) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-price-invalid",
+            "error",
+            'Workshop "' + label + '" -> Ticket price ($)',
+            pathPrefix + ".price",
+            'Workshop "' +
+              label +
+              '" has an invalid Ticket price (' +
+              JSON.stringify(w.price) +
+              "). Ticket price must be greater than 0.",
+            "Enter a price above 0 (for example, 60), or leave Ticket price blank while tickets are not on sale yet."
+          )
+        );
+      }
+
+      if (spotsGiven && !validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-spots-invalid",
+            "error",
+            'Workshop "' + label + '" -> Tickets available',
+            pathPrefix + ".spots",
+            'Workshop "' +
+              label +
+              '" has an invalid Tickets available count (' +
+              JSON.stringify(w.spots) +
+              "). Tickets available must be a whole number 0 or greater.",
+            "Enter a whole number 0 or greater (0 means sold out), or leave Tickets available blank while tickets are not on sale yet."
+          )
+        );
+      }
+
+      if (hasUrl && !safeUrl) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-url-unsafe",
+            "error",
+            'Workshop "' + label + '" -> Outside ticket link',
+            pathPrefix + ".ticketUrl",
+            'Workshop "' +
+              label +
+              '" has an unsupported Outside ticket link (' +
+              JSON.stringify(rawUrl) +
+              "). Only https://, http://, or mailto: links are allowed.",
+            "Use a full https:// link (for example, https://checkout.square.site/...), or clear Outside ticket link to sell tickets on this website."
+          )
+        );
+      }
+
+      if (workshopSellsOnSite(w)) return;
+
+      if (hasUrl && safeUrl && validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-external-overrides-spots",
+            "warning",
+            'Workshop "' + label + '" -> Outside ticket link',
+            pathPrefix + ".ticketUrl",
+            'Workshop "' +
+              label +
+              '" has both Outside ticket link and Tickets available filled in -- the outside link overrides and disables on-site checkout.',
+            "Clear Outside ticket link to sell tickets on this website, or clear Tickets available to sell exclusively through the external link."
+          )
+        );
+        return;
+      }
+
+      if (!hasUrl && validPrice && !spotsGiven) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-missing-spots",
+            "warning",
+            'Workshop "' + label + '" -> Tickets available',
+            pathPrefix + ".spots",
+            'Workshop "' +
+              label +
+              '" has a Ticket price but no Tickets available -- on-site checkout is disabled and the card shows "Tickets coming soon" until both are filled in.',
+            'Fill in Tickets available to enable on-site checkout, add an Outside ticket link for external sales, or leave both blank for a "Tickets coming soon" announcement.'
+          )
+        );
+      } else if (!hasUrl && !priceGiven && validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-missing-price",
+            "warning",
+            'Workshop "' + label + '" -> Ticket price ($)',
+            pathPrefix + ".price",
+            'Workshop "' +
+              label +
+              '" has Tickets available but no Ticket price -- on-site checkout is disabled and the card shows "Tickets coming soon" until both are filled in.',
+            'Fill in Ticket price ($) to enable on-site checkout, or clear Tickets available for a "Tickets coming soon" announcement.'
+          )
+        );
+      }
+    }
+
+    var workshops = Array.isArray(events.workshops) ? events.workshops : [];
+    for (var i = 0; i < workshops.length; i++) {
+      checkWorkshop(workshops[i], "workshops", i);
+    }
+
+    var upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
+    for (var j = 0; j < upcoming.length; j++) {
+      if (upcoming[j] && upcoming[j].kind === "workshop") {
+        checkWorkshop(upcoming[j], "upcoming", j);
+      }
     }
 
     return issues;
@@ -3508,7 +3688,7 @@
     } else if (target === "storeConfig") {
       issues = validateStoreConfig(data, context);
     } else if (target === "events") {
-      issues = validateEventDateRanges(data);
+      issues = [].concat(validateEventDateRanges(data)).concat(validateWorkshopTicketing(data));
     } else if (target === "content") {
       issues = validateContent(data, context);
     } else if (target === "journal") {
@@ -3569,6 +3749,7 @@
     validateVolumePricing: validateVolumePricing,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
+    validateWorkshopTicketing: validateWorkshopTicketing,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
     validateSocialFeed: validateSocialFeed,

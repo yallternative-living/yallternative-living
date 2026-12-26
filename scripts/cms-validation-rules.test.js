@@ -25,9 +25,17 @@ console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---"
 {
   const src = fs.readFileSync(path.join(ROOT, "admin/cms-validation-rules.js"), "utf8");
   const policySrc = fs.readFileSync(path.join(ROOT, "admin/search-query-policy.js"), "utf8");
+  const workshopUtilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/workshop-utils.js"), "utf8");
   const sandbox = { window: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(workshopUtilsSrc, sandbox);
   vm.runInNewContext(policySrc, sandbox);
   vm.runInNewContext(src, sandbox);
+  assert(
+    sandbox.window.YL_WORKSHOP_UTILS &&
+      typeof sandbox.window.YL_WORKSHOP_UTILS.workshopSellsOnSite === "function",
+    "assets/js/workshop-utils.js must attach YL_WORKSHOP_UTILS to window in browsers"
+  );
   assert(
     sandbox.window.SearchQueryPolicy &&
       typeof sandbox.window.SearchQueryPolicy.containsPhrase === "function",
@@ -35,8 +43,15 @@ console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---"
   );
   assert(
     sandbox.window.CmsValidationRules &&
-      typeof sandbox.window.CmsValidationRules.validateEntry === "function",
-    "admin/cms-validation-rules.js must attach CmsValidationRules to window in browsers"
+      typeof sandbox.window.CmsValidationRules.validateEntry === "function" &&
+      typeof sandbox.window.CmsValidationRules.validateWorkshopTicketing === "function",
+    "admin/cms-validation-rules.js must attach CmsValidationRules (including validateWorkshopTicketing) to window in browsers"
+  );
+  assert(
+    sandbox.window.CmsValidationRules.validateWorkshopTicketing({
+      workshops: [{ name: "Browser Workshop", price: 60 }]
+    }).some((i) => i.ruleId === "workshop-ticket-missing-spots" && i.severity === "warning"),
+    "Browser window.CmsValidationRules.validateWorkshopTicketing must flag missing spots as a warning"
   );
   assert(
     sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
@@ -601,6 +616,267 @@ const SAMPLE_CONTEXT = {
       })
       .some((i) => i.ruleId === "event-date-order"),
     "Workshop with endDate < date fails"
+  );
+}
+
+// Rule 10b: Workshop ticketing validation (valid, advisory warnings, blocking errors)
+{
+  // Valid combinations: zero errors and zero warnings
+  const validEventsCases = [
+    {
+      label: "Active on-site workshop (price + spots)",
+      workshop: { name: "On-Site Class", date: "2026-11-10", price: 60, spots: 12 }
+    },
+    {
+      label: "Sold-out on-site workshop (price + spots: 0)",
+      workshop: { name: "Sold Out Class", date: "2026-11-10", price: 45, spots: 0 }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three blank)",
+      workshop: {
+        name: "Coming Soon Class",
+        date: "2026-11-10",
+        price: "",
+        spots: "",
+        ticketUrl: ""
+      }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three omitted)",
+      workshop: { name: "Draft Announcement", date: "2026-11-10" }
+    },
+    {
+      label: "External workshop with price badge and no spots",
+      workshop: {
+        name: "Yuletide Gathering",
+        date: "2026-12-11",
+        price: 60,
+        ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/ABC"
+      }
+    },
+    {
+      label: "External workshop without price badge and no spots",
+      workshop: {
+        name: "External RSVP",
+        date: "2026-12-12",
+        ticketUrl: "https://eventbrite.com/e/123"
+      }
+    }
+  ];
+  for (const tc of validEventsCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(
+      res.valid,
+      true,
+      `${tc.label}: must pass validateEntry (errors: ${JSON.stringify(res.errors)})`
+    );
+    assert.strictEqual(
+      res.warnings.length,
+      0,
+      `${tc.label}: must produce zero warnings (got: ${JSON.stringify(res.warnings)})`
+    );
+  }
+
+  // Advisory warnings (non-blocking: valid === true, warnings.length > 0)
+  const priceNoSpots = rules.validateEntry("events", {
+    workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+  });
+  assert.strictEqual(priceNoSpots.valid, true, "Price without spots must not block save");
+  assert.strictEqual(priceNoSpots.errors.length, 0);
+  assert(
+    priceNoSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-spots" &&
+        w.fieldPath === "workshops.0.spots" &&
+        w.message.includes("Potions Night")
+    ),
+    "Price without spots must emit workshop-ticket-missing-spots warning naming the workshop"
+  );
+
+  const spotsNoPrice = rules.validateEntry("events", {
+    workshops: [{ name: "Salve Making", date: "2026-11-16", spots: 10 }]
+  });
+  assert.strictEqual(spotsNoPrice.valid, true, "Spots without price must not block save");
+  assert.strictEqual(spotsNoPrice.errors.length, 0);
+  assert(
+    spotsNoPrice.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-price" &&
+        w.fieldPath === "workshops.0.price" &&
+        w.message.includes("Salve Making")
+    ),
+    "Spots without price must emit workshop-ticket-missing-price warning naming the workshop"
+  );
+
+  const externalOverridesSpots = rules.validateEntry("events", {
+    workshops: [
+      {
+        name: "Candle Pouring",
+        date: "2026-11-17",
+        price: 55,
+        spots: 15,
+        ticketUrl: "https://square.link/u/candle"
+      }
+    ]
+  });
+  assert.strictEqual(
+    externalOverridesSpots.valid,
+    true,
+    "External link + spots must emit warning without blocking save"
+  );
+  assert.strictEqual(externalOverridesSpots.errors.length, 0);
+  assert(
+    externalOverridesSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-external-overrides-spots" &&
+        w.fieldPath === "workshops.0.ticketUrl" &&
+        w.message.includes("Candle Pouring")
+    ),
+    "External link + spots must emit workshop-ticket-external-overrides-spots warning"
+  );
+
+  // Blocking errors (valid === false, errors.length > 0)
+  const blockingCases = [
+    {
+      label: "Zero price",
+      workshop: { name: "Zero Price Class", date: "2026-11-20", price: 0, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative price",
+      workshop: { name: "Negative Price Class", date: "2026-11-20", price: -25, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative spots",
+      workshop: { name: "Negative Spots Class", date: "2026-11-20", price: 50, spots: -3 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (number)",
+      workshop: { name: "Half Spot Class", date: "2026-11-20", price: 50, spots: 4.5 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (string)",
+      workshop: { name: "String Fraction Class", date: "2026-11-20", price: 50, spots: "2.5" },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Unsafe ticketUrl (javascript:)",
+      workshop: {
+        name: "Unsafe Link Class",
+        date: "2026-11-20",
+        price: 50,
+        ticketUrl: "javascript:alert(1)"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    },
+    {
+      label: "Unsafe ticketUrl (ftp:)",
+      workshop: {
+        name: "FTP Link Class",
+        date: "2026-11-20",
+        ticketUrl: "ftp://example.com/tickets"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    }
+  ];
+  for (const tc of blockingCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(res.valid, false, `${tc.label}: must block save (valid === false)`);
+    assert(
+      res.errors.some(
+        (e) =>
+          e.ruleId === tc.ruleId &&
+          e.fieldPath === tc.fieldPath &&
+          e.message.includes(tc.workshop.name) &&
+          e.fix.length > 0
+      ),
+      `${tc.label}: must emit ${tc.ruleId} error naming the workshop with fix instruction`
+    );
+  }
+
+  // End-to-end preSave hook for events: warning does not block save; error blocks save
+  const eventsWarnBanner = {
+    hidden: true,
+    innerHTML: "",
+    textContent: "",
+    children: [],
+    setAttribute() {},
+    removeAttribute() {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    querySelector() {
+      return null;
+    }
+  };
+  let warnThrew = false;
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch {
+    warnThrew = true;
+  }
+  assert.strictEqual(
+    warnThrew,
+    false,
+    "handlePreSaveValidate must allow saving workshops with advisory ticketing warnings"
+  );
+
+  let errorBlocked = false;
+  let errorMsg = "";
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Broken Price Class", date: "2026-11-15", price: 0, spots: 10 }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch (err) {
+    errorBlocked = true;
+    errorMsg = err.message;
+  }
+  assert.strictEqual(
+    errorBlocked,
+    true,
+    "handlePreSaveValidate must block saving workshops with invalid ticket values"
+  );
+  assert(
+    errorMsg.includes("Save blocked") && errorMsg.includes("Broken Price Class"),
+    "Blocked workshop pre-save error must name the workshop: " + errorMsg
   );
 }
 
@@ -1863,6 +2139,20 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     liveQuizRes.valid,
     true,
     `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
+  );
+  const liveEvents = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/events.json"), "utf8")
+  );
+  const liveEventsRes = rules.validateEntry("events", liveEvents, liveCtx);
+  assert.strictEqual(
+    liveEventsRes.valid,
+    true,
+    `Live events.json must pass validateEntry: ${JSON.stringify(liveEventsRes.errors)}`
+  );
+  assert.strictEqual(
+    liveEventsRes.warnings.length,
+    0,
+    `Live events.json must produce zero warnings: ${JSON.stringify(liveEventsRes.warnings)}`
   );
   const liveReviewsRes = rules.validateEntry("reviews", liveReviews, liveCtx);
   assert.strictEqual(
