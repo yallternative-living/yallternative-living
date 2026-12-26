@@ -30,12 +30,16 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
 
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
-    `*.browser.test.js` (run `node scripts/run-unit-tests.js` for the live
-    suite count), in a parallel worker pool, then two Node-only gates
-    sequentially: `verify-pdp-metadata.js` (PDP OpenGraph/microdata
-    assertions; run `node scripts/verify-pdp-metadata.js` for the live count)
-    and `verify-build-reproducibility.js` (rebuilds the site five times and
-    diffs every generated file).
+    `*.browser.test.js` and not in `FIXED_GATES` (run `node scripts/run-unit-tests.js`
+    for the live suite count), in a parallel worker pool, then six sequential
+    `FIXED_GATES` that mutate or rebuild files in place and therefore must not
+    race the parallel pool:
+    1. `smoke-test.test.js` (spawns `scripts/smoke-test.js`, which runs the live site build),
+    2. `m1-compilation-challenger.test.js` (calls `buildSiteData()` in-process),
+    3. `express-checkout.test.js` (mutates `content.json`, `_headers`, and `netlify.toml` in place while testing `build-security-headers.js`),
+    4. `build-site-data.test.js` (writes temporary draft product/journal files and calls `loadCatalog()`),
+    5. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
+    6. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
   - `scripts/qa-check.js`: static assertions (run `node scripts/qa-check.js`
     for the live assertion count) covering links, images, JSON-LD, pricing,
     CSP parity across `_headers` and `netlify.toml`, lockfile hygiene, and
@@ -54,10 +58,11 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
   (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
   with no shard runs everything.
   - `scripts/minified-build.browser.test.js` (ephemeral port): the only suite
-    that runs the bytes Netlify actually serves. The build command's last
-    step, `scripts/minify-assets.js`, minifies `assets/js`, `assets/js/locales`
-    and `assets/css` in place in Netlify's checkout and nothing it
-    writes is committed, so every other suite exercises the readable source.
+    that runs the bytes Netlify actually serves. During Netlify builds,
+    `scripts/minify-assets.js` minifies the shipped JS/CSS directories in place
+    (see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline) for
+    the canonical minifier scope) and nothing it writes is committed, so every
+    other suite exercises the readable source.
     This one copies the tree to a scratch directory, runs the real minifier
     there (`--root`), pins its contract (every owned file smaller and carrying
     the marker, `sw.js` and all static and generated HTML pages byte-identical, a second run a
@@ -110,14 +115,11 @@ hidden`, so an over-long label is cut at both ends rather than wrapped),
   `scripts/cross-browser-check.js`: Playwright across Chromium, Firefox,
   WebKit, Mobile Safari and Mobile Chrome.
 
-- **CI**, `.github/workflows/test.yml`. The `qa` job runs lint, format,
-  smoke and `npm test`. The browser gates are three jobs: `integration` runs
-  the integration pool as a matrix of three shards, `cross-browser` installs
-  the three Playwright engines and runs that gate, and `browser` is the one
-  check that passes only when both did. They run on `main`
-  and whenever the `core` paths filter matches, which includes `assets/data/**`
-  and `admin/**` because a data or CMS change regenerates the pages the browser
-  gates check.
+- **CI**, `.github/workflows/test.yml`: runs the zero-install `doc-hygiene`
+  gate on every push and PR, plus the `qa` and conditional browser gates
+  (`integration` across 3 shards, `cross-browser`, and the `browser` rollup).
+  See [AGENTS.md](AGENTS.md#what-ci-runs) for the full six-job breakdown,
+  path filters, and workflow index.
 
 ## Coverage Goals
 
@@ -313,11 +315,13 @@ think to write down. Nobody types "Bug Off B\*tch Natural Bug Spray"; they type
 "that bug stuff". Nobody types "Digital Gift Card" in December; they type
 "stocking stuffer". A fair share of everyone types "lavendar".
 
-It never touches `assets/data/products.json`. That file is the owner's and the
-CMS's; a bot editing it would put a machine's wording in the middle of her copy
-and re-open the compliance review on every run. The words live in
-`assets/data/search-enrichment.json`, which is bot-owned, and
-`scripts/build-site-data.js` merges them into the search index and nowhere else.
+It never touches the catalog source files (`assets/data/products/*.json`,
+`assets/data/catalog-config.json`) or the compiled `assets/data/products.json`
+artifact. Catalog copy is the owner's and the CMS's; a bot editing it would put
+a machine's wording in the middle of her copy and re-open the compliance review
+on every run. The words live in `assets/data/search-enrichment.json`, which is
+bot-owned, and `scripts/build-site-data.js` merges them into the search index
+and nowhere else.
 
 ### The two surfaces
 
@@ -443,8 +447,9 @@ drops, by reason:
   proposes, and therefore the true drop rate, is unmeasured. The filters are
   proved; the model's taste is not.
 - **The workflow has never executed.** `.github/workflows/search-enrich.yml` is
-  unverified in CI: the `queue: max` concurrency, the rebase-and-retry push (it
-  and the i18n bot fire on the same `products.json` push), and whether Netlify's
+  unverified in CI: the `queue: max` concurrency, the rebase-and-retry push
+  (originally designed when the retired `i18n-bot` also fired on `products.json`
+  pushes; `i18n-bot.yml` was retired on 2026-10-23), and whether Netlify's
   webhook fires for a `GITHUB_TOKEN` push are all first-run questions. Run it
   once with `dry_run: true` and read the artifact before trusting it.
 - **Search quality is not gated.** Nothing fails if the bot writes twelve words
@@ -518,7 +523,8 @@ of a report about wording.
    marketing). A hit is a **definite** finding. It does not depend on a model
    being reachable or paid for.
 2. **One batched model call** through the shared `scripts/lib/llm.js` --
-   the same client the i18n bot uses, one `/chat/completions` with JSON-schema
+   the shared LLM client originally built alongside the retired i18n bot, one
+   `/chat/completions` with JSON-schema
    structured output, retries, the pinned-to-alias fallback and the per-run
    call cap. It is handed the rule table (so it does not re-report pass 1), the
    brand voice, and the standing instruction that puffery, "Miracle", "the
@@ -685,13 +691,18 @@ The brief ("Search, keywords and claims: where the line actually is") is a
 document. This section is the part of it that became code, what it cost, and the
 two places the implementation deliberately differs from the brief's own wording.
 
-## Translation gate: what the five locales now refuse
+## Translation gate: claims rules (active `en`/`es`; historical 2026-09-04 five-locale record)
+
+> **Active scope (since 2026-10-23):** Only two locales ship (`en` and `es`), so
+> only the Spanish (`es`) rules below run against shipped dictionaries today.
+> The `de`, `fr`, `ja`, and `zh` columns in the 2026-09-04 brief record below are
+> historical context from before those four locales were removed.
 
 `scripts/lib/i18n-claims-rules.js`, gated by `scripts/i18n-claims.test.js`
-(228 pins, up from 59). The source-parity design is unchanged: a banned word is
-an offence unless the key's own English contains one of its licensed triggers,
-protected brand terms are stripped from the English first, and a term with no
-trigger list can never be licensed by anything.
+(228 pins, up from 59 at the 2026-09-04 brief rollout). The source-parity design
+is unchanged: a banned word is an offence unless the key's own English contains
+one of its licensed triggers, protected brand terms are stripped from the English
+first, and a term with no trigger list can never be licensed by anything.
 
 | Group              | Added                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Licensed by                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -985,12 +996,11 @@ horizontal overflow, no clipping.
   wording against `main.js` on every build, with every routed variant in
   `verify`) but it has **no dictionary key**, so `translator.js` falls back to
   English for it. Giving it a key would mean hand-writing "diagnose, treat, cure
-  or prevent" into five languages, into the same locale files the i18n claims
-  gate is being rewritten around this week, and a legal sentence mistranslated
-  into a regulated register (fr _soigner_, de _heilen_, es _curar_) is a worse
-  outcome than an English one. The follow-up is one key plus five translations
-  plus one re-recorded basis digest, authored with the claims gate rather than
-  around it.
+  or prevent" into Spanish (`es.json`; historically five languages when this note
+  was written on 2026-09-04), where a legal sentence mistranslated into a
+  regulated register (e.g., es _curar_) is a worse outcome than an English one.
+  The follow-up is one key plus a Spanish translation plus one re-recorded basis
+  digest, authored with the claims gate rather than around it.
 - **Nothing gates the note's WORDING against the brief.** The runtime manifest
   proves the string still exists in `main.js`; no test proves it still says what
   a lawyer approved.

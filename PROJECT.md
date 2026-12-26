@@ -3,10 +3,11 @@
 ## Architecture
 - **Tech Stack**: 100% Static HTML/CSS/JS with zero runtime framework dependencies.
 - **Data Pipeline**:
-  - Single Source of Truth in `assets/data/`: `content.json`, `products.json`, `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
+  - Single Source of Truth in `assets/data/`: `content.json`, `products/*.json` (one file per product), `catalog-config.json` (product order, volume pricing, sales, bundles, FAQ, concerns, categories, and shop settings), `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
   - Sveltia CMS configuration in `admin/config.yml`.
-  - Compiler `scripts/build-site-data.js` transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
+  - Compiler `scripts/build-site-data.js` (`loadCatalog()`) compiles and overwrites `assets/data/products.json` (and `assets/data/product-draft-refs.json`) from `assets/data/products/*.json` and `assets/data/catalog-config.json`, transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
   - Client-side runtime in `assets/js/main.js` and `assets/js/cart.js`.
+  - For the canonical npm scripts, minifier scope, and CI workflow inventory, see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline).
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source | Status |
@@ -55,15 +56,20 @@
 5. **`products[].estimatedBatchDate`**:
    - string (e.g. "Late October 2026", optional)
 6. **`assets/data/quiz.json`** (merged into `YL_CONTENT.quiz` by the build):
+   - `eyebrow`: string
    - `title`: string
    - `subtitle`: string
-   - `eyebrow`: string
-   - `steps`: array of step objects with `step` (int), `id` (string), `heading` (string), `paramName` (string), `options` (array of objects with `value`, `label`, `description`, `recommendedProductIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
+   - `buttonText`: string
+   - `modalTitle`: string
+   - `modalSubtitle`: string
+   - `questions`: array of question objects with `id` (string), `name` (string), `step` (int), `title` (string), and `options` (array of objects with `value`, `shopConcern`, `label`, `description`, `recommendedProductIds`, `recommendedBundleIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
 
 ## Code Layout
 - `admin/config.yml`: Sveltia CMS schema definitions and widgets.
 - `assets/data/content.json`: Canonical content store.
-- `assets/data/products.json`: Canonical product catalog.
+- `assets/data/products/*.json`: Canonical per-product data files (one file per product).
+- `assets/data/catalog-config.json`: Canonical catalog-level configuration (order, pricing, sales, bundles, FAQ, concerns, categories, shop settings).
+- `assets/data/products.json`: Compiled product catalog artifact overwritten by `loadCatalog()` in `scripts/build-site-data.js` (generated — do not hand-edit).
 - `assets/data/footer.html`: Canonical footer markup template.
 - `scripts/build-site-data.js`: Compiler pipeline.
 - `assets/js/main.js`: Core client controller and quiz engine.
@@ -254,25 +260,35 @@ coverage first.
 
 ### `assets/js/locales-data.js`
 ```javascript
-window.YL_LOCALES = {
-  en: { meta: { code: "en", name: "English", dir: "ltr" }, phrases: { "nav.shop": "Shop", ... } },
-  es: { meta: { code: "es", name: "Español", dir: "ltr" }, phrases: { ... } }
-};
+// Browser globals initialized by assets/js/locales-data.js:
+// Per-locale phrase tables live in assets/js/locales/{en,es}.js, which register
+// their { meta, phrases } payloads into window.YL_LOCALES on demand.
+window.YL_LOCALES = window.YL_LOCALES || {};
+
+window.YL_LOCALE_MANIFEST = [
+  { code: "en", name: "English", dir: "ltr", src: "/assets/js/locales/en.js" },
+  { code: "es", name: "Español", dir: "ltr", src: "/assets/js/locales/es.js" }
+];
 
 // NOTE the real shape: protectedTerms + categories + rules.
 // An earlier draft of this document documented `{ protectedTerms, terms }`,
 // which does not exist.
 window.YL_BRAND_GLOSSARY = {
   protectedTerms: [ "Y'allternative Living", "Porch Sweep", "Calendula officinalis", ... ],
-  categories: { brand: [...], products: [...], bundles: [...], idioms: [...], botanicals: [...] },
+  categories: { brand: [...], products: [...], bundles: [...], venues: [...], idioms: [...], botanicals: [...] },
   rules: {
     preserveProtectedTerms: true,
     neverTranslateBrandName: true,
     preserveINCI: true,
     preserveProprietaryScents: true,
-    preserveFolkloreIdioms: true
+    preserveFolkloreIdioms: true,
+    preserveINCIScope: "ingredient-lists-only",
+    notes: { preserveINCI: "...", neverTranslateBrandName: "..." }
   }
 };
+
+// CommonJS exports (for Node tests):
+// module.exports = { LOCALE_MANIFEST, BRAND_GLOSSARY, YL_LOCALE_MANIFEST, YL_BRAND_GLOSSARY };
 ```
 
 ### `assets/js/translator.js` API
