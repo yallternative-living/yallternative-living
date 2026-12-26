@@ -668,7 +668,7 @@
           : ["quiz-vibe", "quiz-need", "quiz-intent"];
 
       function quizStepEls() {
-        return Array.prototype.slice.call(quizSection.querySelectorAll(".quiz-step"));
+        return Array.from(quizSection.querySelectorAll(".quiz-step"));
       }
 
       /* The answer given to question `idx`, or null. No answer ships checked,

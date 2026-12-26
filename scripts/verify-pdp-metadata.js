@@ -8,6 +8,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { escapeHtml, truncateForMeta } = require("./lib/site-metadata.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const productsJsonPath = path.join(ROOT, "assets/data/products.json");
@@ -64,29 +65,6 @@ function pdpPageTitle(name) {
 }
 
 /**
- * Truncates text at a word boundary to fit within search engine meta description limits.
- *
- * Product blurbs run to 304 characters and Google cuts descriptions around
- * 155-160, so the PDP meta/og/twitter description is trimmed at a word
- * boundary while the visible on-page copy keeps the full text.
- *
- * @param {?string} text Raw descriptive text to truncate.
- * @param {number=} maxLen Maximum allowable character length (defaults to 155).
- * @return {string} Cleanly truncated text ending with an ellipsis if shortened.
- */
-function truncateForMeta(text, maxLen) {
-  const limit = maxLen || 155;
-  const clean = String(text == null ? "" : text)
-    .replace(/\s+/g, " ")
-    .trim();
-  if (clean.length <= limit) return clean;
-  const slice = clean.slice(0, limit - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
-  return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
-}
-
-/**
  * Computes the lowest buyable variant price for a product.
  *
  * The advertised price is the cheapest buyable variant, which is not the base
@@ -105,21 +83,6 @@ function advertisedLowPrice(product) {
     null,
     pool.map((o) => product.price + (o.priceDelta || 0))
   );
-}
-
-/**
- * Escapes special HTML characters in a string to prevent XSS and markup corruption.
- * @param {?string} s Raw input string to escape.
- * @return {string} Escaped HTML string safe for interpolation.
- */
-function escapeHtml(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/`/g, "&#96;");
 }
 
 console.log(`Auditing metadata across all ${productsData.products.length} products...\n`);

@@ -27,47 +27,32 @@
 /* global document, window, NodeFilter, Node */
 
 const fs = require("fs");
-const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  DOM_SKIP_RULES,
+  openSearchModal,
+  openQuizModal,
+  createStaticServer,
+  pause
+} = require("./lib/i18n-tooling.js");
 
 const PORT = 8088;
-const ROOT = path.resolve(__dirname, "..");
-
-function createStaticServer(port) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(ROOT), port, { fallbackToEphemeral: true });
-}
-
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* Snapshot every non-empty text node the translator is allowed to touch.
    Same skip rules as assets/js/translator.js, so the denominator is the set of
    nodes the engine could in principle change. `rootSelector` narrows it to one
    surface -- the cart drawer, the search modal, the quiz -- so a dynamic
    surface is not scored against the whole page it happens to sit on. */
-function snapshotTextNodes(rootSelector) {
-  const SKIP_TAGS = ["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "TEMPLATE"];
-  const SKIP_CLASSES = [
-    "notranslate",
-    "skiptranslate",
-    "brand",
-    "brand-word",
-    "lang-selector-wrap",
-    "lang-dropdown",
-    "lang-toggle"
-  ];
+function snapshotTextNodes(rootSelector, skipRules) {
   function shouldSkipElement(el) {
     if (!el || el.nodeType !== 1) return false;
     const tag = el.tagName ? el.tagName.toUpperCase() : "";
-    if (SKIP_TAGS.indexOf(tag) !== -1) return true;
-    if (el.id === "langSelectorWrap" || el.id === "tawk-chat-container") return true;
+    if (skipRules.tags.indexOf(tag) !== -1) return true;
+    if (el.id && skipRules.ids.indexOf(el.id) !== -1) return true;
     if (el.getAttribute && el.getAttribute("translate") === "no") return true;
     if (el.classList) {
-      for (let i = 0; i < SKIP_CLASSES.length; i++) {
-        if (el.classList.contains(SKIP_CLASSES[i])) return true;
+      for (let i = 0; i < skipRules.classes.length; i++) {
+        if (el.classList.contains(skipRules.classes[i])) return true;
       }
     }
     return false;
@@ -133,34 +118,12 @@ const SURFACES = {
   },
   "search-modal": {
     page: "index.html",
-    open: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("globalSearchTrigger");
-        if (btn) btn.click();
-      });
-      await pause(400);
-      await page.evaluate(() => {
-        const input = document.querySelector(
-          "#global-search-modal input[type='search'], #globalSearchInput"
-        );
-        if (input) {
-          input.value = "salve";
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      });
-      await pause(700);
-    },
+    open: (page) => openSearchModal(page, "salve"),
     root: "#global-search-modal"
   },
   quiz: {
     page: "shop.html",
-    open: async (page) => {
-      await page.evaluate(() => {
-        const btn = document.getElementById("open-apothecary-quiz-btn");
-        if (btn) btn.click();
-      });
-      await pause(600);
-    },
+    open: (page) => openQuizModal(page),
     root: "#apothecary-quiz-modal, #apothecary-quiz-section"
   }
 };
@@ -218,7 +181,7 @@ async function measure(browser, boundPort, target, lang, detail) {
     let before;
     try {
       await surface.open(enPage);
-      before = await enPage.evaluate(snapshotTextNodes, surface.root);
+      before = await enPage.evaluate(snapshotTextNodes, surface.root, DOM_SKIP_RULES);
     } finally {
       await enPage.close().catch(() => {});
     }
@@ -232,7 +195,7 @@ async function measure(browser, boundPort, target, lang, detail) {
       await pause(200);
       await surface.open(langPage);
       await pause(400);
-      after = await langPage.evaluate(snapshotTextNodes, surface.root);
+      after = await langPage.evaluate(snapshotTextNodes, surface.root, DOM_SKIP_RULES);
     } finally {
       await langPage.close().catch(() => {});
     }
@@ -282,12 +245,12 @@ async function measure(browser, boundPort, target, lang, detail) {
 
   const page = await load(browser, boundPort, pageName);
   try {
-    const before = await page.evaluate(snapshotTextNodes, null);
+    const before = await page.evaluate(snapshotTextNodes, null, DOM_SKIP_RULES);
     await page.evaluate(async (l) => {
       await window.YL_TRANSLATOR.setLanguage(l);
     }, lang);
     await pause(300);
-    const after = await page.evaluate(snapshotTextNodes, null);
+    const after = await page.evaluate(snapshotTextNodes, null, DOM_SKIP_RULES);
 
     const n = Math.min(before.length, after.length);
     let changed = 0;

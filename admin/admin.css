@@ -156,8 +156,9 @@ html[data-theme="light"] .fulfillment-link {
   display: none !important;
 }
 
-/* Help: the same pill, stacked above Orders & Fulfillment, shown and hidden
-   with it. */
+/* Help: the same pill, stacked above Orders & Fulfillment on home/list views,
+   and docked as a compact bottom-left pill inside entry editors so editors can
+   open the guide in a new tab without abandoning unsaved changes. */
 .admin-help-link {
   position: fixed;
   bottom: 60px;
@@ -184,6 +185,7 @@ html[data-theme="light"] .fulfillment-link {
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .admin-help-link:hover,
@@ -204,7 +206,12 @@ html[data-theme="light"] .fulfillment-link {
 }
 
 .admin-help-link[data-cms-view="editor"] {
-  display: none !important;
+  bottom: 8px;
+  left: 12px;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 /* Persistent publish status bar & "Publish Now" button: anchored bottom-right
@@ -237,8 +244,8 @@ html[data-theme="light"] .fulfillment-link {
 .publish-now-control[data-cms-view="editor"] {
   bottom: 8px;
   right: 12px;
-  left: 12px;
-  max-width: none;
+  left: auto;
+  max-width: calc(100vw - 92px);
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
@@ -256,7 +263,7 @@ html[data-theme="light"] .fulfillment-link {
   padding: 6px 10px;
   font-size: 12px;
   line-height: 1.35;
-  max-width: min(560px, calc(100vw - 180px));
+  max-width: min(560px, calc(100vw - 260px));
   overflow-wrap: anywhere;
 }
 
@@ -1687,8 +1694,21 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     right: 12px;
   }
 
-  .admin-help-link[data-cms-view="collection-list"] {
-    display: none !important;
+  .admin-help-link[data-cms-view="collection-list"],
+  body:has(#publish-now-control[data-cms-view="workflow"]) .admin-help-link {
+    bottom: 64px;
+    left: 12px;
+    right: auto;
+    min-height: 32px;
+    padding: 5px 12px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .admin-help-link[data-cms-view="editor"] {
+    bottom: 8px;
+    left: 8px;
+    right: auto;
   }
 
   .publish-now-control {
@@ -1700,10 +1720,16 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     bottom: 110px;
   }
 
+  .publish-now-control[data-cms-view="collection-list"],
+  .publish-now-control[data-cms-view="workflow"] {
+    max-width: calc(100vw - 88px);
+  }
+
   .publish-now-control[data-cms-view="editor"] {
     bottom: 8px;
     right: 8px;
-    left: 8px;
+    left: auto;
+    max-width: calc(100vw - 80px);
     flex-wrap: wrap;
   }
 
@@ -1730,11 +1756,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .cms-banner-stack[data-cms-view="collection-list"],
   .cms-banner-stack[data-cms-view="workflow"] {
-    bottom: 64px;
+    bottom: 104px;
   }
 
   .cms-banner-stack[data-cms-view="editor"] {
-    bottom: 14px;
+    bottom: 48px;
   }
 
   body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="home"] {
@@ -1759,12 +1785,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     .cms-banner-stack[data-cms-view="collection-list"],
   body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
     .cms-banner-stack[data-cms-view="workflow"] {
-    bottom: 176px;
+    bottom: 196px;
   }
 
   body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
     .cms-banner-stack[data-cms-view="editor"] {
-    bottom: 104px;
+    bottom: 132px;
   }
 
   .cms-validation-banner {

@@ -372,12 +372,305 @@ async function run() {
           headers: { "Content-Type": "application/json", Origin: SITE },
           body: JSON.stringify({
             items: [{ id: sampleProduct.id, qty: 1 }],
-            giftCardCode: "YALL-ABCD-EFGH-2345"
+            giftCardCode: "YALL-ABCD-EFGH-2345",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
           })
         });
         const res = await worker.fetch(req, env, { waitUntil() {} });
         assert.strictEqual(res.status, 409, "returns 409 on gift-card ledger conflict");
         assert.strictEqual(canceledPi, true, "cancels created PaymentIntent on unwind");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout create rejects omitted or incomplete US shippingAddress for physical orders without calling Stripe",
+    async () => {
+      const origFetch = global.fetch;
+      let stripePiCalled = false;
+      try {
+        global.fetch = makeFetchMock(async (url) => {
+          if (url.includes("/v1/payment_intents")) {
+            stripePiCalled = true;
+            return new Response(
+              JSON.stringify({ id: "pi_should_never_create", client_secret: "secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const invalidCases = [
+          {
+            label: "omitted shippingAddress",
+            body: { action: "create", items: [{ id: "miracle-balm", qty: 1 }] }
+          },
+          {
+            label: "empty object {}",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: {}
+            }
+          },
+          {
+            label: "whitespace-only fields",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "  ", state: " ", postal_code: "   " }
+            }
+          },
+          {
+            label: "missing postal_code",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", state: "SC" }
+            }
+          },
+          {
+            label: "missing state",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "US", postal_code: "29356" }
+            }
+          },
+          {
+            label: "missing country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { state: "SC", postal_code: "29356" }
+            }
+          },
+          {
+            label: "non-US country",
+            body: {
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+            }
+          }
+        ];
+
+        for (const taxFlag of ["true", "false"]) {
+          const env = {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: taxFlag
+          };
+          for (const tc of invalidCases) {
+            const req = new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(tc.body)
+            });
+            const res = await worker.fetch(req, env, { waitUntil() {} });
+            const data = await res.json();
+            assert.strictEqual(
+              res.status,
+              400,
+              `expected 400 for ${tc.label} (tax=${taxFlag}), got ${res.status}: ${JSON.stringify(data)}`
+            );
+            assert(
+              typeof data.error === "string" && data.error.length > 0,
+              `expected shopper error message for ${tc.label}`
+            );
+          }
+        }
+        assert.strictEqual(stripePiCalled, false, "/v1/payment_intents must never be called");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout quote allows omitted or partial US shippingAddress without street lines",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        const reqNoAddr = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }]
+          })
+        });
+        const resNoAddr = await worker.fetch(reqNoAddr, env, { waitUntil() {} });
+        const dataNoAddr = await resNoAddr.json();
+        assert.strictEqual(resNoAddr.status, 200, JSON.stringify(dataNoAddr));
+        assert.strictEqual(dataNoAddr.ok, true);
+
+        const reqPartial = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC" }
+          })
+        });
+        const resPartial = await worker.fetch(reqPartial, env, { waitUntil() {} });
+        const dataPartial = await resPartial.json();
+        assert.strictEqual(resPartial.status, 200, JSON.stringify(dataPartial));
+        assert.strictEqual(dataPartial.ok, true);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout digital-only create does not require shippingAddress, but fails closed on missing billingAddress when Stripe Tax is enabled",
+    async () => {
+      const origFetch = global.fetch;
+      let taxCalls = 0;
+      let lastTaxSource = null;
+      let piCalls = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            taxCalls++;
+            const p = new URLSearchParams(opts.body);
+            lastTaxSource = p.get("customer_details[address_source]");
+            return new Response(
+              JSON.stringify({ id: "taxcalc_digital_1", tax_amount_exclusive: 0 }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents")) {
+            piCalls++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_digital_${piCalls}`,
+                client_secret: `pi_digital_${piCalls}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const giftCardItem = {
+          id: "yallternative-gift-card",
+          qty: 1,
+          variant: "Preset $25",
+          giftRecipientEmail: "friend@example.com"
+        };
+
+        // 1. Tax disabled: digital-only succeeds without shippingAddress or billingAddress
+        const resTaxOff = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          {
+            SITE_ORIGIN: SITE,
+            STRIPE_SECRET_KEY: "sk_test_express",
+            STRIPE_TAX_ENABLED: "false"
+          },
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resTaxOff.status, 200, "digital-only create succeeds with tax disabled");
+        assert.strictEqual(piCalls, 1);
+
+        // 2. Tax enabled, missing billingAddress -> 400 and no PaymentIntent
+        const taxOnEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+        const resMissingTaxAddr = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({ action: "create", items: [giftCardItem] })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingTaxAddr.status,
+          400,
+          "rejects missing billingAddress when tax enabled"
+        );
+        assert.strictEqual(piCalls, 1, "does not create PaymentIntent when tax address is missing");
+
+        // 3. Tax enabled, US billingAddress missing postal_code -> 400 and no PaymentIntent
+        const resMissingZip = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resMissingZip.status,
+          400,
+          "rejects US billingAddress without postal_code"
+        );
+        assert.strictEqual(piCalls, 1);
+
+        // 4. Tax enabled, complete US billingAddress -> 200 and calculates tax with billing source
+        const resUsBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(resUsBilling.status, 200, "succeeds with complete US billingAddress");
+        assert.strictEqual(taxCalls, 1);
+        assert.strictEqual(lastTaxSource, "billing");
+        assert.strictEqual(piCalls, 2);
+
+        // 5. Tax enabled, non-US billingAddress (country only) -> 200 for digital-only
+        const resCaBilling = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [giftCardItem],
+              billingAddress: { country: "CA" }
+            })
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          resCaBilling.status,
+          200,
+          "allows non-US billingAddress for digital-only"
+        );
+        assert.strictEqual(taxCalls, 2);
+        assert.strictEqual(piCalls, 3);
       } finally {
         global.fetch = origFetch;
       }
@@ -811,6 +1104,7 @@ async function run() {
         };
 
         // 1. First create reserves D1 promo redemption
+        const validUsShipping = { country: "US", state: "SC", postal_code: "29356" };
         const r1 = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
             method: "POST",
@@ -818,7 +1112,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -859,7 +1154,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -896,7 +1192,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "EXPONE"
+              discountCode: "EXPONE",
+              shippingAddress: validUsShipping
             })
           }),
           env,
@@ -931,6 +1228,209 @@ async function run() {
           { waitUntil() {} }
         );
         assert.strictEqual((await countPromoRedemptions(db, "promo_EXPONE")).promoCount, 1);
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Atomic D1 promo_redemptions prevents concurrent Express create race for max_redemptions=1",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("RACEONE", { percent: 10, maxRedemptions: 1 });
+
+      // Async-hop D1 wrapper so non-atomic SELECT+INSERT interleaves across requests.
+      const hop = () => new Promise((resolve) => setTimeout(resolve, 5));
+      const wrapStmt = (stmt) => ({
+        bind(...args) {
+          return wrapStmt(stmt.bind(...args));
+        },
+        async run() {
+          await hop();
+          return stmt.run();
+        },
+        async first(col) {
+          await hop();
+          return stmt.first(col);
+        },
+        async all() {
+          await hop();
+          return stmt.all();
+        }
+      });
+      const asyncDb = {
+        prepare(sql) {
+          return wrapStmt(rawDb.prepare(sql));
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      let piSeq = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            piSeq++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_race_${piSeq}`,
+                client_secret: `pi_test_race_${piSeq}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_canceled", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: asyncDb
+        };
+        const makeReq = () =>
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "RACEONE",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          });
+
+        const [res1, res2] = await Promise.all([
+          worker.fetch(makeReq(), env, { waitUntil() {} }),
+          worker.fetch(makeReq(), env, { waitUntil() {} })
+        ]);
+        const [body1, body2] = await Promise.all([res1.json(), res2.json()]);
+        const pairs = [
+          { status: res1.status, body: body1 },
+          { status: res2.status, body: body2 }
+        ];
+        const winners = pairs.filter((p) => p.status === 200);
+        const losers = pairs.filter((p) => p.status === 400);
+        assert.strictEqual(winners.length, 1, `expected 1 winner, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers.length, 1, `expected 1 loser, got ${JSON.stringify(pairs)}`);
+        assert.strictEqual(losers[0].body.promo && losers[0].body.promo.reason, "expired");
+        assert.strictEqual(canceledPis.length, 1, "rejected PaymentIntent must be canceled");
+
+        const rowsRes = await rawDb
+          .prepare("SELECT session_id, state FROM promo_redemptions WHERE promo_id = ?")
+          .bind("promo_RACEONE")
+          .all();
+        const activeRows = (rowsRes.results || []).filter((r) => r.state === "active");
+        assert.strictEqual(
+          activeRows.length,
+          1,
+          "promo_redemptions must have exactly 1 active row"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Express checkout fails closed and cancels PaymentIntent when D1 reserve throws for capped promo",
+    async () => {
+      const origFetch = global.fetch;
+      const rawDb = await makeFreshStateDb();
+      const promo = makePromoMock("D1ERR1", { percent: 10, maxRedemptions: 1 });
+
+      // Fail only on INSERT INTO promo_redemptions so pre-check passes and reserve throws.
+      const failingDb = {
+        prepare(sql) {
+          if (/INSERT INTO promo_redemptions/i.test(sql)) {
+            return {
+              bind() {
+                return {
+                  async run() {
+                    throw new Error("D1_ERROR: database is locked");
+                  }
+                };
+              }
+            };
+          }
+          return rawDb.prepare(sql);
+        },
+        batch(stmts) {
+          return rawDb.batch(stmts);
+        }
+      };
+
+      const canceledPis = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes")) {
+            return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+          }
+          if (
+            url.includes("/v1/payment_intents") &&
+            opts &&
+            opts.method === "POST" &&
+            !url.includes("/cancel")
+          ) {
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_d1_err",
+                client_secret: "pi_test_d1_err_secret"
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/cancel")) {
+            canceledPis.push(url);
+            return new Response(JSON.stringify({ id: "pi_test_d1_err", status: "canceled" }), {
+              status: 200
+            });
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false",
+          STATE_DB: failingDb
+        };
+        const res = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              discountCode: "D1ERR1",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const body = await res.json();
+        assert.strictEqual(res.status, 503, `expected 503 on D1 error, got ${res.status}`);
+        assert.strictEqual(body.promo && body.promo.reason, "unavailable");
+        assert.strictEqual(canceledPis.length, 1, "PaymentIntent must be canceled on D1 error");
       } finally {
         global.fetch = origFetch;
       }
@@ -1177,7 +1677,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               giftCardCodes: [codeC],
-              priorSessions: ["pi_prior_abandoned"]
+              priorSessions: ["pi_prior_abandoned"],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1367,7 +1868,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              giftCardCodes: [cardFull]
+              giftCardCodes: [cardFull],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STRIPE_TAX_ENABLED: "false" },
@@ -1428,7 +1930,8 @@ async function run() {
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
               discountCode: "RACE10",
-              giftCardCodes: [card2, card1]
+              giftCardCodes: [card2, card1],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           { ...env, STATE_DB: db2, STRIPE_TAX_ENABLED: "false" },

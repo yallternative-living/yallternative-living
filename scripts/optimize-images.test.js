@@ -302,6 +302,91 @@ async function runTests() {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
+  /* 8. Missing sharp fails in CI (non-Netlify) or with --require-sharp, degrades on Netlify/local */
+  const { spawnSync } = require("child_process");
+  const missingSharpLoader =
+    'const M = require("module");' +
+    "const orig = M.prototype.require;" +
+    "M.prototype.require = function (name) {" +
+    '  if (name === "sharp") { const e = new Error("Cannot find module sharp"); e.code = "MODULE_NOT_FOUND"; throw e; }' +
+    "  return orig.apply(this, arguments);" +
+    "};" +
+    'require("./scripts/optimize-images.js");';
+  const rootDir = path.join(__dirname, "..");
+
+  const ciEnv = { ...process.env, CI: "true" };
+  delete ciEnv.NETLIFY;
+  const ciRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
+    cwd: rootDir,
+    env: ciEnv,
+    encoding: "utf8"
+  });
+  check(
+    ciRes.status === 1 && /Error: \[optimize-images\] sharp is not installed/.test(ciRes.stderr),
+    "missing sharp exits 1 with Error message when CI=true and NETLIFY is unset"
+  );
+
+  const strictEnv = { ...process.env };
+  delete strictEnv.CI;
+  delete strictEnv.NETLIFY;
+  const strictRes = spawnSync(
+    process.execPath,
+    ["-e", missingSharpLoader, "--", "--require-sharp"],
+    {
+      cwd: rootDir,
+      env: strictEnv,
+      encoding: "utf8"
+    }
+  );
+  check(
+    strictRes.status === 1 &&
+      /Error: \[optimize-images\] sharp is not installed/.test(strictRes.stderr),
+    "missing sharp exits 1 when --require-sharp is passed"
+  );
+
+  const netlifyEnv = { ...process.env, CI: "true", NETLIFY: "true" };
+  const netlifyRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
+    cwd: rootDir,
+    env: netlifyEnv,
+    encoding: "utf8"
+  });
+  check(
+    netlifyRes.status === 0 && /skipping image optimization/.test(netlifyRes.stderr),
+    "missing sharp degrades gracefully (exit 0) when NETLIFY=true"
+  );
+
+  /* 9. Verify .github/workflows/cms-publish.yml runs incremental optimize-images.js */
+  const cmsWorkflow = fs.readFileSync(
+    path.join(rootDir, ".github", "workflows", "cms-publish.yml"),
+    "utf8"
+  );
+  const cmsWorkflowCode = cmsWorkflow
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  check(
+    !cmsWorkflowCode.includes("optimize-images.js --check"),
+    "cms-publish.yml must not pass --check to optimize-images.js"
+  );
+  check(
+    /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n[\s\S]*?node scripts\/build-site-data\.js &&\s*\n[\s\S]*?node scripts\/qa-check\.js/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml run_content_qa must run incremental optimize-images.js before build-site-data.js and qa-check.js"
+  );
+  check(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/optimize-images\.js[\s\S]*?node scripts\/build-site-data\.js[\s\S]*?git add -A[\s\S]*?git commit/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml compile step must run incremental optimize-images.js before build-site-data.js and git add -A && git commit"
+  );
+  check(
+    /clean_working_tree\(\)\s*\{[\s\S]*?git checkout -q -- \.[\s\S]*?git clean -q -fd/.test(
+      cmsWorkflowCode
+    ),
+    "cms-publish.yml must preserve clean_working_tree (git checkout -q -- . and git clean -q -fd)"
+  );
+
   console.log(`\noptimize-images.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
