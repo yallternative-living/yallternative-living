@@ -53,7 +53,7 @@ function readEscape(src, i) {
   if (c === undefined) return ["", i + 1];
   if (c === "\r" && src[i + 2] === "\n") return ["", i + 3];
   if (c === "\n" || c === "\r" || c === " " || c === " ") return ["", i + 2];
-  if (Object.prototype.hasOwnProperty.call(SIMPLE_ESCAPES, c) && !/[0-9]/.test(src[i + 2] || "")) {
+  if (Object.hasOwn(SIMPLE_ESCAPES, c) && !/[0-9]/.test(src[i + 2] || "")) {
     return [SIMPLE_ESCAPES[c], i + 2];
   }
   if (c === "x") {

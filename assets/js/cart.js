@@ -931,27 +931,8 @@
      and checks out again needs the Worker to let the first one go. It only
      does that for a caller who can name the session, which is what this
      list is for: knowing the card's code is not enough. */
-  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
-  var CHECKOUT_SESSION_TTL_MS = 35 * 60 * 1000;
   function recentCheckoutSessions(now) {
-    var at = typeof now === "number" ? now : Date.now();
-    try {
-      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
-      if (!Array.isArray(list)) return [];
-      return list
-        .filter((e) => {
-          return (
-            e &&
-            typeof e.id === "string" &&
-            /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(e.id) &&
-            typeof e.at === "number" &&
-            at - e.at < CHECKOUT_SESSION_TTL_MS
-          );
-        })
-        .slice(-3);
-    } catch {
-      return [];
-    }
+    return utils.readCheckoutSessions(35 * 60 * 1000, now, root.localStorage);
   }
   function rememberCheckoutSession(data) {
     /* The embedded answer carries the id; the hosted one is { url } and the
@@ -962,14 +943,7 @@
       var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
       id = m ? m[1] : "";
     }
-    if (!/^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id)) return;
-    try {
-      var list = recentCheckoutSessions().filter((e) => e.id !== id);
-      list.push({ id: id, at: Date.now() });
-      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
-    } catch {
-      /* private mode: the second checkout is refused, as it always was */
-    }
+    utils.rememberCheckoutSession(id, root.localStorage);
   }
 
   /* assets/js/dispatch.js, shared with the product cards. */
@@ -2475,7 +2449,7 @@
   function setBackgroundInert(on) {
     var kids = document.body?.children;
     if (!kids || typeof kids.length !== "number") return;
-    Array.prototype.forEach.call(kids, (el) => {
+    Array.from(kids).forEach((el) => {
       if (!el?.setAttribute || el === drawer || el === liveEl || el === dispatchLiveEl) return;
       var tag = el.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
@@ -2768,7 +2742,7 @@
 
   function bindGcRemove(container, focusSel, inItems) {
     if (!container) return;
-    Array.prototype.forEach.call(container.querySelectorAll(GC_REMOVE), (btn) => {
+    Array.from(container.querySelectorAll(GC_REMOVE)).forEach((btn) => {
       btn.addEventListener("click", () => {
         var code = btn.getAttribute("data-gc-code");
         state.appliedGiftCards = code

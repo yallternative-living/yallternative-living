@@ -97,8 +97,26 @@ export async function isPromoExhaustedInD1(env, promotionCode, now = Date.now())
 }
 
 /**
+ * Returns true when either the promotion code or its underlying coupon has a
+ * finite positive `max_redemptions` cap.
+ *
+ * @param {{maxPromoRedemptions?: number|null, maxCouponRedemptions?: number|null}|null|undefined} meta
+ * @returns {boolean}
+ */
+export function hasPromoRedemptionCap(meta) {
+  if (!meta) return false;
+  const maxPromo = Number(meta.maxPromoRedemptions);
+  const maxCoupon = Number(meta.maxCouponRedemptions);
+  return (
+    (Number.isFinite(maxPromo) && maxPromo > 0) || (Number.isFinite(maxCoupon) && maxCoupon > 0)
+  );
+}
+
+/**
  * Reserves a promo redemption for a checkout session when folded into a
- * combined ephemeral coupon. Re-checks caps before inserting.
+ * combined ephemeral coupon or Express Checkout PaymentIntent. Enforces promo
+ * and coupon caps atomically inside a single SQLite statement so concurrent
+ * requests cannot exceed `max_redemptions`.
  *
  * @param {object} db D1 binding
  * @param {{
@@ -117,35 +135,74 @@ export async function isPromoExhaustedInD1(env, promotionCode, now = Date.now())
 export async function reservePromoRedemption(db, args, now = Date.now()) {
   if (!db || !args || !args.sessionId || !args.promoId) return { ok: true };
   await ensureSchema(db);
+  const sessionId = String(args.sessionId);
+  const promoId = String(args.promoId);
+  const couponId = args.couponId ? String(args.couponId) : null;
+  const code = String(args.code || "");
   const maxPromo = Number(args.maxPromoRedemptions);
   const maxCoupon = Number(args.maxCouponRedemptions);
   const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
   const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
-  if (hasPromoCap || hasCouponCap) {
-    const counts = await countPromoRedemptions(
-      db,
-      args.promoId,
-      hasCouponCap ? args.couponId : null,
-      now
+
+  if (!hasPromoCap && !hasCouponCap) {
+    await db
+      .prepare(
+        `INSERT INTO promo_redemptions
+           (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'active', ?, ?)
+         ON CONFLICT(session_id) DO UPDATE SET
+           promo_id = excluded.promo_id,
+           coupon_id = excluded.coupon_id,
+           code = excluded.code,
+           state = 'active',
+           updated_at = excluded.updated_at`
+      )
+      .bind(sessionId, promoId, couponId, code, now, now)
+      .run();
+    return { ok: true };
+  }
+
+  const cutoff = now - PROMO_HOLD_TTL_MS;
+  const predicates = [];
+  const bindings = [sessionId, promoId, couponId, code, now, now];
+
+  if (hasPromoCap) {
+    predicates.push(
+      `(SELECT COUNT(*) FROM promo_redemptions
+         WHERE promo_id = ?
+           AND session_id != ?
+           AND (state = 'committed' OR (state = 'active' AND created_at > ?))) + ? < ?`
     );
-    if (
-      hasPromoCap &&
-      Number(args.stripePromoTimesRedeemed || 0) + counts.promoCount >= maxPromo
-    ) {
-      return { ok: false, reason: "expired" };
-    }
-    if (
-      hasCouponCap &&
-      Number(args.stripeCouponTimesRedeemed || 0) + counts.couponCount >= maxCoupon
-    ) {
-      return { ok: false, reason: "expired" };
+    bindings.push(promoId, sessionId, cutoff, Number(args.stripePromoTimesRedeemed || 0), maxPromo);
+  }
+
+  if (hasCouponCap) {
+    if (couponId) {
+      predicates.push(
+        `(SELECT COUNT(*) FROM promo_redemptions
+           WHERE coupon_id = ?
+             AND session_id != ?
+             AND (state = 'committed' OR (state = 'active' AND created_at > ?))) + ? < ?`
+      );
+      bindings.push(
+        couponId,
+        sessionId,
+        cutoff,
+        Number(args.stripeCouponTimesRedeemed || 0),
+        maxCoupon
+      );
+    } else {
+      predicates.push(`? < ?`);
+      bindings.push(Number(args.stripeCouponTimesRedeemed || 0), maxCoupon);
     }
   }
-  await db
+
+  const res = await db
     .prepare(
       `INSERT INTO promo_redemptions
          (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'active', ?, ?)
+       SELECT ?, ?, ?, ?, 'active', ?, ?
+        WHERE ${predicates.join("\n          AND ")}
        ON CONFLICT(session_id) DO UPDATE SET
          promo_id = excluded.promo_id,
          coupon_id = excluded.coupon_id,
@@ -153,15 +210,13 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
          state = 'active',
          updated_at = excluded.updated_at`
     )
-    .bind(
-      String(args.sessionId),
-      String(args.promoId),
-      args.couponId ? String(args.couponId) : null,
-      String(args.code || ""),
-      now,
-      now
-    )
+    .bind(...bindings)
     .run();
+
+  const changes = Number(res && res.meta && res.meta.changes) || 0;
+  if (changes === 0) {
+    return { ok: false, reason: "expired" };
+  }
   return { ok: true };
 }
 
