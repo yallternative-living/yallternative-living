@@ -23,6 +23,7 @@
 const path = require("path");
 const fs = require("fs");
 const nodeCrypto = require("crypto");
+const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
 
@@ -666,12 +667,51 @@ async function testTemplates() {
 
   const birthday = mod.birthdayEmail("BDAY1", 500, SITE);
   assert(birthday.html.includes("BDAY1"), "the birthday email shows the code");
+  assert(
+    birthday.html.includes(`${SITE}/shop.html?promo=BDAY1`),
+    "the birthday HTML CTA links to /shop.html?promo=<code>"
+  );
+  assert(
+    birthday.text.includes(`${SITE}/shop.html?promo=BDAY1`),
+    "the birthday text link includes ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(birthday.html) && /apply it automatically/i.test(birthday.text),
+    "the birthday email explains the button/link applies the code automatically"
+  );
   assert(birthday.subject.includes("5.00"), "the birthday subject names the amount");
   assert(birthday.html.includes("$20+"), "the birthday HTML states the $20 minimum");
   assert(birthday.text.includes("$20+"), "the birthday text states the $20 minimum");
 
+  const welcome = mod.welcomeCodeEmail("WELC 10", SITE);
+  assert(welcome.html.includes("WELC 10"), "the welcome email shows the code as fallback");
+  assert(
+    welcome.html.includes(`${SITE}/shop.html?promo=WELC%2010`),
+    "the welcome HTML CTA encodes and appends ?promo=<code>"
+  );
+  assert(
+    welcome.text.includes(`${SITE}/shop.html?promo=WELC%2010`),
+    "the welcome text link encodes and appends ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(welcome.html) && /apply it automatically/i.test(welcome.text),
+    "the welcome email explains the button/link applies the code automatically"
+  );
+
   const reward = mod.loyaltyRewardEmail("LOYAL1", 500, 100, SITE, "");
   assert(reward.html.includes("LOYAL1"), "the loyalty email shows the code");
+  assert(
+    reward.html.includes(`${SITE}/shop.html?promo=LOYAL1`),
+    "the loyalty HTML CTA links to /shop.html?promo=<code>"
+  );
+  assert(
+    reward.text.includes(`${SITE}/shop.html?promo=LOYAL1`),
+    "the loyalty text link includes ?promo=<code>"
+  );
+  assert(
+    /apply it automatically/i.test(reward.html) && /apply it automatically/i.test(reward.text),
+    "the loyalty email explains the button/link applies the code automatically"
+  );
   assert(reward.text.includes("100 Alt-Points"), "it says what was spent");
 
   const recovery = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_1");
@@ -745,7 +785,11 @@ async function testScheduleAndDrain() {
     },
     now
   );
-  eq(queued, { usageGuide: true, reviewRequest: true }, "an order queues both post-purchase sends");
+  eq(
+    queued,
+    { usageGuide: true, reviewRequest: true, replenishment: true },
+    "a consumable order queues usage-guide, review-request, and replenishment sends"
+  );
   const slowRow = await state.getQueuedEmail(db, "review-request:cs_test_slow");
   assert(slowRow !== null, "the review row exists");
   const slowDue = await db
@@ -2206,8 +2250,8 @@ async function testWebhookWiring() {
   const kinds = queued.results.map((r) => r.kind).sort();
   eq(
     kinds,
-    ["loyalty-reward", "review-request", "usage-guide"],
-    "both post-purchase sends are queued -- plus the payout, because this order crossed the threshold"
+    ["loyalty-reward", "replenishment", "review-request", "usage-guide"],
+    "all post-purchase sends are queued -- plus the payout, because this order crossed the threshold"
   );
   // $50 x 2 points/dollar = 100 points, which IS the threshold, so the Worker
   // spends them on the customer's behalf in the same webhook.
@@ -2615,7 +2659,7 @@ function testConfig() {
    12. The front-end this Worker answers
    ========================================================================== */
 
-function testFrontEnd() {
+async function testFrontEnd() {
   console.log("\n12. thank-you.js, thank-you.html and welcome.html");
   const thankYouJs = fs.readFileSync(path.join(ROOT, "assets", "js", "thank-you.js"), "utf8");
 
@@ -2669,6 +2713,20 @@ function testFrontEnd() {
     welcomeHtml.includes('id="welcomeCodeForm"'),
     "and carries the email form for the fallback path"
   );
+  assert(
+    !welcomeHtml.includes('id="footerSignup"') && !welcomeHtml.includes("footer-signup-form"),
+    "welcome.html omits #footerSignup so confirmed subscribers are not pitched the 10% signup again"
+  );
+  assert(
+    /<a\s+class="btn btn-primary"\s+id="welcomeShopCta"\s+href="shop\.html">Start Shopping<\/a>/.test(
+      welcomeHtml
+    ),
+    "welcome.html gives Start Shopping id=welcomeShopCta and keeps .btn-primary as the no-JS default"
+  );
+  assert(
+    /<a\s+class="btn btn-ghost"\s+href="index\.html">Back To Home<\/a>/.test(welcomeHtml),
+    "welcome.html styles Back To Home as .btn-ghost"
+  );
 
   const welcomeJs = fs.readFileSync(path.join(ROOT, "assets", "js", "welcome.js"), "utf8");
   assert(welcomeJs.includes("/api/welcome-code"), "welcome.js asks the Worker for a code");
@@ -2683,6 +2741,230 @@ function testFrontEnd() {
   assert(
     welcomeJs.includes("configured === false"),
     "which is reached only when the route reports itself unconfigured"
+  );
+
+  // Runtime DOM + localization checks for welcome.js (CTA toggling & Spanish copy)
+  const esLocale = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets", "data", "locales", "es.json"), "utf8")
+  ).phrases;
+
+  function makeClassList(initial) {
+    const set = new Set(initial || []);
+    return {
+      add: (c) => set.add(c),
+      remove: (c) => set.delete(c),
+      contains: (c) => set.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) {
+            set.delete(c);
+            return false;
+          }
+          set.add(c);
+          return true;
+        }
+        if (force) set.add(c);
+        else set.delete(c);
+        return Boolean(force);
+      }
+    };
+  }
+
+  function makeEl(id, opts = {}) {
+    const listeners = {};
+    const attrs = {};
+    return {
+      id: id || "",
+      hidden: Boolean(opts.hidden),
+      style: { display: opts.display || "" },
+      textContent: opts.textContent || "",
+      value: opts.value || "",
+      disabled: false,
+      classList: makeClassList(opts.classes),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      focus: () => {},
+      addEventListener: (type, fn) => {
+        (listeners[type] = listeners[type] || []).push(fn);
+      },
+      dispatch: (type, ev) => {
+        (listeners[type] || []).forEach((fn) => fn(ev || { preventDefault: () => {} }));
+      },
+      querySelector: opts.querySelector || (() => null)
+    };
+  }
+
+  function runWelcomeSandbox({ fetchImpl, search = "", ylContent = {}, withSpanish = false }) {
+    const submitBtn = makeEl("", { textContent: "Email my code", classes: ["btn", "btn-primary"] });
+    const elements = {
+      welcomeCodeCard: makeEl("welcomeCodeCard", { hidden: true }),
+      welcomeCode: makeEl("welcomeCode"),
+      welcomeNoCode: makeEl("welcomeNoCode", { hidden: true }),
+      welcomeCodeForm: makeEl("welcomeCodeForm", {
+        hidden: true,
+        display: "none",
+        querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null)
+      }),
+      welcomeCodeStatus: makeEl("welcomeCodeStatus", { hidden: true }),
+      welcomeLede: makeEl("welcomeLede", {
+        textContent: "Here's 10% off your first order, as promised."
+      }),
+      welcomeShopCta: makeEl("welcomeShopCta", { classes: ["btn", "btn-primary"] }),
+      welcome_email: makeEl("welcome_email"),
+      welcomeCodeCopyBtn: makeEl("welcomeCodeCopyBtn", { textContent: "Copy Code" }),
+      welcomeCodeCopyStatus: makeEl("welcomeCodeCopyStatus")
+    };
+    const docListeners = {};
+    const doc = {
+      getElementById: (id) => elements[id] || null,
+      addEventListener: (type, fn) => {
+        (docListeners[type] = docListeners[type] || []).push(fn);
+      },
+      dispatch: (type) => {
+        (docListeners[type] || []).forEach((fn) => fn({ type }));
+      }
+    };
+    const translateEs = (key, vars) => {
+      let s = esLocale[key];
+      if (!s) return key;
+      if (vars) {
+        Object.keys(vars).forEach((k) => {
+          s = s.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+        });
+      }
+      return s;
+    };
+    const win = {
+      location: { search, pathname: "/welcome.html", hash: "" },
+      history: { replaceState: () => {} },
+      YL_CONTENT: ylContent,
+      YL_T: withSpanish ? translateEs : undefined
+    };
+    const ctx = {
+      window: win,
+      document: doc,
+      fetch: fetchImpl,
+      URLSearchParams,
+      navigator: { clipboard: { writeText: () => Promise.resolve() } },
+      sessionStorage: { setItem: () => {} },
+      setTimeout: () => 0
+    };
+    vm.runInNewContext(welcomeJs, ctx, { filename: "welcome.js" });
+    return { elements, submitBtn, doc, win, translateEs };
+  }
+
+  // 1) No email param -> form visible, Start Shopping steps down to .btn-outline
+  const formRun = runWelcomeSandbox({
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ emailed: true })
+      })
+  });
+  eq(
+    formRun.elements.welcomeCodeForm.hidden,
+    false,
+    "welcome.js shows the form when no email param"
+  );
+  assert(
+    formRun.elements.welcomeShopCta.classList.contains("btn-outline") &&
+      !formRun.elements.welcomeShopCta.classList.contains("btn-primary"),
+    "Start Shopping switches to .btn-outline while #welcomeCodeForm is visible"
+  );
+
+  // 2) Switching to Spanish re-renders the visible lede and translates validation + emailed states
+  formRun.win.YL_T = formRun.translateEs;
+  formRun.doc.dispatch("yl-language-changed");
+  eq(
+    formRun.elements.welcomeLede.textContent,
+    esLocale["welcome.codeGoesToInbox"],
+    "yl-language-changed re-renders the welcome lede in Spanish"
+  );
+
+  formRun.elements.welcome_email.value = "not-an-email";
+  formRun.elements.welcomeCodeForm.dispatch("submit");
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.badEmail"],
+    "invalid email validation uses the Spanish locale string"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.getAttribute("role"),
+    "alert",
+    "validation error announces with role=alert"
+  );
+
+  formRun.elements.welcome_email.value = "reader@example.com";
+  formRun.elements.welcomeCodeForm.dispatch("submit");
+  eq(
+    formRun.submitBtn.textContent,
+    esLocale["welcome.gettingIt"],
+    "submit button shows localized loading label while claiming"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.sending"],
+    "status shows localized sending copy while claiming"
+  );
+  await new Promise((r) => setImmediate(r));
+  eq(formRun.elements.welcomeCodeForm.hidden, true, "form hides after emailed response");
+  assert(
+    formRun.elements.welcomeShopCta.classList.contains("btn-primary") &&
+      !formRun.elements.welcomeShopCta.classList.contains("btn-outline"),
+    "Start Shopping returns to .btn-primary once #welcomeCodeForm hides"
+  );
+  eq(
+    formRun.elements.welcomeLede.textContent,
+    esLocale["welcome.checkInbox"],
+    "emailed state lede is localized to Spanish"
+  );
+  eq(
+    formRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.maybeSent"],
+    "emailed state status message is localized to Spanish"
+  );
+
+  // 3) Unconfigured fallback reveals code card, restores .btn-primary, and localizes copy feedback
+  const fallbackRun = runWelcomeSandbox({
+    search: "?email=reader@example.com",
+    ylContent: { site: { welcomeCode: "YALL10" } },
+    withSpanish: true,
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ configured: false })
+      })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(fallbackRun.elements.welcomeCodeCard.hidden, false, "fallback reveals the code card");
+  assert(
+    fallbackRun.elements.welcomeShopCta.classList.contains("btn-primary") &&
+      !fallbackRun.elements.welcomeShopCta.classList.contains("btn-outline"),
+    "Start Shopping is .btn-primary in fallback code card state"
+  );
+  eq(
+    fallbackRun.elements.welcomeLede.textContent,
+    esLocale["welcome.tenPercentPromise"],
+    "fallback code card lede is localized to Spanish"
+  );
+  fallbackRun.elements.welcomeCodeCopyBtn.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  eq(
+    fallbackRun.elements.welcomeCodeCopyBtn.textContent,
+    esLocale["welcome.copied"],
+    "copy button shows localized Copied! text"
+  );
+  eq(
+    fallbackRun.elements.welcomeCodeCopyStatus.textContent,
+    esLocale["tpl.welcomeCodeCopied"].replace("{code}", "YALL10"),
+    "copy status announces localized code copied message"
   );
 }
 
@@ -2770,7 +3052,11 @@ async function testShipNotice() {
   const before = await db
     .prepare("SELECT id, send_after FROM email_queue WHERE id LIKE '%:cs_test_shipped' ORDER BY id")
     .all();
-  eq(before.results.length, 2, "the order starts with both post-purchase rows queued");
+  eq(
+    before.results.length,
+    3,
+    "the consumable order starts with usage-guide, review-request, and replenishment rows queued"
+  );
 
   await withMocks(async (calls) => {
     const res = await worker.fetch(
@@ -2850,6 +3136,10 @@ async function testShipNotice() {
   assert(
     dueById["review-request:cs_test_shipped"] > beforeById["review-request:cs_test_shipped"],
     "and its review request with it"
+  );
+  assert(
+    dueById["replenishment:cs_test_shipped"] > beforeById["replenishment:cs_test_shipped"],
+    "and its replenishment reminder with it"
   );
   assert(
     dueById["usage-guide:cs_test_shipped"] - Date.now() >=
@@ -3029,7 +3319,7 @@ async function testUsageGuideControls() {
   await withMocks(
     async (calls) => {
       const summary = await mod.drainEmailQueue(offEnv, noCtx, now + 400 * 86400000);
-      eq(summary.sent, 1, "only the review request goes out");
+      eq(summary.sent, 2, "the review request and replenishment reminder go out");
       eq(summary.skipped, 1, "the how-to-use email is skipped");
       assert(
         calls.resend.every((c) => !/how to/i.test(c.message.subject)),
@@ -3045,6 +3335,400 @@ async function testUsageGuideControls() {
     skipped.status,
     "skipped",
     "and the row is terminal, not left pending to be retried every hour"
+  );
+}
+
+/* ==========================================================================
+   15. Automated replenishment reminders with reorder links
+   ========================================================================== */
+
+async function testReplenishmentFlow() {
+  console.log("\n15. Automated replenishment reminders with reorder links");
+  const mod = await import("../workers/routes/retention-emails.js");
+  const state = await import("../workers/state/retention.js");
+  const ordersState = await import("../workers/state/orders.js");
+  const DAY = 86400000;
+
+  // --- category identification & delay rules ------------------------------
+  eq(mod.hasConsumableCategory("salves"), true, "salves is consumable");
+  eq(mod.hasConsumableCategory("soaks"), true, "soaks is consumable");
+  eq(mod.hasConsumableCategory("body"), true, "body is consumable");
+  eq(mod.hasConsumableCategory("ritual"), true, "ritual is consumable");
+  eq(mod.hasConsumableCategory("apparel"), false, "apparel is not consumable");
+  eq(mod.hasConsumableCategory("potions"), false, "potions is not consumable");
+  eq(mod.hasConsumableCategory("gift-cards"), false, "gift-cards is not consumable");
+  eq(
+    mod.hasConsumableCategory("apparel,salves"),
+    true,
+    "mixed order with apparel and salves is consumable"
+  );
+
+  eq(mod.replenishmentCategoryDelayDays("salves"), 40, "2 oz salves default to 40 days");
+  eq(mod.replenishmentCategoryDelayDays("soaks"), 30, "soaks default to 30 days");
+  eq(mod.replenishmentCategoryDelayDays("body"), 45, "body care defaults to 45 days");
+  eq(mod.replenishmentCategoryDelayDays("ritual"), 45, "ritual defaults to 45 days");
+  eq(
+    mod.replenishmentCategoryDelayDays("soaks,body"),
+    30,
+    "mixed consumable order uses earliest expected run-out"
+  );
+
+  eq(mod.replenishmentEnabled({}), true, "absent enableReplenishmentEmails means on");
+  eq(mod.replenishmentEnabled({ enableReplenishmentEmails: true }), true, "true is on");
+  eq(mod.replenishmentEnabled({ enableReplenishmentEmails: false }), false, "false is off");
+
+  eq(
+    mod.replenishmentDelayMs("salves", {}),
+    40 * DAY,
+    "unset CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("soaks", { replenishmentDelayDays: "" }),
+    30 * DAY,
+    "blank CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: -5 }),
+    40 * DAY,
+    "negative CMS delay falls back to category default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 35 }),
+    35 * DAY,
+    "explicit CMS delay overrides default"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 999 }),
+    mod.REPLENISHMENT_DELAY_MAX_DAYS * DAY,
+    "absurd CMS delay is clamped to max"
+  );
+  eq(
+    mod.replenishmentDelayMs("salves", { replenishmentDelayDays: 2 }),
+    mod.REPLENISHMENT_DELAY_MIN_DAYS * DAY,
+    "too-short CMS delay is clamped to min"
+  );
+
+  // --- enqueueing: consumables vs non-consumables -------------------------
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const now = Date.UTC(2026, 8, 1, 12, 0, 0);
+
+  const nonConsumable = await mod.scheduleOrderSequence(
+    db,
+    {
+      order_id: "cs_rep_nonconsumable",
+      email: "tee@example.com",
+      placed_at: now,
+      product_ids: "tank-top,yallternative-gift-card",
+      categories: "apparel,gift-cards"
+    },
+    now
+  );
+  eq(nonConsumable.replenishment, false, "non-consumable order enqueues no replenishment row");
+  eq(
+    await state.getQueuedEmail(db, "replenishment:cs_rep_nonconsumable"),
+    null,
+    "no replenishment row exists in email_queue for non-consumable order"
+  );
+
+  // Mixed order: apparel + consumable salve with variant/qty persisted in orders
+  await state.recordOrder(
+    db,
+    {
+      orderId: "cs_rep_mixed",
+      email: "mixed@example.com",
+      productIds: ["tank-top", "sleep-salve"],
+      categories: ["apparel", "salves"]
+    },
+    now
+  );
+  await ordersState.recordOrderRow(
+    db,
+    {
+      sessionId: "cs_rep_mixed",
+      email: "mixed@example.com",
+      created: now,
+      amountTotal: 5000,
+      items: [
+        {
+          name: "Y'allternative Living Tank Top",
+          quantity: 1,
+          unitCents: 3000,
+          productId: "tank-top",
+          variant: "L",
+          kind: "product"
+        },
+        {
+          name: "Hush Y'all Magnesium Arnica Sleep Salve",
+          quantity: 2,
+          unitCents: 2000,
+          productId: "sleep-salve",
+          variant: "",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  const mixedQueued = await mod.scheduleOrderSequence(
+    db,
+    {
+      order_id: "cs_rep_mixed",
+      email: "mixed@example.com",
+      placed_at: now,
+      product_ids: "tank-top,sleep-salve",
+      categories: "apparel,salves"
+    },
+    now
+  );
+  eq(mixedQueued.replenishment, true, "mixed order enqueues replenishment row");
+  const mixedRow = await db
+    .prepare("SELECT id, kind, send_after FROM email_queue WHERE id = ?")
+    .bind("replenishment:cs_rep_mixed")
+    .first();
+  eq(mixedRow.kind, "replenishment", "row uses reserved replenishment kind");
+  eq(
+    mixedRow.send_after,
+    now + mod.ASSUMED_DISPATCH_MS + 40 * DAY,
+    "scheduled at assumed dispatch + 40 days for salves"
+  );
+
+  // Re-anchoring moves pending replenishment row to real dispatch
+  const realDispatch = now + 5 * DAY;
+  const reanchored = await mod.reanchorOrderSequence(
+    db,
+    "cs_rep_mixed",
+    realDispatch,
+    realDispatch
+  );
+  eq(reanchored.replenishment, true, "reanchorOrderSequence moves pending replenishment row");
+  const movedRow = await db
+    .prepare("SELECT send_after FROM email_queue WHERE id = ?")
+    .bind("replenishment:cs_rep_mixed")
+    .first();
+  eq(
+    movedRow.send_after,
+    realDispatch + 40 * DAY,
+    "replenishment send_after re-anchors to real dispatch + 40 days"
+  );
+
+  // Drain sends mixed replenishment email with ONLY consumable SKU & reorder link
+  const catalogWithStock = {
+    products: [
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10
+      },
+      {
+        id: "tank-top",
+        name: "Y'allternative Living Tank Top",
+        category: "apparel",
+        inStock: true,
+        stock: 5
+      },
+      {
+        id: "cream-deodorant",
+        name: "Feral but FRESH Cream Deodorant",
+        category: "body",
+        inStock: true,
+        stock: 0
+      },
+      {
+        id: "backroad-soak",
+        name: "Backroad Recovery Epsom Salt Soak",
+        category: "soaks",
+        inStock: true,
+        stock: 8
+      }
+    ],
+    bundles: []
+  };
+
+  // Mark usage-guide & review-request as already sent (and drop non-consumable order rows)
+  // so this drain checks only the mixed order's replenishment send.
+  await db.prepare("DELETE FROM email_queue WHERE id LIKE '%:cs_rep_nonconsumable'").run();
+  await state.markEmailSent(db, "usage-guide:cs_rep_mixed", now + 10 * DAY);
+  await state.markEmailSent(db, "review-request:cs_rep_mixed", now + 20 * DAY);
+
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(env, noCtx, realDispatch + 41 * DAY);
+      eq(summary.sent, 1, "replenishment email sent for mixed order");
+      eq(calls.resend.length, 1, "exactly one Resend call made");
+      const msg = calls.resend[0].message;
+      assert(
+        msg.html.includes("Sleep Salve") && !msg.html.includes("Tank Top"),
+        "HTML lists only the consumable SKU, not apparel"
+      );
+      assert(
+        msg.text.includes("Sleep Salve") && !msg.text.includes("Tank Top"),
+        "plain text lists only the consumable SKU, not apparel"
+      );
+      const expectedUrl = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:2")}&replenish=1`;
+      assert(
+        msg.text.includes(expectedUrl),
+        "reorder link uses compact cart format with replenish=1 and preserved quantity"
+      );
+      assert(
+        msg.html.includes("Custom restock intro line"),
+        "honours site.automations.replenishmentEmailIntro"
+      );
+      assert(!/promo|coupon|discount|% off/i.test(msg.text), "no automatic discount code attached");
+      assert(
+        typeof msg.headers["List-Unsubscribe"] === "string" &&
+          msg.headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click",
+        "sent through sendMarketingEmail with RFC 8058 unsubscribe headers"
+      );
+    },
+    {
+      catalog: catalogWithStock,
+      content: {
+        site: {
+          enableReplenishmentEmails: true,
+          automations: { replenishmentEmailIntro: "Custom restock intro line" }
+        }
+      }
+    }
+  );
+
+  // --- chargeback cancels pending replenishment row -----------------------
+  const disputeEnv = await makeEnv();
+  await mod.scheduleOrderSequence(
+    disputeEnv.STATE_DB,
+    {
+      order_id: "cs_rep_disputed",
+      email: "disputed@example.com",
+      placed_at: now,
+      product_ids: "sleep-salve",
+      categories: "salves"
+    },
+    now
+  );
+  const cancelled = await ordersState.cancelPendingOrderEmails(
+    disputeEnv.STATE_DB,
+    "cs_rep_disputed",
+    now + DAY
+  );
+  eq(cancelled, 3, "chargeback cancels usage-guide, review-request, and replenishment");
+  const disputedRow = await state.getQueuedEmail(
+    disputeEnv.STATE_DB,
+    "replenishment:cs_rep_disputed"
+  );
+  eq(disputedRow.status, "skipped", "disputed replenishment row is marked skipped");
+
+  // --- skip when enableReplenishmentEmails is false -----------------------
+  const offEnv = await makeEnv();
+  await state.enqueueEmail(
+    offEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_off",
+      kind: "replenishment",
+      email: "off@example.com",
+      payload: { orderId: "cs_rep_off", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(offEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "disabled feature switch skips pending replenishment");
+      eq(calls.resend.length, 0, "no email sent when switch is off");
+    },
+    {
+      catalog: catalogWithStock,
+      content: { site: { enableReplenishmentEmails: false } }
+    }
+  );
+
+  // --- skip when all referenced consumables are out of stock --------------
+  const oosEnv = await makeEnv();
+  await state.enqueueEmail(
+    oosEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_oos",
+      kind: "replenishment",
+      email: "oos@example.com",
+      payload: { orderId: "cs_rep_oos", productIds: "cream-deodorant", placedAt: now },
+      sendAfter: now + 45 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(oosEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "all out-of-stock consumables cause replenishment to skip");
+      eq(calls.resend.length, 0, "no email sent when all consumables are out of stock");
+    },
+    { catalog: catalogWithStock }
+  );
+
+  // --- skip when customer already reordered the same SKU ------------------
+  const reorderEnv = await makeEnv();
+  await state.recordOrder(
+    reorderEnv.STATE_DB,
+    {
+      orderId: "cs_rep_orig",
+      email: "repeat@example.com",
+      productIds: ["sleep-salve"],
+      categories: ["salves"]
+    },
+    now
+  );
+  await state.recordOrder(
+    reorderEnv.STATE_DB,
+    {
+      orderId: "cs_rep_early_repeat",
+      email: "repeat@example.com",
+      productIds: ["sleep-salve"],
+      categories: ["salves"]
+    },
+    now + 20 * DAY
+  );
+  await state.enqueueEmail(
+    reorderEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_orig",
+      kind: "replenishment",
+      email: "repeat@example.com",
+      payload: { orderId: "cs_rep_orig", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(reorderEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "early repeat order causes pending replenishment to skip");
+      eq(calls.resend.length, 0, "no email sent when customer already reordered the SKU");
+    },
+    { catalog: catalogWithStock }
+  );
+
+  // --- skip when recipient is suppressed ----------------------------------
+  const suppEnv = await makeEnv();
+  await state.suppressEmail(suppEnv.STATE_DB, "unsub@example.com", "unsubscribe", now + DAY);
+  await state.enqueueEmail(
+    suppEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_supp",
+      kind: "replenishment",
+      email: "unsub@example.com",
+      payload: { orderId: "cs_rep_supp", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(suppEnv, noCtx, now + 50 * DAY);
+      eq(summary.skipped, 1, "suppressed address skips replenishment");
+      eq(calls.resend.length, 0, "no email sent to suppressed address");
+    },
+    { catalog: catalogWithStock }
   );
 }
 
@@ -3065,8 +3749,9 @@ async function testUsageGuideControls() {
   await testCron();
   await testShipNotice();
   await testUsageGuideControls();
+  await testReplenishmentFlow();
   testConfig();
-  testFrontEnd();
+  await testFrontEnd();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   resetSchemaMemo();

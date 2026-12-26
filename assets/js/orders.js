@@ -148,11 +148,38 @@
   /** @return {boolean} Whether the shopper reads the site in Spanish. */
   function inSpanish() {
     try {
-      return localStorage.getItem("yl-lang") === "es";
+      if (
+        typeof window !== "undefined" &&
+        window.YL_TRANSLATOR &&
+        typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+      ) {
+        var live = window.YL_TRANSLATOR.getCurrentLanguage();
+        if (typeof live === "string" && live.toLowerCase() === "es") return true;
+      }
     } catch (e) {
       void e;
-      return false;
     }
+    var stored = null;
+    try {
+      stored = localStorage.getItem("yl-lang");
+      if (stored === "es") return true;
+    } catch (e) {
+      void e;
+    }
+    try {
+      if (
+        stored !== "en" &&
+        typeof window !== "undefined" &&
+        window.location &&
+        window.location.search
+      ) {
+        var fromUrl = new URLSearchParams(window.location.search).get("lang");
+        if (fromUrl && fromUrl.toLowerCase() === "es") return true;
+      }
+    } catch (e) {
+      void e;
+    }
+    return false;
   }
 
   /**
@@ -226,11 +253,18 @@
    * @param {?string} status Raw order status string from backend metadata.
    * @return {string} Localized status label.
    */
-  function statusWords(status) {
+  function statusWords(status, delivery) {
     var s = String(status || "")
       .trim()
       .toLowerCase();
-    if (s === "shipped" || s === "fulfilled") return tr("orders.shipped", null, "Shipped");
+    var d = String(delivery || "")
+      .trim()
+      .toLowerCase();
+    if (s === "shipped" || s === "fulfilled") {
+      if (d === "pickup") return tr("orders.pickedUp", null, "Picked up");
+      if (d === "digital") return tr("orders.sent", null, "Sent");
+      return tr("orders.shipped", null, "Shipped");
+    }
     if (s === "delivered") return tr("orders.delivered", null, "Delivered");
     if (s === "refunded") return tr("orders.refunded", null, "Refunded");
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
@@ -239,6 +273,8 @@
     /* The webhook writes this once the card issuer sides with the buyer:
        the money went back, and "Paid, being packed" was untrue twice over. */
     if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
+    if (d === "pickup") return tr("orders.pickupProcessing", null, "Paid, market pick-up");
+    if (d === "digital") return tr("orders.digitalProcessing", null, "Paid, delivered by email");
     return tr("orders.processing", null, "Paid, being packed");
   }
 
@@ -513,7 +549,7 @@
         when ? tr("orders.placedOn", { date: when }, "Placed " + when) : "Order"
       )
     );
-    head.appendChild(el("span", "orders-status", statusWords(order.status)));
+    head.appendChild(el("span", "orders-status", statusWords(order.status, order.delivery)));
     card.appendChild(head);
     /* The number the confirmation email calls this order, so a shopper with
        three cards and one email can tell which is which. */
@@ -521,6 +557,21 @@
       card.appendChild(
         el("p", "orders-card-ref", tr("orders.orderNumber", { ref: ref }, "Order #" + ref))
       );
+    }
+
+    var fulfillmentMod =
+      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+      (typeof require === "function" ? require("./order-fulfillment.js") : null);
+    var renderedCarrierCard = false;
+    if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
+      card.appendChild(
+        fulfillmentMod.renderFulfillment(document, order, {
+          safeLinkUrl: safeLinkUrl,
+          tr: tr,
+          isSpanish: inSpanish()
+        })
+      );
+      renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
 
     var badgesWrap = el("div", "orders-claim-badges");
@@ -562,7 +613,7 @@
       );
 
     var actions = el("div", "orders-actions");
-    var track = safeLinkUrl(order.trackingUrl);
+    var track = renderedCarrierCard ? "" : safeLinkUrl(order.trackingUrl);
     if (track) {
       var a = el("a", "btn btn-primary btn-sm", tr("orders.track", null, "Track this shipment"));
       a.setAttribute("href", track);
@@ -602,7 +653,8 @@
     });
     actions.appendChild(printBtn);
 
-    if (isEligibleForChangeRequest(order)) {
+    if (isProcessingWithoutTracking(order)) {
+      var activeChange = findActiveChangeRequest(order);
       var changeBtn = el(
         "button",
         "btn btn-outline btn-sm orders-change-btn",
@@ -610,15 +662,19 @@
       );
       changeBtn.type = "button";
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
-      label(
-        changeBtn,
-        ref
-          ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-          : tr("orders.changeBtn", null, "Cancel or edit address")
-      );
-      changeBtn.addEventListener("click", function () {
-        openChangeRequestDrawer(order, badgesWrap, changeBtn);
-      });
+      if (activeChange) {
+        markChangeBtnActiveHold(changeBtn, activeChange.id, ref);
+      } else {
+        label(
+          changeBtn,
+          ref
+            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+            : tr("orders.changeBtn", null, "Cancel or edit address")
+        );
+        changeBtn.addEventListener("click", function () {
+          openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
+        });
+      }
       actions.appendChild(changeBtn);
     }
 
@@ -801,13 +857,64 @@
     return tr("orders.claimStatusSubmitted", null, "Submitted");
   }
 
-  function isEligibleForChangeRequest(order) {
+  var CLOSED_CHANGE_REQUEST_STATUSES = {
+    resolved: true,
+    closed: true,
+    rejected: true,
+    completed: true
+  };
+
+  function findActiveChangeRequest(order) {
+    if (!order || !Array.isArray(order.changeRequests)) return null;
+    for (var i = 0; i < order.changeRequests.length; i++) {
+      var req = order.changeRequests[i];
+      if (!req || typeof req !== "object") continue;
+      var s = String(req.status || "pending")
+        .trim()
+        .toLowerCase();
+      if (!CLOSED_CHANGE_REQUEST_STATUSES[s]) return req;
+    }
+    return null;
+  }
+
+  function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
-    var s = String(order.status || "processing")
-      .trim()
-      .toLowerCase();
-    var track = String(order.trackingUrl || "").trim();
-    return s === "processing" && !track;
+    var track = String(
+      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
+    ).trim();
+    if (track) return false;
+    if (typeof order.changeRequestEligible === "boolean") {
+      return order.changeRequestEligible;
+    }
+    var rawStatus =
+      order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
+        ? order.fulfillment.status
+        : order.status || "processing";
+    var s = String(rawStatus).trim().toLowerCase();
+    return s === "processing";
+  }
+
+  function isEligibleForChangeRequest(order) {
+    return isProcessingWithoutTracking(order) && !findActiveChangeRequest(order);
+  }
+
+  function markChangeBtnActiveHold(btn, reference, orderRef) {
+    if (!btn) return;
+    var refText = String(reference || "").trim();
+    btn.disabled = true;
+    btn.textContent = refText
+      ? tr("orders.changeHoldActive", { ref: refText }, "Hold active (" + refText + ")")
+      : tr("orders.changeHoldActiveGeneric", null, "Hold active");
+    label(
+      btn,
+      refText && orderRef
+        ? tr(
+            "orders.changeHoldActiveAria",
+            { ref: refText, order: orderRef },
+            "Hold active (" + refText + ") for order " + orderRef
+          )
+        : btn.textContent
+    );
   }
 
   function changeRequestBadgeLabel(requestType) {
@@ -1441,7 +1548,9 @@
     var when = placedOn(order.placedAt);
     var subtitle = document.getElementById("ordersClaimSubtitle");
     if (subtitle) {
-      subtitle.textContent = (ref ? "Order #" + ref : "Order") + (when ? " · Placed " + when : "");
+      var orderPart = ref ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref) : "Order";
+      var datePart = when ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when) : "";
+      subtitle.textContent = orderPart + datePart;
     }
 
     var form = document.getElementById("ordersClaimForm");
@@ -1551,7 +1660,28 @@
 
   /* -------------------------------------------- pre-fulfillment change requests */
 
-  function validateUsShippingAddress(addr) {
+  var CHANGE_ADDRESS_FIELD_IDS = {
+    line1: "ordersChangeAddrLine1",
+    city: "ordersChangeAddrCity",
+    state: "ordersChangeAddrState",
+    postal_code: "ordersChangeAddrZip"
+  };
+
+  function clearChangeFieldInvalid(input) {
+    if (!input) return;
+    input.removeAttribute("aria-invalid");
+    if (input.getAttribute("aria-describedby") === "ordersChangeError") {
+      input.removeAttribute("aria-describedby");
+    }
+  }
+
+  function clearAllChangeAddressInvalid() {
+    Object.keys(CHANGE_ADDRESS_FIELD_IDS).forEach(function (key) {
+      clearChangeFieldInvalid(document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]));
+    });
+  }
+
+  function validateUsShippingAddressDetailed(addr) {
     var a = addr && typeof addr === "object" ? addr : {};
     var line1 = String(a.line1 || "").trim();
     var city = String(a.city || "").trim();
@@ -1560,30 +1690,47 @@
       .toUpperCase();
     var postalCode = String(a.postal_code || a.postalCode || "").trim();
     if (!line1) {
-      return tr(
-        "orders.changeErrStreet",
-        null,
-        "Please enter a street address for your updated shipping address."
-      );
+      return {
+        field: "line1",
+        message: tr(
+          "orders.changeErrStreet",
+          null,
+          "Please enter a street address for your updated shipping address."
+        )
+      };
     }
     if (!city) {
-      return tr(
-        "orders.changeErrCity",
-        null,
-        "Please enter a city for your updated shipping address."
-      );
+      return {
+        field: "city",
+        message: tr(
+          "orders.changeErrCity",
+          null,
+          "Please enter a city for your updated shipping address."
+        )
+      };
     }
     if (!/^[A-Z]{2}$/.test(state)) {
-      return tr("orders.changeErrState", null, "Please select a US state.");
+      return {
+        field: "state",
+        message: tr("orders.changeErrState", null, "Please select a US state.")
+      };
     }
     if (!/^\d{5}(-\d{4})?$/.test(postalCode)) {
-      return tr(
-        "orders.changeErrZip",
-        null,
-        "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
-      );
+      return {
+        field: "postal_code",
+        message: tr(
+          "orders.changeErrZip",
+          null,
+          "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
+        )
+      };
     }
-    return "";
+    return null;
+  }
+
+  function validateUsShippingAddress(addr) {
+    var err = validateUsShippingAddressDetailed(addr);
+    return err ? err.message : "";
   }
 
   function submitChangeRequest(payload) {
@@ -1822,14 +1969,29 @@
     document.body.appendChild(dlg);
 
     dlg.addEventListener("cancel", function () {
-      if (activeChangeState && activeChangeState.triggerBtn) {
-        activeChangeState.triggerBtn.focus();
-      }
+      restoreChangeDrawerFocus();
+    });
+
+    var addressInputs = {
+      line1: line1F.input,
+      city: cityF.input,
+      state: stateSelect,
+      postal_code: zipF.input
+    };
+
+    [line1F.input, cityF.input, zipF.input].forEach(function (inp) {
+      inp.addEventListener("input", function () {
+        clearChangeFieldInvalid(inp);
+      });
+    });
+    stateSelect.addEventListener("change", function () {
+      clearChangeFieldInvalid(stateSelect);
     });
 
     function syncAddressVisibility() {
       addrFieldset.hidden = typeSelect.value !== "edit_address";
       clearClaimError(errorBox);
+      clearAllChangeAddressInvalid();
     }
 
     typeSelect.addEventListener("change", syncAddressVisibility);
@@ -1838,6 +2000,7 @@
       e.preventDefault();
       if (!activeChangeState) return;
       clearClaimError(errorBox);
+      clearAllChangeAddressInvalid();
 
       var order = activeChangeState.order;
       var requestType = typeSelect.value;
@@ -1869,9 +2032,15 @@
           state: String(stateSelect.value || "").trim(),
           postal_code: String(zipF.input.value || "").trim()
         };
-        var addrErr = validateUsShippingAddress(addr);
+        var addrErr = validateUsShippingAddressDetailed(addr);
         if (addrErr) {
-          showClaimError(errorBox, addrErr);
+          showClaimError(errorBox, addrErr.message);
+          var invalidInput = addressInputs[addrErr.field];
+          if (invalidInput) {
+            invalidInput.setAttribute("aria-invalid", "true");
+            invalidInput.setAttribute("aria-describedby", "ordersChangeError");
+            if (typeof invalidInput.focus === "function") invalidInput.focus();
+          }
           return;
         }
         payload.shipping_address = addr;
@@ -1894,6 +2063,11 @@
             if (!Array.isArray(order.changeRequests)) order.changeRequests = [];
             order.changeRequests.unshift(newReq);
             paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
+            markChangeBtnActiveHold(
+              activeChangeState.triggerBtn,
+              res.data.reference,
+              shortOrderRef(order.sessionId)
+            );
             renderChangeSuccess(
               successBox,
               form,
@@ -1902,6 +2076,27 @@
               Boolean(res.data.emailed)
             );
             return;
+          }
+          if (res.status === 409 && res.data && res.data.reference) {
+            if (!Array.isArray(order.changeRequests)) order.changeRequests = [];
+            var existingRef = String(res.data.reference);
+            var alreadyListed = order.changeRequests.some(function (r) {
+              return r && String(r.id) === existingRef;
+            });
+            if (!alreadyListed) {
+              order.changeRequests.unshift({
+                id: existingRef,
+                sessionId: order.sessionId,
+                requestType: requestType,
+                status: "pending"
+              });
+            }
+            paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
+            markChangeBtnActiveHold(
+              activeChangeState.triggerBtn,
+              existingRef,
+              shortOrderRef(order.sessionId)
+            );
           }
           var msg =
             (res.data && res.data.error) ||
@@ -1974,19 +2169,28 @@
     if (typeof successBox.focus === "function") successBox.focus();
   }
 
-  function openChangeRequestDrawer(order, badgesWrap, triggerBtn) {
+  function openChangeRequestDrawer(order, badgesWrap, triggerBtn, card) {
     var dlg = ensureChangeDialog();
     activeChangeState = {
       order: order,
       badgesWrap: badgesWrap,
-      triggerBtn: triggerBtn
+      triggerBtn: triggerBtn,
+      card:
+        card ||
+        (triggerBtn && triggerBtn.closest
+          ? triggerBtn.closest(".orders-card, .order-status-result")
+          : null)
     };
 
     var ref = shortOrderRef(order.sessionId);
     var when = placedOn(order.placedAt);
     var subtitle = document.getElementById("ordersChangeSubtitle");
     if (subtitle) {
-      subtitle.textContent = (ref ? "Order #" + ref : "Order") + (when ? " · Placed " + when : "");
+      var changeOrderPart = ref ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref) : "Order";
+      var changeDatePart = when
+        ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when)
+        : "";
+      subtitle.textContent = changeOrderPart + changeDatePart;
     }
 
     var form = document.getElementById("ordersChangeForm");
@@ -2014,6 +2218,7 @@
     zipInput.value = "";
     notesInput.value = "";
     clearClaimError(errorBox);
+    clearAllChangeAddressInvalid();
 
     if (typeof dlg.showModal === "function") {
       dlg.showModal();
@@ -2023,6 +2228,25 @@
     typeSelect.focus();
   }
 
+  function restoreChangeDrawerFocus() {
+    if (!activeChangeState) return;
+    var trigger = activeChangeState.triggerBtn;
+    if (trigger && !trigger.disabled && typeof trigger.focus === "function") {
+      trigger.focus();
+      return;
+    }
+    var fallback = activeChangeState.badgesWrap;
+    if (!fallback || fallback.hidden) {
+      fallback =
+        activeChangeState.card ||
+        (trigger && trigger.closest ? trigger.closest(".orders-card, .order-status-result") : null);
+    }
+    if (fallback && typeof fallback.focus === "function") {
+      if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+      fallback.focus();
+    }
+  }
+
   function closeChangeRequestDrawer() {
     if (!changeDialog) return;
     if (typeof changeDialog.close === "function" && changeDialog.open) {
@@ -2030,13 +2254,7 @@
     } else {
       changeDialog.removeAttribute("open");
     }
-    if (
-      activeChangeState &&
-      activeChangeState.triggerBtn &&
-      typeof activeChangeState.triggerBtn.focus === "function"
-    ) {
-      activeChangeState.triggerBtn.focus();
-    }
+    restoreChangeDrawerFocus();
   }
 
   /**
@@ -2173,7 +2391,13 @@
       var params = new URLSearchParams(window.location.search);
       token = params.get("token") || "";
       if (token && window.history && typeof window.history.replaceState === "function") {
-        window.history.replaceState(null, "", window.location.pathname);
+        params.delete("token");
+        var remaining = params.toString();
+        var nextUrl =
+          window.location.pathname +
+          (remaining ? "?" + remaining : "") +
+          (window.location.hash || "");
+        window.history.replaceState(null, "", nextUrl);
       }
     } catch (e) {
       void e;
@@ -2580,6 +2804,7 @@
     validateClaimPhotos: validateClaimPhotos,
     setClaimToken: setClaimToken,
     openClaimDrawer: openClaimDrawer,
+    openChangeRequestDrawer: openChangeRequestDrawer,
     paintClaimBadges: paintClaimBadges,
     reorder: reorder,
     printOrderCard: printOrderCard,

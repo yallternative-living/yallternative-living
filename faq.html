@@ -367,22 +367,22 @@
       <!-- FAQ_FILTERS:START -->
       <div class="faq-filters" id="faqFilters" hidden>
         <div class="faq-filter-search">
-          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>
-          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">
+          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>
+          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">
         </div>
-        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">
-          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="filter-pill" data-faq-filter="Shipping &amp; Markets" aria-pressed="false">Shipping &amp; Markets</button>
-          <button type="button" class="filter-pill" data-faq-filter="Returns &amp; Orders" aria-pressed="false">Returns &amp; Orders</button>
-          <button type="button" class="filter-pill" data-faq-filter="Payments &amp; Gift Cards" aria-pressed="false">Payments &amp; Gift Cards</button>
-          <button type="button" class="filter-pill" data-faq-filter="Products &amp; Ingredients" aria-pressed="false">Products &amp; Ingredients</button>
+        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">
+          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true" data-i18n="shop.all">All</button>
+          <button type="button" class="filter-pill" data-faq-filter="Shipping &amp; Markets" aria-pressed="false" data-i18n="faq.catShippingMarkets">Shipping &amp; Markets</button>
+          <button type="button" class="filter-pill" data-faq-filter="Returns &amp; Orders" aria-pressed="false" data-i18n="faq.catReturnsOrders">Returns &amp; Orders</button>
+          <button type="button" class="filter-pill" data-faq-filter="Payments &amp; Gift Cards" aria-pressed="false" data-i18n="faq.catPaymentsGiftCards">Payments &amp; Gift Cards</button>
+          <button type="button" class="filter-pill" data-faq-filter="Products &amp; Ingredients" aria-pressed="false" data-i18n="faq.catProductsIngredients">Products &amp; Ingredients</button>
         </div>
-        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">Showing 24 of 24 questions</p>
+        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="tpl.faqShowing" data-i18n-vars="{&quot;visible&quot;:24,&quot;total&quot;:24}">Showing 24 of 24 questions</p>
         <div class="faq-empty" id="faqEmptyState" hidden>
-          <p>No questions match your filter.</p>
+          <p data-i18n="faq.noMatch">No questions match your filter.</p>
           <div class="faq-empty-actions">
-            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>
-            <a class="btn btn-primary" href="contact.html">Contact Us</a>
+            <button type="button" class="btn btn-outline" id="faqResetBtn" data-i18n="faq.showAll">Show all questions</button>
+            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Contact Us</a>
           </div>
         </div>
       </div>

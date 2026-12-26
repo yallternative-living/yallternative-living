@@ -443,6 +443,8 @@ CREATE TABLE IF NOT EXISTS orders (
   status          TEXT NOT NULL,
   line_items_json TEXT NOT NULL,
   tracking_url    TEXT,
+  shipped_at      TEXT,
+  delivery        TEXT,
   updated_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);

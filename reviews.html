@@ -679,8 +679,24 @@
             <input type="search" id="reviewSearchInput" name="review_search" placeholder="Search reviews (e.g. salve, soak, bug)..." autocomplete="off">
           </div>
         </div>
+        <div class="reviews-select-group">
+          <label for="reviewProductFilter" class="sr-only">Filter reviews by product</label>
+          <select id="reviewProductFilter" name="review_product_filter" class="reviews-select">
+            <option value="all">All products</option>
+          </select>
+          <label for="reviewSortSelect" class="sr-only">Sort reviews</label>
+          <select id="reviewSortSelect" name="review_sort" class="reviews-select">
+            <option value="newest">Sort: Newest first</option>
+            <option value="highest">Sort: Highest rated</option>
+            <option value="lowest">Sort: Lowest rated</option>
+            <option value="photos">Sort: With photos first</option>
+          </select>
+        </div>
+        <a class="reviews-write-link" href="#write-a-review">Write a review</a>
+      </div>
+      <div class="reviews-toolbar reviews-hub-chips">
         <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">
-          <!-- main.js rebuilds this row from the real star distribution, so
+          <!-- reviews-engine.js rebuilds this row from the real star distribution, so
                every level shows with its true count and an empty one is
                visibly empty rather than missing (live audit L2). These are
                the no-JS fallback. -->
@@ -690,8 +706,8 @@
           <button class="filter-pill" type="button" data-rating="3" aria-pressed="false">3★</button>
           <button class="filter-pill" type="button" data-rating="2" aria-pressed="false">2★</button>
           <button class="filter-pill" type="button" data-rating="1" aria-pressed="false">1★</button>
+          <button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>
         </div>
-        <a class="reviews-write-link" href="#write-a-review">Write a review</a>
       </div>
 
       <!-- Live Count Announcement -->
@@ -768,22 +784,23 @@
             <div class="field">
               <label for="review_rating">Rating <span class="req">*</span></label>
               <select id="review_rating" name="rating" required>
-                <option value="5">★★★★★ 5 stars</option>
-                <option value="4">★★★★☆ 4 stars</option>
-                <option value="3">★★★☆☆ 3 stars</option>
-                <option value="2">★★☆☆☆ 2 stars</option>
-                <option value="1">★☆☆☆☆ 1 star</option>
+                <option value="">Select a rating</option>
+                <option value="5" data-i18n="reviews.opt5Stars">★★★★★ 5 stars</option>
+                <option value="4" data-i18n="reviews.opt4Stars">★★★★☆ 4 stars</option>
+                <option value="3" data-i18n="reviews.opt3Stars">★★★☆☆ 3 stars</option>
+                <option value="2" data-i18n="reviews.opt2Stars">★★☆☆☆ 2 stars</option>
+                <option value="1" data-i18n="reviews.opt1Star">★☆☆☆☆ 1 star</option>
               </select>
             </div>
           </div>
           <div class="field">
             <label for="review_text">Your Review <span class="req">*</span></label>
-            <textarea id="review_text" name="review" rows="4" required placeholder="What did you think? How'd it feel, smell, or hold up?"></textarea>
+            <textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="What did you think? How'd it feel, smell, or hold up?"></textarea>
           </div>
           <div class="field field-wide">
-            <label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label>
+            <label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label>
             <input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint">
-            <p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p>
+            <p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p>
             <p id="review_photos_error" class="review-photo-error" role="alert" hidden></p>
           </div>
           <button class="btn btn-primary" type="submit">Submit Review</button>

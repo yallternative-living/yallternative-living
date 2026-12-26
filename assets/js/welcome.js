@@ -35,14 +35,67 @@
   var form = document.getElementById("welcomeCodeForm");
   var status = document.getElementById("welcomeCodeStatus");
   var lede = document.getElementById("welcomeLede");
+  var shopCta = document.getElementById("welcomeShopCta");
+  var copyBtn = document.getElementById("welcomeCodeCopyBtn");
+  var copyStatus = document.getElementById("welcomeCodeCopyStatus");
   if (!card || !codeEl) return;
+
+  var DEFAULT_MAYBE_SENT =
+    "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";
+
+  /**
+   * Translates a locale key using window.YL_T when available, falling back to
+   * the English literal (with optional {name} interpolation) before
+   * translator.js has loaded.
+   *
+   * @param {string} key Locale dictionary key.
+   * @param {string} fallbackEn English fallback string.
+   * @param {Object<string, *>=} vars Optional template variables.
+   * @return {string} Localized or fallback string.
+   */
+  function tr(key, fallbackEn, vars) {
+    var t = typeof window !== "undefined" ? window.YL_T : null;
+    if (typeof t === "function") {
+      try {
+        var out = t(key, vars || {});
+        if (typeof out === "string" && out && out !== key) return out;
+      } catch {
+        /* fall back to English literal */
+      }
+    }
+    if (!vars) return fallbackEn;
+    return String(fallbackEn).replace(/\{(\w+)\}/g, function (match, name) {
+      return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
+  /**
+   * Keeps one solid primary CTA on screen at a time: while #welcomeCodeForm is
+   * visible its "Email my code" submit button is the primary action and
+   * "Start Shopping" steps back to .btn-outline; once the form hides,
+   * "Start Shopping" becomes .btn-primary again.
+   *
+   * @param {boolean} isPrimary Whether Start Shopping should be styled as primary.
+   * @return {void}
+   */
+  function setShopCtaPrimary(isPrimary) {
+    if (!shopCta || !shopCta.classList) return;
+    shopCta.classList.toggle("btn-primary", isPrimary);
+    shopCta.classList.toggle("btn-outline", !isPrimary);
+  }
+
+  var activeLede = null;
+  var activeStatus = null;
+  var isClaiming = false;
+  var copiedCode = "";
 
   /* The page opened with "Here's 10% off your first order, as promised."
      over nothing but an email box: the code is emailed, never shown here
      (see the header), so the sentence promised something the page could not
      do. It now says what is actually about to happen in each state. */
-  function setLede(text) {
-    if (lede) lede.textContent = text;
+  function setLede(key, fallbackEn) {
+    activeLede = { key: key, fallbackEn: fallbackEn };
+    if (lede) lede.textContent = tr(key, fallbackEn);
   }
 
   /* Claim the card. See the header: this is what stops main.js writing the
@@ -53,15 +106,33 @@
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   /**
-   * Updates the visual and accessible status message region.
+   * Updates the visual and accessible status message region with a raw string.
    *
    * @param {string} message Text message to announce to the user.
    * @param {boolean} isError Whether the message represents an error condition.
    * @return {void}
    */
   function say(message, isError) {
+    activeStatus = { key: null, fallbackEn: message, vars: null, isError: isError };
     if (!status) return;
     status.textContent = message;
+    status.hidden = false;
+    status.setAttribute("role", isError ? "alert" : "status");
+  }
+
+  /**
+   * Updates the visual and accessible status message region with a locale key.
+   *
+   * @param {string} key Locale dictionary key.
+   * @param {string} fallbackEn English fallback string.
+   * @param {boolean} isError Whether the message represents an error condition.
+   * @param {Object<string, *>=} vars Optional template variables.
+   * @return {void}
+   */
+  function sayKey(key, fallbackEn, isError, vars) {
+    activeStatus = { key: key, fallbackEn: fallbackEn, vars: vars || null, isError: isError };
+    if (!status) return;
+    status.textContent = tr(key, fallbackEn, vars);
     status.hidden = false;
     status.setAttribute("role", isError ? "alert" : "status");
   }
@@ -72,9 +143,42 @@
    * @return {void}
    */
   function clearStatus() {
+    activeStatus = null;
     if (!status) return;
     status.textContent = "";
     status.hidden = true;
+  }
+
+  /**
+   * Re-renders any visible dynamic copy after translator.js switches languages.
+   *
+   * @return {void}
+   */
+  function rerenderDynamicCopy() {
+    if (activeLede && lede) {
+      lede.textContent = tr(activeLede.key, activeLede.fallbackEn);
+    }
+    if (activeStatus && status && !status.hidden && activeStatus.key) {
+      status.textContent = tr(activeStatus.key, activeStatus.fallbackEn, activeStatus.vars);
+    }
+    var submitBtn = form ? form.querySelector('button[type="submit"]') : null;
+    if (submitBtn && isClaiming) {
+      submitBtn.textContent = tr("welcome.gettingIt", "Getting it...");
+    }
+    if (copyBtn && copiedCode) {
+      copyBtn.textContent = tr("welcome.copied", "Copied!");
+      if (copyStatus) {
+        copyStatus.textContent = tr(
+          "tpl.welcomeCodeCopied",
+          "Discount code {code} copied to clipboard",
+          { code: copiedCode }
+        );
+      }
+    }
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", rerenderDynamicCopy);
   }
 
   /**
@@ -90,6 +194,7 @@
       form.hidden = true;
       form.style.display = "none";
     }
+    setShopCtaPrimary(true);
     clearStatus();
     if (window.YLCart && typeof window.YLCart.checkAndApplyPromoCode === "function") {
       try {
@@ -119,12 +224,13 @@
       form.hidden = true;
       form.style.display = "none";
     }
-    setLede("Check your inbox: that's where your 10% off code lands.");
-    say(
-      message ||
-        "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
-      false
-    );
+    setShopCtaPrimary(true);
+    setLede("welcome.checkInbox", "Check your inbox: that's where your 10% off code lands.");
+    if (!message || message === DEFAULT_MAYBE_SENT) {
+      sayKey("welcome.maybeSent", DEFAULT_MAYBE_SENT, false);
+    } else {
+      say(message, false);
+    }
   }
 
   /**
@@ -132,7 +238,7 @@
    *
    * Falls back to static code display if the form element is absent in the DOM.
    *
-   * @param {?string=} message Optional message to announce in the status region.
+   * @param {?(string|{key: ?string, fallbackEn: string})=} message Optional message or locale spec.
    * @return {void}
    */
   function showForm(message) {
@@ -144,10 +250,16 @@
     }
     form.hidden = false;
     form.style.display = "flex";
+    setShopCtaPrimary(false);
     setLede(
+      "welcome.codeGoesToInbox",
       "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
     );
-    if (message) say(message, false);
+    if (message && typeof message === "object" && message.key) {
+      sayKey(message.key, message.fallbackEn, false);
+    } else if (message) {
+      say(typeof message === "string" ? message : message.fallbackEn, false);
+    }
   }
 
   /**
@@ -164,7 +276,7 @@
     if (fallback && fallback !== "YOUR_WELCOME_CODE") {
       /* The form's lede ("...goes to your inbox. Tell us which one.") is
          untrue once the code is on the page instead. */
-      setLede("Here's 10% off your first order, as promised.");
+      setLede("welcome.tenPercentPromise", "Here's 10% off your first order, as promised.");
       showCode(fallback);
       return;
     }
@@ -172,6 +284,7 @@
       form.hidden = true;
       form.style.display = "none";
     }
+    setShopCtaPrimary(true);
     clearStatus();
     if (noCode) noCode.hidden = false;
   }
@@ -223,17 +336,19 @@
   function attemptClaim(email, fromForm) {
     var button = form ? form.querySelector('button[type="submit"]') : null;
     var label = button ? button.textContent : "";
+    isClaiming = true;
     if (button) {
       button.disabled = true;
-      button.textContent = "Getting it...";
+      button.textContent = tr("welcome.gettingIt", "Getting it...");
     }
-    say("Sending your code...", false);
+    sayKey("welcome.sending", "Sending your code...", false);
 
     return request(email)
       .then(function (result) {
+        isClaiming = false;
         if (button) {
           button.disabled = false;
-          button.textContent = label;
+          button.textContent = tr("welcome.emailMyCode", label || "Email my code");
         }
         if (result.ok && result.body.configured === false) {
           /* Documented state, not a failure: no shared coupon id is set on the
@@ -259,24 +374,37 @@
           typeof result.body.error === "string"
             ? result.body.error.trim()
             : "";
-        var message =
+        var messageSpec =
           result.status === 429
-            ? "A few tries in a row; give it a minute and try again."
-            : workerSays || "We couldn't send your code just now. Try again in a moment.";
+            ? {
+                key: "welcome.slow",
+                fallbackEn: "A few tries in a row; give it a minute and try again."
+              }
+            : workerSays
+              ? { key: null, fallbackEn: workerSays }
+              : {
+                  key: "welcome.failed",
+                  fallbackEn: "We couldn't send your code just now. Try again in a moment."
+                };
         if (fromForm) {
-          say(message, true);
+          if (messageSpec.key) sayKey(messageSpec.key, messageSpec.fallbackEn, true);
+          else say(messageSpec.fallbackEn, true);
         } else {
-          showForm(message);
+          showForm(messageSpec);
         }
       })
       .catch(function () {
+        isClaiming = false;
         if (button) {
           button.disabled = false;
-          button.textContent = label;
+          button.textContent = tr("welcome.emailMyCode", label || "Email my code");
         }
-        var message = "We couldn't reach the server. Try again in a moment.";
-        if (fromForm) say(message, true);
-        else showForm(message);
+        var messageSpec = {
+          key: "welcome.down",
+          fallbackEn: "We couldn't reach the server. Try again in a moment."
+        };
+        if (fromForm) sayKey(messageSpec.key, messageSpec.fallbackEn, true);
+        else showForm(messageSpec);
       });
   }
 
@@ -286,7 +414,7 @@
       var input = document.getElementById("welcome_email");
       var typed = input ? input.value.trim() : "";
       if (!EMAIL_RE.test(typed)) {
-        say("That doesn't look like an email address.", true);
+        sayKey("welcome.badEmail", "That doesn't look like an email address.", true);
         if (input) {
           input.setAttribute("aria-invalid", "true");
           if (status && status.id) input.setAttribute("aria-describedby", status.id);
@@ -335,20 +463,24 @@
     showForm();
   }
 
-  var copyBtn = document.getElementById("welcomeCodeCopyBtn");
-  var copyStatus = document.getElementById("welcomeCodeCopyStatus");
   if (copyBtn) {
     copyBtn.addEventListener("click", function () {
       var code = codeEl ? codeEl.textContent.trim() : "";
       if (!code) return;
 
       function onCopied() {
-        copyBtn.textContent = "Copied!";
+        copiedCode = code;
+        copyBtn.textContent = tr("welcome.copied", "Copied!");
         if (copyStatus) {
-          copyStatus.textContent = "Discount code " + code + " copied to clipboard";
+          copyStatus.textContent = tr(
+            "tpl.welcomeCodeCopied",
+            "Discount code {code} copied to clipboard",
+            { code: code }
+          );
         }
         setTimeout(function () {
-          copyBtn.textContent = "Copy Code";
+          copiedCode = "";
+          copyBtn.textContent = tr("welcome.copyCode", "Copy Code");
           if (copyStatus) {
             copyStatus.textContent = "";
           }

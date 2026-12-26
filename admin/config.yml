@@ -2190,6 +2190,25 @@ singletons:
               hint: "Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe) — not from when it was paid for. Leave a few days so the box lands first. Until you mark an order shipped we assume 3 days, the top of the window on your shipping policy."
             }
           - {
+              name: enableReplenishmentEmails,
+              label: "Emails to customers · Send a restock reminder for consumables",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "Sends a one-click reorder link for salves, soaks, body care, and ritual items before they run out. Turning this off also stops reminders already waiting to go out. Apparel, potions, and gift cards are never included."
+            }
+          - {
+              name: replenishmentDelayDays,
+              label: "Emails to customers · Days after shipping to send restock reminder",
+              widget: number,
+              value_type: int,
+              min: 7,
+              max: 180,
+              default: 40,
+              required: false,
+              hint: "Counted from the day you mark the order shipped (default 40 days for 2 oz salves). Leave blank to use category defaults (30 days for soaks, 40 for salves, 45 for body and ritual)."
+            }
+          - {
               name: enableLowStockAlerts,
               label: "Emails to me · Email me when stock runs low",
               widget: boolean,
@@ -2273,6 +2292,13 @@ singletons:
                   required: false,
                   comment: "Keep this honest and un-incentivized: never offer a discount code or freebie in exchange for a review (FTC rule).",
                   hint: "Sent after delivery with a direct button to review the item they bought."
+                }
+              - {
+                  name: replenishmentEmailIntro,
+                  label: "Replenishment reminder email",
+                  widget: text,
+                  required: false,
+                  hint: "Sent weeks after delivery for consumable products, above the item list and one-click restock button."
                 }
               - {
                   name: restockEmailIntro,
@@ -3357,4 +3383,12 @@ singletons:
             search_fields: ["name"]
             hint: "Optional product linked from this post."
           - { name: productName, label: "Product display name", widget: string, required: false, hint: "Text shown on the tag badge." }
-          - { name: url, label: "Instagram post link", widget: string, type: url, required: false, default: "https://www.instagram.com/yallternativeliving" }
+          - {
+              name: url,
+              label: "Instagram post link",
+              widget: string,
+              type: url,
+              required: false,
+              default: "",
+              hint: "Optional link to an individual Instagram /p/ or /reel/ post. Leave blank for product spotlights."
+            }

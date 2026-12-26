@@ -758,6 +758,156 @@ async function run() {
       );
       await page.close();
     }
+
+    // ---- 9. auto-apply promo links (?promo= / ?code=), scrubbing, staging ----
+    {
+      // 9a: Empty cart + ?promo=WELCOME10 -> URL scrubbed, staged, auto-applied on first add
+      const page = await newPage(browser, base, state, 1200);
+      state.requests.length = 0;
+      await page.goto(base + "/shop.html?promo=welcome10", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      const landed = await page.evaluate(() => ({
+        search: window.location.search,
+        staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+        emptyHtml: document.getElementById("yl-cart-items")?.innerHTML || ""
+      }));
+      check(
+        "9: ?promo= is scrubbed from the address bar on load",
+        landed.search === "",
+        landed.search
+      );
+      check(
+        "9: empty cart stages normalized code in sessionStorage",
+        landed.staged === "WELCOME10",
+        String(landed.staged)
+      );
+      check(
+        "9: empty cart does not call /api/promo-preview on load",
+        !state.requests.some((r) => r.path === "/api/promo-preview")
+      );
+      check(
+        "9: empty cart renders staged confirmation notice",
+        /Promo code WELCOME10 saved/.test(landed.emptyHtml),
+        landed.emptyHtml
+      );
+
+      // Adding first item auto-applies WELCOME10 and expands Order options & codes
+      await page.waitForSelector(".yl-add-item", { timeout: 5000 });
+      await page.click(".yl-add-item");
+      await page.waitForSelector("#yl-cart-foot .yl-cart-promo-line", {
+        visible: true,
+        timeout: 10000
+      });
+      await waitForDrawerOpen(page);
+      const appliedState = await page.evaluate(() => ({
+        staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+        optionsExpanded: document
+          .querySelector("#yl-cart-foot .yl-cart-options-toggle")
+          ?.getAttribute("aria-expanded"),
+        notice: document.querySelector("#yl-cart-foot .yl-cart-storage-notice")?.textContent || "",
+        line: document.querySelector("#yl-cart-foot .yl-cart-promo-line")?.textContent || ""
+      }));
+      check(
+        "9: first add-to-cart clears staged key and auto-applies WELCOME10",
+        appliedState.staged === null && /WELCOME10/.test(appliedState.line),
+        JSON.stringify(appliedState)
+      );
+      check(
+        "9: Order options & codes expands automatically when link promo applies",
+        appliedState.optionsExpanded === "true",
+        String(appliedState.optionsExpanded)
+      );
+      check(
+        "9: confirmation banner is shown for auto-applied promo",
+        /Promo code WELCOME10 applied/.test(appliedState.notice),
+        appliedState.notice
+      );
+
+      // 9b: Non-empty cart + ?code=FIVEOFF -> scrubbed and applied immediately
+      state.requests.length = 0;
+      await page.goto(base + "/shop.html?code=fiveoff", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForFunction(
+        () => {
+          try {
+            const p = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");
+            return p && p.code === "FIVEOFF";
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 5000 }
+      );
+      const nonEmptySearch = await page.evaluate(() => window.location.search);
+      check(
+        "9: ?code= alias is scrubbed and applied immediately on non-empty cart",
+        nonEmptySearch === ""
+      );
+      await page.close();
+
+      // 9c: Invalid staged code -> rejected on first add, clears staged key, opens promo section with error
+      const pageInvalid = await newPage(browser, base, state, 1200);
+      state.requests.length = 0;
+      await pageInvalid.goto(base + "/shop.html?promo=NOPE", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await pageInvalid.waitForSelector(".yl-add-item", { timeout: 5000 });
+      await pageInvalid.click(".yl-add-item");
+      await pageInvalid.waitForSelector("#yl-cart-foot .yl-cart-promo-msg", {
+        visible: true,
+        timeout: 10000
+      });
+      const invalidState = await pageInvalid.evaluate(() => ({
+        staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+        msg: document.querySelector("#yl-cart-foot .yl-cart-promo-msg")?.textContent || "",
+        optionsExpanded: document
+          .querySelector("#yl-cart-foot .yl-cart-options-toggle")
+          ?.getAttribute("aria-expanded")
+      }));
+      check(
+        "9: rejected staged code clears key, opens promo section, and shows curated error",
+        invalidState.staged === null &&
+          invalidState.optionsExpanded === "true" &&
+          /isn't valid/.test(invalidState.msg),
+        JSON.stringify(invalidState)
+      );
+      await pageInvalid.close();
+
+      // 9d: site.enablePromoCodes === false ignores ?promo=
+      const pageDisabled = await newPage(browser, base, state, 1200);
+      await pageDisabled.evaluateOnNewDocument(() => {
+        let val;
+        Object.defineProperty(window, "YL_CONTENT", {
+          configurable: true,
+          get() {
+            return val;
+          },
+          set(v) {
+            if (v && v.site) v.site.enablePromoCodes = false;
+            val = v;
+          }
+        });
+      });
+      state.requests.length = 0;
+      await pageDisabled.goto(base + "/shop.html?promo=WELCOME10", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      const disabledStaged = await pageDisabled.evaluate(() =>
+        sessionStorage.getItem("yl_pending_welcome_promo")
+      );
+      check(
+        "9: site.enablePromoCodes === false ignores ?promo= (not staged, no preview request)",
+        disabledStaged === null && !state.requests.some((r) => r.path === "/api/promo-preview"),
+        String(disabledStaged)
+      );
+      await pageDisabled.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
