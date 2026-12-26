@@ -14,6 +14,40 @@
 
   var COMPARE_STORAGE_KEY = "yl-compare";
   var COMPARE_MAX = 3;
+  var SLUG_OVERRIDES = { "tree-nuts": "Almond Oil / Tree Nuts", sls: "SLS" };
+
+  function slugLabel(slug) {
+    var k = String(slug || "")
+      .trim()
+      .toLowerCase();
+    return (
+      SLUG_OVERRIDES[k] ||
+      k.replace(/(^|-)([a-z])/g, function (_, s, c) {
+        return (s ? " " : "") + c.toUpperCase();
+      })
+    );
+  }
+
+  function variantOpts(p) {
+    return (p && p.variants && p.variants.options) || [];
+  }
+
+  function availOpts(p) {
+    return variantOpts(p).filter(function (o) {
+      return o && !o.soldOut;
+    });
+  }
+
+  function isBuyable(p) {
+    return !!(
+      p &&
+      p.id !== "yallternative-gift-card" &&
+      !p.comingSoon &&
+      p.inStock !== false &&
+      p.stock !== 0 &&
+      (!variantOpts(p).length || availOpts(p).length)
+    );
+  }
 
   function makeProductCompare(shared) {
     var qsa = shared.qsa;
@@ -22,6 +56,7 @@
     var rootAbsImage = shared.rootAbsImage;
     var getProductMap = shared.getProductMap;
     var priceHTML = shared.priceHTML;
+    var cardPriceHTML = shared.cardPriceHTML || priceHTML;
     var a11y = shared.a11y;
     var focusElementFallback = shared.focusElementFallback;
 
@@ -132,21 +167,71 @@
         })
         .join("");
 
+      function badgeList(arr, wrapCls, itemCls, empty) {
+        var items = Array.isArray(arr) ? arr.filter(Boolean) : [];
+        if (!items.length) return '<span class="yl-compare-none">' + empty + "</span>";
+        return (
+          '<div class="' +
+          wrapCls +
+          '">' +
+          items
+            .map(function (x) {
+              return '<span class="' + itemCls + '">' + attrEsc(slugLabel(x)) + "</span>";
+            })
+            .join("") +
+          "</div>"
+        );
+      }
+
       var bodyRows =
         row("Price", function (p) {
-          return priceHTML(p);
+          var av = isBuyable(p) ? availOpts(p) : [];
+          return (
+            '<span class="yl-compare-price" data-compare-price-for="' +
+            attrEsc(p.id) +
+            '">' +
+            (av.length ? cardPriceHTML(p, av[0].label) : priceHTML(p)) +
+            "</span>"
+          );
         }) +
         row("Size / Variants", function (p) {
-          if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+          var opts = variantOpts(p);
+          if (!opts.length) return "Standard";
+          if (!isBuyable(p)) {
             return attrEsc(
-              p.variants.options
+              opts
                 .map(function (o) {
                   return o.label + (o.soldOut ? " (Sold out)" : "");
                 })
                 .join(", ")
             );
           }
-          return "Standard";
+          var picked = false;
+          var vName = (p.variants && p.variants.name) || "Option";
+          return (
+            '<select class="yl-compare-variant-select" data-compare-variant-for="' +
+            attrEsc(p.id) +
+            '" aria-label="' +
+            attrEsc("Select " + vName + " for " + p.name) +
+            '">' +
+            opts
+              .map(function (o) {
+                var sel = !o.soldOut && !picked;
+                if (sel) picked = true;
+                return (
+                  '<option value="' +
+                  attrEsc(o.label) +
+                  '"' +
+                  (o.soldOut ? " disabled" : "") +
+                  (sel ? " selected" : "") +
+                  ">" +
+                  attrEsc(o.label + (o.soldOut ? " (Sold out)" : "")) +
+                  "</option>"
+                );
+              })
+              .join("") +
+            "</select>"
+          );
         }) +
         row("Scent Profile", function (p) {
           if (
@@ -168,9 +253,20 @@
           }
           return attrEsc(p.scent || "Unscented / N/A");
         }) +
+        row("Allergens & Sensitivities", function (p) {
+          return badgeList(
+            p.allergens,
+            "yl-compare-badges",
+            "yl-compare-allergen-badge",
+            "None declared"
+          );
+        }) +
+        row("Formula", function (p) {
+          return badgeList(p.tags, "yl-compare-pills", "yl-compare-tag-pill", "N/A");
+        }) +
         row("Key Botanicals & Ingredients", function (p) {
           if (Array.isArray(p.ingredients) && p.ingredients.length) {
-            return attrEsc(p.ingredients.slice(0, 6).join(", "));
+            return attrEsc(p.ingredients.join(", "));
           }
           return "See product page";
         }) +
@@ -190,10 +286,24 @@
         }) +
         row("Action", function (p) {
           var href = rootAbsLink("products/" + p.id + ".html");
-          var hasVariants =
-            p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0;
-          var buyable = !p.comingSoon && p.inStock !== false && p.stock !== 0;
-          if (buyable && !hasVariants && p.id !== "yallternative-gift-card") {
+          if (isBuyable(p)) {
+            var av = availOpts(p);
+            var vAttrs = av.length
+              ? ' data-item-custom1-name="' +
+                attrEsc((p.variants && p.variants.name) || "Option") +
+                '" data-item-custom1-options="' +
+                av
+                  .map(function (o) {
+                    var d = Number(o.priceDelta) || 0;
+                    return (
+                      attrEsc(o.label) + "[" + (d < 0 ? "-" : "+") + Math.abs(d).toFixed(2) + "]"
+                    );
+                  })
+                  .join("|") +
+                '" data-item-custom1-value="' +
+                attrEsc(av[0].label) +
+                '"'
+              : "";
             return (
               '<div class="yl-compare-actions">' +
               '<button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
@@ -206,7 +316,9 @@
               attrEsc(rootAbsImage(p.image || "")) +
               '" data-item-categories="' +
               attrEsc(p.category || "") +
-              '">Add to Cart</button>' +
+              '"' +
+              vAttrs +
+              ">Add to Cart</button>" +
               '<a class="btn btn-outline btn-sm" href="' +
               attrEsc(href) +
               '">View</a></div>'
@@ -270,6 +382,7 @@
           }
           var span = btn.querySelector("span");
           if (span) span.textContent = labelPrefix;
+
         });
       }
 
@@ -353,6 +466,25 @@
 
         compareModal.addEventListener("close", function () {
           restoreCompareModalFocus();
+        });
+
+        compareModal.addEventListener("change", function (e) {
+          var sel = e.target && e.target.closest(".yl-compare-variant-select");
+          if (!sel) return;
+          var pid = sel.getAttribute("data-compare-variant-for");
+          var val = sel.value;
+          var pMap = getProductMap();
+          var p = pMap && pid ? pMap.get(pid) : null;
+          if (p) {
+            qsa("[data-compare-price-for]", compareModal).forEach(function (el) {
+              if (el.getAttribute("data-compare-price-for") === pid)
+                el.innerHTML = cardPriceHTML(p, val);
+            });
+          }
+          qsa(".yl-add-item[data-item-id]", compareModal).forEach(function (btn) {
+            if (btn.getAttribute("data-item-id") === pid)
+              btn.setAttribute("data-item-custom1-value", val);
+          });
         });
 
         compareModal.addEventListener("click", function (e) {

@@ -11878,6 +11878,114 @@ dialog.yl-compare-modal::backdrop {
   margin-bottom: var(--space-2);
 }
 
+.yl-compare-variant-select {
+  width: 100%;
+  max-width: 220px;
+  min-height: 38px;
+  padding: 6px 26px 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background-color: var(--ink-3);
+  color: var(--paper);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.yl-compare-variant-select:hover {
+  border-color: var(--whiskey);
+}
+
+.yl-compare-variant-select:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+  border-color: var(--whiskey);
+}
+
+.yl-compare-badges,
+.yl-compare-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yl-compare-allergen-badge,
+.yl-compare-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.yl-compare-allergen-badge {
+  background: rgba(185, 68, 56, 0.18);
+  border: 1px solid rgba(224, 114, 102, 0.45);
+  color: #f7c5be;
+}
+
+:root[data-theme="light"] .yl-compare-allergen-badge {
+  background: rgba(164, 42, 34, 0.1);
+  border-color: rgba(164, 42, 34, 0.35);
+  color: #7c1d17;
+}
+
+.yl-compare-tag-pill {
+  background: rgba(224, 138, 60, 0.14);
+  border: 1px solid rgba(224, 138, 60, 0.38);
+  color: var(--paper);
+}
+
+:root[data-theme="light"] .yl-compare-tag-pill {
+  background: rgba(164, 88, 24, 0.1);
+  border-color: rgba(164, 88, 24, 0.32);
+  color: var(--paper);
+}
+
+.yl-compare-none {
+  color: var(--paper-dim);
+  font-style: italic;
+}
+
+.yl-compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pdp-actions .pdp-compare-btn {
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border-width: 1.5px;
+  font-size: var(--font-size-sm);
+  gap: var(--space-2);
+}
+
+.pdp-actions .pdp-compare-btn:not([aria-pressed="true"]) {
+  background: var(--ink-2);
+}
+
+.pdp-actions .pdp-compare-btn::after {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .pdp-actions .pdp-compare-btn {
+    flex: 1 0 100%;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .yl-compare-variant-select {
+    min-height: 44px;
+    font-size: max(16px, 1rem);
+  }
+}
+
 @media (max-width: 600px) {
   .yl-compare-bar {
     width: calc(100vw - var(--space-4));
