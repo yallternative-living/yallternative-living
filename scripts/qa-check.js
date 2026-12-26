@@ -1771,68 +1771,85 @@ section("Content integrity: claims the rest of the site contradicts");
   }
 })();
 
-/* ---------- 11) aggregateRating JSON-LD sanity (shop.html) ---------- */
+/* ---------- 11) aggregateRating JSON-LD sanity (products/*.html) ---------- */
 section("Per-product aggregateRating JSON-LD");
 var shopHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
-var shopLdMatch = shopHtml.match(
-  /<script type="application\/ld\+json">\n?(\{\s*"@context":\s*"https:\/\/schema\.org",\s*"@type":\s*"ItemList"[\s\S]*?\n?)<\/script>/
-);
-if (!shopLdMatch) {
-  fail("shop.html ItemList JSON-LD", "block not found -- run npm run build-data");
+if (!PRODUCTS.length) {
+  fail("products/*.html aggregateRating JSON-LD", "PRODUCTS catalogue is empty");
 } else {
-  try {
-    var itemList = JSON.parse(shopLdMatch[1]);
-    var items = itemList.itemListElement || [];
-    var ratedCount = 0;
-    items.forEach(function (li) {
-      var prod = li.item || {};
-      if (prod.aggregateRating === undefined) return;
-      ratedCount++;
-      var ar = prod.aggregateRating;
-      var val = Number(ar.ratingValue);
-      var cnt = Number(ar.reviewCount);
-      var good =
-        ar["@type"] === "AggregateRating" &&
-        val >= 0 &&
-        val <= 5 &&
-        Number.isInteger(cnt) &&
-        cnt > 0;
-      if (good) ok(prod.name + ": aggregateRating well-formed (" + val + " / " + cnt + ")");
-      else fail(prod.name + ": aggregateRating malformed", JSON.stringify(ar));
-    });
-    if (!ratedCount)
-      console.log(
-        "  (no products currently carry aggregateRating -- fine if none have real reviews yet)"
-      );
-    var siteReviewsRawForCount = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
-    );
-    var siteReviewsArrForCount = Array.isArray(siteReviewsRawForCount)
-      ? siteReviewsRawForCount
-      : siteReviewsRawForCount.reviews || [];
-    var productsWithDataRating = PRODUCTS.filter(function (p) {
-      if (p.rating) return true;
-      return siteReviewsArrForCount.some(function (r) {
-        return r && r.productId === p.id && r.text && Number.isFinite(Number(r.rating));
-      });
-    }).length;
-    if (ratedCount === productsWithDataRating) {
-      ok(
-        "aggregateRating present for exactly the " +
-          ratedCount +
-          " product(s) with real rating or review data -- none fabricated, none missing"
-      );
-    } else {
-      fail(
-        "aggregateRating count mismatch",
-        ratedCount +
-          " in JSON-LD vs " +
-          productsWithDataRating +
-          " products with rating/review data in products-data.js + site-reviews.json -- run npm run build-data"
-      );
+  var ratedCount = 0;
+  PRODUCTS.forEach(function (prod) {
+    var pdpPath = path.join(ROOT, "products", prod.id + ".html");
+    if (!fs.existsSync(pdpPath)) {
+      fail("products/" + prod.id + ".html", "missing -- run npm run build-data");
+      return;
     }
-  } catch (e) {
-    fail("shop.html ItemList JSON-LD", "invalid JSON -- " + e.message);
+    var pdpHtml = fs.readFileSync(pdpPath, "utf8");
+    var pdpBlocks =
+      pdpHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
+    var productLd = null;
+    pdpBlocks.forEach(function (b) {
+      try {
+        var parsed = JSON.parse(
+          b
+            .replace(/^<script[^>]*>/, "")
+            .replace(/<\/script>$/, "")
+            .trim()
+        );
+        if (parsed && (parsed["@type"] === "Product" || parsed["@type"] === "ProductGroup")) {
+          productLd = parsed;
+        }
+      } catch (e) {
+        fail("products/" + prod.id + ".html JSON-LD", "invalid JSON -- " + e.message);
+      }
+    });
+    if (!productLd) {
+      fail(
+        "products/" + prod.id + ".html Product JSON-LD",
+        "block not found -- run npm run build-data"
+      );
+      return;
+    }
+    if (productLd.aggregateRating === undefined) return;
+    ratedCount++;
+    var ar = productLd.aggregateRating;
+    var val = Number(ar.ratingValue);
+    var cnt = Number(ar.reviewCount);
+    var good =
+      ar["@type"] === "AggregateRating" && val >= 0 && val <= 5 && Number.isInteger(cnt) && cnt > 0;
+    if (good) ok(prod.name + ": aggregateRating well-formed (" + val + " / " + cnt + ")");
+    else fail(prod.name + ": aggregateRating malformed", JSON.stringify(ar));
+  });
+  if (!ratedCount)
+    console.log(
+      "  (no products currently carry aggregateRating -- fine if none have real reviews yet)"
+    );
+  var siteReviewsRawForCount = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
+  );
+  var siteReviewsArrForCount = Array.isArray(siteReviewsRawForCount)
+    ? siteReviewsRawForCount
+    : siteReviewsRawForCount.reviews || [];
+  var productsWithDataRating = PRODUCTS.filter(function (p) {
+    if (p.rating) return true;
+    return siteReviewsArrForCount.some(function (r) {
+      return r && r.productId === p.id && r.text && Number.isFinite(Number(r.rating));
+    });
+  }).length;
+  if (ratedCount === productsWithDataRating) {
+    ok(
+      "aggregateRating present on products/*.html for exactly the " +
+        ratedCount +
+        " product(s) with real rating or review data -- none fabricated, none missing"
+    );
+  } else {
+    fail(
+      "aggregateRating count mismatch",
+      ratedCount +
+        " in products/*.html JSON-LD vs " +
+        productsWithDataRating +
+        " products with rating/review data in products-data.js + site-reviews.json -- run npm run build-data"
+    );
   }
 }
 
@@ -4072,9 +4089,11 @@ try {
    category page.
 
    This section asserts both halves: every PDP is indexable, self-canonical,
-   redirect-free and carries parseable Product + BreadcrumbList schema; and
-   shop.html's ItemList still carries one priced, availability-bearing offer
-   per product pointing at the product page. */
+   redirect-free and carries parseable Product/ProductGroup, BreadcrumbList,
+   AggregateRating, and Review schema; and shop.html's ItemList carries
+   lightweight URL-only ListItem entries (position, url, name) pointing at
+   each canonical product page with no embedded Product, Offer,
+   AggregateRating, or Review nodes. */
 section("Structured data: indexable product pages + shop.html ItemList (R5)");
 try {
   var pdpFiles = fs.readdirSync(path.join(ROOT, "products")).filter(function (f) {
@@ -4226,6 +4245,76 @@ try {
         );
       }
     }
+    if (productLd) {
+      var prodReviewsInSite = SITE_REVIEWS.filter(function (r) {
+        return r && r.productId === prod.id && r.text && Number.isFinite(Number(r.rating));
+      });
+
+      // Ratings must still be backed by real data wherever they appear.
+      if (prod.rating) {
+        var ar = productLd.aggregateRating;
+        if (
+          ar &&
+          ar["@type"] === "AggregateRating" &&
+          Number(ar.ratingValue) === prod.rating.value &&
+          Number(ar.reviewCount) === prod.rating.count
+        ) {
+          ok(prod.id + ": AggregateRating on PDP matches product rating data");
+        } else {
+          fail(
+            prod.id + ": AggregateRating mismatch on PDP",
+            JSON.stringify(ar) + " vs " + JSON.stringify(prod.rating)
+          );
+        }
+      } else if (prodReviewsInSite.length > 0) {
+        var arFromReviews = productLd.aggregateRating;
+        var expectedReviewAvg =
+          Math.round(
+            (prodReviewsInSite.reduce(function (s, r) {
+              return s + Number(r.rating);
+            }, 0) /
+              prodReviewsInSite.length) *
+              10
+          ) / 10;
+        if (
+          arFromReviews &&
+          arFromReviews["@type"] === "AggregateRating" &&
+          Number(arFromReviews.ratingValue) === expectedReviewAvg &&
+          Number(arFromReviews.reviewCount) === prodReviewsInSite.length
+        ) {
+          ok(prod.id + ": AggregateRating on PDP matches site-reviews.json review data");
+        } else {
+          fail(
+            prod.id + ": AggregateRating mismatch for site-reviewed product on PDP",
+            JSON.stringify(arFromReviews)
+          );
+        }
+      } else if (productLd.aggregateRating !== undefined) {
+        fail(
+          prod.id + ": Fabricated aggregateRating on an unrated PDP",
+          JSON.stringify(productLd.aggregateRating)
+        );
+      } else {
+        ok(prod.id + ": No ungrounded aggregateRating fabricated on PDP");
+      }
+
+      if (prodReviewsInSite.length > 0) {
+        if (Array.isArray(productLd.review) && productLd.review.length > 0) {
+          ok(
+            prod.id +
+              ": PDP carries " +
+              productLd.review.length +
+              " Review node(s) from site-reviews.json"
+          );
+        } else {
+          fail(
+            prod.id + ": PDP missing review array despite real site reviews",
+            JSON.stringify(productLd.review || null)
+          );
+        }
+      }
+    }
+
     if (crumbLd) {
       ok(prod.id + ": PDP carries BreadcrumbList JSON-LD");
     } else {
@@ -4257,7 +4346,7 @@ try {
     }
   });
 
-  /* ---- shop.html ItemList: one priced offer per product ---- */
+  /* ---- shop.html ItemList: lightweight URL-only ListItem per product ---- */
   var shopPageHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
   var shopLdBlocks =
     shopPageHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
@@ -4279,11 +4368,7 @@ try {
   });
 
   if (!shopItemList || !Array.isArray(shopItemList.itemListElement)) {
-    fail(
-      "shop.html ItemList",
-      "No @type: ItemList block with an itemListElement array -- the site's only " +
-        "indexable structured product data is gone"
-    );
+    fail("shop.html ItemList", "No @type: ItemList block with an itemListElement array");
   } else if (shopItemList.itemListElement.length !== PRODUCTS.length) {
     fail(
       "shop.html ItemList covers every product",
@@ -4295,174 +4380,67 @@ try {
   } else {
     ok("shop.html ItemList carries all " + PRODUCTS.length + " products");
 
-    var bySku = {};
+    var byUrl = {};
     shopItemList.itemListElement.forEach(function (entry) {
-      if (entry && entry.item && entry.item.sku) bySku[entry.item.sku] = entry;
+      if (entry && typeof entry.url === "string") byUrl[entry.url] = entry;
     });
 
-    PRODUCTS.forEach(function (prod) {
-      var entry = bySku[prod.id];
+    PRODUCTS.forEach(function (prod, idx) {
+      var expectedUrl = "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var entry = byUrl[expectedUrl];
       if (!entry) {
-        fail(prod.id + ": missing from shop.html ItemList", "no ListItem with sku " + prod.id);
+        fail(prod.id + ": missing from shop.html ItemList", "no ListItem with url " + expectedUrl);
         return;
       }
 
-      var item = entry.item;
-      var offers = item.offers;
-      if (!offers) {
-        fail(
-          prod.id + ": shop.html ItemList entry has no offers",
-          JSON.stringify(item).slice(0, 200)
-        );
-        return;
-      }
+      var hasEmbeddedSchema =
+        entry.item !== undefined ||
+        entry.offers !== undefined ||
+        entry.aggregateRating !== undefined ||
+        entry.review !== undefined;
 
-      // A single-price product gets an Offer; one with priced variants gets an
-      // AggregateOffer. Either way a price has to be there -- an offer with no
-      // price is invisible in Google Merchant.
-      var isAggregate = offers["@type"] === "AggregateOffer";
-      var isSingle = offers["@type"] === "Offer";
-      var priceStr = isAggregate ? offers.lowPrice : offers.price;
-      var priceOk = typeof priceStr === "string" && /^\d+\.\d{2}$/.test(priceStr);
-      if (isAggregate) {
-        priceOk =
-          priceOk &&
-          typeof offers.highPrice === "string" &&
-          /^\d+\.\d{2}$/.test(offers.highPrice) &&
-          typeof offers.offerCount === "number" &&
-          offers.offerCount >= 2;
-      }
+      var entryValid =
+        entry["@type"] === "ListItem" &&
+        entry.position === idx + 1 &&
+        entry.url === expectedUrl &&
+        entry.name === prod.name &&
+        !hasEmbeddedSchema;
 
-      // Availability is derived from the real catalogue flags, not from
-      // whether the image path happens to contain "placeholder".
-      var expectedAvailability = "https://schema.org/InStock";
-      if (prod.inStock === false || prod.stock === 0) {
-        expectedAvailability = "https://schema.org/OutOfStock";
-      } else if (prod.comingSoon === true) {
-        /* Not PreOrder: a coming-soon product cannot be ordered at all, only
-           waitlisted -- see schemaAvailability() in build-site-data.js and the
-           2026-09-02 live audit, M-5. */
-        expectedAvailability = "https://schema.org/OutOfStock";
-      }
-
-      var isDigitalGiftCard = prod.id === "yallternative-gift-card";
-      var shopShippingOk = isDigitalGiftCard
-        ? !offers.shippingDetails && !offers.hasMerchantReturnPolicy
-        : Array.isArray(offers.shippingDetails) && !!offers.hasMerchantReturnPolicy;
-
-      var offerValid =
-        (isAggregate || isSingle) &&
-        priceOk &&
-        offers.priceCurrency === "USD" &&
-        typeof offers.validFrom === "string" &&
-        offers.availability === expectedAvailability &&
-        offers.itemCondition === "https://schema.org/NewCondition" &&
-        offers.url === "https://yallternativeliving.com/products/" + prod.id + ".html" &&
-        offers.seller &&
-        offers.seller["@type"] === "Organization" &&
-        offers.seller.name === "Y'allternative Living" &&
-        shopShippingOk;
-
-      var itemValid =
-        item["@type"] === "Product" &&
-        item.name === prod.name &&
-        item.url === "https://yallternativeliving.com/products/" + prod.id + ".html" &&
-        item.brand &&
-        item.brand["@type"] === "Brand" &&
-        item.brand.name === "Y'allternative Living" &&
-        // schema.org allows `image` as one URL or an array of URLs; the
-        // generator emits a string for single-image products.
-        (Array.isArray(item.image) ? item.image : [item.image]).length >= 1 &&
-        (Array.isArray(item.image) ? item.image : [item.image]).every(function (img) {
-          return typeof img === "string" && /^https?:\/\//.test(img);
-        });
-
-      if (itemValid && offerValid) {
+      if (entryValid) {
         ok(
           prod.id +
-            ": shop.html ItemList entry carries a valid " +
-            offers["@type"] +
-            " (" +
-            priceStr +
-            " USD, " +
-            expectedAvailability.replace("https://schema.org/", "") +
+            ": shop.html ItemList entry is a lightweight ListItem (#" +
+            entry.position +
+            ", " +
+            expectedUrl +
             ")"
         );
       } else {
         fail(
-          prod.id + ": shop.html ItemList entry invalid",
-          JSON.stringify({ item: { name: item.name, url: item.url }, offers: offers }).slice(0, 300)
+          prod.id + ": shop.html ItemList entry invalid or embeds Product/Offer/Review fields",
+          JSON.stringify(entry).slice(0, 300)
         );
-      }
-
-      var prodReviewsInSite = SITE_REVIEWS.filter(function (r) {
-        return r && r.productId === prod.id && r.text && Number.isFinite(Number(r.rating));
-      });
-
-      // Ratings must still be backed by real data wherever they appear.
-      if (prod.rating) {
-        var ar = item.aggregateRating;
-        if (
-          ar &&
-          ar["@type"] === "AggregateRating" &&
-          Number(ar.ratingValue) === prod.rating.value &&
-          Number(ar.reviewCount) === prod.rating.count
-        ) {
-          ok(prod.id + ": AggregateRating in shop.html matches product rating data");
-        } else {
-          fail(
-            prod.id + ": AggregateRating mismatch in shop.html ItemList",
-            JSON.stringify(ar) + " vs " + JSON.stringify(prod.rating)
-          );
-        }
-      } else if (prodReviewsInSite.length > 0) {
-        var arFromReviews = item.aggregateRating;
-        var expectedReviewAvg =
-          Math.round(
-            (prodReviewsInSite.reduce(function (s, r) {
-              return s + Number(r.rating);
-            }, 0) /
-              prodReviewsInSite.length) *
-              10
-          ) / 10;
-        if (
-          arFromReviews &&
-          arFromReviews["@type"] === "AggregateRating" &&
-          Number(arFromReviews.ratingValue) === expectedReviewAvg &&
-          Number(arFromReviews.reviewCount) === prodReviewsInSite.length
-        ) {
-          ok(prod.id + ": AggregateRating in shop.html matches site-reviews.json review data");
-        } else {
-          fail(
-            prod.id + ": AggregateRating mismatch for site-reviewed product in shop.html ItemList",
-            JSON.stringify(arFromReviews)
-          );
-        }
-      } else if (item.aggregateRating !== undefined) {
-        fail(
-          prod.id + ": Fabricated aggregateRating on an unrated product",
-          JSON.stringify(item.aggregateRating)
-        );
-      } else {
-        ok(prod.id + ": No ungrounded aggregateRating fabricated");
-      }
-
-      if (prodReviewsInSite.length > 0) {
-        if (Array.isArray(item.review) && item.review.length > 0) {
-          ok(
-            prod.id +
-              ": shop.html ItemList entry carries " +
-              item.review.length +
-              " Review node(s) from site-reviews.json"
-          );
-        } else {
-          fail(
-            prod.id + ": shop.html ItemList entry missing review array despite real site reviews",
-            JSON.stringify(item.review || null)
-          );
-        }
       }
     });
+
+    var serializedItemList = JSON.stringify(shopItemList);
+    if (
+      serializedItemList.indexOf('"@type":"Product"') === -1 &&
+      serializedItemList.indexOf('"@type":"Offer"') === -1 &&
+      serializedItemList.indexOf('"@type":"AggregateOffer"') === -1 &&
+      serializedItemList.indexOf('"@type":"AggregateRating"') === -1 &&
+      serializedItemList.indexOf('"@type":"Review"') === -1 &&
+      serializedItemList.indexOf('"reviewBody"') === -1
+    ) {
+      ok(
+        "shop.html ItemList contains no embedded Product, Offer, AggregateRating, or Review nodes"
+      );
+    } else {
+      fail(
+        "shop.html ItemList contains forbidden embedded schema nodes",
+        serializedItemList.slice(0, 300)
+      );
+    }
   }
 } catch (e) {
   fail("Structured data QA check failed", e.message);
