@@ -11,7 +11,7 @@
 **Status: live in production.** The bindings are live in `workers/wrangler.toml`
 (D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
 hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
-and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema in
+and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema (`SCHEMA_VERSION = 18`, 26 tables) in
 `workers/schema.sql` is applied automatically by `workers/state/migrations.js`
 (see [`workers/state/README.md`](../workers/state/README.md) for the current
 schema version, table count, and module inventory). Gift cards, the Stripe and
