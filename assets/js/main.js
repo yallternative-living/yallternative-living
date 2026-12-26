@@ -2395,7 +2395,7 @@
        title, whose text is the product's name. A mouse or a finger gets the
        whole photo; the lightbox lives on the product page's own gallery. */
     var linkOpen =
-      '<a class="card-media-link" href="products/' +
+      '<a class="card-media-link" href="/products/' +
       attrEsc(p.id) +
       '.html" tabindex="-1" aria-hidden="true">';
     if (allImages.length <= 1) {
@@ -5861,12 +5861,14 @@
   /* ---------- Shop: render products from products.json + filter/sort ---------- */
   var shopGrid = byId("shopGrid");
   var featuredGrid = byId("featuredGrid");
+  var notFoundPopularGrid = byId("notFoundPopularGrid");
+  var notFoundPopularSection = byId("notFoundPopularSection");
   var filterRow = byId("filterRow");
   var sortSelect = byId("sortSelect");
   var shopCount = byId("shopCount");
   var shopSearch = byId("shopSearch");
 
-  if (shopGrid || featuredGrid) {
+  if (shopGrid || featuredGrid || notFoundPopularGrid) {
     // Data ships as a plain <script> global (assets/js/products-data.js),
     // not a fetch() of JSON -- so the catalog renders instantly whether
     // the site is opened straight off disk (file://) or from a live host.
@@ -5878,6 +5880,8 @@
       // it for bandwidth at the moment that matters most.
       if (featuredGrid)
         renderCards(featuredGrid, pickFeatured(data.products), { eagerFirst: false });
+      if (notFoundPopularGrid)
+        renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, data);
       if (shopGrid) {
         if (filterRow) {
           buildFilters(
@@ -5904,6 +5908,8 @@
       // cards whose number moved are re-rendered (see fetchLiveInventory).
       fetchLiveInventory(data.products, refreshLiveCards);
     } else {
+      if (notFoundPopularGrid)
+        renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, null);
       console.warn("Product data (assets/js/products-data.js) did not load.");
     }
   }
@@ -5955,6 +5961,39 @@
     return products.filter(function (p) {
       return p.featured === true;
     });
+  }
+
+  function pickNotFoundPopular(products, limit) {
+    if (!Array.isArray(products)) return [];
+    var max = typeof limit === "number" ? limit : 3;
+    var available = products.filter(function (p) {
+      return p && !p.comingSoon && !isSoldOutProduct(p);
+    });
+    var bestsellers = available.filter(function (p) {
+      return (
+        p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
+      );
+    });
+    var featured = available.filter(function (p) {
+      return p.featured === true && bestsellers.indexOf(p) === -1;
+    });
+    var rest = available.filter(function (p) {
+      return bestsellers.indexOf(p) === -1 && featured.indexOf(p) === -1;
+    });
+    return bestsellers.concat(featured, rest).slice(0, max);
+  }
+
+  function renderNotFoundPopular(grid, section, catalogData) {
+    if (!grid) return 0;
+    var picks = catalogData ? pickNotFoundPopular(catalogData.products, 3) : [];
+    if (!picks.length) {
+      grid.innerHTML = "";
+      if (section) section.hidden = true;
+      return 0;
+    }
+    if (section) section.hidden = false;
+    renderCards(grid, picks, { eagerFirst: false });
+    return picks.length;
   }
 
   /* ---------- Bundles / gift sets (shop.html only) ----------
@@ -6650,7 +6689,7 @@
          indexable page now and the card is how shoppers and crawlers reach
          it. The photo above links to the same page (cardGalleryHTML); this
          is the one of the two a keyboard and a screen reader meet. */
-      '<h3><a class="card-title-link" href="products/' +
+      '<h3><a class="card-title-link" href="/products/' +
       attrEsc(p.id) +
       '.html">' +
       attrEsc(p.name) +
@@ -14117,10 +14156,18 @@
         return;
       }
 
-      // Quick chip clicks (inside modal or empty state)
+      // Quick chip clicks (inside modal, empty state, or inline recovery chips)
       var chip = e.target.closest(".search-chip");
       if (chip) {
+        e.preventDefault();
         var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
+        if (!modal.hasAttribute("open")) {
+          openModal(query);
+          if (lastSuccessfulSearch) {
+            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
+          }
+          return;
+        }
         if (input) {
           input.value = query;
           triggerSearch(query);
@@ -16701,6 +16748,8 @@
       mergeReviewPhotos: mergeReviewPhotos,
       buildReviewFormData: buildReviewFormData,
       renderReviewPhotosHtml: reviewsEngine.renderReviewPhotosHtml,
+      pickNotFoundPopular: pickNotFoundPopular,
+      renderNotFoundPopular: renderNotFoundPopular,
       _resetState: function () {
         wishCache = null;
         wishSet = null;

@@ -138,9 +138,17 @@ const PRODUCT_PAGE_PIN = {
    while using aria-haspopup" as needs-review, the same verdict it already
    gives #globalSearchTrigger. The dropdown is in the DOM at init, so the
    reference is valid; the numbers below were re-read off a full run. */
+const NOT_FOUND_PAGE_PIN = {
+  base: 19,
+  perElement: [
+    { selector: "#notFoundPopularGrid .card-rating", allowance: 1 },
+    { selector: "#notFoundPopularGrid select", allowance: 1 },
+    { selector: "#notFoundPopularGrid .card .btn", allowance: 1 }
+  ]
+};
 const INCOMPLETE_BASELINE = {
-  "404.html [dark]": 11,
-  "404.html [light]": 11,
+  "404.html [dark]": NOT_FOUND_PAGE_PIN,
+  "404.html [light]": NOT_FOUND_PAGE_PIN,
   "about.html [dark]": 14,
   "about.html [light]": 14,
   "contact.html [dark]": 17,

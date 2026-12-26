@@ -1073,11 +1073,11 @@ eq(
   eq(mediaLinks.length, 1, "cardHTML wraps the photo in one link");
   eq(
     mediaLinks[0],
-    '<a class="card-media-link" href="products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
+    '<a class="card-media-link" href="/products/frankincense-salve.html" tabindex="-1" aria-hidden="true">',
     "the photo link goes to the product page and stays out of the tab order: the title is the announced link"
   );
   assert(
-    card.includes('<a class="card-title-link" href="products/frankincense-salve.html">'),
+    card.includes('<a class="card-title-link" href="/products/frankincense-salve.html">'),
     "the title links to the same page"
   );
   assert(
@@ -3186,6 +3186,136 @@ assert(
   !/<!--YL:nav\.journal-->\s*<li><a[^>]*href="journal\.html"/.test(notFoundSrc),
   "404.html's Journal nav link, when present, is root-absolute"
 );
+assert(
+  notFoundSrc.indexOf('data-action="open-global-search"') !== -1 &&
+    notFoundSrc.indexOf('id="notFoundPopularGrid"') !== -1 &&
+    notFoundSrc.indexOf('<h2 class="sr-only">Site Navigation</h2>') === -1,
+  "404.html exposes inline search trigger, Popular Picks grid, and drops redundant sr-only heading"
+);
+[
+  "/shop.html#salves",
+  "/shop.html#soaks",
+  "/shop.html#body",
+  "/shop.html#apparel",
+  "/orders.html",
+  "/faq.html",
+  "/contact.html"
+].forEach(function (href) {
+  assert(
+    notFoundSrc.indexOf('href="' + href + '"') !== -1,
+    "404.html includes root-absolute recovery link " + href
+  );
+});
+
+{
+  const sampleCatalog = [
+    {
+      id: "sold-out-best",
+      name: "Sold Out Best",
+      category: "salves",
+      price: 18,
+      bestseller: true,
+      inStock: false,
+      stock: 0,
+      image: "assets/img/frankincense-salve.jpg",
+      blurb: "Sold out."
+    },
+    {
+      id: "soon-feat",
+      name: "Coming Soon Feat",
+      category: "soaks",
+      price: 12,
+      featured: true,
+      comingSoon: true,
+      image: "assets/img/backroad-soak.jpg",
+      blurb: "Coming soon."
+    },
+    {
+      id: "feat-one",
+      name: "Featured One",
+      category: "soaks",
+      price: 10,
+      featured: true,
+      inStock: true,
+      stock: 10,
+      image: "assets/img/backroad-soak.jpg",
+      blurb: "Featured soak."
+    },
+    {
+      id: "best-one",
+      name: "Best One",
+      category: "salves",
+      price: 20,
+      bestseller: true,
+      featured: true,
+      inStock: true,
+      stock: 5,
+      image: "assets/img/frankincense-salve.jpg",
+      blurb: "Top salve."
+    },
+    {
+      id: "best-two",
+      name: "Best Two",
+      category: "salves",
+      price: 8,
+      bestseller: true,
+      inStock: true,
+      stock: 9,
+      image: "assets/img/miracle-balm.jpg",
+      blurb: "Second best."
+    },
+    {
+      id: "feat-two",
+      name: "Featured Two",
+      category: "body",
+      price: 16,
+      featured: true,
+      inStock: true,
+      stock: 4,
+      image: "assets/img/beard-salve.jpg",
+      blurb: "Second featured."
+    }
+  ];
+  const picked = main.pickNotFoundPopular(sampleCatalog, 3);
+  eq(
+    picked.map(function (p) {
+      return p.id;
+    }),
+    ["best-one", "best-two", "feat-one"],
+    "pickNotFoundPopular orders in-stock bestsellers first, then featured, capped at 3"
+  );
+
+  const popularGridEl = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  const popularSectionEl = { hidden: false };
+  const renderedCount = main.renderNotFoundPopular(popularGridEl, popularSectionEl, {
+    products: sampleCatalog
+  });
+  eq(renderedCount, 3, "renderNotFoundPopular renders 3 popular cards");
+  eq(popularSectionEl.hidden, false, "renderNotFoundPopular keeps Popular Picks visible");
+  assert(
+    popularGridEl.innerHTML.indexOf('href="/products/best-one.html"') !== -1 &&
+      popularGridEl.innerHTML.indexOf('href="products/') === -1,
+    "renderNotFoundPopular emits root-absolute /products/<id>.html links"
+  );
+
+  eq(
+    main.renderNotFoundPopular(popularGridEl, popularSectionEl, null),
+    0,
+    "renderNotFoundPopular returns 0 when catalog data is missing"
+  );
+  eq(popularSectionEl.hidden, true, "renderNotFoundPopular hides section when catalog is missing");
+  eq(popularGridEl.innerHTML, "", "renderNotFoundPopular clears grid when catalog is missing");
+
+  popularSectionEl.hidden = false;
+  eq(
+    main.renderNotFoundPopular(popularGridEl, popularSectionEl, {
+      products: [sampleCatalog[0], sampleCatalog[1]]
+    }),
+    0,
+    "renderNotFoundPopular returns 0 when no products are in stock"
+  );
+  eq(popularSectionEl.hidden, true, "renderNotFoundPopular hides section when nothing is in stock");
+}
 
 const mainSrc = fs404.readFileSync(path404.join(repoRoot, "assets/js/main.js"), "utf8");
 assert(

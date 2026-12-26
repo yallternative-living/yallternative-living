@@ -1423,6 +1423,101 @@ it("ensureSearchIndexLoaded injects /assets/js/search-data.js?v=2.0 on demand wh
   }
 });
 
+it("404.html exposes inline search trigger and popular search chips inside main", () => {
+  const html = fs.readFileSync(path.join(ROOT, "404.html"), "utf8");
+  const mainMatch = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html);
+  assert.ok(mainMatch, "404.html must contain <main>");
+  const mainHtml = mainMatch[1];
+  assert.ok(
+    mainHtml.includes('data-action="open-global-search"'),
+    "404.html <main> must contain inline open-global-search trigger"
+  );
+  const inlineChips = mainHtml.match(/class="search-chip"[^>]*data-search-query="[^"]+"/g) || [];
+  assert.ok(
+    inlineChips.length >= 5,
+    `404.html <main> must contain at least 5 inline .search-chip buttons, got ${inlineChips.length}`
+  );
+});
+
+it("clicking an inline .search-chip opens closed #global-search-modal with the chip query", () => {
+  const savedDoc = global.document;
+  const savedRefresh = global.window.YL_REFRESH_STOCK;
+  const clickListeners = [];
+  const modal = createMockElement("dialog");
+  let showModalCalls = 0;
+  modal.showModal = () => {
+    showModalCalls++;
+    modal.setAttribute("open", "");
+  };
+  modal.close = () => {
+    modal.removeAttribute("open");
+  };
+  const input = createMockElement("input");
+  input.value = "";
+  input.focus = () => {};
+  input.select = () => {};
+  const clearBtn = createMockElement("button");
+  const closeBtn = createMockElement("button");
+  const chipsSection = createMockElement("div");
+  const resultsList = createMockElement("div");
+  const resultCount = createMockElement("div");
+  const byIdMap = {
+    "global-search-modal": modal,
+    globalSearchInput: input,
+    globalSearchClearBtn: clearBtn,
+    globalSearchCloseBtn: closeBtn,
+    globalSearchChipsSection: chipsSection,
+    globalSearchResultsList: resultsList,
+    globalSearchResultCount: resultCount
+  };
+  try {
+    global.window.YL_REFRESH_STOCK = () => {};
+    global.document = {
+      documentElement: createMockElement("html"),
+      body: createMockElement("body"),
+      activeElement: null,
+      getElementById: (id) => byIdMap[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => createMockElement(tag),
+      addEventListener: (ev, fn) => {
+        if (ev === "click") clickListeners.push(fn);
+      }
+    };
+
+    mainJs.initGlobalSearchModal();
+    assert.ok(clickListeners.length > 0, "initGlobalSearchModal must bind document click handler");
+
+    const chip = createMockElement("button");
+    chip.setAttribute("data-search-query", "soak");
+    let prevented = false;
+    clickListeners[clickListeners.length - 1]({
+      target: {
+        closest: (sel) => (sel === ".search-chip" ? chip : null)
+      },
+      preventDefault: () => {
+        prevented = true;
+      }
+    });
+
+    assert.strictEqual(prevented, true, "inline chip click must prevent default");
+    assert.strictEqual(showModalCalls, 1, "inline chip click must open closed global search modal");
+    assert.strictEqual(
+      modal.hasAttribute("open"),
+      true,
+      "modal must be open after inline chip click"
+    );
+    assert.strictEqual(input.value, "soak", "input must be populated with chip query");
+    assert.ok(
+      resultsList.innerHTML.includes("Backroad"),
+      "search results must render for the chip query"
+    );
+  } finally {
+    global.document = savedDoc;
+    global.window.YL_REFRESH_STOCK = savedRefresh;
+  }
+});
+
 console.log(`\n==================================================`);
 console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);
 console.log(`==================================================\n`);

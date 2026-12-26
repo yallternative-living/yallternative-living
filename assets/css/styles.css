@@ -6632,6 +6632,141 @@ dialog.gift-modal::backdrop {
   justify-content: center;
   padding: 60px 0;
 }
+.not-found-hero {
+  min-height: auto;
+  padding: clamp(3rem, 6vw, 4.75rem) 0 clamp(2.5rem, 4.5vw, 3.5rem);
+}
+.not-found-search {
+  max-width: 460px;
+  margin: 1.75rem auto 1rem;
+}
+.not-found-search-trigger {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper-dim);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-body, inherit);
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.not-found-search-trigger:hover,
+.not-found-search-trigger:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.not-found-search-trigger:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring-shadow);
+}
+.not-found-search-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.not-found-search-label svg {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+.not-found-search-kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper-dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.not-found-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto 2rem;
+}
+.not-found-chips .search-chip {
+  width: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+}
+.not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  margin-top: 1.5rem;
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+}
+.not-found-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 4px;
+  color: var(--paper-dim);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.not-found-links a:hover,
+.not-found-links a:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.not-found-sep {
+  color: var(--hide);
+  user-select: none;
+}
+.not-found-popular {
+  padding: 0 0 clamp(3rem, 6vw, 5rem);
+}
+.not-found-popular > .container {
+  border-top: 1px solid var(--hide);
+  padding-top: clamp(2.25rem, 4vw, 3.25rem);
+}
+.not-found-popular-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+.not-found-popular-head h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+}
+.not-found-view-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--whiskey);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.not-found-view-all:hover,
+.not-found-view-all:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 
 /* Lightbox modal — always sits over a dark photo scrim so controls use the
    non-flipping light ink token (--on-fill) across both dark and light themes. */
