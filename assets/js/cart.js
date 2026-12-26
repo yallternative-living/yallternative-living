@@ -2128,12 +2128,18 @@
     }
   };
 
+  var KEEP_OPEN_ATTR = "data-yl-keep-open-on-cart";
+  var flashAdded = (b) => a11y?.flashInlineConfirm?.(b, KEEP_OPEN_ATTR);
+
   var openDrawer = (opener) => {
     ensureDrawer();
     render();
     if (state.items.length) root.YL_REFRESH_STOCK?.();
-    if (a11y?.hasOtherModalDialog?.(drawer)) return;
-    drawerOpener = a11y?.pickOpener?.(opener, drawer) || drawerOpener;
+    var h = a11y?.handoffModalDialog?.(drawer, KEEP_OPEN_ATTR);
+    if (h?.blocked || a11y?.hasOtherModalDialog?.(drawer)) return false;
+    var p = a11y?.pickOpener?.(opener || h?.opener, drawer) || h?.opener;
+    if (p && h?.dialog?.contains?.(p)) p = h.opener || null;
+    drawerOpener = p || drawerOpener;
     markScrollGutter();
     try {
       if (drawer.showPopover) drawer.showPopover();
@@ -2142,6 +2148,7 @@
       drawer.setAttribute("data-open", "true");
     }
     handleDrawerOpened();
+    return true;
   };
 
   function closeDrawer() {
@@ -3835,7 +3842,7 @@
     state.items = addToList(state.items, item);
     save();
     render();
-    openDrawer();
+    if (!openDrawer()) flashAdded(btn);
     if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
     applyPendingPromo();
   };
@@ -4496,7 +4503,7 @@
     state.items = addToList(state.items, line);
     save();
     render();
-    openDrawer();
+    if (!openDrawer()) flashAdded();
     if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
     applyPendingPromo();
   };
@@ -4516,7 +4523,7 @@
     });
     save();
     render();
-    openDrawer();
+    if (!openDrawer()) flashAdded();
     if (capped.length) showNotice(capped.join(" "));
     else announce(itemsArray.length + " items added to cart");
     applyPendingPromo();

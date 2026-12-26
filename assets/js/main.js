@@ -4665,6 +4665,16 @@
 
     dialog.addEventListener("close", function () {
       setZoom(false);
+      var op = dialog._ylOpener;
+      dialog._ylOpener = null;
+      if (dialog._ylCartHandoff) {
+        dialog._ylCartHandoff = false;
+        return;
+      }
+      if (op && typeof op.focus === "function" && document.contains(op)) {
+        if (window.YL_A11y && window.YL_A11y.restoreOpener) window.YL_A11y.restoreOpener(op);
+        else op.focus();
+      }
     });
 
     dialog.querySelector(".lightbox-close").addEventListener("click", function () {
@@ -4793,6 +4803,14 @@
         }
       }
 
+      if (!dialog.open) {
+        var ae = document.activeElement;
+        dialog._ylOpener =
+          ae && ae !== document.body && ae !== document.documentElement && !dialog.contains(ae)
+            ? ae
+            : byId("pdpGalleryOpen") || null;
+        dialog._ylCartHandoff = false;
+      }
       showImage(startIdx);
       dialog.showModal();
     };
@@ -13234,6 +13252,7 @@
   function initGlobalSearchModal() {
     var modal = byId("global-search-modal");
     if (!modal) return;
+    modal.setAttribute("data-yl-keep-open-on-cart", "1");
 
     var input = byId("globalSearchInput");
     var clearBtn = byId("globalSearchClearBtn");
