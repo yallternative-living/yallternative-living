@@ -46,7 +46,7 @@ Netlify's old "Git Gateway / OAuth" login is **deprecated** (that's the
 "This feature is deprecated" warning you may have seen, not your fault,
 it just doesn't work anymore). You don't need it. Your `/admin` login
 supports both **Sign in with GitHub** (OAuth backed by the site's `cms-auth/`
-Cloudflare Worker) and **Sign in with Token** (using a GitHub Personal Access
+Cloudflare Worker) and **Sign In Using Access Token** (using a GitHub Personal Access
 Token — see **Step 9** below), so you don't need to configure anything in
 Netlify here and can move straight on to Step 3.
 
@@ -65,18 +65,31 @@ per-transaction fee.
    the restricted one later.
 4. **Developers → Webhooks → Add endpoint** → paste
    `https://yallternativeliving.com/api/stripe-webhook`
-   → choose **five** events, not one:
-   - `checkout.session.completed` (delivers the gift card once the payment
-     has actually gone through)
+   → choose **ten** events, not one:
+   - `checkout.session.completed` (delivers the gift card, commits stock,
+     records the order, and sends notifications once the payment has actually
+     gone through)
    - `checkout.session.async_payment_succeeded` and
      `checkout.session.async_payment_failed` (only matter if you ever turn on
      a bank-transfer style payment method that settles days later; harmless
      to tick now, and the site is ready for them)
-   - `checkout.session.expired` (cleans up the temporary coupon behind an
-     abandoned gift-card checkout, without it they pile up in your Stripe
-     account forever)
-   - `charge.refunded` (puts a fully refunded order's gift-card balance back;
-     a partial refund of the card payment leaves the gift card alone)
+   - `checkout.session.expired` (cleans up the temporary coupon and releases
+     held stock behind an abandoned checkout, without it they pile up in your
+     Stripe account forever)
+   - `charge.refunded` (puts a fully refunded order's gift-card balance and
+     stock back and marks the order refunded; a partial refund of the card
+     payment leaves the gift card and stock alone)
+   - `payment_intent.succeeded` (fulfills paid Express Checkout orders and
+     records Stripe Tax transactions; non-express payments are ignored)
+   - `payment_intent.canceled` (releases gift-card holds and held stock when
+     an Express Checkout payment is canceled)
+   - `payment_intent.payment_failed` (logs payment failures and alerts you on
+     systemic Stripe errors while ignoring ordinary card declines)
+   - `charge.dispute.created` (marks the order as disputed, pauses pending
+     follow-up emails for it, and sends you an immediate alert with the
+     evidence deadline)
+   - `charge.dispute.closed` (updates the order status with the final dispute
+     outcome and alerts you)
 
    (You will not find a `payment_intent.updated` event: Stripe has none. The
    "your order is on its way" email is sent by the Worker's hourly check when
@@ -307,7 +320,7 @@ Once the site is live, everything below is yours to edit at
 - Visit `yallternativeliving.com/admin/` and choose either:
   - **Sign in with GitHub** (one-click GitHub OAuth flow backed by the
     `cms-auth/` Cloudflare Worker), **or**
-  - **Sign in with Token** (paste a fine-grained GitHub Personal Access Token
+  - **Sign In Using Access Token** (paste a fine-grained GitHub Personal Access Token
     scoped to `yallternative-living/yallternative-living` with **Contents: Read
     and write** and **Pull requests: Read and write**).
   `admin/config.yml` sets `auth_methods: [oauth, token]` (see **DEVELOPMENT.md
@@ -315,10 +328,17 @@ Once the site is live, everything below is yours to edit at
 
 Once you're in:
 
-1. Visit `/admin` → click **Sign in with GitHub** (or **Sign in with Token** if you're using an access token).
+1. Visit `/admin` → click **Sign in with GitHub** (or **Sign In Using Access Token** if you're using an access token).
 2. **Switches & branding** (first thing in the Site Settings section):
-   - **Integration codes**, Kit link, live chat IDs, analytics ID (and
-     optional legacy Formspree fallback IDs, if ever used).
+   - **Integration codes (developer-managed, hidden in `/admin`)**: All seven
+     integration fields — `kitFormAction` (Kit newsletter link),
+     `tawkToPropertyId` and `tawkToWidgetId` (Tawk.to live chat),
+     `formspreeContactId`, `formspreeReviewId`, and `formspreeRestockId`
+     (legacy optional Formspree fallbacks), and `umamiWebsiteId` (Umami
+     analytics) — use `widget: hidden` in `admin/config.yml` so they cannot be
+     overwritten by mistake. They do not appear in `/admin` and require a
+     developer edit in `assets/data/content.json` to change (send your values
+     from the handoff checklist below whenever you want them updated).
    - **Feature switches (on/off)**, Journal, Social Feed, Restock Alerts,
      Ingredients Info, Custom Box Builder, Scent Filter, Local Pickup,
      Countdown Ticker, Order Lookup, Rewards Points, Apothecary Quiz.

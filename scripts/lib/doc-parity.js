@@ -520,28 +520,20 @@ function checkD1SchemaParity(root, { ok, fail }) {
 }
 
 /**
- * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
- *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ * Extracts all active (non-noop) Stripe webhook event types handled by
+ * `processStripeEvent()` in `workers/routes/stripe-webhook.js`.
+ *
+ * @param {string} src
+ * @returns {{ events: Set<string>, error?: string }}
  */
-function checkStripeWebhookEventParity(root, { ok, fail }) {
-  const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "workers/README.md";
-  const src = readRel(root, srcPath, { fail });
-  const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
-
+function extractActiveStripeWebhookEvents(src) {
   const fnMatch = /export\s+async\s+function\s+processStripeEvent\s*\([^)]*\)\s*\{/.exec(src);
   if (!fnMatch) {
-    fail("Stripe webhook event parity", `could not locate \`processStripeEvent\` in ${srcPath}`);
-    return;
+    return { events: new Set(), error: "could not locate `processStripeEvent`" };
   }
   const fnBlock = extractBalancedBlock(src, fnMatch.index + fnMatch[0].length - 1, "{", "}");
   if (!fnBlock) {
-    fail(
-      "Stripe webhook event parity",
-      `could not parse \`processStripeEvent\` body in ${srcPath}`
-    );
-    return;
+    return { events: new Set(), error: "could not parse `processStripeEvent` body" };
   }
 
   const cleanFn = stripJsComments(fnBlock);
@@ -566,6 +558,27 @@ function checkStripeWebhookEventParity(root, { ok, fail }) {
       activeEvents.add(evt);
     }
   }
+
+  return { events: activeEvents };
+}
+
+/**
+ * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
+ *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ */
+function checkStripeWebhookEventParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/stripe-webhook.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const parsed = extractActiveStripeWebhookEvents(src);
+  if (parsed.error) {
+    fail("Stripe webhook event parity", `${parsed.error} in ${srcPath}`);
+    return;
+  }
+  const activeEvents = parsed.events;
 
   if (activeEvents.size === 0) {
     fail("Stripe webhook event parity", `extracted 0 active Stripe webhook events from ${srcPath}`);
@@ -2298,7 +2311,220 @@ function checkStateLayerContractParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all sixteen zero-dependency code-to-documentation parity checks.
+ * 17. Setup guide Stripe webhook event parity: `workers/routes/stripe-webhook.js`
+ *     vs `docs/SETUP-GUIDE.md` Step 3.
+ */
+function checkSetupGuideWebhookParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/stripe-webhook.js";
+  const docPath = "docs/SETUP-GUIDE.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const parsed = extractActiveStripeWebhookEvents(src);
+  if (parsed.error) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `${parsed.error} in ${srcPath}`
+    );
+    return;
+  }
+  const activeEvents = parsed.events;
+  if (activeEvents.size === 0) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `extracted 0 active Stripe webhook events from ${srcPath}`
+    );
+    return;
+  }
+
+  const step3 = extractMarkdownSection(doc, /^## Step 3:/m, /^## Step 4:/m);
+  if (!step3) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## Step 3:\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...activeEvents].filter((evt) => !step3.includes("`" + evt + "`")).sort();
+
+  if (missingInDoc.length) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Setup guide Stripe webhook parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
+  );
+}
+
+/**
+ * 18. Setup guide hidden integration fields parity: `admin/config.yml` vs `docs/SETUP-GUIDE.md`.
+ *     Ensures `docs/SETUP-GUIDE.md` does not instruct owners to edit fields marked
+ *     `widget: hidden` in `admin/config.yml`'s Connection codes block.
+ */
+function checkSetupGuideHiddenFieldsParity(root, { ok, fail }) {
+  const srcPath = "admin/config.yml";
+  const docPath = "docs/SETUP-GUIDE.md";
+  const cfg = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (cfg === null || doc === null) return;
+
+  const connStart = cfg.indexOf("# --- Connection codes");
+  const connEnd = connStart !== -1 ? cfg.indexOf("- name: home", connStart) : -1;
+  if (connStart === -1 || connEnd === -1) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `could not locate Connection codes section in ${srcPath}`
+    );
+    return;
+  }
+
+  const connBlock = cfg.slice(connStart, connEnd);
+  const hiddenFields = [];
+  const flowRe = /-\s*\{([\s\S]*?)\}/g;
+  let fm;
+  while ((fm = flowRe.exec(connBlock)) !== null) {
+    const body = fm[1];
+    if (!/\bwidget\s*:\s*hidden\b/.test(body)) continue;
+    const nameMatch = /\bname\s*:\s*["']?([A-Za-z0-9_]+)["']?/.exec(body);
+    if (nameMatch) hiddenFields.push(nameMatch[1]);
+  }
+
+  if (hiddenFields.length === 0) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `extracted 0 widget: hidden integration fields from ${srcPath}`
+    );
+    return;
+  }
+
+  const step9 = extractMarkdownSection(doc, /^## Step 9:/m, /^## Step 10:/m);
+  if (!step9) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## Step 9:\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const normalizedStep9 = step9.replace(/\s+/g, " ");
+  let hadFailure = false;
+
+  // 1) Reject any sentence/bullet instructing owners to edit a hidden field in /admin.
+  const ownerEditRe =
+    /\b(?:edit|enter|paste|fill\s+in|update|type|set)\b[^.\n]{0,120}\/admin|\bin\s+`?\/admin`?[^.\n]{0,120}\b(?:edit|enter|paste|fill\s+in|update|type|set)\b/i;
+  const hiddenQualifierRe =
+    /\b(?:hidden|developer(?:-managed)?|do\s+not\s+appear|not\s+appear|cannot\s+be\s+edited|rather\s+than)\b/i;
+
+  const sentences = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .flatMap((p) => p.split(/(?<=[.!?])\s+/));
+
+  for (const field of hiddenFields) {
+    const fieldRe = new RegExp(`\\b${field}\\b`);
+    for (const sentence of sentences) {
+      if (!fieldRe.test(sentence)) continue;
+      if (ownerEditRe.test(sentence) && !hiddenQualifierRe.test(sentence)) {
+        fail(
+          `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+          `hidden field "${field}" (widget: hidden in ${srcPath}) is documented as owner-editable in ${docPath}`
+        );
+        hadFailure = true;
+        break;
+      }
+    }
+  }
+
+  // 2) Reject the stale Step 9 Integration codes bullet that omits hidden/developer status.
+  if (
+    /-\s+\*\*Integration codes\*\*,\s+Kit link/i.test(normalizedStep9) ||
+    !/widget:\s*hidden/i.test(normalizedStep9) ||
+    !/\bdeveloper\b/i.test(normalizedStep9)
+  ) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `Step 9 in ${docPath} must explain that widget: hidden integration fields (${hiddenFields.join(", ")}) in ${srcPath} require a developer edit`
+    );
+    hadFailure = true;
+  }
+
+  // 3) Verify every hidden integration field from admin/config.yml is accounted for in Step 9.
+  const missingFields = hiddenFields.filter((f) => !step9.includes("`" + f + "`"));
+  if (missingFields.length) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `widget: hidden integration field(s) from ${srcPath} missing from Step 9 hidden-fields note in ${docPath}: ${missingFields.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Setup guide hidden fields parity: all ${hiddenFields.length} widget: hidden integration fields in ${srcPath} are documented as developer-managed in ${docPath}`
+  );
+}
+
+/**
+ * 19. Owner guide login label parity: `admin/cms-labels.js` vs
+ *     `docs/SETUP-GUIDE.md`, `docs/EDITING-GUIDE.md`, and `README.md`.
+ *     Fails if the stale label `"Sign in with Token"` reappears or if the live
+ *     Sveltia CMS button label `"Sign In Using Access Token"` is missing.
+ */
+function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
+  const srcPath = "admin/cms-labels.js";
+  const expectedLabel = "Sign In Using Access Token";
+  const staleLabel = "Sign in with Token";
+  const targetDocs = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+
+  const src = readRel(root, srcPath, { fail });
+  if (src === null) return;
+
+  if (!src.includes(`"${expectedLabel}"`)) {
+    fail(
+      `Owner guide login label parity (${srcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate live login label "${expectedLabel}" in ${srcPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  for (const docPath of targetDocs) {
+    const doc = readRel(root, docPath, { fail });
+    if (doc === null) {
+      hadFailure = true;
+      continue;
+    }
+    if (/sign in with token/i.test(doc)) {
+      fail(
+        `Owner guide login label parity (${srcPath} -> ${docPath})`,
+        `stale login label "${staleLabel}" found in ${docPath}; live label in ${srcPath} is "${expectedLabel}"`
+      );
+      hadFailure = true;
+    }
+    if (!doc.includes(expectedLabel)) {
+      fail(
+        `Owner guide login label parity (${srcPath} -> ${docPath})`,
+        `missing live login label "${expectedLabel}" (from ${srcPath}) in ${docPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (hadFailure) return;
+
+  ok(`Owner guide login label parity: "${expectedLabel}" matches across ${targetDocs.join(", ")}`);
+}
+
+/**
+ * Runs all nineteen zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -2320,6 +2546,9 @@ function runDocParityChecks(root, reporters) {
   checkGiftCardLedgerRpcParity(root, reporters);
   checkGiftCardDeliveriesExportParity(root, reporters);
   checkStateLayerContractParity(root, reporters);
+  checkSetupGuideWebhookParity(root, reporters);
+  checkSetupGuideHiddenFieldsParity(root, reporters);
+  checkOwnerGuideLoginLabelParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -2344,6 +2573,9 @@ module.exports = {
   checkGiftCardLedgerRpcParity,
   checkGiftCardDeliveriesExportParity,
   checkStateLayerContractParity,
+  checkSetupGuideWebhookParity,
+  checkSetupGuideHiddenFieldsParity,
+  checkOwnerGuideLoginLabelParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };

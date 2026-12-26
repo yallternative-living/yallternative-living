@@ -93,7 +93,10 @@ const liveChecks = [
   ["Accessibility gate doc parity", docParity.checkA11yGateDocParity],
   ["Gift card ledger RPC parity", docParity.checkGiftCardLedgerRpcParity],
   ["Gift card deliveries export parity", docParity.checkGiftCardDeliveriesExportParity],
-  ["State layer contract parity", docParity.checkStateLayerContractParity]
+  ["State layer contract parity", docParity.checkStateLayerContractParity],
+  ["Setup guide Stripe webhook parity", docParity.checkSetupGuideWebhookParity],
+  ["Setup guide hidden fields parity", docParity.checkSetupGuideHiddenFieldsParity],
+  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -954,6 +957,168 @@ test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md
   });
 });
 
+test("Setup guide Stripe webhook parity passes on clean fixture and detects removed events", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const c = makeCollector();
+    docParity.checkSetupGuideWebhookParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture: removing an active event from docs/SETUP-GUIDE.md fails
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace("`payment_intent.succeeded`", "`removed_event`");
+    assert.notStrictEqual(mutated, doc, "webhook removal mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideWebhookParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when Stripe webhook event is removed");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("payment_intent.succeeded") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name source, missing event, and docs/SETUP-GUIDE.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Setup guide hidden fields parity passes on clean fixture and rejects owner-editable hidden fields", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: hidden integration field documented as owner-editable in /admin
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    fs.appendFileSync(
+      setupPath,
+      "\nEdit `kitFormAction` directly in `/admin` under Switches & branding.\n",
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when hidden field is documented as editable");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("kitFormAction") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, kitFormAction, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: reverting Step 9 to the stale Integration codes bullet fails
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace(
+      /-\s+\*\*Integration codes[\s\S]*?(?=\n\s*-\s+\*\*Feature switches)/,
+      "- **Integration codes**, Kit link, live chat IDs, analytics ID."
+    );
+    assert.notStrictEqual(mutated, doc, "stale bullet mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure on stale Integration codes bullet");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("umamiWebsiteId") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, hidden field, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous extraction guard (0 widget: hidden fields in Connection codes)
+  withTempDir((dir) => {
+    const cfgPath = copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const cfg = fs.readFileSync(cfgPath, "utf8");
+    const mutated = cfg.replace(/widget:\s*hidden/g, "widget: string");
+    assert.notStrictEqual(mutated, cfg, "widget mutation must apply");
+    fs.writeFileSync(cfgPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 hidden fields extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 widget: hidden") &&
+          f.includes("admin/config.yml") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must report 0 extracted hidden fields, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token", () => {
+  const guideFiles = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "admin/cms-labels.js");
+    guideFiles.forEach((rel) => copyRel(dir, rel));
+    const c = makeCollector();
+    docParity.checkOwnerGuideLoginLabelParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: reintroducing "Sign in with Token" in any of the 3 owner guides fails
+  guideFiles.forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "admin/cms-labels.js");
+      guideFiles.forEach((rel) => copyRel(dir, rel));
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nOr click **Sign in with Token** on the login page.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkOwnerGuideLoginLabelParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when stale label added to ${targetDoc}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("admin/cms-labels.js") &&
+            f.includes("Sign in with Token") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name admin/cms-labels.js, Sign in with Token, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -995,7 +1160,10 @@ test("node scripts/qa-check.js --hygiene-only runs all 13 parity checks and exit
       res.stdout.includes("Accessibility gate doc parity") &&
       res.stdout.includes("Gift card ledger RPC parity") &&
       res.stdout.includes("Gift card deliveries export parity") &&
-      res.stdout.includes("State layer contract parity"),
+      res.stdout.includes("State layer contract parity") &&
+      res.stdout.includes("Setup guide Stripe webhook parity") &&
+      res.stdout.includes("Setup guide hidden fields parity") &&
+      res.stdout.includes("Owner guide login label parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
