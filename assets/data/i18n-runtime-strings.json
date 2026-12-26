@@ -3781,6 +3781,62 @@
       ]
     },
     {
+      "key": "cart.err_express_below_minimum",
+      "text": "Use standard Checkout to complete orders covered in full by a gift card or discount.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_below_minimum"
+      ]
+    },
+    {
+      "key": "cart.err_express_billing_tax_address_required",
+      "text": "A valid billing address is required to calculate sales tax.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_billing_tax_address_required"
+      ]
+    },
+    {
+      "key": "cart.err_express_checkout_failed",
+      "text": "Express checkout failed. Please try again.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_checkout_failed"
+      ]
+    },
+    {
+      "key": "cart.err_express_pickup_unsupported",
+      "text": "Market pick-up orders use standard Checkout so we can pin the market location.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_pickup_unsupported"
+      ]
+    },
+    {
+      "key": "cart.err_express_shipping_address_required",
+      "text": "A complete US shipping address (state and ZIP code) is required for express checkout.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_shipping_address_required"
+      ]
+    },
+    {
+      "key": "cart.err_express_shipping_tax_address_required",
+      "text": "A valid US shipping address with ZIP code is required to calculate sales tax.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_shipping_tax_address_required"
+      ]
+    },
+    {
+      "key": "cart.err_express_us_shipping_only",
+      "text": "We currently ship physical orders within the United States only.",
+      "source": "workers/checkout.js",
+      "verify": [
+        "express_us_shipping_only"
+      ]
+    },
+    {
       "key": "cart.err_custom_box_empty",
       "text": "Custom box is empty.",
       "source": "workers/checkout.js",

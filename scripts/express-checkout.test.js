@@ -2886,6 +2886,673 @@ async function run() {
     }
   );
 
+  // -------------------------------------------------------------------------
+  // 8. Billing Address Collection, Error & Reconciliation Parity, PDP Net Totals
+  // -------------------------------------------------------------------------
+  console.log("\n--- 8. Billing Address, Error Parity & PDP Net Totals ---");
+
+  check(
+    "hasTaxableExpressItems matches calculateExpressTax taxable-line and shipping rules",
+    () => {
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 0),
+        false,
+        "noTax: true item with $0 shipping is non-taxable"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 0, qty: 1, noTax: false }], 0),
+        false,
+        "$0 item with $0 shipping is non-taxable"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 1000),
+        true,
+        "positive shipping makes order taxable even if lines are noTax"
+      );
+      assert.strictEqual(
+        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: false }], 0),
+        true,
+        "positive taxable line makes order taxable"
+      );
+    }
+  );
+
+  await checkAsync(
+    "Worker emits structured errorCode values for express validation errors",
+    async () => {
+      const origFetch = global.fetch;
+      try {
+        global.fetch = makeFetchMock();
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+
+        // Non-US shipping
+        const resNonUs = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "quote",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              shippingAddress: { country: "CA", state: "ON", postal_code: "M5V" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataNonUs = await resNonUs.json();
+        assert.strictEqual(resNonUs.status, 400);
+        assert.strictEqual(dataNonUs.errorCode, "express_us_shipping_only");
+
+        // Market pickup
+        const resPickup = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: "Landrum Farmers Market"
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataPickup = await resPickup.json();
+        assert.strictEqual(resPickup.status, 400);
+        assert.strictEqual(dataPickup.errorCode, "express_pickup_unsupported");
+
+        // Missing digital billing tax address
+        const resBillingTax = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [
+                {
+                  id: "yallternative-gift-card",
+                  qty: 1,
+                  variant: "Preset $25",
+                  giftRecipientEmail: "friend@example.com"
+                }
+              ]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataBillingTax = await resBillingTax.json();
+        assert.strictEqual(resBillingTax.status, 400);
+        assert.strictEqual(dataBillingTax.errorCode, "express_billing_tax_address_required");
+
+        // Sub-minimum charge (< 50 cents)
+        const ledger = await makeRealLedger("YALL-FULL-COVR-9999", 5000);
+        const resBelowMin = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              giftCardCode: "YALL-FULL-COVR-9999",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false", GIFT_CARD_LEDGER: ledger },
+          { waitUntil() {} }
+        );
+        const dataBelowMin = await resBelowMin.json();
+        assert.strictEqual(resBelowMin.status, 400);
+        assert.strictEqual(dataBelowMin.errorCode, "express_below_minimum");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Client click resolves billingAddressRequired: true for digital orders, submits billingAddress on confirm, and handles post-tax delta fallback",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const updatedAmounts = [];
+      let updateShouldThrow = false;
+      let confirmShouldError = false;
+      let postedCreateBody = null;
+      let redirectedTo = null;
+      const errors = [];
+      let paymentFailedCalls = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              submit: async () => ({}),
+              update: (u) => {
+                if (updateShouldThrow) throw new Error("Cannot update after submit");
+                if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+              },
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            }),
+            confirmPayment: async () => {
+              if (confirmShouldError) {
+                return { error: { message: "Amount mismatch" } };
+              }
+              return { paymentIntent: { status: "succeeded" } };
+            }
+          })
+        };
+        Object.defineProperty(global.window, "location", {
+          configurable: true,
+          get: () => ({ origin: SITE }),
+          set: (val) => {
+            redirectedTo = val;
+          }
+        });
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        // Digital order: click resolves billingAddressRequired: true, shippingAddressRequired: false
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_digital",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 2500,
+          hasPhysicalItems: false,
+          getPayload: () => ({
+            items: [
+              {
+                id: "yallternative-gift-card",
+                qty: 1,
+                variant: "Preset $25",
+                giftRecipientEmail: "friend@example.com"
+              }
+            ]
+          }),
+          onError: (msg) => errors.push(msg)
+        });
+
+        let digitalClick = null;
+        listeners.click({ resolve: (r) => (digitalClick = r) });
+        assert.strictEqual(
+          digitalClick.billingAddressRequired,
+          true,
+          "digital order requires billing address"
+        );
+        assert.strictEqual(
+          digitalClick.shippingAddressRequired,
+          false,
+          "digital order does not require shipping address"
+        );
+
+        // Confirm submits billingDetails.address and succeeds when amount unchanged
+        global.fetch = async (_url, opts) => {
+          postedCreateBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "pi_dig_1_secret",
+              paymentIntentId: "pi_dig_1",
+              amountCents: 2500
+            })
+          };
+        };
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(postedCreateBody.billingAddress, {
+          country: "US",
+          state: "SC",
+          postal_code: "29356"
+        });
+        assert.strictEqual(redirectedTo, `${SITE}/thank-you.html?payment_intent=pi_dig_1`);
+        assert.strictEqual(paymentFailedCalls, 0);
+
+        // Post-tax delta on digital create: confirmPayment error surfaces clear fallback message
+        confirmShouldError = true;
+        global.fetch = async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            clientSecret: "pi_dig_tax_secret",
+            paymentIntentId: "pi_dig_tax",
+            amountCents: 2675,
+            taxCents: 175
+          })
+        });
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(updatedAmounts[updatedAmounts.length - 1], 2675);
+        assert.strictEqual(paymentFailedCalls, 1);
+        assert(
+          /sales tax/i.test(errors[errors.length - 1]) &&
+            /standard Checkout/i.test(errors[errors.length - 1]),
+          `expected post-tax fallback message, got: ${errors[errors.length - 1]}`
+        );
+
+        // Post-tax delta where elements.update throws also surfaces clear fallback message
+        updateShouldThrow = true;
+        confirmShouldError = false;
+        global.fetch = async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            clientSecret: "pi_dig_tax2_secret",
+            paymentIntentId: "pi_dig_tax2",
+            amountCents: 2700,
+            taxCents: 200
+          })
+        });
+        listeners.confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          paymentFailed: () => {
+            paymentFailedCalls++;
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(paymentFailedCalls, 2);
+        assert(/sales tax/i.test(errors[errors.length - 1]));
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "shippingaddresschange and shippingratechange invoke onError with localized Worker error before ev.reject()",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const events = [];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: () => {},
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_quote_err",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 3000,
+          hasPhysicalItems: true,
+          getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] }),
+          formatError: (_res, data) =>
+            data && data.errorCode === "express_us_shipping_only"
+              ? "Solo enviamos dentro de EE. UU."
+              : data && data.error,
+          onError: (msg) => events.push({ type: "error", msg })
+        });
+
+        // 1. shippingaddresschange HTTP 400 with errorCode -> localized error before reject
+        global.fetch = async () => ({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: "We currently ship physical orders within the United States only.",
+            errorCode: "express_us_shipping_only"
+          })
+        });
+        listeners.shippingaddresschange({
+          address: { country: "CA", state: "ON", postal_code: "M5V" },
+          resolve: () => {
+            throw new Error("should not resolve");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(events, [
+          { type: "error", msg: "Solo enviamos dentro de EE. UU." },
+          { type: "reject" }
+        ]);
+
+        // 2. shippingratechange HTTP 400 -> error before reject
+        events.length = 0;
+        global.fetch = async () => ({
+          ok: false,
+          status: 400,
+          json: async () => ({ error: "Shipping rate unavailable." })
+        });
+        listeners.shippingratechange({
+          shippingRate: { id: "bad-rate" },
+          resolve: () => {
+            throw new Error("should not resolve");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepStrictEqual(events, [
+          { type: "error", msg: "Shipping rate unavailable." },
+          { type: "reject" }
+        ]);
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "confirm failures route through shared buy-now.js refusal handler to reconcile 409 gift cards, promos, unavailable items, and shortened quantities (and preserve state on 5xx)",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const errors = [];
+      let renderCount = 0;
+      let saveCount = 0;
+
+      delete require.cache[require.resolve(path.join(ROOT, "assets/js/buy-now.js"))];
+      const buyNowMod = require(path.join(ROOT, "assets/js/buy-now.js"));
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              submit: async () => ({}),
+              update: () => {},
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const state = {
+          items: [
+            { id: "miracle-balm", name: "Miracle Balm", variantLabel: "", qty: 3 },
+            { id: "frankincense-salve", name: "Frankincense Salve", variantLabel: "2 oz", qty: 1 }
+          ],
+          appliedGiftCards: [
+            { code: "YALL-1111-2222-3333", balance: 10 },
+            { code: "YALL-4444-5555-6666", balance: 5 }
+          ],
+          appliedPromo: { code: "EXPIRED10", percentOff: 10 },
+          promoOpen: false,
+          promoError: "",
+          giftCardOpen: true,
+          giftCardError: ""
+        };
+
+        const makeCtx = (checkoutItems) => ({
+          state,
+          checkoutItems,
+          save: () => saveCount++,
+          render: () => renderCount++,
+          track: () => {},
+          trackCheckoutFailed: () => {},
+          lineKey: (it) => `${it.id}::${it.variantLabel || ""}`,
+          catalogProduct: () => null,
+          tr: (_k, _p, fallback) => fallback,
+          serverErrorCopy: (_c, _p, fallback) => fallback,
+          genericCheckoutError: () => "Checkout unavailable right now.",
+          giftCardConflict: "That gift card balance changed; please re-apply it.",
+          promoReasonClass: (r) => r,
+          isFatalPromoReason: (r) => r === "expired" || r === "unknown" || r === "rejected",
+          promoCopy: (r) => `Promo ${r}`
+        });
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_reconcile",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 3000,
+          hasPhysicalItems: true,
+          getPayload: () => ({
+            items: state.items.map((it) => ({
+              id: it.id,
+              qty: it.qty,
+              variant: it.variantLabel
+            }))
+          }),
+          onRefusal: (res, data, payload) =>
+            buyNowMod.handleCheckoutRefusal(res, data, makeCtx(payload && payload.items)).message,
+          onError: (msg) => errors.push(msg)
+        });
+
+        const triggerConfirm = async (status, data) => {
+          global.fetch = async () => ({
+            ok: false,
+            status,
+            json: async () => data
+          });
+          let pf = 0;
+          listeners.confirm({
+            billingDetails: { email: "buyer@example.com" },
+            shippingAddress: { address: { country: "US", state: "SC", postal_code: "29356" } },
+            paymentFailed: () => pf++
+          });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.strictEqual(pf, 1, `paymentFailed called once for status ${status}`);
+        };
+
+        // 1. 503 transient promo error MUST NOT clear promo or gift cards
+        await triggerConfirm(503, {
+          error: "Promo check temporarily unavailable.",
+          promo: { code: "EXPIRED10", applied: false, reason: "unavailable" }
+        });
+        assert(state.appliedPromo, "503 preserves appliedPromo");
+        assert.strictEqual(state.appliedGiftCards.length, 2, "503 preserves appliedGiftCards");
+
+        // 2. 409 gift card conflict clears ONLY the conflicted gift card
+        await triggerConfirm(409, {
+          error: "Gift card YALL-1111-2222-3333 balance changed; please check and re-apply it.",
+          errorCode: "gift_card_conflict",
+          giftCardCode: "YALL-1111-2222-3333"
+        });
+        assert.deepStrictEqual(
+          state.appliedGiftCards.map((c) => c.code),
+          ["YALL-4444-5555-6666"],
+          "409 removes conflicted gift card only"
+        );
+        assert(renderCount >= 2 && saveCount >= 1);
+
+        // 3. 400 fatal promo rejection clears appliedPromo and opens promo input
+        await triggerConfirm(400, {
+          error: "That code has expired.",
+          promo: { code: "EXPIRED10", applied: false, reason: "expired" }
+        });
+        assert.strictEqual(state.appliedPromo, null, "expired promo cleared");
+        assert.strictEqual(state.promoOpen, true, "promo section opened");
+
+        // 4. 400 shortened lowers quantity in state.items
+        await triggerConfirm(400, {
+          error: "Only 1 left.",
+          shortened: [{ line: 0, id: "miracle-balm", qty: 1 }]
+        });
+        assert.strictEqual(state.items[0].qty, 1, "shortened lowers qty from 3 to 1");
+        assert(/Only 1 left/.test(errors[errors.length - 1]));
+
+        // 5. 400 unavailable removes sold-out line
+        await triggerConfirm(400, {
+          error: "Sold out: Frankincense Salve",
+          unavailable: [{ id: "frankincense-salve", variant: "2 oz", reason: "sold_out" }]
+        });
+        assert.strictEqual(state.items.length, 1, "unavailable line removed from cart");
+        assert.strictEqual(state.items[0].id, "miracle-balm");
+        assert(/Sold out: Frankincense Salve/.test(errors[errors.length - 1]));
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "syncPdp computes net amountCents after promos and gift cards, unmounts below 50c, and excludes gift card SKU purchases",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const createdAmounts = [];
+      const updatedAmounts = [];
+      let unmountCount = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              createdAmounts.push(cfg.amount);
+              return {
+                update: (u) => {
+                  if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+                },
+                create: () => ({
+                  on: () => {},
+                  mount: () => {},
+                  unmount: () => {
+                    unmountCount++;
+                  },
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+        global.document = { documentElement: { getAttribute: () => "dark" } };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const mountEl = { hidden: true };
+        const fallbackEl = { hidden: false };
+        const buyBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemPrice: "20.00" },
+          getAttribute: (k) => (k === "data-item-price" ? "20.00" : null)
+        };
+
+        let activeGcCents = 1500;
+        let currentItemId = "frankincense-salve";
+        const computeNetAmountCents = (item, sub, ship) => {
+          if (item && item.id === "yallternative-gift-card") return sub + ship;
+          return Math.max(0, sub + ship - activeGcCents);
+        };
+
+        // 1. $20 item + $10 shipping - $15 gift card = 1500 cents
+        const resPartial = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resPartial.mounted, true);
+        assert.strictEqual(createdAmounts[0], 1500, "$20 + $10 - $15 GC = 1500 cents");
+
+        // 2. $30 gift card covers $20 item + $10 shipping -> net 0 -> unmounts & shows fallback
+        activeGcCents = 3000;
+        const resCovered = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resCovered.mounted, false, "unmounts when GC covers 100%");
+        assert.strictEqual(unmountCount, 1);
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // 3. Gift card SKU purchase excludes gift card balance subtraction -> mounts at $25 (2500c)
+        currentItemId = "yallternative-gift-card";
+        buyBtn.dataset.itemPrice = "25.00";
+        buyBtn.getAttribute = (k) => (k === "data-item-price" ? "25.00" : null);
+        const resGcSku = await freshClient.syncPdp({
+          pk: "pk_test_pdp_net",
+          mountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({ id: currentItemId, qty: 1 }),
+          computeNetAmountCents
+        });
+        assert.strictEqual(resGcSku.mounted, true);
+        assert.strictEqual(
+          createdAmounts[createdAmounts.length - 1],
+          2500,
+          "gift card SKU ignores active gift card balance"
+        );
+        freshClient.unmount("pdp");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }
