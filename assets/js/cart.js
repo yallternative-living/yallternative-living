@@ -1592,19 +1592,9 @@
       }
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
-        if (!bundleMembersAvailable(liveBundle)) return dropped++;
-        var members = bundleVariantMembersFor(liveBundle);
-        var picked = normalizeBundleVariants(it.bundleVariants) || {};
-        if (
-          members.some((m) => {
-            var label = picked[m.productId];
-            var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
-            return !chosenOpt || chosenOpt.soldOut;
-          })
-        ) {
-          return dropped++;
-        }
-        if (members.length) it.bundleVariants = picked;
+        var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants);
+        if (!checkedBundle) return dropped++;
+        if (checkedBundle.hasMembers) it.bundleVariants = checkedBundle.picked;
         else delete it.bundleVariants;
       }
       var liveTicket = String(it.id).startsWith(TICKET_ID_PREFIX)
@@ -3786,6 +3776,38 @@
 
   /* ---------------- Cart operations ---------------- */
 
+  function checkBundleChoices(liveBundle, bundleVariants) {
+    if (!bundleMembersAvailable(liveBundle)) return null;
+    var members = bundleVariantMembersFor(liveBundle);
+    var picked = normalizeBundleVariants(bundleVariants) || {};
+    if (
+      members.some((m) => {
+        var label = picked[m.productId];
+        var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
+        return !chosenOpt || chosenOpt.soldOut;
+      })
+    ) {
+      return null;
+    }
+    return { picked, hasMembers: !!members.length };
+  }
+
+  var bundleAddBlocked = (item) => {
+    var liveBundle = catalogBundle(item?.id);
+    if (!liveBundle || checkBundleChoices(liveBundle, item.bundleVariants)) return false;
+    var label = liveBundle.name || item.name || "This set";
+    ensureDrawer();
+    openDrawer();
+    showNotice(
+      tr(
+        "tpl.cartSoldOut",
+        { item: label },
+        label + " is sold out, so it couldn't go in your cart."
+      )
+    );
+    return true;
+  };
+
   var addItemFromButton = (btn) => {
     var d = btn.dataset;
     var variantLabel = d.itemCustom1Value || "";
@@ -3805,6 +3827,7 @@
       maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null,
       qty: startQty
     };
+    if (bundleAddBlocked(item)) return;
     if (d.itemId === GIFT_CARD_ID) {
       /* The amount IS the label. workers/checkout.js prices a gift card by
          parsing "Preset $NN" (resolveGiftCardAmountCents) and clamping it to
@@ -4485,7 +4508,7 @@
   };
 
   var addItem = (item) => {
-    if (!item || !item.id) return;
+    if (!item || !item.id || bundleAddBlocked(item)) return;
     ensureDrawer();
     var line = makeCartLine(item);
     var addBundleChoices = normalizeBundleVariants(item.bundleVariants);

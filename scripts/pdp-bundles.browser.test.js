@@ -28,7 +28,7 @@ function check(desc, ok, extra = "") {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function newPage(browser, base) {
+async function newPage(browser, base, inventoryBody = "{}") {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
@@ -37,8 +37,9 @@ async function newPage(browser, base) {
     const url = req.url();
     if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
     if (url.startsWith(base + "/api/")) {
+      const body = url.includes("/api/inventory") ? inventoryBody : "{}";
       return void req
-        .respond({ status: 200, contentType: "application/json", body: "{}" })
+        .respond({ status: 200, contentType: "application/json", body })
         .catch(() => {});
     }
     const local = url.startsWith(base) || url.startsWith("data:");
@@ -282,6 +283,208 @@ async function newPage(browser, base) {
         `products/${slug}.html omits jump link and #pdpBundlesSection`,
         !omitted.jump && !omitted.section,
         JSON.stringify(omitted)
+      );
+      await ctx.close();
+    }
+
+    console.log(
+      "4. Testing live inventory PDP bundle pruning when current product hits stock 0..."
+    );
+    {
+      const { ctx, page } = await newPage(
+        browser,
+        base,
+        JSON.stringify({ products: { "frankincense-salve": { tracked: true, available: 0 } } })
+      );
+      await page.goto(base + "/products/frankincense-salve.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await sleep(250);
+      const soldOutState = await page.evaluate(() => {
+        const jump = document.querySelector(".pdp-bundle-jump");
+        const sec = document.getElementById("pdpBundlesSection");
+        return {
+          jumpHidden: Boolean(jump && jump.hidden && getComputedStyle(jump).display === "none"),
+          secHidden: Boolean(sec && sec.hidden && getComputedStyle(sec).display === "none")
+        };
+      });
+      check(
+        "Live stock === 0 hides #pdpBundlesSection and .pdp-bundle-jump on PDP",
+        soldOutState.jumpHidden && soldOutState.secHidden,
+        JSON.stringify(soldOutState)
+      );
+      await ctx.close();
+    }
+
+    console.log("5. Testing companion member sold out + per-option soldOut sync + cart guards...");
+    {
+      const { ctx, page } = await newPage(
+        browser,
+        base,
+        JSON.stringify({
+          products: {
+            "frankincense-salve": {
+              tracked: true,
+              available: 5,
+              options: { "2 oz": 0, "1 oz": 5 }
+            },
+            "lavender-soak": { tracked: true, available: 0 }
+          }
+        })
+      );
+      await page.evaluateOnNewDocument(() => {
+        let productsVal;
+        Object.defineProperty(window, "YL_PRODUCTS", {
+          configurable: true,
+          get() {
+            return productsVal;
+          },
+          set(v) {
+            productsVal = v;
+            const fs = v?.products?.find((p) => p.id === "frankincense-salve");
+            if (fs && fs.variants?.options) {
+              fs.stockByOption = true;
+              fs.variants.options.forEach((o) => {
+                if (typeof o.stock !== "number") o.stock = 5;
+              });
+            }
+          }
+        });
+      });
+      await page.goto(base + "/products/frankincense-salve.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await sleep(250);
+      const partialState = await page.evaluate(() => {
+        const jump = document.querySelector(".pdp-bundle-jump");
+        const sec = document.getElementById("pdpBundlesSection");
+        const flight = sec.querySelector('[data-bundle-id="discovery-flight"]');
+        const starter = sec.querySelector('[data-bundle-id="starter-self-care-set"]');
+        const frost = sec.querySelector('[data-bundle-id="frost-flannel-reset"]');
+        const box = sec.querySelector(".pdp-custom-box-card");
+        const twoOz = starter.querySelector(
+          '.bundle-variant-radio[data-product-id="frankincense-salve"][value="2 oz"]'
+        );
+        const oneOz = starter.querySelector(
+          '.bundle-variant-radio[data-product-id="frankincense-salve"][value="1 oz"]'
+        );
+        return {
+          secVisible: Boolean(sec && !sec.hidden),
+          jumpVisible: Boolean(jump && !jump.hidden),
+          jumpText: jump ? jump.textContent.trim() : "",
+          flightHidden: Boolean(
+            flight && flight.hidden && getComputedStyle(flight).display === "none"
+          ),
+          starterVisible: Boolean(starter && !starter.hidden),
+          frostVisible: Boolean(frost && !frost.hidden),
+          boxVisible: Boolean(box && !box.hidden),
+          twoOzDisabled: Boolean(
+            twoOz && twoOz.disabled && twoOz.getAttribute("data-sold-out") === "true"
+          ),
+          oneOzEnabled: Boolean(oneOz && !oneOz.disabled)
+        };
+      });
+      check(
+        "Companion stock === 0 hides only affected bundle card, keeps others & custom box, updates jump text",
+        partialState.secVisible &&
+          partialState.jumpVisible &&
+          partialState.jumpText === "Save 10% in 2 gift sets or a custom box" &&
+          partialState.flightHidden &&
+          partialState.starterVisible &&
+          partialState.frostVisible &&
+          partialState.boxVisible,
+        JSON.stringify(partialState)
+      );
+      check(
+        "Live per-option soldOut disables 2 oz .bundle-variant-radio while keeping 1 oz enabled",
+        partialState.twoOzDisabled && partialState.oneOzEnabled,
+        JSON.stringify(partialState)
+      );
+
+      /* Guard .bundle-add-btn click for a sold-out bundle and variant-free .yl-add-item bundle click */
+      const guardRes = await page.evaluate(() => {
+        const flightCard = document.querySelector(
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
+        );
+        flightCard.hidden = false;
+        flightCard.querySelector(".bundle-add-btn").click();
+        const err = flightCard.querySelector(".bundle-variant-error");
+        const afterBundleBtn = {
+          errVisible: Boolean(err && !err.hidden && err.textContent.trim().length > 0),
+          errRole: err ? err.getAttribute("role") : "",
+          cartLen: window.YLCart.items().length
+        };
+
+        const ylBtn = document.createElement("button");
+        ylBtn.type = "button";
+        ylBtn.className = "yl-add-item";
+        ylBtn.dataset.itemId = "bundle-discovery-flight";
+        ylBtn.dataset.itemName = "Discovery Flight";
+        ylBtn.dataset.itemPrice = "46.00";
+        document.body.appendChild(ylBtn);
+        ylBtn.click();
+        ylBtn.remove();
+        const notice = document.querySelector(".yl-cart-storage-notice");
+        return {
+          afterBundleBtn,
+          afterYlBtn: {
+            cartLen: window.YLCart.items().length,
+            noticeText: notice ? notice.textContent.trim() : ""
+          }
+        };
+      });
+      check(
+        "Clicking .bundle-add-btn for sold-out bundle blocks cart add and shows role=alert error",
+        guardRes.afterBundleBtn.errVisible &&
+          guardRes.afterBundleBtn.errRole === "alert" &&
+          guardRes.afterBundleBtn.cartLen === 0,
+        JSON.stringify(guardRes)
+      );
+      check(
+        "Clicking .yl-add-item for sold-out bundle blocks cart add and shows cart notice",
+        guardRes.afterYlBtn.cartLen === 0 &&
+          guardRes.afterYlBtn.noticeText.includes("Discovery Flight"),
+        JSON.stringify(guardRes)
+      );
+      await ctx.close();
+    }
+
+    console.log("6. Testing shop.html?box=<sold-out>#custom-box-section notice...");
+    {
+      const { ctx, page } = await newPage(
+        browser,
+        base,
+        JSON.stringify({ products: { "frankincense-salve": { tracked: true, available: 0 } } })
+      );
+      await page.goto(base + "/shop.html?box=frankincense-salve#custom-box-section", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await sleep(300);
+      const boxNoticeRes = await page.evaluate(() => {
+        const notice = document.querySelector("#customBoxCard .custom-box-notice");
+        const soldCb = document.querySelector(
+          '#customBoxCard input[name="custom_box_items"][value="frankincense-salve"]'
+        );
+        const openCbs = Array.from(
+          document.querySelectorAll('#customBoxCard input[name="custom_box_items"]:not(:disabled)')
+        );
+        return {
+          noticeRole: notice ? notice.getAttribute("role") : "",
+          noticeText: notice ? notice.textContent.trim() : "",
+          soldInList: Boolean(soldCb),
+          openCount: openCbs.length
+        };
+      });
+      check(
+        "Sold-out ?box=<id> shows accessible role=alert notice naming product and keeps in-stock items selectable",
+        boxNoticeRes.noticeRole === "alert" &&
+          boxNoticeRes.noticeText.includes("Frankincense Salve") &&
+          !boxNoticeRes.soldInList &&
+          boxNoticeRes.openCount >= 3,
+        JSON.stringify(boxNoticeRes)
       );
       await ctx.close();
     }

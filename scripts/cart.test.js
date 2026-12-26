@@ -4885,6 +4885,72 @@ assert(
       );
     }
 
+    // ------------------------------------------------------------------
+    // Live bundle availability guard on addItem()
+    // ------------------------------------------------------------------
+    {
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "salve-ok",
+            name: "Salve OK",
+            price: 20,
+            stock: 5,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz", priceDelta: 0 },
+                { label: "1 oz", priceDelta: -6, soldOut: true }
+              ]
+            }
+          },
+          { id: "soak-out", name: "Soak Out", price: 16, stock: 0 },
+          { id: "balm-ok", name: "Balm OK", price: 14, stock: 4 }
+        ],
+        bundles: [
+          { id: "sold-out-set", name: "Sold Out Set", productIds: ["salve-ok", "soak-out"] },
+          { id: "live-set", name: "Live Set", productIds: ["salve-ok", "balm-ok"] }
+        ]
+      };
+      storage.clear();
+      YLCart.init({ force: true });
+
+      YLCart.addItem({
+        id: "bundle-sold-out-set",
+        name: "Sold Out Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(YLCart.items().length, 0, "addItem blocks bundle-* when a member product has stock === 0");
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "1 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        0,
+        "addItem blocks bundle-* when a selected variant option is soldOut"
+      );
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        1,
+        "addItem permits bundle-* when all members and selected variant options are available"
+      );
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

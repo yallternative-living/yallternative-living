@@ -94,7 +94,20 @@
 
       var loc = window.location || {};
       var sid = loc.search && new URLSearchParams(loc.search).get("box");
+      var sidNotice = "";
+      var updateSidNotice = () => {
+        if (!sid || eligibleMap.has(sid)) {
+          sidNotice = "";
+          return;
+        }
+        var preProd = (data.products || []).find((p) => p && p.id === sid);
+        sidNotice = preProd
+          ? preProd.name +
+            " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below."
+          : "";
+      };
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
+      updateSidNotice();
 
       var formatDelta = (d) => {
         var n = +d || 0;
@@ -293,6 +306,11 @@
           '<div class="custom-box-tracker" role="group" aria-label="Box progress">' +
           trackerHtml +
           "</div>" +
+          (sidNotice
+            ? '<p class="bundle-variant-error custom-box-notice" role="alert">' +
+              attrEsc(sidNotice) +
+              "</p>"
+            : "") +
           "</div>" +
           '<ul class="custom-box-options" aria-labelledby="customBoxHeading">' +
           eligible
@@ -440,6 +458,7 @@
         section.hidden = eligible.length < minItems;
         eligibleMap = new Map(eligible.map((x) => [x.id, x]));
         chosen = chosen.filter((id) => eligibleMap.has(id));
+        updateSidNotice();
         var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
         render();
         var again = focused && byId(focused);
