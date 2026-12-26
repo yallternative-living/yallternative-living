@@ -322,7 +322,7 @@
    * @return {!Promise<void>} Async task completion promise.
    */
   function claimWithToken(token) {
-    say("Loading your welcome code...", false);
+    sayKey("welcome.loadingCode", "Loading your welcome code...", false);
     return request({ token: token })
       .then(function (result) {
         if (result.ok && result.body.configured === false) {
@@ -337,19 +337,31 @@
         var workerSays =
           result.status >= 400 &&
           result.status < 500 &&
+          result.status !== 403 &&
           result.status !== 429 &&
           result.body &&
           typeof result.body.error === "string"
             ? result.body.error.trim()
             : "";
-        var message =
+        var messageSpec =
           result.status === 429
-            ? "A few tries in a row; give it a minute and try again."
-            : workerSays || "That welcome link is not valid any more. Enter your email below.";
-        showForm(message);
+            ? {
+                key: "welcome.slow",
+                fallbackEn: "A few tries in a row; give it a minute and try again."
+              }
+            : workerSays
+              ? { key: null, fallbackEn: workerSays }
+              : {
+                  key: "welcome.invalidLink",
+                  fallbackEn: "That welcome link is not valid any more. Enter your email below."
+                };
+        showForm(messageSpec);
       })
       .catch(function () {
-        showForm("We couldn't reach the server. Enter your email below to try again.");
+        showForm({
+          key: "welcome.tokenDown",
+          fallbackEn: "We couldn't reach the server. Enter your email below to try again."
+        });
       });
   }
 

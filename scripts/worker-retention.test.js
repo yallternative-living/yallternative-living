@@ -1900,6 +1900,246 @@ async function testRoutes() {
     eq(calls.resend.length, 0, "does not email welcome code when Kit is unconfigured");
   });
 
+  // Typed error payloads on /api/newsletter-signup (400 invalid_email, 429 rate_limited, 503 service_unavailable)
+  const typedErrEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async () => {
+    const badRes = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "not-an-email" }),
+      typedErrEnv,
+      noCtx
+    );
+    const badBody = await badRes.json();
+    eq(badRes.status, 400, "invalid email returns 400");
+    eq(badBody.code, "invalid_email", "invalid email returns code: invalid_email");
+    assert(
+      typeof badBody.error === "string" && badBody.error.length > 0,
+      "invalid email includes error text"
+    );
+
+    const rlIp = freshIp();
+    let rlRes;
+    for (let i = 0; i < NEWSLETTER_SIGNUP_RATE_LIMIT.limit + 1; i++) {
+      rlRes = await worker.fetch(
+        post(
+          "/api/newsletter-signup",
+          { email_address: `rl${i}@example.com` },
+          { "X-Forwarded-For": rlIp }
+        ),
+        typedErrEnv,
+        noCtx
+      );
+    }
+    const rlBody = await rlRes.json();
+    eq(rlRes.status, 429, "rate-limited signup returns 429");
+    eq(rlBody.code, "rate_limited", "rate-limited signup returns code: rate_limited");
+    assert(
+      typeof rlBody.error === "string" && rlBody.error.length > 0,
+      "rate-limited signup includes error text"
+    );
+
+    const noDbEnv = await makeEnv({ KIT_API_KEY: "kit_test_key", STATE_DB: undefined });
+    const noDbRes = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "nodb@example.com" }),
+      noDbEnv,
+      noCtx
+    );
+    const noDbBody = await noDbRes.json();
+    eq(noDbRes.status, 503, "missing STATE_DB returns 503");
+    eq(noDbBody.code, "service_unavailable", "missing STATE_DB returns code: service_unavailable");
+  });
+
+  await withMocks(
+    async () => {
+      const kitDownRes = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "kitdown@example.com" }),
+        typedErrEnv,
+        noCtx
+      );
+      const kitDownBody = await kitDownRes.json();
+      eq(kitDownRes.status, 503, "Kit outage returns 503");
+      eq(kitDownBody.code, "service_unavailable", "Kit outage returns code: service_unavailable");
+    },
+    { kitDown: true }
+  );
+
+  // Progressive-enhancement plain-HTML form error and queued-recovery responses
+  const formErrEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  const makeFormPost = (fields, ip = freshIp()) =>
+    new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": ip
+      },
+      body: new URLSearchParams(fields)
+    });
+  await withMocks(async () => {
+    const badForm = await worker.fetch(
+      makeFormPost({ email_address: "bad-address", footer_website: "" }),
+      formErrEnv,
+      noCtx
+    );
+    eq(badForm.status, 400, "plain-HTML invalid email returns 400");
+    assert(
+      (badForm.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML invalid email returns HTML"
+    );
+
+    const noDbFormEnv = await makeEnv({ KIT_API_KEY: "kit_test_key", STATE_DB: undefined });
+    const unavailForm = await worker.fetch(
+      makeFormPost({ email_address: "ok@example.com", footer_website: "" }),
+      noDbFormEnv,
+      noCtx
+    );
+    eq(unavailForm.status, 503, "plain-HTML missing STATE_DB returns 503");
+    assert(
+      (unavailForm.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML missing STATE_DB returns HTML"
+    );
+  });
+
+  // Queued welcome-code recovery when Stripe fails during signup
+  const stripeOutageEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  const retentionEmails = await import("../workers/routes/retention-emails.js");
+  const retentionState = await import("../workers/state/retention.js");
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "StripeDown@Example.com" }),
+        stripeOutageEnv,
+        noCtx
+      );
+      const body = await res.json();
+      eq(res.status, 200, "Stripe failure after Kit subscribe still returns HTTP 200");
+      eq(
+        body,
+        {
+          success: true,
+          message: NEWSLETTER_SIGNED_UP_MESSAGE,
+          welcomeDelivery: "queued"
+        },
+        "Stripe failure returns neutral confirmation with welcomeDelivery: queued"
+      );
+      eq(calls.kit.length, 1, "Kit subscription succeeded");
+      eq(calls.promoBodies.length, 1, "attempted synchronous Stripe mint");
+      eq(calls.resend.length, 0, "did not send email when Stripe failed");
+
+      // Second signup attempt during outage is idempotent (still one queue row)
+      const dupRes = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "stripedown+alias@example.com" }),
+        stripeOutageEnv,
+        noCtx
+      );
+      eq(dupRes.status, 200, "duplicate signup during outage still returns 200");
+      const queuedRows = await retentionState.dueEmails(
+        stripeOutageEnv.STATE_DB,
+        Date.now() + 60000
+      );
+      eq(queuedRows.length, 1, "enqueues exactly one idempotent welcome-code row");
+      eq(queuedRows[0].kind, "welcome-code", "queued row has kind welcome-code");
+    },
+    { promoFails: true }
+  );
+
+  // Hourly drain recovers the queued welcome-code row once Stripe is healthy
+  await withMocks(async (calls) => {
+    const drain = await retentionEmails.drainEmailQueue(
+      stripeOutageEnv,
+      noCtx,
+      Date.now() + 60000,
+      25
+    );
+    eq(drain.sent, 1, "drainEmailQueue mints and sends the queued welcome-code row");
+    eq(calls.promoBodies.length, 1, "drain mints one Stripe promotion code");
+    eq(calls.resend.length, 1, "drain sends one welcome email");
+    assert(
+      calls.resend[0].message.html.includes("MINTED1") &&
+        calls.resend[0].message.html.includes("welcome.html?t="),
+      "recovered welcome email includes minted code and signed claim link"
+    );
+    const remaining = await retentionState.dueEmails(stripeOutageEnv.STATE_DB, Date.now() + 60000);
+    eq(remaining.length, 0, "recovered welcome-code row is marked sent and no longer due");
+
+    const secondDrain = await retentionEmails.drainEmailQueue(
+      stripeOutageEnv,
+      noCtx,
+      Date.now() + 120000,
+      25
+    );
+    eq(secondDrain.processed, 0, "repeated drain is a no-op");
+  });
+
+  // Queued welcome-code recovery when Resend fails during signup (reuses minted code) + HTML form
+  const resendOutageEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(
+    async (calls) => {
+      const formRes = await worker.fetch(
+        makeFormPost({ email_address: "ResendDown@Example.com", footer_website: "" }),
+        resendOutageEnv,
+        noCtx
+      );
+      eq(formRes.status, 200, "plain-HTML signup during Resend outage still returns 200");
+      assert(
+        (formRes.headers.get("Content-Type") || "").includes("text/html"),
+        "plain-HTML signup during Resend outage returns HTML confirmation"
+      );
+      eq(calls.promoBodies.length, 1, "Stripe minted the code before Resend failed");
+    },
+    { resendFails: true }
+  );
+  await withMocks(async (calls) => {
+    const drain = await retentionEmails.drainEmailQueue(
+      resendOutageEnv,
+      noCtx,
+      Date.now() + 60000,
+      25
+    );
+    eq(drain.sent, 1, "drain recovers the Resend-failed welcome-code row");
+    eq(calls.promoBodies.length, 0, "drain reuses the already-minted Stripe code");
+    eq(calls.resend.length, 1, "drain delivers the welcome email");
+    assert(
+      calls.resend[0].message.html.includes("MINTED1"),
+      "delivered email carries the originally minted code"
+    );
+  });
+
+  // 5-attempt owner alert policy for persistently failing welcome-code queue rows
+  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+  resetAlertMemo();
+  const alertEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    ALERT_NOTIFY_EMAIL: "owner@yallternativeliving.com"
+  });
+  const pendingPromises = [];
+  const alertCtx = { waitUntil: (p) => pendingPromises.push(p) };
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "exhaust@example.com" }),
+        alertEnv,
+        alertCtx
+      );
+      eq(res.status, 200, "initial signup with Stripe down returns 200 queued");
+      const baseNow = Date.now() + 60000;
+      for (let attempt = 0; attempt < retentionState.MAX_SEND_ATTEMPTS; attempt++) {
+        await retentionEmails.drainEmailQueue(alertEnv, alertCtx, baseNow + attempt * 1000, 25);
+      }
+      await Promise.allSettled(pendingPromises);
+      const stillDue = await retentionState.dueEmails(alertEnv.STATE_DB, baseNow + 999999);
+      eq(stillDue.length, 0, "welcome-code row is marked failed after 5 failed attempts");
+      const ownerAlerts = calls.resend.filter(
+        (c) => c.message.to === "owner@yallternativeliving.com"
+      );
+      eq(
+        ownerAlerts.length,
+        1,
+        "owner receives one alert email after 5 failed welcome-code drain attempts"
+      );
+    },
+    { promoFails: true }
+  );
+
   // workers/wrangler.toml KIT_FORM_ID stays in sync with assets/data/content.json site.kitFormAction
   const wranglerToml = fs.readFileSync(path.join(ROOT, "workers", "wrangler.toml"), "utf8");
   const contentJson = JSON.parse(
@@ -3359,6 +3599,81 @@ async function testFrontEnd() {
     fallbackRun.elements.welcomeCodeCopyStatus.textContent,
     esLocale["tpl.welcomeCodeCopied"].replace("{code}", "YALL10"),
     "copy status announces localized code copied message"
+  );
+
+  // 4) claimWithToken localizes loading, HTTP 429, invalid-link (403), and network errors
+  //    and re-renders them live on yl-language-changed
+  let resolvePendingToken;
+  const loadingRun = runWelcomeSandbox({
+    search: "?t=pending_token",
+    fetchImpl: () =>
+      new Promise((resolve) => {
+        resolvePendingToken = resolve;
+      })
+  });
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    "Loading your welcome code...",
+    "claimWithToken shows English loading copy before language switch"
+  );
+  loadingRun.win.YL_T = loadingRun.translateEs;
+  loadingRun.doc.dispatch("yl-language-changed");
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.loadingCode"],
+    "yl-language-changed re-renders claimWithToken loading copy in Spanish"
+  );
+  resolvePendingToken({
+    ok: false,
+    status: 403,
+    json: () => Promise.resolve({ error: "That welcome link is not valid any more." })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    loadingRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.invalidLink"],
+    "claimWithToken 403 invalid link uses localized Spanish copy instead of raw Worker English"
+  );
+
+  const rateLimitedTokenRun = runWelcomeSandbox({
+    search: "?t=slow_token",
+    fetchImpl: () =>
+      Promise.resolve({
+        ok: false,
+        status: 429,
+        json: () => Promise.resolve({ error: "Too many requests." })
+      })
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    rateLimitedTokenRun.elements.welcomeCodeStatus.textContent,
+    "A few tries in a row; give it a minute and try again.",
+    "claimWithToken 429 starts in English"
+  );
+  rateLimitedTokenRun.win.YL_T = rateLimitedTokenRun.translateEs;
+  rateLimitedTokenRun.doc.dispatch("yl-language-changed");
+  eq(
+    rateLimitedTokenRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.slow"],
+    "yl-language-changed re-renders claimWithToken 429 copy in Spanish"
+  );
+
+  const networkErrTokenRun = runWelcomeSandbox({
+    search: "?t=offline_token",
+    fetchImpl: () => Promise.reject(new Error("offline"))
+  });
+  await new Promise((r) => setImmediate(r));
+  eq(
+    networkErrTokenRun.elements.welcomeCodeStatus.textContent,
+    "We couldn't reach the server. Enter your email below to try again.",
+    "claimWithToken network error starts in English"
+  );
+  networkErrTokenRun.win.YL_T = networkErrTokenRun.translateEs;
+  networkErrTokenRun.doc.dispatch("yl-language-changed");
+  eq(
+    networkErrTokenRun.elements.welcomeCodeStatus.textContent,
+    esLocale["welcome.tokenDown"],
+    "yl-language-changed re-renders claimWithToken network error copy in Spanish"
   );
 }
 

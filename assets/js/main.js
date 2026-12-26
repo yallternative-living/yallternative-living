@@ -1207,24 +1207,90 @@
       })
         .then(function (result) {
           var data = result.data;
+          var isObj = !!data && typeof data === "object" && !Array.isArray(data);
           var hasError =
-            !data ||
-            typeof data !== "object" ||
-            Array.isArray(data) ||
+            !isObj ||
             Boolean(data.error) ||
             (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
             data.ok === false ||
             data.success === false ||
             data.status === "error";
           if (!result.ok || !result.isJson || hasError) {
-            throw new Error("Signup rejected: " + result.status);
+            restoreButton();
+            var code = isObj && typeof data.code === "string" ? data.code : "";
+            var serverError = isObj && typeof data.error === "string" ? data.error.trim() : "";
+            if (code === "invalid_email") {
+              showFormFallback(
+                form,
+                tr(
+                  "footer.signupInvalidEmail",
+                  {},
+                  serverError || "Please enter a valid email address."
+                )
+              );
+            } else if (code === "rate_limited" || result.status === 429) {
+              showFormFallback(
+                form,
+                tr(
+                  "footer.signupRateLimited",
+                  {},
+                  serverError || "Too many tries in a row. Please wait a minute and try again."
+                )
+              );
+            } else if (code === "service_unavailable" || result.status === 503) {
+              showFormFallback(
+                form,
+                tr(
+                  "footer.signupUnavailable",
+                  {},
+                  "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
+                ) + " ",
+                "hello@yallternativeliving.com"
+              );
+            } else if (result.status >= 400 && result.status < 500) {
+              showFormFallback(
+                form,
+                serverError ||
+                  tr("footer.signupInvalidEmail", {}, "Please enter a valid email address.")
+              );
+            } else {
+              showFormFallback(
+                form,
+                tr(
+                  "footer.signupUnavailable",
+                  {},
+                  "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
+                ) + " ",
+                "hello@yallternativeliving.com"
+              );
+            }
+            return;
           }
           var oldFallback = form.querySelector(".form-fallback-note");
           if (oldFallback) oldFallback.remove();
           var box = form.closest(".footer-signup");
           if (box) {
             box.classList.add("is-subscribed");
-            focusConfirmation(box.querySelector(".footer-signup-confirm"));
+            var confirmEl = box.querySelector(".footer-signup-confirm");
+            if (confirmEl && data.welcomeDelivery === "queued") {
+              var queuedText = tr(
+                "footer.signupQueued",
+                {},
+                "You're on the list, y'all! Your welcome code email is queued and on its way."
+              );
+              var glyph =
+                typeof confirmEl.querySelector === "function"
+                  ? confirmEl.querySelector(".glyph")
+                  : null;
+              confirmEl.textContent = "";
+              if (glyph && typeof confirmEl.appendChild === "function") {
+                confirmEl.appendChild(glyph);
+                confirmEl.appendChild(document.createTextNode(" " + queuedText));
+              } else {
+                confirmEl.textContent = queuedText;
+              }
+            }
+            focusConfirmation(confirmEl);
           }
         })
         .catch(function () {
@@ -1235,7 +1301,11 @@
           restoreButton();
           showFormFallback(
             form,
-            "That didn't go through, so you haven't been subscribed. Email us and we'll add you: ",
+            tr(
+              "footer.signupNetworkError",
+              {},
+              "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
+            ) + " ",
             "hello@yallternativeliving.com"
           );
         });

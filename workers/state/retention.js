@@ -39,7 +39,8 @@ export const EMAIL_KINDS = [
   "replenishment",
   "recovery",
   "birthday",
-  "loyalty-reward"
+  "loyalty-reward",
+  "welcome-code"
 ];
 
 /**
@@ -55,6 +56,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   replenishment: "lifecycle",
   recovery: "lifecycle",
   "loyalty-reward": "lifecycle",
+  "welcome-code": "lifecycle",
   birthday: "birthday"
 });
 

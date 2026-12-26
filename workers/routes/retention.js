@@ -27,13 +27,13 @@ import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
-import { hasOrders } from "../state/orders.js";
 import { balance } from "../state/loyalty.js";
 import {
   EMAIL_TOPICS,
   canonicalEmailForDedupe,
   contactForUnsubId,
   enableEmailTopic,
+  enqueueEmail,
   getEmailPreferences,
   getWelcomeCode,
   hashEmail,
@@ -41,20 +41,20 @@ import {
   normalizeEmail,
   normalizeMonthDay,
   saveBirthday,
-  saveWelcomeCode,
   setEmailPreferences,
   updateBirthday,
   suppressEmail,
   verifyUnsubscribeToken
 } from "../state/retention.js";
 import { bytesToHex, hmacSha256, timingSafeEqualStrings } from "../state/crypto.js";
-import { createPromotionCode } from "./stripe.js";
 import {
   birthdayChangeEmail,
+  mintAndSendWelcomeCode,
   retentionConfig,
   sendMarketingEmail,
-  WELCOME_CODE_DAYS,
-  welcomeCodeEmail
+  WELCOME_CLAIM_PURPOSE,
+  WELCOME_CLAIM_TTL_SECONDS,
+  WELCOME_CODE_EMAIL_RATE_LIMIT
 } from "./retention-emails.js";
 import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
 import { emailP, renderEmailShell } from "./email-shell.js";
@@ -428,110 +428,7 @@ export const WELCOME_EMAILED_MESSAGE =
 export const NEWSLETTER_SIGNED_UP_MESSAGE =
   "You're on the list, y'all! Keep an eye on your inbox for your welcome note.";
 
-/** Welcome emails one address may be sent per hour, whoever is asking. */
-export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
-
-/** Magic-link purpose and TTL (45 days, matching the promo code lifetime) for inbox claim links. */
-export const WELCOME_CLAIM_PURPOSE = "welcome-claim";
-export const WELCOME_CLAIM_TTL_SECONDS = WELCOME_CODE_DAYS * 24 * 60 * 60;
-
-/**
- * Idempotently mints a single-use 45-day Stripe Promotion Code for an eligible
- * first-time subscriber and sends one welcome email containing both the code
- * and a signed claim link to `welcome.html?t=<token>`.
- *
- * @returns {Promise<{ok: boolean, status?: number, error?: string, skipped?: string, sent?: boolean}>}
- */
-async function mintAndSendWelcomeCode(env, email, canonical, config) {
-  const hash = await hashEmail(canonical);
-  const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
-    ...WELCOME_CODE_EMAIL_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!perAddress.success) return { ok: true, skipped: "rate_limited" };
-
-  let stored = await getWelcomeCode(env.STATE_DB, canonical);
-  if (!stored) {
-    // First order only, in the Worker's own records: Stripe's restriction
-    // cannot see a returning shopper (see the header).
-    const exact = await hashEmail(email);
-    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
-      return { ok: true, skipped: "existing_customer" };
-    }
-    const expiresAt = Math.floor(Date.now() / 1000) + WELCOME_CODE_DAYS * 86400;
-    const promo = await createPromotionCode(
-      env,
-      {
-        couponId: config.welcomeCouponId,
-        maxRedemptions: 1,
-        expiresAt,
-        firstTimeTransaction: true,
-        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
-      },
-      // Same address, same key, same code -- even if two tabs race.
-      `welcome-${hash}`
-    );
-    if (!promo) {
-      console.error("welcome-code: Stripe refused the promotion code");
-      return {
-        ok: false,
-        status: 502,
-        error: "We could not make your code just now. Please try again shortly."
-      };
-    }
-    await saveWelcomeCode(env.STATE_DB, {
-      email: canonical,
-      code: promo.code,
-      promoId: promo.id,
-      expiresAt: promo.expiresAt || expiresAt
-    });
-    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
-    // IGNORE above kept the first code and this sends that one.
-    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
-      code: promo.code,
-      expiresAt: promo.expiresAt || expiresAt
-    };
-  }
-
-  const { token } = await signToken(config.signingSecret, {
-    email: canonical,
-    purpose: WELCOME_CLAIM_PURPOSE,
-    ttlSeconds: WELCOME_CLAIM_TTL_SECONDS,
-    maxTtlSeconds: WELCOME_CLAIM_TTL_SECONDS
-  });
-  const claimUrl = `${config.siteOrigin}/welcome.html?t=${encodeURIComponent(token)}`;
-  const message = welcomeCodeEmail(stored.code, config.siteOrigin, claimUrl);
-
-  let sent;
-  try {
-    sent = await sendMarketingEmail(env, env.STATE_DB, {
-      to: email,
-      topic: "lifecycle",
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      // One send per address per hour at most (the limiter above), and a
-      // Resend retry inside that hour is the same email, not a second one.
-      idempotencyKey: `welcome-code-${hash.slice(0, 24)}-${Math.floor(Date.now() / 3600000)}`
-    });
-  } catch (err) {
-    console.error("welcome-code: the email could not be sent:", err && err.message);
-    sent = { ok: false };
-  }
-  // A suppressed address (unsubscribed or bounced) is told the same thing as
-  // everyone else: it is not a subscriber, and saying so would say who is.
-  if (sent && (sent.ok || sent.reason === "suppressed")) {
-    return { ok: true, sent: Boolean(sent.ok) };
-  }
-  console.error(
-    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
-  );
-  return {
-    ok: false,
-    status: 502,
-    error: "We could not send your code just now. Please try again shortly."
-  };
-}
+export { WELCOME_CLAIM_PURPOSE, WELCOME_CLAIM_TTL_SECONDS, WELCOME_CODE_EMAIL_RATE_LIMIT };
 
 /**
  * Mints ONE Stripe Promotion Code for a new subscriber and EMAILS it, OR
@@ -712,17 +609,24 @@ export async function handleNewsletterSignup(request, env, origin) {
     email = normalizeEmail(data.email_address || data.email);
     canonical = canonicalEmailForDedupe(email);
   } catch {
-    return done({ error: "Please enter a valid email address." }, 400);
+    return done({ code: "invalid_email", error: "Please enter a valid email address." }, 400);
   }
 
   if (await limited(request, env, "newsletter-signup", NEWSLETTER_SIGNUP_RATE_LIMIT)) {
-    return done({ error: "Too many requests. Please try again in a minute." }, 429);
+    return done(
+      { code: "rate_limited", error: "Too many requests. Please try again in a minute." },
+      429
+    );
   }
 
   if (!env.STATE_DB) {
-    return isForm
-      ? done({ error: "unavailable" }, 503)
-      : stateUnavailable(origin, env, "Newsletter signup is temporarily unavailable.");
+    return done(
+      {
+        code: "service_unavailable",
+        error: "Newsletter signup is temporarily unavailable."
+      },
+      503
+    );
   }
   await ensureSchema(env.STATE_DB);
 
@@ -736,7 +640,10 @@ export async function handleNewsletterSignup(request, env, origin) {
       console.error("newsletter-signup: Kit subscription failed");
     }
     return done(
-      { error: "We could not complete your signup just now. Please try again shortly." },
+      {
+        code: "service_unavailable",
+        error: "We could not complete your signup just now. Please try again shortly."
+      },
       503
     );
   }
@@ -764,7 +671,29 @@ export async function handleNewsletterSignup(request, env, origin) {
   ) {
     const result = await mintAndSendWelcomeCode(env, email, canonical, config);
     if (!result.ok) {
-      return done({ error: result.error }, result.status || 502);
+      const hash = await hashEmail(canonical);
+      try {
+        await enqueueEmail(env.STATE_DB, {
+          id: `welcome-code:${hash}`,
+          kind: "welcome-code",
+          email,
+          payload: { canonical },
+          sendAfter: Date.now()
+        });
+      } catch (err) {
+        console.error(
+          "newsletter-signup: failed to enqueue welcome-code retry:",
+          err && err.message
+        );
+      }
+      return done(
+        {
+          success: true,
+          message: NEWSLETTER_SIGNED_UP_MESSAGE,
+          welcomeDelivery: "queued"
+        },
+        200
+      );
     }
   }
 
