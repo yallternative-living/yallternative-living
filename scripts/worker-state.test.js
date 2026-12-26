@@ -3119,6 +3119,197 @@ async function testMultiCardWebhookLifecycle(makeDb) {
 }
 
 /* ==========================================================================
+   17. Atomic D1 promo redemption reservation (concurrency & edge cases)
+   ========================================================================== */
+
+async function testAtomicPromoRedemption(makeDb) {
+  console.log("\n17. Atomic D1 promo redemption reservation");
+  const { reservePromoRedemption, PROMO_HOLD_TTL_MS } =
+    await import("../workers/state/promo-redemptions.js");
+
+  // Wrap a D1 emulator with async query hops so non-atomic read-then-insert
+  // flows interleave between SELECT COUNT(*) and INSERT.
+  function withAsyncHops(inner) {
+    const hop = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const wrapStmt = (stmt) => ({
+      bind(...args) {
+        return wrapStmt(stmt.bind(...args));
+      },
+      async run() {
+        await hop();
+        return stmt.run();
+      },
+      async first(col) {
+        await hop();
+        return stmt.first(col);
+      },
+      async all() {
+        await hop();
+        return stmt.all();
+      }
+    });
+    return {
+      prepare(sql) {
+        return wrapStmt(inner.prepare(sql));
+      },
+      batch(stmts) {
+        return inner.batch(stmts);
+      }
+    };
+  }
+
+  // 1. Concurrent reservePromoRedemption for maxPromoRedemptions = 1
+  {
+    const rawDb = await makeDb();
+    const db = withAsyncHops(rawDb);
+    const now = 1_700_000_000_000;
+    const [r1, r2] = await Promise.all([
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_race_1",
+          promoId: "promo_RACE1",
+          couponId: "cpn_RACE1",
+          code: "RACE1",
+          maxPromoRedemptions: 1,
+          maxCouponRedemptions: 1
+        },
+        now
+      ),
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_race_2",
+          promoId: "promo_RACE1",
+          couponId: "cpn_RACE1",
+          code: "RACE1",
+          maxPromoRedemptions: 1,
+          maxCouponRedemptions: 1
+        },
+        now
+      )
+    ]);
+
+    const okCount = [r1, r2].filter((r) => r.ok).length;
+    const expiredCount = [r1, r2].filter((r) => !r.ok && r.reason === "expired").length;
+    eq(okCount, 1, "concurrent max_redemptions=1 allows exactly 1 reservation");
+    eq(expiredCount, 1, "concurrent max_redemptions=1 rejects the second as expired");
+
+    const rowsRes = await rawDb
+      .prepare("SELECT session_id, state FROM promo_redemptions WHERE promo_id = ?")
+      .bind("promo_RACE1")
+      .all();
+    const activeRows = (rowsRes.results || []).filter((r) => r.state === "active");
+    eq(activeRows.length, 1, "promo_redemptions contains exactly 1 active row after race");
+
+    // Idempotent retry for the winning session succeeds and does not count against itself
+    const winnerId = activeRows[0].session_id;
+    const retry = await reservePromoRedemption(
+      db,
+      {
+        sessionId: winnerId,
+        promoId: "promo_RACE1",
+        couponId: "cpn_RACE1",
+        code: "RACE1",
+        maxPromoRedemptions: 1,
+        maxCouponRedemptions: 1
+      },
+      now + 1000
+    );
+    eq(retry.ok, true, "idempotent retry for same session_id succeeds");
+
+    // Stale active hold past PROMO_HOLD_TTL_MS does not block a new session
+    const afterTtl = await reservePromoRedemption(
+      db,
+      {
+        sessionId: "pi_after_ttl",
+        promoId: "promo_RACE1",
+        couponId: "cpn_RACE1",
+        code: "RACE1",
+        maxPromoRedemptions: 1,
+        maxCouponRedemptions: 1
+      },
+      now + PROMO_HOLD_TTL_MS + 1
+    );
+    eq(afterTtl.ok, true, "expired active hold past 35m TTL allows a new reservation");
+  }
+
+  // 2. Concurrent reservePromoRedemption capped only by coupon max_redemptions = 1
+  {
+    const rawDb = await makeDb();
+    const db = withAsyncHops(rawDb);
+    const now = 1_700_000_000_000;
+    const [r1, r2] = await Promise.all([
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "cs_cpn_1",
+          promoId: "promo_SHARED_A",
+          couponId: "cpn_SHARED_1",
+          code: "SHAREDA",
+          maxPromoRedemptions: null,
+          maxCouponRedemptions: 1
+        },
+        now
+      ),
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "cs_cpn_2",
+          promoId: "promo_SHARED_B",
+          couponId: "cpn_SHARED_1",
+          code: "SHAREDB",
+          maxPromoRedemptions: null,
+          maxCouponRedemptions: 1
+        },
+        now
+      )
+    ]);
+    eq([r1, r2].filter((r) => r.ok).length, 1, "concurrent coupon cap=1 allows only 1 reservation");
+    eq(
+      [r1, r2].filter((r) => !r.ok && r.reason === "expired").length,
+      1,
+      "concurrent coupon cap=1 rejects the second as expired"
+    );
+  }
+
+  // 3. Uncapped promo inserts unconditionally for multiple concurrent sessions
+  {
+    const rawDb = await makeDb();
+    const db = withAsyncHops(rawDb);
+    const now = 1_700_000_000_000;
+    const [r1, r2] = await Promise.all([
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "cs_uncapped_1",
+          promoId: "promo_UNCAPPED",
+          couponId: "cpn_UNCAPPED",
+          code: "UNCAPPED",
+          maxPromoRedemptions: null,
+          maxCouponRedemptions: null
+        },
+        now
+      ),
+      reservePromoRedemption(
+        db,
+        {
+          sessionId: "cs_uncapped_2",
+          promoId: "promo_UNCAPPED",
+          couponId: "cpn_UNCAPPED",
+          code: "UNCAPPED",
+          maxPromoRedemptions: null,
+          maxCouponRedemptions: null
+        },
+        now
+      )
+    ]);
+    eq(r1.ok, true, "uncapped promo reservation 1 succeeds");
+    eq(r2.ok, true, "uncapped promo reservation 2 succeeds");
+  }
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -3148,6 +3339,7 @@ async function testMultiCardWebhookLifecycle(makeDb) {
   await testEndToEndMoneyPath();
   testNetlifyRedirects();
   await testMultiCardWebhookLifecycle(makeDb);
+  await testAtomicPromoRedemption(makeDb);
   resetSchemaMemo();
 
   console.log(`\nworker-state.test.js: ${passed} passed, ${failed} failed`);

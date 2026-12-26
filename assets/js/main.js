@@ -32,6 +32,12 @@
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var workshopUtils =
+    (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./workshop-utils.js")
+      : {});
+  var classifyWorkshopTicket = workshopUtils.classifyWorkshopTicket;
 
   var a11y =
     (typeof window !== "undefined" && window.YL_A11y) ||
@@ -577,7 +583,7 @@
          that was inert for its own reasons stays that way). */
       var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
       var bodyChildren = document.body && document.body.children ? document.body.children : [];
-      Array.prototype.forEach.call(bodyChildren, function (el) {
+      Array.from(bodyChildren).forEach(function (el) {
         if (el === header || (header && header.contains(el))) return;
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK") return;
         if (navMQ.matches && open) {
@@ -1373,7 +1379,7 @@
   var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
   function validateReviewPhotos(files) {
-    var list = files && typeof files.length === "number" ? Array.prototype.slice.call(files) : [];
+    var list = files && typeof files.length === "number" ? Array.from(files) : [];
     if (list.length === 0) return "";
     if (list.length > MAX_REVIEW_PHOTOS) {
       return "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
@@ -1594,7 +1600,7 @@
       orderRef = "";
     }
     if (!orderRef) return "";
-    Array.prototype.forEach.call(forms, function (form) {
+    Array.from(forms).forEach(function (form) {
       if (!form || typeof form.querySelector !== "function") return;
       var orderInput = form.querySelector('input[name="order"], input[name="order_ref"], #order');
       if (orderInput && !String(orderInput.value || "").trim()) {
@@ -2760,7 +2766,7 @@
     var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
     var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
-    Array.prototype.forEach.call(radios, function (radio) {
+    Array.from(radios).forEach(function (radio) {
       var opt = null;
       p.variants.options.forEach(function (o) {
         if (o && o.label === radio.value) opt = o;
@@ -2768,7 +2774,7 @@
       if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
       radio.setAttribute("data-sold-out", "true");
       if (stickySelect) {
-        Array.prototype.forEach.call(stickySelect.options, function (sOpt) {
+        Array.from(stickySelect.options).forEach(function (sOpt) {
           if (sOpt.value === radio.value) sOpt.setAttribute("data-sold-out", "true");
         });
       }
@@ -2812,7 +2818,6 @@
   function liveStockEnabled() {
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     if (siteCfg.showLiveStock === false) return false;
-    if (typeof fetch !== "function") return false;
     if (window.location && window.location.protocol === "file:") return false;
     return true;
   }
@@ -2918,7 +2923,7 @@
       var p = map.get(id);
       if (!p) return;
       var cards = qsa('article.card[data-id="' + cssAttrEsc(id) + '"]');
-      Array.prototype.forEach.call(cards, function (old) {
+      Array.from(cards).forEach(function (old) {
         var holder = document.createElement("div");
         holder.innerHTML = cardHTML(p, { eager: true });
         var fresh = holder.firstElementChild;
@@ -2985,7 +2990,7 @@
       });
     }
     if (p.stock <= 0) {
-      Array.prototype.forEach.call(buttons, function (btn) {
+      Array.from(buttons).forEach(function (btn) {
         var inert = document.createElement("button");
         inert.type = "button";
         inert.className = btn.className
@@ -2998,7 +3003,7 @@
         btn.parentNode.replaceChild(inert, btn);
       });
       if (qtyInput) qtyInput.disabled = true;
-      Array.prototype.forEach.call(qsa(".pdp-qty-btn"), function (b) {
+      Array.from(qsa(".pdp-qty-btn")).forEach(function (b) {
         b.disabled = true;
       });
       /* Buy Now was left live beside a disabled "Sold Out": it posts straight
@@ -3028,7 +3033,7 @@
          to be written onto the button as the line cap too, so a line added
          here stopped at 10 and the same line after a reload went to 173. */
       var cap = Math.min(left, 10);
-      Array.prototype.forEach.call(buttons, function (btn) {
+      Array.from(buttons).forEach(function (btn) {
         btn.setAttribute("data-item-max-quantity", String(left));
         // The button carries its own quantity too; a stale 5 over a cap of 2
         // only worked because cart.js re-clamps -- keep them in step anyway.
@@ -3044,14 +3049,11 @@
        batch") stayed on screen next to the live badge, so a sold-out page
        read "Only 5 left" and "Sold out" at once. The live number replaces
        it, whatever it says. */
-    Array.prototype.forEach.call(
-      qsa(".pdp-details .stock-badge.low-stock"),
-      function (staticBadge) {
-        if (!staticBadge.closest(".pdp-live-stock") && staticBadge.parentNode) {
-          staticBadge.parentNode.removeChild(staticBadge);
-        }
+    Array.from(qsa(".pdp-details .stock-badge.low-stock")).forEach(function (staticBadge) {
+      if (!staticBadge.closest(".pdp-live-stock") && staticBadge.parentNode) {
+        staticBadge.parentNode.removeChild(staticBadge);
       }
-    );
+    });
     if (actions) {
       /* The live badge is a SIBLING of .pdp-actions (inserted before it
          below), so looking for it inside .pdp-actions never found it and a
@@ -3862,7 +3864,7 @@
     if (!kids || typeof kids.length !== "number") return;
     var drawer = document.getElementById("wishDrawer");
     var backdrop = document.getElementById("wishBackdrop");
-    Array.prototype.forEach.call(kids, function (el) {
+    Array.from(kids).forEach(function (el) {
       if (!el || typeof el.setAttribute !== "function") return;
       if (el === drawer || el === backdrop) return;
       var tag = el.tagName;
@@ -3994,7 +3996,7 @@
       var body = document.getElementById("wishBody");
       var removeIdx = -1;
       if (drawerOpen && body) {
-        var beforeBtns = Array.prototype.slice.call(body.querySelectorAll(".wish-remove"));
+        var beforeBtns = Array.from(body.querySelectorAll(".wish-remove"));
         removeIdx = beforeBtns.indexOf(removeBtn);
       }
       toggleWish(removeBtn.getAttribute("data-id"), removeBtn.getAttribute("data-variant") || "");
@@ -4702,8 +4704,7 @@
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     var dot = e.target && e.target.closest ? e.target.closest(".card-gallery-dot") : null;
     if (!dot || !dot.parentNode) return;
-    var dots = Array.prototype.filter.call(
-      dot.parentNode.querySelectorAll(".card-gallery-dot"),
+    var dots = Array.from(dot.parentNode.querySelectorAll(".card-gallery-dot")).filter(
       function (d) {
         return d === dot || d.offsetParent !== null;
       }
@@ -5691,7 +5692,7 @@
     var chosen = {};
     var missing = null;
     var deltaSum = 0;
-    Array.prototype.forEach.call(selects, function (sel) {
+    Array.from(selects).forEach(function (sel) {
       var val = sel.value;
       if (!val) {
         if (!missing) missing = sel;
@@ -6148,12 +6149,9 @@
 
   function directStaticCards(container) {
     if (!container || typeof container.querySelectorAll !== "function") return [];
-    return Array.prototype.filter.call(
-      container.querySelectorAll("article.card[data-id]"),
-      function (el) {
-        return el.parentNode === container;
-      }
-    );
+    return Array.from(container.querySelectorAll("article.card[data-id]")).filter(function (el) {
+      return el.parentNode === container;
+    });
   }
 
   function canHydrateStaticCards(container, products) {
@@ -7342,7 +7340,7 @@
       /* A URL we cannot parse is not worth breaking the page over. */
     }
 
-    if (!form || typeof fetch !== "function" || !form.addEventListener) return;
+    if (!form || !form.addEventListener) return;
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -7749,37 +7747,29 @@
      out the button (a CMS count of 0 is the one static exception: nothing was
      ever on sale). Returns `{ info, cta }`. */
   function workshopTicketHTML(ev) {
-    var price = Number(ev.price);
-    var priceText = isFinite(price) && price > 0 ? formatTicketPrice(price) : "";
+    var ticket = classifyWorkshopTicket(ev, {
+      requireId: true,
+      lowStock: LOW_STOCK_THRESHOLD,
+      safeUrl: safeUrl
+    });
+    var priceText = ticket.priceText;
     var info = priceText
       ? '<p class="event-price"><strong>' + priceText + "</strong> per person</p>"
       : "";
-    /* A blank "Tickets available" (null or "") is not 0 spots -- it is not
-       on sale yet. The build gives such a workshop no ticketId
-       (workshopSpotsGiven) and the Worker will not sell it
-       (workers/state/tickets.js spotsGiven); this keeps an entry that
-       carries a ticketId anyway from reading Number(null) as "Sold out". */
-    var spotsBlank =
-      ev.spots === null ||
-      ev.spots === undefined ||
-      (typeof ev.spots === "string" && ev.spots.trim() === "");
-    if (ev.ticketId && priceText && !spotsBlank) {
-      var cmsSpots = Number(ev.spots);
-      var left = typeof ev.liveSpots === "number" ? ev.liveSpots : cmsSpots === 0 ? 0 : null;
-      if (left === 0) {
-        return {
-          info: info + '<p class="event-spots sold-out">Sold out</p>',
-          cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
-        };
-      }
-      if (left !== null && left <= LOW_STOCK_THRESHOLD) {
+    if (ticket.state === "sold-out") {
+      return {
+        info: info + '<p class="event-spots sold-out">Sold out</p>',
+        cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
+      };
+    }
+    if (ticket.state === "low-stock" || ticket.state === "available") {
+      if (ticket.state === "low-stock") {
         info +=
           '<p class="event-spots low-stock">Only ' +
-          left +
-          (left === 1 ? " spot" : " spots") +
+          ticket.left +
+          (ticket.left === 1 ? " spot" : " spots") +
           " left</p>";
       }
-      var maxQty = left !== null ? left : Number.isInteger(cmsSpots) ? cmsSpots : null;
       return {
         info: info,
         cta:
@@ -7789,11 +7779,11 @@
           '" data-item-name="' +
           attrEsc("Ticket: " + ev.name) +
           '" data-item-price="' +
-          attrEsc(String(price)) +
+          attrEsc(String(ticket.price)) +
           '" data-item-image="' +
           attrEsc(ev.image || TICKET_IMAGE) +
           '" data-item-categories="workshops"' +
-          (maxQty !== null ? ' data-item-max-quantity="' + maxQty + '"' : "") +
+          (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
           (priceText
             ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
             : "") +
@@ -7802,13 +7792,12 @@
           "</button>"
       };
     }
-    var outside = safeUrl(ev.ticketUrl);
-    if (outside) {
+    if (ticket.state === "external") {
       return {
         info: info,
         cta:
           '<a class="btn btn-primary btn-sm btn-block" href="' +
-          attrEsc(outside) +
+          attrEsc(ticket.ticketUrl) +
           '" target="_blank" rel="noopener noreferrer">' +
           (priceText
             ? '<span data-i18n-tpl="tpl.getTickets"' +
@@ -9273,11 +9262,9 @@
        armed the anchor. The jump is for a result that changed. */
     function gridSignature() {
       if (!grid || typeof grid.querySelectorAll !== "function") return "";
-      return Array.prototype.map
-        .call(grid.querySelectorAll("article.card[data-id]"), function (card) {
-          return card.getAttribute("data-id");
-        })
-        .join("|");
+      return Array.from(grid.querySelectorAll("article.card[data-id]"), function (card) {
+        return card.getAttribute("data-id");
+      }).join("|");
     }
     var gridWhenSheetOpened = null;
     function noteSheetOpened() {
@@ -9484,7 +9471,7 @@
     }
 
     function selectHasOption(select, value) {
-      return Array.prototype.some.call(select.options || [], function (o) {
+      return Array.from(select.options || []).some(function (o) {
         return o.value === value;
       });
     }
@@ -9804,12 +9791,9 @@
       var wanted = /^#set-([a-z0-9-]+)$/.exec(window.location.hash);
       if (!wanted) return;
       var find = function () {
-        return Array.prototype.filter.call(
-          qsa('[data-bundle-id="' + wanted[1] + '"]'),
-          function (el) {
-            return el.offsetParent !== null;
-          }
-        )[0];
+        return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter(function (el) {
+          return el.offsetParent !== null;
+        })[0];
       };
       var card = find();
       if (!card) {
@@ -10686,7 +10670,7 @@
     // asynchronous Behold network request completes.
     fallbackToStaticFeed();
 
-    if (feedId && typeof fetch === "function" && shouldFetchLiveSocialFeed()) {
+    if (feedId && shouldFetchLiveSocialFeed()) {
       fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
         .then(function (res) {
           if (!res.ok) throw new Error("Behold fetch failed: " + res.status);
@@ -14577,7 +14561,7 @@
        sold out leaves the block; if this product has, the block goes. */
     function priceItems() {
       var pMap = getProductMap();
-      checkboxes = Array.prototype.filter.call(checkboxes, function (cb) {
+      checkboxes = Array.from(checkboxes).filter(function (cb) {
         var row = cb.closest(".pdp-ritual-item");
         var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
         if (!product) return true;
@@ -15049,9 +15033,7 @@
       doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
     var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
     var btns = [mainAddBtn, stickyAddBtn].concat(
-      Array.prototype.slice.call(
-        doc.querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
-      )
+      Array.from(doc.querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now"))
     );
     btns.forEach(function (btn) {
       if (!btn) return;
@@ -15074,7 +15056,7 @@
     if (typeof document === "undefined" || typeof window === "undefined") return false;
     var mainGroup = qs(".pdp-details .pdp-variant-group");
     var mainSelect = qs(".pdp-details .variant-select");
-    var variantButtons = Array.prototype.slice.call(qsa(".pdp-details [data-variant-value]"));
+    var variantButtons = Array.from(qsa(".pdp-details [data-variant-value]"));
 
     function applyChosenVariant(val, delta, basePrice, optImg, updateUrl, soldOut) {
       updatePdpVariantDom(val, basePrice + delta, basePrice, optImg, soldOut, updateUrl);
@@ -15125,7 +15107,7 @@
     if (!rawParam) return false;
 
     if (mainGroup) {
-      var radios = Array.prototype.slice.call(mainGroup.querySelectorAll('input[type="radio"]'));
+      var radios = Array.from(mainGroup.querySelectorAll('input[type="radio"]'));
       var matchedRadio = matchVariantOption(radios, rawParam);
       if (matchedRadio) {
         matchedRadio.checked = true;
@@ -15149,7 +15131,7 @@
     }
 
     if (mainSelect && mainSelect.options) {
-      var opts = Array.prototype.slice.call(mainSelect.options);
+      var opts = Array.from(mainSelect.options);
       var matchedOpt = matchVariantOption(opts, rawParam);
       if (matchedOpt) {
         mainSelect.value = matchedOpt.value;
@@ -15505,7 +15487,7 @@
         }
         var removeBtn = e.target.closest("[data-compare-remove]");
         if (removeBtn) {
-          var currentRemoveBtns = Array.prototype.slice.call(
+          var currentRemoveBtns = Array.from(
             compareModal.querySelectorAll("[data-compare-remove]")
           );
           var removedIdx = currentRemoveBtns.indexOf(removeBtn);

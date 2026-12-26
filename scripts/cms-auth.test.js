@@ -410,6 +410,304 @@ function runPopup(script, openerOrigin) {
     );
   }
 
+  // =========================================================================
+  console.log("\n--- 6. Plain-language callback errors and GitHub cancellation ---");
+  // =========================================================================
+  {
+    // GitHub sends ?error=access_denied when the editor clicks Cancel.
+    const res = await get(
+      `https://cms-auth.example/callback?error=access_denied&error_description=The+user+has+denied+your+application+access.&state=${CSRF}`,
+      { Cookie: `csrf-token=github_${CSRF}` }
+    );
+    const html = await res.text();
+    assert(html.includes('"ACCESS_DENIED"'), "access_denied sets errorCode ACCESS_DENIED");
+    assert(
+      html.includes("Sign-in was canceled on GitHub."),
+      "access_denied shows a plain-English cancellation message in the page body"
+    );
+    assert(
+      !html.includes("AUTH_CODE_MISSING"),
+      "access_denied is not misreported as AUTH_CODE_MISSING"
+    );
+    assert(!html.includes('"token"'), "access_denied issues no token");
+    assert(
+      (res.headers.get("Set-Cookie") || "").includes("Max-Age=0"),
+      "access_denied clears the CSRF cookie"
+    );
+    const csp = res.headers.get("Content-Security-Policy") || "";
+    assert(
+      csp.startsWith("default-src 'none'; script-src 'sha256-") &&
+        csp.includes(
+          "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        ),
+      "error page preserves the strict Content-Security-Policy header"
+    );
+  }
+  {
+    // Cancellation still gives a clear message even if the 10-minute cookie expired.
+    const res = await get("https://cms-auth.example/callback?error=access_denied");
+    const html = await res.text();
+    assert(
+      html.includes('"ACCESS_DENIED"') && html.includes("Sign-in was canceled on GitHub."),
+      "access_denied works cleanly even after the CSRF cookie expires"
+    );
+  }
+  {
+    // Expired/missing CSRF cookie keeps UNSUPPORTED_PROVIDER with plain-English guidance.
+    const res = await get(`https://cms-auth.example/callback?code=abc&state=${CSRF}`);
+    const html = await res.text();
+    assert(
+      html.includes('"UNSUPPORTED_PROVIDER"'),
+      "expired cookie keeps UNSUPPORTED_PROVIDER errorCode"
+    );
+    assert(
+      html.includes("Your sign-in session expired (sign-in links last 10 minutes)"),
+      "expired cookie renders plain-English session-expired guidance"
+    );
+    assert(
+      !html.includes("Invalid or missing provider."),
+      "expired cookie no longer exposes technical provider jargon"
+    );
+  }
+  {
+    // Duplicate-tab state mismatch keeps CSRF_DETECTED with plain-English guidance.
+    const res = await get(`https://cms-auth.example/callback?code=abc&state=${CSRF}other`, {
+      Cookie: `csrf-token=github_${CSRF}`
+    });
+    const html = await res.text();
+    assert(html.includes('"CSRF_DETECTED"'), "duplicate-tab mismatch keeps CSRF_DETECTED");
+    assert(
+      html.includes("another sign-in tab was opened"),
+      "duplicate-tab mismatch explains the likely cause in plain English"
+    );
+    assert(
+      !html.includes("Potential CSRF attack detected"),
+      "duplicate-tab mismatch no longer shows developer jargon"
+    );
+  }
+  {
+    // Missing authorization code keeps AUTH_CODE_MISSING with plain-English guidance.
+    const res = await get(`https://cms-auth.example/callback?state=${CSRF}`, {
+      Cookie: `csrf-token=github_${CSRF}`
+    });
+    const html = await res.text();
+    assert(html.includes('"AUTH_CODE_MISSING"'), "missing code keeps AUTH_CODE_MISSING");
+    assert(
+      html.includes("GitHub didn&#39;t complete the sign-in request."),
+      "missing code renders escaped plain-English guidance in HTML"
+    );
+  }
+  {
+    // handleAuth errors also use plain English while keeping errorCode contracts.
+    const badProviderRes = await get("https://cms-auth.example/auth?provider=bitbucket");
+    const badProviderHtml = await badProviderRes.text();
+    assert(
+      badProviderHtml.includes('"UNSUPPORTED_PROVIDER"') &&
+        badProviderHtml.includes("sign in with GitHub"),
+      "/auth unsupported provider returns plain-English guidance with UNSUPPORTED_PROVIDER"
+    );
+
+    const noClientRes = await worker.fetch(new Request("https://cms-auth.example/auth"), {
+      ...ENV,
+      GITHUB_CLIENT_ID: ""
+    });
+    const noClientHtml = await noClientRes.text();
+    assert(
+      noClientHtml.includes('"MISCONFIGURED"') &&
+        noClientHtml.includes("contact the site administrator"),
+      "/auth missing client ID returns plain-English guidance with MISCONFIGURED"
+    );
+  }
+
+  // =========================================================================
+  console.log("\n--- 7. Token exchange errors are normalized and logged safely ---");
+  // =========================================================================
+  {
+    const logged = [];
+    const originalGlobalFetch = globalThis.fetch;
+    const originalConsoleError = console.error;
+    console.error = (...args) => logged.push(args.join(" "));
+    globalThis.fetch = async () => ({
+      status: 200,
+      json: async () => ({
+        error: "bad_verification_code",
+        error_description: "The code passed is incorrect or expired."
+      })
+    });
+    let html;
+    try {
+      const res = await get(`https://cms-auth.example/callback?code=stale_code&state=${CSRF}`, {
+        Cookie: `csrf-token=github_${CSRF}`
+      });
+      html = await res.text();
+    } finally {
+      globalThis.fetch = originalGlobalFetch;
+      console.error = originalConsoleError;
+    }
+    assert(
+      html.includes('"TOKEN_REQUEST_FAILED"'),
+      "bad_verification_code keeps TOKEN_REQUEST_FAILED"
+    );
+    assert(
+      html.includes("Your GitHub sign-in code expired or was already used."),
+      "bad_verification_code renders plain-English expired-code guidance"
+    );
+    assert(
+      !html.includes("The code passed is incorrect or expired."),
+      "raw GitHub error_description is not surfaced verbatim to editors"
+    );
+    assert(
+      logged.some((line) => line.includes("bad_verification_code")),
+      "raw GitHub error code is logged with console.error for debugging"
+    );
+    assert(
+      logged.every(
+        (line) => !line.includes(ENV.GITHUB_CLIENT_SECRET) && !line.includes("stale_code")
+      ),
+      "token exchange error logs never include client secrets or codes"
+    );
+  }
+  {
+    const logged = [];
+    const originalGlobalFetch = globalThis.fetch;
+    const originalConsoleError = console.error;
+    console.error = (...args) => logged.push(args.join(" "));
+    globalThis.fetch = async () => ({
+      status: 401,
+      json: async () => ({
+        error: "incorrect_client_credentials",
+        error_description: "The client_id and/or client_secret passed are incorrect."
+      })
+    });
+    let html;
+    try {
+      const res = await get(`https://cms-auth.example/callback?code=abc&state=${CSRF}`, {
+        Cookie: `csrf-token=github_${CSRF}`
+      });
+      html = await res.text();
+    } finally {
+      globalThis.fetch = originalGlobalFetch;
+      console.error = originalConsoleError;
+    }
+    assert(
+      html.includes('"TOKEN_REQUEST_FAILED"') &&
+        html.includes("contact the site administrator") &&
+        !html.includes("client_secret"),
+      "incorrect_client_credentials maps to plain-English config guidance"
+    );
+    assert(
+      logged.some((line) => line.includes("incorrect_client_credentials")),
+      "incorrect_client_credentials logs raw GitHub error code"
+    );
+  }
+  {
+    const logged = [];
+    const originalGlobalFetch = globalThis.fetch;
+    const originalConsoleError = console.error;
+    console.error = (...args) => logged.push(args.join(" "));
+    globalThis.fetch = async () => {
+      throw new TypeError("network down");
+    };
+    let html;
+    try {
+      const res = await get(`https://cms-auth.example/callback?code=abc&state=${CSRF}`, {
+        Cookie: `csrf-token=github_${CSRF}`
+      });
+      html = await res.text();
+    } finally {
+      globalThis.fetch = originalGlobalFetch;
+      console.error = originalConsoleError;
+    }
+    assert(
+      html.includes('"TOKEN_REQUEST_FAILED"') &&
+        html.includes("Couldn&#39;t reach GitHub to finish signing in."),
+      "network failure maps to plain-English connectivity guidance with TOKEN_REQUEST_FAILED"
+    );
+    assert(logged.length === 1, "network failure logs once via console.error");
+  }
+
+  // =========================================================================
+  console.log("\n--- 8. HTML escaping and /admin recovery link in outputHTML ---");
+  // =========================================================================
+  {
+    const xssPayload = `<img src=x onerror="alert('xss')">&</script>`;
+    const res = await workerModule.outputHTML({
+      provider: "github",
+      status: "error",
+      content: { provider: "github", error: xssPayload, errorCode: "TEST" },
+      allowedDomains: ENV.ALLOWED_DOMAINS
+    });
+    const html = await res.text();
+    const beforeScript = html.split("<script>")[0];
+    assert(
+      !beforeScript.includes("<img") && !beforeScript.includes("</script>"),
+      "content.error cannot inject raw HTML tags into the error body"
+    );
+    assert(
+      beforeScript.includes(
+        "&lt;img src=x onerror=&quot;alert(&#39;xss&#39;)&quot;&gt;&amp;&lt;/script&gt;"
+      ),
+      "outputHTML escapes all HTML special characters (&, <, >, \", ') in content.error"
+    );
+    assert(
+      beforeScript.includes('href="https://yallternativeliving.com/admin"'),
+      "error page renders the https://<domain>/admin recovery link from ALLOWED_DOMAINS"
+    );
+  }
+  {
+    // Leading wildcard is skipped in favor of the first non-wildcard domain.
+    const res = await workerModule.outputHTML({
+      provider: "github",
+      status: "error",
+      content: { provider: "github", error: "Something went wrong.", errorCode: "TEST" },
+      allowedDomains: "*.yallternativeliving.com, yallternativeliving.com"
+    });
+    const html = await res.text();
+    assert(
+      html.includes('href="https://yallternativeliving.com/admin"'),
+      "recovery link skips leading wildcard entries and uses the first concrete domain"
+    );
+  }
+  {
+    // Fail-closed: empty or wildcard-only ALLOWED_DOMAINS omits the /admin link.
+    const emptyRes = await workerModule.outputHTML({
+      provider: "github",
+      status: "error",
+      content: { provider: "github", error: "Something went wrong.", errorCode: "TEST" },
+      allowedDomains: ""
+    });
+    const emptyHtml = await emptyRes.text();
+    assert(!emptyHtml.includes("<a href="), "empty ALLOWED_DOMAINS omits the /admin recovery link");
+
+    const wildcardRes = await workerModule.outputHTML({
+      provider: "github",
+      status: "error",
+      content: { provider: "github", error: "Something went wrong.", errorCode: "TEST" },
+      allowedDomains: "*.yallternativeliving.com"
+    });
+    const wildcardHtml = await wildcardRes.text();
+    assert(
+      !wildcardHtml.includes("<a href="),
+      "wildcard-only ALLOWED_DOMAINS omits the /admin recovery link"
+    );
+  }
+  {
+    // Success pages do not render an error heading or /admin recovery link.
+    const successRes = await workerModule.outputHTML({
+      provider: "github",
+      status: "success",
+      content: { provider: "github", token: "gho_test_token" },
+      allowedDomains: ENV.ALLOWED_DOMAINS
+    });
+    const successHtml = await successRes.text();
+    const beforeScript = successHtml.split("<script>")[0];
+    assert(
+      beforeScript.includes("Signed in. You can close this window.") &&
+        !beforeScript.includes("<a href="),
+      "success page keeps the concise signed-in message without a /admin link"
+    );
+  }
+
   console.log("\n==================================================");
   console.log(`cms-auth.test.js: ${passed} passed, ${failed} failed`);
   console.log("==================================================");

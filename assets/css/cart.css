@@ -944,12 +944,6 @@
   border-radius: 8px;
   overflow: hidden;
 }
-.yl-cart-loyalty-card .yl-cart-points {
-  margin-bottom: 0;
-  border: none;
-  border-bottom: 1px solid oklch(from var(--whiskey) l c h / 0.2);
-  border-radius: 0;
-}
 .yl-cart-wallet-block {
   padding: 8px 12px;
   background: oklch(from var(--whiskey) l c h / 0.04);
@@ -972,73 +966,8 @@
   color: var(--paper);
   font-size: 0.95rem;
 }
-.yl-cart-wallet-redeem-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.yl-cart-redeem-btn {
-  flex: 1 1 auto;
-  padding: 6px 10px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  background: oklch(from var(--whiskey) l c h / 0.15);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.4);
-  color: var(--whiskey);
-  border-radius: 6px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
-}
-.yl-cart-redeem-btn:hover {
-  background: var(--whiskey);
-  color: var(--ink);
-  border-color: var(--whiskey);
-}
-.yl-cart-wallet-loading {
-  font-size: 0.76rem;
-  color: var(--whiskey);
-  font-style: italic;
-}
-.yl-cart-wallet-needed {
-  margin-top: 6px;
-  font-size: 0.72rem;
-  color: var(--paper-dim);
-  text-align: right;
-}
-.yl-cart-points-error {
-  margin-top: 6px;
-  font-size: 0.75rem;
-  color: var(--error);
-}
 
 /* Points & Nudges */
-.yl-cart-points {
-  font-size: 0.84rem;
-  color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.08);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.25);
-  border-radius: 8px;
-  padding: 8px 12px;
-  margin-bottom: 10px;
-  text-align: center;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  line-height: 1.35;
-}
-.yl-cart-points strong {
-  color: var(--paper);
-  font-weight: 700;
-}
 .yl-cart-salve-nudge {
   font-size: 0.82rem;
   color: var(--paper);
@@ -1398,18 +1327,6 @@
   align-items: center;
   gap: 6px;
 }
-.yl-cart-gift-toggle {
-  background: none;
-  border: none;
-  color: var(--whiskey);
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .yl-cart-giftmessage-container {
   margin-top: 8px;
   padding-top: 8px;
@@ -1717,13 +1634,6 @@
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
-.yl-cart-share-toast {
-  display: inline-block;
-  margin-top: 4px;
-  font-size: 0.75rem;
-  color: var(--whiskey);
-  font-weight: 600;
-}
 
 .yl-cart-note {
   margin: 8px 0 0;
@@ -1875,22 +1785,10 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   flex-shrink: 0;
 }
 
-.yl-cart-trust-note {
-  margin: 5px 0 0;
-  text-align: center;
-  font-size: 0.72rem;
-  line-height: 1.35;
-  color: var(--paper-dim);
-}
-
 @media (max-height: 500px) {
   .yl-cart-trust-badges {
     margin-top: 4px;
     gap: 4px;
-  }
-
-  .yl-cart-trust-note {
-    margin-top: 3px;
   }
 }
 
@@ -1943,15 +1841,6 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
 
 /* On <html>, for the same reason as the drawer's lock above. */
 html:has(.yl-embedded-checkout-dialog[open]) {
-  overflow: hidden;
-}
-
-.yl-embedded-checkout-inner {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-height: min(92dvh, 880px);
-  min-height: 0;
   overflow: hidden;
 }
 
@@ -2023,11 +1912,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
     border: none;
   }
 
-  .yl-embedded-checkout-inner {
-    height: 100%;
-    max-height: 100dvh;
-  }
-
   .yl-embedded-checkout-head {
     padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
   }
@@ -2085,11 +1969,9 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   }
 
   .yl-cart-checkout,
-  .yl-checkout-btn,
   .yl-cart-close,
   .yl-cart-remove,
   .yl-cart-qty-pill button,
-  .yl-cart-redeem-btn,
   .yl-cart-giftcard-btn,
   .yl-cart-share-btn,
   .yl-cart-undo-btn,
@@ -2109,7 +1991,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-giftcard-wrap,
   .yl-cart-seasonal-content,
   .yl-cart-dispatch-badge,
-  .yl-cart-points,
   .yl-cart-salve-nudge,
   .yl-cart-storage-notice,
   .yl-cart-error,

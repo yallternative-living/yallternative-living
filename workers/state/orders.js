@@ -41,11 +41,11 @@ const MAX_LINES = 50;
 /** Line kinds the cart can put straight back in the drawer. */
 export const REORDERABLE_KINDS = ["product", "bundle"];
 
-function text(value, max) {
+export function text(value, max) {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
 
-function whole(value, fallback = 0) {
+export function whole(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.round(n) : fallback;
 }
@@ -362,12 +362,53 @@ export function normalizeShortOrderRef(value) {
 
 /**
  * Derives the 8-character short order number from a Stripe Checkout Session id,
- * matching `shortOrderRef` in `workers/routes/stripe-webhook.js` and
- * `assets/js/orders.js`.
+ * matching `assets/js/orders.js` and wrapped by `workers/routes/stripe-webhook.js`.
  */
-function shortRefOf(sessionId) {
+export function shortOrderRef(sessionId) {
   const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
   return clean ? clean.slice(-8).toUpperCase() : "";
+}
+
+/**
+ * Looks up a stored order row verifying that it belongs to `emailHash`,
+ * hydrating normalized line items and returning both `status` and `trackingUrl`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @param {string} emailHash SHA-256 hex digest of normalized buyer email
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderForEmailHash(db, sessionId, emailHash) {
+  const sid = text(sessionId, 255).trim();
+  const hash = text(emailHash, 128).trim();
+  if (!db || !sid || !hash) return null;
+  const row = await db
+    .prepare(
+      `SELECT session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url
+         FROM orders
+        WHERE session_id = ? AND email_hash = ?
+        LIMIT 1`
+    )
+    .bind(sid, hash)
+    .first();
+  if (!row) return null;
+  let items;
+  try {
+    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
+  } catch {
+    items = [];
+  }
+  return {
+    sessionId: row.session_id,
+    emailHash: row.email_hash,
+    created: whole(row.created),
+    placedAt: Math.floor(Number(row.created) / 1000) || null,
+    amountTotalCents: whole(row.amount_total),
+    currency: row.currency || "usd",
+    status: row.status || "processing",
+    trackingUrl: text(row.tracking_url, 500).trim() || null,
+    items
+  };
 }
 
 /**
@@ -395,7 +436,7 @@ export async function findSessionIdByShortRef(db, emailHash, shortRef) {
     .bind(hash)
     .all();
   for (const row of (res && res.results) || []) {
-    if (row && row.session_id && shortRefOf(row.session_id) === normalized) {
+    if (row && row.session_id && shortOrderRef(row.session_id) === normalized) {
       return row.session_id;
     }
   }

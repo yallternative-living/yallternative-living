@@ -273,16 +273,6 @@
   }
 }
 
-.shop-order-status-slot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 16px 0 0;
-}
-.shop-order-status-slot:empty {
-  display: none;
-}
-
 .shop-active-filters {
   display: flex;
   flex-wrap: wrap;
@@ -638,16 +628,6 @@ body.shop-sheet-open {
   }
   .shop-mobile-btn {
     padding: 0 12px;
-  }
-  .shop-order-status-slot {
-    display: block;
-    margin: 20px 0 0;
-    & .btn {
-      width: 100%;
-    }
-  }
-  .shop-order-status-slot:empty {
-    display: none;
   }
 }
 @media (max-width: 359px) {

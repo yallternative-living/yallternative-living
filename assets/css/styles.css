@@ -3040,23 +3040,6 @@ section {
       }
     }
 
-    /* The birthday hint has to carry two things -- the MM/DD format and the
-       fact that the field is optional -- and it is the only visible label the
-       field has (the <label> is sr-only). At the shared 220px it was cut
-       mid-word in English ("Birthday: MM/DD (Optione") and in every other
-       locale, which reads as a broken input rather than a hint. Give this one
-       field the room the sentence needs, and let a locale that still runs long
-       (French spells it "Anniversaire : MM/JJ (Facultatif)") end in an ellipsis
-       instead of a severed word. Below 700px the form is a single column and
-       the min-width is dropped, so this only applies to the desktop row. */
-    & .footer-birthday-field {
-      min-width: 264px;
-
-      & input {
-        text-overflow: ellipsis;
-      }
-    }
-
     & .btn {
       @media (max-width: 700px) {
         width: 100%;
@@ -3289,7 +3272,6 @@ section {
     opacity: 0.8;
   }
 
-  & .custom-box-slot-thumb,
   & picture img {
     width: 20px;
     height: 20px;
@@ -5230,35 +5212,6 @@ hr.rule {
   overflow-wrap: break-word;
 }
 
-/* ── Cart shipping progress bar ───────────────────────── */
-.shipping-progress {
-  padding: 0.75rem 1rem;
-  font-size: 0.8rem;
-  font-family: var(--font-body);
-  text-align: center;
-  border-bottom: 1px solid oklch(from var(--paper) l c h / 0.1);
-}
-
-.shipping-progress__bar {
-  height: 6px;
-  border-radius: 3px;
-  background: oklch(from var(--paper) l c h / 0.12);
-  margin-top: 0.5rem;
-  overflow: hidden;
-}
-
-.shipping-progress__fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--whiskey);
-  transition: width 0.4s ease;
-}
-
-.shipping-progress--done {
-  color: var(--whiskey);
-  font-weight: 600;
-}
-
 /* ── Product tag pills ────────────────────────────────── */
 .tag-pills {
   display: flex;
@@ -6978,14 +6931,6 @@ dialog.gift-modal::backdrop {
   gap: 2px;
 }
 
-.ugc-author-name {
-  font-family: var(--font-display);
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--paper);
-  line-height: 1.2;
-}
-
 .ugc-author-handle {
   font-size: 0.82rem;
   color: var(--paper-dim);
@@ -7436,18 +7381,6 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
-/* The short number the email leads with, large enough to read to someone
-   over the phone; the long reference sits under it as small print. */
-.order-number {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--paper);
-}
-.session-label-ref {
-  margin-top: 8px;
-}
 .thank-you-retry {
   display: flex;
   flex-direction: column;
@@ -7660,27 +7593,6 @@ dialog.restock-alert-modal {
 /* ── Order Status Modal & Timeline ────── */
 .order-status-modal {
   max-width: 620px;
-}
-.order-status-form .field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.order-status-form input {
-  width: 100%;
-  padding: 11px 14px;
-  background: var(--ink-3);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius, 8px);
-  color: var(--paper);
-  /* 1rem, not 0.92rem: under 16px iOS Safari zooms the page on focus, and
-     the same two fields on order-status.html are already 16px. */
-  font-size: 1rem;
-}
-.order-status-form input:focus {
-  outline: none;
-  border-color: var(--whiskey);
-  box-shadow: 0 0 0 3px oklch(from var(--whiskey) l c h / 0.15);
 }
 
 .timeline-step {
@@ -8369,8 +8281,6 @@ dialog.restock-alert-modal {
 }
 .order-status-page-form [aria-invalid="true"],
 .order-status-page-form .search-input-wrap input[aria-invalid="true"],
-.order-status-form [aria-invalid="true"],
-.order-status-form .search-input-wrap input[aria-invalid="true"],
 .bday-signup-form [aria-invalid="true"],
 .restock-alert-form [aria-invalid="true"] {
   border-color: var(--error);
@@ -8388,7 +8298,6 @@ dialog.restock-alert-modal {
   .site-footer,
   .nav,
   .order-lookup-card,
-  .order-items-container,
   .order-status-header,
   .hero-actions,
   .btn,
@@ -10356,12 +10265,6 @@ html[data-yl-lang="es"] {
    market date" capture, rendered under the upcoming events list by main.js
    (eventInviteOrganizerHTML / eventEmailCaptureHTML). .events-market-alert-
    form's honeypot div reuses the shared .form-hp rule defined above. */
-.events-followup-panel {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid var(--hide);
-  text-align: center;
-}
 .events-invite-organizer {
   color: var(--paper-dim);
   /* `auto` inline margins on purpose: the fit-content rule near .cta-band
@@ -10966,7 +10869,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   content: "\2212";
 }
 
-.pdp-size-chart-wrap,
 .pdp-size-chart-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -11189,35 +11091,6 @@ body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-}
-
-.yl-compare-bar-items {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.yl-compare-bar-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  color: var(--paper);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  max-width: 200px;
-}
-
-.yl-compare-bar-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .yl-compare-bar-actions {
@@ -11981,11 +11854,6 @@ dialog.yl-compare-modal::backdrop {
   text-decoration: underline;
 }
 
-.section-cta-center {
-  text-align: center;
-  margin-top: var(--space-8);
-}
-
 /* .btn-row was used in the markup and defined nowhere: index.html's two
    closing buttons sat flush against each other. */
 .btn-row {
@@ -11993,13 +11861,6 @@ dialog.yl-compare-modal::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-}
-.btn-row-center {
-  justify-content: center;
-}
-
-.is-hidden-initially {
-  display: none;
 }
 
 /* =====================================================================
@@ -12037,9 +11898,7 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .card,
-  .pdp-card,
   .orders-card,
-  .order-card,
   .pdp-size-chart,
   .pdp-trust,
   .btn-outline,
@@ -12083,7 +11942,6 @@ dialog.yl-compare-modal::backdrop {
   .wish-btn,
   .pdp-wish-btn,
   .yl-buy-now,
-  .yl-checkout-btn,
   .yl-add-item,
   .card-compare-btn,
   .pdp-zoom-btn,
@@ -12115,13 +11973,11 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .card,
-  .pdp-card,
   .event-card,
   .review-card,
   .quote-card,
   .journal-card,
   .orders-card,
-  .order-card,
   .order-lookup-card,
   .countdown-card,
   .review-form-wrap,
@@ -12148,8 +12004,7 @@ dialog.yl-compare-modal::backdrop {
   .ticker-badge,
   .journal-tag,
   .journal-tag-pill,
-  .alt-points-badge,
-  .yl-compare-bar-chip {
+  .alt-points-badge {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;

@@ -74,7 +74,8 @@ import {
   markOrderStatusByPaymentIntent,
   markRefunded,
   normalizeLineItems,
-  recordOrderRow
+  recordOrderRow,
+  shortOrderRef
 } from "../state/orders.js";
 import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
@@ -783,10 +784,9 @@ export async function emailOwnerOrderNotice(session, env, ctx) {
 /* ------------------------------------------- first-party buyer confirmation */
 
 /** Short human-friendly order reference derived from the Stripe session id. */
-function shortOrderRef(sessionId) {
-  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
-  if (!clean) return "ORDER";
-  return `#${clean.slice(-8).toUpperCase()}`;
+function formatOrderRef(sessionId) {
+  const ref = shortOrderRef(sessionId);
+  return ref ? `#${ref}` : "ORDER";
 }
 
 /**
@@ -849,7 +849,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     /\/+$/,
     ""
   );
-  const ref = shortOrderRef(session && session.id);
+  const ref = formatOrderRef(session && session.id);
   const parsedLines = Array.isArray(items) && items.length ? describeLineItems(items) : null;
   const fallbackLines = parsedLines ? [] : metadataFallbackLines(session);
   const displayLines = parsedLines || fallbackLines;
