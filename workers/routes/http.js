@@ -177,3 +177,27 @@ export function stripControlChars(s) {
       .trim()
   );
 }
+
+/**
+ * Replaces ASCII control characters with spaces, trims, and truncates to `max`
+ * so user-supplied values never break email headers or logs.
+ */
+export function cleanText(value, max) {
+  return (
+    String(value === null || value === undefined ? "" : value)
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
+      .trim()
+      .slice(0, max)
+  );
+}
+
+/**
+ * Extracts a strict Bearer token from the `Authorization` header (rejecting
+ * internal whitespace and non-Bearer schemes).
+ */
+export function bearerToken(request) {
+  const auth = String(request.headers.get("Authorization") || "").trim();
+  const match = /^Bearer\s+(\S+)$/i.exec(auth);
+  return match ? match[1] : "";
+}

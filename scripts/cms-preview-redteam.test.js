@@ -982,6 +982,384 @@ runTest("admin/preview-templates.js contains zero dangerouslySetInnerHTML", () =
   assert(!src.includes("dangerouslySetInnerHTML"), "Must never use dangerouslySetInnerHTML");
 });
 
+// --- SECTION 10: SITE SETTINGS PARITY, WORKSHOP TICKETING & JOURNAL DRAFT ---
+console.log("\n10. Site Settings Section/Flag Parity, Workshop Ticketing & Journal Draft:");
+
+function findNodesByProp(node, propName, propValue) {
+  const matches = [];
+  if (!node || typeof node !== "object") return matches;
+  if (
+    node.props &&
+    Object.prototype.hasOwnProperty.call(node.props, propName) &&
+    (propValue === undefined || node.props[propName] === propValue)
+  ) {
+    matches.push(node);
+  }
+  if (Array.isArray(node.children)) {
+    node.children.forEach((child) => {
+      matches.push(...findNodesByProp(child, propName, propValue));
+    });
+  }
+  return matches;
+}
+
+runTest(
+  "ContentPreview covers all 11 top-level content sections in admin/config.yml with working tabs",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    assert(contentSingleton, "content singleton must exist in admin/config.yml");
+    const schemaSections = (contentSingleton.fields || []).map((f) => f.name);
+    assert(schemaSections.length >= 11, "Expected at least 11 top-level content sections");
+
+    const realContent = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+    );
+    const inst = new ContentPreview({ entry: { data: realContent } });
+    const allVdom = inst.render();
+
+    const tabs = findNodesByProp(allVdom, "data-section-tab");
+    const tabIds = tabs.map((t) => t.props["data-section-tab"]);
+    assert(tabIds.includes("all"), "ContentPreview must render an 'all' overview tab");
+
+    schemaSections.forEach((secName) => {
+      assert(
+        tabIds.includes(secName),
+        `ContentPreview must render a section tab for '${secName}' from admin/config.yml`
+      );
+      const rendered = findNodesByProp(allVdom, "data-content-section", secName);
+      assert.strictEqual(
+        rendered.length,
+        1,
+        `ContentPreview overview must render section '${secName}'`
+      );
+    });
+
+    // Clicking an individual tab filters down to just that section
+    const aboutTab = tabs.find((t) => t.props["data-section-tab"] === "about");
+    aboutTab.props.onClick();
+    const aboutOnlyVdom = inst.render();
+    const visibleSections = findNodesByProp(aboutOnlyVdom, "data-content-section").map(
+      (n) => n.props["data-content-section"]
+    );
+    assert.deepStrictEqual(
+      visibleSections,
+      ["about"],
+      "Selecting the About tab must display only the about section"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview reflects edits in all 11 sections and never shadows about.bioHeading",
+  () => {
+    const sample = {
+      site: { footerTagline: "Unique Footer Marker 101" },
+      home: {
+        heroTitle: "Unique Home Hero 102",
+        story: { title: "Home Story Heading Should Not Shadow Bio" }
+      },
+      about: {
+        heroTitle: "Unique About Hero 103",
+        bioHeading: "Unique Bio Heading 104",
+        bio: "Unique Bio Copy 105",
+        bioImage: "assets/img/unisex-tshirt.jpg",
+        secondaryImage: "assets/img/beard-salve.jpg",
+        community: { title: "Unique About Community 106", quote: "Unique Quote 107" },
+        closing: { title: "Unique About Closing 108" }
+      },
+      shop: { heroTitle: "Unique Shop Hero 109" },
+      events: { heroTitle: "Unique Events Hero 110" },
+      orders: { headline: "Unique Orders Headline 111", buttonText: "Send Magic Link 112" },
+      contact: { heroTitle: "Unique Contact Hero 113", email: "hi@example.com" },
+      faq: { heroTitle: "Unique FAQ Hero 114" },
+      journal: { title: "Unique Journal Title 115", backLabel: "Back Marker 116" },
+      search: {
+        chipsTitle: "Unique Search Title 117",
+        popularChips: [{ label: "Unique Chip 118", query: "salve" }]
+      },
+      legal: {
+        privacy: { intro: "Unique Privacy Intro 119", lastUpdated: "Dec 25, 2026" },
+        terms: { intro: "Unique Terms Intro 120" },
+        policies: { intro: "Unique Policies Intro 121" }
+      }
+    };
+    const inst = new ContentPreview({ entry: { data: sample } });
+    const text = extractText(inst.render());
+    [
+      "Unique Footer Marker 101",
+      "Unique Home Hero 102",
+      "Home Story Heading Should Not Shadow Bio",
+      "Unique About Hero 103",
+      "Unique Bio Heading 104",
+      "Unique Bio Copy 105",
+      "Unique About Community 106",
+      "Unique Quote 107",
+      "Unique About Closing 108",
+      "Unique Shop Hero 109",
+      "Unique Events Hero 110",
+      "Unique Orders Headline 111",
+      "Send Magic Link 112",
+      "Unique Contact Hero 113",
+      "hi@example.com",
+      "Unique FAQ Hero 114",
+      "Unique Journal Title 115",
+      "Back Marker 116",
+      "Unique Search Title 117",
+      "Unique Chip 118",
+      "Unique Privacy Intro 119",
+      "Unique Terms Intro 120",
+      "Unique Policies Intro 121"
+    ].forEach((needle) => {
+      assert(text.includes(needle), `ContentPreview must render '${needle}'`);
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders all 24 enable* flags plus showLiveStock from admin/config.yml with accurate on/off states",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const schemaFlags = (siteField.fields || [])
+      .filter((f) => f && (f.name.startsWith("enable") || f.name === "showLiveStock"))
+      .map((f) => f.name);
+    const enableOnly = schemaFlags.filter((n) => n.startsWith("enable"));
+    assert(enableOnly.length >= 24, "Expected at least 24 enable* flags in admin/config.yml");
+
+    // All ON
+    const allOnSite = {};
+    schemaFlags.forEach((k) => {
+      allOnSite[k] = true;
+    });
+    const vdomOn = new ContentPreview({ entry: { data: { site: allOnSite } } }).render();
+    schemaFlags.forEach((flagKey) => {
+      const nodes = findNodesByProp(vdomOn, "data-flag-key", flagKey);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render switch pill for '${flagKey}'`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        "true",
+        `Switch '${flagKey}' must report on when set to true`
+      );
+    });
+
+    // All OFF
+    const allOffSite = {};
+    schemaFlags.forEach((k) => {
+      allOffSite[k] = false;
+    });
+    const vdomOff = new ContentPreview({ entry: { data: { site: allOffSite } } }).render();
+    schemaFlags.forEach((flagKey) => {
+      const nodes = findNodesByProp(vdomOff, "data-flag-key", flagKey);
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        "false",
+        `Switch '${flagKey}' must report off when set to false`
+      );
+      assert(
+        String(nodes[0].props.className || "").includes("is-muted"),
+        `Switch '${flagKey}' must have is-muted class when off`
+      );
+    });
+  }
+);
+
+runTest(
+  "EventsPreview renders all workshop ticketing states, endDate ranges, and sanitized images",
+  () => {
+    const inst = new EventsPreview({
+      getAsset: (p) => ({ url: "/resolved/" + p }),
+      entry: {
+        data: {
+          upcoming: [
+            {
+              name: "Autumn Weekend Market",
+              date: "2026-10-17",
+              endDate: "2026-10-18",
+              image: "assets/img/market.jpg",
+              imageAlt: "Outdoor market table"
+            }
+          ],
+          workshops: [
+            {
+              name: "Sold Out Salve Class",
+              date: "2026-11-01",
+              price: 45,
+              spots: 0,
+              image: "assets/img/salve-class.jpg",
+              imageAlt: "Salve pouring jars"
+            },
+            {
+              name: "Low Stock Soak Class",
+              date: "2026-11-08",
+              endDate: "2026-11-09",
+              dateLabel: "Sun Nov 8",
+              price: 55,
+              spots: 3
+            },
+            {
+              name: "Final Spot Class",
+              date: "2026-11-12",
+              price: 40,
+              spots: 1
+            },
+            {
+              name: "Open Spots Class",
+              date: "2026-11-15",
+              price: 60,
+              spots: 12
+            },
+            {
+              name: "External Ticket Class",
+              date: "2026-11-22",
+              price: 35,
+              ticketUrl: "https://square.link/u/workshop"
+            },
+            {
+              name: "Coming Soon Blank Spots",
+              date: "2026-11-29",
+              price: 50,
+              spots: ""
+            },
+            {
+              name: "Evil Image Workshop",
+              date: "2026-12-06",
+              image: "javascript:alert(1)"
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const cards = findNodesByClass(vdom, "cms-event-card");
+    const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
+
+    // Upcoming multi-day market + resolved image
+    const marketCard = cardByName("Autumn Weekend Market");
+    assert(
+      extractText(marketCard).includes("2026-10-17 – 2026-10-18"),
+      "Multi-day date range rendered"
+    );
+    const marketImgs = findNodesByType(marketCard, "img");
+    assert.strictEqual(marketImgs.length, 1, "Market image thumbnail rendered");
+    assert.strictEqual(marketImgs[0].props.src, "/resolved/assets/img/market.jpg");
+    assert.strictEqual(marketImgs[0].props.alt, "Outdoor market table");
+
+    // Sold Out (spots === 0)
+    const soldOutCard = cardByName("Sold Out Salve Class");
+    assert(extractText(soldOutCard).includes("Sold Out"), "spots: 0 renders Sold Out button");
+    assert(extractText(soldOutCard).includes("Sold out"), "spots: 0 renders Sold out notice");
+    assert(
+      !extractText(soldOutCard).includes("Buy Tickets"),
+      "spots: 0 must not render Buy Tickets"
+    );
+    const soldOutImgs = findNodesByType(soldOutCard, "img");
+    assert.strictEqual(soldOutImgs[0].props.src, "/resolved/assets/img/salve-class.jpg");
+    assert.strictEqual(soldOutImgs[0].props.alt, "Salve pouring jars");
+
+    // Low stock (spots === 3) + endDate appended to dateLabel
+    const lowStockCard = cardByName("Low Stock Soak Class");
+    assert(
+      extractText(lowStockCard).includes("Only 3 spots left"),
+      "spots: 3 renders low-stock notice"
+    );
+    assert(
+      extractText(lowStockCard).includes("Buy Tickets — $55"),
+      "spots: 3 renders Buy Tickets CTA"
+    );
+    assert(
+      extractText(lowStockCard).includes("2026-11-09"),
+      "endDate rendered alongside dateLabel"
+    );
+
+    // Singular low stock (spots === 1)
+    const oneSpotCard = cardByName("Final Spot Class");
+    assert(extractText(oneSpotCard).includes("Only 1 spot left"), "spots: 1 uses singular 'spot'");
+    assert(
+      extractText(oneSpotCard).includes("Buy Tickets — $40"),
+      "spots: 1 renders Buy Tickets CTA"
+    );
+
+    // Normal stock (spots === 12)
+    const openCard = cardByName("Open Spots Class");
+    assert(
+      extractText(openCard).includes("Buy Tickets — $60"),
+      "spots: 12 renders Buy Tickets CTA"
+    );
+    assert(!extractText(openCard).includes("Only 12"), "spots: 12 does not show low-stock warning");
+
+    // External ticketUrl
+    const extCard = cardByName("External Ticket Class");
+    assert(
+      extractText(extCard).includes("Get Tickets — $35"),
+      "Valid ticketUrl renders Get Tickets CTA"
+    );
+
+    // Blank spots -> Tickets coming soon
+    const soonCard = cardByName("Coming Soon Blank Spots");
+    assert(
+      extractText(soonCard).includes("Tickets coming soon"),
+      "Blank spots renders Tickets coming soon"
+    );
+    assert(
+      !extractText(soonCard).includes("Sold Out") && !extractText(soonCard).includes("Buy Tickets"),
+      "Blank spots must never render Sold Out or Buy Tickets"
+    );
+
+    // Malicious image URL sanitized
+    const evilCard = cardByName("Evil Image Workshop");
+    const evilImgs = findNodesByType(evilCard, "img");
+    assert.strictEqual(evilImgs.length, 1);
+    assert(
+      !String(evilImgs[0].props.src || "")
+        .toLowerCase()
+        .includes("javascript:"),
+      "Malicious workshop image URL must be sanitized"
+    );
+  }
+);
+
+runTest(
+  "JournalPreview renders Draft banner when data.draft is true and omits it otherwise",
+  () => {
+    const draftVdom = new JournalPreview({
+      entry: { data: { title: "Unfinished Draft", draft: true, content: "Still writing..." } }
+    }).render();
+    const draftBanners = findNodesByClass(draftVdom, "cms-banner-draft");
+    assert.strictEqual(draftBanners.length, 1, "Draft post must render cms-banner-draft banner");
+    const bannerText = extractText(draftBanners[0]);
+    assert(bannerText.includes("Draft"), "Draft banner must state Draft");
+    assert(
+      bannerText.includes("RSS") && bannerText.includes("sitemap"),
+      "Draft banner must explain visibility exclusion"
+    );
+
+    const pubFalseVdom = new JournalPreview({
+      entry: { data: { title: "Published Post", draft: false, content: "Live!" } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubFalseVdom, "cms-banner-draft").length,
+      0,
+      "draft: false must omit Draft banner"
+    );
+
+    const pubAbsentVdom = new JournalPreview({
+      entry: { data: { title: "Legacy Published Post", content: "Live!" } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubAbsentVdom, "cms-banner-draft").length,
+      0,
+      "Absent draft field must omit Draft banner"
+    );
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
