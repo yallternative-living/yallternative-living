@@ -698,6 +698,9 @@
   var inventorySortLowBtn = document.getElementById("inventory-sort-low");
   var inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
   var copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
+  var actionsMenuEl = document.getElementById("fulfillment-actions-menu");
+  var moreMenuBtn = document.getElementById("fulfillment-more-btn");
+  var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
@@ -1234,11 +1237,26 @@
     }
   }
 
+  function isHeaderMenuOpen() {
+    return Boolean(actionsMenuEl && actionsMenuEl.classList.contains("is-open"));
+  }
+
+  function setHeaderMenuOpen(open, restoreFocus) {
+    if (!actionsMenuEl || !moreMenuBtn) return;
+    var next = Boolean(open);
+    actionsMenuEl.classList.toggle("is-open", next);
+    moreMenuBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (!next && restoreFocus && isElementVisible(moreMenuBtn)) {
+      moreMenuBtn.focus();
+    }
+  }
+
   function switchTab(nextTab, shouldFocus) {
     if (nextTab !== "unfulfilled" && nextTab !== "all" && nextTab !== "inventory") {
       return;
     }
     if (nextTab === activeTab && !shouldFocus) return;
+    setHeaderMenuOpen(false, false);
     activeTab = nextTab;
     if (filterInput) filterInput.value = "";
     if (filterCountEl) filterCountEl.textContent = "";
@@ -1272,6 +1290,7 @@
 
   function closeWorkspace() {
     if (!workspace || !isOpen) return;
+    setHeaderMenuOpen(false, false);
     isOpen = false;
     workspace.hidden = true;
     setBackgroundInert(false);
@@ -1993,7 +2012,7 @@
       tr.setAttribute("data-available", String(available));
       tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
-        '<th scope="row">' +
+        '<th scope="row" class="inventory-cell inventory-cell--product">' +
         '<span class="inventory-product-name">' +
         escapeHtml(name) +
         "</span>" +
@@ -2001,7 +2020,7 @@
         escapeHtml(productId) +
         "</span>" +
         "</th>" +
-        "<td>" +
+        '<td class="inventory-cell inventory-cell--onhand" data-label="On Hand">' +
         '<form class="inventory-edit-form" novalidate>' +
         '<input type="number" name="onHand" class="inventory-input" min="0" max="10000" step="1" inputmode="numeric" value="' +
         escapeHtml(String(onHand)) +
@@ -2022,22 +2041,22 @@
         escapeHtml(feedbackId) +
         '" class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
         "</td>" +
-        '<td><span class="inventory-count inventory-count--reserved">' +
+        '<td class="inventory-cell inventory-cell--reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
         escapeHtml(String(reserved)) +
         "</span></td>" +
-        '<td><span class="inventory-count inventory-available-badge ' +
+        '<td class="inventory-cell inventory-cell--available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
         inventoryBadgeClass(available) +
         '">' +
         escapeHtml(formatInventoryAvailableBadge(available)) +
         "</span></td>" +
-        "<td>" +
+        '<td class="inventory-cell inventory-cell--waitlist" data-label="Waitlist">' +
         (restockWaiting > 0
           ? '<span class="inventory-waitlist-badge">' +
             escapeHtml(String(restockWaiting)) +
             " waiting</span>"
           : '<span class="inventory-waitlist-none">—</span>') +
         "</td>" +
-        '<td class="inventory-updated">' +
+        '<td class="inventory-cell inventory-cell--updated inventory-updated" data-label="Updated">' +
         escapeHtml(updated) +
         "</td>";
 
@@ -2584,9 +2603,36 @@
       });
     }
 
+    if (moreMenuBtn && actionsMenuEl) {
+      moreMenuBtn.addEventListener("click", function (event) {
+        event.stopPropagation();
+        setHeaderMenuOpen(!isHeaderMenuOpen(), false);
+      });
+    }
+
+    if (secondaryActionsEl) {
+      secondaryActionsEl.addEventListener("click", function () {
+        if (isHeaderMenuOpen()) {
+          setHeaderMenuOpen(false, false);
+        }
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      if (!isHeaderMenuOpen()) return;
+      if (actionsMenuEl && !actionsMenuEl.contains(event.target)) {
+        setHeaderMenuOpen(false, false);
+      }
+    });
+
     document.addEventListener("keydown", function (event) {
       if (!isOpen) return;
       if (event.key === "Escape") {
+        if (isHeaderMenuOpen()) {
+          event.preventDefault();
+          setHeaderMenuOpen(false, true);
+          return;
+        }
         event.preventDefault();
         closeWorkspace();
         return;

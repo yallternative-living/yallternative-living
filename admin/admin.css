@@ -149,11 +149,12 @@ button[data-label="Sign In Using Access Token"]:focus-visible {
    toolbar buttons. Styled in warm brand tones rather than stock blue. */
 .fulfillment-link {
   position: fixed;
-  bottom: 14px;
-  left: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
   z-index: 10000;
   display: inline-flex;
   align-items: center;
+  box-sizing: border-box;
   gap: 8px;
   background: #231d19;
   color: #f4ece1;
@@ -223,11 +224,12 @@ html[data-theme="light"] .fulfillment-link {
    open the guide in a new tab without abandoning unsaved changes. */
 .admin-help-link {
   position: fixed;
-  bottom: 60px;
-  left: 14px;
+  bottom: calc(60px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
   z-index: 10000;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   min-height: 38px;
   padding: 8px 16px;
@@ -268,29 +270,64 @@ html[data-theme="light"] .fulfillment-link {
 }
 
 .admin-help-link[data-cms-view="editor"] {
-  bottom: 8px;
-  left: 12px;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
   min-height: 32px;
   padding: 5px 12px;
   font-size: 12px;
   line-height: 1.2;
 }
 
-/* Persistent publish status bar & "Publish Now" button: anchored bottom-right
-   (opposite Orders & Fulfillment) and shown whenever saved cms/* edits are
-   waiting to batch-publish, actively publishing, or stopped by a site check.
-   Switches to a compact horizontal bar inside entry editors so progress and
-   failure annotations stay visible without covering form fields. */
-.publish-now-control {
+/* Shared bottom-right overlay dock: groups validation banners (.cms-banner-stack)
+   above the publish status bar (#publish-now-control) in a single flex column so
+   multi-line publish errors automatically push banners upward without overlap. */
+.cms-overlay-dock {
   position: fixed;
-  bottom: 14px;
-  right: 14px;
-  z-index: 10000;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  z-index: 10001;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(
+    380px,
+    calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  max-height: calc(
+    100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px) - 28px
+  );
+  pointer-events: none;
+}
+
+.cms-overlay-dock[data-cms-view="editor"] {
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  max-width: calc(
+    100vw - 92px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+  );
+  max-height: calc(
+    100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px) - 16px
+  );
+}
+
+/* Persistent publish status bar & "Publish Now" button: anchored bottom-right
+   inside .cms-overlay-dock and shown whenever saved cms/* edits are waiting to
+   batch-publish, actively publishing, or stopped by a site check. Switches to a
+   compact horizontal bar inside entry editors so progress and failure annotations
+   stay visible without covering form fields. */
+.publish-now-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: min(
+    360px,
+    calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
   pointer-events: none;
   font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
@@ -304,10 +341,7 @@ html[data-theme="light"] .fulfillment-link {
 }
 
 .publish-now-control[data-cms-view="editor"] {
-  bottom: 8px;
-  right: 12px;
-  left: auto;
-  max-width: calc(100vw - 92px);
+  max-width: 100%;
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
@@ -464,27 +498,23 @@ html[data-theme="light"] .fulfillment-link {
 }
 
 .cms-banner-stack {
-  position: fixed;
-  bottom: 14px;
-  right: 14px;
-  z-index: 10001;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 24px));
+  width: 100%;
+  max-width: min(
+    380px,
+    calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
   pointer-events: none;
 }
 
-body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])) .cms-banner-stack {
-  bottom: 68px;
-}
-
-body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])):has(
-    #publish-now-status:not([hidden])
-  )
-  .cms-banner-stack {
-  bottom: 150px;
+.cms-banner-stack:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 .cms-validation-banner {
@@ -533,6 +563,10 @@ body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])):has(
 
 .cms-error-card__dismiss {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   background: rgba(255, 255, 255, 0.12);
   color: #ffecee;
   border: 1px solid rgba(255, 255, 255, 0.24);
@@ -612,14 +646,6 @@ body:has(#publish-now-control:not([hidden]):not([data-cms-view="editor"])):has(
     opacity: 0.4;
     transform: scale(0.75);
   }
-}
-
-body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]) .cms-banner-stack,
-body:has(#publish-now-control:not([hidden])[data-cms-view="editor"]):has(
-    #publish-now-status:not([hidden])
-  )
-  .cms-banner-stack {
-  bottom: 58px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -855,6 +881,21 @@ html[data-theme="light"] .fulfillment-workspace {
 }
 
 .fulfillment-workspace__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.fulfillment-actions-menu {
+  display: contents;
+}
+
+.fulfillment-btn.fulfillment-more-btn {
+  display: none;
+}
+
+.fulfillment-secondary-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1789,7 +1830,9 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 @media print {
+  .fulfillment-link,
   .admin-help-link,
+  .cms-overlay-dock,
   .publish-now-control {
     display: none !important;
   }
@@ -1797,54 +1840,89 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 @media (max-width: 768px) {
   .fulfillment-link {
-    bottom: 64px;
-    left: 12px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .admin-help-link {
-    bottom: 64px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: auto;
-    right: 12px;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .admin-help-link[data-cms-view="collection-list"],
   .admin-help-link[data-cms-view="tab-bar"],
   body:has(#publish-now-control[data-cms-view="workflow"]) .admin-help-link {
-    bottom: 64px;
-    left: 12px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
     right: auto;
-    min-height: 32px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 5px 12px;
     font-size: 12px;
     line-height: 1.2;
   }
 
   .admin-help-link[data-cms-view="editor"] {
-    bottom: 8px;
-    left: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
     right: auto;
+    min-width: 44px;
+    min-height: 44px;
   }
 
-  .publish-now-control {
-    bottom: 64px;
-    right: 12px;
+  .cms-overlay-dock {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    max-width: calc(
+      100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+    max-height: calc(
+      100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 72px
+    );
   }
 
-  .publish-now-control[data-cms-view="home"] {
-    bottom: 110px;
+  .cms-overlay-dock[data-cms-view="home"] {
+    bottom: calc(116px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    max-height: calc(
+      100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 124px
+    );
+  }
+
+  .cms-overlay-dock[data-cms-view="collection-list"],
+  .cms-overlay-dock[data-cms-view="tab-bar"],
+  .cms-overlay-dock[data-cms-view="workflow"] {
+    max-width: calc(
+      100vw - 88px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+  }
+
+  .cms-overlay-dock[data-cms-view="editor"] {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    max-width: calc(
+      100vw - 80px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+    max-height: calc(
+      100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 16px
+    );
   }
 
   .publish-now-control[data-cms-view="collection-list"],
   .publish-now-control[data-cms-view="tab-bar"],
   .publish-now-control[data-cms-view="workflow"] {
-    max-width: calc(100vw - 88px);
+    max-width: 100%;
   }
 
   .publish-now-control[data-cms-view="editor"] {
-    bottom: 8px;
-    right: 8px;
-    left: auto;
-    max-width: calc(100vw - 80px);
+    max-width: 100%;
     flex-wrap: wrap;
   }
 
@@ -1857,59 +1935,21 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     max-width: 100%;
   }
 
-  .publish-now-btn {
-    min-height: 42px;
+  .publish-now-btn,
+  .publish-now-control[data-cms-view="editor"] .publish-now-btn {
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    justify-content: center;
+  }
+
+  .cms-error-card__dismiss {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .cms-banner-stack {
-    right: 12px;
-  }
-
-  .cms-banner-stack[data-cms-view="home"] {
-    bottom: 110px;
-  }
-
-  .cms-banner-stack[data-cms-view="collection-list"],
-  .cms-banner-stack[data-cms-view="tab-bar"],
-  .cms-banner-stack[data-cms-view="workflow"] {
-    bottom: 104px;
-  }
-
-  .cms-banner-stack[data-cms-view="editor"] {
-    bottom: 48px;
-  }
-
-  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="home"] {
-    bottom: 160px;
-  }
-
-  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="collection-list"],
-  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="tab-bar"],
-  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="workflow"] {
-    bottom: 114px;
-  }
-
-  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="editor"] {
-    bottom: 58px;
-  }
-
-  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
-    .cms-banner-stack[data-cms-view="home"] {
-    bottom: 222px;
-  }
-
-  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
-    .cms-banner-stack[data-cms-view="collection-list"],
-  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
-    .cms-banner-stack[data-cms-view="tab-bar"],
-  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
-    .cms-banner-stack[data-cms-view="workflow"] {
-    bottom: 196px;
-  }
-
-  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
-    .cms-banner-stack[data-cms-view="editor"] {
-    bottom: 132px;
+    max-width: 100%;
   }
 
   .cms-validation-banner {
@@ -1937,11 +1977,88 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .fulfillment-workspace__header {
-    padding: 12px 14px;
+    position: relative;
+    z-index: 20;
+    padding: 10px 12px;
+    gap: 8px 10px;
+  }
+
+  .fulfillment-workspace__title-group h1 {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .fulfillment-workspace__summary {
+    margin-top: 2px;
+    font-size: 12px;
+  }
+
+  .fulfillment-workspace__actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .fulfillment-actions-menu {
+    display: block;
+    position: relative;
+  }
+
+  .fulfillment-btn.fulfillment-more-btn {
+    display: inline-flex;
+  }
+
+  .fulfillment-secondary-actions {
+    display: none;
+  }
+
+  .fulfillment-actions-menu.is-open .fulfillment-secondary-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    min-width: 210px;
+    max-width: calc(100vw - 24px);
+    padding: 6px;
+    background: var(--fw-surface);
+    border: 1px solid var(--fw-border);
+    border-radius: 8px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    box-sizing: border-box;
+  }
+
+  .fulfillment-actions-menu.is-open .fulfillment-secondary-actions .fulfillment-btn {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .fulfillment-btn,
+  .fulfillment-btn--ghost,
+  .fulfillment-tab,
+  .fulfillment-chip,
+  .fulfillment-filter-input,
+  .fulfillment-workspace .btn-copy-email,
+  .fulfillment-workspace .btn-print-slip,
+  .fulfillment-workspace .inventory-step-btn,
+  .fulfillment-workspace .inventory-input,
+  .fulfillment-workspace .inventory-save-btn,
+  .fulfillment-workspace .fulfillment-inline-recovery-btn,
+  .fulfillment-workspace .btn-retry {
+    min-height: 44px;
+    min-width: 44px;
+    box-sizing: border-box;
+  }
+
+  .fulfillment-workspace__actions .fulfillment-btn--ghost {
+    padding: 6px 11px;
   }
 
   .fulfillment-workspace__body {
-    padding: 14px;
+    padding: 12px;
   }
 
   .fulfillment-workspace .fulfillment-form {
@@ -1955,24 +2072,175 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     flex: 0 0 auto;
     width: 100%;
     min-height: 44px;
+    min-width: 44px;
+  }
+
+  .fulfillment-filter-input,
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .inventory-input {
+    font-size: 16px;
   }
 
   .fulfillment-tabs {
-    padding: 0 12px;
+    padding: 0 10px;
+  }
+
+  .fulfillment-tab {
+    padding: 10px 12px;
   }
 
   .fulfillment-filter-bar {
-    padding: 10px 14px;
+    padding: 8px 12px;
+    gap: 8px;
   }
 
-  .fulfillment-workspace .inventory-table th,
-  .fulfillment-workspace .inventory-table td {
-    padding: 9px 10px;
+  .fulfillment-status-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
   }
 
-  .fulfillment-workspace .inventory-input,
+  .fulfillment-status-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fulfillment-chip {
+    flex-shrink: 0;
+    padding: 6px 14px;
+  }
+
+  .fulfillment-filter-controls {
+    gap: 8px;
+  }
+
+  .fulfillment-filter-input {
+    flex: 1 1 150px;
+  }
+
+  .fulfillment-workspace .btn-copy-email {
+    padding: 6px 12px;
+  }
+
+  .fulfillment-workspace .btn-print-slip {
+    padding: 6px 12px;
+  }
+
+  /* Responsive stacked Live Inventory cards below 600px */
+  .fulfillment-workspace .inventory-table-wrap {
+    overflow-x: visible;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .fulfillment-workspace .inventory-table,
+  .fulfillment-workspace .inventory-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .fulfillment-workspace .inventory-table caption {
+    display: block;
+    padding: 0 0 8px;
+    border-bottom: none;
+  }
+
+  .fulfillment-workspace .inventory-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .fulfillment-workspace .inventory-table tbody tr.inventory-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+    background: var(--fw-surface);
+    border: 1px solid var(--fw-border);
+    border-radius: 10px;
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .fulfillment-workspace .inventory-table tbody tr.inventory-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .fulfillment-workspace .inventory-table tbody tr.inventory-row[hidden] {
+    display: none !important;
+  }
+
+  .fulfillment-workspace .inventory-table tbody th.inventory-cell--product,
+  .fulfillment-workspace .inventory-table tbody tr:last-child th.inventory-cell--product {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 0 0 8px;
+    border-bottom: 1px solid var(--fw-border);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .fulfillment-workspace .inventory-table tbody td.inventory-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: none;
+    background: var(--fw-surface-alt);
+    border-radius: 6px;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .fulfillment-workspace .inventory-table tbody td.inventory-cell::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--fw-muted);
+  }
+
+  .fulfillment-workspace .inventory-table tbody td.inventory-cell--onhand {
+    grid-column: 1 / -1;
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+  }
+
+  .fulfillment-workspace .inventory-edit-form {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .fulfillment-workspace .inventory-input {
+    flex: 1 1 84px;
+    width: auto;
+    min-width: 64px;
+  }
+
+  .fulfillment-workspace .inventory-step-btn {
+    padding: 6px 12px;
+  }
+
   .fulfillment-workspace .inventory-save-btn {
-    min-height: 40px;
+    flex: 1 0 auto;
+    padding: 6px 14px;
   }
 }
 

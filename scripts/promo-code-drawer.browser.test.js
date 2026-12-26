@@ -1040,6 +1040,209 @@ async function run() {
       );
       await page.close();
     }
+
+    // ------------------------------------------------------------------
+    // 11. Mobile 390x844 scroll-padding-bottom, zero focus occlusion, and focus recovery
+    // ------------------------------------------------------------------
+    console.log("\n[11] Mobile 390x844 promo banner scroll-padding & keyboard focus recovery");
+    {
+      state.promos.BDAY5 = { kind: "amount", amountOffCents: 500, minimumAmountCents: 2000 };
+      const page = await newPage(browser, base, state, 390);
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+      await page.goto(base + "/shop.html?promo=BDAY5", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
+
+      const aloneMetrics = await page.evaluate(() => {
+        const htmlStyle = getComputedStyle(document.documentElement);
+        const spb = parseFloat(htmlStyle.scrollPaddingBottom) || 0;
+        const propH = document.documentElement.style.getPropertyValue("--promo-banner-h").trim();
+        const banner = document.getElementById("yl-promo-banner");
+        const bRect = banner.getBoundingClientRect();
+        const clearanceNeeded = window.innerHeight - bRect.top;
+
+        // Scroll to top, then scroll a below-the-fold control into view at block:"end"
+        // (which respects html scroll-padding-bottom) and focus it
+        window.scrollTo({ top: 0, behavior: "instant" });
+        const candidates = Array.from(
+          document.querySelectorAll("main a[href], main button:not(:disabled)")
+        ).filter((el) => {
+          if (banner.contains(el)) return false;
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            r.height < 160 &&
+            r.left >= 0 &&
+            r.right <= window.innerWidth &&
+            r.top > window.innerHeight
+          );
+        });
+        const target = candidates[Math.min(candidates.length - 1, 6)] || candidates[0];
+        let fullyObscured = false;
+        let targetRect = null;
+        if (target) {
+          target.scrollIntoView({ block: "end", behavior: "instant" });
+          target.focus({ preventScroll: true });
+          const r = target.getBoundingClientRect();
+          const bNow = banner.getBoundingClientRect();
+          targetRect = { top: r.top, bottom: r.bottom, bannerTop: bNow.top };
+          fullyObscured = r.top >= bNow.top && r.bottom <= bNow.bottom;
+        }
+        return {
+          spb,
+          propH,
+          clearanceNeeded,
+          hasTarget: !!target,
+          fullyObscured,
+          targetRect
+        };
+      });
+      check(
+        "11: mobile 390x844 #yl-promo-banner alone sets --promo-banner-h, reserves scroll-padding-bottom, and avoids full focus occlusion",
+        parseFloat(aloneMetrics.propH) > 0 &&
+          aloneMetrics.spb >= aloneMetrics.clearanceNeeded &&
+          aloneMetrics.hasTarget &&
+          !aloneMetrics.fullyObscured,
+        JSON.stringify(aloneMetrics)
+      );
+
+      // Keyboard Enter on Dismiss recovers focus off document.body, clears --promo-banner-h, and announces dismissal
+      await page.evaluate(() => {
+        const outside = document.querySelector(".cart-toggle") || document.querySelector("main a");
+        if (outside) outside.focus();
+        const dismiss = document.querySelector("#yl-promo-banner .yl-promo-banner-dismiss");
+        if (dismiss) dismiss.focus();
+      });
+      await page.keyboard.press("Enter");
+      const afterDismissKey = await page.evaluate(() => {
+        const liveNodes = Array.from(
+          document.querySelectorAll('[data-yl-live-announcer], [role="status"], [aria-live]')
+        ).map((n) => (n.textContent || "").trim());
+        return {
+          bannerPresent: !!document.getElementById("yl-promo-banner"),
+          activeTag: document.activeElement?.tagName || "",
+          activeIsBody:
+            !document.activeElement ||
+            document.activeElement === document.body ||
+            document.activeElement === document.documentElement,
+          propH: document.documentElement.style.getPropertyValue("--promo-banner-h").trim(),
+          announcedDismiss: liveNodes.some((t) => t.includes("Promo banner dismissed"))
+        };
+      });
+      check(
+        "11: pressing Enter on .yl-promo-banner-dismiss recovers focus off body, clears --promo-banner-h, and announces dismissal",
+        !afterDismissKey.bannerPresent &&
+          !afterDismissKey.activeIsBody &&
+          afterDismissKey.propH === "" &&
+          afterDismissKey.announcedDismiss,
+        JSON.stringify(afterDismissKey)
+      );
+      await page.close();
+
+      // Stacked state: PDP 390x844 with #yl-promo-banner above .pdp-sticky-bar.is-visible
+      const pdpPage = await newPage(browser, base, state, 390);
+      await pdpPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+      await pdpPage.goto(base + "/products/backroad-soak.html?promo=BDAY5", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await pdpPage.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
+      await pdpPage.evaluate(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+      });
+      await pdpPage.waitForSelector(".pdp-sticky-bar.is-visible", { visible: true, timeout: 5000 });
+
+      const stackedMetrics = await pdpPage.evaluate(() => {
+        const htmlStyle = getComputedStyle(document.documentElement);
+        const spb = parseFloat(htmlStyle.scrollPaddingBottom) || 0;
+        const promoH = document.documentElement.style.getPropertyValue("--promo-banner-h").trim();
+        const stickyH = document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim();
+        const banner = document.getElementById("yl-promo-banner");
+        const sticky = document.querySelector(".pdp-sticky-bar.is-visible");
+        const bRect = banner.getBoundingClientRect();
+        const sRect = sticky.getBoundingClientRect();
+        const combinedTop = Math.min(bRect.top, sRect.top);
+        const clearanceNeeded = window.innerHeight - combinedTop;
+
+        // Focus a control near the bottom of main using scrollIntoView({ block: "end", behavior: "instant" })
+        // so scroll-padding-bottom clears both .pdp-sticky-bar.is-visible and #yl-promo-banner
+        const candidates = Array.from(
+          document.querySelectorAll("main a[href], main button:not(:disabled)")
+        ).filter((el) => {
+          if (banner.contains(el) || sticky.contains(el)) return false;
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            r.height < 160 &&
+            r.left >= 0 &&
+            r.right <= window.innerWidth
+          );
+        });
+        const target = candidates[candidates.length - 1] || candidates[0];
+        let fullyObscured = false;
+        let targetRect = null;
+        if (target) {
+          target.scrollIntoView({ block: "end", behavior: "instant" });
+          target.focus({ preventScroll: true });
+          const r = target.getBoundingClientRect();
+          const bNow = banner.getBoundingClientRect();
+          const sNow = sticky.getBoundingClientRect();
+          const topBarEdge = Math.min(bNow.top, sNow.top);
+          targetRect = { top: r.top, bottom: r.bottom, topBarEdge };
+          fullyObscured = r.top >= topBarEdge;
+        }
+        return {
+          spb,
+          promoH,
+          stickyH,
+          clearanceNeeded,
+          hasTarget: !!target,
+          fullyObscured,
+          targetRect
+        };
+      });
+      check(
+        "11: mobile 390x844 PDP #yl-promo-banner stacked above .pdp-sticky-bar.is-visible reserves combined scroll-padding-bottom and avoids full focus occlusion",
+        parseFloat(stackedMetrics.promoH) > 0 &&
+          parseFloat(stackedMetrics.stickyH) > 0 &&
+          stackedMetrics.spb >= stackedMetrics.clearanceNeeded &&
+          stackedMetrics.hasTarget &&
+          !stackedMetrics.fullyObscured,
+        JSON.stringify(stackedMetrics)
+      );
+
+      // Keyboard Enter on Remove recovers focus off document.body and clears --promo-banner-h
+      await pdpPage.evaluate(() => {
+        const outside = document.querySelector(".cart-toggle") || document.querySelector("main a");
+        if (outside) outside.focus();
+        const removeBtn = document.querySelector("#yl-promo-banner .yl-promo-banner-remove");
+        if (removeBtn) removeBtn.focus();
+      });
+      await pdpPage.keyboard.press("Enter");
+      const afterRemoveKey = await pdpPage.evaluate(() => ({
+        bannerPresent: !!document.getElementById("yl-promo-banner"),
+        activeTag: document.activeElement?.tagName || "",
+        activeIsBody:
+          !document.activeElement ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement,
+        propH: document.documentElement.style.getPropertyValue("--promo-banner-h").trim(),
+        staged: sessionStorage.getItem("yl_pending_welcome_promo")
+      }));
+      check(
+        "11: pressing Enter on .yl-promo-banner-remove recovers focus off body and clears --promo-banner-h",
+        !afterRemoveKey.bannerPresent &&
+          !afterRemoveKey.activeIsBody &&
+          afterRemoveKey.propH === "" &&
+          afterRemoveKey.staged === null,
+        JSON.stringify(afterRemoveKey)
+      );
+      await pdpPage.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
