@@ -679,8 +679,24 @@
             <input type="search" id="reviewSearchInput" name="review_search" placeholder="Search reviews (e.g. salve, soak, bug)..." autocomplete="off">
           </div>
         </div>
+        <div class="reviews-select-group">
+          <label for="reviewProductFilter" class="sr-only">Filter reviews by product</label>
+          <select id="reviewProductFilter" name="review_product_filter" class="reviews-select">
+            <option value="all">All products</option>
+          </select>
+          <label for="reviewSortSelect" class="sr-only">Sort reviews</label>
+          <select id="reviewSortSelect" name="review_sort" class="reviews-select">
+            <option value="newest">Sort: Newest first</option>
+            <option value="highest">Sort: Highest rated</option>
+            <option value="lowest">Sort: Lowest rated</option>
+            <option value="photos">Sort: With photos first</option>
+          </select>
+        </div>
+        <a class="reviews-write-link" href="#write-a-review">Write a review</a>
+      </div>
+      <div class="reviews-toolbar reviews-hub-chips">
         <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">
-          <!-- main.js rebuilds this row from the real star distribution, so
+          <!-- reviews-engine.js rebuilds this row from the real star distribution, so
                every level shows with its true count and an empty one is
                visibly empty rather than missing (live audit L2). These are
                the no-JS fallback. -->
@@ -690,8 +706,8 @@
           <button class="filter-pill" type="button" data-rating="3" aria-pressed="false">3★</button>
           <button class="filter-pill" type="button" data-rating="2" aria-pressed="false">2★</button>
           <button class="filter-pill" type="button" data-rating="1" aria-pressed="false">1★</button>
+          <button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>
         </div>
-        <a class="reviews-write-link" href="#write-a-review">Write a review</a>
       </div>
 
       <!-- Live Count Announcement -->

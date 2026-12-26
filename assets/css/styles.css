@@ -2635,6 +2635,70 @@ section {
   gap: 8px;
 }
 
+.reviews-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.reviews-hub-chips {
+  margin-top: -8px;
+}
+
+.reviews-select-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.reviews-select {
+  appearance: auto;
+  background: var(--ink-2);
+  color: var(--paper);
+  border: 1px solid var(--control-border);
+  border-radius: 20px;
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  min-height: 36px;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--whiskey);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .reviews-select {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+.filter-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.pdp-reviews-distribution {
+  margin-top: 16px;
+}
+
+.pdp-reviews-controls {
+  margin-bottom: 20px;
+}
+
 .review-card-top {
   display: flex;
   align-items: center;

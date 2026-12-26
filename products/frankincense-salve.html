@@ -611,7 +611,27 @@
         <p class="pdp-reviews-summary"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;5.0&quot;}">5.0 out of 5</strong> <span data-i18n-tpl="tpl.pdpReviewsSummaryOther" data-i18n-vars="{&quot;count&quot;:6}">from 6 reviews of this product</span></p>
         <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>
       </div>
-      <div class="grid grid-3 reviews-list">
+      <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 6 reviews: 6 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">6</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
+      <div class="pdp-reviews-controls">
+        <div class="reviews-toolbar">
+          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (6)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" aria-label="5 star, 6 reviews">5★ (6)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button></div>
+          <div class="reviews-select-group">
+            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
+            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
+              <option value="newest">Sort: Newest first</option>
+              <option value="highest">Sort: Highest rated</option>
+              <option value="lowest">Sort: Lowest rated</option>
+              <option value="photos">Sort: With photos first</option>
+            </select>
+          </div>
+        </div>
+        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing 6 reviews</div>
+        <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>
+          <p>No reviews found matching your selected filters.</p>
+          <button type="button" class="btn btn-sm btn-outline" id="pdpReviewsResetBtn">Clear Filters</button>
+        </div>
+      </div>
+      <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="frankincense-salve">
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" aria-hidden="true">★★★★★</span>
@@ -620,6 +640,7 @@
             </div>
             <blockquote class="review-text">I’ve had a bad eczema flare up on my hands for 11 months now. Like, so bad that it’s hard to sleep because of the pain and itchiness. This is the only product that has made an improvement for me. I still have some eczema on my hands, but this is the clearest they’ve been in the last almost a year.</blockquote>
             <footer class="review-meta"><cite>Cassie (Etsy)</cite> <span class="muted">&middot; Sep 2026</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>I am so happy that you&#39;ve had some relief ❤️❤️</p></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
@@ -656,6 +677,7 @@
             </div>
             <blockquote class="review-text">10/10 stars. Reordering again, gave as gifts for x-mas for my family and friends. Kept two for myself and just gave one to my son to help with razor burn. This has helped him so much and has helped me with everything from razor burn to rashes. Thank you</blockquote>
             <footer class="review-meta"><cite>Lisa (Etsy)</cite> <span class="muted">&middot; Mar 2026</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>this makes me so happy! thank you and I&#39;m so glad it&#39;s helped you!</p></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
@@ -942,6 +964,7 @@
   <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>
   <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
   <script src="/assets/js/dispatch.js?v=2.0" defer></script>
+  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
   <script src="/assets/js/buy-now.js" defer></script>

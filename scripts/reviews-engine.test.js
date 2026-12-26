@@ -632,4 +632,154 @@ console.log(
   "  ✓ site-reviews.json passes schema assertions (all " + liveReviews.length + " reviews)"
 );
 
+// 12. filterReviews - productId, photosOnly, and sortBy options
+var sortFixtures = [
+  {
+    id: "s-1",
+    productId: "sleep-salve",
+    name: "Alpha",
+    rating: 4,
+    text: "Nice",
+    date: "2026-09-01"
+  },
+  {
+    id: "s-2",
+    productId: "sleep-salve",
+    name: "Beta",
+    rating: 5,
+    text: "Great",
+    date: "2026-05-01",
+    photos: ["/assets/img/sleep-salve.jpg"]
+  },
+  {
+    id: "s-3",
+    productId: "bug-spray",
+    name: "Gamma",
+    rating: 2,
+    text: "Too strong",
+    date: "2026-10-01"
+  }
+];
+
+var byProd = main.filterReviews(sortFixtures, "", "all", productsById, {
+  productId: "sleep-salve"
+});
+assert.strictEqual(byProd.length, 2, "productId filter scopes to sleep-salve");
+assert.ok(
+  byProd.every(function (r) {
+    return r.productId === "sleep-salve";
+  })
+);
+
+var withPhotosOnly = main.filterReviews(sortFixtures, "", "all", productsById, {
+  photosOnly: true
+});
+assert.strictEqual(withPhotosOnly.length, 1, "photosOnly filter returns only reviews with photos");
+assert.strictEqual(withPhotosOnly[0].id, "s-2");
+
+var newestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "newest" });
+assert.deepStrictEqual(
+  newestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'newest' orders by date descending"
+);
+
+var highestSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "highest"
+});
+assert.deepStrictEqual(
+  highestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-2", "s-1", "s-3"],
+  "sortBy 'highest' orders by rating descending"
+);
+
+var lowestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "lowest" });
+assert.deepStrictEqual(
+  lowestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'lowest' orders by rating ascending"
+);
+
+var photosFirstSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "photos"
+});
+assert.strictEqual(
+  photosFirstSorted[0].id,
+  "s-2",
+  "sortBy 'photos' places reviews with photos first"
+);
+console.log("  ✓ filterReviews supports productId, photosOnly, and all 4 sort orders");
+
+// 13. renderReviewCardHtml PDP mode omits product link and appends 'posted on Etsy'
+var pdpCardHtml = main.renderReviewCardHtml(
+  {
+    id: "pdp-1",
+    name: "Cassie (Etsy)",
+    rating: 5,
+    text: "Helped my hands.",
+    date: "2026-09-08",
+    verifiedBuyer: true,
+    ownerReply: "So happy to hear it!"
+  },
+  { id: "frankincense-salve", name: "Frankincense Salve" },
+  { isPdp: true }
+);
+assert.strictEqual(
+  pdpCardHtml.indexOf("review-product-link"),
+  -1,
+  "PDP review card omits redundant product link"
+);
+assert.ok(
+  pdpCardHtml.indexOf("posted on Etsy") !== -1,
+  "PDP review card appends 'posted on Etsy' for Etsy reviewers"
+);
+assert.ok(
+  pdpCardHtml.indexOf("Reply from Savanna") !== -1 &&
+    pdpCardHtml.indexOf("So happy to hear it!") !== -1,
+  "PDP review card renders ownerReply block"
+);
+console.log("  ✓ renderReviewCardHtml PDP mode formats byline and ownerReply cleanly");
+
+// 14. Generated product pages render all 4 owner replies, star distribution bars, controls, and reviews-engine.js
+var pdpReplyTargets = [
+  { file: "products/frankincense-salve.html", expectedReplies: 2 },
+  { file: "products/hand-scrub.html", expectedReplies: 1 },
+  { file: "products/bug-spray.html", expectedReplies: 1 }
+];
+pdpReplyTargets.forEach(function (t) {
+  var html = fs.readFileSync(path.join(__dirname, "..", t.file), "utf8");
+  var replyMatches = html.match(/class="review-owner-reply"/g) || [];
+  assert.strictEqual(
+    replyMatches.length,
+    t.expectedReplies,
+    t.file + " renders " + t.expectedReplies + " ownerReply block(s)"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewsDistribution"') !== -1 &&
+      html.indexOf('class="review-distribution"') !== -1,
+    t.file + " pre-renders the 5-to-1 star distribution bar"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewSort"') !== -1 &&
+      html.indexOf('data-photo-filter="true"') !== -1 &&
+      html.indexOf('id="pdpReviewsCountBanner"') !== -1,
+    t.file + " pre-renders PDP sort, photo filter, and count banner controls"
+  );
+  var engineIdx = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>');
+  var mainIdx = html.indexOf('/assets/js/main.js?v=2.0" defer>');
+  assert.ok(
+    engineIdx !== -1 && mainIdx !== -1 && engineIdx < mainIdx,
+    t.file + " loads reviews-engine.js with defer before main.js"
+  );
+});
+console.log(
+  "  ✓ Generated PDPs render all 4 owner replies, star distribution bars, controls, and reviews-engine.js"
+);
+
 console.log("\nAll reviews-engine unit tests passed successfully!");

@@ -10052,6 +10052,12 @@ function renderPdpReviewsHtml(p, reviews, options) {
           });
         }
       }
+      const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+      const ownerReplyHtml = r.ownerReply
+        ? '            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
+          escapeHtml(r.ownerReply) +
+          "</p></div>\n"
+        : "";
       return (
         '          <article class="quote-card review-card">\n' +
         '            <div class="review-card-top">\n' +
@@ -10061,7 +10067,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '              <span class="sr-only">Rated ' +
         Number(r.rating) +
         " out of 5</span>\n" +
-        (r.verifiedBuyer
+        (isVerified
           ? '              <span class="badge badge-verified">Verified buyer</span>\n'
           : "") +
         "            </div>\n" +
@@ -10075,6 +10081,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
         (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
         "</footer>\n" +
+        ownerReplyHtml +
         "          </article>"
       );
     })
@@ -10114,6 +10121,72 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? '        <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>\n'
       : "";
 
+  const distHtml =
+    count && !opts.suppressSummary
+      ? '      <div class="pdp-reviews-distribution" id="pdpReviewsDistribution">' +
+        renderReviewsDistributionHtml(mine) +
+        "</div>\n"
+      : "";
+
+  let controlsHtml = "";
+  if (count) {
+    const starCounts = [0, 0, 0, 0, 0];
+    mine.forEach(function (r) {
+      const v = Math.round(clampRating(r && r.rating, 0));
+      if (v >= 1 && v <= 5) starCounts[v - 1]++;
+    });
+    let chipHtml =
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      count +
+      ")</button>";
+    for (let star = 5; star >= 1; star--) {
+      const sc = starCounts[star - 1];
+      chipHtml +=
+        '<button class="filter-pill" type="button" data-rating="' +
+        star +
+        '" aria-pressed="false"' +
+        (sc === 0 ? ' disabled aria-disabled="true"' : "") +
+        ' aria-label="' +
+        star +
+        " star, " +
+        sc +
+        (sc === 1 ? " review" : " reviews") +
+        '">' +
+        star +
+        "★ (" +
+        sc +
+        ")</button>";
+    }
+    chipHtml +=
+      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+
+    controlsHtml =
+      '      <div class="pdp-reviews-controls">\n' +
+      '        <div class="reviews-toolbar">\n' +
+      '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
+      chipHtml +
+      "</div>\n" +
+      '          <div class="reviews-select-group">\n' +
+      '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
+      '            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
+      '              <option value="newest">Sort: Newest first</option>\n' +
+      '              <option value="highest">Sort: Highest rated</option>\n' +
+      '              <option value="lowest">Sort: Lowest rated</option>\n' +
+      '              <option value="photos">Sort: With photos first</option>\n' +
+      "            </select>\n" +
+      "          </div>\n" +
+      "        </div>\n" +
+      '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
+      count +
+      (count === 1 ? " review" : " reviews") +
+      "</div>\n" +
+      '        <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>\n' +
+      "          <p>No reviews found matching your selected filters.</p>\n" +
+      '          <button type="button" class="btn btn-sm btn-outline" id="pdpReviewsResetBtn">Clear Filters</button>\n' +
+      "        </div>\n" +
+      "      </div>\n";
+  }
+
   return (
     '    <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">\n' +
     '      <div class="section-head">\n' +
@@ -10121,7 +10194,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     summary +
     disclosure +
     "      </div>\n" +
-    (count ? '      <div class="grid grid-3 reviews-list">\n' + cards + "\n      </div>\n" : "") +
+    distHtml +
+    controlsHtml +
+    (count
+      ? '      <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="' +
+        escapeHtml(p.id) +
+        '">\n' +
+        cards +
+        "\n      </div>\n"
+      : "") +
     '      <div class="review-form-wrap">\n' +
     /* data-i18n-tpl points translator.js at tpl.writeReviewOf ("Write a
        review of {product}"); the whole-node text matcher could never match
@@ -11022,6 +11103,11 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    ((c.reviews || []).some(function (r) {
+      return r && r.productId === product.id && Number(r.rating) >= 1;
+    })
+      ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
+      : "") +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
