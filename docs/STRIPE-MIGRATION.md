@@ -33,12 +33,15 @@ store wasn't live yet, so there was no live-checkout risk to protect against.)
   replaced with the cart/Stripe equivalent.
 
 **Not done yet, this is the actual remaining work:**
-- Neither Worker is deployed. `workers/checkout.js` needs a real
-  `STRIPE_SECRET_KEY` and a route at `/api/checkout`, or the cart's checkout
-  button just fails with "Checkout unavailable."
-- `fulfill-gift-card.js` needs its env vars set and to be registered as a
-  Stripe webhook endpoint (see `workers/README.md`) or gift-card buyers'
-  recipients never get emailed a code.
+- The single Cloudflare Worker (`workers/checkout.js`, which serves both
+  `/api/checkout` and `/api/stripe-webhook` via
+  `workers/routes/stripe-webhook.js`) needs to be deployed with a real
+  `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `RESEND_API_KEY`, or the
+  cart's checkout button fails with "Checkout unavailable" and webhook
+  fulfillment never runs.
+- `/api/stripe-webhook` needs to be registered as a Stripe webhook endpoint
+  (see `workers/README.md`) or gift-card buyers' recipients never get emailed
+  a code and orders are never recorded.
 - Nothing here has been tested against a real Stripe account (test mode or
   live), see step 10 below before trusting this with real money.
 
@@ -78,10 +81,11 @@ store wasn't live yet, so there was no live-checkout risk to protect against.)
 
 ### 5. Move the Purchase analytics event, done
 - `main.js` no longer listens for any Snipcart event. `thank-you.html` (the
-  Worker's `success_url` target) reads `amount`/`currency` off its own query
-  string via `assets/js/thank-you.js` and fires
-  `window.plausible("Purchase", { props: { revenue: {…} } })` (routes to
-  Umami) there instead, best-effort only, see step 6.
+  Worker's `success_url` target) uses `assets/js/thank-you.js` to fire
+  `window.plausible("Purchase")` with no revenue payload (routed to Umami as
+  the browser funnel's final step, best-effort only). Revenue is booked once,
+  server-side, by `workers/routes/stripe-webhook.js` sending `Order Paid`
+  with `revenue` and `currency` to Umami — see step 6 and `docs/ANALYTICS.md`.
 
 ### 6. Fulfillment = Stripe webhook, NOT the redirect, done, not deployed
 - **Do not** treat the success redirect as "paid", a dropped connection loses
@@ -93,23 +97,25 @@ store wasn't live yet, so there was no live-checkout risk to protect against.)
   and `checkout.session.async_payment_failed` for delayed-notification
   payment methods, and all five have to be subscribed in the Stripe
   dashboard (the current list is in `workers/README.md`):
-  - `checkout.session.completed`, fulfils gift cards (creates a redeemable
-    Stripe Promotion Code, emails it via Resend) and processes a redemption,
-    rolling any remaining balance onto a fresh code.
+  - `checkout.session.completed`, mints purchased gift cards into the D1
+    gift-card ledger (not Stripe Promotion Codes) and emails the redeemable
+    codes via Resend, finalizes any redeemed gift-card balance against the
+    ledger, and runs full order fulfillment (below).
   - `checkout.session.expired`, deletes the ephemeral coupon minted when a
     gift card was pre-applied to a checkout the shopper abandoned. Without it
     every abandoned gift-card checkout leaves a permanent coupon behind.
   - `charge.refunded`, restores the gift-card balance a refunded order
-    consumed. Do **not** also subscribe `refund.created`: it fires for the same
-    money and the handler ignores it on purpose.
+    consumed and marks fully refunded orders as refunded in D1. Do **not**
+    also subscribe `refund.created`: it fires for the same money and the
+    handler ignores it on purpose.
 
   See `docs/DEVELOPMENT.md` section 8a for the endpoint and environment
   variable reference, and `workers/README.md` for the deploy steps.
-- Nothing currently fulfills *non*-gift-card orders (no inventory decrement,
-  no internal order-notification email), the webhook only handles the gift
-  card case because that's the one piece that used to depend on Snipcart.
-  Add more `if (stripeEvent.type === "checkout.session.completed")` handling
-  to the same function if/when that's wanted.
+- For every paid order (not just gift cards), `workers/routes/stripe-webhook.js`
+  also records the order row in D1 (powering `/orders.html`), schedules
+  post-order retention emails, sends owner order notifications (plus
+  printable gift-note links when present), credits customer loyalty points,
+  and sends server-side `Order Paid` revenue to Umami.
 
 ### 7. Update the CSP, done
 `scripts/build-security-headers.js` no longer references `cdn.snipcart.com` or
@@ -139,22 +145,23 @@ Snipcart references") so this can't silently drift back. Re-run
 Gate counts drift; run the gates rather than trusting a number written here.
 `TEST_INFRA.md` describes the current layout.
 
-- `npm test`, the Node-only unit pool plus `scripts/qa-check.js` (721 static
-  assertions). Both halves always run and the exit code reflects either
-  failing.
+- `npm test`, the Node-only unit pool plus `scripts/qa-check.js` (check `npm test`
+  output and `TEST_INFRA.md` for current suite and assertion counts). Both halves
+  always run and the exit code reflects either failing.
 - `npm run lint` / `npm run format:check`.
 - `npm run test:integration`, the browser pool, including the Puppeteer
   add-to-cart → drawer flow that replaced the old Snipcart assertions, the
   XSS/CSP stress harness and the axe-core accessibility gate. Needs a real
   Chromium; the CI `browser` job installs it.
 - **Still needed, and this is the actual gate before trusting this with real
-  money**: deploy `workers/checkout.js` and `fulfill-gift-card.js` with real
-  Stripe **test-mode** keys (see `workers/README.md` for both), then manually
+  money**: deploy `workers/checkout.js` (which serves both `/api/checkout`
+  and `/api/stripe-webhook`) with real Stripe **test-mode** keys and register
+  the webhook endpoint (see `workers/README.md`), then manually
   run a real test-mode purchase end to end, regular product, variant
   product, and a gift card, and confirm the webhook actually fires and the
   gift-card email arrives with a working code. None of that was possible to
   verify in this sandbox (no way to receive an inbound webhook or a real
-  Stripe test-mode session here). Only after that should the Workers get live
+  Stripe test-mode session here). Only after that should the Worker get live
   keys.
 
 ## Cost after migration

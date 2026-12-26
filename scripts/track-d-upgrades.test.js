@@ -143,9 +143,11 @@ assert(
         i.includes("<g:age_group>adult</g:age_group>") &&
         i.includes("<g:gender>unisex</g:gender>") &&
         i.includes("<g:color>Black</g:color>") &&
+        i.includes("<g:material>") &&
+        i.includes("<g:attribute_name>Blend</g:attribute_name>") &&
         !i.includes("<g:size>")
     ),
-  "protection-keychain emits US apparel attributes and omits blend labels from g:size"
+  "protection-keychain emits US apparel attributes, g:material, g:product_detail, and omits blend labels from g:size"
 );
 
 console.log("Testing OG card text wrapping helper...");

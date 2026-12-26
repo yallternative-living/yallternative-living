@@ -16,11 +16,10 @@
 | 4   | R4: Recently Viewed Products Carousel   | ORIGINAL_REQUEST §R4 |         5         |         5         |           ✓            |          ✓          |
 | 5   | R5: Google Merchant Rich JSON-LD        | ORIGINAL_REQUEST §R5 |         5         |         5         |           ✓            |          ✓          |
 
-R5 note: the Product/Offer payload lives in `shop.html`'s `ItemList`, not on the
-19 `products/*.html` pages. Those are `noindex` doorway pages that redirect to
-`shop.html#<id>` and carry no JSON-LD at all, putting rich data on pages that
-canonicalise away from themselves produced no rich results and looked like
-doorway spam.
+R5 note: the 22 generated `products/*.html` pages are indexable, redirect-free
+product detail pages with self-referential canonicals and their own `Product`
+(or `ProductGroup` for multi-variant items) and `BreadcrumbList` JSON-LD,
+enforced by `scripts/qa-check.js`.
 
 ## Test Architecture
 
@@ -31,13 +30,16 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
 
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
-    `*.browser.test.js` (77 suites), in a parallel worker pool, then two
-    Node-only gates sequentially: `verify-pdp-metadata.js` (797 assertions on
-    PDP OpenGraph/microdata) and `verify-build-reproducibility.js` (rebuilds
-    the site five times and diffs every generated file).
-  - `scripts/qa-check.js`: 1833 static assertions, links, images, JSON-LD,
-    pricing, CSP parity across `_headers` and `netlify.toml`,
-    lockfile hygiene, markup contracts.
+    `*.browser.test.js` (run `node scripts/run-unit-tests.js` for the live
+    suite count), in a parallel worker pool, then two Node-only gates
+    sequentially: `verify-pdp-metadata.js` (PDP OpenGraph/microdata
+    assertions; run `node scripts/verify-pdp-metadata.js` for the live count)
+    and `verify-build-reproducibility.js` (rebuilds the site five times and
+    diffs every generated file).
+  - `scripts/qa-check.js`: static assertions (run `node scripts/qa-check.js`
+    for the live assertion count) covering links, images, JSON-LD, pricing,
+    CSP parity across `_headers` and `netlify.toml`, lockfile hygiene, and
+    markup contracts.
 
   The two run independently and `npm test` exits non-zero if either fails. It
   used to be `unit && qa-check`, so one broken unit suite meant the static gate
@@ -45,7 +47,8 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
 
 - **Integration pool**, `npm run test:integration` ->
   `scripts/run-integration-tests.js`: a fixed list of browser gates plus every
-  `scripts/*.browser.test.js` (27 suites, 33 total integration suites), each on its own port or an ephemeral
+  `scripts/*.browser.test.js` (run `npm run test:integration` for the live
+  suite count), each on its own port or an ephemeral
   one, in a worker pool. A suite on the fixed list that has gone missing is a
   hard failure, not a silent skip. CI runs the pool as three shards
   (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
@@ -57,7 +60,7 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
     writes is committed, so every other suite exercises the readable source.
     This one copies the tree to a scratch directory, runs the real minifier
     there (`--root`), pins its contract (every owned file smaller and carrying
-    the marker, `sw.js` and all 40 HTML pages byte-identical, a second run a
+    the marker, `sw.js` and all static and generated HTML pages byte-identical, a second run a
     no-op), then serves the copy and drives it: home loads with zero page
     errors and no failed asset request, with a positive control that throws
     a page error and asserts the listener saw it, the shop renders one card
@@ -150,11 +153,12 @@ section is held to.
 
 ## What is asserted, and where
 
-- **`scripts/translator.test.js`** (unit pool, 11 suites). Requires the real
+- **`scripts/translator.test.js`** (unit pool; run `node scripts/translator.test.js`
+  for live suite and assertion counts). Requires the real
   `assets/js/translator.js`, `assets/js/locales-data.js` and every
   `assets/js/locales/<code>.js`, not a re-implementation, against a mock
   DOM. Covers selector injection and its ARIA contract, the full keyboard
-  flow, dictionary structure (9 locales x 703 phrases), in-place translation of text nodes / `data-i18n` / `placeholder` /
+  flow, dictionary structure across the active locales (`en` and `es`), in-place translation of text nodes / `data-i18n` / `placeholder` /
   `aria-label` / `title`, glossary protection, `MutationObserver` handling,
   event dispatch, persistence and `?lang=`, browser-language detection and its
   precedence (`?lang=` > stored choice > `navigator.languages` > English),
@@ -210,20 +214,23 @@ section is held to.
   contract including `aria-controls` and the language-carrying accessible
   name, click-to-open, switch to Spanish, and clean restoration.
 
-- **`scripts/qa-check.js`** (1833 static assertions total). For this feature:
+- **`scripts/qa-check.js`** (run `node scripts/qa-check.js` for the live
+  assertion count). For this feature:
   CSP byte parity across `_headers` and `netlify.toml` with the Google Translate origins gone, zero
-  legacy Google Translate CSS, nine valid dictionaries at 834 phrases each, 64
-  glossary terms, one `assets/js/locales/<code>.js` per locale, a size ceiling
+  legacy Google Translate CSS, valid active dictionaries (`en` and `es`) with
+  matching key sets, brand glossary validation (`assets/data/brand-glossary.json`),
+  one `assets/js/locales/<code>.js` per active locale, a size ceiling
   on the always-loaded `locales-data.js` core, `locales-data.js`,
-  `locales/en.js` and `translator.js` precached in `sw.js` while the other
-  eight dictionaries deliberately are not, and the inverse SEO assertions: no page carries an `hreflang`
+  `locales/en.js` and `translator.js` precached in `sw.js` while
+  `locales/es.js` deliberately is not, and the inverse SEO assertions: no page carries an `hreflang`
   alternate, `sitemap.xml` has zero `<xhtml:link>` and zero `?lang=`, and
   `robots.txt` carries `Disallow: /*?lang=`.
 
 - **`scripts/a11y-check.js`**. axe-core WCAG 2.2 AA over every page in both
   themes, 0 violations allowed.
 
-- **`scripts/i18n-new-strings.test.js`** (unit pool, 86 assertions). Pins the
+- **`scripts/i18n-new-strings.test.js`** (unit pool; run
+  `node scripts/i18n-new-strings.test.js` for live assertion counts). Pins the
   discovery half of the translation pipeline, see below.
 
 ## The translation pipeline, and where the gate is meant to be red
@@ -232,8 +239,8 @@ section is held to.
 the site is already built; it never builds it.
 
     1. node scripts/build-site-data.js       build the site
-    2. npm run i18n:new, --write           discover, key, record the basis
-    3. translate step                        fills es/de/fr/ja/zh (separate)
+    2. npm run i18n:new -- --write           discover, key, record the basis
+    3. translate step                        fills es (by hand)
     4. node scripts/i18n-claims.test.js      claims-drift pins
     5. node scripts/build-site-data.js       the four-rule gate goes green
     6. commit
@@ -249,7 +256,7 @@ text is, and reports three sets against `assets/data/locales/en.json`:
   assigns no keys at all, so there was no scheme to inherit.
 - **CHANGED** English that no longer matches the digest in
   `assets/data/i18n-translation-basis.json`, copy edited after it was
-  translated, i.e. five stale translations. Uses `build-site-data.js`'s own
+  translated, i.e. stale Spanish translations. Uses `build-site-data.js`'s own
   `digestEnglish`, imported rather than reimplemented, so this tool and
   `validateDictionaryCoverage` rule 4 can never disagree.
 - **ORPHANED** dictionary keys reachable nowhere: in the render, in the runtime
@@ -267,7 +274,7 @@ data-derived number like "Showing 20 of 20 goods" (a dead key the day the
 number moves). Both want a human, a manifest entry, or a `tpl.*` template.
 
 **Between steps 2 and 3 `npm run build-data` fails, and that is correct.** The
-five other locales are deliberately left untouched: this step knows what needs
+Spanish locale is deliberately left untouched: this step knows what needs
 translating, not what the translation is, and a placeholder would satisfy rule
 2 while shipping English-shaped Spanish. Rule 2's message names the new keys
 and now says where they came from.
@@ -291,236 +298,13 @@ the tree on port 8087, the same port `reveal-check.js` uses, falling back
 to an ephemeral one if it is busy. `--base <url>` skips its server entirely and
 renders a copy somebody else is already serving.
 
-## Step 3: the translation step, and the bot that runs the whole thing
-
-> **Retired 2026-10-23.** The site ships English and Spanish only, translated
-> by hand; `scripts/i18n-translate.js`, its test and
-> `.github/workflows/i18n-bot.yml` were deleted, and `i18n:new --write` now
-> also prunes orphaned `auto.*` keys (the one job of the bot's that a hand
-> workflow still needs). Everything below in this step describes the retired
-> bot and is kept as the record of how it worked; it is in git history.
-
-`scripts/i18n-translate.js` (`npm run i18n:translate`) fills es/de/fr/ja/zh and
-writes all seven files, `en.json`, the five locales and
-`i18n-translation-basis.json`. Note where the English write happens: HERE, not
-in step 2. `i18n:new --write` still exists and still works, but it appends
-English keys the five locales cannot satisfy yet, which is why the build is red
-between the two steps. Letting the translator write `en.json` means a key
-reaches the dictionary only when its five translations are in hand.
-
-    node scripts/build-site-data.js                     build the site
-    npm run i18n:new, --json /tmp/report.json         discover + key, writes nothing
-    npm run i18n:translate, --report /tmp/report.json fill five locales, write seven files
-    node scripts/build-site-data.js                     the gate goes green
-    npm test
-    commit
-
-**Atomicity is the rule everything else serves.** A key is written to all seven
-files or to none of them, never "English plus the four locales that worked".
-A string whose German fails is not translated into four languages; it is not
-translated, and the site keeps showing the English, because the runtime
-translator falls back on any text it cannot match. Failed strings are listed in
-the JSON summary with the locale and the rule that fired.
-
-**The work set** is the union of three things: NEW (a writable entry in the
-report), MISSING (a key in `en.json` whose value in some locale is absent, and
-only the missing locales are asked for, so a hand-tuned translation is never
-overwritten), and CHANGED (a key whose English drifted from its basis digest; all
-five are re-translated, which does discard hand-tuning of the superseded
-English, and the commit message says so). ORPHANED `auto.*` keys are removed
-from all nine locales and the basis; a hand-authored orphan is reported and never
-deleted.
-
-**Every string is checked before it is written**, deterministically, in
-milliseconds, with no second model reviewing the first: placeholders preserved,
-protected glossary terms verbatim, non-empty, not an English passthrough, length
-ratio inside 0.3x-3.5x, no Traditional character in the Simplified `zh` locale,
-and no claim vocabulary the English does not license. The failure modes that
-matter here are lexical and enumerable, and a grep that fails loudly beats a
-reviewer that passes 99% of the time and teaches the maintainer to trust it.
-
-### Source parity, and why the claims table moved
-
-`scripts/lib/i18n-claims-rules.js` now holds the claims vocabulary that used to
-live inside `scripts/i18n-claims.test.js`. Three things read it, the test, the
-pre-write check, and the model's own negative constraints, which are GENERATED
-from the same array rather than retyped, so the prompt, the gate and the
-refusal cannot drift apart while all three report green.
-
-It also adds **source parity**: a banned word is permitted when the key's own
-English contains one of its licensed triggers. The live catalogue says "calms
-the itch underneath" and "buzz off, naturally", so a faithful fr/de/zh rendering
-IS apaise/beruhigt/舒缓 and a faithful ja/zh rendering IS 天然, under the old
-rule the honest translation was the one that failed. It is not a loosening: a
-claim the English does not make is still refused in every locale, `安心` and
-`効能`/`疗效`/`功效` are licensed by nothing at all, and protected brand terms
-are stripped from the English before the trigger search, so the product named
-"Y'all Heal Now Miracle Frankincense Salve" cannot license "heilend".
-
-Separately, and independently of the bot: two live blurbs sit on the regulatory
-line. "Calms the itch" and "naturally" are choices about the ENGLISH, and the
-EU/JP/CN rules apply to the English storefront too.
-
-### Where the build gate now warns instead of failing
-
-Rules 1 (reachability) and 4 (basis digest) in `validateDictionaryCoverage` are
-WARNINGS for `auto.*` keys and hard failures for every other key. Rules 2 and 3
-stay hard for all keys.
-
-The case is real and happens on every product edit: the owner saves a blurb in
-the CMS, that commit lands on main, and Netlify builds it BEFORE the bot has
-re-translated. For that one deploy the old English is reachable nowhere and its
-digest is stale, both on the same key, and neither is anybody's mistake. Under
-the old gate that is a failed deploy and a failed-deploy email the owner cannot
-tell apart from a real break. The cost of warning is one deploy cycle showing a
-stale or English string; nothing renders wrong, it renders untranslated. Both
-branches are pinned in `scripts/build-site-data.test.js`.
-
-### The engine, and the environment variables
-
-`scripts/lib/llm.js` is the repo's shared LLM client, not this bot's private
-one, because more bots are coming. One `fetch` at an OpenAI-shaped
-`/chat/completions` with JSON-schema structured output, so Gemini and Groq
-differ by a base URL and a model id:
-
-    const client = llm.createClient({ provider, models, apiKey, baseUrl, maxCalls });
-    const obj = await client.completeJSON({ system, user, schema, schemaName });
-    client.callsRemaining();   // 0 means the per-run budget is spent
-    client.fallbackWarning();  // null, or the sentence a maintainer must read
-
-| Variable                                                                           | Default                                                    | What it is                                                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`                                                                   |, | The AI Studio key. Free tier, no billing account. Required unless `--provider mock`.                                                                                                                                                                                      |
-| `GROQ_API_KEY`                                                                     |, | Optional second vendor (`--provider groq`).                                                                                                                                                                                                                               |
-| `I18N_MODELS`                                                                      | `gemini-3.8-flash,gemini-flash-latest`                     | Comma-separated, first is the one we mean.                                                                                                                                                                                                                                |
-| `I18N_MAX_CALLS`                                                                   | none                                                       | Optional per-run provider-call cap (owner removed the default 2026-09-04). A retry storm is bounded by the circuit breaker instead: three transient batch failures in a row pause the run for a minute, a fourth stops it and leaves the rest for the next scheduled run. |
-| `I18N_BATCH_SIZE`                                                                  | `20`                                                       | Strings per locale per call.                                                                                                                                                                                                                                              |
-| `LLM_PROVIDER`                                                                     | `vertex` in the workflows (`gemini` is the client default) | `vertex` = a paid Google Cloud API key on Vertex AI express mode (usage on the Cloud bill, where Google Cloud credits apply); `gemini` = an AI Studio key, billed separately and outside those credits; `groq`; `mock`.                                                   |
-| `LLM_THINKING`                                                                     | `high`                                                     | Gemini 3.x thinking level: `minimal`, `low`, `medium`, `high`, or `none` to send no thinking field (the model default is `medium`). Vertex: `generationConfig.thinkingConfig.thinkingLevel`; OpenAI-style transports: `reasoning_effort`.                                 |
-| `VERTEX_API_KEY`                                                                   | repo secret                                                | The Google Cloud API key for `vertex`, restricted to the Vertex AI API.                                                                                                                                                                                                   |
-| `LLM_MODELS`, `LLM_MAX_CALLS`, `LLM_BASE_URL`, `LLM_TIMEOUT_MS`, `LLM_MAX_RETRIES` | see `scripts/lib/llm.js`                                   | The shared client's own names; the `I18N_*` ones win for this bot.                                                                                                                                                                                                        |
-| `LLM_MOCK_CORRUPT`                                                                 |, | Test hook. With `--provider mock`, makes the mock drop protected terms from any string containing this substring, which is how the reject-and-drop path is proved offline.                                                                                                |
-
-**The model list is a list on purpose.** `gemini-3.8-flash` is pinned first,
-because a pinned id is the only way to know what produced a given commit.
-`gemini-flash-latest` is last: Google documents it as hot-swapped with every new
-release, so the day the pinned id is retired the bot keeps working instead of
-dying on a 404. It is a survival path, not an upgrade, the alias can point at
-a preview model whose register differs, so a run that used it says so in the
-summary, in the step summary, in the commit message and on the tracking issue,
-in the imperative: **re-pin**. Re-pinning is one line of
-`.github/workflows/i18n-bot.yml`.
-
-### Running it locally
-
-    export GEMINI_API_KEY=...            # only for a real run
-    node scripts/build-site-data.js
-    npm run i18n:new, --json /tmp/report.json > /dev/null
-    npm run i18n:translate, --report /tmp/report.json
-    node scripts/build-site-data.js && npm test
-
-`--dry-run` does everything except write. `--provider mock` needs no key at all
-and writes obviously-fake `"[de] ..."` values; it is how the pipeline is proved
-end to end offline and what the CI dry run uses. Never commit mock output.
-
-**Nine-locale expansion, 2026-09-04.** `vi`, `ko` and `pt` were added and the
-dictionary went from 515 keys x 6 locales to 703 x 9. Three things about that
-run are worth keeping, because each of them was a defect the run exposed rather
-than a step it performed:
-
-- **The gate was wrong about CJK.** A 0.3x length floor written for alphabetic
-  targets called 20 Korean strings truncated for being Korean, `Home` is 홈,
-  `Terms of Service` is 이용약관. The floor is 0.1 for ja/zh/ko now, and a
-  source under 12 characters is measured by an absolute allowance instead of a
-  ratio, because `FAQ` -> `Preguntas frecuentes` is 6.67x and correct.
-- **The translate gate and the build gate disagreed.** `IDENTICAL_BY_DESIGN`
-  told the build that `FAQ`, `ESC` and `{product} — {variant}` are honestly
-  identical; the translate gate did not read that table and dropped them as
-  passthroughs. It reads it now, one list, two gates.
-- **Proper nouns are not copy.** 100 dropped keys on one run were event names
-  and towns from `events.json` and social links that are a platform's name and
-  an arrow. Discovery skips those as `event-atom` and `platform-label`, so they
-  are never proposed again; and a string that is nothing but protected terms
-  is allowed to come back identical, because it has no other honest
-  translation.
-
-Four apparel keys were refused on every run as a Japanese "clean" claim. The
-model was not writing one: クリーン is a substring of スクリーン, and the
-strings describe a screen print. Named as an innocent container in
-`CLAIM_NOT_INSIDE`; all four landed on the next run.
-
-**Recorded proof run, 2026-09-04**, against the real backlog on a clean tree:
-the report's 198 writable NEW entries went through the mock in 50 calls, the
-dictionary went from 515 to 713 keys x 6 locales (a mock run, reverted; the real expansion above landed at 703 x 9), `node
-scripts/build-site-data.js` reported the gate GREEN, and `npm test` passed. The
-diff was an append at the end of each of the seven files with all 515 existing
-keys, values, digests and their order untouched, and all nine locale files
-sharing one key order. Then, with `LLM_MOCK_CORRUPT` set to a fragment of the
-About-page paragraph so the mock would drop `Y'allternative Living` and
-`Landrum, SC` from it, the same run wrote 197 keys and listed 5 failures (one
-key x five locales, reason "protected term(s) not preserved verbatim"); that key
-was absent from all nine locales AND from the basis, 712 keys, not 713, and
-the gate was still green. Both trees were reverted afterwards.
-
-That run also found a real defect and it is worth recording why: the fixture in
-`scripts/i18n-new-strings.test.js` asserted over two REAL page strings as
-translation candidates, and the moment the translator wrote them into `en.json`
-they classified as `in-dictionary` and the suite went red. The bot runs `npm
-test` before it commits, so that would have wedged the pipeline permanently on
-its first successful run. A fixture that has to be a non-candidate cannot be
-made of copy the bot is about to absorb.
-
-### The bot
-
-`.github/workflows/i18n-bot.yml` runs the pipeline on any push to `main` that
-touches a file the CMS writes, plus `workflow_dispatch` with a `dry_run` input
-that defaults to true. The commit step is LAST, so a failing build, gate or test
-run after the translation step has written files aborts the job and the tree
-goes away with the runner, there is no cleanup path to get wrong. No `[skip
-ci]` and no `[skip netlify]`: Netlify honours both and this push has to deploy.
-
-`.github/actions/setup-site` is Node + `npm ci` + a real Chrome, factored out
-for the next bot. The order is not the obvious one: dependencies first with
-`PUPPETEER_SKIP_DOWNLOAD`, THEN the Puppeteer cache restore, THEN an explicit
-`npx puppeteer browsers install chrome` and a `browsers list` that fails loudly
--- downloading before the cache restore wastes the cache, and since puppeteer
-25.8.0 a green `npm ci` no longer proves Chrome is on disk. `test.yml` keeps its
-own setup: Playwright engines, two jobs, different browser needs.
-
-Strings the checks refused are filed on ONE tracking issue, found by exact title
-and updated rather than duplicated: key, locale, the rule that fired, the
-English.
-
-### First-run checklist (developer, once)
-
-1. Confirm the repository secret `GEMINI_API_KEY` exists (Settings → Secrets and
-   variables → Actions).
-2. Actions → **i18n bot** → Run workflow, `dry_run` **true**. It translates the
-   ~198-key backlog and commits nothing.
-3. Download the `i18n-dry-run` artifact and read `would-be.diff`,
-   `translate-summary.json` and `would-be.stat`. Check: the diff is an append at
-   the end of each file; nothing in `failed` looks like a rule that is simply
-   wrong; `modelWarning` is null (if it is not, the pinned model is gone --
-   re-pin `I18N_MODELS` before going further); `deferredToNextRun` is 0, or plan
-   for a second run.
-4. Spot-check the Japanese and Chinese by eye. Machine translation quality
-   numbers are all measured on longer, richer text than button labels, treat
-   them as optimistic upper bounds and budget a human read of ja.
-5. Run it again with `dry_run` **false**. It commits and pushes as
-   `github-actions[bot]`.
-6. **Verify Netlify actually deployed that commit**, this is the one link in
-   the chain that no GitHub documentation confirms. GitHub does not start a
-   _workflow run_ from a `GITHUB_TOKEN` push, and the open question is whether
-   the push _webhook_ still fires for third parties. The case that it does is
-   strong (GitHub enumerates its non-Actions suppressions one at a time and
-   spells out a Pages carve-out with no equivalent for webhooks; `GITHUB_TOKEN`
-   is not on the `push` webhook exclusion list; Netlify forum threads have users
-   reporting duplicate builds from Actions commit-backs) but it is circumstantial,
-   at roughly 90% confidence. Settle it empirically: GitHub → Settings →
-   Webhooks → the Netlify hook → Recent Deliveries, and look for a `push` with
-   `sender: github-actions[bot]`. If it did not fire, the fix is a Netlify build
-   hook called from the workflow's last step, five lines.
-7. Only after step 6 should anyone treat the pipeline as unattended.
+> **Note on Step 3 (retired i18n-bot):** Since 2026-10-23, the site ships
+> English and hand-translated Spanish only; `scripts/i18n-translate.js`, its
+> test, and `.github/workflows/i18n-bot.yml` were deleted, and `i18n:new
+> --write` now also prunes orphaned `auto.*` keys. The full record of the
+> retired i18n-bot workflow is preserved in the
+> [Historical Appendix](#historical-appendix-retired-i18n-bot-workflow-retired-2026-10-23)
+> at the bottom of this file.
 
 ## The search-enrichment bot, and the two surfaces it writes to
 
@@ -1196,7 +980,7 @@ horizontal overflow, no clipping.
 
 ### What this does NOT do
 
-- **The note is English in all nine locales.** It is declared in
+- **The note is English in both shipped locales.** It is declared in
   `assets/data/i18n-runtime-strings.json` (so the coverage gate re-checks its
   wording against `main.js` on every build, with every routed variant in
   `verify`) but it has **no dictionary key**, so `translator.js` falls back to
@@ -1239,3 +1023,241 @@ horizontal overflow, no clipping.
   moves two mid-list products past each other. Same set, different order. This
   predates the router move, the modal passed exactly this string in before , 
   and the engine pin asserts the set while the browser suite asserts the list.
+
+---
+
+# Historical Appendix: Retired i18n-bot Workflow (Retired 2026-10-23)
+
+> **Historical record only — not active pipeline behavior.** On 2026-10-23,
+> the site moved to English and hand-translated Spanish only.
+> `scripts/i18n-translate.js`, its test, and `.github/workflows/i18n-bot.yml`
+> were deleted, and `i18n:new --write` now also prunes orphaned `auto.*` keys
+> (the one job of the bot's that a hand workflow still needs). Everything in
+> this appendix documents the retired bot and is kept as a historical record of
+> how it worked; it is in git history.
+
+## Step 3 (retired): the translation step, and the bot that ran the whole thing
+
+`scripts/i18n-translate.js` (`npm run i18n:translate`) filled es/de/fr/ja/zh and
+wrote all seven files, `en.json`, the five locales and
+`i18n-translation-basis.json`. Note where the English write happened: HERE, not
+in step 2. `i18n:new --write` still exists and still works, but it appends
+English keys the other locales cannot satisfy yet, which is why the build is red
+between the two steps. Letting the translator write `en.json` meant a key
+reached the dictionary only when its translations were in hand.
+
+    node scripts/build-site-data.js                     build the site
+    npm run i18n:new, --json /tmp/report.json         discover + key, writes nothing
+    npm run i18n:translate, --report /tmp/report.json fill five locales, write seven files
+    node scripts/build-site-data.js                     the gate goes green
+    npm test
+    commit
+
+**Atomicity was the rule everything else served.** A key was written to all seven
+files or to none of them, never "English plus the four locales that worked".
+A string whose German failed was not translated into four languages; it was not
+translated, and the site kept showing the English, because the runtime
+translator falls back on any text it cannot match. Failed strings were listed in
+the JSON summary with the locale and the rule that fired.
+
+**The work set** was the union of three things: NEW (a writable entry in the
+report), MISSING (a key in `en.json` whose value in some locale was absent, and
+only the missing locales were asked for, so a hand-tuned translation was never
+overwritten), and CHANGED (a key whose English drifted from its basis digest; all
+five were re-translated, which discarded hand-tuning of the superseded
+English, and the commit message said so). ORPHANED `auto.*` keys were removed
+from all nine locales and the basis; a hand-authored orphan was reported and never
+deleted.
+
+**Every string was checked before it was written**, deterministically, in
+milliseconds, with no second model reviewing the first: placeholders preserved,
+protected glossary terms verbatim, non-empty, not an English passthrough, length
+ratio inside 0.3x-3.5x, no Traditional character in the Simplified `zh` locale,
+and no claim vocabulary the English does not license. The failure modes that
+matter here are lexical and enumerable, and a grep that fails loudly beats a
+reviewer that passes 99% of the time and teaches the maintainer to trust it.
+
+### Source parity, and why the claims table moved
+
+`scripts/lib/i18n-claims-rules.js` holds the claims vocabulary that used to
+live inside `scripts/i18n-claims.test.js`. Three things read it in the bot
+pipeline: the test, the pre-write check, and the model's own negative
+constraints, which were GENERATED from the same array rather than retyped, so
+the prompt, the gate and the refusal could not drift apart while all three
+reported green.
+
+It also added **source parity**: a banned word is permitted when the key's own
+English contains one of its licensed triggers. The live catalogue says "calms
+the itch underneath" and "buzz off, naturally", so a faithful fr/de/zh rendering
+IS apaise/beruhigt/舒缓 and a faithful ja/zh rendering IS 天然; under the old
+rule the honest translation was the one that failed. It is not a loosening: a
+claim the English does not make is still refused in every locale, `安心` and
+`効能`/`疗效`/`功效` are licensed by nothing at all, and protected brand terms
+are stripped from the English before the trigger search, so the product named
+"Y'all Heal Now Miracle Frankincense Salve" cannot license "heilend".
+
+Separately, and independently of the bot: two live blurbs sit on the regulatory
+line. "Calms the itch" and "naturally" are choices about the ENGLISH, and the
+EU/JP/CN rules apply to the English storefront too.
+
+### Where the build gate warns instead of failing
+
+Rules 1 (reachability) and 4 (basis digest) in `validateDictionaryCoverage` are
+WARNINGS for `auto.*` keys and hard failures for every other key. Rules 2 and 3
+stay hard for all keys.
+
+The case is real and happens on every product edit: the owner saves a blurb in
+the CMS, that commit lands on main, and Netlify builds it BEFORE the new
+translation lands. For that one deploy the old English is reachable nowhere and its
+digest is stale, both on the same key, and neither is anybody's mistake. Under
+the old gate that is a failed deploy and a failed-deploy email the owner cannot
+tell apart from a real break. The cost of warning is one deploy cycle showing a
+stale or English string; nothing renders wrong, it renders untranslated. Both
+branches are pinned in `scripts/build-site-data.test.js`.
+
+### The engine, and the environment variables
+
+`scripts/lib/llm.js` is the repo's shared LLM client, not this bot's private
+one, because more bots use it. One `fetch` at an OpenAI-shaped
+`/chat/completions` with JSON-schema structured output, so Gemini and Groq
+differ by a base URL and a model id:
+
+    const client = llm.createClient({ provider, models, apiKey, baseUrl, maxCalls });
+    const obj = await client.completeJSON({ system, user, schema, schemaName });
+    client.callsRemaining();   // 0 means the per-run budget is spent
+    client.fallbackWarning();  // null, or the sentence a maintainer must read
+
+| Variable                                                                           | Default                                                    | What it is                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`                                                                   |, | The AI Studio key. Free tier, no billing account. Required unless `--provider mock`.                                                                                                                                                                                      |
+| `GROQ_API_KEY`                                                                     |, | Optional second vendor (`--provider groq`).                                                                                                                                                                                                                               |
+| `I18N_MODELS`                                                                      | `gemini-3.8-flash,gemini-flash-latest`                     | Comma-separated, first is the one we mean.                                                                                                                                                                                                                                |
+| `I18N_MAX_CALLS`                                                                   | none                                                       | Optional per-run provider-call cap (owner removed the default 2026-09-04). A retry storm is bounded by the circuit breaker instead: three transient batch failures in a row pause the run for a minute, a fourth stops it and leaves the rest for the next scheduled run. |
+| `I18N_BATCH_SIZE`                                                                  | `20`                                                       | Strings per locale per call.                                                                                                                                                                                                                                              |
+| `LLM_PROVIDER`                                                                     | `vertex` in the workflows (`gemini` is the client default) | `vertex` = a paid Google Cloud API key on Vertex AI express mode (usage on the Cloud bill, where Google Cloud credits apply); `gemini` = an AI Studio key, billed separately and outside those credits; `groq`; `mock`.                                                   |
+| `LLM_THINKING`                                                                     | `high`                                                     | Gemini 3.x thinking level: `minimal`, `low`, `medium`, `high`, or `none` to send no thinking field (the model default is `medium`). Vertex: `generationConfig.thinkingConfig.thinkingLevel`; OpenAI-style transports: `reasoning_effort`.                                 |
+| `VERTEX_API_KEY`                                                                   | repo secret                                                | The Google Cloud API key for `vertex`, restricted to the Vertex AI API.                                                                                                                                                                                                   |
+| `LLM_MODELS`, `LLM_MAX_CALLS`, `LLM_BASE_URL`, `LLM_TIMEOUT_MS`, `LLM_MAX_RETRIES` | see `scripts/lib/llm.js`                                   | The shared client's own names; the `I18N_*` ones win for this bot.                                                                                                                                                                                                        |
+| `LLM_MOCK_CORRUPT`                                                                 |, | Test hook. With `--provider mock`, makes the mock drop protected terms from any string containing this substring, which is how the reject-and-drop path is proved offline.                                                                                                |
+
+**The model list was a list on purpose.** `gemini-3.8-flash` was pinned first,
+because a pinned id is the only way to know what produced a given commit.
+`gemini-flash-latest` was last: Google documents it as hot-swapped with every new
+release, so the day the pinned id was retired the bot kept working instead of
+dying on a 404. It was a survival path, not an upgrade, the alias could point at
+a preview model whose register differed, so a run that used it said so in the
+summary, in the step summary, in the commit message and on the tracking issue,
+in the imperative: **re-pin**. Re-pinning was one line of
+`.github/workflows/i18n-bot.yml`.
+
+### Running it locally (retired)
+
+    export GEMINI_API_KEY=...            # only for a real run
+    node scripts/build-site-data.js
+    npm run i18n:new, --json /tmp/report.json > /dev/null
+    npm run i18n:translate, --report /tmp/report.json
+    node scripts/build-site-data.js && npm test
+
+`--dry-run` did everything except write. `--provider mock` needed no key at all
+and wrote obviously-fake `"[de] ..."` values; it was how the pipeline was proved
+end to end offline and what the CI dry run used. Never commit mock output.
+
+**Nine-locale expansion, 2026-09-04.** `vi`, `ko` and `pt` were added and the
+dictionary went from 515 keys x 6 locales to 703 x 9. Three things about that
+run are worth keeping, because each of them was a defect the run exposed rather
+than a step it performed:
+
+- **The gate was wrong about CJK.** A 0.3x length floor written for alphabetic
+  targets called 20 Korean strings truncated for being Korean, `Home` is 홈,
+  `Terms of Service` is 이용약관. The floor became 0.1 for ja/zh/ko, and a
+  source under 12 characters was measured by an absolute allowance instead of a
+  ratio, because `FAQ` -> `Preguntas frecuentes` is 6.67x and correct.
+- **The translate gate and the build gate disagreed.** `IDENTICAL_BY_DESIGN`
+  told the build that `FAQ`, `ESC` and `{product} — {variant}` are honestly
+  identical; the translate gate did not read that table and dropped them as
+  passthroughs. It was updated to read the same table: one list, two gates.
+- **Proper nouns are not copy.** 100 dropped keys on one run were event names
+  and towns from `events.json` and social links that are a platform's name and
+  an arrow. Discovery skips those as `event-atom` and `platform-label`, so they
+  are never proposed again; and a string that is nothing but protected terms
+  is allowed to come back identical, because it has no other honest
+  translation.
+
+Four apparel keys were refused on every run as a Japanese "clean" claim. The
+model was not writing one: クリーン is a substring of スクリーン, and the
+strings describe a screen print. Named as an innocent container in
+`CLAIM_NOT_INSIDE`; all four landed on the next run.
+
+**Recorded proof run, 2026-09-04**, against the real backlog on a clean tree:
+the report's 198 writable NEW entries went through the mock in 50 calls, the
+dictionary went from 515 to 713 keys x 6 locales (a mock run, reverted; the real expansion above landed at 703 x 9), `node
+scripts/build-site-data.js` reported the gate GREEN, and `npm test` passed. The
+diff was an append at the end of each of the seven files with all 515 existing
+keys, values, digests and their order untouched, and all nine locale files
+sharing one key order. Then, with `LLM_MOCK_CORRUPT` set to a fragment of the
+About-page paragraph so the mock would drop `Y'allternative Living` and
+`Landrum, SC` from it, the same run wrote 197 keys and listed 5 failures (one
+key x five locales, reason "protected term(s) not preserved verbatim"); that key
+was absent from all nine locales AND from the basis, 712 keys, not 713, and
+the gate was still green. Both trees were reverted afterwards.
+
+That run also found a real defect and it is worth recording why: the fixture in
+`scripts/i18n-new-strings.test.js` asserted over two REAL page strings as
+translation candidates, and the moment the translator wrote them into `en.json`
+they classified as `in-dictionary` and the suite went red. The bot ran `npm
+test` before it committed, so that would have wedged the pipeline permanently on
+its first successful run. A fixture that has to be a non-candidate cannot be
+made of copy the bot is about to absorb.
+
+### The bot (retired)
+
+`.github/workflows/i18n-bot.yml` ran the pipeline on any push to `main` that
+touches a file the CMS writes, plus `workflow_dispatch` with a `dry_run` input
+that defaulted to true. The commit step was LAST, so a failing build, gate or test
+run after the translation step had written files aborted the job and the tree
+went away with the runner, there was no cleanup path to get wrong. No `[skip
+ci]` and no `[skip netlify]`: Netlify honours both and that push had to deploy.
+
+`.github/actions/setup-site` is Node + `npm ci` + a real Chrome, factored out
+for the next bot. The order is not the obvious one: dependencies first with
+`PUPPETEER_SKIP_DOWNLOAD`, THEN the Puppeteer cache restore, THEN an explicit
+`npx puppeteer browsers install chrome` and a `browsers list` that fails loudly
+-- downloading before the cache restore wastes the cache, and with modern
+Puppeteer (`^26.3.0` in `package.json`) a green `npm ci` with
+`PUPPETEER_SKIP_DOWNLOAD` does not prove Chrome is on disk. `test.yml` keeps its
+own setup: Playwright engines, two jobs, different browser needs.
+
+Strings the checks refused were filed on ONE tracking issue, found by exact title
+and updated rather than duplicated: key, locale, the rule that fired, the
+English.
+
+### First-run checklist (retired, developer, once)
+
+1. Confirm the repository secret `GEMINI_API_KEY` exists (Settings → Secrets and
+   variables → Actions).
+2. Actions → **i18n bot** → Run workflow, `dry_run` **true**. It translates the
+   ~198-key backlog and commits nothing.
+3. Download the `i18n-dry-run` artifact and read `would-be.diff`,
+   `translate-summary.json` and `would-be.stat`. Check: the diff is an append at
+   the end of each file; nothing in `failed` looks like a rule that is simply
+   wrong; `modelWarning` is null (if it is not, the pinned model is gone --
+   re-pin `I18N_MODELS` before going further); `deferredToNextRun` is 0, or plan
+   for a second run.
+4. Spot-check the Japanese and Chinese by eye. Machine translation quality
+   numbers are all measured on longer, richer text than button labels, treat
+   them as optimistic upper bounds and budget a human read of ja.
+5. Run it again with `dry_run` **false**. It commits and pushes as
+   `github-actions[bot]`.
+6. **Verify Netlify actually deployed that commit**, this is the one link in
+   the chain that no GitHub documentation confirms. GitHub does not start a
+   _workflow run_ from a `GITHUB_TOKEN` push, and the open question is whether
+   the push _webhook_ still fires for third parties. The case that it does is
+   strong (GitHub enumerates its non-Actions suppressions one at a time and
+   spells out a Pages carve-out with no equivalent for webhooks; `GITHUB_TOKEN`
+   is not on the `push` webhook exclusion list; Netlify forum threads have users
+   reporting duplicate builds from Actions commit-backs) but it is circumstantial,
+   at roughly 90% confidence. Settle it empirically: GitHub → Settings →
+   Webhooks → the Netlify hook → Recent Deliveries, and look for a `push` with
+   `sender: github-actions[bot]`. If it did not fire, the fix is a Netlify build
+   hook called from the workflow's last step, five lines.
+7. Only after step 6 should anyone treat the pipeline as unattended.

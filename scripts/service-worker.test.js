@@ -87,12 +87,24 @@ function loadServiceWorker(options) {
   let skippedWaiting = false;
   let preloadEnabled = false;
 
-  function makeResponse(body, status) {
+  function makeResponse(body, status, headers) {
+    const headerMap = {};
+    if (headers && typeof headers === "object") {
+      Object.keys(headers).forEach((k) => {
+        headerMap[k.toLowerCase()] = String(headers[k]);
+      });
+    }
     return {
       __body: body,
       status: typeof status === "number" ? status : 200,
+      headers: {
+        get(name) {
+          const key = String(name || "").toLowerCase();
+          return Object.prototype.hasOwnProperty.call(headerMap, key) ? headerMap[key] : null;
+        }
+      },
       clone() {
-        return makeResponse(body, status);
+        return makeResponse(body, status, headers);
       }
     };
   }
@@ -171,7 +183,13 @@ function loadServiceWorker(options) {
     fetch(request, init) {
       fetchCalls.push({ url: String(request.url || request), init: init || null });
       if (options.networkFails) return Promise.reject(new Error("offline"));
-      return Promise.resolve(makeResponse("fresh:" + String(request.url || request), 200));
+      return Promise.resolve(
+        makeResponse(
+          "fresh:" + String(request.url || request),
+          200,
+          options.responseHeaders || null
+        )
+      );
     },
     self: {
       location: { origin: ORIGIN },
@@ -344,6 +362,52 @@ it("the precache list does not include the site's 404 page", async () => {
   });
 });
 
+it("the precache list excludes every Cache-Control: no-store route from _headers", async () => {
+  const headersLines = fs.readFileSync(path.join(ROOT, "_headers"), "utf8").split(/\r?\n/);
+  let currentRoute = null;
+  const noStoreRoutes = [];
+  headersLines.forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+    if (!/^\s/.test(line)) {
+      currentRoute = trimmed;
+      return;
+    }
+    if (
+      currentRoute &&
+      /^cache-control\s*:/i.test(trimmed) &&
+      /\bno-store\b/i.test(trimmed) &&
+      !noStoreRoutes.includes(currentRoute)
+    ) {
+      noStoreRoutes.push(currentRoute);
+    }
+  });
+  assert.ok(noStoreRoutes.length > 0, "failed to parse any no-store routes from _headers");
+
+  const sw = loadServiceWorker();
+  const ev = makeFetchEvent(sw, ORIGIN + "/");
+  sw.listeners.install(ev.event);
+  return Promise.all(ev.waits).then(() => {
+    noStoreRoutes.forEach((route) => {
+      if (route.endsWith("/*")) {
+        const prefix = route.slice(0, -1);
+        const match = sw.addedUrls.find((u) => u.startsWith(prefix));
+        assert.strictEqual(
+          match,
+          undefined,
+          `precache list includes ${match}, which falls under no-store pattern ${route} in _headers`
+        );
+      } else {
+        assert.strictEqual(
+          sw.addedUrls.indexOf(route),
+          -1,
+          `precache list includes ${route}, which has Cache-Control: no-store in _headers`
+        );
+      }
+    });
+  });
+});
+
 /* ---------- 2. The /api/ and /.netlify/ bypass (C-3) stays intact -------- */
 ["/api/checkout", "/.netlify/functions/gift-card-balance"].forEach((p) => {
   it(`fetch handler never intercepts ${p}`, () => {
@@ -388,6 +452,26 @@ it("the precache list does not include the site's 404 page", async () => {
     );
     assert.strictEqual(sw.fetchCalls.length, 0, "the worker started a fetch for the CMS");
     assert.strictEqual(sw.cachePuts.length, 0, "the worker wrote a CMS file into the cache");
+  });
+});
+
+[
+  ["/orders.html", { mode: "navigate", accept: "text/html" }],
+  ["/thank-you.html", { mode: "navigate", accept: "text/html" }],
+  ["/order-status.html", { mode: "navigate", accept: "text/html" }],
+  ["/orders.html?token=abc", { mode: "navigate", accept: "text/html" }]
+].forEach(([p, opts]) => {
+  it(`fetch handler never intercepts no-store route ${p}`, () => {
+    const sw = loadServiceWorker();
+    const ev = makeFetchEvent(sw, ORIGIN + p, opts);
+    sw.listeners.fetch(ev.event);
+    assert.strictEqual(
+      ev.responses.length,
+      0,
+      `respondWith() was called for no-store route ${p} -- it must be left to the network`
+    );
+    assert.strictEqual(sw.fetchCalls.length, 0, `the worker started a fetch for ${p}`);
+    assert.strictEqual(sw.cachePuts.length, 0, `the worker wrote ${p} into the cache`);
   });
 });
 
@@ -469,6 +553,60 @@ it("the network-first response is written to the cache under a query-stripped ke
     new Promise((r) => setTimeout(r, 0)).then(() => {
       assert.strictEqual(sw.cachePuts.length, 1, "expected one cache.put");
       assert.strictEqual(sw.cachePuts[0].url, ORIGIN + "/assets/js/main.js");
+    })
+  );
+});
+
+[
+  ["no-store", ORIGIN + "/shop.html", { mode: "navigate", accept: "text/html" }],
+  ["private, NO-STORE, max-age=0", ORIGIN + "/assets/js/main.js?v=2.0", { accept: "*/*" }]
+].forEach(([cacheControl, url, opts]) => {
+  it(`network-first returns HTTP 200 with Cache-Control: ${cacheControl} without calling cache.put()`, async () => {
+    const sw = loadServiceWorker({ responseHeaders: { "Cache-Control": cacheControl } });
+    const ev = makeFetchEvent(sw, url, opts);
+    sw.listeners.fetch(ev.event);
+    return Promise.all(ev.responses).then(([res]) =>
+      new Promise((r) => setTimeout(r, 0)).then(() => {
+        assert.strictEqual(res.status, 200, "expected the HTTP 200 response to reach the browser");
+        assert.strictEqual(
+          sw.cachePuts.length,
+          0,
+          `cache.put() was called despite Cache-Control: ${cacheControl}`
+        );
+      })
+    );
+  });
+});
+
+it("network-first preloadResponse with Cache-Control: no-store is returned without calling cache.put()", async () => {
+  const sw = loadServiceWorker();
+  const preload = sw.makeResponse("preloaded private", 200, { "Cache-Control": "no-store" });
+  const ev = makeFetchEvent(sw, ORIGIN + "/about.html", {
+    mode: "navigate",
+    accept: "text/html",
+    preloadResponse: preload
+  });
+  sw.listeners.fetch(ev.event);
+  return Promise.all(ev.responses).then(([res]) =>
+    new Promise((r) => setTimeout(r, 0)).then(() => {
+      assert.strictEqual(res.__body, "preloaded private");
+      assert.strictEqual(sw.cachePuts.length, 0, "cache.put() was called for a no-store preload");
+    })
+  );
+});
+
+it("stale-while-revalidate returns HTTP 200 with Cache-Control: no-store without calling cache.put()", async () => {
+  const sw = loadServiceWorker({ responseHeaders: { "Cache-Control": "no-store" } });
+  const ev = makeFetchEvent(sw, ORIGIN + "/assets/img/logo.png");
+  sw.listeners.fetch(ev.event);
+  return Promise.all(ev.responses).then(([res]) =>
+    new Promise((r) => setTimeout(r, 0)).then(() => {
+      assert.strictEqual(res.status, 200, "expected the HTTP 200 response to reach the browser");
+      assert.strictEqual(
+        sw.cachePuts.length,
+        0,
+        "SWR branch called cache.put() despite Cache-Control: no-store"
+      );
     })
   );
 });
