@@ -3983,8 +3983,7 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     assert(
       productVsJournal.errors.some(
         (e) =>
-          e.ruleId === "product-serp-title-duplicate" &&
-          e.message.includes("Bedtime Ritual Notes")
+          e.ruleId === "product-serp-title-duplicate" && e.message.includes("Bedtime Ritual Notes")
       ),
       "Product title collision names conflicting journal post"
     );
@@ -4010,7 +4009,11 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       },
       serpCtx
     );
-    assert.strictEqual(selfProductEdit.valid, true, "Editing existing product must skip self-match");
+    assert.strictEqual(
+      selfProductEdit.valid,
+      true,
+      "Editing existing product must skip self-match"
+    );
 
     const selfJournalEdit = rules.validateEntry(
       "journal",
