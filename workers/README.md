@@ -2,14 +2,15 @@
 
 > **Ownership boundary:** This file is the single source of truth for the
 > Worker's **HTTP route table, environment variables, secrets, and deployment
-> checklist**. For the 23 `workers/state/` module contracts see
+> checklist**. For the `workers/state/` module inventory, current schema
+> version, D1 table count, and per-module storage contracts see
 > [`workers/state/README.md`](./state/README.md); for system architecture,
 > design trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **34 active backend endpoints** (`/checkout` plus the 33 entries in `ROUTES`
+all **35 active backend endpoints** (`/checkout` plus the 34 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -25,12 +26,12 @@ live behind the same router:
 | `POST /api/order-summary`             | `{sessionId}` -> the settled totals for the thank-you page                          |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
-| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
+| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
 | `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
 | `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
 | `POST /api/market-alerts`             | `{email}` (JSON or form post) -> stores a market-date reminder subscriber with consent text in D1 |
-| `GET/POST /api/unsubscribe`           | `?t=<token>` -> opts an address out of every marketing send (GET renders a confirmation button, POST applies; RFC 8058 one-click) |
+| `GET/POST /api/unsubscribe`           | `?t=<token>` -> 4-topic email preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global unsubscribe (`email_suppression`); GET renders the JS-free preference form without mutating D1, POST saves topic choices or opts out globally (RFC 8058 one-click) |
 | `POST /api/newsletter-signup`         | `{email_address}` (JSON or plain HTML form) -> subscribes in Kit v4 (or public form fallback without `KIT_API_KEY`) and emails a single-use welcome code + signed `welcome.html?t=...` link |
 | `POST /api/kit-webhook`               | authenticated Kit `subscriber.subscriber_activate` webhook for double opt-in (404 without `KIT_WEBHOOK_SECRET`) |
 | `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code (never in response); `{token}` -> verifies signed inbox claim token and returns `{code}` for `welcome.html` |
@@ -41,6 +42,7 @@ live behind the same router:
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
+| `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards) via Resend (`workers/routes/gift-card-deliveries.js`) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
@@ -57,13 +59,13 @@ headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
 allowlist with `Vary: Origin`. Snipcart is fully removed (see
 `docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
-The handlers live in `workers/routes/`; the 23 state modules they sit on live in
-`workers/state/` (see [`workers/state/README.md`](./state/README.md)). The D1
-database runs `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`
-(v15 added `shipped_at` and `delivery` columns to `orders` via additive
-`SCHEMA_ALTERS` on top of the 24 tables through v14; see
-`workers/state/migrations.js`). [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md)
-explains why that layer looks the way it does and what it costs on the free plan.
+The handlers live in `workers/routes/`; the state modules they sit on live in
+`workers/state/`, and `workers/state/migrations.js` applies `workers/schema.sql`
+automatically on first request (see
+[`workers/state/README.md`](./state/README.md) for the authoritative module
+inventory and per-module storage contracts).
+[`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
+the way it does and what it costs on the free plan.
 
 **`netlify/functions/` no longer exists.** Its four handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
@@ -149,7 +151,7 @@ about its beta status.
 > paths cannot drift apart.
 
 1. `npm i -g wrangler` and `wrangler login`.
-2. Inspect the committed `wrangler.toml` (do NOT run `cp wrangler.toml.example wrangler.toml`, which would overwrite committed production bindings such as D1 database IDs and Durable Objects), and confirm `SITE_ORIGIN`.
+2. Inspect the committed `workers/wrangler.toml` directly (the single Wrangler configuration reference, containing all production bindings such as D1 database IDs and Durable Objects), and confirm `SITE_ORIGIN`.
 3. `wrangler secret put STRIPE_SECRET_KEY` (use a **restricted** key with
    Checkout Sessions + Coupons + Promotion Codes **write**, since
    `workers/routes/stripe-webhook.js` creates those, plus Customers write and Tax
@@ -185,10 +187,10 @@ Workers Builds "open beta," not GA, and this exact flow has not been
 run against this project's real Cloudflare/GitHub accounts, treat it
 as "try this," not a guarantee.
 
-1. ~~Create a real `wrangler.toml` from `wrangler.toml.example` and commit
-   it.~~ **Done**, see `workers/wrangler.toml`, whose header comment
-   repeats the dashboard steps below so they're findable from the file
-   itself.
+1. ~~Create and commit `workers/wrangler.toml`.~~ **Done** — inspect
+   `workers/wrangler.toml` directly as the single Wrangler configuration
+   reference; its header comment repeats the dashboard steps below so they're
+   findable from the file itself.
 2. Cloudflare dashboard -> **Workers & Pages -> Create -> Import a
    repository** (button wording may have shifted, look for anything
    offering to connect a GitHub repo) -> authorize GitHub -> select this
@@ -211,7 +213,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 32 `/api/*` paths listed above.
+   `/api/checkout`: the Worker answers all 35 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -398,7 +400,9 @@ The production state layer is **live** in `workers/wrangler.toml`:
 (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
 Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
 `workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
-applies `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`.
+applies `workers/schema.sql` automatically (see
+[`workers/state/README.md`](./state/README.md) for the current schema version
+and table inventory).
 
 ### 1. D1 database (`STATE_DB`)
 
@@ -461,7 +465,7 @@ without `STATE_DB`):
 
 | Route                       | Body                | Notes                                                                                                          |
 | --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `POST /api/unsubscribe`     | token in `?t=`      | RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. Also accepts `{token}` JSON. |
+| `GET/POST /api/unsubscribe` | token in `?t=`      | 4-topic preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global opt-out (`email_suppression`) and RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. POST also accepts `{token}` JSON. |
 | `POST /api/newsletter-signup` | `{email_address}` (JSON or form) | Footer signup proxy. Rejects non-empty `footer_website` honeypot, enforces IP and per-address rate limits, subscribes in Kit v4 (`KIT_API_KEY` + `KIT_FORM_ID`, or falls back to Kit's public form endpoint `https://app.kit.com/forms/<KIT_FORM_ID>/subscriptions` when `KIT_API_KEY` is unset; fails closed with 503 if neither is configured), and (unless Kit double opt-in is enabled) mints one Promotion Code (`max_redemptions: 1`, 45-day expiry) and emails the code + signed `welcome.html?t=<token>` claim link. Same neutral 200 for new, existing, suppressed, and returning addresses. |
 | `POST /api/kit-webhook`     | Kit webhook JSON    | Authenticated via `KIT_WEBHOOK_SECRET` (`X-Kit-Signature` HMAC-SHA256 or `X-Kit-Webhook-Secret`; 404 when unset). Mints and emails the welcome code on `subscriber.subscriber_activate` when Kit double opt-in is enabled. |
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
@@ -546,7 +550,8 @@ through which a consumer can report an adverse event; this is it.
 
 **Tables** (`workers/schema.sql`, applied by `workers/state/migrations.js`):
 `order_signals`, `email_queue`, `email_suppression`, `email_contacts`,
-`birthday_club`, `welcome_codes`. See `docs/STATE-LAYER.md` §4.6.
+`birthday_club`, `welcome_codes`, `email_topic_preferences`. See
+`docs/STATE-LAYER.md` §4.6 and `workers/state/README.md`.
 
 **Stripe coupons to create by hand** (Dashboard -> Products -> Coupons). These
 are _coupons_, not codes: one coupon backs unlimited single-use Promotion Codes,
@@ -560,16 +565,38 @@ and the codes are what customers actually type.
 
 **Vars** (`[vars]` in `workers/wrangler.toml`, none of them secret):
 
-| Var                         | Default                                                                      | What it does                                                                                                                                                                                              |
-| --------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STRIPE_WELCOME_COUPON_ID`  | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                      |
-| `STRIPE_BIRTHDAY_COUPON_ID` | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                |
-| `STRIPE_LOYALTY_COUPON_ID`  | falls back to the birthday coupon                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                         |
-| `LOYALTY_REDEEM_THRESHOLD`  | `100`                                                                        | Points that trigger an automatic payout.                                                                                                                                                                  |
-| `LOYALTY_REWARD_CENTS`      | `500`                                                                        | What a payout is worth. Must match the coupon's own amount.                                                                                                                                               |
-| `RETENTION_FROM_EMAIL`      | falls back to `GIFT_CARD_FROM_EMAIL`                                         | Verified Resend sender for the retention sends.                                                                                                                                                           |
-| `SAFETY_REPORT_EMAIL`       | falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA reaction reports are emailed.                                                                                                                                                                 |
-| `UMAMI_WEBSITE_ID`          | set (same value as the CMS)                                                  | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected. |
+| Var                               | Default / Fallback                                                                                                          | What it does                                                                                                                                                                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_ORIGIN`                     | `"https://yallternativeliving.com"` (set in `workers/wrangler.toml`; staging overrides to the preview URL)                  | Canonical storefront origin used for CORS, catalog fetches, email links, and default webhook/Turnstile URLs.                                                                                                    |
+| `ORDER_NOTIFY_EMAIL`              | `"orders@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then route default | Shop mailbox receiving per-order fulfillment copies, printable gift-note links, self-service change requests, low-stock alerts, and the daily order digest.                                                     |
+| `RESTOCK_NOTIFY_EMAIL`            | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                           | Where `POST /api/restock` signup alerts go; also the secondary fallback for order, review, safety, and operational alert emails.                                                                                |
+| `CONTACT_NOTIFY_EMAIL`            | `"hello@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                          | Where `POST /api/contact` inquiries are emailed (`workers/routes/contact.js`).                                                                                                                                  |
+| `WHOLESALE_NOTIFY_EMAIL`          | _(optional; falls back to `CONTACT_NOTIFY_EMAIL`)_                                                                          | Where `POST /api/contact` wholesale and custom bulk order inquiries are routed (`workers/routes/contact.js`).                                                                                                    |
+| `REVIEW_NOTIFY_EMAIL`             | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `shop@yallternativeliving.com` | Where `POST /api/review` submissions are emailed (`workers/routes/contact.js`).                                                                                                                                 |
+| `SAFETY_REPORT_EMAIL`             | `"safety@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA adverse-event reports (`POST /api/safety-report`) and monthly reaction exports are emailed.                                                                                                         |
+| `ALERT_NOTIFY_EMAIL`              | unset; falls back to CMS alert email, then `ORDER_NOTIFY_EMAIL`, then `RESTOCK_NOTIFY_EMAIL`, then `hello@yallternativeliving.com` | Optional dedicated recipient for operational/webhook alerts (`workers/routes/alerts.js`).                                                                                                                       |
+| `CONTACT_FROM_EMAIL`              | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <hello@yallternativeliving.com>"` | Optional verified Resend sender for `POST /api/contact` and `POST /api/review` notifications and confirmations (`workers/routes/contact.js`).                                                                   |
+| `RESTOCK_FROM_EMAIL`              | unset; signup alerts fall back to `GIFT_CARD_FROM_EMAIL`, then `"Y'allternative Living <orders@yallternativeliving.com>"`; low-stock alerts fall back to `fromAddress(env)` | Optional verified Resend sender for restock signup notifications and low-stock alert emails (`workers/routes/restock.js`).                                                                                      |
+| `GIFT_CARD_FROM_EMAIL`            | unset; falls back to `RESEND_FROM_EMAIL`, then `FROM_EMAIL`, then `"Y'allternative Living <gifts@yallternativeliving.com>"` | Optional verified Resend sender for gift-card emails and general transactional sends via `fromAddress(env)` (`workers/routes/gift-cards.js`).                                                                   |
+| `RETENTION_FROM_EMAIL`            | unset; falls back to `fromAddress(env)` (`GIFT_CARD_FROM_EMAIL` -> `RESEND_FROM_EMAIL` -> `FROM_EMAIL` -> default)          | Optional verified Resend sender for retention/marketing sends (`workers/routes/retention-emails.js`).                                                                                                           |
+| `RESEND_FROM_EMAIL`               | unset; falls back to `FROM_EMAIL`, then each route's default sender                                                         | Optional shared fallback verified Resend sender checked after route-specific `*_FROM_EMAIL` vars (`workers/routes/gift-cards.js`, `workers/routes/contact.js`).                                                 |
+| `FROM_EMAIL`                      | unset; falls back to each route's hardcoded default sender                                                                  | Optional lowest-priority shared fallback Resend sender checked after `RESEND_FROM_EMAIL` (`workers/routes/gift-cards.js`, `workers/routes/contact.js`).                                                         |
+| `SHOP_POSTAL_ADDRESS`             | unset; defaults to `"Y'allternative Living, Landrum, SC"`                                                                   | Physical postal address rendered in the CAN-SPAM footer of retention/marketing emails (`workers/routes/retention-emails.js`).                                                                                   |
+| `TURNSTILE_HOSTNAMES`             | `"yallternativeliving.com,www.yallternativeliving.com"` (set in `workers/wrangler.toml`); if unset, derives apex + `www.` from `SITE_ORIGIN` (loopback hosts are refused unless explicitly listed) | Comma-separated allowlist of frontend hostnames accepted from Cloudflare Turnstile `siteverify` responses (`workers/routes/turnstile.js`).                                                                      |
+| `GITHUB_REPO`                     | `"yallternative-living/yallternative-living"` (set in `workers/wrangler.toml`)                                              | Public `owner/repo` checked live against GitHub for `permissions.push` on fulfillment dashboard requests (`workers/routes/fulfillment.js`).                                                                     |
+| `UMAMI_WEBSITE_ID`                | set in `workers/wrangler.toml` (same value as `assets/data/content.json` `site.umamiWebsiteId`)                             | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected.        |
+| `STRIPE_TAX_ENABLED`              | unset (auto-detected hourly from Stripe Tax Settings); staging sets `"false"`                                               | Optional override for Stripe automatic sales tax (`"true"` forces on without checking, `"false"` acts as a kill switch; `workers/checkout.js`).                                                                 |
+| `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
+| `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
+| `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
+| `LOYALTY_REDEEM_THRESHOLD`        | `"100"` (set in `workers/wrangler.toml`)                                                                                    | Points that trigger an automatic loyalty payout.                                                                                                                                                                |
+| `LOYALTY_REWARD_CENTS`            | `"500"` (set in `workers/wrangler.toml`)                                                                                    | What a loyalty payout is worth in cents. Must match the coupon's own amount.                                                                                                                                    |
+| `KIT_FORM_ID`                     | `"9867317"` (set in `workers/wrangler.toml`, matches `site.kitFormAction`)                                                  | Public Kit newsletter form ID. With `KIT_API_KEY`, attaches new subscribers to this form via Kit v4; without `KIT_API_KEY`, `/api/newsletter-signup` submits to Kit's public form endpoint (503 if neither set). |
+| `KIT_DOUBLE_OPT_IN`               | unset (`"false"`)                                                                                                           | Optional `"true"` flag to defer welcome-code minting on `/api/newsletter-signup` until `/api/kit-webhook` receives `subscriber.subscriber_activate` (also deferred automatically if Kit reports `inactive`).    |
+| `ORDER_DIGEST_WHEN_EMPTY`         | unset (`"false"`)                                                                                                           | Optional `"true"` flag to send the daily order digest email even when zero new orders arrived in the window (`workers/routes/order-digest.js`).                                                                 |
+| `SQUARE_LOCATION_ID`              | unset (optional; comment in `workers/wrangler.toml`)                                                                        | Square POS location ID that live inventory counts are pushed to. Without it, register sales still decrement D1 stock, but counts are not pushed back to Square.                                                 |
+| `SQUARE_ENVIRONMENT`              | unset (defaults to `"production"` -> `https://connect.squareup.com`)                                                        | Set to `"sandbox"` (e.g. on staging) to point Square API calls at `https://connect.squareupsandbox.com` (`workers/routes/square-webhook.js`).                                                                   |
+| `SQUARE_WEBHOOK_NOTIFICATION_URL` | unset; defaults to `${SITE_ORIGIN}/api/square-webhook`                                                                      | Optional explicit notification URL registered in Square Developer Dashboard for webhook signature verification (`workers/routes/square-webhook.js`).                                                           |
 
 `UMAMI_WEBSITE_ID` is the one var that is deliberately duplicated from the site
 (`assets/data/content.json` → `site.umamiWebsiteId`). The Worker has no
@@ -625,13 +652,30 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order: the daily-gated 90-day retention sweeps
-(`webhook_events`, `burned_tokens`, `analytics_sends`, known admin tokens,
-`order_emails`, `email_queue`, `square_sales`), the hourly `inventory_holds`
-sweep, Square POS reconciliation, the ship-notice sweep, the birthday club,
-restock alerts, low-stock check, order digest, market reminders, monthly
-reaction export, and the email-queue drain (see `steps` in `workers/checkout.js`).
-Hourly rather than daily because the abandoned-checkout recovery mail and stale
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (7
+daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
+
+- `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
+- `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
+- `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
+- `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
+- `order-email sweep` — daily-gated 90-day sweep of `order_emails`
+- `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
+- `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
+- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents)
+- `square sync` — hourly Square POS catalogue and inventory reconciliation
+- `ship-notice sweep` — hourly check for newly shipped PaymentIntents
+- `birthday club` — daily (9am `America/New_York`) birthday code minting
+- `restock alerts` — hourly back-in-stock notifications for `restock_signups`
+- `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
+- `order digest` — daily owner pick-list digest
+- `market reminders` — daily day-before local market reminders
+- `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
+- `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
+- `email queue drain` — hourly marketing email queue drain
+
+Hourly rather than daily because the abandoned-checkout recovery mail, scheduled
+gift card dispatches, and stale
 inventory-hold releases want to run within the hour and because an hourly job
 retries itself; the birthday job is gated to 9am America/New_York and is
 idempotent per member per year, so 24 ticks a day still send exactly one
@@ -816,8 +860,20 @@ logged only.
 | `checkout.js` `isTaxEnabled`         | `tax-probe`                     | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
+| `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
 | `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 7 daily 90-day maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
+| `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
+| `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
+| `routes/stripe-webhook.js` gift cards | `gift-card-fallback-buyer:<session id>:<unit key>` | A paid gift card lacked a recipient email, so it was issued to the buyer's email instead. |
+| `routes/stripe-webhook.js` fulfill   | `gift-card-commit-conflict:<session id>` | A gift-card reservation was no longer active when payment cleared; fulfillment was halted for manual verification. |
+| `routes/stripe-webhook.js` dispute   | `dispute:created:<dispute id>`  | A Stripe chargeback was opened (`charge.dispute.created`); the D1 order was marked `disputed` and pending retention emails were cancelled. |
+| `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |
+| `routes/stripe-webhook.js` payment   | `payment-failed:<failure tag>`  | A non-routine/systemic Stripe payment failure occurred (`payment_intent.payment_failed`; ordinary card declines do not alert). |
+| `routes/inventory.js` sell-out       | `inventory-sold-out:<product id>` | The last available unit of a tracked product sold out on an online order. |
+| `routes/inventory.js` commit         | `inventory-late-commit:<session id>` | A paid order's hold had expired and its units were sold to another order before payment confirmation arrived (potential oversell). |
+| `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
+| `routes/client-report.js` telemetry  | `client-error:cart`             | A browser JS error matching `cart.js` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
@@ -972,23 +1028,42 @@ Developer Dashboard, and the fields read are the stable ones.
 ### 3. Set the secrets
 
 In the Cloudflare dashboard (the Worker -> Settings -> Variables and Secrets), or
-with the CLI. Never as `[vars]`, never in a committed file:
+with the CLI. Never as `[vars]` (except `GITHUB_CLIENT_ID`, which is a public
+OAuth client ID), and never store secret values in a committed file:
+
+**Required secrets (core checkout, webhooks, email delivery, and signed links):**
 
 ```bash
-npx wrangler secret put STRIPE_SECRET_KEY      # Checkout Sessions, Coupons, Customers write; Tax Settings read
-npx wrangler secret put STRIPE_WEBHOOK_SECRET  # from step 4 -- also keys the gift-card code derivation
-npx wrangler secret put RESEND_API_KEY         # from the verified Resend account
-npx wrangler secret put MAGIC_LINK_SECRET      # 32+ random chars; signs unsubscribe and points links
-npx wrangler secret put SQUARE_WEBHOOK_SIGNATURE_KEY  # from step 4b -- verifies Square's signature; without it /api/square-webhook is a 404
-npx wrangler secret put SQUARE_ACCESS_TOKEN           # from 2g -- reads orders, payments and the catalogue, writes stock counts
+npx wrangler secret put STRIPE_SECRET_KEY      # required -- Checkout Sessions, Coupons, Promotion Codes, Customers write; Tax Settings read
+npx wrangler secret put STRIPE_WEBHOOK_SECRET  # required -- from step 4; also keys gift-card code derivation
+npx wrangler secret put RESEND_API_KEY         # required -- from the verified Resend account
+npx wrangler secret put MAGIC_LINK_SECRET      # required -- 32+ random chars; signs unsubscribe, points, order-history, and gift-note links
 ```
 
-Optional vars: `RESTOCK_NOTIFY_EMAIL` (where restock alerts go; defaults to
-`shop@yallternativeliving.com`), `SAFETY_REPORT_EMAIL` (where MoCRA reaction
-reports go; falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com`),
-`GIFT_CARD_FROM_EMAIL` and `RETENTION_FROM_EMAIL` (different verified Resend
-senders), plus the retention vars in step 2b (`STRIPE_*_COUPON_ID`,
-`LOYALTY_REDEEM_THRESHOLD`, `LOYALTY_REWARD_CENTS`).
+**Optional / feature-gated secrets (set only when enabling the feature):**
+
+```bash
+npx wrangler secret put SQUARE_WEBHOOK_SIGNATURE_KEY  # optional (2g) -- verifies Square's signature; without it /api/square-webhook answers 404
+npx wrangler secret put SQUARE_ACCESS_TOKEN           # optional (2g) -- reads Square orders, payments, and catalogue; writes stock counts
+npx wrangler secret put TURNSTILE_SECRET_KEY          # optional -- enables Cloudflare Turnstile verification on public forms (skipped when unset; TURNSTILE_SECRET is also accepted as a legacy fallback alias)
+npx wrangler secret put KIT_API_KEY                   # optional -- Kit v4 API key for /api/newsletter-signup and active-subscriber check in /api/welcome-code (falls back to public form with KIT_FORM_ID when unset)
+npx wrangler secret put KIT_WEBHOOK_SECRET            # optional -- authenticates POST /api/kit-webhook for double opt-in (route answers 404 when unset)
+npx wrangler secret put GITHUB_CLIENT_SECRET          # optional -- pairs with GITHUB_CLIENT_ID (var or secret) to restrict fulfillment dashboard auth to CMS OAuth app tokens only (set both or neither; id alone fails closed with 503)
+```
+
+> Note on Turnstile and GitHub OAuth app pinning: `TURNSTILE_SECRET` is a
+> legacy fallback alias read by `workers/routes/turnstile.js` and
+> `workers/routes/health.js` if `TURNSTILE_SECRET_KEY` is unset; prefer
+> `TURNSTILE_SECRET_KEY` for new setups. `GITHUB_CLIENT_ID` is not secret and
+> may be set as a plain dashboard variable alongside the secret
+> `GITHUB_CLIENT_SECRET`; leave both unset while signing in to the CMS with a
+> pasted fine-grained token.
+
+Non-secret configuration (`SITE_ORIGIN`, notification recipients, verified
+Resend sender overrides, `TURNSTILE_HOSTNAMES`, `SHOP_POSTAL_ADDRESS`,
+`GITHUB_REPO`, `KIT_FORM_ID`, `KIT_DOUBLE_OPT_IN`, Square vars, and retention
+coupons/thresholds) lives in `[vars]` in `workers/wrangler.toml` and is
+documented in the **Vars** table in step 2c above.
 
 `MAGIC_LINK_SECRET` is also the salt for the `ip_hash` column on
 `adverse_events`. Rotating it means older and newer rows hash the same visitor
@@ -1010,31 +1085,59 @@ Stripe Dashboard -> Developers -> Webhooks -> Add endpoint:
 https://yallternativeliving.com/api/stripe-webhook
 ```
 
-Subscribe to exactly these five:
+Subscribe to all **10 active events** handled by `processStripeEvent` in
+`workers/routes/stripe-webhook.js`:
 
-- `checkout.session.completed`, issues the cards an order bought and settles
-  the hold on a card an order spent, but only once `payment_status` is `paid`;
-  an unpaid completion (a delayed-notification method such as ACH) is recorded
-  as deferred and nothing is minted or debited, but the stock and workshop
-  spots it holds stay held (up to 14 days from checkout) until the payment
-  clears or fails, instead of going back on sale after 35 minutes,
+- `checkout.session.completed`, issues (or schedules) the gift cards an order
+  bought, settles the hold on any gift card an order spent, commits held
+  inventory, records the order row in D1, schedules retention emails, sends
+  owner/buyer notifications, credits loyalty points, and books Umami revenue —
+  only once `payment_status` is `paid`; an unpaid completion (a
+  delayed-notification method such as ACH) is recorded as deferred and nothing
+  is minted or debited, while the stock, workshop spots, and gift-card holds
+  stay reserved (up to 14 days from checkout) until the payment clears or fails,
 - `checkout.session.async_payment_succeeded`, the delayed payment cleared;
-  runs the same steps `completed` would have. Never fires while only card
-  payment is enabled, and costs nothing to subscribe,
+  runs the same fulfillment steps `checkout.session.completed` would have. Never
+  fires while only card payment is enabled, and costs nothing to subscribe,
 - `checkout.session.async_payment_failed`, the delayed payment did not clear;
-  handled exactly like an expired session,
-- `checkout.session.expired`, releases the hold and deletes the ephemeral
-  coupon an abandoned checkout leaves behind,
-- `charge.refunded`, puts the gift-card share of an order refunded IN FULL
-  back on the card. A partial refund of the cash half restores nothing to the
-  card. Do NOT also select `refund.created`: it fires for the same money.
+  releases the gift-card hold, deletes the ephemeral coupon, and releases held
+  inventory (handled like an expired session),
+- `checkout.session.expired`, releases the gift-card hold, deletes the ephemeral
+  coupon an abandoned checkout leaves behind, releases held inventory, and
+  schedules the abandoned-checkout recovery email when applicable,
+- `charge.refunded`, puts the gift-card share of an order refunded IN FULL back
+  on the card, restocks inventory for a full refund, and marks the order
+  refunded in D1. A partial refund moves nothing. Do NOT also select
+  `refund.created`: it fires for the same money,
+- `payment_intent.succeeded`, fulfills paid Express Checkout
+  (`POST /api/express-checkout`, `metadata.yl_checkout_flow === "express"`)
+  PaymentIntents through the same idempotent fulfillment pipeline and records
+  Stripe Tax transactions when `yl_tax_calculation_id` is present; non-express
+  PaymentIntents (already fulfilled via `checkout.session.completed`) are
+  ignored,
+- `payment_intent.canceled`, releases gift-card holds and held inventory when an
+  Express Checkout PaymentIntent is canceled (non-express PaymentIntents are
+  ignored),
+- `payment_intent.payment_failed`, emits a PII-free structured failure log and
+  sends an owner alert (`payment-failed:<failure tag>`) for non-routine/systemic
+  Stripe errors (`invalid_request_error`, `api_error`, `api_connection_error`,
+  `rate_limit_error`, `idempotency_error`, `processing_error`,
+  `authentication_required`), while ignoring ordinary card declines to avoid
+  alert fatigue,
+- `charge.dispute.created`, marks the matching D1 order as `disputed`, cancels
+  pending unsent retention emails for that session, and immediately alerts the
+  owner (`dispute:created:<dispute id>`) with reason, amount, evidence deadline,
+  and tracking URL,
+- `charge.dispute.closed`, updates the D1 order status from the final dispute
+  outcome (`disputed_lost` when lost, or restores `shipped`/`paid` when won) and
+  alerts the owner (`dispute:closed:<dispute id>`).
 
-There is no sixth. The "your order is on its way" email is NOT webhook-driven:
-Stripe has no `payment_intent.updated` event and fires nothing when
-PaymentIntent metadata is edited, so it is sent by the Worker's hourly cron
-instead (see **Marking an order shipped** below). `routes/stripe-webhook.js`
-keeps a dormant branch for that event name in case Stripe ever adds it; there
-is nothing to select for it in the Dashboard.
+Note on `payment_intent.updated`: the "your order is on its way" email is NOT
+webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing
+when PaymentIntent metadata is edited, so ship notices are sent by the Worker's
+hourly cron instead (see **Marking an order shipped** below).
+`routes/stripe-webhook.js` keeps a dormant branch for `payment_intent.updated`
+in case Stripe ever adds it; there is nothing to select for it in the Dashboard.
 
 ### 4b. Register the Square webhook
 

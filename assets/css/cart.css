@@ -65,10 +65,12 @@
        `visibility: hidden` takes it out; the transition above holds it visible
        for the length of the slide, so the close animation still plays. */
   visibility: hidden;
+  pointer-events: none;
 }
 .yl-cart-drawer:popover-open {
   translate: 0 0;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* `visibility` is deliberately ABSENT from this transition list, and that
@@ -120,6 +122,7 @@
   translate: 0 0;
   z-index: 9999;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* Same omission, same reason, for the no-Popover-API path. */
@@ -1675,6 +1678,25 @@
   line-height: 1.4;
   text-align: center;
 }
+.yl-cart-recovery {
+  text-align: left;
+  color: var(--paper);
+}
+.yl-cart-recovery p {
+  margin: 0;
+}
+.yl-cart-recovery ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.yl-cart-recovery li {
+  margin: 4px 0;
+}
+.yl-cart-recovery a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  font-weight: 600;
+}
 
 /* "Removed X." with its Undo. The button was the browser's default grey
    48x21 chip in the middle of a centred sentence; it is a 44px control now,
@@ -2048,9 +2070,156 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   }
 
   .yl-cart-drawer :focus-visible,
-  .yl-embedded-checkout-dialog :focus-visible {
+  .yl-embedded-checkout-dialog :focus-visible,
+  .yl-promo-banner :focus-visible {
     outline: 2px solid Highlight !important;
     outline-offset: 2px !important;
     box-shadow: none;
   }
+
+  .yl-promo-banner {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .yl-promo-banner-remove,
+  .yl-promo-banner-dismiss {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}
+
+/* ==========================================================
+   Storefront Promo Status Banner & PDP Promo Note
+   ========================================================== */
+
+.yl-promo-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(560px, calc(100vw - 24px));
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
+  background: var(--charcoal, #1e1a17);
+  color: var(--paper, #f5efe6);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.yl-promo-banner-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.yl-promo-banner-code {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: oklch(from var(--whiskey) l c h / 0.18);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  color: var(--whiskey, #d9a05b);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-size: 0.78rem;
+}
+
+.yl-promo-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.yl-promo-banner-remove,
+.yl-promo-banner-dismiss {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hide, rgba(255, 255, 255, 0.22));
+  background: transparent;
+  color: var(--paper, #f5efe6);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-promo-banner-dismiss {
+  padding: 4px 8px;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.yl-promo-banner-remove:hover,
+.yl-promo-banner-dismiss:hover {
+  border-color: var(--whiskey, #d9a05b);
+  color: var(--whiskey, #d9a05b);
+}
+
+.yl-promo-banner :focus-visible {
+  outline: 2px solid var(--whiskey, #d9a05b);
+  outline-offset: 2px;
+}
+
+[data-theme="light"] .yl-promo-banner {
+  background: var(--paper, #fbf7f0);
+  color: var(--ink, #1e1815);
+  border-color: oklch(from var(--whiskey) l c h / 0.65);
+  box-shadow: 0 6px 20px rgba(30, 24, 21, 0.16);
+}
+
+[data-theme="light"] .yl-promo-banner-code {
+  color: var(--ink, #1e1815);
+  background: oklch(from var(--whiskey) l c h / 0.22);
+}
+
+[data-theme="light"] .yl-promo-banner-remove,
+[data-theme="light"] .yl-promo-banner-dismiss {
+  color: var(--ink, #1e1815);
+  border-color: rgba(30, 24, 21, 0.28);
+}
+
+body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 600px) {
+  .yl-promo-banner {
+    padding: 8px 10px 8px 12px;
+    gap: 8px;
+    font-size: 0.8rem;
+  }
+}
+
+.yl-buy-now-promo-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+  color: var(--paper, inherit);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+[data-theme="light"] .yl-buy-now-promo-note {
+  color: var(--ink, #1e1815);
 }

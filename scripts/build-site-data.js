@@ -6161,6 +6161,7 @@ function buildSiteData() {
       })
       .join("\n");
 
+    const photoCount = countReviewsWithPhotosStatic(siteReviews);
     let updated = reviewsHtml.replace(reLd, function (m, open, close) {
       return open + "\n" + ldTag + "\n" + close;
     });
@@ -6170,6 +6171,22 @@ function buildSiteData() {
     updated = updated.replace(reList, function (m, open, close) {
       return open + (listHtml ? "\n" + listHtml + "\n        " : "\n        ") + close;
     });
+    updated = updated.replace(
+      /<option value="photos"(?:\s+disabled)?>Sort: With photos first<\/option>/,
+      function () {
+        return (
+          '<option value="photos"' +
+          (photoCount === 0 ? " disabled" : "") +
+          ">Sort: With photos first</option>"
+        );
+      }
+    );
+    updated = updated.replace(
+      /<button class="filter-pill" type="button" data-photo-filter="true"[^>]*>With photos(?:\s*\(\d+\))?<\/button>/,
+      function () {
+        return renderPhotoFilterPillStatic(photoCount);
+      }
+    );
     if (updated !== reviewsHtml) writeFile("reviews.html", updated);
   })();
 
@@ -6583,11 +6600,21 @@ function buildSiteData() {
     const reLd = /(<!--YL:journal\.jsonLd-->)[\s\S]*?(<!--\/YL:journal\.jsonLd-->)/;
     if (reLd.test(updated)) {
       const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN, PRODUCTS_BY_ID) : null;
-      const ldTag = ld
-        ? '<script type="application/ld+json">\n' +
-          escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+      const crumbLd = generateJournalIndexBreadcrumbJsonLd(journal, DOMAIN);
+      const blocks = [];
+      if (ld) {
+        blocks.push(
+          '<script type="application/ld+json">\n' +
+            escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+            "\n</script>"
+        );
+      }
+      blocks.push(
+        '<script type="application/ld+json">\n' +
+          escapeJsonForScript(JSON.stringify(crumbLd, null, 2)) +
           "\n</script>"
-        : "";
+      );
+      const ldTag = blocks.join("\n");
       updated = updated.replace(reLd, function (m, p1, p2) {
         return p1 + ldTag + p2;
       });
@@ -9345,7 +9372,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       price +
       '" data-variant-name="' +
       escapeHtml(vName) +
-      '" aria-label="Select variant">\n' +
+      '">\n' +
       '            <span class="pdp-sticky-variant-trigger-text">' +
       escapeHtml(vName) +
       ': <strong class="pdp-sticky-variant-value">' +
@@ -9947,9 +9974,17 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
-      '          <div class="field">\n' +
-      '            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      '          <div class="gift-fields-grid gift-optional-grid">\n' +
+      '            <div class="field">\n' +
+      '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      "            </div>\n" +
+      '            <div class="field">\n' +
+      '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>\n' +
+      "            </div>\n" +
+      '            <p class="muted" id="giftDeliverOnNote">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>\n' +
       "          </div>\n" +
       "        </div>\n" +
       '        <div class="pdp-actions gift-card-actions">\n' +
@@ -9972,12 +10007,15 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            data-item-custom3-value=""\n' +
       '            data-item-custom4-name="Message"\n' +
       '            data-item-custom4-required="false"\n' +
-      '            data-item-custom4-value="">\n' +
+      '            data-item-custom4-value=""\n' +
+      '            data-item-custom5-name="Send On"\n' +
+      '            data-item-custom5-required="false"\n' +
+      '            data-item-custom5-value="">\n' +
       '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
       '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
       "          </button>\n" +
       "        </div>\n" +
-      '        <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>\n'
+      '        <p class="pdp-express muted">Delivered by email within minutes of checkout, or scheduled for a future date at 9:00 AM ET. Never expires.</p>\n'
     );
   }
   const pdpCompareBtn =
@@ -10274,7 +10312,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
         escapeHtml(r.name || "Customer") +
         "</cite>" +
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
-        (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
+        (fromEtsy
+          ? ' <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span>'
+          : "") +
         "</footer>\n" +
         ownerReplyHtml +
         "          </article>"
@@ -10331,7 +10371,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       if (v >= 1 && v <= 5) starCounts[v - 1]++;
     });
     let chipHtml =
-      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
+      i18nVarsAttr({ count: count }) +
+      '">All ratings (' +
       count +
       ")</button>";
     for (let star = 5; star >= 1; star--) {
@@ -10341,7 +10383,11 @@ function renderPdpReviewsHtml(p, reviews, options) {
         star +
         '" aria-pressed="false"' +
         (sc === 0 ? ' disabled aria-disabled="true"' : "") +
-        ' aria-label="' +
+        ' data-i18n-tpl-aria-label="' +
+        (sc === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria") +
+        '" data-i18n-vars="' +
+        i18nVarsAttr({ star: star, count: sc }) +
+        '" aria-label="' +
         star +
         " star, " +
         sc +
@@ -10352,8 +10398,8 @@ function renderPdpReviewsHtml(p, reviews, options) {
         sc +
         ")</button>";
     }
-    chipHtml +=
-      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+    const photoCount = countReviewsWithPhotosStatic(mine);
+    chipHtml += renderPhotoFilterPillStatic(photoCount);
 
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +
@@ -10367,7 +10413,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       '              <option value="newest">Sort: Newest first</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
-      '              <option value="photos">Sort: With photos first</option>\n' +
+      '              <option value="photos"' +
+      (photoCount === 0 ? " disabled" : "") +
+      ">Sort: With photos first</option>\n" +
       "            </select>\n" +
       "          </div>\n" +
       "        </div>\n" +
@@ -10771,7 +10819,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     '      <ul class="nav-links" id="navLinks">\n' +
     '        <li><a href="/index.html">Home</a></li>\n' +
     '        <li><a href="/shop.html"' +
-    (active === "shop" ? ' class="active"' : "") +
+    (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
     '        <li><a href="/events.html">Events</a></li>\n' +
     '        <li><a href="/about.html">Our Story</a></li>\n' +
@@ -10782,7 +10830,7 @@ function renderSiteHeaderHtml(manifest, opts) {
        of this header. */
     (o.enableJournal
       ? '        <li><a href="/journal.html"' +
-        (active === "journal" ? ' class="active"' : "") +
+        (active === "journal" ? ' class="active" aria-current="page"' : "") +
         ">Journal</a></li>\n"
       : "") +
     "      </ul>\n" +
@@ -11691,6 +11739,19 @@ function renderJournalTagButtonsHtml(tags) {
   );
 }
 
+function renderJournalReadingTimeSpanHtml(raw) {
+  const text = String(raw || "");
+  const m = /^(\d+)\s+min\s+read$/i.exec(text.trim());
+  if (!m) return escapeHtml(text);
+  return (
+    '<span data-i18n-tpl="tpl.journalReadTime" data-i18n-vars="' +
+    i18nVarsAttr({ mins: Number(m[1]) }) +
+    '">' +
+    escapeHtml(text) +
+    "</span>"
+  );
+}
+
 /* One card. The photo is decorative next to the headline (alt=""), and the
    headline's link is stretched over the whole card in CSS
    (.journal-card-link::after), so the photo and the title are one link with
@@ -11717,18 +11778,23 @@ function renderJournalCardHtml(post, index) {
       ' decoding="async">' +
       "</picture></div>";
   }
+  const formattedDate = formatJournalDate(post.date);
   return (
     '<article class="card journal-card reveal">' +
     media +
     '<div class="card-body">' +
     '<div class="journal-card-meta">' +
-    '<span class="card-cat">Published ' +
-    escapeHtml(formatJournalDate(post.date)) +
+    '<span class="card-cat" data-post-date="' +
+    escapeHtml(String(post.date || "")) +
+    '" data-i18n-tpl="tpl.journalPublished" data-i18n-vars="' +
+    i18nVarsAttr({ date: formattedDate }) +
+    '">Published ' +
+    escapeHtml(formattedDate) +
     "</span>" +
     '<span class="journal-reading-time">' +
     JOURNAL_CLOCK_ICON_SVG +
     " " +
-    escapeHtml(journalReadingTime(post)) +
+    renderJournalReadingTimeSpanHtml(journalReadingTime(post)) +
     "</span>" +
     "</div>" +
     '<h3><a class="journal-card-link" href="' +
@@ -11840,6 +11906,23 @@ function generateJournalPostJsonLd(post, domainUrl, productsById) {
     { "@context": "https://schema.org" },
     journalPostingNode(post, dom, productsById)
   );
+}
+
+function generateJournalIndexBreadcrumbJsonLd(journalData, domainUrl) {
+  const dom = (domainUrl || SITE_ORIGIN).replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: dom + "/" },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: (journalData && journalData.title) || "Root & Ritual",
+        item: dom + "/journal.html"
+      }
+    ]
+  };
 }
 
 function generateJournalBreadcrumbJsonLd(post, journalData, domainUrl) {
@@ -12255,7 +12338,11 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     escapeHtml(rawTitle) +
     "</h1>\n" +
     '        <div class="meta">\n' +
-    '          <span class="journal-detail-date">Published on <time datetime="' +
+    '          <span class="journal-detail-date" data-post-date="' +
+    escapeHtml(dateIso) +
+    '" data-i18n-tpl="tpl.journalPublishedOn" data-i18n-vars="' +
+    i18nVarsAttr({ date: formatJournalDate(post.date) }) +
+    '">Published on <time datetime="' +
     escapeHtml(dateIso) +
     '">' +
     escapeHtml(formatJournalDate(post.date)) +
@@ -12264,7 +12351,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '          <span class="journal-reading-time">' +
     clockSvg +
     " " +
-    escapeHtml(readTime) +
+    renderJournalReadingTimeSpanHtml(readTime) +
     "</span>\n" +
     "        </div>\n" +
     (tagsHtml ? '        <div class="journal-detail-tags">' + tagsHtml + "</div>\n" : "") +
@@ -12953,6 +13040,27 @@ function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
       alt: entry.customAlt || fallbackAlt
     };
   });
+}
+
+function countReviewsWithPhotosStatic(reviews) {
+  let n = 0;
+  (Array.isArray(reviews) ? reviews : []).forEach(function (r) {
+    if (normalizeReviewPhotosStatic(r && r.photos).length > 0) n++;
+  });
+  return n;
+}
+
+function renderPhotoFilterPillStatic(photoCount) {
+  return (
+    '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false"' +
+    (photoCount === 0 ? ' disabled aria-disabled="true"' : "") +
+    ' aria-label="With photos, ' +
+    photoCount +
+    (photoCount === 1 ? " review" : " reviews") +
+    '">With photos (' +
+    photoCount +
+    ")</button>"
+  );
 }
 
 function renderReviewPhotosHtmlStatic(r, product, indent) {

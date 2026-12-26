@@ -3372,6 +3372,123 @@ async function testAtomicPromoRedemption(makeDb) {
 }
 
 /* ==========================================================================
+   18. State-layer documentation sync -- single-owner drift check
+   ========================================================================== */
+
+async function testStateDocsSync() {
+  console.log("\n18. State-layer documentation sync (workers/state/README.md)");
+  const { SCHEMA_VERSION } = await import("../workers/state/migrations.js");
+  const sqlFile = fs.readFileSync(path.join(ROOT, "workers", "schema.sql"), "utf8");
+  const tableMatches = sqlFile.match(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+[A-Za-z0-9_]+/gi) || [];
+  const tableCount = tableMatches.length;
+  assert(tableCount > 0, "workers/schema.sql declares at least one CREATE TABLE");
+
+  const stateDir = path.join(ROOT, "workers", "state");
+  const moduleFiles = fs
+    .readdirSync(stateDir)
+    .filter((name) => name.endsWith(".js"))
+    .sort();
+  const moduleCount = moduleFiles.length;
+  assert(moduleCount > 0, "workers/state/ contains at least one .js module");
+
+  const stateReadme = fs.readFileSync(path.join(stateDir, "README.md"), "utf8");
+
+  // Every SCHEMA_VERSION mention in workers/state/README.md must match migrations.js.
+  const versionMatches = [...stateReadme.matchAll(/SCHEMA_VERSION\s*=\s*(\d+)/g)];
+  assert(
+    versionMatches.length >= 3,
+    "workers/state/README.md documents SCHEMA_VERSION in summary, inventory, and migrations section"
+  );
+  for (const m of versionMatches) {
+    eq(
+      Number(m[1]),
+      SCHEMA_VERSION,
+      `workers/state/README.md SCHEMA_VERSION (${m[1]}) matches migrations.js (${SCHEMA_VERSION})`
+    );
+  }
+
+  // Every table count mention in workers/state/README.md must match workers/schema.sql.
+  const tableCountMatches = [...stateReadme.matchAll(/\b(\d+)\s+tables\b/g)];
+  assert(
+    tableCountMatches.length >= 3,
+    "workers/state/README.md documents D1 table count in summary, inventory, and migrations section"
+  );
+  for (const m of tableCountMatches) {
+    eq(
+      Number(m[1]),
+      tableCount,
+      `workers/state/README.md table count (${m[1]}) matches workers/schema.sql (${tableCount})`
+    );
+  }
+
+  // Module count mentions and module inventory table must match workers/state/*.js.
+  const summaryModuleMatch = stateReadme.match(/^(\d+)\s+small ES modules\b/m);
+  assert(summaryModuleMatch !== null, "workers/state/README.md summary states the ES module count");
+  if (summaryModuleMatch) {
+    eq(
+      Number(summaryModuleMatch[1]),
+      moduleCount,
+      `workers/state/README.md summary module count (${summaryModuleMatch[1]}) matches workers/state/ (${moduleCount})`
+    );
+  }
+
+  const inventoryHeadingMatch = stateReadme.match(/^##\s+Module inventory\s+\((\d+)\s+modules\)/m);
+  assert(
+    inventoryHeadingMatch !== null,
+    "workers/state/README.md has a Module inventory (<N> modules) heading"
+  );
+  if (inventoryHeadingMatch) {
+    eq(
+      Number(inventoryHeadingMatch[1]),
+      moduleCount,
+      `workers/state/README.md inventory heading (${inventoryHeadingMatch[1]}) matches workers/state/ (${moduleCount})`
+    );
+  }
+
+  const listedModules = [...stateReadme.matchAll(/^\|\s*`([a-z0-9-]+\.js)`\s*\|/gm)]
+    .map((m) => m[1])
+    .sort();
+  eq(
+    listedModules,
+    moduleFiles,
+    "workers/state/README.md module inventory lists every workers/state/*.js file"
+  );
+
+  // docs/STATE-LAYER.md and workers/README.md must defer to workers/state/README.md
+  // instead of duplicating SCHEMA_VERSION, table counts, or state module counts.
+  const nonOwnerDocs = [
+    {
+      label: "docs/STATE-LAYER.md",
+      content: fs.readFileSync(path.join(ROOT, "docs", "STATE-LAYER.md"), "utf8"),
+      expectedLink: "../workers/state/README.md"
+    },
+    {
+      label: "workers/README.md",
+      content: fs.readFileSync(path.join(ROOT, "workers", "README.md"), "utf8"),
+      expectedLink: "./state/README.md"
+    }
+  ];
+  for (const doc of nonOwnerDocs) {
+    assert(
+      doc.content.includes(doc.expectedLink),
+      `${doc.label} links to ${doc.expectedLink} as the single source of truth`
+    );
+    assert(
+      !/SCHEMA_VERSION\s*=\s*\d+/.test(doc.content),
+      `${doc.label} does not hardcode SCHEMA_VERSION = <N>`
+    );
+    assert(
+      !/\b\d+\s+tables\b/i.test(doc.content),
+      `${doc.label} does not hardcode D1 table counts`
+    );
+    assert(
+      !/\b\d+\s+(?:`workers\/state\/`\s+module|state\s+modules?\b)/i.test(doc.content),
+      `${doc.label} does not hardcode workers/state/ module counts`
+    );
+  }
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -3402,6 +3519,7 @@ async function testAtomicPromoRedemption(makeDb) {
   testNetlifyRedirects();
   await testMultiCardWebhookLifecycle(makeDb);
   await testAtomicPromoRedemption(makeDb);
+  await testStateDocsSync();
   resetSchemaMemo();
 
   console.log(`\nworker-state.test.js: ${passed} passed, ${failed} failed`);

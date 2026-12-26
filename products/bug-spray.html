@@ -243,7 +243,7 @@
       </a>
       <ul class="nav-links" id="navLinks">
         <li><a href="/index.html">Home</a></li>
-        <li><a href="/shop.html" class="active">Shop</a></li>
+        <li><a href="/shop.html" class="active" aria-current="page">Shop</a></li>
         <li><a href="/events.html">Events</a></li>
         <li><a href="/about.html">Our Story</a></li>
         <li><a href="/contact.html">Contact</a></li>
@@ -517,14 +517,14 @@
       <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 4 reviews: 4 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">4</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
       <div class="pdp-reviews-controls">
         <div class="reviews-toolbar">
-          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (4)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" aria-label="5 star, 4 reviews">5★ (4)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button></div>
+          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:4}">All ratings (4)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:4}" aria-label="5 star, 4 reviews">5★ (4)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
           <div class="reviews-select-group">
             <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
             <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
               <option value="newest">Sort: Newest first</option>
               <option value="highest">Sort: Highest rated</option>
               <option value="lowest">Sort: Lowest rated</option>
-              <option value="photos">Sort: With photos first</option>
+              <option value="photos" disabled>Sort: With photos first</option>
             </select>
           </div>
         </div>
@@ -542,7 +542,7 @@
               <span class="badge badge-verified">Verified buyer</span>
             </div>
             <blockquote class="review-text">Smells GREAT! Haven&#39;t tried it yet, but look forward to using it :)</blockquote>
-            <footer class="review-meta"><cite>Leese (Etsy)</cite> <span class="muted">&middot; Jun 2026</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <footer class="review-meta"><cite>Leese (Etsy)</cite> <span class="muted">&middot; Jun 2026</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
@@ -551,7 +551,7 @@
               <span class="badge badge-verified">Verified buyer</span>
             </div>
             <blockquote class="review-text">Excited to try this product</blockquote>
-            <footer class="review-meta"><cite>Doris (Etsy)</cite> <span class="muted">&middot; May 2026</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <footer class="review-meta"><cite>Doris (Etsy)</cite> <span class="muted">&middot; May 2026</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
@@ -560,7 +560,7 @@
               <span class="badge badge-verified">Verified buyer</span>
             </div>
             <blockquote class="review-text">Smells great and isn’t oily on the skin. I typically get eaten up outside and this product worked! No bites!!</blockquote>
-            <footer class="review-meta"><cite>Elaina (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <footer class="review-meta"><cite>Elaina (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
@@ -569,7 +569,7 @@
               <span class="badge badge-verified">Verified buyer</span>
             </div>
             <blockquote class="review-text">This is my second bottle of Y&#39;allternative&#39;s Bug Off Bitch. I use it every time I go out in the yard and it smells wonderful. I will never put harsh chemicals on my skin again! This is all natural, good for the skin, and works as well as big brands with toxic ingredients. I&#39;m going to keep one in my car and one at home.</blockquote>
-            <footer class="review-meta"><cite>Mary (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; posted on Etsy</span></footer>
+            <footer class="review-meta"><cite>Mary (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
             <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>Thank you so much! I&#39;m so happy you like it! Just remember to store in a cool dark place if you want it to last longer!</p></div>
           </article>
       </div>

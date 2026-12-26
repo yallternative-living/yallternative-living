@@ -45,9 +45,10 @@ Netlify hosts the site for free.
 Netlify's old "Git Gateway / OAuth" login is **deprecated** (that's the
 "This feature is deprecated" warning you may have seen, not your fault,
 it just doesn't work anymore). You don't need it. Your `/admin` login is
-handled two other ways instead, see **Step 9** below. The fastest one
-(paste a GitHub token) needs nothing set up here at all, so you can move
-straight on to Step 3.
+handled by a single **Sign in with GitHub** OAuth button backed by the
+site's `cms-auth/` Cloudflare Worker (see **Step 9** below), so you
+don't need to configure anything in Netlify here and can move straight
+on to Step 3.
 
 ## Step 3: Payments & Cart (Stripe)
 
@@ -214,7 +215,7 @@ any cart that still has it applied.
 1. Sign up at [Kit.com](https://kit.com) → **Grow → Landing Pages &
    Forms → Create new → Form → Inline** → pick any template → **Publish
    → HTML**.
-2. Copy the URL inside `action="..."` (`https://app.kit.com/f/g/...`).
+2. Copy the URL inside `action="..."` (`https://app.kit.com/forms/1234567/subscriptions`).
 
 ## Step 5: Forms (Contact, Reviews & Restock Alerts), built in
 
@@ -262,7 +263,7 @@ silently never arrives.
    `gifts@yallternativeliving.com`). Whatever you set has to be a sender
    address Resend has verified for your domain. The full list of every
    variable, and which Worker route reads it, is in
-   `docs/DEVELOPMENT.md` section 8a.
+   `workers/README.md`.
 4. **Shop alerts use this same key**, nothing extra to set up. Once
    `RESEND_API_KEY` is in place, the checkout Worker emails you when
    something behind the scenes fails (a payment webhook that keeps erroring,
@@ -302,29 +303,18 @@ silently never arrives.
 Once the site is live, everything below is yours to edit at
 `yallternativeliving.com/admin/`, no code, no file edits.
 
-**Logging in, two ways (Netlify is NOT involved):**
+**Logging in (Netlify is NOT involved):**
 
-- Fastest, works right now, "Sign in with Token": on GitHub, go to
-  **Settings → Developer settings → Personal access tokens →
-  Fine-grained tokens → Generate new token**. Set **Resource owner** to
-  `yallternative-living`, and under **Repository access** choose **Only
-  select repositories** → `yallternative-living/yallternative-living`.
-  Under **Repository permissions** set **Contents → Read and write** and
-  **Pull requests → Read and write** (Contents + Pull requests let
-  `/admin` save edits, auto-batch them, and power the **Publish Now**
-  button via `repository_dispatch`; Metadata stays Read-only
-  automatically). Pick an expiration, click **Generate token**, and copy
-  it. Then go to `/admin`, click **Sign in with Token**, and paste it.
-  Keep that token private, like a password. (If it ever expires, just
-  make a new one the same way.)
-- Permanent one-click "Sign in with GitHub" button: a small one-time
-  setup Steven does (a GitHub OAuth App + a Cloudflare login service , 
-  see **DEVELOPMENT.md Section 20, Option B**). After that, `/admin` just
-  shows a **Sign in with GitHub** button and there's no token to manage.
+- Visit `yallternativeliving.com/admin/` and click **Sign in with GitHub**.
+  Login uses the site's one-click GitHub OAuth flow backed by the
+  `cms-auth/` Cloudflare Worker (configured with `auth_methods: [oauth]`
+  in `admin/config.yml`, see **DEVELOPMENT.md Section 20**). Authorize
+  GitHub when prompted, and your browser will remember you after that —
+  there is no manual token to create or paste.
 
 Once you're in:
 
-1. Visit `/admin` → sign in (either method above).
+1. Visit `/admin` → click **Sign in with GitHub**.
 2. **Switches & branding** (first thing in the Site Settings section):
    - **Integration codes**, Kit link, live chat IDs, analytics ID (and
      optional legacy Formspree fallback IDs, if ever used).

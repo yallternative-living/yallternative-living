@@ -354,9 +354,9 @@ export async function recordGiftCardResend(db, sessionId, unitKey, now = Date.no
           SET resend_count = resend_count + 1,
               last_resent_at = ?,
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ?`
+        WHERE session_id = ? AND unit_key = ? AND resend_count < ?`
     )
-    .bind(now, now, sid, ukey)
+    .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS)
     .run();
   const row = await db
     .prepare(

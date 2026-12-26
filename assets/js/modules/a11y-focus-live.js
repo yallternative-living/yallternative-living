@@ -589,10 +589,146 @@
     return false;
   }
 
+  function setSiblingsInert(on, exemptEls, markerAttr) {
+    if (typeof document === "undefined") return;
+    var kids = document.body?.children;
+    if (!kids || typeof kids.length !== "number") return;
+    var attr = markerAttr || "data-yl-inert";
+    var exempt = Array.isArray(exemptEls) ? exemptEls : [];
+    Array.from(kids).forEach(function (el) {
+      if (!el?.setAttribute || exempt.indexOf(el) !== -1) return;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+      if (on) {
+        if (!el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          el.setAttribute(attr, "1");
+        }
+      } else if (el.getAttribute(attr) === "1") {
+        el.removeAttribute("inert");
+        el.removeAttribute(attr);
+      }
+    });
+  }
+
+  function pickOpener(opener, container) {
+    if (opener && typeof opener.focus === "function") return opener;
+    if (typeof document === "undefined") return null;
+    var active = document.activeElement;
+    if (
+      active &&
+      typeof active.focus === "function" &&
+      active !== document.body &&
+      !(container && typeof container.contains === "function" && container.contains(active))
+    ) {
+      return active;
+    }
+    return null;
+  }
+
+  function restoreOpener(opener) {
+    if (!opener || typeof opener.focus !== "function") return false;
+    if (typeof document !== "undefined" && document.contains && !document.contains(opener)) {
+      return false;
+    }
+    return focusQuietly(opener);
+  }
+
+  function hasOtherModalDialog(container) {
+    try {
+      var dlg =
+        typeof document !== "undefined" && typeof document.querySelector === "function"
+          ? document.querySelector("dialog[open]")
+          : null;
+      return !!dlg && dlg !== container;
+    } catch {
+      return false;
+    }
+  }
+
+  function focusWithRetry(target, isOpen, attemptsLeft, schedule) {
+    if (!isOpen() || !target || typeof target.focus !== "function") return;
+    if (typeof document !== "undefined" && document.activeElement === target) return;
+    focusQuietly(target);
+    if (typeof document !== "undefined" && document.activeElement === target) return;
+    var left = typeof attemptsLeft === "number" ? attemptsLeft : 2;
+    if (left > 0 && typeof schedule === "function") {
+      schedule(function () {
+        focusWithRetry(target, isOpen, left - 1, schedule);
+      });
+    }
+  }
+
+  function focusIsIn(selector) {
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || active === document.body) return true;
+    return !!(active.closest && active.closest(selector));
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return !!(
+        typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function scrollIntoViewRespectingMotion(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    try {
+      el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    } catch {
+      el.scrollIntoView();
+    }
+  }
+
+  function captureScroll(els) {
+    return els.map(function (el) {
+      return typeof el?.scrollTop === "number" ? el.scrollTop : 0;
+    });
+  }
+
+  function restoreScroll(els, saved) {
+    if (!saved) return;
+    els.forEach(function (el, i) {
+      if (el && saved[i]) el.scrollTop = saved[i];
+    });
+  }
+
+  function createResizeWatcher(cb) {
+    var obs = null;
+    var tracked = [];
+    return function (els) {
+      if (typeof ResizeObserver !== "function") return;
+      obs = obs || new ResizeObserver(cb);
+      els.forEach(function (next, i) {
+        if (tracked[i] === next) return;
+        if (tracked[i]) obs.unobserve(tracked[i]);
+        if (next) obs.observe(next);
+        tracked[i] = next || null;
+      });
+    };
+  }
+
   var api = {
     focusQuietly: focusQuietly,
     isFocusable: isFocusable,
     trapTabFocus: trapTabFocus,
+    setSiblingsInert: setSiblingsInert,
+    pickOpener: pickOpener,
+    restoreOpener: restoreOpener,
+    hasOtherModalDialog: hasOtherModalDialog,
+    focusWithRetry: focusWithRetry,
+    focusIsIn: focusIsIn,
+    prefersReducedMotion: prefersReducedMotion,
+    scrollIntoViewRespectingMotion: scrollIntoViewRespectingMotion,
+    captureScroll: captureScroll,
+    restoreScroll: restoreScroll,
+    createResizeWatcher: createResizeWatcher,
     buildSelector: buildSelector,
     captureFocus: captureFocus,
     restoreFocus: restoreFocus,

@@ -50,17 +50,14 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 - **Architecture**: 100% static HTML/CSS/JS frontend with zero runtime framework dependencies. Fast, mobile-first, and offline-capable via `sw.js`.
 - **Checkout & Cart**: On-site drawer cart (`assets/js/cart.js`) backed by server-side Cloudflare Workers (`workers/checkout.js`) for price-tampering security.
 - **Build-time minification, readable source**: what is committed is
-  Prettier-formatted source across `assets/js/` and `assets/css/`. A step of the Netlify
-  build command, `node scripts/minify-assets.js` (`npm run minify`), minifies
-  `assets/js/*.js`, `assets/js/locales/*.js` and `assets/css/*.css` in place
-  with esbuild in Netlify's checkout, before `scripts/prepare-publish.js` copies
-  the servable files into `dist/`, the published directory: roughly half the bytes over the
-  wire on every page without ever committing minified output. File names do not change, so
-  `sw.js`'s precache list and every `?v=2.0` reference stay valid; `sw.js`
-  itself and every HTML page (whose inline scripts are CSP-hashed) are left
-  byte-identical. `scripts/minified-build.browser.test.js` minifies a scratch
-  copy of the tree and drives the shop through it, so a minifier that broke
-  the site would fail CI rather than the next deploy.
+  Prettier-formatted source across `assets/js/` and `assets/css/`. During
+  Netlify deploys, `npm run minify` (`scripts/minify-assets.js`) minifies the
+  shipped JS and CSS in place with esbuild before `scripts/prepare-publish.js`
+  copies the servable files into `dist/`, cutting wire bytes roughly in half
+  without committing minified output or touching `sw.js` or CSP-hashed HTML.
+  `scripts/minified-build.browser.test.js` verifies a scratch minified copy in
+  CI. See [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline)
+  for the canonical minifier paths and full build pipeline.
 - **Two services deploy this site, and they bill separately**: **Netlify**
   builds and publishes the pages shoppers see; **Cloudflare** builds and
   deploys the checkout Worker. They are configured in two different
@@ -71,32 +68,18 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
   branch, including pushes that do not touch it; `workers/README.md`
   ("Option A", step 6) has the two dashboard settings that stop that, and
   neither can be set from a file in this repo.
-- **Automated Verification**:
-  - `npm test` runs the Node-only unit pool (all non-browser `scripts/*.test.js` suites
-    covering cart and checkout pricing, tax, gift cards, promo codes,
-    the order history, the build-data compiler, the journal Markdown renderer, the search engine, and the
-    CMS auth Worker), followed by two verification gates: `verify-pdp-metadata.js`
-    (OpenGraph and microdata across every generated product page) and
-    `verify-build-reproducibility.js` (repeated rebuilds with zero diffs). It then runs the static QA gate,
-    `scripts/qa-check.js`, verifying links, images, JSON-LD,
-    per-post journal pages (`journal/<slug>.html`),
-    pricing, CSP byte-parity across `_headers` and `netlify.toml`,
-    and lockfile hygiene. Both halves always run, and the exit code reflects
-    either failing.
-  - `npm run test:perf` minifies and gzips the storefront assets and Worker bundle to enforce
-    per-file and core page-weight budgets (runs in CI before `npm test`).
-  - `npm run test:integration` runs the browser pool: every
-    `scripts/*.browser.test.js` suite (challengers, the minified-build
-    proof, promo-code drawer, order-history page, and text layout checks) plus the Puppeteer
-    integration harnesses, an XSS/CSP stress harness that first proves the
-    policy is being enforced, a scroll-reveal gate, and an axe-core accessibility gate that allows
-    zero WCAG 2.2 AA violations across all top-level, product, and journal pages
-    in both dark and light themes as well as open mobile menu and drawer states.
-  - `npm run test:smoke` is the sub-three-second version that runs on every
-    push; `npm run test:cross-browser` adds Firefox and WebKit.
+- **Automated Verification & CI**: the repository ships Node unit tests and
+  static QA (`npm test`), page-weight budgets (`npm run test:perf`), a fast
+  smoke gate (`npm run test:smoke`), headless browser and accessibility suites
+  (`npm run test:integration`), and cross-browser Playwright checks
+  (`npm run test:cross-browser`).
+  - See [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline) for
+    the canonical npm script inventory and
+    [What CI Runs](AGENTS.md#what-ci-runs) for the GitHub Actions workflow and
+    job breakdown.
+  - See [TEST_INFRA.md](TEST_INFRA.md) for test pool architecture, methodology,
+    and the translation pipeline.
 
-  `TEST_INFRA.md` explains the layout, including why every browser-driven
-  suite is named `*.browser.test.js`, and documents the translation pipeline.
   The site ships English and Spanish only (2026-10-23), translated by hand:
   `npm run i18n:new -- --write` finds and keys new copy (and prunes orphaned
   `auto.*` keys), Spanish goes into `assets/data/locales/es.json`, and the

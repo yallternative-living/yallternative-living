@@ -47,6 +47,20 @@ export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
 export const DEFAULT_REVIEW_EMAIL = CANONICAL_SHOP_EMAIL;
 export const DEFAULT_CONTACT_FROM = "Y'allternative Living <hello@yallternativeliving.com>";
 
+export const CONTACT_TOPICS = {
+  general: "General / Order Support",
+  custom: "Custom Order / Event Bulk",
+  wholesale: "Wholesale / Retail Stockist"
+};
+
+export function normalizeContactTopic(raw) {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "wholesale" || val === "stockist" || val === "retail") return "wholesale";
+  if (val === "custom" || val === "bulk" || val === "event") return "custom";
+  if (val === "general" || val === "support" || val === "order") return "general";
+  return "";
+}
+
 export const MAX_REVIEW_PHOTOS = 3;
 export const MAX_REVIEW_REQUEST_BYTES = MAX_PHOTO_REQUEST_BYTES;
 
@@ -113,9 +127,23 @@ export function buildConfirmationEmail(kind) {
 
 export function buildNotificationEmail(
   kind,
-  { name, email, product, rating, message, photoCount = 0 }
+  {
+    name,
+    email,
+    product,
+    rating,
+    message,
+    photoCount = 0,
+    topic = "",
+    organization = "",
+    quantity = "",
+    targetDate = "",
+    productInterest = ""
+  }
 ) {
   const subjectName = oneLine(name, MAX_SUBJECT_NAME);
+  const normalizedTopic = kind === "contact" ? normalizeContactTopic(topic) : "";
+  const topicLabel = normalizedTopic ? CONTACT_TOPICS[normalizedTopic] : "";
   const starCount = kind === "review" && /^[1-5]$/.test(rating) ? Number(rating) : 0;
   const ratingDisplay = starCount
     ? `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)} (${starCount}/5)`
@@ -124,6 +152,15 @@ export function buildNotificationEmail(
   const rows = [
     ["From", name, false],
     ["Email", email || "(not given)", Boolean(email)],
+    ...(kind === "contact"
+      ? [
+          ["Topic", topicLabel, false],
+          ["Business / Event", organization, false],
+          ["Est. Quantity", quantity, false],
+          ["Target Date", targetDate, false],
+          ["Products of Interest", productInterest, false]
+        ]
+      : []),
     ...(kind === "review"
       ? [
           ["Product", product || "General / whole shop", false],
@@ -180,7 +217,11 @@ export function buildNotificationEmail(
     replyButtonHtml;
 
   const subject =
-    kind === "review" ? `New review from ${subjectName}` : `New message from ${subjectName}`;
+    kind === "review"
+      ? `New review from ${subjectName}`
+      : topicLabel
+        ? `[${topicLabel}] New message from ${subjectName}`
+        : `New message from ${subjectName}`;
 
   const html = renderEmailShell({
     preheader: oneLine(message, 120),
@@ -298,10 +339,6 @@ async function handleSubmission(kind, request, env, origin) {
       .toLowerCase()
       .includes("application/json");
 
-  const toEmail =
-    kind === "review"
-      ? (env && (env.REVIEW_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL)) || DEFAULT_REVIEW_EMAIL
-      : (env && env.CONTACT_NOTIFY_EMAIL) || DEFAULT_CONTACT_EMAIL;
   const fromEmail =
     (env && (env.CONTACT_FROM_EMAIL || env.RESEND_FROM_EMAIL || env.FROM_EMAIL)) ||
     DEFAULT_CONTACT_FROM;
@@ -383,7 +420,21 @@ async function handleSubmission(kind, request, env, origin) {
   );
   const product = pickField(data, ["product", "productName", "productId"], MAX_PRODUCT);
   const rating = pickField(data, ["rating"], 20);
+  const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
+  const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
+  const quantity = kind === "contact" ? pickField(data, ["quantity"], 100) : "";
+  const targetDate = kind === "contact" ? pickField(data, ["target_date", "targetDate"], 100) : "";
+  const productInterest =
+    kind === "contact" ? pickField(data, ["product_interest", "productInterest"], 500) : "";
   const turnstileToken = pickField(data, ["cf-turnstile-response"], 2048);
+
+  const isWholesaleTopic = topic === "wholesale" || topic === "custom";
+  const toEmail =
+    kind === "review"
+      ? (env && (env.REVIEW_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL)) || DEFAULT_REVIEW_EMAIL
+      : (isWholesaleTopic && env && env.WHOLESALE_NOTIFY_EMAIL) ||
+        (env && env.CONTACT_NOTIFY_EMAIL) ||
+        DEFAULT_CONTACT_EMAIL;
 
   if (!name || !message || (kind === "contact" && !email)) {
     return done(
@@ -494,7 +545,12 @@ async function handleSubmission(kind, request, env, origin) {
     product,
     rating,
     message,
-    photoCount: attachments.length
+    photoCount: attachments.length,
+    topic,
+    organization,
+    quantity,
+    targetDate,
+    productInterest
   });
 
   // 1. Deliver to Savanna's inbox FIRST. Never confirm to the customer unless accepted.

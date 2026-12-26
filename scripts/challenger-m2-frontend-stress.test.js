@@ -1223,8 +1223,8 @@ function setupCartDOM() {
     "Seasonal notice with link wraps text in .yl-cart-seasonal-link"
   );
   assert(
-    noticeEl.innerHTML.includes('href="events.html"'),
-    "Seasonal notice href points to events.html"
+    noticeEl.innerHTML.includes('href="/events.html"'),
+    "Seasonal notice href points to /events.html"
   );
   assert(
     noticeEl.innerHTML.includes("Spring Hiatus: Orders ship soon"),

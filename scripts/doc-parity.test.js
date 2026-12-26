@@ -1,0 +1,382 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Zero-dependency unit tests for code-to-documentation contract
+ * parity (`scripts/lib/doc-parity.js` and `scripts/qa-check.js --hygiene-only`).
+ *
+ * Auto-discovered by `scripts/run-unit-tests.js` during `npm test`.
+ * Uses ONLY built-in Node modules (`assert`, `child_process`, `fs`, `os`, `path`).
+ *
+ * Run: node scripts/doc-parity.test.js
+ */
+
+const assert = require("assert");
+const { spawnSync } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const docParity = require("./lib/doc-parity.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
+
+let passed = 0;
+let failed = 0;
+
+function test(label, fn) {
+  try {
+    fn();
+    passed++;
+    console.log("  ✓ " + label);
+  } catch (err) {
+    failed++;
+    console.error("  ✗ " + label + " -- " + ((err && err.message) || err));
+  }
+}
+
+function makeCollector() {
+  const oks = [];
+  const fails = [];
+  return {
+    oks,
+    fails,
+    ok(label) {
+      oks.push(label);
+    },
+    fail(label, detail) {
+      fails.push(label + (detail ? " -- " + detail : ""));
+    }
+  };
+}
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-doc-parity-test-"));
+  try {
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function copyRel(destDir, relPath) {
+  const src = path.join(ROOT, relPath);
+  const dst = path.join(destDir, relPath);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+  return dst;
+}
+
+function writeRel(destDir, relPath, content) {
+  const dst = path.join(destDir, relPath);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.writeFileSync(dst, content, "utf8");
+  return dst;
+}
+
+/* ---------- 1) Live repository parity across all 9 contract surfaces ---------- */
+console.log("\n1. Live repository code-to-documentation parity");
+
+const liveChecks = [
+  ["Worker HTTP route parity", docParity.checkWorkerRouteParity],
+  ["State module parity", docParity.checkStateModuleParity],
+  ["D1 schema parity", docParity.checkD1SchemaParity],
+  ["Stripe webhook event parity", docParity.checkStripeWebhookEventParity],
+  ["Cron job parity", docParity.checkCronJobParity],
+  ["npm script parity", docParity.checkNpmScriptParity],
+  ["CI workflow parity", docParity.checkCiWorkflowParity],
+  ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity]
+];
+
+liveChecks.forEach(([name, checkFn]) => {
+  test(name + " passes on live repository", () => {
+    const c = makeCollector();
+    checkFn(ROOT, c);
+    assert.strictEqual(c.fails.length, 0, "unexpected failure(s): " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected at least one passing assertion");
+  });
+});
+
+/* ---------- 2) Negative drift detection tests (isolated temp fixtures) ---------- */
+console.log("\n2. Negative drift detection across all 9 contracts");
+
+test("detects undocumented route added to ROUTES in workers/checkout.js", () => {
+  withTempDir((dir) => {
+    const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/README.md");
+    const src = fs.readFileSync(checkoutPath, "utf8");
+    const mutated = src.replace(
+      '  "/health": handleHealth,',
+      '  "/health": handleHealth,\n  "/undocumented-test-route": handleHealth,'
+    );
+    assert.notStrictEqual(mutated, src, "mutation must apply");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkWorkerRouteParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected route parity failure");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("/api/undocumented-test-route") && f.includes("workers/README.md")
+      ),
+      "failure must name missing route and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented .js module added to workers/state/", () => {
+  withTempDir((dir) => {
+    const stateSrcDir = path.join(ROOT, "workers/state");
+    fs.readdirSync(stateSrcDir).forEach((f) => {
+      if (f.endsWith(".js") || f === "README.md") {
+        copyRel(dir, path.join("workers/state", f));
+      }
+    });
+    writeRel(dir, "workers/state/undocumented-state.js", "export const x = 1;\n");
+
+    const c = makeCollector();
+    docParity.checkStateModuleParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected state module parity failure");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("undocumented-state.js") && f.includes("workers/state/README.md")
+      ),
+      "failure must name missing module and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented table in workers/schema.sql and bumped SCHEMA_VERSION", () => {
+  withTempDir((dir) => {
+    const schemaPath = copyRel(dir, "workers/schema.sql");
+    const migrationsPath = copyRel(dir, "workers/state/migrations.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "workers/state/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+
+    fs.appendFileSync(
+      schemaPath,
+      "\nCREATE TABLE IF NOT EXISTS undocumented_audit_table (id TEXT PRIMARY KEY);\n",
+      "utf8"
+    );
+    const mig = fs.readFileSync(migrationsPath, "utf8");
+    fs.writeFileSync(
+      migrationsPath,
+      mig.replace(/SCHEMA_VERSION\s*=\s*\d+/, "SCHEMA_VERSION = 999"),
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkD1SchemaParity(dir, c);
+    assert.ok(c.fails.length >= 2, "expected failures on workers/state/README.md");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("undocumented_audit_table") && f.includes("workers/state/README.md")
+      ),
+      "failure must name missing table and workers/state/README.md: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("expected 999") && f.includes("workers/state/README.md")),
+      "failure must name expected SCHEMA_VERSION and workers/state/README.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented Stripe webhook event while excluding explicit no-op events", () => {
+  withTempDir((dir) => {
+    const whPath = copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "workers/README.md");
+    const src = fs.readFileSync(whPath, "utf8");
+
+    // First verify an explicitly ignored no-op branch does NOT fail
+    const withNoop = src.replace(
+      "  } else {\n    outcome.ignored = true;",
+      '  } else if (event.type === "customer.created") {\n    outcome.ignored = true;\n  } else {\n    outcome.ignored = true;'
+    );
+    assert.notStrictEqual(withNoop, src, "noop mutation must apply");
+    fs.writeFileSync(whPath, withNoop, "utf8");
+    const cNoop = makeCollector();
+    docParity.checkStripeWebhookEventParity(dir, cNoop);
+    assert.strictEqual(
+      cNoop.fails.length,
+      0,
+      "explicitly ignored no-op event should not fail: " + cNoop.fails.join("; ")
+    );
+
+    // Now add an active undocumented event branch
+    const withActive = src.replace(
+      "  } else {\n    outcome.ignored = true;",
+      '  } else if (event.type === "invoice.paid") {\n    outcome.invoice = true;\n  } else {\n    outcome.ignored = true;'
+    );
+    fs.writeFileSync(whPath, withActive, "utf8");
+    const cActive = makeCollector();
+    docParity.checkStripeWebhookEventParity(dir, cActive);
+    assert.ok(cActive.fails.length > 0, "expected active webhook event failure");
+    assert.ok(
+      cActive.fails.some((f) => f.includes("invoice.paid") && f.includes("workers/README.md")),
+      "failure must name invoice.paid and workers/README.md: " + cActive.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented scheduled() cron job in workers/checkout.js", () => {
+  withTempDir((dir) => {
+    const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/README.md");
+    const src = fs.readFileSync(checkoutPath, "utf8");
+    const mutated = src.replace(
+      '          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]',
+      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]'
+    );
+    assert.notStrictEqual(mutated, src, "cron mutation must apply");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkCronJobParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected cron parity failure");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("undocumented nightly job") && f.includes("workers/README.md")
+      ),
+      "failure must name undocumented nightly job and workers/README.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented npm script added to package.json", () => {
+  withTempDir((dir) => {
+    const pkgPath = copyRel(dir, "package.json");
+    copyRel(dir, "AGENTS.md");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    pkg.scripts["undocumented:task"] = "node scripts/noop.js";
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkNpmScriptParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected npm script parity failure");
+    assert.ok(
+      c.fails.some((f) => f.includes("undocumented:task") && f.includes("AGENTS.md")),
+      "failure must name undocumented:task and AGENTS.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects CI workflow job and trigger drift against AGENTS.md", () => {
+  withTempDir((dir) => {
+    const testYmlPath = copyRel(dir, ".github/workflows/test.yml");
+    const cmsYmlPath = copyRel(dir, ".github/workflows/cms-publish.yml");
+    copyRel(dir, "AGENTS.md");
+
+    fs.appendFileSync(
+      testYmlPath,
+      "\n  undocumented-ci-job:\n    runs-on: ubuntu-latest\n",
+      "utf8"
+    );
+    const cmsYml = fs.readFileSync(cmsYmlPath, "utf8");
+    fs.writeFileSync(
+      cmsYmlPath,
+      cmsYml.replace("  workflow_dispatch:", "  workflow_run:\n  workflow_dispatch:"),
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkCiWorkflowParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("undocumented-ci-job") && f.includes("AGENTS.md")),
+      "failure must name undocumented-ci-job and AGENTS.md: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("workflow_run") && f.includes("AGENTS.md")),
+      "failure must name workflow_run and AGENTS.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented browser analytics events in main.js and telemetry.js", () => {
+  withTempDir((dir) => {
+    const mainPath = copyRel(dir, "assets/js/main.js");
+    const telemetryPath = copyRel(dir, "assets/js/telemetry.js");
+    [
+      "assets/js/cart.js",
+      "assets/js/buy-now.js",
+      "assets/js/shop-tools.js",
+      "assets/js/thank-you.js",
+      "assets/js/translator.js",
+      "docs/ANALYTICS.md"
+    ].forEach((rel) => copyRel(dir, rel));
+
+    fs.appendFileSync(mainPath, '\nwindow.plausible("Undocumented Main Event");\n', "utf8");
+    fs.appendFileSync(
+      telemetryPath,
+      '\nwin.umami.track("Undocumented Telemetry Event");\n',
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkBrowserAnalyticsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected browser analytics parity failure");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("Undocumented Main Event") &&
+          f.includes("Undocumented Telemetry Event") &&
+          f.includes("docs/ANALYTICS.md")
+      ),
+      "failure must name both undocumented events and docs/ANALYTICS.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("retires workers/wrangler.toml.example in favor of single-source workers/wrangler.toml", () => {
+  assert.strictEqual(
+    fs.existsSync(path.join(ROOT, "workers/wrangler.toml.example")),
+    false,
+    "workers/wrangler.toml.example stays retired"
+  );
+  assert.strictEqual(
+    fs.existsSync(path.join(ROOT, "workers/wrangler.toml")),
+    true,
+    "workers/wrangler.toml exists as the single config reference"
+  );
+});
+
+/* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
+console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
+
+test("doc-parity.js uses only built-in Node modules and never reads assets/data/", () => {
+  const src = fs.readFileSync(path.join(ROOT, "scripts/lib/doc-parity.js"), "utf8");
+  const requires = [...src.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]);
+  const allowedBuiltins = new Set(["fs", "path", "assert"]);
+  requires.forEach((mod) => {
+    assert.ok(allowedBuiltins.has(mod), `unexpected non-builtin require("${mod}")`);
+  });
+  const codeOnly = docParity.stripJsComments(src);
+  assert.ok(
+    !codeOnly.includes("assets/data"),
+    "doc-parity.js must never read live CMS JSON under assets/data/"
+  );
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 8 parity checks and exits 0", () => {
+  const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
+    cwd: ROOT,
+    encoding: "utf8"
+  });
+  assert.strictEqual(
+    res.status,
+    0,
+    "expected exit 0, got " + res.status + "\n" + res.stdout + res.stderr
+  );
+  assert.ok(
+    res.stdout.includes("Code-to-documentation contract parity"),
+    "expected doc parity section in --hygiene-only output"
+  );
+  assert.ok(
+    res.stdout.includes("Worker HTTP route parity") && res.stdout.includes("D1 schema parity"),
+    "expected parity checks in --hygiene-only output"
+  );
+});
+
+console.log("\n" + "=".repeat(50));
+console.log(`doc-parity.test.js: ${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

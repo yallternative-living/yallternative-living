@@ -65,16 +65,19 @@ import { createPromotionCode } from "./stripe.js";
 import { loadPointsPerDollar, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { balance, credit, debit } from "../state/loyalty.js";
 import { signToken } from "../state/magic-link.js";
-import { getOrderLineItems } from "../state/orders.js";
+import { getOrderLineItems, hasOrders } from "../state/orders.js";
+import { checkRateLimit } from "../state/rate-limit.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { isOptionCounted, optionKey, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
 import {
   birthdaysOn,
+  canonicalEmailForDedupe,
   dueEmails,
   enqueueEmail,
   getOrderSignal,
   getQueuedEmail,
+  getWelcomeCode,
   hashEmail,
   isSuppressed,
   isValidEmailTopic,
@@ -85,6 +88,7 @@ import {
   rememberContact,
   reorderedProductIdsAfter,
   rescheduleQueuedEmail,
+  saveWelcomeCode,
   topicForEmailKind,
   unsubscribeId,
   unsubscribeToken
@@ -482,8 +486,12 @@ export function buildReplenishmentCartParam(items) {
  * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link.
  * No automatic discount code and no login required.
  */
-export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
+export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavailableItems = []) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.name);
+  const unavailable = (Array.isArray(unavailableItems) ? unavailableItems : []).filter(
+    (it) => it && it.name
+  );
+  const origin = String(siteOrigin || "").replace(/\/+$/, "");
   const lead = list[0] || { name: "order" };
   const customIntro = typeof intro === "string" ? intro.trim() : "";
   const leadCopy = customIntro || DEFAULT_REPLENISHMENT_INTRO;
@@ -496,12 +504,33 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("");
 
+  const unavailableHtml = unavailable.length
+    ? emailP(
+        "Heads up — we left these out of your one-click cart because the exact option you ordered is currently sold out. Visit the product page to check other options or join the restock list:",
+        { margin: "0 0 8px" }
+      ) +
+      `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:14px;line-height:1.6;">` +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return `<li style="margin-bottom:6px;">${escapeHtml(label)}${
+            href
+              ? ` — <a href="${escapeHtml(href)}" style="color:#b65c32;text-decoration:underline;">View product</a>`
+              : ""
+          }</li>`;
+        })
+        .join("") +
+      `</ul>`
+    : "";
+
   const bodyHtml =
     emailP(escapeHtml(leadCopy)) +
     (listItemsHtml
       ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
       : "") +
     renderEmailButton(reorderUrl, "Restock my cart") +
+    unavailableHtml +
     emailP(
       "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.",
       { muted: true, margin: "0" }
@@ -526,11 +555,24 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("\n");
 
+  const unavailableText = unavailable.length
+    ? "Currently sold out (not added to your cart — check the product page for other options or a restock alert):\n" +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return href ? `- ${label}: ${href}` : `- ${label}`;
+        })
+        .join("\n") +
+      "\n\n"
+    : "";
+
   const text =
     "Running low, y'all?\n\n" +
     `${leadCopy}\n\n` +
     (textItems ? `${textItems}\n\n` : "") +
     `Restock your cart in one click: ${reorderUrl}\n\n` +
+    unavailableText +
     "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.";
 
   return { subject: `Running low on your ${lead.name}?`, html, text };
@@ -1074,11 +1116,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     }
 
     const inStockLines = [];
+    const unavailableLines = [];
     for (const line of candidateLines) {
-      if (line.variant && isConsumableInStock(line.product, line.variant, liveCounts)) {
+      const hasVariants = optionsOf(line.product).length > 0;
+      if (line.variant) {
+        if (isConsumableInStock(line.product, line.variant, liveCounts)) {
+          inStockLines.push(line);
+        } else {
+          unavailableLines.push(line);
+        }
+      } else if (!hasVariants && isConsumableInStock(line.product, "", liveCounts)) {
         inStockLines.push(line);
-      } else if (isConsumableInStock(line.product, "", liveCounts)) {
-        inStockLines.push({ ...line, variant: "" });
+      } else {
+        unavailableLines.push(line);
       }
     }
     if (!inStockLines.length) return null;
@@ -1091,7 +1141,8 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       inStockLines,
       reorderUrl,
       config.siteOrigin,
-      automations.replenishmentEmailIntro
+      automations.replenishmentEmailIntro,
+      unavailableLines
     );
   }
   if (row.kind === "recovery") {
@@ -1119,6 +1170,127 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);
   return null;
+}
+
+/** Welcome emails one address may be sent per hour, whoever is asking. */
+export const WELCOME_CODE_EMAIL_RATE_LIMIT = { limit: 3, period: 3600 };
+
+/** Magic-link purpose and TTL (45 days, matching the promo code lifetime) for inbox claim links. */
+export const WELCOME_CLAIM_PURPOSE = "welcome-claim";
+export const WELCOME_CLAIM_TTL_SECONDS = WELCOME_CODE_DAYS * 24 * 60 * 60;
+
+/**
+ * Idempotently mints a single-use 45-day Stripe Promotion Code for an eligible
+ * first-time subscriber and sends one welcome email containing both the code
+ * and a signed claim link to `welcome.html?t=<token>`.
+ *
+ * Shared by POST /api/newsletter-signup, POST /api/welcome-code,
+ * POST /api/kit-webhook, and the queued `welcome-code` recovery drain.
+ *
+ * @returns {Promise<{ok: boolean, status?: number, error?: string, skipped?: string, sent?: boolean}>}
+ */
+export async function mintAndSendWelcomeCode(env, email, canonical, config, opts = {}) {
+  const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+  const hash = await hashEmail(canonical);
+  if (!opts.skipRateLimit) {
+    const perAddress = await checkRateLimit(env, `welcome-code-mail:${hash}`, {
+      ...WELCOME_CODE_EMAIL_RATE_LIMIT,
+      failOpen: true
+    });
+    if (!perAddress.success) return { ok: true, sent: false, skipped: "rate_limited" };
+  }
+
+  // Stop before minting a Stripe Promotion Code if the address cannot receive
+  // lifecycle mail (unsubscribed, bounced, or manual lock).
+  if (await isSuppressed(env.STATE_DB, email, "lifecycle")) {
+    return { ok: true, sent: false, skipped: "suppressed" };
+  }
+
+  let stored = await getWelcomeCode(env.STATE_DB, canonical);
+  if (!stored) {
+    // First order only, in the Worker's own records: Stripe's restriction
+    // cannot see a returning shopper (see retention.js header).
+    const exact = await hashEmail(email);
+    if ((await hasOrders(env.STATE_DB, exact)) || (await hasOrders(env.STATE_DB, hash))) {
+      return { ok: true, sent: false, skipped: "existing_customer" };
+    }
+    const expiresAt = Math.floor(now / 1000) + WELCOME_CODE_DAYS * 86400;
+    const promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.welcomeCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        firstTimeTransaction: true,
+        metadata: { purpose: "welcome", email_hash: hash, order_email_hash: exact }
+      },
+      // Same address, same key, same code -- even if two tabs race.
+      `welcome-${hash}`
+    );
+    if (!promo) {
+      console.error("welcome-code: Stripe refused the promotion code");
+      return {
+        ok: false,
+        status: 502,
+        error: "We could not make your code just now. Please try again shortly."
+      };
+    }
+    await saveWelcomeCode(env.STATE_DB, {
+      email: canonical,
+      code: promo.code,
+      promoId: promo.id,
+      expiresAt: promo.expiresAt || expiresAt
+    });
+    // Re-read rather than trusting the mint: if two tabs raced, the INSERT OR
+    // IGNORE above kept the first code and this sends that one.
+    stored = (await getWelcomeCode(env.STATE_DB, canonical)) || {
+      code: promo.code,
+      expiresAt: promo.expiresAt || expiresAt
+    };
+  }
+
+  const { token } = await signToken(config.signingSecret, {
+    email: canonical,
+    purpose: WELCOME_CLAIM_PURPOSE,
+    ttlSeconds: WELCOME_CLAIM_TTL_SECONDS,
+    maxTtlSeconds: WELCOME_CLAIM_TTL_SECONDS
+  });
+  const claimUrl = `${config.siteOrigin}/welcome.html?t=${encodeURIComponent(token)}`;
+  const message = welcomeCodeEmail(stored.code, config.siteOrigin, claimUrl);
+
+  let sent;
+  try {
+    sent = await sendMarketingEmail(env, env.STATE_DB, {
+      to: email,
+      topic: "lifecycle",
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+      // One send per address per hour at most (the limiter above), and a
+      // Resend retry inside that hour is the same email, not a second one.
+      idempotencyKey:
+        opts.idempotencyKey || `welcome-code-${hash.slice(0, 24)}-${Math.floor(now / 3600000)}`
+    });
+  } catch (err) {
+    console.error("welcome-code: the email could not be sent:", err && err.message);
+    sent = { ok: false };
+  }
+  // A suppressed address (unsubscribed or bounced) is told the same thing as
+  // everyone else: it is not a subscriber, and saying so would say who is.
+  if (sent && sent.ok) {
+    return { ok: true, sent: true };
+  }
+  if (sent && sent.reason === "suppressed") {
+    return { ok: true, sent: false, skipped: "suppressed" };
+  }
+  console.error(
+    `welcome-code: the welcome email was not sent (${(sent && (sent.reason || sent.status)) || "error"})`
+  );
+  return {
+    ok: false,
+    status: 502,
+    error: "We could not send your code just now. Please try again shortly."
+  };
 }
 
 /**
@@ -1151,29 +1323,73 @@ export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
 
   for (const row of rows) {
     summary.processed++;
-    const message = await renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts);
-    if (!message) {
-      await markEmailSkipped(db, row.id, now);
-      summary.skipped++;
-      continue;
-    }
-    const topic = topicForEmailKind(row.kind);
-    if (!topic) {
-      await markEmailSkipped(db, row.id, now);
-      summary.skipped++;
-      continue;
-    }
     let result;
-    try {
-      result = await sendMarketingEmail(env, db, {
-        ...message,
-        to: row.email,
-        topic,
-        idempotencyKey: row.id
-      });
-    } catch (err) {
-      console.error(`retention: send failed for ${row.id}:`, err && err.message);
-      result = { ok: false };
+    if (row.kind === "welcome-code") {
+      const config = retentionConfig(env);
+      let email;
+      let canonical;
+      try {
+        email = normalizeEmail(row.email);
+        const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
+        canonical =
+          typeof payload.canonical === "string" && payload.canonical.trim()
+            ? payload.canonical.trim()
+            : canonicalEmailForDedupe(email);
+      } catch {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      if (
+        !config.welcomeCouponId ||
+        !env.STRIPE_SECRET_KEY ||
+        !config.signingSecret ||
+        !env.RESEND_API_KEY
+      ) {
+        result = { ok: false };
+      } else {
+        try {
+          const minted = await mintAndSendWelcomeCode(env, email, canonical, config, {
+            idempotencyKey: row.id,
+            now,
+            skipRateLimit: true
+          });
+          if (minted.ok && minted.sent) {
+            result = { ok: true };
+          } else if (minted.ok) {
+            result = { ok: false, skipped: true };
+          } else {
+            result = { ok: false };
+          }
+        } catch (err) {
+          console.error(`retention: welcome-code drain failed for ${row.id}:`, err && err.message);
+          result = { ok: false };
+        }
+      }
+    } else {
+      const message = await renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts);
+      if (!message) {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      const topic = topicForEmailKind(row.kind);
+      if (!topic) {
+        await markEmailSkipped(db, row.id, now);
+        summary.skipped++;
+        continue;
+      }
+      try {
+        result = await sendMarketingEmail(env, db, {
+          ...message,
+          to: row.email,
+          topic,
+          idempotencyKey: row.id
+        });
+      } catch (err) {
+        console.error(`retention: send failed for ${row.id}:`, err && err.message);
+        result = { ok: false };
+      }
     }
     if (result.ok) {
       await markEmailSent(db, row.id, now);
