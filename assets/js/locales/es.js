@@ -1626,6 +1626,7 @@
     "tpl.cartRemovedComingSoon": "Aún no disponible: se quitó {item} de tu carrito.",
     "tpl.cartRemovedMemberUnavailable": "Se quitó {item} de tu carrito: {member} no está disponible.",
     "tpl.cartRemovedSoldOut": "Agotado: se quitó {item} de tu carrito.",
+    "tpl.cartReplenishLost": "No pudimos agregar {count} artículo(s) de tu enlace de reposición porque esa opción exacta no está disponible en este momento:",
     "tpl.cartSaved": "Se guardó {item} para más tarde.",
     "tpl.cartSavedAnnounce": "Se guardó {item} para más tarde. Puedes deshacerlo",
     "tpl.cartShareLost": "Artículos de este enlace que no pudimos agregar (agotados o tarjetas de regalo): {count}.",

@@ -486,8 +486,12 @@ export function buildReplenishmentCartParam(items) {
  * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link.
  * No automatic discount code and no login required.
  */
-export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
+export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavailableItems = []) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.name);
+  const unavailable = (Array.isArray(unavailableItems) ? unavailableItems : []).filter(
+    (it) => it && it.name
+  );
+  const origin = String(siteOrigin || "").replace(/\/+$/, "");
   const lead = list[0] || { name: "order" };
   const customIntro = typeof intro === "string" ? intro.trim() : "";
   const leadCopy = customIntro || DEFAULT_REPLENISHMENT_INTRO;
@@ -500,12 +504,33 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("");
 
+  const unavailableHtml = unavailable.length
+    ? emailP(
+        "Heads up — we left these out of your one-click cart because the exact option you ordered is currently sold out. Visit the product page to check other options or join the restock list:",
+        { margin: "0 0 8px" }
+      ) +
+      `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:14px;line-height:1.6;">` +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return `<li style="margin-bottom:6px;">${escapeHtml(label)}${
+            href
+              ? ` — <a href="${escapeHtml(href)}" style="color:#b65c32;text-decoration:underline;">View product</a>`
+              : ""
+          }</li>`;
+        })
+        .join("") +
+      `</ul>`
+    : "";
+
   const bodyHtml =
     emailP(escapeHtml(leadCopy)) +
     (listItemsHtml
       ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
       : "") +
     renderEmailButton(reorderUrl, "Restock my cart") +
+    unavailableHtml +
     emailP(
       "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.",
       { muted: true, margin: "0" }
@@ -530,11 +555,24 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
     })
     .join("\n");
 
+  const unavailableText = unavailable.length
+    ? "Currently sold out (not added to your cart — check the product page for other options or a restock alert):\n" +
+      unavailable
+        .map((it) => {
+          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
+          return href ? `- ${label}: ${href}` : `- ${label}`;
+        })
+        .join("\n") +
+      "\n\n"
+    : "";
+
   const text =
     "Running low, y'all?\n\n" +
     `${leadCopy}\n\n` +
     (textItems ? `${textItems}\n\n` : "") +
     `Restock your cart in one click: ${reorderUrl}\n\n` +
+    unavailableText +
     "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.";
 
   return { subject: `Running low on your ${lead.name}?`, html, text };
@@ -1078,11 +1116,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     }
 
     const inStockLines = [];
+    const unavailableLines = [];
     for (const line of candidateLines) {
-      if (line.variant && isConsumableInStock(line.product, line.variant, liveCounts)) {
+      const hasVariants = optionsOf(line.product).length > 0;
+      if (line.variant) {
+        if (isConsumableInStock(line.product, line.variant, liveCounts)) {
+          inStockLines.push(line);
+        } else {
+          unavailableLines.push(line);
+        }
+      } else if (!hasVariants && isConsumableInStock(line.product, "", liveCounts)) {
         inStockLines.push(line);
-      } else if (isConsumableInStock(line.product, "", liveCounts)) {
-        inStockLines.push({ ...line, variant: "" });
+      } else {
+        unavailableLines.push(line);
       }
     }
     if (!inStockLines.length) return null;
@@ -1095,7 +1141,8 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       inStockLines,
       reorderUrl,
       config.siteOrigin,
-      automations.replenishmentEmailIntro
+      automations.replenishmentEmailIntro,
+      unavailableLines
     );
   }
   if (row.kind === "recovery") {

@@ -4375,6 +4375,160 @@ async function testReplenishmentFlow() {
     { catalog: catalogWithStock }
   );
 
+  // --- strict variant matching: sold-out ordered variant skips when no exact item is in stock ---
+  const strictVariantCatalog = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0, soldOut: false },
+            { label: "1 oz", priceDelta: -6, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        category: "salves",
+        inStock: true,
+        stock: 10
+      }
+    ],
+    bundles: []
+  };
+
+  const soldOutVarEnv = await makeEnv();
+  await ordersState.recordOrderRow(
+    soldOutVarEnv.STATE_DB,
+    {
+      sessionId: "cs_rep_soldout_var",
+      email: "soldout-var@example.com",
+      created: now,
+      amountTotal: 2800,
+      items: [
+        {
+          name: "Frankincense Salve",
+          quantity: 2,
+          unitCents: 1400,
+          productId: "frankincense-salve",
+          variant: "1 oz",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  await state.enqueueEmail(
+    soldOutVarEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_soldout_var",
+      kind: "replenishment",
+      email: "soldout-var@example.com",
+      payload: {
+        orderId: "cs_rep_soldout_var",
+        productIds: "frankincense-salve",
+        placedAt: now
+      },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(soldOutVarEnv, noCtx, now + 50 * DAY);
+      eq(
+        summary.skipped,
+        1,
+        "sold-out ordered variant skips replenishment even when another variant is in stock"
+      );
+      eq(
+        calls.resend.length,
+        0,
+        "never emits empty-variant reorder link when ordered variant is sold out"
+      );
+    },
+    { catalog: strictVariantCatalog }
+  );
+
+  // --- mixed replenishment: 1 exact in-stock item + 1 sold-out variant discloses sold-out item with /products/<id>.html ---
+  const mixedVarEnv = await makeEnv();
+  await ordersState.recordOrderRow(
+    mixedVarEnv.STATE_DB,
+    {
+      sessionId: "cs_rep_mixed_var",
+      email: "mixed-var@example.com",
+      created: now,
+      amountTotal: 4800,
+      items: [
+        {
+          name: "Hush Y'all Magnesium Arnica Sleep Salve",
+          quantity: 1,
+          unitCents: 2000,
+          productId: "sleep-salve",
+          variant: "",
+          kind: "product"
+        },
+        {
+          name: "Frankincense Salve",
+          quantity: 2,
+          unitCents: 1400,
+          productId: "frankincense-salve",
+          variant: "1 oz",
+          kind: "product"
+        }
+      ]
+    },
+    now
+  );
+  await state.enqueueEmail(
+    mixedVarEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_mixed_var",
+      kind: "replenishment",
+      email: "mixed-var@example.com",
+      payload: {
+        orderId: "cs_rep_mixed_var",
+        productIds: "sleep-salve,frankincense-salve",
+        placedAt: now
+      },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(mixedVarEnv, noCtx, now + 50 * DAY);
+      eq(summary.sent, 1, "mixed exact-in-stock + sold-out-variant replenishment email sends");
+      const msg = calls.resend[0].message;
+      const expectedReorder = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:1")}&replenish=1`;
+      assert(
+        msg.text.includes(expectedReorder) &&
+          msg.html.includes(expectedReorder.replace(/&/g, "&amp;")),
+        "mixed replenishment reorderUrl includes only the exact in-stock item"
+      );
+      assert(
+        !msg.text.includes("frankincense-salve%3A2") && !msg.text.includes("frankincense-salve:2"),
+        "mixed replenishment reorderUrl never includes sold-out variant with empty variant"
+      );
+      const expectedProductUrl = `${SITE}/products/frankincense-salve.html`;
+      assert(
+        msg.html.includes("Frankincense Salve (1 oz)") && msg.html.includes(expectedProductUrl),
+        "mixed replenishment HTML discloses sold-out variant with /products/<id>.html link"
+      );
+      assert(
+        msg.text.includes("Frankincense Salve (1 oz)") && msg.text.includes(expectedProductUrl),
+        "mixed replenishment plain text discloses sold-out variant with /products/<id>.html link"
+      );
+    },
+    { catalog: strictVariantCatalog }
+  );
+
   // --- skip when customer already reordered the same SKU ------------------
   const reorderEnv = await makeEnv();
   await state.recordOrder(

@@ -1626,6 +1626,7 @@
     "tpl.cartRemovedComingSoon": "Not available yet: {item} was removed from your cart.",
     "tpl.cartRemovedMemberUnavailable": "{item} was removed from your cart: {member} is unavailable.",
     "tpl.cartRemovedSoldOut": "Sold out: {item} was removed from your cart.",
+    "tpl.cartReplenishLost": "We couldn't add {count} item(s) from your restock link because that exact option is currently unavailable:",
     "tpl.cartSaved": "Saved {item} for later.",
     "tpl.cartSavedAnnounce": "Saved {item} for later. Undo available",
     "tpl.cartShareLost": "Items in this link we couldn't add (sold out, or a gift card): {count}.",

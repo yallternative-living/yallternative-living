@@ -1996,6 +1996,15 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "tpl.cartReplenishLost",
+      "text": "We couldn't add {count} item(s) from your restock link because that exact option is currently unavailable:",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartReplenishLost"
+      ],
+      "note": "strict replenishment cart recovery notice"
+    },
+    {
       "key": "tpl.cartSoldOut",
       "text": "{item} is sold out, so it couldn't go in your cart.",
       "source": "assets/js/cart.js",
