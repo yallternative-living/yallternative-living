@@ -36,21 +36,24 @@
     };
   }
 
-  function showError(btn, msg, ctx) {
-    ctx.announce(ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg));
+  function showError(btn, msg, ctx, isNote) {
+    ctx.announce(
+      isNote ? msg : ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg)
+    );
     var parent = btn?.parentNode || null;
     if (parent?.querySelector) {
-      var errEl = parent.querySelector(".yl-buy-now-error");
+      var cls = isNote ? "yl-buy-now-promo-note" : "yl-buy-now-error";
+      var errEl = parent.querySelector("." + cls);
       if (!errEl) {
         errEl = document.createElement("p");
-        errEl.className = "yl-buy-now-error yl-cart-error";
-        errEl.setAttribute("role", "alert");
+        errEl.className = isNote ? cls : cls + " yl-cart-error";
+        errEl.setAttribute("role", isNote ? "status" : "alert");
         parent.appendChild(errEl);
       }
       errEl.textContent = msg;
       return;
     }
-    ctx.showCheckoutError(msg);
+    if (!isNote) ctx.showCheckoutError(msg);
   }
 
   function openEmbeddedCheckout(clientSecret, fallbackUrl, ctx) {
@@ -146,9 +149,16 @@
     }
 
     var stripePk = ctx.getStripePublishableKey();
+    var promoStep = ctx.resolvePdpPromo ? ctx.resolvePdpPromo(item) : Promise.resolve(null);
 
-    return ctx
-      .postCheckout(payload)
+    return promoStep
+      .then((promoRes) => {
+        var sendPayload = promoRes
+          ? ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode }) || payload
+          : payload;
+        if (promoRes && promoRes.notice) showError(btn, promoRes.notice, ctx, true);
+        return ctx.postCheckout(sendPayload);
+      })
       .then((out) => {
         var res = out.res;
         var data = out.data;

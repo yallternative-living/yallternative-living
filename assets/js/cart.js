@@ -1228,7 +1228,7 @@
       normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
       Boolean(ships && o.isGiftOrder),
       o.giftMessage,
-      o.discountCode
+      normalized.id === GIFT_CARD_ID ? null : o.discountCode
     );
     if (payload.giftCardCode && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
@@ -2427,6 +2427,7 @@
         dispatchLiveEl.textContent = dMsg;
       }
     }
+    syncPromoBanner();
     if (!state.items.length) {
       setSlot(milestonesEl, "");
       var emptyCta = onShopPage()
@@ -3906,6 +3907,7 @@
         "Quantity " + changed.qty + ", estimated total " + total
       )
     );
+    if (delta > 0) applyPendingPromo();
   }
 
   function changeVariant(key, nextLabel) {
@@ -3926,6 +3928,7 @@
         res.item.name + " updated to " + res.item.variantLabel + ", estimated total " + total
       )
     );
+    applyPendingPromo();
   }
 
   function saveForLater(key) {
@@ -4029,6 +4032,7 @@
           )
         : tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available")
     );
+    if (removed.id === GIFT_CARD_ID) applyPendingPromo();
   }
 
   function undoRemove() {
@@ -4056,6 +4060,7 @@
     restoreLineFocus(entryKey, "remove");
     revealInDrawer(lineElement(entryKey));
     announce(entry.item.name + " put back in your cart");
+    applyPendingPromo();
   }
 
   /* One checkout request at a time, ever. The old guard was the button's own
@@ -4220,18 +4225,19 @@
             : 0;
         return Math.max(0, Math.max(0, sub - p) + ship - gcBalanceCents());
       },
-      rememberCheckoutSession,
-      getStripePublishableKey,
-      postCheckout,
-      loadModule,
-      closeDrawer,
-      serverErrorCopy,
-      genericCheckoutError,
-      trackCheckoutFailed,
-      showCheckoutError,
-      announce,
-      tr,
-      track
+      resolvePdpPromo: resolvePdpPromo,
+      rememberCheckoutSession: rememberCheckoutSession,
+      getStripePublishableKey: getStripePublishableKey,
+      postCheckout: postCheckout,
+      loadModule: loadModule,
+      closeDrawer: closeDrawer,
+      serverErrorCopy: serverErrorCopy,
+      genericCheckoutError: genericCheckoutError,
+      trackCheckoutFailed: trackCheckoutFailed,
+      showCheckoutError: showCheckoutError,
+      announce: announce,
+      tr: tr,
+      track: track
     };
   }
 
@@ -4635,34 +4641,43 @@
         : "Add promo code";
     var tagIcon = cartSvg("tag", 14);
     var promo = state.appliedPromo;
+    var staged = !promo ? pendingPromo() : "";
     var buyingCard = buyingGiftCard();
     var html = '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">';
-    if (promo) {
+    if (promo || staged) {
+      var pb = root.YL_PROMO_BANNER;
+      var minCents = promo ? promo.minimumAmountCents : pb ? pb.pendingMin() : 0;
       var detail = buyingCard
         ? promoGiftCardPurchaseNotice()
-        : promo.minimumAmountCents > 0 && !(promoDiscount > 0)
-          ? tr(
-              "tpl.promoMinimum",
-              { amount: money(promo.minimumAmountCents / 100) },
-              "This code needs a subtotal of at least " +
-                money(promo.minimumAmountCents / 100) +
-                "."
-            )
-          : (promo.kind === "percent"
-              ? tr("tpl.promoPercentOff", { percent: promo.percentOff }, promo.percentOff + "% off")
-              : tr(
-                  "tpl.promoAmountOff",
-                  { amount: money(promo.amountOffCents / 100) },
-                  money(promo.amountOffCents / 100) + " off"
-                )) +
-            (promo.firstTimeOnly
-              ? " · " + tr("cart.promoFirstOrder", null, "first order only")
-              : "");
+        : !promo
+          ? pb
+            ? pb.stagedDetail(minCents, Math.round(subtotal(state.items) * 100))
+            : ""
+          : minCents > 0 && !(promoDiscount > 0)
+            ? tr(
+                "tpl.promoMinimum",
+                { amount: money(minCents / 100) },
+                "This code needs a subtotal of at least " + money(minCents / 100) + "."
+              )
+            : (promo.kind === "percent"
+                ? tr(
+                    "tpl.promoPercentOff",
+                    { percent: promo.percentOff },
+                    promo.percentOff + "% off"
+                  )
+                : tr(
+                    "tpl.promoAmountOff",
+                    { amount: money(promo.amountOffCents / 100) },
+                    money(promo.amountOffCents / 100) + " off"
+                  )) +
+              (promo.firstTimeOnly
+                ? " · " + tr("cart.promoFirstOrder", null, "first order only")
+                : "");
       html += appliedBannerHTML(
-        " yl-cart-promo-applied" + (buyingCard ? " yl-cart-promo-idle" : ""),
+        " yl-cart-promo-applied" + (buyingCard || !promo ? " yl-cart-promo-idle" : ""),
         "tag",
-        promo.code,
-        buyingCard ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
+        promo ? promo.code : staged,
+        buyingCard || !promo ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
         escapeHtml(detail),
         "",
         " yl-cart-promo-remove",
@@ -4720,7 +4735,7 @@
         if (reason) track("Promo Code Rejected", { reason: reason });
         state.promoError = msg;
         render();
-        restorePromoFocus();
+        restoreFooterFocus(".yl-cart-promo-input");
       };
       if (!state.promoDraft.trim()) {
         return setPromoErr(tr("cart.promoEnterCode", null, "Please enter a promo code."));
@@ -4730,50 +4745,24 @@
       state.promoLoading = true;
       pendingPromo("");
       setPromoErr("");
-      var failPromo = (reason, data) => {
-        var hadFocus = focusIsIn(".yl-cart-promo-wrap");
-        state.promoError = promoCopy(reason, data);
-        track("Promo Code Rejected", { reason: reason });
-        var elsewhere = hadFocus ? "" : focusedFooterId();
-        render();
-        if (hadFocus) restorePromoFocus();
-        else if (elsewhere) restoreFooterFocus("#" + elsewhere);
-      };
-      checkPromoCode(code, state.items)
-        .then((data) => {
-          state.promoLoading = false;
-          var hadFocus = focusIsIn(".yl-cart-promo-wrap");
-          if (applyPromoCode(data)) {
-            if (hadFocus) restoreFooterFocus(".yl-cart-promo-remove");
-          } else {
-            failPromo(promoReasonClass(data?.reason), data);
-          }
-        })
-        .catch((err) => {
-          state.promoLoading = false;
-          failPromo(promoReasonClass(err?.reason || "network"));
-        });
+      runPromo((pb, c) => pb.applyFromDrawer(code, c));
     }
     bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
     var removeBtn = footQuery(".yl-cart-promo-remove");
-    if (removeBtn) {
-      removeBtn.addEventListener("click", () => {
-        state.appliedPromo = null;
-        state.promoOpen = false;
-        state.promoError = "";
-        state.promoDraft = "";
-        promoCartSig = null;
-        pendingPromo("");
-        save();
-        render();
-        restoreFooterFocus(".yl-cart-promo-toggle");
-        announce(tr("cart.promoRemoved", null, "Promo code removed"));
-      });
-    }
+    if (removeBtn) removeBtn.addEventListener("click", () => removePromo(true));
   }
 
-  function restorePromoFocus() {
-    restoreFooterFocus(".yl-cart-promo-input");
+  function removePromo(focusToggle) {
+    state.appliedPromo = null;
+    state.promoOpen = false;
+    state.promoError = "";
+    state.promoDraft = "";
+    promoCartSig = null;
+    pendingPromo("");
+    save();
+    render();
+    if (focusToggle) restoreFooterFocus(".yl-cart-promo-toggle");
+    announce(tr("cart.promoRemoved", null, "Promo code removed"));
   }
 
   /* The id of the footer control that has focus, when it has one. A late
@@ -4841,42 +4830,9 @@
   }
   function revalidatePromo() {
     promoRevalidateTimer = null;
-    var promo = state.appliedPromo;
-    if (!promo || buyingGiftCard() || !state.items.length) return;
-    checkPromoCode(promo.code, state.items)
-      .then((data) => {
-        if (!state.appliedPromo || state.appliedPromo.code !== promo.code) return;
-        if (data && data.valid) {
-          state.appliedPromo = normalizeAppliedPromo(data) || state.appliedPromo;
-          save();
-          render();
-          return;
-        }
-        var reason = promoReasonClass(data && data.reason);
-        track("Promo Code Rejected", { reason: reason });
-        if (reason === "minimum_not_met") {
-          /* Still a live code, just not for this cart: it stays applied, the
-             discount line drops to nothing and the terms say what is needed
-             (promoSectionHTML). Adding the missing amount brings it back
-             without retyping. */
-          state.appliedPromo.minimumAmountCents = Number(data.minimumAmountCents) || 0;
-          save();
-          render();
-          return;
-        }
-        if (!isFatalPromoReason(reason)) return;
-        state.appliedPromo = null;
-        state.promoOpen = true;
-        state.promoError = promoCopy(reason, data);
-        promoCartSig = null;
-        save();
-        render();
-        announce(state.promoError);
-      })
-      .catch(() => {
-        /* Throttled or offline: the local estimate stands and the Worker has
-           the final word at checkout. */
-      });
+    if (state.appliedPromo && !buyingGiftCard() && state.items.length) {
+      runPromo((pb, c) => pb.revalidate(c));
+    }
   }
 
   /* The one supported way to attach a gift card to the cart. gift-card.js
@@ -5125,6 +5081,7 @@
       var staged = pendingPromo();
       if (urlPromo && staged === urlPromo) checkAndApplyPromoCode(urlPromo, 1);
       else if (staged && state.items.length) applyPendingPromo();
+      else if (staged || state.appliedPromo) syncPromoBanner();
     }
 
     document.addEventListener("yl-language-changed", () => {
@@ -5249,18 +5206,71 @@
   }
 
   function pendingPromo(val) {
-    var set = arguments.length > 0;
-    if (set) pendingPromoMem = val || "";
+    var prev = pendingPromoMem;
     try {
-      if (typeof sessionStorage !== "undefined") {
-        if (!set) return normalizePromoCode(sessionStorage.getItem(PENDING_PROMO_KEY) || "");
-        if (pendingPromoMem) sessionStorage.setItem(PENDING_PROMO_KEY, pendingPromoMem);
-        else sessionStorage.removeItem(PENDING_PROMO_KEY);
+      var s = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+      prev = s ? normalizePromoCode(s.getItem(PENDING_PROMO_KEY) || "") : prev;
+      if (!arguments.length) return prev;
+      pendingPromoMem = val || "";
+      if (s) {
+        if (pendingPromoMem) s.setItem(PENDING_PROMO_KEY, pendingPromoMem);
+        else s.removeItem(PENDING_PROMO_KEY);
       }
     } catch {
-      /* storage unavailable */
+      if (arguments.length) pendingPromoMem = val || "";
     }
+    if (arguments.length && pendingPromoMem !== prev) root.YL_PROMO_BANNER?.resetPending();
     return pendingPromoMem;
+  }
+
+  function promoCtx() {
+    return {
+      state,
+      siteConf,
+      subtotal,
+      promoGiftCardPurchaseNotice,
+      tr,
+      save,
+      render,
+      showNotice,
+      announce,
+      track,
+      removePromo,
+      pendingPromo,
+      normalizePromoCode,
+      normalizeAppliedPromo,
+      checkPromoCode,
+      applyPromoCode,
+      promoDiscountFor,
+      promoReasonClass,
+      isFatalPromoReason,
+      promoCopy,
+      focusIsIn,
+      focusedFooterId,
+      restoreFooterFocus,
+      clearSig: () => {
+        promoCartSig = null;
+      }
+    };
+  }
+  var runPromo = (fn, fb) =>
+    loadModule("promo-banner", "YL_PROMO_BANNER").then(
+      (pb) => fn(pb, promoCtx()),
+      () => fb
+    );
+
+  function syncPromoBanner() {
+    if (siteConf().enablePromoCodes === false || (!state.appliedPromo && !pendingPromo())) {
+      root.YL_PROMO_BANNER?.sync(null);
+      return;
+    }
+    runPromo((pb, c) => pb.sync(c));
+  }
+
+  function resolvePdpPromo(item) {
+    return !pendingPromo() && !state.appliedPromo
+      ? Promise.resolve({ discountCode: null, notice: "" })
+      : runPromo((pb, c) => pb.resolvePdpPromo(item, c), { discountCode: null, notice: "" });
   }
 
   function applyPendingPromo() {
@@ -5275,47 +5285,9 @@
   }
 
   function checkAndApplyPromoCode(rawCode, showErrors) {
-    if (siteConf().enablePromoCodes === false) return Promise.resolve(false);
-    var code = normalizePromoCode(rawCode);
-    if (!code) return Promise.resolve(false);
-    var buying = buyingGiftCard();
-    if (!state.items.length || buying) {
-      pendingPromo(code);
-      if (buying) showNotice(promoGiftCardPurchaseNotice());
-      else
-        noticeKey(
-          "tpl.promoSaved",
-          { code: code },
-          "Promo code " + code + " saved — applies when you add an item."
-        );
-      return Promise.resolve(false);
-    }
-    pendingPromo("");
-    var fail = (reason, data) => {
-      if (!showErrors) return false;
-      state.promoOpen = true;
-      state.promoDraft = code;
-      state.promoError = promoCopy(reason, data);
-      state.optionsOpen = null;
-      track("Promo Code Rejected", { reason: reason });
-      render();
-      announce(state.promoError);
-      return false;
-    };
-    return checkPromoCode(code, state.items)
-      .then((data) => {
-        if (!applyPromoCode(data)) return fail(promoReasonClass(data?.reason), data);
-        var off = promoDiscountFor(state.appliedPromo, subtotal(state.items));
-        var c = state.appliedPromo.code;
-        var m = off > 0 ? money(off) : "";
-        noticeKey(
-          m ? "tpl.promoApplied" : "tpl.promoAppliedSimple",
-          { code: c, amount: m },
-          "Promo code " + c + " applied" + (m ? " (" + m + " off)." : ".")
-        );
-        return true;
-      })
-      .catch((err) => fail(promoReasonClass(err?.reason || "network")));
+    return siteConf().enablePromoCodes === false
+      ? Promise.resolve(false)
+      : runPromo((pb, c) => pb.checkAndApply(rawCode, showErrors, c), false);
   }
 
   root.YLCart = {
