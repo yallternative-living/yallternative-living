@@ -523,6 +523,56 @@ async function testOrdersState() {
     .first();
   eq(merged.status, "shipped", "status is stored lower-cased");
   eq(merged.tracking_url, "https://tools.usps.com/go/2", "with the latest link");
+
+  // shipped_at and delivery persistence & conditional merge
+  await mod.recordOrderRow(db, {
+    sessionId: "cs_test_pickup_1",
+    email: "pickup@example.com",
+    paymentIntent: "pi_pickup_1",
+    amountTotal: 2400,
+    delivery: "pickup",
+    items: []
+  });
+  const pickupHash = await hashEmail("pickup@example.com");
+  let pickupListed = await mod.listOrders(db, pickupHash);
+  eq(pickupListed[0].delivery, "pickup", "recordOrderRow persists delivery mode");
+  eq(pickupListed[0].shippedAt, null, "shippedAt starts null before fulfillment");
+
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      shippedAt: "2026-12-21"
+    }),
+    true,
+    "mergeShipment syncs shippedAt into D1"
+  );
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204",
+      shippedAt: "2026-12-21"
+    }),
+    false,
+    "repeating the same shippedAt spends no write"
+  );
+  eq(
+    await mod.mergeShipment(db, {
+      paymentIntent: "pi_pickup_1",
+      status: "delivered",
+      trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223847561204"
+    }),
+    true,
+    "updating status without shippedAt still updates status"
+  );
+  pickupListed = await mod.listOrders(db, pickupHash);
+  eq(
+    pickupListed[0].shippedAt,
+    "2026-12-21",
+    "and preserves existing shippedAt via COALESCE when a later update omits it"
+  );
   eq(
     await mod.mergeShipment(db, { paymentIntent: "pi_none", status: "shipped" }),
     false,
@@ -1156,13 +1206,15 @@ async function testList() {
       "changeRequests",
       "claims",
       "currency",
+      "delivery",
       "items",
       "placedAt",
       "sessionId",
+      "shippedAt",
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, reference, claims, changeRequests"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),

@@ -67,6 +67,7 @@ const ASSETS_TO_CACHE = [
   '/assets/js/workshop-utils.js',
   '/assets/js/thank-you.js',
   '/assets/js/orders.js',
+  '/assets/js/order-fulfillment.js',
   '/assets/js/order-status.js',
   '/assets/js/markdown.js',
   '/assets/js/shop-tools.js',

@@ -50,6 +50,26 @@ export function whole(value, fallback = 0) {
   return Number.isFinite(n) ? Math.round(n) : fallback;
 }
 
+const VALID_DELIVERY_MODES = new Set(["ship", "pickup", "digital"]);
+
+/**
+ * Normalises a delivery mode (`ship`, `pickup`, or `digital`), returning null
+ * when absent or unrecognised so legacy rows degrade cleanly.
+ *
+ * @param {unknown} value
+ * @returns {"ship"|"pickup"|"digital"|null}
+ */
+export function normalizeDelivery(value) {
+  if (typeof value !== "string") return null;
+  const clean = value.trim().toLowerCase();
+  return VALID_DELIVERY_MODES.has(clean) ? clean : null;
+}
+
+function normalizeShippedAt(value) {
+  const clean = text(value, 40).trim();
+  return clean || null;
+}
+
 /**
  * Normalises a line for storage. Accepts either the Worker's own shape
  * (`{name, quantity, unitCents, productId, variant, kind}`) or a raw Stripe
@@ -105,12 +125,14 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   }
   const emailHash = await hashEmail(normalizeEmail(params.email));
   const lines = normalizeLineItems(params.items);
+  const shippedAt = normalizeShippedAt(params.shippedAt);
+  const delivery = normalizeDelivery(params.delivery);
   const res = await db
     .prepare(
       `INSERT OR IGNORE INTO orders
          (session_id, email_hash, payment_intent, created, amount_total, currency, status,
-          line_items_json, tracking_url, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          line_items_json, tracking_url, shipped_at, delivery, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       sessionId,
@@ -122,6 +144,8 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       text(params.status, 40) || "processing",
       JSON.stringify(lines),
       text(params.trackingUrl, 500) || null,
+      shippedAt,
+      delivery,
       now
     )
     .run();
@@ -266,14 +290,19 @@ export async function mergeShipment(db, args, now = Date.now()) {
   if (!intent) return false;
   const status = text(params.status, 40).trim().toLowerCase() || "shipped";
   const trackingUrl = text(params.trackingUrl, 500) || null;
+  const shippedAt = normalizeShippedAt(params.shippedAt);
   const res = await db
     .prepare(
-      `UPDATE orders SET status = ?, tracking_url = ?, updated_at = ?
+      `UPDATE orders
+          SET status = ?,
+              tracking_url = ?,
+              shipped_at = COALESCE(?, shipped_at),
+              updated_at = ?
         WHERE payment_intent = ?
           AND status NOT IN ('refunded', 'disputed', 'disputed_lost')
-          AND (status IS NOT ? OR tracking_url IS NOT ?)`
+          AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at IS NOT ?))`
     )
-    .bind(status, trackingUrl, now, intent, status, trackingUrl)
+    .bind(status, trackingUrl, shippedAt, now, intent, status, trackingUrl, shippedAt, shippedAt)
     .run();
   return (res && res.meta && res.meta.changes) >= 1;
 }
@@ -281,7 +310,7 @@ export async function mergeShipment(db, args, now = Date.now()) {
 /**
  * Marks a $0 / gift-card-covered order (which has no Stripe PaymentIntent)
  * fulfilled directly by `session_id`. Keeps refunded rows untouched and only
- * writes when the status or tracking link actually changed.
+ * writes when the status, tracking link, or shipped date actually changed.
  *
  * @returns {Promise<boolean>} true when a row was updated
  */
@@ -291,15 +320,20 @@ export async function mergeShipmentBySession(db, args, now = Date.now()) {
   if (!/^cs_[A-Za-z0-9_]{1,255}$/.test(sessionId)) return false;
   const status = text(params.status, 40).trim().toLowerCase() || "shipped";
   const trackingUrl = text(params.trackingUrl, 500) || null;
+  const shippedAt = normalizeShippedAt(params.shippedAt);
   const res = await db
     .prepare(
-      `UPDATE orders SET status = ?, tracking_url = ?, updated_at = ?
+      `UPDATE orders
+          SET status = ?,
+              tracking_url = ?,
+              shipped_at = COALESCE(?, shipped_at),
+              updated_at = ?
         WHERE session_id = ?
           AND payment_intent IS NULL
           AND status IS NOT 'refunded'
-          AND (status IS NOT ? OR tracking_url IS NOT ?)`
+          AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at IS NOT ?))`
     )
-    .bind(status, trackingUrl, now, sessionId, status, trackingUrl)
+    .bind(status, trackingUrl, shippedAt, now, sessionId, status, trackingUrl, shippedAt, shippedAt)
     .run();
   return (res && res.meta && res.meta.changes) >= 1;
 }
@@ -445,7 +479,8 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
   const cap = Math.min(Math.max(Number(limit) || MAX_ORDERS_LISTED, 1), MAX_ORDERS_LISTED);
   const res = await db
     .prepare(
-      `SELECT session_id, created, amount_total, currency, status, line_items_json, tracking_url
+      `SELECT session_id, created, amount_total, currency, status, line_items_json,
+              tracking_url, shipped_at, delivery
          FROM orders WHERE email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?`
     )
     .bind(String(emailHash || ""), cap)
@@ -464,6 +499,8 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
       currency: row.currency || "usd",
       status: row.status || "processing",
       trackingUrl: row.tracking_url || null,
+      shippedAt: row.shipped_at || null,
+      delivery: normalizeDelivery(row.delivery),
       items: items.map((line) => ({
         ...line,
         reorderable: REORDERABLE_KINDS.includes(line.kind) && Boolean(line.productId)

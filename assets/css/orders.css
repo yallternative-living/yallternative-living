@@ -470,11 +470,278 @@
 }
 
 .orders-status {
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.4);
+  padding: 3px 10px;
+  border-radius: var(--radius);
+}
+
+/* ---- Shared visual fulfillment stepper, banner & carrier card ---- */
+.yl-fulfillment {
+  margin: 16px 0 18px;
+}
+
+.yl-stepper-wrap {
+  position: relative;
+  padding: 18px 0 6px;
+  border-top: 1px solid var(--hide);
+}
+
+.yl-stepper-track {
+  position: absolute;
+  top: 33px;
+  left: 12.5%;
+  right: 12.5%;
+  height: 2px;
+  background: var(--hide);
+  z-index: 0;
+}
+
+.yl-steps-3 .yl-stepper-track {
+  left: 16.66%;
+  right: 16.66%;
+}
+
+.yl-steps-2 .yl-stepper-track {
+  left: 25%;
+  right: 25%;
+}
+
+.yl-stepper-fill {
+  height: 100%;
+  background: var(--whiskey);
+  transition: width 0.25s ease;
+}
+
+.yl-fulfillment-stepper.thank-you-timeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.yl-steps-3 .yl-fulfillment-stepper.thank-you-timeline {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.yl-steps-2 .yl-fulfillment-stepper.thank-you-timeline {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .timeline-step {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .timeline-marker {
+  width: 32px;
+  height: 32px;
+  background: var(--ink);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .step-complete .timeline-marker {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .step-current .timeline-marker {
+  background: var(--ink-2);
+  border-width: 2px;
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  box-shadow: 0 0 14px oklch(from var(--whiskey) l c h / 0.35);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .step-current .timeline-title {
+  color: var(--whiskey);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .step-next .timeline-title {
+  color: var(--paper-dim);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .timeline-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yl-fulfillment-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+}
+
+.yl-banner-disputed,
+.yl-banner-unpaid {
+  border-color: oklch(from var(--whiskey) l c h / 0.55);
+}
+
+.yl-banner-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  color: var(--whiskey);
+  margin-top: 1px;
+}
+
+.yl-banner-title {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--paper);
+  margin-bottom: 2px;
+}
+
+.yl-banner-detail {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+}
+
+.yl-carrier-card {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.yl-carrier-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.yl-carrier-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.yl-carrier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  color: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.yl-carrier-shipped {
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+
+.yl-tracking-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.yl-tracking-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86rem;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+  word-break: break-all;
+}
+
+.yl-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 56px;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.yl-copy-btn:hover,
+.yl-copy-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.yl-track-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 540px) {
+  .yl-stepper-track {
+    display: none;
+  }
+
+  .yl-fulfillment-stepper.thank-you-timeline,
+  .yl-steps-3 .yl-fulfillment-stepper.thank-you-timeline,
+  .yl-steps-2 .yl-fulfillment-stepper.thank-you-timeline {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .yl-fulfillment-stepper.thank-you-timeline .timeline-step {
+    flex-direction: row;
+    text-align: left;
+    padding: 0;
+  }
+
+  .yl-copy-btn {
+    min-height: 44px;
+  }
+
+  .yl-track-btn {
+    width: 100%;
+  }
 }
 
 .orders-items {
@@ -594,6 +861,34 @@
   .orders-card[data-print-active="true"] .orders-item,
   .order-status-result[data-print-active="true"] .orders-item {
     border-top-color: #cccccc !important;
+  }
+
+  .yl-copy-btn,
+  .yl-track-btn {
+    display: none !important;
+  }
+
+  .yl-stepper-wrap,
+  .yl-carrier-card,
+  .yl-fulfillment-banner {
+    border-color: #666666 !important;
+    break-inside: avoid;
+  }
+
+  .yl-stepper-track {
+    background: #cccccc !important;
+  }
+
+  .yl-stepper-fill {
+    background: #000000 !important;
+  }
+
+  .yl-fulfillment-stepper.thank-you-timeline .timeline-marker {
+    border: 1.5px solid #000000 !important;
+  }
+
+  .yl-carrier-badge {
+    border: 1px solid #000000 !important;
   }
 }
 

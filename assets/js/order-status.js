@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Dedicated receipt-code order-status lookup controller.
  * Only orders.html carries the receipt lookup form (the duplicate modal was
@@ -293,16 +293,16 @@
         card.appendChild(nextP);
       }
 
-      var rawTracking = (order && order.fulfillment && order.fulfillment.trackingUrl) || "";
-      var trackingUrl = safeLinkUrl(rawTracking);
-      if (trackingUrl) {
-        var trackP = el("p");
-        var trackA = el("a", "btn btn-primary", "Track this shipment");
-        trackA.setAttribute("href", trackingUrl);
-        trackA.setAttribute("rel", "noopener noreferrer");
-        trackA.setAttribute("target", "_blank");
-        trackP.appendChild(trackA);
-        card.appendChild(trackP);
+      var fulfillmentMod =
+        (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+        (typeof require === "function" ? require("./order-fulfillment.js") : null);
+      if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
+        card.appendChild(
+          fulfillmentMod.renderFulfillment(doc, order, {
+            safeLinkUrl: safeLinkUrl,
+            setTpl: setTpl
+          })
+        );
       }
 
       var placed = formatOrderPlacedAt(order && order.placedAt);
