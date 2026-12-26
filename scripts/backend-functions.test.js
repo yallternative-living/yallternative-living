@@ -286,6 +286,156 @@ async function testWorkerModules() {
     "resolveCustomBoxCents clamps an absurd discount to 90%"
   );
 
+  // Variant priceDelta support: positive upgrades (+$5, +$8), negative sizes (-$6),
+  // sold-out/unknown rejection, and server-side catalog enforcement against tampered deltas.
+  const variantBoxCatalog = {
+    shop: {
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 10,
+        eligibleCategories: ["salves", "soaks", "body"]
+      }
+    },
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20.0,
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      },
+      {
+        id: "shea-butter",
+        name: "Shea Butter",
+        price: 15.0,
+        category: "body",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "4 oz", priceDelta: 0 },
+            { label: "8 oz", priceDelta: 5 }
+          ]
+        }
+      },
+      {
+        id: "backroad-soak",
+        name: "Backroad Soak",
+        price: 10.0,
+        category: "soaks",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "10 oz", priceDelta: 0 },
+            { label: "24 oz", priceDelta: 8 },
+            { label: "32 oz", priceDelta: 12, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "deep-discount-salve",
+        name: "Deep Discount Salve",
+        price: 5.0,
+        category: "salves",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "Full", priceDelta: 0 },
+            { label: "Mini", priceDelta: -10 }
+          ]
+        }
+      }
+    ]
+  };
+  const vIds = ["frankincense-salve", "shea-butter", "backroad-soak"];
+  // Positive deltas: 20 + (15+5) + (10+8) = 58, less 10% = 52.20 -> 5220 cents
+  eq(
+    checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {
+      "frankincense-salve": "2 oz",
+      "shea-butter": "8 oz",
+      "backroad-soak": "24 oz"
+    }),
+    5220,
+    "resolveCustomBoxCents folds positive deltas (+$5, +$8) into subtotal before 10% discount"
+  );
+  // Negative delta: (20-6) + 15 + 10 = 39, less 10% = 35.10 -> 3510 cents
+  eq(
+    checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {
+      "frankincense-salve": "1 oz",
+      "shea-butter": "4 oz",
+      "backroad-soak": "10 oz"
+    }),
+    3510,
+    "resolveCustomBoxCents folds negative delta (-$6) into subtotal before 10% discount"
+  );
+  // Mixed positive + negative: (20-6) + (15+5) + (10+8) = 52, less 10% = 46.80 -> 4680 cents
+  eq(
+    checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {
+      "frankincense-salve": "1 oz",
+      "shea-butter": "8 oz",
+      "backroad-soak": "24 oz"
+    }),
+    4680,
+    "resolveCustomBoxCents handles mixed positive and negative variant deltas"
+  );
+  // Tampered client payload (forged priceDelta inside array) is ignored; catalog +5/+8 wins
+  eq(
+    checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, [
+      { productId: "frankincense-salve", label: "2 oz", priceDelta: -19 },
+      { productId: "shea-butter", label: "8 oz", priceDelta: -100 },
+      { productId: "backroad-soak", label: "24 oz", priceDelta: 0 }
+    ]),
+    5220,
+    "resolveCustomBoxCents derives priceDelta strictly from catalog, ignoring tampered deltas"
+  );
+  // Negative delta exceeding item base price clamps member subtotal safely at 0
+  // max(0, 5-10) + 15 + 10 = 25, less 10% = 22.50 -> 2250 cents
+  eq(
+    checkout.resolveCustomBoxCents(
+      variantBoxCatalog,
+      ["deep-discount-salve", "shea-butter", "backroad-soak"],
+      null,
+      {
+        "deep-discount-salve": "Mini",
+        "shea-butter": "4 oz",
+        "backroad-soak": "10 oz"
+      }
+    ),
+    2250,
+    "resolveCustomBoxCents clamps negative member subtotals safely at zero"
+  );
+  throws(
+    () =>
+      checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {
+        "frankincense-salve": "2 oz",
+        "shea-butter": "8 oz",
+        "backroad-soak": "32 oz"
+      }),
+    "sold out",
+    "resolveCustomBoxCents rejects a sold-out variant size"
+  );
+  throws(
+    () =>
+      checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {
+        "frankincense-salve": "2 oz",
+        "shea-butter": "16 oz",
+        "backroad-soak": "10 oz"
+      }),
+    "can't go in a box",
+    "resolveCustomBoxCents rejects an unknown variant label"
+  );
+  throws(
+    () => checkout.resolveCustomBoxCents(variantBoxCatalog, vIds, null, {}),
+    "Please choose",
+    "resolveCustomBoxCents rejects missing variant choices for multi-option members"
+  );
+
   // resolveUnitAmountCents
   eq(
     checkout.resolveUnitAmountCents(mockCatalog, mockCatalog.products[1], null, false),

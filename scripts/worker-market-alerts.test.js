@@ -793,6 +793,84 @@ function subscribe(env, email, createdAt, consentText) {
     );
   });
 
+  await it("a fresh POST /api/market-alerts re-enables only market for non-bounced, keeps bounced blocked, and hides prior status", async () => {
+    const env = await makeEnv();
+    await retention.suppressEmail(
+      env.STATE_DB,
+      "returning-market@example.com",
+      "unsubscribe",
+      NOON_NY - 2000
+    );
+    await retention.suppressEmail(
+      env.STATE_DB,
+      "bounced-market@example.com",
+      "bounce",
+      NOON_NY - 2000
+    );
+
+    await withMocks(
+      async (calls) => {
+        const resUnsub = await worker.fetch(
+          postJson({ email: "returning-market@example.com" }),
+          env,
+          noCtx
+        );
+        const resBounce = await worker.fetch(
+          postJson({ email: "bounced-market@example.com" }),
+          env,
+          noCtx
+        );
+        assert.equal(resUnsub.status, 200);
+        assert.equal(resBounce.status, 200);
+        assert.deepEqual(
+          await resUnsub.json(),
+          await resBounce.json(),
+          "market alert signup response is identical for unsubscribed and hard-bounced addresses"
+        );
+
+        assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "market"),
+          false,
+          "market topic re-enabled"
+        );
+        assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "lifecycle"),
+          true,
+          "lifecycle stays opted out"
+        );
+        assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "restock"),
+          true,
+          "restock stays opted out"
+        );
+        assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "birthday"),
+          true,
+          "birthday stays opted out"
+        );
+        assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "bounced-market@example.com", "market"),
+          true,
+          "hard-bounced address remains blocked"
+        );
+        assert.equal(
+          await retention.suppressionReason(env.STATE_DB, "bounced-market@example.com"),
+          "bounce",
+          "hard-bounce row remains intact"
+        );
+
+        const result = await mod.runMarketReminders(env, noCtx, NOON_NY);
+        assert.equal(result.sent, 1, "re-opted-in shopper receives the market reminder");
+        assert.equal(result.skipped, 1, "hard-bounced address is skipped");
+        assert.deepEqual(
+          calls.resend.map((c) => c.message.to),
+          ["returning-market@example.com"]
+        );
+      },
+      { events: { upcoming: [EVENTS.upcoming[0]], past: [] } }
+    );
+  });
+
   await it("a refused send is counted as failed, left unmarked, logged by hash only, and retried on the next tick", async () => {
     const env = await makeEnv();
     subscribe(env, "refused@example.com", 1, CONSENT_TEXT);

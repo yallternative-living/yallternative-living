@@ -67,7 +67,8 @@ import {
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
-import { recordOrder } from "../state/retention.js";
+import { hashEmail, recordOrder } from "../state/retention.js";
+import { recordGiftCardDelivery } from "../state/gift-card-deliveries.js";
 import {
   cancelPendingOrderEmails,
   findOrderByPaymentIntent,
@@ -81,7 +82,7 @@ import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
-import { loadSiteSettings } from "../state/site-data.js";
+import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -832,6 +833,74 @@ function metadataFallbackLines(session) {
   return fallback;
 }
 
+function pickupLabelFor(evt) {
+  if (!evt) return "";
+  return `${evt.name || "Pop-up Market"} — ${evt.dateLabel || ""} (${evt.location || "Landrum, SC"})`;
+}
+
+function matchPickupEvent(events, pickupMarket) {
+  if (!events || !pickupMarket || typeof pickupMarket !== "string") return null;
+  const list = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
+    Array.isArray(events.workshops) ? events.workshops : []
+  );
+  return list.find((ev) => ev && pickupLabelFor(ev) === pickupMarket) || null;
+}
+
+function pickupEventLocation(evt) {
+  if (!evt) return "";
+  const venue = oneLine(evt.venue);
+  const address = oneLine(evt.address);
+  const city = oneLine(evt.location);
+  const zip = oneLine(evt.zip);
+  if (!venue && !address) {
+    if (!city) return "";
+    return zip && !city.includes(zip) ? `${city} ${zip}` : city;
+  }
+  const where = [venue, address, city].filter(Boolean).join(", ");
+  return zip && !where.includes(zip) ? `${where} ${zip}` : where;
+}
+
+function pickupGoogleMapsUrl(evt) {
+  const dest = pickupEventLocation(evt) || oneLine(evt && evt.name);
+  if (!dest) return "";
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
+}
+
+function nextDayStamp(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "").trim());
+  if (!m) return "";
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
+  const y = String(d.getUTCFullYear()).padStart(4, "0");
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}${mo}${day}`;
+}
+
+function pickupGoogleCalendarUrl(evt) {
+  if (!evt) return "";
+  const startRaw = String(evt.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
+  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
+    ? String(evt.endDate).trim()
+    : startRaw;
+  const startStamp = startRaw.replace(/-/g, "");
+  const endStamp = nextDayStamp(endRaw);
+  if (!endStamp) return "";
+  const name = oneLine(evt.name) || "Pop-Up Market";
+  const title = name.includes("Y'allternative") ? name : `Y'allternative Living at ${name}`;
+  const dateLabel = oneLine(evt.dateLabel);
+  const note = oneLine(evt.note) || "Local market pick-up for your Y'allternative Living order.";
+  const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
+  const location = pickupEventLocation(evt) || "Landrum, SC";
+  return (
+    "https://calendar.google.com/calendar/render?action=TEMPLATE" +
+    `&text=${encodeURIComponent(title)}` +
+    `&dates=${encodeURIComponent(`${startStamp}/${endStamp}`)}` +
+    `&details=${encodeURIComponent(details)}` +
+    `&location=${encodeURIComponent(location)}`
+  );
+}
+
 /**
  * First-party branded confirmation email for the buyer. Uses `renderEmailShell`
  * (the shared dual light/dark stationery shell) and escapes every user-supplied
@@ -840,7 +909,7 @@ function metadataFallbackLines(session) {
  *
  * @param {object} session
  * @param {Array|null} items
- * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number, intro?: string}} [opts]
+ * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number, intro?: string, pickupEvent?: object|null}} [opts]
  * @returns {{subject: string, text: string, html: string}}
  */
 export function buyerOrderConfirmationEmail(session, items, opts = {}) {
@@ -912,24 +981,60 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     ]);
   }
 
-  const fulfillmentText = pickupMarket
-    ? `Local market pick-up: ${pickupMarket}\nWe'll have your order packed and waiting at our table—look for the rainbow-stag banner! Check ${eventsUrl} for market hours and directions.`
-    : isDigital
-      ? "Digital delivery: nothing physical to ship. Your digital items are delivered straight to email."
-      : "Small-batch dispatch from Landrum, SC: we mix, pour, and pack every order by hand. Most orders head out in 1–3 business days, and we'll email you a tracking link the moment your box hits the post office.";
+  const pickupEvent =
+    pickupMarket && opts.pickupEvent && typeof opts.pickupEvent === "object"
+      ? opts.pickupEvent
+      : null;
 
-  const fulfillmentHtml = pickupMarket
-    ? emailP(
-        `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
-          `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
-      )
-    : isDigital
-      ? emailP(
-          "<strong>Digital delivery:</strong> nothing physical to ship—your digital goods land straight in the inbox."
-        )
-      : emailP(
-          "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
-        );
+  let fulfillmentText;
+  let fulfillmentHtml;
+  if (pickupMarket && pickupEvent) {
+    const evName = oneLine(pickupEvent.name) || pickupMarket;
+    const evDateLabel = oneLine(pickupEvent.dateLabel);
+    const evLocation = pickupEventLocation(pickupEvent);
+    const mapsUrl = pickupGoogleMapsUrl(pickupEvent);
+    const calUrl = pickupGoogleCalendarUrl(pickupEvent);
+
+    const pTextLines = [`Local market pick-up: ${evName}`];
+    if (evDateLabel) pTextLines.push(`When: ${evDateLabel}`);
+    if (evLocation) pTextLines.push(`Where: ${evLocation}`);
+    if (mapsUrl) pTextLines.push(`Directions: ${mapsUrl}`);
+    if (calUrl) pTextLines.push(`Add to Google Calendar: ${calUrl}`);
+    pTextLines.push(
+      `We'll have your order packed and waiting at our table—look for the rainbow-stag banner! Full schedule: ${eventsUrl}`
+    );
+    fulfillmentText = pTextLines.join("\n");
+
+    const pHtmlLines = [`<strong>Local market pick-up:</strong> ${escapeHtml(evName)}`];
+    if (evDateLabel) pHtmlLines.push(`<strong>When:</strong> ${escapeHtml(evDateLabel)}`);
+    if (evLocation) pHtmlLines.push(`<strong>Where:</strong> ${escapeHtml(evLocation)}`);
+    const linkParts = [];
+    if (mapsUrl) linkParts.push(emailLink(mapsUrl, "Get directions"));
+    if (calUrl) linkParts.push(emailLink(calUrl, "Add to Google Calendar"));
+    if (linkParts.length) pHtmlLines.push(linkParts.join(" &middot; "));
+    pHtmlLines.push(
+      `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Full schedule on our ${emailLink(eventsUrl, "events page")}.`
+    );
+    fulfillmentHtml = emailP(pHtmlLines.join("<br>"));
+  } else if (pickupMarket) {
+    fulfillmentText = `Local market pick-up: ${pickupMarket}\nWe'll have your order packed and waiting at our table—look for the rainbow-stag banner! Check ${eventsUrl} for market hours and directions.`;
+    fulfillmentHtml = emailP(
+      `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
+        `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
+    );
+  } else if (isDigital) {
+    fulfillmentText =
+      "Digital delivery: nothing physical to ship. Your digital items are delivered straight to email.";
+    fulfillmentHtml = emailP(
+      "<strong>Digital delivery:</strong> nothing physical to ship—your digital goods land straight in the inbox."
+    );
+  } else {
+    fulfillmentText =
+      "Small-batch dispatch from Landrum, SC: we mix, pour, and pack every order by hand. Most orders head out in 1–3 business days, and we'll email you a tracking link the moment your box hits the post office.";
+    fulfillmentHtml = emailP(
+      "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
+    );
+  }
 
   // Plain-text body
   const textParts = [
@@ -1068,8 +1173,19 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
     const automations =
       (site.automations && typeof site.automations === "object" && site.automations) || {};
     const { items, truncated } = await lineItemsFor(session, env);
+    let pickupEvent = opts && opts.pickupEvent ? opts.pickupEvent : null;
+    const rawPickupMarket = oneLine(session && session.metadata && session.metadata.pickup_market);
+    if (rawPickupMarket && !pickupEvent) {
+      try {
+        const events = await loadEvents(env, ctx);
+        pickupEvent = matchPickupEvent(events, rawPickupMarket);
+      } catch (err) {
+        console.warn("Non-fatal: failed to load events for pickup email:", err && err.message);
+      }
+    }
     const body = buyerOrderConfirmationEmail(session, items, {
       ...(opts || {}),
+      pickupEvent,
       intro: automations.orderConfirmationIntro,
       truncated,
       siteOrigin: (env && env.SITE_ORIGIN) || "https://yallternativeliving.com"
@@ -1153,7 +1269,8 @@ export function parseGiftCardRedemptions(metadata) {
       /* fall through to legacy single-card keys */
     }
   }
-  const code = typeof md.gift_card_redeemed_code === "string" ? md.gift_card_redeemed_code.trim() : "";
+  const code =
+    typeof md.gift_card_redeemed_code === "string" ? md.gift_card_redeemed_code.trim() : "";
   const appliedCents = Math.round(Number(md.gift_card_amount_applied_cents || 0));
   if (!code || !(appliedCents > 0)) return [];
   const shippingCents = Math.max(0, Math.round(Number(md.gift_card_shipping_applied_cents || 0)));
@@ -1275,10 +1392,12 @@ async function issuePurchasedCards(session, env, ctx) {
   if (!units.length) return [];
 
   const buyer = buyerEmailOf(session);
+  const buyerEmailHash = buyer ? await hashEmail(buyer) : "";
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
   const shopGiftNote = automations.giftCardRecipientNote || "";
+  const now = Date.now();
   const issued = [];
   for (const unit of units) {
     const recipientEmail = unit.recipientEmail || buyer || "";
@@ -1320,27 +1439,82 @@ async function issuePurchasedCards(session, env, ctx) {
       source: "checkout"
     });
 
-    const recipientBody = recipientEmailBody(
-      code,
-      unit.amountCents,
-      unit.senderName,
-      unit.personalMessage,
-      shopGiftNote
-    );
-    const delivery = await sendEmail(
-      env,
-      {
-        from: fromAddress(env),
-        to: recipientEmail,
-        reply_to: REPLY_TO,
-        ...recipientBody
-      },
-      `gift-email-${session.id}-${unit.unitKey}`
-    );
-    if (!delivery.ok) {
-      // The card exists on the ledger and nobody has been told its code. That
-      // is worth a retry, so it throws.
-      throw new Error(`Resend refused the gift-card email for ${session.id}/${unit.unitKey}`);
+    const isScheduled = Number.isFinite(unit.deliverAtMs) && unit.deliverAtMs > now;
+
+    if (isScheduled) {
+      if (!env.STATE_DB) {
+        throw new Error(
+          `STATE_DB is required to schedule gift card delivery for ${session.id}/${unit.unitKey}`
+        );
+      }
+      await ensureSchema(env.STATE_DB);
+      await recordGiftCardDelivery(
+        env.STATE_DB,
+        {
+          sessionId: session.id,
+          unitKey: unit.unitKey,
+          buyerEmailHash,
+          amountCents: unit.amountCents,
+          recipientEmail,
+          senderName: unit.senderName || "",
+          personalMessage: unit.personalMessage || "",
+          deliverOn: unit.deliverOn,
+          deliverAt: unit.deliverAtMs,
+          status: "scheduled",
+          sentAt: null
+        },
+        now
+      );
+    } else {
+      const recipientBody = recipientEmailBody(
+        code,
+        unit.amountCents,
+        unit.senderName,
+        unit.personalMessage,
+        shopGiftNote
+      );
+      const delivery = await sendEmail(
+        env,
+        {
+          from: fromAddress(env),
+          to: recipientEmail,
+          reply_to: REPLY_TO,
+          ...recipientBody
+        },
+        `gift-email-${session.id}-${unit.unitKey}`
+      );
+      if (!delivery.ok) {
+        // The card exists on the ledger and nobody has been told its code. That
+        // is worth a retry, so it throws.
+        throw new Error(`Resend refused the gift-card email for ${session.id}/${unit.unitKey}`);
+      }
+      if (env.STATE_DB) {
+        try {
+          await ensureSchema(env.STATE_DB);
+          await recordGiftCardDelivery(
+            env.STATE_DB,
+            {
+              sessionId: session.id,
+              unitKey: unit.unitKey,
+              buyerEmailHash,
+              amountCents: unit.amountCents,
+              recipientEmail,
+              senderName: unit.senderName || "",
+              personalMessage: unit.personalMessage || "",
+              deliverOn: null,
+              deliverAt: now,
+              status: "sent",
+              sentAt: now
+            },
+            now
+          );
+        } catch (err) {
+          console.warn(
+            "Non-fatal: failed to record immediate gift card delivery row:",
+            err && err.message
+          );
+        }
+      }
     }
 
     if (buyer) {
@@ -1350,11 +1524,12 @@ async function issuePurchasedCards(session, env, ctx) {
         unit.amountCents,
         recipientEmail,
         unit.personalMessage,
-        isSelfGift
+        isSelfGift,
+        isScheduled ? { deliverOn: unit.deliverOn } : undefined
       );
       try {
-        // Non-fatal: the recipient already has the card. A failed backup copy
-        // must not put the whole webhook into Stripe's retry loop.
+        // Non-fatal: the card is already issued and queued/sent. A failed
+        // backup copy must not put the whole webhook into Stripe's retry loop.
         await sendEmail(
           env,
           { from: fromAddress(env), to: buyer, reply_to: REPLY_TO, ...backup },
@@ -1364,7 +1539,12 @@ async function issuePurchasedCards(session, env, ctx) {
         console.warn("Non-fatal: buyer confirmation email failed:", err && err.message);
       }
     }
-    issued.push({ code, unitKey: unit.unitKey, amountCents: unit.amountCents });
+    issued.push({
+      code,
+      unitKey: unit.unitKey,
+      amountCents: unit.amountCents,
+      ...(isScheduled ? { scheduled: true, deliverOn: unit.deliverOn } : {})
+    });
   }
   return issued;
 }
@@ -2004,10 +2184,10 @@ export async function handlePaymentIntentFailed(paymentIntent, env, ctx) {
 function isExpressPaymentIntent(pi) {
   return Boolean(
     pi &&
-      typeof pi.id === "string" &&
-      pi.id.startsWith("pi_") &&
-      pi.metadata &&
-      pi.metadata.yl_checkout_flow === "express"
+    typeof pi.id === "string" &&
+    pi.id.startsWith("pi_") &&
+    pi.metadata &&
+    pi.metadata.yl_checkout_flow === "express"
   );
 }
 
@@ -2070,7 +2250,8 @@ function expressPaymentIntentToSession(pi) {
     "";
   const amountTotal = Number(pi.amount_received || pi.amount || 0);
   const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
-  const promoDiscount = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10) || 0;
+  const promoDiscount =
+    Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10) || 0;
   const redemptions = parseGiftCardRedemptions(meta);
   const totalGcGoodsCents = redemptions.reduce((sum, r) => sum + r.goodsCents, 0);
   const shippingCents = Number.parseInt(meta.yl_shipping_cents, 10) || 0;

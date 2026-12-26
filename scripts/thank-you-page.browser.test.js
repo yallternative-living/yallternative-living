@@ -101,12 +101,21 @@ async function openPage(browser, base, opts) {
     await context.close();
   };
   await page.setViewport({ width: 1280, height: 900 });
+  if (opts.upcomingEvents) await page.setCacheEnabled(false);
   const calls = [];
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = new URL(req.url());
     if (url.pathname === "/sw.js") return req.abort();
     if (url.origin !== base) return req.abort();
+    if (opts.upcomingEvents && url.pathname === "/assets/js/events-data.js") {
+      return req.respond({
+        status: 200,
+        contentType: "application/javascript",
+        headers: { "Cache-Control": "no-store" },
+        body: `window.YL_EVENTS = ${JSON.stringify({ upcoming: opts.upcomingEvents, past: [] })};`
+      });
+    }
     if (url.pathname.startsWith("/api/")) {
       const call = { path: url.pathname, method: req.method(), body: req.postData() || "" };
       calls.push(call);
@@ -120,19 +129,32 @@ async function openPage(browser, base, opts) {
     return req.continue();
   });
   await page.evaluateOnNewDocument(
-    (lang, line) => {
+    (lang, line, pickupMarket, upcomingEvents) => {
       try {
+        if (upcomingEvents) {
+          Object.defineProperty(window, "YL_EVENTS", {
+            value: { upcoming: upcomingEvents, past: [] },
+            configurable: true,
+            writable: false
+          });
+        }
         if (lang) localStorage.setItem("yl-lang", lang);
         if (!localStorage.getItem("yl-test-cart-seeded")) {
           localStorage.setItem("yl-test-cart-seeded", "1");
           localStorage.setItem("yl-cart-v1", JSON.stringify({ version: 1, items: [line] }));
+          if (pickupMarket) {
+            localStorage.setItem("yl_cart_is_pickup", "true");
+            localStorage.setItem("yl_cart_pickup_market", pickupMarket);
+          }
         }
       } catch (e) {
         void e;
       }
     },
     opts.lang || "",
-    CART_LINE
+    CART_LINE,
+    opts.pickupMarket || "",
+    opts.upcomingEvents || null
   );
   const query = opts.query === undefined ? "?session_id=" + SESSION : opts.query;
   await page.goto(base + "/thank-you.html" + query, { waitUntil: "networkidle0" });
@@ -213,6 +235,23 @@ async function testConfirmations(browser, base) {
       ordersHref === `orders.html?session_id=${encodeURIComponent(SESSION)}`,
       ordersHref
     );
+    const loyaltyHidden = await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden);
+    const loyaltyText = await text(page, "#thankYouLoyaltyEarned");
+    const loyaltyHref = await page.$eval("#thankYouLoyaltyLink", (a) => a.getAttribute("href"));
+    if (cents > 0) {
+      check(
+        `${label}: earned Alt-Points row is visible with whole-dollar count`,
+        !loyaltyHidden && loyaltyText.includes("42 Alt-Points"),
+        loyaltyText
+      );
+      check(
+        `${label}: earned Alt-Points row links to orders.html`,
+        loyaltyHref === "orders.html",
+        loyaltyHref
+      );
+    } else {
+      check(`${label}: $0 order hides earned Alt-Points row`, loyaltyHidden);
+    }
     check(
       `${label}: duplicate order-status modal is removed`,
       (await page.$("#order-status-modal")) === null &&
@@ -240,6 +279,10 @@ async function testUnconfirmedAndRetry(browser, base) {
     (await text(page, "#thankYouLede")) === EN["thankYou.notFoundLede"]
   );
   check("the cart is NOT emptied on an unconfirmed order", (await cartLines(page)) === 1);
+  check(
+    "the earned Alt-Points row stays hidden on an unconfirmed order",
+    await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden)
+  );
   const mail = await page.$eval(".thank-you-retry a", (a) => a.getAttribute("href"));
   check(
     "the email link carries the reference in its subject",
@@ -410,6 +453,151 @@ async function testSpanish(browser, base) {
   await stuck.page.close();
 }
 
+async function testPickupDetails(browser, base) {
+  console.log("\n5. Pickup venue, directions, calendar, reload persistence, and fallbacks");
+  const sampleEvent = {
+    id: "christmas-market-trailblazer-2026-12-26",
+    name: "Christmas Market",
+    date: "2026-12-26",
+    dateLabel: "December 26, 2026 · Saturday, 11am–3pm",
+    venue: "Trailblazer Park",
+    address: "235 Trailblazer Dr",
+    location: "Travelers Rest, SC",
+    zip: "29690",
+    note: "Holiday shopping at Trailblazer Park."
+  };
+  const marketLabel = `${sampleEvent.name} — ${sampleEvent.dateLabel} (${sampleEvent.location})`;
+
+  // 5a. Matched pickup order renders venue card, directions, calendar links, and snapshots to sessionStorage
+  const matched = await openPage(browser, base, {
+    upcomingEvents: [sampleEvent],
+    pickupMarket: marketLabel,
+    respond: () => ({ status: 200, body: summary({ fulfillment: "pickup" }) })
+  });
+  await matched.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouPickupDetails") &&
+      !document.getElementById("thankYouPickupDetails").hidden
+  );
+  check(
+    "pickup card shows market name",
+    (await text(matched.page, "#thankYouPickupName")) === "Christmas Market"
+  );
+  check(
+    "pickup card shows date and hours",
+    (await text(matched.page, "#thankYouPickupDate")) === sampleEvent.dateLabel
+  );
+  check(
+    "pickup card shows venue and street address",
+    (await text(matched.page, "#thankYouPickupVenue")) ===
+      "Trailblazer Park, 235 Trailblazer Dr, Travelers Rest, SC 29690"
+  );
+  const gMapsHref = await matched.page.$eval("#thankYouPickupGoogleMaps", (a) =>
+    a.getAttribute("href")
+  );
+  const aMapsHref = await matched.page.$eval("#thankYouPickupAppleMaps", (a) =>
+    a.getAttribute("href")
+  );
+  const gCalHref = await matched.page.$eval("#thankYouPickupGoogleCal", (a) =>
+    a.getAttribute("href")
+  );
+  const icsHref = await matched.page.$eval("#thankYouPickupIcs", (a) => a.getAttribute("href"));
+  const icsDownload = await matched.page.$eval("#thankYouPickupIcs", (a) =>
+    a.getAttribute("download")
+  );
+  check(
+    "pickup card wires Google Maps and Apple Maps directions links",
+    gMapsHref.startsWith("https://www.google.com/maps/dir/?api=1&destination=") &&
+      aMapsHref.startsWith("https://maps.apple.com/?daddr="),
+    `${gMapsHref} | ${aMapsHref}`
+  );
+  check(
+    "pickup card wires Google Calendar and .ics download links",
+    gCalHref.startsWith("https://calendar.google.com/calendar/render?action=TEMPLATE") &&
+      icsHref.startsWith("data:text/calendar;charset=utf-8,") &&
+      icsDownload === "christmas-market-trailblazer-2026-12-26.ics",
+    `${gCalHref} | ${icsDownload}`
+  );
+  check(
+    "pickup lede reflects shown details",
+    (await text(matched.page, "#thankYouLede")) === EN["thankYou.ledePickupWithDetails"]
+  );
+  check(
+    "fallback note stays hidden when pickup event is matched",
+    await matched.page.$eval("#thankYouPickupFallback", (el) => el.hidden === true)
+  );
+  const storageAfterClear = await matched.page.evaluate(
+    (sid) => ({
+      lsMarket: localStorage.getItem("yl_cart_pickup_market"),
+      ssMarket: sessionStorage.getItem("yl-thankyou-pickup:" + sid)
+    }),
+    SESSION
+  );
+  check(
+    "YLCart.clear() cleared localStorage market while sessionStorage preserved snapshot",
+    !storageAfterClear.lsMarket && storageAfterClear.ssMarket === marketLabel,
+    JSON.stringify(storageAfterClear)
+  );
+
+  // 5b. Reload persistence via sessionStorage after localStorage was cleared
+  await matched.page.reload({ waitUntil: "networkidle0" });
+  await matched.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouPickupDetails") &&
+      !document.getElementById("thankYouPickupDetails").hidden
+  );
+  check(
+    "reloading thank-you.html still renders pickup venue card from sessionStorage",
+    (await text(matched.page, "#thankYouPickupName")) === "Christmas Market" &&
+      (await text(matched.page, "#thankYouPickupVenue")).includes("235 Trailblazer Dr")
+  );
+  await matched.page.close();
+
+  // 5c. Missing-storage / unmatched-market fallback hides venue card and shows events.html link
+  const fallback = await openPage(browser, base, {
+    upcomingEvents: [sampleEvent],
+    pickupMarket: "",
+    respond: () => ({ status: 200, body: summary({ fulfillment: "pickup" }) })
+  });
+  await fallback.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "missing pickup storage hides pickup card and shows events.html fallback",
+    (await fallback.page.$eval("#thankYouPickupDetails", (el) => el.hidden === true)) &&
+      (await fallback.page.$eval("#thankYouPickupFallback", (el) => el.hidden === false)) &&
+      (await fallback.page.$eval("#thankYouPickupFallback a", (a) => a.getAttribute("href"))) ===
+        "events.html"
+  );
+  check(
+    "missing pickup storage keeps generic pickup lede",
+    (await text(fallback.page, "#thankYouLede")) === EN["thankYou.ledePickup"]
+  );
+  await fallback.page.close();
+
+  // 5d. Non-pickup orders keep pickup card and fallback hidden even if localStorage has a market
+  for (const kind of ["ship", "digital"]) {
+    const nonPickup = await openPage(browser, base, {
+      upcomingEvents: [sampleEvent],
+      pickupMarket: marketLabel,
+      respond: () => ({ status: 200, body: summary({ fulfillment: kind }) })
+    });
+    await nonPickup.page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    check(
+      `${kind} order keeps pickup card and fallback hidden`,
+      (await nonPickup.page.$eval("#thankYouPickupDetails", (el) => el.hidden === true)) &&
+        (await nonPickup.page.$eval("#thankYouPickupFallback", (el) => el.hidden === true))
+    );
+    await nonPickup.page.close();
+  }
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -423,6 +611,7 @@ async function testSpanish(browser, base) {
     await testUnconfirmedAndRetry(browser, base);
     await testBirthday(browser, base);
     await testSpanish(browser, base);
+    await testPickupDetails(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

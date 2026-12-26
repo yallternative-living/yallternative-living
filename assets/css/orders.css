@@ -877,7 +877,8 @@
   }
 
   .yl-copy-btn,
-  .yl-track-btn {
+  .yl-track-btn,
+  .orders-gift-resend-btn {
     display: none !important;
   }
 
@@ -904,4 +905,96 @@
     border: 1px solid #000000 !important;
   }
 }
+
+/* ---- orders.html: gift card delivery status & self-serve resend ---- */
+.orders-gift-cards {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-gift-cards-heading {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.orders-gift-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-gift-card-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.orders-gift-card-info {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.orders-gift-card-title {
+  margin: 0 0 4px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.orders-gift-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.orders-gift-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hide);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.orders-gift-status.is-scheduled {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-gift-status.is-sent {
+  border-color: var(--sage, #6e8f6b);
+  color: var(--paper);
+}
+
+.orders-gift-status.is-failed {
+  border-color: var(--error, var(--rose-text));
+  color: var(--error, var(--rose-text));
+}
+
+.orders-gift-resend-meta {
+  color: var(--paper-dim);
+}
+
+.orders-gift-feedback {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+
+.orders-gift-feedback.is-error {
+  color: var(--error, var(--rose-text));
+}
+
 

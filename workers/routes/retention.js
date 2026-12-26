@@ -30,14 +30,18 @@ import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
 import { hasOrders } from "../state/orders.js";
 import { balance } from "../state/loyalty.js";
 import {
+  EMAIL_TOPICS,
   canonicalEmailForDedupe,
   contactForUnsubId,
+  enableEmailTopic,
+  getEmailPreferences,
   getWelcomeCode,
   hashEmail,
   normalizeEmail,
   normalizeMonthDay,
   saveBirthday,
   saveWelcomeCode,
+  setEmailPreferences,
   updateBirthday,
   suppressEmail,
   verifyUnsubscribeToken
@@ -107,19 +111,78 @@ function unsubscribeHtmlResponse(html, status = 200) {
   });
 }
 
+const PREFERENCE_TOPICS = [
+  {
+    id: "lifecycle",
+    label: "Order follow-ups & loyalty",
+    description: "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
+  },
+  {
+    id: "restock",
+    label: "Back-in-stock alerts",
+    description: "One-time notifications when a sold-out item you asked about returns."
+  },
+  {
+    id: "market",
+    label: "Local market reminders",
+    description: "A day-before heads-up when we'll have a table at an upcoming market."
+  },
+  {
+    id: "birthday",
+    label: "Birthday club rewards",
+    description: "Your annual birthday treat and birthday date confirmations."
+  }
+];
+
+function renderPreferenceForm(action, topicsState) {
+  const rows = PREFERENCE_TOPICS.map((item) => {
+    const checked = topicsState && topicsState[item.id] ? " checked" : "";
+    const inputId = `yl-topic-${item.id}`;
+    return (
+      '<label for="' +
+      inputId +
+      '" class="yl-well" style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:0 0 10px;' +
+      'background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;cursor:pointer;">' +
+      `<input id="${inputId}" type="checkbox" name="topics" value="${item.id}"${checked} ` +
+      'style="margin:3px 0 0;width:18px;height:18px;flex:0 0 18px;accent-color:#7f4a13;cursor:pointer;">' +
+      '<span style="display:block;">' +
+      `<strong class="yl-heading" style="display:block;font-size:14px;line-height:1.35;color:#221a14;">${escapeHtml(item.label)}</strong>` +
+      `<span class="yl-muted" style="display:block;margin-top:2px;font-size:13px;line-height:1.45;color:#5b4d3d;">${escapeHtml(item.description)}</span>` +
+      "</span></label>"
+    );
+  }).join("");
+
+  return (
+    emailP(
+      "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices for anything you buy always go through."
+    ) +
+    `<form method="POST" action="${escapeHtml(action)}" style="margin:18px 0 0;">` +
+    '<fieldset style="border:0;margin:0 0 16px;padding:0;">' +
+    '<legend class="yl-muted" style="font-size:12px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#5b4d3d;margin:0 0 10px;padding:0;">Email topics</legend>' +
+    rows +
+    "</fieldset>" +
+    '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 0;">' +
+    '<button type="submit" name="action" value="save" class="yl-btn" style="display:inline-block;padding:12px 22px;border:none;border-radius:6px;background:#7f4a13;color:#faf5ea;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Save preferences</button>' +
+    '<button type="submit" name="action" value="unsubscribe_all" class="yl-well" style="display:inline-block;padding:11px 18px;border:1px solid #b8a68e;border-radius:6px;background:#faf5ea;color:#221a14;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Unsubscribe from all emails</button>' +
+    "</div>" +
+    "</form>"
+  );
+}
+
 /**
  * Human-clickable GET /api/unsubscribe?t=<token>.
  *
  * Deliberately does NOT mutate D1 on GET so email link scanners and prefetchers
- * cannot silently unsubscribe shoppers. Instead it validates the signed token
- * and renders a clean confirmation button that POSTs back to /api/unsubscribe.
+ * cannot silently unsubscribe shoppers. Instead it validates the signed token,
+ * loads saved topic preferences, and renders a JS-free preference center form
+ * with per-topic checkboxes, a Save button, and a global unsubscribe button.
  */
 export async function handleUnsubscribeGet(request, env) {
   const config = retentionConfig(env);
   if (!env.STATE_DB || !config.signingSecret) {
     return unsubscribeHtmlResponse(
       renderEmailShell({
-        preheader: "Unsubscribe is temporarily unavailable.",
+        preheader: "Email preferences are temporarily unavailable.",
         heading: "Temporarily unavailable",
         bodyHtml: emailP(
           "We could not process that link right now. Please email hello@yallternativeliving.com and we will remove you immediately.",
@@ -145,18 +208,21 @@ export async function handleUnsubscribeGet(request, env) {
       400
     );
   }
+  await ensureSchema(env.STATE_DB);
+  const email = await contactForUnsubId(env.STATE_DB, check.unsubId);
+  const prefs = email
+    ? await getEmailPreferences(env.STATE_DB, email)
+    : {
+        bounced: false,
+        topics: { lifecycle: true, restock: true, market: true, birthday: true }
+      };
+
   const action = `/api/unsubscribe?t=${encodeURIComponent(token)}`;
-  const bodyHtml =
-    emailP(
-      "Click the button below to stop all marketing emails from Y'allternative Living. Order receipts and shipping notices for anything you buy still go through."
-    ) +
-    `<form method="POST" action="${escapeHtml(action)}" style="margin:20px 0 0;">` +
-    '<button type="submit" class="yl-btn" style="display:inline-block;padding:12px 24px;border:none;border-radius:6px;background:#7f4a13;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Confirm Unsubscribe</button>' +
-    "</form>";
+  const bodyHtml = renderPreferenceForm(action, prefs.topics);
   return unsubscribeHtmlResponse(
     renderEmailShell({
-      preheader: "Confirm unsubscribing from Y'allternative Living marketing emails.",
-      heading: "Unsubscribe from marketing emails",
+      preheader: "Manage your Y'allternative Living email preferences or unsubscribe.",
+      heading: "Email preferences",
       bodyHtml,
       footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
     }),
@@ -165,13 +231,70 @@ export async function handleUnsubscribeGet(request, env) {
 }
 
 /**
- * One-click unsubscribe, RFC 8058 style.
+ * Parses a POST /api/unsubscribe body without losing repeated `topics` fields.
+ *
+ * Returns `{ token, mode: 'unsubscribe_all' | 'save', topics: Record<string, boolean> | null }`.
+ */
+async function readUnsubscribePost(request, queryToken) {
+  const type = String(request.headers.get("Content-Type") || "").toLowerCase();
+  const buildTopicsMap = (selectedList) => {
+    const set = new Set(
+      (Array.isArray(selectedList) ? selectedList : []).map((v) => String(v).trim())
+    );
+    const map = {};
+    for (const t of EMAIL_TOPICS) map[t] = set.has(t);
+    return map;
+  };
+
+  if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
+    const form = await request.formData();
+    const token =
+      queryToken || (typeof form.get("token") === "string" ? String(form.get("token")) : "");
+    const oneClick = form.get("List-Unsubscribe");
+    const action = typeof form.get("action") === "string" ? String(form.get("action")).trim() : "";
+    if (oneClick === "One-Click" || action === "unsubscribe_all") {
+      return { token, mode: "unsubscribe_all", topics: null };
+    }
+    const rawTopics = form
+      .getAll("topics")
+      .filter((v) => typeof v === "string")
+      .map((v) => v.trim());
+    if (action === "save" || rawTopics.length > 0) {
+      return { token, mode: "save", topics: buildTopicsMap(rawTopics) };
+    }
+    return { token, mode: "unsubscribe_all", topics: null };
+  }
+
+  if (type.includes("application/json")) {
+    const body = await readJson(request);
+    const token = queryToken || (typeof body.token === "string" ? body.token : "");
+    const action = typeof body.action === "string" ? body.action.trim() : "";
+    if (action === "unsubscribe_all") {
+      return { token, mode: "unsubscribe_all", topics: null };
+    }
+    if (body.preferences && typeof body.preferences === "object" && !Array.isArray(body.preferences)) {
+      const map = {};
+      for (const t of EMAIL_TOPICS) map[t] = Boolean(body.preferences[t]);
+      return { token, mode: "save", topics: map };
+    }
+    if (Array.isArray(body.topics) || action === "save") {
+      return { token, mode: "save", topics: buildTopicsMap(body.topics || []) };
+    }
+    return { token, mode: "unsubscribe_all", topics: null };
+  }
+
+  return { token: queryToken, mode: "unsubscribe_all", topics: null };
+}
+
+/**
+ * One-click unsubscribe (RFC 8058) and topic preference center POST handler.
  *
  * The URL in every marketing email's `List-Unsubscribe` header points here and
  * carries `?t=<unsub_id>.<signature>` -- an HMAC of the address, never the
- * address. Mail clients POST that URL with a `List-Unsubscribe=One-Click` body,
- * which this handler ignores entirely: the token in the query is the whole
- * request.
+ * address. Mail clients POST that URL with `List-Unsubscribe=One-Click`, which
+ * executes an immediate global opt-out across all four topics. Human shoppers
+ * using the preference page POST `action=save` with selected `topics` checkboxes
+ * or `action=unsubscribe_all`.
  *
  * A token that does not verify is refused before any database read, so this is
  * not a way to enumerate `email_contacts`. A token that verifies but names an
@@ -189,17 +312,16 @@ export async function handleUnsubscribe(request, env, origin) {
   }
 
   const url = new URL(request.url);
-  let token = url.searchParams.get("t") || "";
-  if (!token) {
-    // A JSON caller (our own pages, or a support tool) may send it in the body.
-    // A form post from a mail client never reaches here: its token is in the URL.
-    const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-    if (type.includes("application/json")) {
-      const body = await readJson(request);
-      token = typeof body.token === "string" ? body.token : "";
+  const queryToken = url.searchParams.get("t") || "";
+  if (queryToken) {
+    const preCheck = await verifyUnsubscribeToken(config.signingSecret, queryToken);
+    if (!preCheck.valid) {
+      return json({ error: "That unsubscribe link is not valid." }, 400, origin, env);
     }
   }
 
+  const parsed = await readUnsubscribePost(request, queryToken);
+  const token = parsed.token || "";
   const check = await verifyUnsubscribeToken(config.signingSecret, token);
   if (!check.valid) {
     return json({ error: "That unsubscribe link is not valid." }, 400, origin, env);
@@ -211,26 +333,81 @@ export async function handleUnsubscribe(request, env, origin) {
 
   await ensureSchema(env.STATE_DB);
   const email = await contactForUnsubId(env.STATE_DB, check.unsubId);
-  if (email) await suppressEmail(env.STATE_DB, email, "unsubscribe");
+  let savedTopics = { lifecycle: false, restock: false, market: false, birthday: false };
+  if (parsed.mode === "save" && parsed.topics) {
+    if (email) {
+      const updated = await setEmailPreferences(env.STATE_DB, email, parsed.topics);
+      savedTopics = updated.topics;
+    } else {
+      savedTopics = parsed.topics;
+    }
+  } else if (email) {
+    await suppressEmail(env.STATE_DB, email, "unsubscribe");
+  }
 
+  const anySubscribed = EMAIL_TOPICS.some((t) => Boolean(savedTopics[t]));
   const accept = String(request.headers.get("Accept") || "").toLowerCase();
   if (accept.includes("text/html") && !accept.includes("application/json")) {
+    const manageHref = `/api/unsubscribe?t=${encodeURIComponent(token)}`;
+    if (parsed.mode === "save" && anySubscribed) {
+      const enabledLabels = PREFERENCE_TOPICS.filter((t) => savedTopics[t.id]).map((t) => t.label);
+      const listHtml =
+        '<ul style="margin:0 0 16px;padding:0 0 0 20px;font-size:14px;line-height:1.6;">' +
+        enabledLabels.map((label) => `<li>${escapeHtml(label)}</li>`).join("") +
+        "</ul>";
+      return unsubscribeHtmlResponse(
+        renderEmailShell({
+          preheader: "Your Y'allternative Living email preferences have been saved.",
+          heading: "Preferences saved",
+          bodyHtml:
+            emailP("You're still subscribed to:") +
+            listHtml +
+            emailP(
+              `Order receipts and shipping notices for future orders always go through. <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(manageHref)}">Change preferences again</a>.`,
+              { muted: true, margin: "0" }
+            ),
+          footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+        }),
+        200
+      );
+    }
     return unsubscribeHtmlResponse(
       renderEmailShell({
         preheader: "You are unsubscribed from marketing emails.",
         heading: "You're off the list",
-        bodyHtml: emailP(
-          "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally.",
-          { margin: "0" }
-        ),
+        bodyHtml:
+          emailP(
+            "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally."
+          ) +
+          emailP(
+            `Changed your mind? <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(manageHref)}">Update your email preferences</a>.`,
+            { muted: true, margin: "0" }
+          ),
         footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
       }),
       200
     );
   }
 
+  if (parsed.mode === "save" && anySubscribed) {
+    return json(
+      {
+        success: true,
+        preferences: savedTopics,
+        message: "Your email preferences have been updated."
+      },
+      200,
+      origin,
+      env
+    );
+  }
+
   return json(
-    { success: true, message: "You're off the list. No more marketing email from us." },
+    {
+      success: true,
+      preferences: savedTopics,
+      message: "You're off the list. No more marketing email from us."
+    },
     200,
     origin,
     env
@@ -328,6 +505,7 @@ async function mintAndSendWelcomeCode(env, email, canonical, config) {
   try {
     sent = await sendMarketingEmail(env, env.STATE_DB, {
       to: email,
+      topic: "lifecycle",
       subject: message.subject,
       html: message.html,
       text: message.text,
@@ -788,6 +966,14 @@ export async function handleBirthdayClub(request, env, origin) {
   }
   await ensureSchema(env.STATE_DB);
   const result = await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
+  // Re-enable only the birthday topic for non-bounced addresses so a shopper
+  // who previously opted out globally still gets their birthday reward (and
+  // any birthday-change link below) without re-enabling other topics.
+  await enableEmailTopic(env.STATE_DB, email, "birthday");
+  const canonical = canonicalEmailForDedupe(email);
+  if (canonical !== email) {
+    await enableEmailTopic(env.STATE_DB, canonical, "birthday");
+  }
 
   if (result.alreadyRegistered && result.requestedMonthDay !== result.monthDay) {
     const sent = await sendBirthdayChangeLink(env, email, result.requestedMonthDay);
@@ -829,6 +1015,7 @@ async function sendBirthdayChangeLink(env, email, monthDay) {
   try {
     const sent = await sendMarketingEmail(env, env.STATE_DB, {
       to: email,
+      topic: "birthday",
       subject: message.subject,
       html: message.html,
       text: message.text,

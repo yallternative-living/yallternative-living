@@ -62,6 +62,8 @@
     "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
   var DEFAULT_FAILED_PUBLISH_MESSAGE =
     "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
+  var EXPIRED_SESSION_MESSAGE =
+    "Your GitHub sign-in expired. Click Session expired to sign in again.";
 
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
@@ -361,7 +363,12 @@
     if (typeof opts.fingerprint !== "string" || !opts.fingerprint) return false;
     if (opts.fingerprint === opts.lastDispatchedFp) return false;
     if (opts.activeRun) return false;
-    if (opts.mode === "dispatching" || opts.mode === "publishing" || opts.mode === "waiting") {
+    if (
+      opts.mode === "dispatching" ||
+      opts.mode === "publishing" ||
+      opts.mode === "waiting" ||
+      opts.mode === "expired"
+    ) {
       return false;
     }
     return true;
@@ -674,7 +681,7 @@
       return "Your GitHub sign-in expired. Sign in again, then tap Publish Now.";
     }
     if (status === 403) {
-      return "Your GitHub token can't trigger publishes. Use 'Sign In with GitHub' (or ensure your token has Contents: Read & write).";
+      return "This GitHub account does not have permission to publish changes to this shop. Sign in with the GitHub account that owns the shop, then try again.";
     }
     if (status === 404) {
       return "Could not reach the publish trigger on GitHub. Your edits will still be picked up by the backup schedule.";
@@ -846,9 +853,10 @@
      Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
   var publishState = {
-    mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error"
+    mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error" | "expired"
     pendingCount: 0,
     pendingFingerprint: "",
+    expiredToken: "",
     saveTriggered: false,
     dispatchedAt: 0,
     dispatchedCount: 0,
@@ -926,6 +934,46 @@
     publishState.postSaveTimers = [];
   }
 
+  function clearStaleSveltiaSession(storage) {
+    var store = storage;
+    if (!store) {
+      try {
+        store = typeof window !== "undefined" ? window.localStorage : null;
+      } catch (e) {
+        return;
+      }
+    }
+    if (!store || typeof store.removeItem !== "function") return;
+    try {
+      store.removeItem(USER_STORAGE_KEY);
+    } catch (e) {
+      /* Storage unavailable */
+    }
+  }
+
+  function enterExpiredSessionMode(token) {
+    clearPublishTimers();
+    publishState.mode = "expired";
+    publishState.expiredToken = token || "";
+    publishState.failedRunUrl = "";
+    publishState.statusMessage = EXPIRED_SESSION_MESSAGE;
+    publishState.statusTone = "error";
+    renderPublishControl();
+  }
+
+  function handleExpiredSessionSignIn() {
+    clearPublishTimers();
+    clearStaleSveltiaSession();
+    if (typeof window === "undefined" || !window.location) return;
+    if (typeof window.location.assign === "function") {
+      window.location.assign("/admin/");
+    } else if (typeof window.location.reload === "function") {
+      window.location.reload();
+    } else {
+      window.location.href = "/admin/";
+    }
+  }
+
   function renderPublishControl() {
     if (typeof document === "undefined") return;
     var wrap = document.getElementById("publish-now-control");
@@ -936,7 +984,7 @@
     if (!wrap || !btn || !labelEl || !badgeEl || !statusEl) return;
 
     var token = readSveltiaToken();
-    if (!token || publishState.mode === "idle") {
+    if ((!token && publishState.mode !== "expired") || publishState.mode === "idle") {
       wrap.hidden = true;
       statusEl.hidden = true;
       statusEl.textContent = "";
@@ -980,6 +1028,15 @@
       labelEl.textContent = "Published! Live in ~1 min";
       badgeEl.hidden = true;
       btn.setAttribute("title", "Your changes are live or finishing deploy on Netlify (~1 min).");
+    } else if (publishState.mode === "expired") {
+      btn.disabled = false;
+      labelEl.textContent = "Session expired";
+      badgeEl.hidden = count <= 0;
+      badgeEl.textContent = String(count);
+      btn.setAttribute(
+        "title",
+        "Your GitHub sign-in expired. Click to sign in again at /admin/."
+      );
     } else if (publishState.mode === "error") {
       btn.disabled = false;
       labelEl.textContent = count > 0 ? "Retry Publish" : "Publish Now";
@@ -1035,7 +1092,7 @@
       clearTimeout(publishState.pollTimer);
       publishState.pollTimer = null;
     }
-    if (!canUseGitHubApi(window) || !readSveltiaToken()) return;
+    if (!canUseGitHubApi(window) || !readSveltiaToken() || publishState.mode === "expired") return;
     var delay =
       publishState.mode === "publishing" ||
       publishState.mode === "dispatching" ||
@@ -1206,6 +1263,7 @@
     if (!token) {
       clearPublishTimers();
       publishState.mode = "idle";
+      publishState.expiredToken = "";
       publishState.pendingCount = 0;
       publishState.pendingFingerprint = "";
       publishState.saveTriggered = false;
@@ -1213,6 +1271,13 @@
       publishState.statusTone = "";
       renderPublishControl();
       return Promise.resolve();
+    }
+    if (publishState.mode === "expired") {
+      if (token === publishState.expiredToken) {
+        renderPublishControl();
+        return Promise.resolve();
+      }
+      publishState.expiredToken = "";
     }
     if (publishState.inFlight) return Promise.resolve();
 
@@ -1233,12 +1298,9 @@
         if (seq !== publishState.pollSeq) return;
         var refsRes = results[0];
         var runsRes = results[1];
-        if (!refsRes.ok) {
-          if (refsRes.status === 401) {
-            publishState.mode = "idle";
-            publishState.pendingCount = 0;
-            publishState.pendingFingerprint = "";
-            renderPublishControl();
+        if (!refsRes.ok || runsRes.status === 401) {
+          if (refsRes.status === 401 || runsRes.status === 401) {
+            enterExpiredSessionMode(token);
           }
           return;
         }
@@ -1253,8 +1315,13 @@
           writeLastAutoDispatchedFp("");
           latestPendingRefs = null;
           latestPendingRefsAt = 0;
-          if (pendingBranchFingerprint) {
+          if (
+            pendingBranchFingerprint ||
+            pendingBranchSyncIncomplete ||
+            Object.keys(pendingBranchPayloadCache).length > 0
+          ) {
             pendingBranchFingerprint = "";
+            pendingBranchSyncIncomplete = false;
             pendingBranchOverlay = createEmptyValidationOverlay();
             pendingBranchPayloadCache = {};
             rebuildCachedValidationContext();
@@ -1423,16 +1490,17 @@
   }
 
   function triggerImmediatePublish() {
+    if (publishState.mode === "expired") {
+      handleExpiredSessionSignIn();
+      return Promise.resolve(false);
+    }
     if (typeof window === "undefined" || !canUseGitHubApi(window)) return Promise.resolve(false);
     if (publishState.mode === "dispatching" || publishState.mode === "publishing") {
       return Promise.resolve(false);
     }
     var token = readSveltiaToken();
     if (!token) {
-      publishState.mode = "error";
-      publishState.statusMessage = classifyPublishError(401);
-      publishState.statusTone = "error";
-      renderPublishControl();
+      enterExpiredSessionMode("");
       return Promise.resolve(false);
     }
 
@@ -1466,6 +1534,10 @@
           renderPublishControl();
           scheduleNextPublishPoll();
           return true;
+        }
+        if (res.status === 401) {
+          enterExpiredSessionMode(token);
+          return false;
         }
         publishState.mode = "error";
         publishState.statusMessage = classifyPublishError(res.status);
@@ -2072,7 +2144,8 @@
         slug === "events" ||
         slug === "content" ||
         slug === "quiz" ||
-        slug === "reviews"
+        slug === "reviews" ||
+        slug === "socialFeed"
       ) {
         return slug;
       }
@@ -2082,7 +2155,8 @@
       collection === "events" ||
       collection === "content" ||
       collection === "quiz" ||
-      collection === "reviews"
+      collection === "reviews" ||
+      collection === "socialFeed"
     ) {
       return collection;
     }
@@ -2122,6 +2196,7 @@
   var livePayloadsPromise = null;
   var pendingBranchOverlay = createEmptyValidationOverlay();
   var pendingBranchFingerprint = "";
+  var pendingBranchSyncIncomplete = false;
   var pendingBranchPayloadCache = {};
   var latestPendingRefs = null;
   var latestPendingRefsAt = 0;
@@ -2237,25 +2312,39 @@
               kind: target.kind,
               slug: target.slug,
               deleted: target.kind === "products",
-              data: null
+              data: null,
+              failed: false
             };
             if (sha) pendingBranchPayloadCache[cacheKey] = missingEntry;
             return missingEntry;
           }
-          return null;
+          return {
+            kind: target.kind,
+            slug: target.slug,
+            deleted: false,
+            data: null,
+            failed: true
+          };
         }
         var parsed = parseGitHubContentsJson(res.data, target);
         var entry = {
           kind: target.kind,
           slug: target.slug,
           deleted: false,
-          data: parsed
+          data: parsed,
+          failed: false
         };
         if (sha) pendingBranchPayloadCache[cacheKey] = entry;
         return entry;
       })
       .catch(function () {
-        return null;
+        return {
+          kind: target.kind,
+          slug: target.slug,
+          deleted: false,
+          data: null,
+          failed: true
+        };
       });
   }
 
@@ -2281,38 +2370,102 @@
     for (var i = 0; i < baseProducts.length; i++) {
       var prod = baseProducts[i];
       if (!prod) continue;
-      if (prod.id && pending.deletedProductIds[prod.id]) continue;
       if (prod.id) indexById[prod.id] = mergedProducts.length;
       mergedProducts.push(prod);
     }
 
-    function applyProductMap(map) {
+    var liveExtra =
+      live.extraPayloads && typeof live.extraPayloads === "object" ? live.extraPayloads : null;
+    var rawLiveDrafts = liveExtra ? liveExtra.draftProductRefsJson : null;
+    var baseDrafts =
+      rawLiveDrafts && Array.isArray(rawLiveDrafts.drafts)
+        ? rawLiveDrafts.drafts
+        : Array.isArray(rawLiveDrafts)
+          ? rawLiveDrafts
+          : [];
+    var mergedDraftsById = {};
+    for (var d = 0; d < baseDrafts.length; d++) {
+      var draftProd = baseDrafts[d];
+      if (draftProd && draftProd.id) {
+        mergedDraftsById[draftProd.id] = draftProd;
+      }
+    }
+
+    function removeLiveProduct(id) {
+      if (!id || !Object.prototype.hasOwnProperty.call(indexById, id)) return;
+      mergedProducts[indexById[id]] = null;
+      delete indexById[id];
+    }
+
+    function upsertLiveProduct(id, item) {
+      if (Object.prototype.hasOwnProperty.call(indexById, id)) {
+        mergedProducts[indexById[id]] = item;
+      } else {
+        indexById[id] = mergedProducts.length;
+        mergedProducts.push(item);
+      }
+    }
+
+    function applyProductOverlay(overlay) {
+      if (!overlay || typeof overlay !== "object") return;
+      if (overlay.deletedProductIds && typeof overlay.deletedProductIds === "object") {
+        var deletedIds = Object.keys(overlay.deletedProductIds);
+        for (var delIdx = 0; delIdx < deletedIds.length; delIdx++) {
+          var delId = deletedIds[delIdx];
+          if (!overlay.deletedProductIds[delId]) continue;
+          removeLiveProduct(delId);
+          delete mergedDraftsById[delId];
+        }
+      }
+      var map = overlay.productsById;
       if (!map || typeof map !== "object") return;
       var ids = Object.keys(map);
       for (var k = 0; k < ids.length; k++) {
         var id = ids[k];
         var item = map[id];
         if (!item || typeof item !== "object") continue;
-        if (Object.prototype.hasOwnProperty.call(indexById, id)) {
-          mergedProducts[indexById[id]] = item;
+        if (item.draft === true) {
+          removeLiveProduct(id);
+          mergedDraftsById[id] = {
+            id: id,
+            name: item.name || id
+          };
         } else {
-          indexById[id] = mergedProducts.length;
-          mergedProducts.push(item);
+          delete mergedDraftsById[id];
+          upsertLiveProduct(id, item);
         }
       }
     }
 
-    applyProductMap(pending.productsById);
-    applyProductMap(session.productsById);
+    applyProductOverlay(pending);
+    applyProductOverlay(session);
+
+    var finalProducts = [];
+    for (var p = 0; p < mergedProducts.length; p++) {
+      if (mergedProducts[p]) finalProducts.push(mergedProducts[p]);
+    }
+
+    var mergedDrafts = [];
+    var draftIds = Object.keys(mergedDraftsById);
+    for (var m = 0; m < draftIds.length; m++) {
+      mergedDrafts.push(mergedDraftsById[draftIds[m]]);
+    }
 
     var mergedProductsJson = live.productsJson
-      ? Object.assign({}, live.productsJson, { products: mergedProducts })
-      : mergedProducts.length > 0
-        ? { products: mergedProducts }
+      ? Object.assign({}, live.productsJson, { products: finalProducts })
+      : finalProducts.length > 0
+        ? { products: finalProducts }
         : null;
     var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
     var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
     var mergedContentJson = session.content || pending.content || live.contentJson;
+    var mergedExtraPayloads = liveExtra
+      ? Object.assign({}, liveExtra, {
+          draftProductRefsJson: { drafts: mergedDrafts }
+        })
+      : mergedDrafts.length > 0
+        ? { draftProductRefsJson: { drafts: mergedDrafts } }
+        : null;
 
     return buildValidationContextFromPayloads(
       mergedProductsJson,
@@ -2320,7 +2473,7 @@
       mergedReviewsJson,
       live.offline,
       mergedContentJson,
-      live.extraPayloads
+      mergedExtraPayloads
     );
   }
 
@@ -2340,6 +2493,7 @@
     var fp = fingerprintPendingRefs(refs);
     if (!fp) {
       pendingBranchFingerprint = "";
+      pendingBranchSyncIncomplete = false;
       pendingBranchOverlay = createEmptyValidationOverlay();
       pendingBranchPayloadCache = {};
       rebuildCachedValidationContext();
@@ -2374,9 +2528,13 @@
     return Promise.all(tasks).then(function (entries) {
       if (gen !== validationContextGen) return pendingBranchOverlay;
       var nextOverlay = createEmptyValidationOverlay();
+      var hadTransientFailure = false;
       for (var j = 0; j < entries.length; j++) {
         var entry = entries[j];
-        if (!entry) continue;
+        if (!entry || entry.failed) {
+          hadTransientFailure = true;
+          continue;
+        }
         if (entry.kind === "products") {
           if (entry.deleted && entry.slug) {
             nextOverlay.deletedProductIds[entry.slug] = true;
@@ -2396,7 +2554,8 @@
         }
       }
       pendingBranchOverlay = nextOverlay;
-      pendingBranchFingerprint = fp;
+      pendingBranchFingerprint = hadTransientFailure ? "" : fp;
+      pendingBranchSyncIncomplete = hadTransientFailure;
       rebuildCachedValidationContext();
       return pendingBranchOverlay;
     });
@@ -2469,6 +2628,7 @@
     livePayloadsPromise = null;
     pendingBranchOverlay = createEmptyValidationOverlay();
     pendingBranchFingerprint = "";
+    pendingBranchSyncIncomplete = false;
     pendingBranchPayloadCache = {};
     latestPendingRefs = null;
     latestPendingRefsAt = 0;
@@ -2650,7 +2810,9 @@
   }
 
   function loadValidationContext() {
-    if (cachedValidationContext) return Promise.resolve(cachedValidationContext);
+    if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      return Promise.resolve(cachedValidationContext);
+    }
     if (validationContextPromise) return validationContextPromise;
     var gen = validationContextGen;
     validationContextPromise = Promise.all([
@@ -3478,11 +3640,13 @@
       triggerImmediatePublish: triggerImmediatePublish,
       renderPublishControl: renderPublishControl,
       refreshPublishStatus: refreshPublishStatus,
+      handleExpiredSessionSignIn: handleExpiredSessionSignIn,
       clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
       WAITING_STATUS_MESSAGE: WAITING_STATUS_MESSAGE,
       DEFAULT_FAILED_PUBLISH_MESSAGE: DEFAULT_FAILED_PUBLISH_MESSAGE,
+      EXPIRED_SESSION_MESSAGE: EXPIRED_SESSION_MESSAGE,
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,

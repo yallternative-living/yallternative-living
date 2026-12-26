@@ -4127,6 +4127,448 @@ async function testReplenishmentFlow() {
 }
 
 /* ==========================================================================
+   14. Topic-based email preference center & scoped suppression
+   ========================================================================== */
+
+async function testTopicPreferenceCenter() {
+  console.log("\n14. Topic-based email preference center & scoped suppression");
+  const state = await import("../workers/state/retention.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const orders = await import("../workers/routes/orders.js");
+  const ordersState = await import("../workers/state/orders.js");
+  const worker = (await import("../workers/checkout.js")).default;
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+
+  // --- state layer: 4 topics, selective opt-out, per-topic re-opt-in, bounce precedence ---
+  eq(
+    state.EMAIL_TOPICS,
+    ["lifecycle", "restock", "market", "birthday"],
+    "four distinct email topics are defined"
+  );
+  eq(
+    (await state.getEmailPreferences(db, "fresh@example.com")).topics,
+    { lifecycle: true, restock: true, market: true, birthday: true },
+    "new address defaults to subscribed on all four topics"
+  );
+
+  // Opt out of lifecycle only; restock, market, birthday remain enabled.
+  await state.setEmailPreferences(db, "selective@example.com", {
+    lifecycle: false,
+    restock: true,
+    market: true,
+    birthday: true
+  });
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "lifecycle"),
+    true,
+    "lifecycle is suppressed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "restock"),
+    false,
+    "restock stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "market"),
+    false,
+    "market stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "birthday"),
+    false,
+    "birthday stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com"),
+    false,
+    "not globally suppressed when topics remain on"
+  );
+
+  // Global opt-out suppresses all four topics, then re-enabling one topic leaves the other three off.
+  await state.suppressEmail(db, "global@example.com", "unsubscribe");
+  for (const t of state.EMAIL_TOPICS) {
+    eq(await state.isSuppressed(db, "global@example.com", t), true, `global opt-out blocks ${t}`);
+  }
+  await state.enableEmailTopic(db, "global@example.com", "restock");
+  eq(
+    await state.isSuppressed(db, "global@example.com", "restock"),
+    false,
+    "enableEmailTopic re-enables restock"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "lifecycle"),
+    true,
+    "lifecycle remains opted out"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "market"),
+    true,
+    "market remains opted out"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "birthday"),
+    true,
+    "birthday remains opted out"
+  );
+
+  // Hard bounce outranks everything and cannot be re-enabled by topic toggles or signups.
+  await state.suppressEmail(db, "bounced@example.com", "bounce");
+  const bounceSet = await state.setEmailPreferences(db, "bounced@example.com", {
+    lifecycle: true,
+    restock: true,
+    market: true,
+    birthday: true
+  });
+  eq(bounceSet.bounced, true, "setEmailPreferences reports bounced");
+  eq(bounceSet.updated, false, "setEmailPreferences does not modify hard-bounced rows");
+  const bounceEnable = await state.enableEmailTopic(db, "bounced@example.com", "birthday");
+  eq(bounceEnable.enabled, false, "enableEmailTopic refuses hard-bounced address");
+  eq(
+    await state.suppressionReason(db, "bounced@example.com"),
+    "bounce",
+    "hard-bounce reason preserved"
+  );
+  for (const t of state.EMAIL_TOPICS) {
+    eq(await state.isSuppressed(db, "bounced@example.com", t), true, `hard bounce blocks ${t}`);
+  }
+
+  // --- sendMarketingEmail requires a valid topic and gates on it ---
+  await withMocks(async (calls) => {
+    let threwMissing = false;
+    try {
+      await emails.sendMarketingEmail(env, db, {
+        to: "fresh@example.com",
+        subject: "Test",
+        html: "<p>Hi</p>",
+        text: "Hi",
+        idempotencyKey: "missing-topic-1"
+      });
+    } catch (err) {
+      threwMissing = err instanceof TypeError;
+    }
+    eq(threwMissing, true, "sendMarketingEmail throws TypeError when topic is missing");
+
+    let threwInvalid = false;
+    try {
+      await emails.sendMarketingEmail(env, db, {
+        to: "fresh@example.com",
+        topic: "unknown-topic",
+        subject: "Test",
+        html: "<p>Hi</p>",
+        text: "Hi",
+        idempotencyKey: "bad-topic-1"
+      });
+    } catch (err) {
+      threwInvalid = err instanceof TypeError;
+    }
+    eq(threwInvalid, true, "sendMarketingEmail throws TypeError when topic is invalid");
+
+    const skippedLifecycle = await emails.sendMarketingEmail(env, db, {
+      to: "selective@example.com",
+      topic: "lifecycle",
+      subject: "Lifecycle",
+      html: "<p>Lifecycle</p>",
+      text: "Lifecycle",
+      idempotencyKey: "sel-lifecycle-1"
+    });
+    eq(skippedLifecycle.skipped, true, "sendMarketingEmail skips opted-out topic");
+    eq(skippedLifecycle.reason, "suppressed", "skip reason is suppressed");
+
+    const sentRestock = await emails.sendMarketingEmail(env, db, {
+      to: "selective@example.com",
+      topic: "restock",
+      subject: "Restock",
+      html: "<p>Restock</p>",
+      text: "Restock",
+      idempotencyKey: "sel-restock-1"
+    });
+    eq(sentRestock.ok, true, "sendMarketingEmail sends when requested topic is allowed");
+    eq(calls.resend.length, 1, "exactly one email left Resend");
+
+    const skippedBounce = await emails.sendMarketingEmail(env, db, {
+      to: "bounced@example.com",
+      topic: "restock",
+      subject: "Restock",
+      html: "<p>Restock</p>",
+      text: "Restock",
+      idempotencyKey: "bounce-restock-1"
+    });
+    eq(skippedBounce.skipped, true, "sendMarketingEmail skips hard-bounced address");
+  });
+
+  // --- GET /api/unsubscribe?t=<token>: preference center HTML, saved state, strict CSP, no JS ---
+  const prefEmail = "shopper-prefs@example.com";
+  const prefToken = await state.unsubscribeToken(SIGNING_SECRET, prefEmail);
+  await state.rememberContact(db, await state.unsubscribeId(SIGNING_SECRET, prefEmail), prefEmail);
+  await state.setEmailPreferences(db, prefEmail, {
+    lifecycle: false,
+    restock: true,
+    market: false,
+    birthday: true
+  });
+
+  await withMocks(async () => {
+    const getRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    eq(getRes.status, 200, "GET /api/unsubscribe with valid token returns 200");
+    const csp = getRes.headers.get("Content-Security-Policy") || "";
+    assert(csp.includes("default-src 'none'"), "strict CSP default-src 'none' preserved");
+    assert(csp.includes("form-action 'self'"), "strict CSP form-action 'self' preserved");
+    const html = await getRes.text();
+    assert(!/<script\b/i.test(html), "preference page contains no JavaScript");
+    assert(!html.includes(prefEmail), "preference page never leaks raw email address");
+    assert(
+      html.includes('name="topics" value="lifecycle"') &&
+        !html.includes('value="lifecycle" checked'),
+      "lifecycle checkbox renders unchecked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="restock" checked'),
+      "restock checkbox renders checked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="market"') && !html.includes('value="market" checked'),
+      "market checkbox renders unchecked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="birthday" checked'),
+      "birthday checkbox renders checked to match saved state"
+    );
+    assert(html.includes('name="action" value="save"'), "Save preferences submit button present");
+    assert(
+      html.includes('name="action" value="unsubscribe_all"'),
+      "Global unsubscribe submit button present"
+    );
+
+    // POST action=save updates selected topics without JS
+    const saveRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock&topics=market"
+      }),
+      env,
+      noCtx
+    );
+    eq(saveRes.status, 200, "POST /api/unsubscribe action=save returns 200");
+    const saveHtml = await saveRes.text();
+    assert(
+      saveHtml.includes("Preferences saved"),
+      "HTML confirmation acknowledges saved preferences"
+    );
+    eq(
+      (await state.getEmailPreferences(db, prefEmail)).topics,
+      { lifecycle: false, restock: true, market: true, birthday: false },
+      "D1 reflects newly saved topic selections"
+    );
+
+    // Next GET reflects updated checkboxes
+    const getAfter = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    const htmlAfter = await getAfter.text();
+    assert(htmlAfter.includes('value="market" checked'), "re-fetched page reflects market checked");
+    assert(
+      !htmlAfter.includes('value="birthday" checked'),
+      "re-fetched page reflects birthday unchecked"
+    );
+
+    // POST action=unsubscribe_all suppresses all four topics even if checkboxes were checked
+    const unsubAllRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=unsubscribe_all&topics=restock&topics=market"
+      }),
+      env,
+      noCtx
+    );
+    eq(unsubAllRes.status, 200, "POST action=unsubscribe_all returns 200");
+    for (const t of state.EMAIL_TOPICS) {
+      eq(await state.isSuppressed(db, prefEmail, t), true, `unsubscribe_all blocks ${t}`);
+    }
+
+    // Re-enable one topic via save, then verify RFC 8058 One-Click still suppresses all four
+    await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(await state.isSuppressed(db, prefEmail, "restock"), false, "restock re-enabled via save");
+
+    const oneClickRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "List-Unsubscribe=One-Click"
+      }),
+      env,
+      noCtx
+    );
+    eq(oneClickRes.status, 200, "RFC 8058 one-click returns 200");
+    for (const t of state.EMAIL_TOPICS) {
+      eq(await state.isSuppressed(db, prefEmail, t), true, `RFC 8058 one-click blocks ${t}`);
+    }
+
+    // Hard-bounced address posting preference update via /api/unsubscribe does NOT clear bounce
+    const bounceToken = await state.unsubscribeToken(SIGNING_SECRET, "bounced@example.com");
+    await state.rememberContact(
+      db,
+      await state.unsubscribeId(SIGNING_SECRET, "bounced@example.com"),
+      "bounced@example.com"
+    );
+    const bouncePost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bounceToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=lifecycle&topics=restock&topics=market&topics=birthday"
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePost.status, 200, "hard-bounced preference POST still responds 200");
+    eq(
+      await state.suppressionReason(db, "bounced@example.com"),
+      "bounce",
+      "hard-bounce row in email_suppression is untouched by preference POST"
+    );
+    for (const t of state.EMAIL_TOPICS) {
+      eq(
+        await state.isSuppressed(db, "bounced@example.com", t),
+        true,
+        `hard bounce still blocks ${t}`
+      );
+    }
+  });
+
+  // --- Birthday club signup re-enables only birthday for non-bounced, blocks bounced, anti-enumeration ---
+  const bdayEnv = await makeEnv();
+  const bdayDb = bdayEnv.STATE_DB;
+  const morning = Date.UTC(2026, 5, 14, 14, 0, 0);
+  await state.suppressEmail(bdayDb, "returning-bday@example.com", "unsubscribe", morning - 5000);
+  await state.suppressEmail(bdayDb, "bounced-bday@example.com", "bounce", morning - 5000);
+  // Seed an order for bounced-bday so we can also verify transactional order-link stays blocked
+  const bouncedHash = await state.hashEmail("bounced-bday@example.com");
+  await ordersState.recordOrderRow(bdayDb, {
+    sessionId: "cs_bounced_order",
+    email: "bounced-bday@example.com",
+    paymentIntent: "pi_bounced",
+    created: morning - 10000,
+    amountTotal: 2500,
+    currency: "usd",
+    status: "paid",
+    lineItems: [
+      {
+        kind: "product",
+        productId: "sleep-salve",
+        name: "Sleep Salve",
+        quantity: 1,
+        unitAmount: 2500
+      }
+    ]
+  });
+
+  await withMocks(async (calls) => {
+    const resNormal = await worker.fetch(
+      post("/api/birthday-club", { email: "returning-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyNormal = await resNormal.json();
+    const resBounced = await worker.fetch(
+      post("/api/birthday-club", { email: "bounced-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyBounced = await resBounced.json();
+    eq(resNormal.status, 200, "previously unsubscribed birthday signup returns 200");
+    eq(resBounced.status, 200, "hard-bounced birthday signup returns 200 (anti-enumeration)");
+    eq(
+      bodyNormal,
+      bodyBounced,
+      "birthday signup response is identical for unsubscribed and hard-bounced addresses"
+    );
+
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "birthday"),
+      false,
+      "birthday re-enabled"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "lifecycle"),
+      true,
+      "lifecycle stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "restock"),
+      true,
+      "restock stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "market"),
+      true,
+      "market stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "bounced-bday@example.com", "birthday"),
+      true,
+      "hard-bounced stays blocked"
+    );
+
+    // Scheduled birthday run mints + drains ONLY for returning-bday, never bounced-bday
+    const bdayRun = await emails.runBirthdayClub(bdayEnv, noCtx, morning);
+    eq(bdayRun.queued, 1, "runBirthdayClub queues birthday reward for re-opted-in member only");
+    const drained = await emails.drainEmailQueue(bdayEnv, noCtx, morning + 1000, 10);
+    eq(drained.sent, 1, "birthday reward email is delivered");
+    eq(
+      calls.resend.map((c) => c.message.to),
+      ["returning-bday@example.com"],
+      "only the non-bounced re-opted-in member receives the birthday reward"
+    );
+
+    // Transactional order link remains blocked for hard-bounced address
+    const orderLinkOutcome = await orders.sendOrderLink(
+      bdayEnv,
+      "bounced-bday@example.com",
+      bouncedHash,
+      morning
+    );
+    eq(
+      orderLinkOutcome,
+      { sent: false, reason: "suppressed" },
+      "hard-bounced address remains blocked for transactional order-history links"
+    );
+  });
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -4144,6 +4586,7 @@ async function testReplenishmentFlow() {
   await testShipNotice();
   await testUsageGuideControls();
   await testReplenishmentFlow();
+  await testTopicPreferenceCenter();
   testConfig();
   await testFrontEnd();
 

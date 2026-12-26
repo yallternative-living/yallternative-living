@@ -16,7 +16,11 @@ const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..");
-const utils = require("../assets/js/storefront-utils.js");
+const utils = Object.assign(
+  {},
+  require("../assets/js/storefront-utils.js"),
+  require("../assets/js/product-card-utils.js")
+);
 
 let passed = 0;
 let failed = 0;
@@ -51,6 +55,7 @@ const EXPECTED_HELPERS = [
   "getLoyaltyConfig",
   "escapeHtml",
   "safeLinkUrl",
+  "instagramPermalink",
   "normalizeGiftCardCode",
   "readJsonSafely",
   "money",
@@ -74,9 +79,15 @@ EXPECTED_HELPERS.forEach((name) => {
 
 (function testBrowserUmd() {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+  const cardSrc = fs.readFileSync(path.join(ROOT, "assets/js/product-card-utils.js"), "utf8");
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(cardSrc, sandbox, { filename: "product-card-utils.js" });
+  assert(
+    sandbox.window.YL_CARD_UTILS && typeof sandbox.window.YL_CARD_UTILS === "object",
+    "publishes window.YL_CARD_UTILS in browser"
+  );
   const browserUtils = sandbox.window.YL_UTILS;
   assert(browserUtils && typeof browserUtils === "object", "publishes window.YL_UTILS in browser");
   EXPECTED_HELPERS.forEach((name) => {
@@ -94,6 +105,11 @@ EXPECTED_HELPERS.forEach((name) => {
     browserUtils.normalizeGiftCardCode("yall abcd 1234 efgh"),
     utils.normalizeGiftCardCode("yall abcd 1234 efgh"),
     "browser and Node normalizeGiftCardCode match"
+  );
+  eq(
+    browserUtils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    utils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    "browser and Node instagramPermalink match"
   );
 })();
 
@@ -121,6 +137,55 @@ eq(
   "strips whitespace/control chars before check"
 );
 eq(utils.safeLinkUrl("data:text/html,<script>1</script>"), "", "rejects data: scheme");
+
+/* 3b. instagramPermalink */
+eq(utils.instagramPermalink(""), "", "instagramPermalink empty returns empty");
+eq(utils.instagramPermalink(null), "", "instagramPermalink null returns empty");
+eq(
+  utils.instagramPermalink("https://www.instagram.com/yallternativeliving"),
+  "",
+  "instagramPermalink rejects Instagram profile root URL"
+);
+eq(
+  utils.instagramPermalink("https://instagram.com/yallternativeliving/"),
+  "",
+  "instagramPermalink rejects trailing-slash profile root URL"
+);
+eq(
+  utils.instagramPermalink("http://www.instagram.com/p/DF12345/"),
+  "",
+  "instagramPermalink rejects non-https URL"
+);
+eq(
+  utils.instagramPermalink("https://example.com/p/DF12345/"),
+  "",
+  "instagramPermalink rejects non-Instagram host"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/p/"),
+  "",
+  "instagramPermalink rejects /p/ without shortcode"
+);
+eq(
+  utils.instagramPermalink("javascript:alert(1)"),
+  "",
+  "instagramPermalink rejects javascript: scheme"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+  "https://www.instagram.com/p/DF12345/",
+  "instagramPermalink accepts https /p/ URL"
+);
+eq(
+  utils.instagramPermalink("https://instagram.com/reel/DF99999?igsh=abc"),
+  "https://instagram.com/reel/DF99999?igsh=abc",
+  "instagramPermalink accepts https /reel/ URL with query"
+);
+eq(
+  utils.instagramPermalink("https://www.instagram.com/tv/XYZ_12-3/"),
+  "https://www.instagram.com/tv/XYZ_12-3/",
+  "instagramPermalink accepts https /tv/ URL"
+);
 
 /* 4. normalizeGiftCardCode */
 eq(utils.normalizeGiftCardCode(null), "", "normalizeGiftCardCode(null) -> empty");

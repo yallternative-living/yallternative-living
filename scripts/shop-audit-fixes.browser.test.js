@@ -194,40 +194,48 @@ async function run() {
         await clickCentered(page, `#customBoxCard input[value="${id}"]`);
       }
       const picker = await page.evaluate(() => {
-        const sel = document.querySelector(
-          '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]'
+        const grp = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="shimmer-oil"]'
         );
         const fixed = [...document.querySelectorAll("#customBoxCard .custom-box-choice-fixed")].map(
           (p) => p.textContent.replace(/\s+/g, " ").trim()
         );
         return {
-          select: Boolean(sel),
-          options: sel ? [...sel.options].map((o) => o.value) : [],
+          select: Boolean(grp),
+          options: grp ? [...grp.querySelectorAll('input[type="radio"]')].map((r) => r.value) : [],
+          anyChecked: grp ? Boolean(grp.querySelector('input[type="radio"]:checked')) : false,
           fixed,
           balmSelect: Boolean(
             document.querySelector(
-              '#customBoxCard .custom-box-choice-select[data-product-id="miracle-balm"]'
+              '#customBoxCard .custom-box-choice-group[data-product-id="miracle-balm"]'
             )
           ),
           sheaSelect: Boolean(
             document.querySelector(
-              '#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]'
+              '#customBoxCard .custom-box-choice-group[data-product-id="shea-butter"]'
             )
-          )
+          ),
+          sheaOptionTexts: [
+            ...document.querySelectorAll(
+              '#customBoxCard .custom-box-choice-group[data-product-id="shea-butter"] .pdp-variant-option'
+            )
+          ].map((l) => l.textContent.replace(/\s+/g, " ").trim())
         };
       });
       const shimmer = CATALOG.products.find((p) => p.id === "shimmer-oil");
       check(
-        "a scent picker appears for the Shimmer Oil, listing its three scents",
+        "a scent picker appears for the Shimmer Oil, listing its three scents unselected",
         picker.select &&
           shimmer.variants.options.every((o) => picker.options.includes(o.label)) &&
-          picker.options[0] === "",
+          !picker.anyChecked,
         JSON.stringify(picker.options)
       );
       check(
-        "the shea butter says which size goes in (4 oz) instead of asking",
-        !picker.sheaSelect && picker.fixed.some((t) => /Shea/i.test(t) && /4 oz/.test(t)),
-        JSON.stringify(picker.fixed)
+        "the shea butter renders a size picker listing 4 oz and 8 oz (+$5)",
+        picker.sheaSelect &&
+          picker.sheaOptionTexts.some((t) => /4 oz/.test(t)) &&
+          picker.sheaOptionTexts.some((t) => /8 oz \(\+\$5\)/.test(t)),
+        JSON.stringify(picker.sheaOptionTexts)
       );
       check("Miracle Balm, which has one form, asks nothing", !picker.balmSelect);
       await shot(page, `box-picker-${vp.name}`);
@@ -254,10 +262,27 @@ async function run() {
         await page.browserContext().close();
         continue;
       }
-      await page.evaluate(() => window.YLCart.clear());
-      await page.select(
-        '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]',
-        "Y'all Means All"
+      await page.evaluate(() => {
+        window.YLCart.clear();
+        const r = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="shimmer-oil"] input[type="radio"][value="Y\'all Means All"]'
+        );
+        if (r) r.click();
+        const s = document.querySelector(
+          '#customBoxCard .custom-box-choice-group[data-product-id="shea-butter"] input[type="radio"][value="8 oz"]'
+        );
+        if (s) {
+          s.focus();
+          s.click();
+        }
+      });
+      const focusAfterSelect = await page.evaluate(
+        () => document.activeElement && document.activeElement.getAttribute("data-product-id")
+      );
+      check(
+        "changing the shea butter size keeps keyboard focus on its radio pill",
+        focusAfterSelect === "shea-butter",
+        String(focusAfterSelect)
       );
       await clickCentered(page, "#customBoxAdd");
       await page.waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 });
@@ -272,19 +297,19 @@ async function run() {
         };
       });
       check(
-        "the box goes in once a scent is picked",
+        "the box goes in once scent and size are picked",
         added.id === "custom-box" && JSON.stringify(added.boxProductIds) === JSON.stringify(ids),
         JSON.stringify(added)
       );
       check(
-        "the line carries every pick: the scent chosen and the shea's one size",
+        "the line carries every pick: the scent chosen and the upgraded 8 oz shea",
         JSON.stringify(added.bundleVariants) ===
-          JSON.stringify({ "shea-butter": "4 oz", "shimmer-oil": "Y'all Means All" }),
+          JSON.stringify({ "shea-butter": "8 oz", "shimmer-oil": "Y'all Means All" }),
         JSON.stringify(added.bundleVariants)
       );
       check(
         "the drawer line shows them",
-        added.contents.includes("(Y'all Means All)") && added.contents.includes("(4 oz)"),
+        added.contents.includes("(Y'all Means All)") && added.contents.includes("(8 oz)"),
         added.contents
       );
       await shot(page, `box-in-drawer-${vp.name}`);
@@ -308,12 +333,12 @@ async function run() {
           const badges = [...card.querySelectorAll(".stock-badge.low-stock")].map((b) =>
             b.textContent.trim()
           );
-          const sel = card.querySelector(".variant-select");
+          const checked = card.querySelector('.variant-pill-group input[type="radio"]:checked');
           const add = card.querySelector(".yl-add-item");
           return {
             patched: window.__perSizePatched === true,
             badges,
-            selected: sel ? sel.value : null,
+            selected: checked ? checked.value : null,
             max: add ? add.getAttribute("data-item-max-quantity") : null
           };
         });
@@ -331,7 +356,12 @@ async function run() {
           JSON.stringify(first.badges)
         );
         check("the add button caps at that size's 1", first.max === "1", `max=${first.max}`);
-        await page.select('.card[data-id="tank-top"] .variant-select', "1X");
+        await page.evaluate(() => {
+          const r = document.querySelector(
+            '.card[data-id="tank-top"] .variant-pill-group input[type="radio"][value="1X"]'
+          );
+          if (r) r.click();
+        });
         const second = await read();
         check(
           'picking 1X redraws the badge: "Only 3 left"',

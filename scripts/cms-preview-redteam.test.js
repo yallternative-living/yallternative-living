@@ -1614,6 +1614,382 @@ runTest(
   }
 );
 
+// --- SECTION 11: STORE CONFIG PREVIEW (FAQ LINKS, SHIPPING OFF, BUNDLES, VOLUME RULES) ---
+console.log("\n11. StoreConfigPreview FAQ Links, Free Shipping, Bundles & Volume Rules:");
+
+runTest(
+  "StoreConfigPreview renders all seven production FAQ Markdown links as inert <a> tags with zero raw brackets",
+  () => {
+    const catalogCfg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+    );
+    const faqWithLinks = (catalogCfg.faq || []).filter((item) =>
+      /\[[^\]]+\]\([^)]+\)/.test(String(item.answer || ""))
+    );
+    assert(
+      faqWithLinks.length >= 7,
+      `Expected at least 7 production FAQ entries with Markdown links, found ${faqWithLinks.length}`
+    );
+
+    const inst = new StoreConfigPreview({ entry: { data: { faq: faqWithLinks } } });
+    const vdom = inst.render();
+    const faqDetails = findNodesByClass(vdom, "cms-faq-item");
+    assert.strictEqual(faqDetails.length, faqWithLinks.length);
+
+    faqDetails.forEach((detail, idx) => {
+      const links = findNodesByType(detail, "a");
+      assert(links.length >= 1, `FAQ item #${idx} must render at least one <a> element`);
+      links.forEach((a) => {
+        assert(
+          typeof a.props.href === "string" && a.props.href.startsWith("/"),
+          `FAQ link href '${a.props.href}' must be sanitized to a safe path`
+        );
+        let prevented = false;
+        assert.strictEqual(
+          typeof a.props.onClick,
+          "function",
+          "FAQ link must attach preventLinkClick"
+        );
+        a.props.onClick({
+          preventDefault: () => {
+            prevented = true;
+          }
+        });
+        assert.strictEqual(prevented, true, "Clicking FAQ preview link must call preventDefault()");
+      });
+      const renderedText = extractText(detail);
+      assert(
+        !/\[[^\]]+\]\([^)]+\)/.test(renderedText),
+        `FAQ item #${idx} must not expose raw [text](url) syntax: ${renderedText}`
+      );
+    });
+  }
+);
+
+runTest(
+  "StoreConfigPreview strips unsafe FAQ link protocols (javascript:, vbscript:, //evil) to plain text",
+  () => {
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          faq: [
+            {
+              question: "Security test?",
+              answer:
+                "Click [bad js](javascript:alert(1)), [bad vbs](vbscript:msgbox(1)), [bad proto](//evil.example/x), or [safe page](orders.html)."
+            }
+          ]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const faqItem = findNodesByClass(vdom, "cms-faq-item")[0];
+    const links = findNodesByType(faqItem, "a");
+    assert.strictEqual(links.length, 1, "Only the safe orders.html link should render as <a>");
+    assert.strictEqual(links[0].props.href, "/orders.html");
+    const text = extractText(faqItem);
+    assert(text.includes("bad js"), "Unsafe javascript: link label preserved as plain text");
+    assert(text.includes("bad vbs"), "Unsafe vbscript: link label preserved as plain text");
+    assert(
+      text.includes("bad proto"),
+      "Unsafe protocol-relative link label preserved as plain text"
+    );
+    assert(!text.includes("javascript:"), "javascript: protocol must not appear in rendered text");
+  }
+);
+
+runTest(
+  "StoreConfigPreview handles freeShippingThreshold 0 (Off), blank/null ($40 default), and positive values",
+  () => {
+    const cases = [
+      { threshold: 0, expect: "Free Shipping: Off", forbid: "$40", muted: true },
+      { threshold: "0", expect: "Free Shipping: Off", forbid: "$40", muted: true },
+      { threshold: "", expect: "Free Shipping at $40", forbid: "Off", muted: false },
+      { threshold: null, expect: "Free Shipping at $40", forbid: "Off", muted: false },
+      { threshold: undefined, expect: "Free Shipping at $40", forbid: "Off", muted: false },
+      { threshold: 50, expect: "Free Shipping at $50", forbid: "Off", muted: false },
+      { threshold: 60, expect: "Free Shipping at $60", forbid: "Off", muted: false }
+    ];
+
+    cases.forEach(({ threshold, expect, forbid, muted }) => {
+      const shop = threshold === undefined ? {} : { freeShippingThreshold: threshold };
+      const vdom = new StoreConfigPreview({ entry: { data: { shop } } }).render();
+      const pills = findNodesByClass(vdom, "cms-stat-pill");
+      const shipPill = pills.find((p) => extractText(p).includes("Free Shipping"));
+      assert(shipPill, `Free Shipping stat pill must render for threshold=${String(threshold)}`);
+      const text = extractText(shipPill);
+      assert.strictEqual(
+        text,
+        expect,
+        `threshold=${JSON.stringify(threshold)} expected '${expect}', got '${text}'`
+      );
+      assert(
+        !text.includes(forbid),
+        `threshold=${JSON.stringify(threshold)} must not include '${forbid}'`
+      );
+      assert.strictEqual(
+        String(shipPill.props.className || "").includes("is-muted"),
+        muted,
+        `threshold=${JSON.stringify(threshold)} is-muted class mismatch`
+      );
+    });
+  }
+);
+
+runTest(
+  "StoreConfigPreview subscribes to catalogState and computes discountPercent fallback bundle prices",
+  () => {
+    resetCatalogData();
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              name: "Blank String Price Bundle",
+              price: "",
+              discountPercent: 10,
+              productIds: ["salve-a", "scrub-b"]
+            },
+            {
+              name: "Null Price Bundle",
+              price: null,
+              discountPercent: 20,
+              productIds: ["salve-a", "scrub-b"]
+            },
+            {
+              name: "Omitted Price Bundle",
+              discountPercent: 15,
+              productIds: ["salve-a", "scrub-b"]
+            },
+            {
+              name: "Missing Product Bundle",
+              price: "",
+              discountPercent: 10,
+              productIds: ["salve-a", "does-not-exist"]
+            },
+            {
+              name: "Explicit Fixed Price Bundle",
+              price: 34,
+              discountPercent: 10,
+              productIds: ["does-not-exist"]
+            }
+          ]
+        }
+      }
+    });
+
+    // Before catalog loads, blank-price bundles omit price instead of showing $0.00
+    inst.componentDidMount();
+    const beforeVdom = inst.render();
+    const beforeCards = findNodesByClass(beforeVdom, "cms-mini-card");
+    assert.strictEqual(
+      findNodesByClass(beforeCards[0], "price").length,
+      0,
+      "Blank price bundle must omit price badge before catalog loads"
+    );
+    assert(
+      !extractText(beforeVdom).includes("$0.00"),
+      "Blank/null bundle prices must never coerce to $0.00"
+    );
+
+    // Load catalog data -> subscribed instance receives catalogRevision update
+    const prevRev = inst.state.catalogRevision;
+    setCatalogData({
+      products: [
+        { id: "salve-a", name: "Salve A", price: 18, originalPrice: 20 },
+        { id: "scrub-b", name: "Scrub B", price: 20 }
+      ]
+    });
+    assert(
+      inst.state.catalogRevision > prevRev,
+      "StoreConfigPreview must update catalogRevision when catalog data loads"
+    );
+
+    const afterVdom = inst.render();
+    const cards = findNodesByClass(afterVdom, "cms-mini-card");
+    const cardPrice = (idx) => {
+      const nodes = findNodesByClass(cards[idx], "price");
+      return nodes.length ? extractText(nodes[0]) : null;
+    };
+
+    // Component sum uses originalPrice || price => 20 + 20 = 40
+    assert.strictEqual(cardPrice(0), "$36.00", 'price: "" with 10% off $40 => $36.00');
+    assert.strictEqual(cardPrice(1), "$32.00", "price: null with 20% off $40 => $32.00");
+    assert.strictEqual(cardPrice(2), "$34.00", "omitted price with 15% off $40 => $34.00");
+    assert.strictEqual(
+      cardPrice(3),
+      null,
+      "Missing product ID with blank price must omit price badge (no $0.00 or NaN)"
+    );
+    assert.strictEqual(cardPrice(4), "$34.00", "Explicit positive price still renders $34.00");
+    assert(!extractText(afterVdom).includes("$0.00"), "Must never render $0.00 for blank prices");
+    assert(!extractText(afterVdom).includes("NaN"), "Must never render NaN for bundle prices");
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
+  () => {
+    resetCatalogData();
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          volumePricing: [
+            {
+              name: "2 oz Salve Multi-Buy",
+              category: "salves",
+              qualifyingVariant: "2 oz",
+              minQuantity: 2,
+              unitPrice: 15,
+              label: "2+ for $15 each",
+              enabled: true
+            },
+            {
+              name: "Soak Trio Deal",
+              category: "soaks",
+              minQuantity: 3,
+              unitPrice: 12.5,
+              label: "3+ for $12.50",
+              enabled: false
+            },
+            {
+              name: "Proto Deal",
+              category: "toString",
+              minQuantity: 2,
+              unitPrice: 10,
+              label: "Proto Badge",
+              enabled: true
+            }
+          ]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const subblocks = findNodesByClass(vdom, "cms-subblock");
+    const volBlock = subblocks.find((b) => extractText(b).includes("Volume Pricing"));
+    assert(volBlock, "Volume Pricing subblock must render");
+    const pills = findNodesByClass(volBlock, "cms-stat-pill");
+    assert.strictEqual(pills.length, 3, "Expected 3 volume pricing pills");
+
+    const activeText = extractText(pills[0]);
+    assert(activeText.includes("2 oz Salve Multi-Buy"), "Deal name rendered");
+    assert(activeText.includes("2+ for $15 each"), "Deal badge label rendered");
+    assert(activeText.includes("Salves & Balms"), "Resolved category label rendered");
+    assert(activeText.includes("2 oz"), "Qualifying variant rendered");
+    assert(activeText.includes("2+"), "Minimum quantity rendered");
+    assert(activeText.includes("$15.00"), "Formatted unit price rendered");
+    assert(!activeText.includes("(Paused)"), "Enabled rule must not show (Paused)");
+    assert(!String(pills[0].props.className || "").includes("is-muted"));
+
+    const pausedText = extractText(pills[1]);
+    assert(pausedText.includes("Soak Trio Deal"), "Paused deal name rendered");
+    assert(pausedText.includes("Soaks"), "Paused deal category label rendered");
+    assert(pausedText.includes("3+"), "Paused deal minQuantity rendered");
+    assert(pausedText.includes("$12.50"), "Paused deal unitPrice rendered");
+    assert(pausedText.includes("(Paused)"), "Disabled rule must show (Paused)");
+    assert(String(pills[1].props.className || "").includes("is-muted"));
+
+    const protoText = extractText(pills[2]);
+    assert(!protoText.includes("[Function"), "Prototype-safe category lookup for volumePricing");
+    assert(protoText.includes("toString"), "Unknown category ID falls back to literal string");
+  }
+);
+
+runTest(
+  "SocialFeedPreview mirrors storefront Instagram/Reel badges, View Post, Shop fallback, and invalid URL notice",
+  () => {
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Standard post",
+              handle: "@yallternativeliving",
+              productId: "shea-butter",
+              productName: "Lavender Shea Body Butter",
+              url: "https://www.instagram.com/p/DF12345/"
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Reel post",
+              handle: "@yallternativeliving",
+              url: "https://instagram.com/reel/DF99999?igsh=abc"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Spotlight post",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: ""
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Broken profile link",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: "https://www.instagram.com/yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Malicious URL",
+              handle: "@yallternativeliving",
+              url: "javascript:alert(1)"
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 5, "All 5 social preview cards should render");
+
+    // Card 0: valid /p/ permalink -> Instagram badge + View Post link, no warning
+    const pBadges = findNodesByClass(cards[0], "cms-social-badge");
+    assert.strictEqual(pBadges.length, 1, "Valid /p/ URL renders Instagram badge");
+    assert.strictEqual(pBadges[0].props["data-badge-type"], "instagram");
+    assert(extractText(pBadges[0]).includes("Instagram"));
+    const pLinks = findNodesByClass(cards[0], "cms-social-post-link");
+    assert.strictEqual(pLinks.length, 1, "Valid /p/ URL renders View Post link");
+    assert.strictEqual(pLinks[0].props.href, "https://www.instagram.com/p/DF12345/");
+    assert(extractText(pLinks[0]).includes("View Post"));
+    assert.strictEqual(findNodesByClass(cards[0], "cms-social-url-warning").length, 0);
+
+    // Card 1: valid /reel/ permalink -> Reel badge + View Post link
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "Valid /reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+    const reelLinks = findNodesByClass(cards[1], "cms-social-post-link");
+    assert.strictEqual(reelLinks.length, 1, "Valid /reel/ URL renders View Post link");
+
+    // Card 2: blank URL + product tag -> no badge, no warning, Shop <productName> link
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-url-warning").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-post-link").length, 0);
+    const shopLinks = findNodesByClass(cards[2], "cms-social-product-link");
+    assert.strictEqual(shopLinks.length, 1, "Blank URL with product tag renders Shop fallback");
+    assert(extractText(shopLinks[0]).includes("Shop Sleep Salve"));
+
+    // Card 3: invalid profile URL -> no badge, no View Post, inline warning + Shop fallback
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-post-link").length, 0);
+    const warnings = findNodesByClass(cards[3], "cms-social-url-warning");
+    assert.strictEqual(warnings.length, 1, "Invalid profile URL renders inline warning");
+    assert.strictEqual(warnings[0].props.role, "alert");
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-product-link").length, 1);
+
+    // Card 4: javascript: URL -> never placed in href, renders inline warning
+    assert.strictEqual(findNodesByType(cards[4], "a").length, 0);
+    assert.strictEqual(findNodesByClass(cards[4], "cms-social-url-warning").length, 1);
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {

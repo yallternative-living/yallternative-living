@@ -206,14 +206,15 @@ withTempDir((dir) => {
 });
 console.log("✓ CLI execution verified");
 
-// 7. Verify .github/workflows/cms-publish.yml invokes stamp-catalog-config-ids.js in both QA and compile steps
+// 7. Verify .github/workflows/cms-publish.yml and shared cms-compile.js invoke stamp-catalog-config-ids.js in both QA and compile steps
 {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const cmsCompile = fs.readFileSync(path.join(ROOT, "scripts/cms-compile.js"), "utf8");
   const occurrences = workflow.match(/node scripts\/stamp-catalog-config-ids\.js/g) || [];
   assert.strictEqual(
     occurrences.length,
-    2,
-    "cms-publish.yml must invoke node scripts/stamp-catalog-config-ids.js in both per-branch QA and final compile steps"
+    1,
+    "cms-publish.yml must invoke node scripts/stamp-catalog-config-ids.js in per-branch QA"
   );
   assert(
     /node scripts\/stamp-product-ids\.js &&\s*\n\s*node scripts\/stamp-catalog-config-ids\.js &&\s*\n\s*node scripts\/build-site-data\.js/.test(
@@ -222,10 +223,11 @@ console.log("✓ CLI execution verified");
     "Per-branch QA must run stamp-catalog-config-ids.js right after stamp-product-ids.js and right before build-site-data.js"
   );
   assert(
-    /node scripts\/stamp-product-ids\.js[\s\S]*?node scripts\/stamp-catalog-config-ids\.js[\s\S]*?node scripts\/build-site-data\.js/.test(
-      workflow
-    ),
-    "Final compile step must run stamp-catalog-config-ids.js after stamp-product-ids.js and right before build-site-data.js"
+    workflow.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+      /scripts\/stamp-product-ids\.js[\s\S]*?scripts\/stamp-catalog-config-ids\.js[\s\S]*?scripts\/build-site-data\.js/.test(
+        cmsCompile
+      ),
+    "Final compile step must invoke shared scripts/cms-compile.js running stamp-catalog-config-ids.js after stamp-product-ids.js and right before build-site-data.js"
   );
 }
 console.log("✓ cms-publish.yml wiring and step ordering verified");

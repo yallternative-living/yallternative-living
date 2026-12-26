@@ -1,0 +1,339 @@
+/**
+ * @fileoverview Scheduled digital gift card dispatch (hourly Worker cron) and
+ * self-serve resend / send-now endpoint (`POST /api/orders/gift-card-resend`).
+ *
+ * GUARDRAILS
+ *   - Never stores plaintext gift card codes in D1 or returns them from any
+ *     order-history / resend API response. Codes are re-derived on demand via
+ *     `deriveGiftCardCode(sessionId, unitKey, env.STRIPE_WEBHOOK_SECRET)`.
+ *   - Transactional delivery ONLY: sends directly via `sendEmail` (Resend),
+ *     completely separate from `drainEmailQueue` / `sendMarketingEmail`, so
+ *     marketing `email_suppression` never blocks a paid gift card and no
+ *     marketing unsubscribe footer is attached.
+ *   - Stable idempotency keys:
+ *       * Scheduled or early "send now": `gift-email-${sessionId}-${unitKey}`
+ *       * Resend #N:                     `gift-resend-${sessionId}-${unitKey}-${N}`
+ *   - Rate limits: per-IP (10 / 10 min), per-emailHash (10 / hour), plus a
+ *     per-card 5-minute cooldown and 5-resend cap.
+ */
+
+import { ClientError, cleanText, json, readJson } from "./http.js";
+import { findOrderForEmailHash } from "../state/orders.js";
+import {
+  findGiftCardDelivery,
+  getSerializedGiftCardDelivery,
+  GIFT_CARD_RESEND_COOLDOWN_MS,
+  listDueGiftCardDeliveries,
+  markGiftCardDeliverySent,
+  MAX_DELIVERY_ATTEMPTS,
+  MAX_GIFT_CARD_RESENDS,
+  recordGiftCardDeliveryAttemptFailure,
+  recordGiftCardResend,
+  serializeGiftCardDelivery
+} from "../state/gift-card-deliveries.js";
+import { ensureSchema } from "../state/migrations.js";
+import { loadSiteSettings } from "../state/site-data.js";
+import { CANONICAL_ORDERS_EMAIL } from "./email-shell.js";
+import { deriveGiftCardCode, fromAddress, recipientEmailBody, sendEmail } from "./gift-cards.js";
+import { alertOwner } from "./alerts.js";
+import { runOrderSelfService } from "./order-self-service.js";
+
+export const GIFT_CARD_RESEND_IP_RATE_LIMIT = { limit: 10, period: 600 };
+export const GIFT_CARD_RESEND_EMAIL_RATE_LIMIT = { limit: 10, period: 3600 };
+
+const BAD_SESSION_MESSAGE =
+  "Your order session has expired or is invalid. Request a fresh link on Your Orders to resend a gift card.";
+
+/**
+ * Hourly transactional cron step: delivers all due `scheduled` gift cards
+ * (`status = 'scheduled' AND deliver_at <= now`) directly via Resend.
+ *
+ * Completely independent of `drainEmailQueue` / `email_suppression`.
+ *
+ * @param {object} env
+ * @param {object} ctx
+ * @param {number} [now]
+ * @returns {Promise<{processed: number, sent: number, failed: number, retried: number}>}
+ */
+export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now()) {
+  if (!env || !env.STATE_DB || !env.STRIPE_WEBHOOK_SECRET) {
+    return { processed: 0, sent: 0, failed: 0, retried: 0 };
+  }
+  await ensureSchema(env.STATE_DB);
+  const due = await listDueGiftCardDeliveries(env.STATE_DB, now, 50);
+  if (!due.length) {
+    return { processed: 0, sent: 0, failed: 0, retried: 0 };
+  }
+
+  const site = await loadSiteSettings(env, ctx).catch(() => ({}));
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const shopGiftNote = automations.giftCardRecipientNote || "";
+
+  let sent = 0;
+  let failed = 0;
+  let retried = 0;
+
+  for (const row of due) {
+    let deliveryOk = false;
+    let errorDetail = "";
+    try {
+      const code = await deriveGiftCardCode(row.sessionId, row.unitKey, env.STRIPE_WEBHOOK_SECRET);
+      const body = recipientEmailBody(
+        code,
+        row.amountCents,
+        row.senderName,
+        row.personalMessage,
+        shopGiftNote
+      );
+      const res = await sendEmail(
+        env,
+        {
+          from: fromAddress(env),
+          to: row.recipientEmail,
+          reply_to: CANONICAL_ORDERS_EMAIL,
+          ...body
+        },
+        `gift-email-${row.sessionId}-${row.unitKey}`
+      );
+      deliveryOk = Boolean(res && res.ok);
+      if (!deliveryOk) errorDetail = `Resend HTTP ${res ? res.status : "unknown"}`;
+    } catch (err) {
+      errorDetail = (err && err.message) || "send threw";
+    }
+
+    if (deliveryOk) {
+      await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now);
+      sent += 1;
+    } else {
+      const attempt = await recordGiftCardDeliveryAttemptFailure(
+        env.STATE_DB,
+        row.sessionId,
+        row.unitKey,
+        now,
+        MAX_DELIVERY_ATTEMPTS
+      );
+      if (attempt.failed) {
+        failed += 1;
+        alertOwner(env, ctx, {
+          key: `gift-card-delivery-failed:${row.sessionId}:${row.unitKey}`,
+          subject: "Scheduled gift card delivery failed after repeated attempts",
+          now,
+          details: {
+            "checkout session": row.sessionId,
+            unit: row.unitKey,
+            amount: `$${(row.amountCents / 100).toFixed(2)}`,
+            "scheduled date": row.deliverOn || "scheduled",
+            attempts: String(attempt.attempts),
+            error: errorDetail || "Resend refused delivery",
+            "what to do":
+              "Check Resend logs and resend the gift card manually or via the buyer's order page."
+          }
+        });
+      } else {
+        retried += 1;
+      }
+    }
+  }
+
+  return { processed: due.length, sent, failed, retried };
+}
+
+/**
+ * `POST /api/orders/gift-card-resend` -- authenticated buyer self-serve resend
+ * (for sent/failed gift cards) or early "Send now" (for scheduled gift cards).
+ *
+ * Uses `runOrderSelfService` for the shared auth, rate-limiting, schema, and
+ * order ownership verification lifecycle.
+ */
+export async function handleGiftCardResend(request, env, origin, ctx) {
+  return runOrderSelfService(request, env, origin, ctx, {
+    unavailableMessage: "Gift card resend is temporarily unavailable.",
+    rateLimitPrefix: "gift-card-resend",
+    ipRateLimit: GIFT_CARD_RESEND_IP_RATE_LIMIT,
+    ipRateLimitMessage: "Too many resend requests. Please wait a few minutes and try again.",
+    emailRateLimit: GIFT_CARD_RESEND_EMAIL_RATE_LIMIT,
+    emailRateLimitMessage:
+      "You've reached the hourly gift card resend limit. Please try again later.",
+    badSessionMessage: BAD_SESSION_MESSAGE,
+    logPrefix: "gift-card-resend",
+    parsePayload: async (req) => {
+      const fields = await readJson(req);
+      return { fields };
+    },
+    validateFields: (fields) => {
+      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
+      if (!sessionId || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) {
+        throw new ClientError("A valid order reference is required.", 400);
+      }
+      if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
+        throw new ClientError("A valid gift card unit identifier is required.", 400);
+      }
+      return { sessionId, unitKey, actionType: "gift_card_resend" };
+    },
+    findOrder: (db, sessionId, emailHash) => findOrderForEmailHash(db, sessionId, emailHash),
+    prepareRecord: async (db, { order, validated }) => {
+      if (!env.STRIPE_WEBHOOK_SECRET || !env.RESEND_API_KEY) {
+        return {
+          conflict: {
+            status: 503,
+            body: { error: "Gift card delivery is temporarily unavailable." }
+          }
+        };
+      }
+      const delivery = await findGiftCardDelivery(
+        db,
+        validated.sessionId,
+        validated.unitKey,
+        order.emailHash
+      );
+      if (!delivery) {
+        return {
+          conflict: {
+            status: 404,
+            body: { error: "That gift card could not be found on this order." }
+          }
+        };
+      }
+      const now = Date.now();
+      if (delivery.status === "sent") {
+        if (delivery.resendCount >= MAX_GIFT_CARD_RESENDS) {
+          return {
+            conflict: {
+              status: 429,
+              body: {
+                error: `This gift card has reached the maximum of ${MAX_GIFT_CARD_RESENDS} resends. Please contact us if you still need help.`,
+                code: "resend_limit_reached",
+                delivery: serializeGiftCardDelivery({
+                  session_id: delivery.sessionId,
+                  unit_key: delivery.unitKey,
+                  amount_cents: delivery.amountCents,
+                  recipient_email: delivery.recipientEmail,
+                  sender_name: delivery.senderName,
+                  deliver_on: delivery.deliverOn,
+                  deliver_at: delivery.deliverAt,
+                  status: delivery.status,
+                  sent_at: delivery.sentAt,
+                  resend_count: delivery.resendCount,
+                  last_resent_at: delivery.lastResentAt
+                })
+              }
+            }
+          };
+        }
+        if (
+          delivery.lastResentAt &&
+          now - delivery.lastResentAt < GIFT_CARD_RESEND_COOLDOWN_MS
+        ) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((GIFT_CARD_RESEND_COOLDOWN_MS - (now - delivery.lastResentAt)) / 1000)
+          );
+          return {
+            conflict: {
+              status: 429,
+              body: {
+                error: "Please wait a few minutes before resending this gift card again.",
+                code: "resend_cooldown",
+                retryAfterSeconds
+              }
+            }
+          };
+        }
+      }
+      return { delivery };
+    },
+    execute: async ({ env: execEnv, origin: execOrigin, site, validated, prepared, now }) => {
+      const { delivery } = prepared;
+      const isEarlyOrRetrySend = delivery.status === "scheduled" || delivery.status === "failed";
+      const automations =
+        (site && site.automations && typeof site.automations === "object" && site.automations) ||
+        {};
+      const shopGiftNote = automations.giftCardRecipientNote || "";
+
+      const code = await deriveGiftCardCode(
+        validated.sessionId,
+        validated.unitKey,
+        execEnv.STRIPE_WEBHOOK_SECRET
+      );
+      const body = recipientEmailBody(
+        code,
+        delivery.amountCents,
+        delivery.senderName,
+        delivery.personalMessage,
+        shopGiftNote
+      );
+
+      const idempotencyKey = isEarlyOrRetrySend
+        ? `gift-email-${validated.sessionId}-${validated.unitKey}`
+        : `gift-resend-${validated.sessionId}-${validated.unitKey}-${delivery.resendCount + 1}`;
+
+      let sendRes;
+      try {
+        sendRes = await sendEmail(
+          execEnv,
+          {
+            from: fromAddress(execEnv),
+            to: delivery.recipientEmail,
+            reply_to: CANONICAL_ORDERS_EMAIL,
+            ...body
+          },
+          idempotencyKey
+        );
+      } catch (err) {
+        console.error("gift-card-resend: send threw:", err && err.message);
+        return json(
+          { error: "We couldn't send the gift card right now. Please try again in a moment." },
+          502,
+          execOrigin,
+          execEnv
+        );
+      }
+      if (!sendRes || !sendRes.ok) {
+        console.error(
+          `gift-card-resend: Resend refused (${sendRes ? sendRes.status : "unknown"}) for ${validated.sessionId}/${validated.unitKey}`
+        );
+        return json(
+          { error: "We couldn't send the gift card right now. Please try again in a moment." },
+          502,
+          execOrigin,
+          execEnv
+        );
+      }
+
+      let updated;
+      if (isEarlyOrRetrySend) {
+        await markGiftCardDeliverySent(
+          execEnv.STATE_DB,
+          validated.sessionId,
+          validated.unitKey,
+          now
+        );
+        updated = await getSerializedGiftCardDelivery(
+          execEnv.STATE_DB,
+          validated.sessionId,
+          validated.unitKey
+        );
+      } else {
+        updated = await recordGiftCardResend(
+          execEnv.STATE_DB,
+          validated.sessionId,
+          validated.unitKey,
+          now
+        );
+      }
+
+      return json(
+        {
+          ok: true,
+          action: isEarlyOrRetrySend ? "sent_now" : "resent",
+          delivery: updated
+        },
+        200,
+        execOrigin,
+        execEnv
+      );
+    }
+  });
+}

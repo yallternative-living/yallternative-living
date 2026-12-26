@@ -120,6 +120,20 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
     return json(prepared.conflict.body, prepared.conflict.status || 409, origin, env);
   }
 
+  if (typeof spec.execute === "function") {
+    return spec.execute({
+      env,
+      origin,
+      ctx,
+      site,
+      order,
+      emailHash,
+      validated,
+      prepared,
+      now: Date.now()
+    });
+  }
+
   const reference = spec.generateReference();
   const now = Date.now();
 
