@@ -63,6 +63,11 @@ const FIXED_GATES = [
   // _headers, and netlify.toml in place; keep it out of the parallel pool so
   // it cannot race build-security-headers.test.js.
   "express-checkout.test.js",
+  // Mutates assets/data/products/, assets/data/journal/, assets/data/products.json,
+  // and assets/data/product-draft-refs.json in place via loadCatalog() and
+  // restore writes; keep it out of the parallel pool so it cannot race
+  // global-search.test.js or other suites reading products.json.
+  "build-site-data.test.js",
   "verify-pdp-metadata.js",
   // Asserts determinism: verifies that five successive rebuilds produce zero
   // diffs across all generated files (products, journal pages, sitemap, feed,
