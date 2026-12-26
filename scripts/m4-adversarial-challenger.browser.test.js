@@ -12,8 +12,6 @@
  * Run: node scripts/m4-adversarial-challenger.browser.test.js
  */
 
-/* global window, document, getComputedStyle */
-
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");

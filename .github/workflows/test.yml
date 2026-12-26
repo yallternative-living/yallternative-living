@@ -40,7 +40,9 @@ name: QA checks
 # 24.20.0.
 #
 # Minutes-saving notes (added to stop this workflow burning Actions minutes):
-#   * paths-ignore: doc-only commits (*.md, docs/) don't trigger a run.
+#   * doc-hygiene: doc-only PRs run only the fast zero-install hygiene gate
+#     (node scripts/qa-check.js --hygiene-only) and skip npm ci, lint, unit,
+#     and browser suites.
 #   * concurrency: a newer push cancels the older in-progress run instead of
 #     letting both finish.
 #   * path filtering (changes job): separates routine content/data edits from
@@ -72,10 +74,8 @@ name: QA checks
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
   pull_request:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
 
 concurrency:
   group: qa-${{ github.ref }}
@@ -96,17 +96,25 @@ jobs:
     timeout-minutes: 5
     outputs:
       core: ${{ steps.filter.outputs.core }}
+      code: ${{ steps.filter.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pinned to the commit v3.0.4 points at, not the mutable v3 tag: the
+      # Pinned to the commit v4.0.3 points at, not the mutable v4 tag: the
       # third-party action this workflow trusts should not be able to change
       # under it between runs.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
+            code:
+              - '**'
+              - '!*.md'
+              - '!**/*.md'
+              - '!docs/**'
+              - 'products/*.md'
+              - 'journal/*.md'
             core:
               - 'assets/js/**'
               - 'assets/css/**'
@@ -136,8 +144,24 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/**'
 
-  # Job 2: Fast Quality & Smoke Gate (Runs on ALL PRs and pushes)
+  # Job 1b: Lightweight Repository & Documentation Hygiene Gate (Runs on ALL PRs and pushes, zero npm ci)
+  doc-hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Repository & Documentation Hygiene Gate
+        run: node scripts/qa-check.js --hygiene-only
+
+  # Job 2: Fast Quality & Smoke Gate (Runs on non-doc PRs and pushes to main)
   qa:
+    needs: [changes]
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Normally ~30s. A cap costs nothing when green and stops a hung run from
     # burning the 360-minute default on a workflow built to save minutes.
@@ -273,14 +297,20 @@ jobs:
       - name: Every browser gate passed
         env:
           DUE: ${{ github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true' }}
+          QA_DUE: ${{ github.ref == 'refs/heads/main' || needs.changes.outputs.code == 'true' }}
           CHANGES: ${{ needs.changes.result }}
           QA: ${{ needs.qa.result }}
           INTEGRATION: ${{ needs.integration.result }}
           CROSS_BROWSER: ${{ needs.cross-browser.result }}
         run: |
-          echo "changes=$CHANGES qa=$QA integration=$INTEGRATION cross-browser=$CROSS_BROWSER due=$DUE"
-          if [ "$CHANGES" != "success" ] || [ "$QA" != "success" ]; then
-            echo "The browser gates did not run because an earlier job did not pass."
+          echo "changes=$CHANGES qa=$QA qa_due=$QA_DUE integration=$INTEGRATION cross-browser=$CROSS_BROWSER due=$DUE"
+          if [ "$CHANGES" != "success" ]; then
+            echo "The browser gates did not run because changes did not pass."
+            exit 1
+          fi
+          if [ "$QA_DUE" = "true" ]; then want_qa=success; else want_qa=skipped; fi
+          if [ "$QA" != "$want_qa" ]; then
+            echo "Expected qa to be '$want_qa', got '$QA'."
             exit 1
           fi
           if [ "$DUE" = "true" ]; then want=success; else want=skipped; fi

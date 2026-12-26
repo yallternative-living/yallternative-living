@@ -47,6 +47,14 @@ function isSessionId(value) {
   return typeof value === "string" && /^cs_[A-Za-z0-9_]{8,255}$/.test(value);
 }
 
+function isPaymentIntentId(value) {
+  return typeof value === "string" && /^pi_[A-Za-z0-9_]{8,255}$/.test(value);
+}
+
+function isOrderId(value) {
+  return isSessionId(value) || isPaymentIntentId(value);
+}
+
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
@@ -114,32 +122,89 @@ export function deliveryKindOf(session) {
  * this the status page told a customer whose order had been refunded that it
  * was "Paid, being packed".
  */
-function readRefund(session) {
-  const intent = session.payment_intent;
-  const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
+function readRefundFromCharge(charge) {
   if (!charge || typeof charge !== "object") return "";
   if (charge.refunded === true) return "full";
   return Number(charge.amount_refunded) > 0 ? "partial" : "";
+}
+
+function readRefund(session) {
+  const intent = session.payment_intent;
+  const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
+  return readRefundFromCharge(charge);
 }
 
 /**
  * True when the card issuer has opened a dispute on the latest charge. The
  * status page used to promise such an order "ships in 1-3 business days".
  */
+function readDisputedFromCharge(charge) {
+  return Boolean(charge && typeof charge === "object" && charge.disputed === true);
+}
+
 function readDisputed(session) {
   const intent = session.payment_intent;
   const charge = intent && typeof intent === "object" ? intent.latest_charge : null;
-  return Boolean(charge && typeof charge === "object" && charge.disputed === true);
+  return readDisputedFromCharge(charge);
+}
+
+function readFulfilmentFromMetadata(metadata) {
+  const m = metadata && typeof metadata === "object" ? metadata : {};
+  return {
+    status: trimText(m.fulfillment_status, 40) || "processing",
+    trackingUrl: safeUrl(m.tracking_url),
+    shippedAt: trimText(m.shipped_at, 40)
+  };
 }
 
 function readFulfilment(session) {
   const intent = session.payment_intent;
   const metadata = (intent && typeof intent === "object" && intent.metadata) || {};
+  return readFulfilmentFromMetadata(metadata);
+}
+
+function readPaymentIntentShipping(pi) {
+  const address = pi && pi.shipping && pi.shipping.address ? pi.shipping.address : null;
+  if (!address) return null;
   return {
-    status: trimText(metadata.fulfillment_status, 40) || "processing",
-    trackingUrl: safeUrl(metadata.tracking_url),
-    shippedAt: trimText(metadata.shipped_at, 40)
+    city: trimText(address.city, 80),
+    state: trimText(address.state, 40),
+    country: trimText(address.country, 2)
   };
+}
+
+function readPaymentIntentItems(metadata) {
+  const raw = metadata && metadata.yl_items;
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry) => entry && typeof entry === "object")
+      .slice(0, 50)
+      .map((entry) => ({
+        name: trimText(String(entry.n || entry.id || "Item"), 120),
+        quantity: Math.max(1, Number(entry.q) || 1)
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function deliveryKindOfPaymentIntent(pi, shipTo) {
+  const meta = (pi && pi.metadata && typeof pi.metadata === "object" && pi.metadata) || {};
+  if (String(meta.pickup_market || "").trim()) return "pickup";
+  if (meta.yl_has_physical === "false") return "digital";
+  const shippingCents = Number.parseInt(meta.yl_shipping_cents, 10) || 0;
+  if (!shipTo && !(shippingCents > 0) && meta.yl_has_physical !== "true") return "digital";
+  return "ship";
+}
+
+function mapPaymentIntentStatus(pi) {
+  const st = String((pi && pi.status) || "").toLowerCase();
+  if (st === "succeeded") return { status: "complete", paymentStatus: "paid" };
+  if (st === "canceled") return { status: "expired", paymentStatus: "unpaid" };
+  return { status: "open", paymentStatus: "unpaid" };
 }
 
 function readItems(session) {
@@ -172,18 +237,73 @@ export async function lookupOrder(env, args) {
   if (!email.includes("@")) return { ...NOT_FOUND };
 
   let sessionId = rawId;
-  if (!isSessionId(sessionId)) {
+  if (!isOrderId(sessionId)) {
     const shortRef = normalizeShortOrderRef(rawId);
     if (!shortRef || !env || !env.STATE_DB) return { ...NOT_FOUND };
     await ensureSchema(env.STATE_DB);
     const emailHash = await hashEmail(email);
     const resolved = await findSessionIdByShortRef(env.STATE_DB, emailHash, shortRef);
-    if (!resolved || !isSessionId(resolved)) return { ...NOT_FOUND };
+    if (!resolved || !isOrderId(resolved)) return { ...NOT_FOUND };
     sessionId = resolved;
   }
 
   const key = env && env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("stripe-orders: STRIPE_SECRET_KEY is not configured.");
+
+  if (isPaymentIntentId(sessionId)) {
+    const piUrl =
+      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}` +
+      "?expand[]=latest_charge";
+    const piRes = await doFetch(piUrl, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+    });
+
+    if (!piRes || !piRes.ok) {
+      if (piRes && (piRes.status === 404 || piRes.status === 400)) return { ...NOT_FOUND };
+      throw new Error(`stripe-orders: Stripe returned ${piRes ? piRes.status : "no response"}.`);
+    }
+
+    const pi = await piRes.json();
+    const meta = pi && pi.metadata && typeof pi.metadata === "object" ? pi.metadata : {};
+    if (!pi || pi.error || pi.id !== sessionId || meta.yl_checkout_flow !== "express") {
+      return { ...NOT_FOUND };
+    }
+
+    const latestCharge =
+      pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    const emailCandidates = [
+      normalizeEmail(pi.receipt_email),
+      normalizeEmail(
+        latestCharge && latestCharge.billing_details && latestCharge.billing_details.email
+      )
+    ].filter(Boolean);
+    if (!emailCandidates.length || !emailCandidates.includes(email)) {
+      return { ...NOT_FOUND };
+    }
+
+    const shipTo = readPaymentIntentShipping(pi);
+    const delivery = deliveryKindOfPaymentIntent(pi, shipTo);
+    const { status, paymentStatus } = mapPaymentIntentStatus(pi);
+
+    return {
+      found: true,
+      sessionId: pi.id,
+      status,
+      paymentStatus,
+      amountTotalCents: Number(pi.amount_received || pi.amount) || 0,
+      currency: trimText(pi.currency, 8) || "usd",
+      placedAt: Number(pi.created) || null,
+      items: readPaymentIntentItems(meta),
+      shipTo,
+      fulfilment: readFulfilmentFromMetadata(meta),
+      delivery,
+      pickupMarket:
+        delivery === "pickup" ? trimText(String(meta.pickup_market || "").trim(), 160) : null,
+      refund: readRefundFromCharge(latestCharge),
+      disputed: readDisputedFromCharge(latestCharge)
+    };
+  }
 
   const url =
     `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}` +

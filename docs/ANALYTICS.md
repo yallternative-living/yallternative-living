@@ -176,7 +176,7 @@ They identify a click, not a person, and nothing here ever links them to one.
 
 ### Events
 
-Twenty-one from the browser, one from the server.
+Twenty-three from the browser, one from the server.
 
 | Event                | Properties                             | Fires when                                             |
 | -------------------- | -------------------------------------- | ------------------------------------------------------ |
@@ -446,8 +446,9 @@ Two routes means two ways for it to go quiet, and one of them is silent.
 4. **Is `/porch-light/api/send` still a 200?** Only reachable by testing the
    fallback deliberately (§4 step 5). A 404 means the rewrite rule in
    `netlify.toml` did not survive a deploy, `npm run build-security-headers`
-   regenerates it, and `scripts/analytics.test.js` asserts it exists in all
-   three config files.
+   regenerates it, and `scripts/analytics.test.js` asserts the proxy rewrite
+   rules exist in `netlify.toml` alongside CSP parity across `_headers` and
+   `netlify.toml`.
 
 5. **Revenue only.** If page views are fine but the Revenue report is empty, it
    is the webhook, not the tracker: check `UMAMI_WEBSITE_ID` in
