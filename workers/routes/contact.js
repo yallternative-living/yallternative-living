@@ -37,9 +37,10 @@ import {
 } from "./email-shell.js";
 import {
   MAX_PHOTO_REQUEST_BYTES,
-  assertPhotoRequestSize,
+  MAX_TEXT_FORM_BYTES,
   encodeValidatedPhotos,
-  isPhotoFormEntry
+  isPhotoFormEntry,
+  readBoundedRequest
 } from "./photo-uploads.js";
 
 export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
@@ -257,14 +258,16 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
 
 export async function parseSubmission(request, options = {}) {
   const includeFiles = Boolean(options && options.includeFiles);
-  if (includeFiles) {
-    assertPhotoRequestSize(request, MAX_REVIEW_REQUEST_BYTES);
-  }
   const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
+  const maxBytes = includeFiles ? MAX_REVIEW_REQUEST_BYTES : MAX_TEXT_FORM_BYTES;
+  const tooLargeMsg = includeFiles
+    ? "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos."
+    : "Form submission is too large. Please shorten your message and try again.";
   if (ct.includes("application/json")) {
+    const bounded = await readBoundedRequest(request, maxBytes, tooLargeMsg);
     let body;
     try {
-      body = await request.json();
+      body = await bounded.json();
     } catch (err) {
       throw new ClientError("Invalid form payload.", 400, undefined, { cause: err });
     }
@@ -272,9 +275,10 @@ export async function parseSubmission(request, options = {}) {
     return includeFiles ? { fields, files: [] } : fields;
   }
   if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
+    const bounded = await readBoundedRequest(request, maxBytes, tooLargeMsg);
     let form;
     try {
-      form = await request.formData();
+      form = await bounded.formData();
     } catch (err) {
       throw new ClientError("Invalid form submission.", 400, undefined, { cause: err });
     }
@@ -349,6 +353,28 @@ async function handleSubmission(kind, request, env, origin) {
       }
     });
   };
+
+  // Rate-limit per client IP before allocating/parsing request bodies.
+  const tooMany = () =>
+    done(
+      {
+        ok: false,
+        sent: false,
+        error: "Too many submissions from this connection. Please wait a bit or email us at "
+      },
+      429,
+      "error"
+    );
+  let byIp = { success: true };
+  try {
+    byIp = await checkRateLimit(env, `form:ip:${clientIp(request)}`, {
+      ...CONTACT_IP_RATE_LIMIT,
+      failOpen: true
+    });
+  } catch (err) {
+    console.error("contact route: IP rate limit unavailable, failing open:", err && err.message);
+  }
+  if (!byIp.success) return tooMany();
 
   let data;
   let uploadedFiles = [];
@@ -470,28 +496,6 @@ async function handleSubmission(kind, request, env, origin) {
       "error"
     );
   }
-
-  // Rate-limit per client IP first, then per hashed submitter email when provided.
-  const tooMany = () =>
-    done(
-      {
-        ok: false,
-        sent: false,
-        error: "Too many submissions from this connection. Please wait a bit or email us at "
-      },
-      429,
-      "error"
-    );
-  let byIp = { success: true };
-  try {
-    byIp = await checkRateLimit(env, `form:ip:${clientIp(request)}`, {
-      ...CONTACT_IP_RATE_LIMIT,
-      failOpen: true
-    });
-  } catch (err) {
-    console.error("contact route: IP rate limit unavailable, failing open:", err && err.message);
-  }
-  if (!byIp.success) return tooMany();
 
   if (email) {
     let byRecipient = { success: true };
