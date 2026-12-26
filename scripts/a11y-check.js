@@ -358,6 +358,7 @@ const INTERACTIVE_STATES = [
   {
     name: "cart drawer open @390",
     pages: ["shop.html", BUYABLE_PRODUCT_PAGE],
+    borderContrastRoot: "#yl-cart-drawer",
     settle: 700,
     open: `
       ${OPEN_HELPERS}
@@ -412,6 +413,7 @@ const INTERACTIVE_STATES = [
   {
     name: "gift card balance open @390",
     pages: ["shop.html"],
+    borderContrastRoot: "#giftCardModal",
     settle: 400,
     open: `
       ${OPEN_HELPERS}
@@ -677,6 +679,190 @@ async function scanAndRecord(
     }
   });
   return result.violations.length;
+}
+
+const MIN_CONTROL_BORDER_CONTRAST = 3.0;
+
+/* Verifies WCAG 2.2 SC 1.4.11 Non-text Contrast (>= 3:1) on visible bordered
+   interactive controls inside `rootSelector` against both their inner fill
+   and adjacent parent surface. Uses standard getComputedStyle rgb/rgba
+   parsing so it works identically in headless Chromium without relying on
+   newer CSS color functions. */
+async function checkControlBorderContrast(page, rootSelector, label, violationDetails = null) {
+  const report = await page.evaluate(
+    (rootSel, minRatio) => {
+      function parseRgba(value) {
+        if (!value || typeof value !== "string") return null;
+        const m = value
+          .trim()
+          .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+        if (!m) return null;
+        let a = 1;
+        if (m[4] !== undefined) {
+          a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+        }
+        return {
+          r: parseFloat(m[1]),
+          g: parseFloat(m[2]),
+          b: parseFloat(m[3]),
+          a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
+        };
+      }
+
+      function composite(fg, bg) {
+        const a = fg.a;
+        return {
+          r: fg.r * a + bg.r * (1 - a),
+          g: fg.g * a + bg.g * (1 - a),
+          b: fg.b * a + bg.b * (1 - a),
+          a: 1
+        };
+      }
+
+      function relLuminance(rgb) {
+        const channels = [rgb.r, rgb.g, rgb.b].map((c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      }
+
+      function contrastRatio(a, b) {
+        const lumA = relLuminance(a);
+        const lumB = relLuminance(b);
+        return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
+      }
+
+      function resolveSurfaceBg(startEl) {
+        const layers = [];
+        let el = startEl;
+        while (el) {
+          const bg = parseRgba(window.getComputedStyle(el).backgroundColor);
+          if (bg && bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 1) break;
+          }
+          el = el.parentElement;
+        }
+        let surface = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i--) {
+          surface = composite(layers[i], surface);
+        }
+        return surface;
+      }
+
+      function describeElement(el) {
+        let desc = el.tagName.toLowerCase();
+        if (el.id) desc += `#${el.id}`;
+        if (typeof el.className === "string" && el.className.trim()) {
+          desc += "." + el.className.trim().split(/\s+/).slice(0, 3).join(".");
+        }
+        return desc;
+      }
+
+      const root = document.querySelector(rootSel);
+      if (!root) return { rootFound: false, checkedCount: 0, failures: [] };
+
+      const controls = root.querySelectorAll(
+        'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]'
+      );
+      const sides = ["Top", "Right", "Bottom", "Left"];
+      let checkedCount = 0;
+      const failures = [];
+
+      controls.forEach((el) => {
+        const cs = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          cs.display === "none" ||
+          cs.visibility === "hidden" ||
+          parseFloat(cs.opacity) <= 0
+        ) {
+          return;
+        }
+
+        const borderColors = new Map();
+        for (const side of sides) {
+          const width = parseFloat(cs[`border${side}Width`]);
+          const style = cs[`border${side}Style`];
+          if (!(width > 0) || style === "none" || style === "hidden") continue;
+          const rawColor = cs[`border${side}Color`];
+          const parsed = parseRgba(rawColor);
+          if (!parsed) {
+            failures.push({
+              target: describeElement(el),
+              reason: `unparseable border${side}Color (${rawColor})`
+            });
+            continue;
+          }
+          if (parsed.a <= 0) continue;
+          borderColors.set(rawColor, parsed);
+        }
+
+        if (!borderColors.size) return;
+        checkedCount++;
+
+        const parentBg = resolveSurfaceBg(el.parentElement);
+        const rawInnerBg = parseRgba(cs.backgroundColor);
+        const innerBg = rawInnerBg && rawInnerBg.a > 0 ? composite(rawInnerBg, parentBg) : parentBg;
+
+        borderColors.forEach((borderRgba, rawBorderColor) => {
+          const borderOnInner = composite(borderRgba, innerBg);
+          const borderOnParent = composite(borderRgba, parentBg);
+          const innerRatio = contrastRatio(borderOnInner, innerBg);
+          const parentRatio = contrastRatio(borderOnParent, parentBg);
+          if (innerRatio < minRatio || parentRatio < minRatio) {
+            failures.push({
+              target: describeElement(el),
+              reason:
+                `border ${rawBorderColor} contrast inner=${innerRatio.toFixed(2)}:1, ` +
+                `parent=${parentRatio.toFixed(2)}:1 (min ${minRatio.toFixed(1)}:1)`
+            });
+          }
+        });
+      });
+
+      return { rootFound: true, checkedCount, failures };
+    },
+    rootSelector,
+    MIN_CONTROL_BORDER_CONTRAST
+  );
+
+  if (!report.rootFound) {
+    throw new Error(
+      `Control border contrast check on ${label}: root (${rootSelector}) not found in DOM`
+    );
+  }
+  if (!report.checkedCount) {
+    throw new Error(
+      `Control border contrast check on ${label}: expected at least 1 visible bordered ` +
+        `interactive control inside ${rootSelector}, found 0`
+    );
+  }
+  if (!report.failures.length) {
+    return { violations: 0, checkedCount: report.checkedCount };
+  }
+
+  console.log(
+    `  ✗ ${label} -- ${report.failures.length} control border contrast failure(s) ` +
+      `(WCAG 2.2 SC 1.4.11 >= ${MIN_CONTROL_BORDER_CONTRAST}:1):`
+  );
+  report.failures.forEach((f) => {
+    console.log(`      [serious] control-border-contrast: ${f.target} -> ${f.reason}`);
+  });
+  if (Array.isArray(violationDetails)) {
+    violationDetails.push({
+      label,
+      page: label.split(" ")[0],
+      id: "control-border-contrast",
+      impact: "serious",
+      help: `Interactive control borders must meet ${MIN_CONTROL_BORDER_CONTRAST}:1 non-text contrast (WCAG 2.2 SC 1.4.11)`,
+      nodes: report.failures.length
+    });
+  }
+  return { violations: report.failures.length, checkedCount: report.checkedCount };
 }
 
 (async () => {
@@ -956,8 +1142,20 @@ async function scanAndRecord(
               state.skipPageRules || [],
               violationDetails
             );
-            if (found) violationCount += found;
-            else console.log(`  ✓ ${label} -- ${note}`);
+            let borderViolations = 0;
+            let borderNote = "";
+            if (state.borderContrastRoot) {
+              const borderReport = await checkControlBorderContrast(
+                page,
+                state.borderContrastRoot,
+                label,
+                violationDetails
+              );
+              borderViolations = borderReport.violations;
+              borderNote = `, ${borderReport.checkedCount} bordered control(s) >= ${MIN_CONTROL_BORDER_CONTRAST}:1`;
+            }
+            if (found || borderViolations) violationCount += found + borderViolations;
+            else console.log(`  ✓ ${label} -- ${note}${borderNote}`);
           } finally {
             await page.close().catch(() => {});
             await context.close().catch(() => {});
