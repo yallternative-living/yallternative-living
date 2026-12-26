@@ -21,7 +21,9 @@
  *   GET  /api/inventory              live stock counts           (routes/inventory.js)
  *   POST /api/market-alerts          "email me the next market date" (routes/market-alerts.js)
  *   GET/POST /api/unsubscribe        opt out of marketing email  (routes/retention.js)
- *   POST /api/welcome-code           mint a single-use welcome code
+ *   POST /api/newsletter-signup      subscribe in Kit + email welcome code
+ *   POST /api/kit-webhook            Kit subscriber.subscriber_activate webhook
+ *   POST /api/welcome-code           mint/email or claim (signed token) welcome code
  *   POST /api/birthday-club          store an MM/DD birthday
  *   GET/POST /api/birthday-club/confirm  confirm a birthday change
  *   POST /api/loyalty-balance        read a points balance (token required)
@@ -261,7 +263,9 @@ import {
   handleBirthdayClub,
   handleBirthdayConfirm,
   handleBirthdayConfirmGet,
+  handleKitWebhook,
   handleLoyaltyBalance,
+  handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
   handleWelcomeCode
@@ -2098,6 +2102,8 @@ const ROUTES = {
   // Retention (workers/routes/retention.js). Every one of these needs STATE_DB
   // and answers 503 without it rather than pretending to have stored anything.
   "/unsubscribe": handleUnsubscribe,
+  "/newsletter-signup": handleNewsletterSignup,
+  "/kit-webhook": handleKitWebhook,
   "/welcome-code": handleWelcomeCode,
   "/birthday-club": handleBirthdayClub,
   // The link a member's "change my birthday" email carries. GET renders a

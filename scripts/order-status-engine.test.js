@@ -293,6 +293,11 @@ assert.ok(sessionRes, "Session ID query must be recognized");
 assert.strictEqual(sessionRes.isSessionId, true, "isSessionId flag is true");
 assert.strictEqual(sessionRes.isEmail, false, "isEmail flag is false");
 
+const piRes = main.parseOrderStatusQuery("pi_3N8xYz2eZvKYlo2C0aBcDeFg");
+assert.ok(piRes, "PaymentIntent ID query must be recognized");
+assert.strictEqual(piRes.isSessionId, true, "pi_... sets isSessionId flag true");
+assert.strictEqual(piRes.isEmail, false, "pi_... isEmail flag is false");
+
 const emailRes = main.parseOrderStatusQuery("customer@test.com");
 assert.ok(emailRes, "Email query must be recognized");
 assert.strictEqual(emailRes.isEmail, true, "isEmail flag is true");
@@ -370,6 +375,36 @@ const good = main.validateOrderLookup("  cs_live_abc123 ", " Savanna@Example.com
 assert.strictEqual(good.ok, true, "Both fields well-formed passes");
 assert.strictEqual(good.sessionId, "cs_live_abc123", "The reference is trimmed");
 assert.strictEqual(good.email, "Savanna@Example.com", "The email is trimmed (case left to Stripe)");
+
+assert.strictEqual(typeof main.isOrderReceiptId, "function", "isOrderReceiptId is exported");
+[
+  ["cs_live_a1B2c3D4", true],
+  ["cs_test_a1B2c3D4", true],
+  ["pi_3N8xYz2eZvKYlo2C0aBcDeFg", true],
+  ["pi_test_12345678", true],
+  ["  pi_test_12345678  ", true],
+  ["pi_", false],
+  ["pi_short", false],
+  ["pi_abc-12345678", false],
+  ["pi_abc 12345678", false],
+  ["YL-2026-0842", false],
+  ["", false]
+].forEach(([value, expected]) => {
+  assert.strictEqual(
+    main.isOrderReceiptId(value),
+    expected,
+    `isOrderReceiptId(${JSON.stringify(value)}) === ${expected}`
+  );
+});
+
+const goodPi = main.validateOrderLookup("  pi_test_express12345 ", " Savanna@Example.com ");
+assert.strictEqual(goodPi.ok, true, "Express Checkout pi_... reference and email pass");
+assert.strictEqual(goodPi.sessionId, "pi_test_express12345", "...and pi_... reference is trimmed");
+assert.strictEqual(goodPi.email, "Savanna@Example.com", "...and email is trimmed");
+
+const badPi = main.validateOrderLookup("pi_short", "savanna@example.com");
+assert.strictEqual(badPi.ok, false, "Too-short pi_... reference is refused");
+assert.strictEqual(badPi.field, "reference", "...pointing at the reference field");
 
 // 8-character short order numbers (with or without #, any case) are accepted alongside cs_ references.
 const shortWithHash = main.validateOrderLookup("  #A1B2C3D4 ", "savanna@example.com");
@@ -1005,6 +1040,29 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     ctx2.timeline.textContent,
     "",
     "?session_id= pre-fills but never auto-submits"
+  );
+  assert.strictEqual(pageFetch.calls.length, 0, "...and spends no request on load");
+
+  ctx2 = freshPageWith("?session_id=pi_test_express12345");
+  assert.strictEqual(
+    ctx2.input.value,
+    "pi_test_express12345",
+    "?session_id=pi_... pre-fills the reference"
+  );
+  assert.strictEqual(
+    ctx2.details.open,
+    true,
+    "?session_id=pi_... automatically expands the receipt lookup panel"
+  );
+  assert.strictEqual(
+    ctx2.email.value,
+    undefined,
+    "...and leaves the email for the visitor to type"
+  );
+  assert.strictEqual(
+    ctx2.timeline.textContent,
+    "",
+    "?session_id=pi_... pre-fills but never auto-submits"
   );
   assert.strictEqual(pageFetch.calls.length, 0, "...and spends no request on load");
 

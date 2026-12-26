@@ -2736,10 +2736,22 @@
         }
         var canSave = !!(prod && it.id !== GIFT_CARD_ID && it.id !== "custom-box");
         var saveLbl = canSave ? tr("cart.saveForLater", null, "Save for later") : "";
+        var activeLang =
+          typeof window !== "undefined" &&
+          window.YL_TRANSLATOR &&
+          typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+            ? window.YL_TRANSLATOR.getCurrentLanguage()
+            : "en";
+        var saveLocalizedAttr =
+          activeLang && activeLang !== "en"
+            ? ' data-yl-localized="' + escapeAttr(activeLang) + '"'
+            : "";
         var saveBtnHTML = canSave
           ? '<button type="button" class="yl-cart-save-btn" data-cart-action="save" data-key="' +
             escapeAttr(key) +
-            '" aria-label="' +
+            '"' +
+            saveLocalizedAttr +
+            ' aria-label="' +
             escapeAttr(saveLbl + ": " + it.name) +
             '">' +
             escapeHtml(saveLbl) +
@@ -3837,8 +3849,10 @@
       '<p class="yl-cart-upsell-title">' +
       cartSvg("star", 12, "yl-icon") +
       " You Might Also Like</p>" +
+      '<div class="yl-cart-upsell-track">' +
       '<div class="yl-cart-upsell-list">' +
       cards +
+      "</div>" +
       "</div>" +
       "</div>"
     );

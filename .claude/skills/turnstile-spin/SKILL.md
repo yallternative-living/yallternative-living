@@ -18,11 +18,6 @@ Read the reference for the existing frontend when wiring the integration:
 | Frontend | Reference |
 |---|---|
 | Vanilla HTML | [vanilla-html](references/vanilla-html.md) |
-| Next.js App Router | [nextjs-app](references/nextjs-app.md) |
-| Next.js Pages Router | [nextjs-pages](references/nextjs-pages.md) |
-| Astro | [astro](references/astro.md) |
-| SvelteKit | [sveltekit](references/sveltekit.md) |
-| Hugo | [hugo](references/hugo.md) |
 
 ## When to load this skill
 

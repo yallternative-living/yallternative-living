@@ -1,16 +1,51 @@
 # `workers/state/` — server-side state for the shop
 
-Six small ES modules that give the Worker the things a static site plus Stripe
-cannot provide on their own: a gift-card balance that cannot be spent twice, a
-webhook that runs exactly once, a points ledger the customer does not own, a
-rate limiter, single-use email tokens, and a real order lookup.
+> **Ownership boundary:** This file is the single source of truth for the
+> **`workers/state/` module inventory and per-module storage contracts**. For
+> the HTTP route table, environment variables, secrets, and deployment checklist
+> see [`workers/README.md`](../README.md); for system architecture, design
+> trade-offs, and free-plan budgets see
+> [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md).
 
-All state modules are fully wired into `checkout.js` and active in production.
-See [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md) for the architecture, the
-free-plan budget and operational details. This file is the module contract.
+23 small ES modules that give the Worker the server-side state a static site
+plus Stripe cannot provide on their own: strongly consistent gift-card balances,
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 15` across 24 tables
+in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
+sync, order history, claims and change requests, retention/automation tables,
+and resilient cached reads of the storefront's own JSON data.
 
-Run the tests with `node scripts/worker-state.test.js` (no network, no
-`wrangler`; D1 and Durable Object SQLite are emulated on `node:sqlite`).
+All state modules are wired into `workers/checkout.js` (and `workers/routes/*`)
+and active in production. Run the core state tests with
+`node scripts/worker-state.test.js` (no network, no `wrangler`; D1 and Durable
+Object SQLite are emulated on `node:sqlite`).
+
+## Module inventory (23 modules)
+
+| Module | Backing store | Responsibility |
+| --- | --- | --- |
+| `analytics-sends.js` | D1 (`analytics_sends`) | Permanent per-session claim preventing duplicate Umami revenue reporting |
+| `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel and shipping-address edit requests (`YL-CR-...`) |
+| `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
+| `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
+| `gift-card-ledger.js` | Durable Object (`GiftCardLedger`) | Serialised per-code gift-card balance, 24h holds, commits, releases, and audit |
+| `inventory.js` | D1 (`inventory`, `inventory_holds`) | Live product/option/ticket stock counts, 35m checkout holds, and 14d async holds |
+| `job-state.js` | D1 (`job_state`) | Daily/monthly cron markers (`nyClock`) and transient D1 retry helpers |
+| `loyalty.js` | D1 (`loyalty_ledger`) | Append-only Alt-Points ledger with atomic balance-checked debits |
+| `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
+| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 15`, 24 tables) |
+| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
+| `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
+| `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks promo-code holds/commits when stacked with gift cards in ephemeral coupons |
+| `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
+| `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
+| `retention.js` | D1 (6 retention tables) | Order signals, delayed email queue, suppression list, contacts, birthday club, welcome codes |
+| `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, and `events.json` |
+| `site-fetch.js` | Stateless (Fetch + CF cache) | 5-minute cached storefront JSON fetch with one 200ms retry on network/5xx blips |
+| `square-sync.js` | D1 (`square_sales`, `square_catalog`) | SKU-to-product mapping, crash-safe Square order claims, and pushed-count tracking |
+| `stock-units.js` | Stateless | Shared rule for product-wide vs per-option (`<id>::<option>`) stock unit IDs |
+| `stripe-orders.js` | Stripe API | Sanitised single-order lookup verified by matching `customer_details.email` |
+| `tickets.js` | Stateless | Converts CMS workshops (`events.json`) into tracked `ticket-<id>` catalog entries |
+| `webhook-events.js` | D1 (`webhook_events`) | Exactly-once claim/done/release lifecycle for Stripe and Square webhooks |
 
 ---
 
@@ -77,8 +112,8 @@ from it and reports drift.
 **Transport.** The class exposes `fetch()` and dispatches `POST /<method>` to
 the method of that name (allowlisted). It is deliberately _not_ `extends
 DurableObject`, because `cloudflare:workers` cannot be imported by the Node test
-harness. If phase B prefers RPC, change the class declaration and drop the
-`fetch` dispatcher — the method signatures are identical.
+harness. If this layer ever switches to RPC, change the class declaration and
+drop the `fetch` dispatcher — the method signatures are identical.
 
 ## `webhook-events.js` — D1, exactly-once
 
@@ -209,26 +244,189 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (transcribed into `SCHEMA_STATEMENTS`, because a
-Worker cannot read files at runtime). Guarded twice: a `schema_version` row and
-an isolate-level memo, so the steady state is zero queries. Every statement is
+Applies `workers/schema.sql` (`SCHEMA_VERSION = 15`, 24 tables, transcribed into
+`SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
+files at runtime). Guarded twice: a `schema_version` row and an isolate-level
+memo, so the steady state is zero queries. Every statement is
 `CREATE … IF NOT EXISTS`. `scripts/worker-state.test.js` fails if `schema.sql`
 and `SCHEMA_STATEMENTS` ever declare different tables or indexes.
 
 ---
 
-## Phase B checklist
+## `inventory.js` — D1, live stock & checkout holds
 
-1. Export the DO classes from the entrypoint (`workers/checkout.js`):
-   ```js
-   export { GiftCardLedger } from "./state/gift-card-ledger.js";
-   export { RateLimitCounter } from "./state/rate-limit.js";
-   ```
-2. Uncomment the four blocks at the foot of `workers/wrangler.toml` **in the same
-   commit** — a DO binding whose class the entrypoint does not export is a hard
-   deploy failure.
-3. `npx wrangler d1 create yallternative-state`, paste the id, then
-   `npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql`.
-4. Add the `MAGIC_LINK_SECRET` secret.
-5. Route the four Netlify functions through the Worker as described in
-   `docs/STATE-LAYER.md`.
+Manages `inventory` and `inventory_holds` so online checkouts, webhooks, and
+Square POS sales count down one authoritative shelf.
+
+- **Key exports:** `syncInventory`, `syncFromCatalog`, `readAvailability`,
+  `availableCounts`, `reserveInventory`, `commitInventory`, `releaseInventory`,
+  `restockInventory`, `awaitDelayedPayment`, `sweepStaleHolds`, `deductOnHand`,
+  `addOnHand`, `inventorySnapshot`, `InventoryError`.
+- **Contract:** Seeds rows from `products.json` (`seed_stock`) and re-seeds when
+  the CMS count changes (guarded by `catalogFetchedAt` so stale caches cannot
+  roll back an owner edit). Standard checkout holds expire after 35 minutes
+  (`HOLD_TTL_MS`); delayed-payment methods extend to 14 days
+  (`ASYNC_PAYMENT_HOLD_MS`). `deductOnHand` never drops below `reserved` or 0.
+
+## `stock-units.js` — stateless, product vs per-option stock units
+
+Defines the single rule shared across the Worker, `scripts/build-site-data.js`,
+and `assets/js/cart.js` (asserted together by `scripts/stock-units.test.js`).
+
+- **Key exports:** `UNIT_SEPARATOR` (`"::"`), `optionKey`, `unitId`,
+  `splitUnitId`, `isOptionCounted`, `unitFor`, `unitsOf`, `productStock`,
+  `resolveUnit`.
+- **Contract:** A product is option-counted only when every option carries a
+  whole-number `stock`; each option then gets its own `<productId>::<optionKey>`
+  row in `inventory` and `square_catalog`, while product-level `stock` is
+  ignored.
+
+## `tickets.js` — stateless, workshop tickets as catalog entries
+
+Turns CMS workshops in `assets/data/events.json` (with price, spots, and no
+external ticket URL) into tracked `ticket-<workshopId>` entries so checkout,
+`/api/inventory`, and Square sync share one view of workshop seats.
+
+- **Key exports:** `TICKET_ID_PREFIX`, `workshopIdOf`, `easternToday`,
+  `sellsTicketsOnSite`, `ticketEntriesOf`.
+- **Contract:** Ticket rows are never marked untracked by `syncInventory`, so a
+  stale calendar or postponed workshop never wipes its seat count.
+
+## `square-sync.js` — D1, Square POS mapping & order claims
+
+Maintains `square_sales` (90-day retention) and `square_catalog` so in-person
+Square register sales and full refunds stay reconciled with the D1 inventory
+ledger.
+
+- **Key exports:** `resolveSku`, `expandLine`, `mergeLines`, `claimSquareSale`,
+  `applySquareSale`, `restockSquareSale`, `sweepSquareSales`,
+  `upsertCatalogRows`, `mappedRows`, `unmapStale`, `markPushed`.
+- **Contract:** Claims per Square **order** ID (not payment ID) using a
+  crash-safe `pending -> applied -> restocked` state machine so split-tender
+  payments and redeliveries move stock once.
+
+## `retention.js` — D1, retention & marketing state
+
+Owns D1 access for `order_signals`, `email_queue`, `email_suppression`,
+`email_contacts`, `birthday_club`, and `welcome_codes`.
+
+- **Key exports:** `hashEmail`, `unsubscribeId`, `unsubscribeToken`,
+  `verifyUnsubscribeToken`, `recordOrder`, `enqueueEmail`,
+  `rescheduleQueuedEmail`, `dueEmails`, `markEmailSent`, `markEmailSkipped`,
+  `markEmailFailed`, `sweepEmailQueue`, `suppressEmail`, `isSuppressed`,
+  `rememberContact`, `contactForUnsubId`, `saveBirthday`, `updateBirthday`,
+  `birthdaysOn`, `saveWelcomeCode`, `getWelcomeCode`.
+- **Contract:** Every write is idempotent by primary key, reads are indexed,
+  `email_queue` rows are swept after 90 days, and unsubscribe tokens carry an
+  HMAC-derived `unsub_id` with zero PII in URLs.
+
+## `restock-signups.js` — D1, back-in-stock notifications
+
+Backs `restock_signups` (keyed by `UNIQUE (product_id, variant, email)` since
+schema v11) for `POST /api/restock` and the hourly restock alert job.
+
+- **Key exports:** `RESTOCK_BATCH_LIMIT` (`50`), `addRestockSignup`,
+  `pendingRestockCounts`, `pendingRestockCountsFor`, `pendingRestockSignups`,
+  `markRestockNotified`.
+- **Contract:** `INSERT OR IGNORE` deduplicates repeat signups; `notified_at` is
+  set only after Resend accepts the email (or immediately for suppressed
+  addresses) so failures retry cleanly on the next tick.
+
+## `job-state.js` — D1, cron markers & transient D1 retries
+
+Owns `job_state` (once-per-day/month markers and owner-alert dedupe windows) and
+shared transient-D1 retry helpers.
+
+- **Key exports:** `D1_RETRY_ATTEMPTS`, `d1ErrorMessage`, `isTransientD1Error`,
+  `withD1Retry`, `getJobState`, `setJobState`, `nyClock`, `claimDaily`,
+  `claimMonthly`.
+- **Contract:** Retries only retryable D1 errors (timeouts, storage resets,
+  7500), never SQL syntax or constraint errors. `nyClock` anchors daily/monthly
+  jobs in `America/New_York`.
+
+## `analytics-sends.js` — D1, once-per-order revenue claims
+
+Owns `analytics_sends` (90-day retention) for server-side Umami `Order Paid`
+reporting.
+
+- **Key exports:** `ORDER_PAID`, `claimAnalyticsSend`, `releaseAnalyticsSend`,
+  `getAnalyticsSend`, `sweepAnalyticsSends`.
+- **Contract:** Claimed **before** the Umami POST and never released once
+  attempted (only released if `UMAMI_WEBSITE_ID` was unset), preventing webhook
+  retries from double-counting revenue.
+
+## `order-emails.js` — D1, transactional order email dedupe
+
+Owns `order_emails` (90-day retention) so the hourly ship-notice sweep tells
+each customer once even as it re-scans the last 45 days of PaymentIntents.
+
+- **Key exports:** `SHIP_NOTICE`, `orderEmailSent`, `recordOrderEmail`,
+  `sweepOrderEmails`.
+- **Contract:** Written **after** Resend accepts the message (the opposite of
+  `analytics-sends.js`), so a transient mail refusal retries on the next hour
+  while Resend's `Idempotency-Key` closes the concurrent-tick window.
+
+## `promo-redemptions.js` — D1, stacked promo-code redemption tracking
+
+Owns `promo_redemptions` so promo codes folded into ephemeral combined Stripe
+coupons alongside gift cards still enforce `max_redemptions` limits.
+
+- **Key exports:** `PROMO_HOLD_TTL_MS` (35m), `countPromoRedemptions`,
+  `isPromoExhaustedInD1`, `hasPromoRedemptionCap`, `reservePromoRedemption`,
+  `commitPromoRedemption`, `releasePromoRedemption`.
+- **Contract:** Counts committed plus non-stale active holds in D1 alongside
+  Stripe's own `times_redeemed`.
+
+## `claims.js` — D1, self-serve order claims
+
+Owns `order_claims` for `POST /api/orders/claims` (`damaged`, `wrong_item`,
+`exchange`).
+
+- **Key exports:** `CLAIM_TYPES`, `CLAIM_RESOLUTIONS`, `CLOSED_CLAIM_STATUSES`,
+  `findOrderForClaim`, `findActiveClaim`, `recordClaim`, `listClaimsForOrders`.
+- **Contract:** Keyed by `YL-RC-XXXX-XXXX` and linked to `orders.session_id` +
+  `orders.email_hash`; raw photo bytes and raw email addresses are never stored
+  in D1.
+
+## `change-requests.js` — D1, pre-fulfillment order change requests
+
+Owns `order_change_requests` for `POST /api/orders/change-request`
+(`cancel_order`, `edit_address`).
+
+- **Key exports:** `CHANGE_REQUEST_TYPES`, `CLOSED_CHANGE_REQUEST_STATUSES`,
+  `findOrderForChangeRequest`, `findActiveChangeRequest`, `recordChangeRequest`,
+  `listChangeRequestsForOrders`, `listOpenChangeRequestsBySessions`.
+- **Contract:** Stores only non-PII structured metadata keyed by
+  `YL-CR-XXXX-XXXX`; replacement street addresses and raw emails are sent solely
+  in the shop email and never persisted in D1.
+
+## `crypto.js` — stateless, shared WebCrypto primitives
+
+Provides one audited implementation of HMAC signing, constant-time comparisons,
+and binary encoding shared across state and route modules.
+
+- **Key exports:** `MIN_SECRET_LENGTH` (`16`), `isUsableSecret`, `hmacSha256`,
+  `timingSafeEqualStrings`, `timingSafeEqualBytes`, `bytesToBase64Url`,
+  `bytesToHex`, `hexToBytes`.
+
+## `site-fetch.js` — stateless, resilient cached storefront fetches
+
+Fetches static storefront JSON (`products.json`, `events.json`, `content.json`)
+with Cloudflare 5-minute edge caching and one 200ms retry on network errors or
+5xx responses.
+
+- **Key exports:** `SITE_FETCH_RETRY_DELAY_MS` (`200`), `fetchSiteFile`,
+  `fetchCachedSiteResponse`, `responseServedAt`.
+- **Contract:** Never retries 4xx answers; exposes `responseServedAt` (from the
+  `Date` header) so `inventory.js` can guard against stale-cache reseeds.
+
+## `site-data.js` — cached HTTP, non-money-path catalog & settings
+
+Wraps `site-fetch.js` for non-money-path callers (retention, alerts, Square
+sync, `/api/inventory`) to read `products.json`, `content.json`, and
+`events.json` (including workshop tickets via `tickets.js`).
+
+- **Key exports:** `DEFAULT_POINTS_PER_DOLLAR` (`1`), `loadSiteJson`,
+  `loadProductIndex`, `loadSiteSettings`, `loadPointsPerDollar`, `loadEvents`.
+- **Contract:** Degrades gracefully to empty indexes or documented defaults on
+  fetch errors so a static-origin blip never blocks webhooks or cron jobs.

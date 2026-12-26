@@ -139,18 +139,14 @@ function stopServer() {
 // -----------------------------------------------------------------------------
 function testGoogleMerchantJsonLd() {
   console.log("\n================================================================================");
-  console.log("VECTOR 1: R5 Structured Data -- shop.html ItemList + noindex PDP doorways");
+  console.log("VECTOR 1: R5 Structured Data -- indexable PDPs + lightweight shop.html ItemList");
   console.log("================================================================================");
 
-  /* This vector used to walk all 19 products/*.html and validate a full
-     Product + Offer + BreadcrumbList payload on each. Those pages also
-     canonicalised to shop.html, sat outside sitemap.xml and redirected on
-     load, so the rich data lived on 19 doorway pages and no rich result ever
-     appeared (audit H-15). The structured data now lives on shop.html, the
-     page that is actually indexed, and the PDPs are explicitly noindex with
-     no JSON-LD at all. Both halves are asserted: a PDP that starts emitting
-     schema again is a regression, and so is a shop ItemList that loses its
-     offers. */
+  /* Every products/*.html page is a real, indexable, self-canonical PDP
+     carrying its own Product or ProductGroup + BreadcrumbList JSON-LD.
+     shop.html carries a lightweight URL-only ItemList of ListItem entries
+     (position, url, name) pointing to those canonical product pages without
+     embedding Product, Offer, AggregateRating, or Review graphs. */
 
   const productsDir = path.join(ROOT, "products");
   const htmlFiles = fs.readdirSync(productsDir).filter((f) => f.endsWith(".html"));
@@ -181,7 +177,12 @@ function testGoogleMerchantJsonLd() {
       Array.isArray(rawProd.variants.options) &&
       rawProd.variants.options.filter((o) => o && o.label).length > 1
     );
-    const expectedType = isMultiVariant ? "ProductGroup" : "Product";
+    const isProductGroup =
+      isMultiVariant &&
+      String((rawProd.variants && rawProd.variants.name) || "")
+        .trim()
+        .toLowerCase() !== "amount";
+    const expectedType = isProductGroup ? "ProductGroup" : "Product";
     const jsonLdRegex = /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi;
     const blocks = content.match(jsonLdRegex) || [];
     const types = blocks.map((b) => {
@@ -223,7 +224,7 @@ function testGoogleMerchantJsonLd() {
     }
   });
 
-  // ---- shop.html: the one indexed page, carrying the whole catalogue ----
+  // ---- shop.html: lightweight URL-only ItemList pointing to canonical PDPs ----
   const shopHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
   const shopBlocks =
     shopHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
@@ -252,54 +253,34 @@ function testGoogleMerchantJsonLd() {
       `shop.html ItemList covers all ${productsData.length} products (found ${itemList.itemListElement.length})`
     );
 
-    const bySku = new Map(
-      itemList.itemListElement
-        .filter((e) => e && e.item && e.item.sku)
-        .map((e) => [e.item.sku, e.item])
+    const byUrl = new Map(
+      itemList.itemListElement.filter((e) => e && typeof e.url === "string").map((e) => [e.url, e])
     );
 
-    productsData.forEach((prod) => {
-      const item = bySku.get(prod.id);
-      if (!item) {
-        assert(false, `[shop.html] ItemList has an entry for ${prod.id}`);
+    productsData.forEach((prod, idx) => {
+      const expectedUrl = `https://yallternativeliving.com/products/${prod.id}.html`;
+      const entry = byUrl.get(expectedUrl);
+      if (!entry) {
+        assert(false, `[shop.html] ItemList has a ListItem entry for ${prod.id}`);
         return;
       }
 
-      assert(item["@type"] === "Product", `[shop.html] ${prod.id} entry is a Product`);
-      assert(item.name === prod.name, `[shop.html] ${prod.id} name matches products.json`);
+      assert(entry["@type"] === "ListItem", `[shop.html] ${prod.id} entry is a ListItem`);
       assert(
-        validUrlRegex.test(item.url) && item.url.endsWith(`/products/${prod.id}.html`),
-        `[shop.html] ${prod.id} url is the product page (${item.url})`
+        entry.position === idx + 1,
+        `[shop.html] ${prod.id} position is ${idx + 1} (got ${entry.position})`
       );
-
-      const offers = item.offers;
-      assert(Boolean(offers), `[shop.html] ${prod.id} carries an offer`);
-      if (!offers) return;
-
-      const isAggregate = offers["@type"] === "AggregateOffer";
-      const price = isAggregate ? offers.lowPrice : offers.price;
+      assert(entry.name === prod.name, `[shop.html] ${prod.id} name matches products.json`);
       assert(
-        isAggregate || offers["@type"] === "Offer",
-        `[shop.html] ${prod.id} offer is Offer or AggregateOffer (${offers["@type"]})`
+        validUrlRegex.test(entry.url) && entry.url === expectedUrl,
+        `[shop.html] ${prod.id} url is the canonical product page (${entry.url})`
       );
       assert(
-        typeof price === "string" && /^\d+\.\d{2}$/.test(price),
-        `[shop.html] ${prod.id} offer carries a price (${price})`
-      );
-      assert(offers.priceCurrency === "USD", `[shop.html] ${prod.id} offer is priced in USD`);
-
-      let expectedAvailability = "https://schema.org/InStock";
-      if (prod.inStock === false || prod.stock === 0) {
-        expectedAvailability = "https://schema.org/OutOfStock";
-      } else if (prod.comingSoon === true) {
-        /* OutOfStock, not PreOrder: nothing coming-soon is orderable, only
-           waitlistable (2026-09-02 live audit, M-5). */
-        expectedAvailability = "https://schema.org/OutOfStock";
-      }
-      assert(
-        offers.availability === expectedAvailability,
-        `[shop.html] ${prod.id} availability is derived from the catalogue flags ` +
-          `(${offers.availability}, expected ${expectedAvailability})`
+        entry.item === undefined &&
+          entry.offers === undefined &&
+          entry.aggregateRating === undefined &&
+          entry.review === undefined,
+        `[shop.html] ${prod.id} ListItem has no embedded Product, Offer, AggregateRating, or Review fields`
       );
     });
   }
@@ -314,7 +295,6 @@ function testGoogleMerchantJsonLd() {
 // runs in the page rather than in Node. Declaring those three names is the
 // correct fix; a file-wide `eslint-disable no-undef` would also silence a real
 // typo in the Node half of this suite (VECTOR 1 runs entirely in Node).
-/* global document, window */
 async function testRitualInteractivity() {
   console.log("\n================================================================================");
   console.log("VECTOR 2 & 3: R2 'Complete the Ritual' PDP Checkbox & Cart Synchronization");

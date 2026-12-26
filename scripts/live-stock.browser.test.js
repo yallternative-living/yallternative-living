@@ -1,4 +1,3 @@
-/* global window, document */
 /**
  * @fileoverview The live count, the cart and search telling one story, in a
  * real browser. From the live audit of 2026-12-11, when Cream Deodorant had
