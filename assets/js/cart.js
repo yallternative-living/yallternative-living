@@ -3832,8 +3832,10 @@
       '<p class="yl-cart-upsell-title">' +
       cartSvg("star", 12, "yl-icon") +
       " You Might Also Like</p>" +
+      '<div class="yl-cart-upsell-track">' +
       '<div class="yl-cart-upsell-list">' +
       cards +
+      "</div>" +
       "</div>" +
       "</div>"
     );
