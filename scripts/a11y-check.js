@@ -617,6 +617,7 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "products/*.html [light] {cart drawer open @390}": 11,
   "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
   "products/miracle-balm.html [light] {cart drawer open @390}": 11,
+
   /* Measured on 390x844 with #wishDrawer open and one saved item: 5 nodes in
      both themes (color-contrast including the new .wish-share-btn / variant
      label, label-content-name-mismatch on the × close glyph, and
