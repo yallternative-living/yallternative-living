@@ -2093,6 +2093,208 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview computes bundle savings from set price and constituent products instead of backup discountPercent",
+  () => {
+    resetCatalogData();
+    const bundles = [
+      {
+        name: "Starter Self-Care Set",
+        price: 40,
+        discountPercent: 10,
+        productIds: ["salve-18", "scrub-14", "spray-12"] // sum = 44 -> 9%
+      },
+      {
+        name: "Bourbon and Grit Set",
+        price: 23,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> 12%
+      },
+      {
+        name: "Night Ritual Set",
+        price: 34,
+        discountPercent: 10,
+        productIds: ["sleep-18", "shea-20"] // sum = 38 -> 11%
+      },
+      {
+        name: "On-Sale Component Bundle",
+        price: 40,
+        discountPercent: 10,
+        productIds: ["sale-item-orig-20", "butter-24"] // originalPrice 20 + 24 = 44 -> 9%
+      },
+      {
+        name: "Equal Price Bundle",
+        price: 26,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> 0% (omit)
+      },
+      {
+        name: "Overpriced Bundle",
+        price: 30,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> negative (omit)
+      },
+      {
+        name: "Rounds To Zero Bundle",
+        price: 999,
+        discountPercent: 10,
+        productIds: ["luxury-1000"] // 0.1% rounds to 0% (omit)
+      },
+      {
+        name: "Unresolved Product Explicit Price",
+        price: 34,
+        discountPercent: 10,
+        productIds: ["salve-18", "missing-id"] // explicit $34.00, omit Save
+      },
+      {
+        name: "Unset Price Fallback Discount",
+        price: "",
+        discountPercent: 15,
+        productIds: ["beard-12", "scrub-14"] // fallback Save 15%
+      },
+      {
+        name: "Unset Price Zero Discount",
+        price: null,
+        discountPercent: 0,
+        productIds: ["beard-12", "scrub-14"] // omit Save
+      }
+    ];
+
+    const inst = new StoreConfigPreview({ entry: { data: { bundles } } });
+    inst.componentDidMount();
+
+    // Before catalog loads: explicit-price bundle keeps price badge and omits Save X%
+    const beforeCards = findNodesByClass(inst.render(), "cms-mini-card");
+    const beforeStarterMeta = extractText(
+      findNodesByClass(beforeCards[0], "cms-mini-card-meta")[0]
+    );
+    const beforeStarterPrice = extractText(findNodesByClass(beforeCards[0], "price")[0]);
+    assert.strictEqual(beforeStarterPrice, "$40.00", "Explicit price renders before catalog loads");
+    assert(
+      !beforeStarterMeta.includes("Save"),
+      `Explicit-price bundle must omit Save label before catalog loads, got: ${beforeStarterMeta}`
+    );
+
+    // Load catalog data
+    setCatalogData({
+      products: [
+        { id: "salve-18", name: "Salve", price: 18 },
+        { id: "scrub-14", name: "Scrub", price: 14 },
+        { id: "spray-12", name: "Spray", price: 12 },
+        { id: "beard-12", name: "Beard Salve", price: 12 },
+        { id: "sleep-18", name: "Sleep Salve", price: 18 },
+        { id: "shea-20", name: "Shea Butter", price: 20 },
+        { id: "sale-item-orig-20", name: "On-Sale Salve", price: 16, originalPrice: 20 },
+        { id: "butter-24", name: "Body Butter", price: 24 },
+        { id: "luxury-1000", name: "Luxury Item", price: 1000 }
+      ]
+    });
+
+    const cards = findNodesByClass(inst.render(), "cms-mini-card");
+    const cardMeta = (idx) => extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
+    const cardPrice = (idx) => {
+      const nodes = findNodesByClass(cards[idx], "price");
+      return nodes.length ? extractText(nodes[0]) : null;
+    };
+
+    assert.strictEqual(cardMeta(0), "3 items · Save 9%", "40 vs 44 shows Save 9%, not backup 10%");
+    assert.strictEqual(
+      cardMeta(1),
+      "2 items · Save 12%",
+      "23 vs 26 shows Save 12%, not backup 10%"
+    );
+    assert.strictEqual(
+      cardMeta(2),
+      "2 items · Save 11%",
+      "34 vs 38 shows Save 11%, not backup 10%"
+    );
+    assert.strictEqual(
+      cardMeta(3),
+      "2 items · Save 9%",
+      "On-sale component uses originalPrice || price (40 vs 44 -> Save 9%)"
+    );
+    assert.strictEqual(cardPrice(4), "$26.00", "Equal-price bundle still renders explicit price");
+    assert.strictEqual(cardMeta(4), "2 items", "price === fullPrice omits Save label");
+    assert.strictEqual(cardPrice(5), "$30.00", "Overpriced bundle still renders explicit price");
+    assert.strictEqual(cardMeta(5), "2 items", "price > fullPrice omits Save label");
+    assert.strictEqual(cardPrice(6), "$999.00", "Sub-0.5% discount bundle still renders price");
+    assert.strictEqual(cardMeta(6), "1 item", "Savings rounding to 0% omits Save label");
+    assert.strictEqual(
+      cardPrice(7),
+      "$34.00",
+      "Unresolved product with explicit price still renders price"
+    );
+    assert.strictEqual(
+      cardMeta(7),
+      "2 items",
+      "Unresolved product with explicit price omits Save label instead of using backup discountPercent"
+    );
+    assert.strictEqual(cardPrice(8), "$22.10", "Unset price computes fallback discounted price");
+    assert.strictEqual(
+      cardMeta(8),
+      "2 items · Save 15%",
+      "Unset price falls back to discountPercent for Save label"
+    );
+    assert.strictEqual(cardMeta(9), "2 items", "Unset price with 0% discount omits Save label");
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "StoreConfigPreview bundle savings parity across live bundles in assets/data/catalog-config.json",
+  () => {
+    resetCatalogData();
+    const catalogConfig = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+    );
+    const catalogProducts = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+    );
+    const liveBundles = Array.isArray(catalogConfig.bundles) ? catalogConfig.bundles : [];
+    assert(liveBundles.length > 0, "Expected live bundles in catalog-config.json");
+
+    setCatalogData({
+      products: catalogProducts.products,
+      catalogConfig
+    });
+
+    const prodMap = new Map(catalogProducts.products.map((p) => [p.id, p]));
+    const inst = new StoreConfigPreview({ entry: { data: catalogConfig } });
+    const cards = findNodesByClass(inst.render(), "cms-mini-card");
+    assert.strictEqual(
+      cards.length,
+      liveBundles.length,
+      "Every live bundle renders a preview card"
+    );
+
+    liveBundles.forEach((b, idx) => {
+      const meta = extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
+      const fullPrice = (b.productIds || []).reduce((sum, id) => {
+        const p = prodMap.get(id);
+        return sum + (p ? Number(p.originalPrice) || Number(p.price) : 0);
+      }, 0);
+      const hasSetPrice = typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0;
+      const expectedSavings = hasSetPrice
+        ? fullPrice > b.price
+          ? Math.round(((fullPrice - b.price) / fullPrice) * 100)
+          : 0
+        : Math.round(Math.max(0, Math.min(99, Number(b.discountPercent) || 0)));
+      if (expectedSavings > 0) {
+        assert(
+          meta.includes(`Save ${expectedSavings}%`),
+          `Live bundle ${b.id} must show Save ${expectedSavings}%, got: ${meta}`
+        );
+      } else {
+        assert(!meta.includes("Save"), `Live bundle ${b.id} must omit Save label, got: ${meta}`);
+      }
+    });
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
   () => {
     resetCatalogData();
