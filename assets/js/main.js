@@ -6803,9 +6803,9 @@
               (i === 0 ? ' aria-current="true"' : "") +
               ' aria-label="Go to slide ' +
               (i + 1) +
-              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide" data-i18n-vars="' +
               i18nVarsAttr({ n: i + 1 }) +
-              ' data-index="' +
+              '" data-index="' +
               i +
               '"></button>'
             );
@@ -6821,9 +6821,9 @@
         btnContainer.style.textAlign = "center";
         btnContainer.style.marginTop = "32px";
         btnContainer.innerHTML =
-          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups" data-i18n-vars="' +
           i18nVarsAttr({ count: sortedPast.length }) +
-          ">See All Past Pop-ups (" +
+          '">See All Past Pop-ups (' +
           sortedPast.length +
           ")</button>";
         pastEl.appendChild(btnContainer);
@@ -8213,7 +8213,9 @@
           '" data-item-categories="workshops"' +
           (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
           (priceText
-            ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
+            ? ' data-i18n-tpl="tpl.buyTickets" data-i18n-vars="' +
+              i18nVarsAttr({ price: priceText }) +
+              '"'
             : "") +
           ">Buy Tickets — " +
           priceText +
@@ -8228,9 +8230,9 @@
           attrEsc(ticket.ticketUrl) +
           '" target="_blank" rel="noopener noreferrer">' +
           (priceText
-            ? '<span data-i18n-tpl="tpl.getTickets"' +
+            ? '<span data-i18n-tpl="tpl.getTickets" data-i18n-vars="' +
               i18nVarsAttr({ price: priceText }) +
-              ">Get Tickets — " +
+              '">Get Tickets — ' +
               priceText +
               "</span>"
             : "Get Tickets") +
@@ -8597,15 +8599,15 @@
           attrEsc(gMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle"' +
+          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
+          '">Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
           attrEsc(appleMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple"' +
+          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
+          '">Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
       (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
       (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
       ticket.info +
