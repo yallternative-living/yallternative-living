@@ -3049,6 +3049,265 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ Gift card option labels and Square SKUs validation verified");
+  // ---------------------------------------------------------------------------
+  // 21. Unified media validation: pre-save image paths, library accept, publish
+  // ---------------------------------------------------------------------------
+  console.log("--- 21. Unified media validation (preSave, config.yml, cms-publish.yml) ---");
+  {
+    const EXPECTED_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
+    const parsedConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const mediaLibCfg =
+      parsedConfig &&
+      parsedConfig.media_libraries &&
+      parsedConfig.media_libraries.default &&
+      parsedConfig.media_libraries.default.config;
+    assert.strictEqual(
+      mediaLibCfg && mediaLibCfg.accept,
+      EXPECTED_ACCEPT,
+      "admin/config.yml media_libraries.default.config.accept must match the field-level accept filter"
+    );
+    assert.strictEqual(
+      mediaLibCfg &&
+        mediaLibCfg.transformations &&
+        mediaLibCfg.transformations.raster_image &&
+        mediaLibCfg.transformations.raster_image.format,
+      "webp",
+      "admin/config.yml must preserve browser-side raster_image -> webp conversion"
+    );
+
+    // Valid image paths (with or without leading slash, including numeric-suffix WebP)
+    for (const validPath of [
+      "assets/img/beard-salve.jpg",
+      "/assets/img/beard-salve.jpeg",
+      "assets/img/logo.png",
+      "/assets/img/img-480.webp",
+      "/assets/img/hero-800.webp",
+      "/assets/img/photo-jpg-192.webp",
+      ""
+    ]) {
+      assert.strictEqual(
+        rules.validateImagePath(validPath, "Main photo", "image").length,
+        0,
+        "Expected valid image path to pass: " + JSON.stringify(validPath)
+      );
+    }
+
+    // Disallowed extensions (.gif, .svg, .avif, .pdf, no extension)
+    for (const badExtPath of [
+      "/assets/img/anim.gif",
+      "assets/img/vector.svg",
+      "/assets/img/modern.avif",
+      "/assets/img/doc.pdf",
+      "/assets/img/no-extension"
+    ]) {
+      const issues = rules.validateImagePath(badExtPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + badExtPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-extension");
+      assert.strictEqual(issues[0].severity, "error");
+      assert(
+        !/qa-check|optimize-images|cms-publish|\\\./i.test(issues[0].message + " " + issues[0].fix),
+        "Error message must be plain English without internal script names or regexes"
+      );
+    }
+
+    // Unconverted HEIC/HEIF
+    for (const heicPath of ["/assets/img/IMG_1234.heic", "/assets/img/IMG_1234.HEIF"]) {
+      const issues = rules.validateImagePath(heicPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + heicPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-heic");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // Uppercase allowed extensions must be blocked to match cms-publish.yml lowercase allow-list
+    for (const upperPath of ["/assets/img/IMG_1234.JPG", "assets/img/photo.WEBP"]) {
+      const issues = rules.validateImagePath(upperPath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + upperPath);
+      assert.strictEqual(issues[0].ruleId, "media-image-extension-case");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // Paths outside /assets/img/ (external URL, subfolder, traversal, img-optimized)
+    for (const outsidePath of [
+      "https://example.com/photo.jpg",
+      "//assets/img/photo.jpg",
+      "/assets/img/nested/photo.jpg",
+      "/assets/img/../photo.jpg",
+      "/assets/img-optimized/photo-480.webp",
+      "/assets/other/photo.jpg"
+    ]) {
+      const issues = rules.validateImagePath(outsidePath, "Main photo", "image");
+      assert.strictEqual(issues.length, 1, "Expected 1 error for " + outsidePath);
+      assert.strictEqual(issues[0].ruleId, "media-image-path");
+      assert.strictEqual(issues[0].severity, "error");
+    }
+
+    // validateEntry blocks invalid images across all image-bearing CMS targets
+    const prodBadImg = rules.validateEntry(
+      "products",
+      {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 18,
+        image: "/assets/img/hero-800.webp",
+        images: [{ photo: "/assets/img/bad.gif" }],
+        ingredients: ["Shea butter"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(prodBadImg.valid, false, "Product gallery .gif must fail validateEntry");
+    assert(
+      prodBadImg.errors.some(
+        (e) => e.ruleId === "media-image-extension" && e.fieldPath === "images.0.photo"
+      ),
+      "Product gallery .gif error must report images.0.photo"
+    );
+
+    const journalBadImg = rules.validateEntry("journal", {
+      slug: "test-post",
+      title: "Test Post",
+      image: "/assets/img/raw.heic"
+    });
+    assert.strictEqual(journalBadImg.valid, false, "Journal .heic image must fail validateEntry");
+    assert(journalBadImg.errors.some((e) => e.ruleId === "media-image-heic"));
+
+    const eventsBadImg = rules.validateEntry("events", {
+      upcoming: [{ title: "Market", image: "/assets/img/sub/flyer.jpg" }],
+      workshops: [{ title: "Balm Class", image: "/assets/img/ticket.svg" }]
+    });
+    assert.strictEqual(eventsBadImg.valid, false, "Events invalid images must fail validateEntry");
+    assert(
+      eventsBadImg.errors.some(
+        (e) => e.ruleId === "media-image-path" && e.fieldPath === "upcoming.0.image"
+      ) &&
+        eventsBadImg.errors.some(
+          (e) => e.ruleId === "media-image-extension" && e.fieldPath === "workshops.0.image"
+        ),
+      "Events validation must catch both upcoming and workshop invalid images"
+    );
+
+    const reviewsBadImg = rules.validateEntry("reviews", {
+      reviews: [{ name: "Alex", photos: [{ photo: "/assets/img/review.avif" }] }]
+    });
+    assert.strictEqual(reviewsBadImg.valid, false, "Review .avif photo must fail validateEntry");
+
+    const contentBadImg = rules.validateEntry("content", {
+      home: { heroImage: "https://cdn.example.com/hero.jpg" }
+    });
+    assert.strictEqual(
+      contentBadImg.valid,
+      false,
+      "Content external heroImage URL must fail validateEntry"
+    );
+
+    const socialBadImg = rules.validateEntry("socialFeed", {
+      posts: [{ id: "ugc-1", image: "/assets/img/post.gif" }]
+    });
+    assert.strictEqual(socialBadImg.valid, false, "Social feed .gif must fail validateEntry");
+
+    // Pre-save hook in admin/cms-labels.js blocks Save and populates banner
+    const mockBanner = {
+      hidden: true,
+      innerHTML: "",
+      textContent: "",
+      children: [],
+      setAttribute() {},
+      removeAttribute() {},
+      appendChild(child) {
+        this.children.push(child);
+      },
+      querySelector() {
+        return null;
+      }
+    };
+    let preSaveBlocked = false;
+    let preSaveErrorMsg = "";
+    try {
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            slug: "test-salve",
+            data: {
+              id: "test-salve",
+              name: "Test Salve",
+              category: "salves",
+              price: 18,
+              image: "/assets/img/bad-upload.svg",
+              ingredients: ["Shea butter"]
+            }
+          }
+        },
+        {
+          context: SAMPLE_CONTEXT,
+          banner: mockBanner,
+          hash: "#/collections/products/entries/test-salve"
+        }
+      );
+    } catch (err) {
+      preSaveBlocked = true;
+      preSaveErrorMsg = err.message;
+    }
+    assert.strictEqual(
+      preSaveBlocked,
+      true,
+      "handlePreSaveValidate must block Save when an entry references a .svg image"
+    );
+    assert(
+      preSaveErrorMsg.includes("Save blocked") && preSaveErrorMsg.includes("unsupported file type"),
+      "Pre-save error must explain unsupported file type in plain English: " + preSaveErrorMsg
+    );
+
+    // Numeric-suffix .webp passes preSave cleanly
+    let numericPreSavePassed = true;
+    try {
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            slug: "test-salve",
+            data: {
+              id: "test-salve",
+              name: "Test Salve",
+              category: "salves",
+              price: 18,
+              image: "/assets/img/img-480.webp",
+              ingredients: ["Shea butter"]
+            }
+          }
+        },
+        {
+          context: SAMPLE_CONTEXT,
+          banner: mockBanner,
+          hash: "#/collections/products/entries/test-salve"
+        }
+      );
+    } catch {
+      numericPreSavePassed = false;
+    }
+    assert.strictEqual(
+      numericPreSavePassed,
+      true,
+      "handlePreSaveValidate must allow numeric-suffix .webp paths like /assets/img/img-480.webp"
+    );
+
+    // Verify .github/workflows/cms-publish.yml lists all four allowed extensions in rejection message
+    const cmsPublishSrc = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/cms-publish.yml"),
+      "utf8"
+    );
+    assert(
+      /assets\/img\)\s*\n\s*case "\$1" in \*\.jpg \| \*\.jpeg \| \*\.png \| \*\.webp\) return 0 ;; esac/.test(
+        cmsPublishSrc
+      ),
+      "cms-publish.yml is_allowed_path must stay aligned on lowercase .jpg, .jpeg, .png, .webp directly under assets/img"
+    );
+    assert(
+      cmsPublishSrc.includes("lowercase .jpg, .jpeg, .png, or .webp"),
+      "cms-publish.yml rejection message must list all four allowed extensions (.jpg, .jpeg, .png, .webp)"
+    );
+  }
+  console.log("✓ Unified media validation verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

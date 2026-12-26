@@ -70,6 +70,7 @@
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
   var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+  var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
   var VEGAN_BEESWAX_RE = /\bbeeswax\b|\bcera\s+alba\b/i;
   var VEGAN_LANOLIN_RE = /\blanolin\b/i;
@@ -3056,6 +3057,224 @@
   }
 
   /**
+   * Validates a single CMS image path string against the shared media contract:
+   * - Must live directly inside /assets/img/ (accepts both "/assets/img/<file>"
+   *   and "assets/img/<file>"; rejects external URLs, subfolders, traversal,
+   *   and non-printable characters).
+   * - Must end with a lowercase .jpg, .jpeg, .png, or .webp extension.
+   * - Blank/omitted values are ignored here (required fields are enforced by
+   *   the CMS widget schema).
+   */
+  function validateImagePath(value, fieldLabel, fieldPath) {
+    if (isBlankValue(value)) return [];
+    var label = fieldLabel || "Photo";
+    var fPath = fieldPath || "image";
+    if (typeof value !== "string") {
+      return [
+        makeIssue(
+          "media-image-path",
+          "error",
+          label,
+          fPath,
+          label +
+            " must be a photo stored directly in the Photos & Media folder (/assets/img/), not a subfolder or external link.",
+          "Choose or upload a JPG, PNG, or WebP photo using the photo picker."
+        )
+      ];
+    }
+
+    var trimmed = value.trim();
+    if (!trimmed) return [];
+
+    var rel = trimmed.charAt(0) === "/" ? trimmed.slice(1) : trimmed;
+    var hasValidPrefix = trimmed.indexOf("//") !== 0 && rel.indexOf("assets/img/") === 0;
+    var filename = hasValidPrefix ? rel.slice("assets/img/".length) : "";
+    var hasUnsafeChars =
+      !filename ||
+      filename === "." ||
+      filename === ".." ||
+      filename.indexOf("/") !== -1 ||
+      filename.indexOf("\\") !== -1 ||
+      filename.indexOf("?") !== -1 ||
+      filename.indexOf("#") !== -1 ||
+      /[^\x20-\x7e]/.test(filename);
+
+    if (!hasValidPrefix || hasUnsafeChars) {
+      return [
+        makeIssue(
+          "media-image-path",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") must be a photo stored directly in the Photos & Media folder (/assets/img/), not a subfolder or external link.',
+          "Choose or upload a JPG, PNG, or WebP photo using the photo picker."
+        )
+      ];
+    }
+
+    var dotIdx = filename.lastIndexOf(".");
+    var ext = dotIdx > 0 ? filename.slice(dotIdx) : "";
+    if (/^\.(heic|heif)$/i.test(ext)) {
+      return [
+        makeIssue(
+          "media-image-heic",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") is still in Apple HEIC/HEIF format, which cannot be published directly.',
+          "Re-upload the photo through the photo picker so it converts automatically, or save it as a JPG or PNG on your device and upload it again."
+        )
+      ];
+    }
+    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext) !== -1) {
+      return [];
+    }
+    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext.toLowerCase()) !== -1) {
+      return [
+        makeIssue(
+          "media-image-extension-case",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") has an uppercase file extension. Photo filenames must end in lowercase .jpg, .jpeg, .png, or .webp.',
+          "Re-upload the photo through Photos & Media (which tidies the filename automatically) or rename the extension to lowercase."
+        )
+      ];
+    }
+
+    return [
+      makeIssue(
+        "media-image-extension",
+        "error",
+        label,
+        fPath,
+        label +
+          ' ("' +
+          trimmed +
+          '") uses an unsupported file type. Only JPG, JPEG, PNG, and WebP photos can be published.',
+        "Replace it with a .jpg, .jpeg, .png, or .webp photo from Photos & Media."
+      )
+    ];
+  }
+
+  /**
+   * Validates all image fields on a CMS entry before Save so unsupported file
+   * types (.gif, .svg, .avif, unconverted .heic/.heif, non-images) and paths
+   * outside /assets/img/ are blocked immediately in /admin.
+   */
+  function validateEntryImages(target, data) {
+    var issues = [];
+    if (!data || typeof data !== "object") return issues;
+
+    function pushImage(val, label, fieldPath) {
+      var found = validateImagePath(val, label, fieldPath);
+      for (var k = 0; k < found.length; k++) {
+        issues.push(found[k]);
+      }
+    }
+
+    if (target === "products" || target === "product") {
+      pushImage(data.image, "Main photo", "image");
+      if (Array.isArray(data.images)) {
+        for (var pIdx = 0; pIdx < data.images.length; pIdx++) {
+          var gItem = data.images[pIdx];
+          if (gItem && typeof gItem === "object") {
+            pushImage(gItem.photo, "Gallery photo #" + (pIdx + 1), "images." + pIdx + ".photo");
+          } else if (typeof gItem === "string") {
+            pushImage(gItem, "Gallery photo #" + (pIdx + 1), "images." + pIdx);
+          }
+        }
+      }
+    } else if (target === "journal") {
+      pushImage(data.image, "Featured photo", "image");
+    } else if (target === "events") {
+      if (Array.isArray(data.upcoming)) {
+        for (var uIdx = 0; uIdx < data.upcoming.length; uIdx++) {
+          var ev = data.upcoming[uIdx];
+          if (!ev || typeof ev !== "object") continue;
+          var evLabel = ev.title || ev.name || "Event #" + (uIdx + 1);
+          pushImage(ev.image, 'Event "' + evLabel + '" -> Event image', "upcoming." + uIdx + ".image");
+        }
+      }
+      if (Array.isArray(data.workshops)) {
+        for (var wIdx = 0; wIdx < data.workshops.length; wIdx++) {
+          var ws = data.workshops[wIdx];
+          if (!ws || typeof ws !== "object") continue;
+          var wsLabel = ws.title || ws.name || "Workshop #" + (wIdx + 1);
+          pushImage(
+            ws.image,
+            'Workshop "' + wsLabel + '" -> Ticket image',
+            "workshops." + wIdx + ".image"
+          );
+        }
+      }
+    } else if (target === "reviews") {
+      var revList = Array.isArray(data)
+        ? data
+        : Array.isArray(data.reviews)
+          ? data.reviews
+          : [];
+      for (var rIdx = 0; rIdx < revList.length; rIdx++) {
+        var rev = revList[rIdx];
+        if (!rev || typeof rev !== "object" || !Array.isArray(rev.photos)) continue;
+        var revLabel = rev.name || rev.id || "#" + (rIdx + 1);
+        for (var rpIdx = 0; rpIdx < rev.photos.length; rpIdx++) {
+          var rp = rev.photos[rpIdx];
+          var rpVal = rp && typeof rp === "object" ? rp.photo : rp;
+          pushImage(
+            rpVal,
+            'Review "' + revLabel + '" -> Photo #' + (rpIdx + 1),
+            "reviews." + rIdx + ".photos." + rpIdx + ".photo"
+          );
+        }
+      }
+    } else if (target === "content") {
+      if (data.site && typeof data.site === "object") {
+        pushImage(data.site.logoDesktop, "Desktop logo", "site.logoDesktop");
+        pushImage(data.site.logoMobile, "Mobile logo", "site.logoMobile");
+        pushImage(data.site.ogImage, "Link preview image", "site.ogImage");
+      }
+      if (data.home && typeof data.home === "object") {
+        pushImage(data.home.heroImage, "Hero photo", "home.heroImage");
+        pushImage(data.home.featureImage, "Story photo", "home.featureImage");
+      }
+      if (data.about && typeof data.about === "object") {
+        pushImage(data.about.bioImage, "Main bio photo", "about.bioImage");
+        pushImage(data.about.secondaryImage, "Second photo", "about.secondaryImage");
+      }
+      if (data.shop && typeof data.shop === "object") {
+        pushImage(data.shop.giftCardImage, "Gift card banner photo", "shop.giftCardImage");
+      }
+      if (data.contact && typeof data.contact === "object") {
+        pushImage(data.contact.image, "Contact photo", "contact.image");
+      }
+    } else if (target === "socialFeed") {
+      var postList = Array.isArray(data)
+        ? data
+        : Array.isArray(data.posts)
+          ? data.posts
+          : [];
+      for (var sIdx = 0; sIdx < postList.length; sIdx++) {
+        var sp = postList[sIdx];
+        if (!sp || typeof sp !== "object") continue;
+        var spLabel = sp.id || sp.productName || "Social post #" + (sIdx + 1);
+        pushImage(sp.image, 'Social post "' + spLabel + '" -> Photo', "posts." + sIdx + ".image");
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
    * @param {Object} data - Plain JS entry data object
@@ -3081,6 +3300,8 @@
       issues = validateSocialFeed(data, context);
     }
 
+    issues = issues.concat(validateEntryImages(target, data));
+
     var errors = issues.filter(function (item) {
       return item.severity === "error";
     });
@@ -3104,6 +3325,7 @@
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
+    ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
@@ -3138,6 +3360,8 @@
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
     validateReviews: validateReviews,
+    validateImagePath: validateImagePath,
+    validateEntryImages: validateEntryImages,
     validateEntry: validateEntry
   };
 

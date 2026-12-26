@@ -466,7 +466,7 @@ jobs:
 
             if [ -n "$bad_paths" ]; then
               abort_merge
-              echo "::error title=CMS branch touches non-content files::$branch_clean was NOT merged. Merging it would change paths outside the content allow-list (or add a symlink or submodule): ${bad_paths% }. Sveltia only writes the assets/data/ JSON files and assets/img/ .jpg/.png uploads named in admin/config.yml; anything else must land through a reviewed pull request. Other CMS branches still publish; review or delete this one."
+              echo "::error title=CMS branch touches non-content files::$branch_clean was NOT merged. Merging it would change paths outside the content allow-list (or add a symlink or submodule): ${bad_paths% }. Sveltia only writes the assets/data/ JSON files and lowercase .jpg, .jpeg, .png, or .webp uploads directly inside assets/img/ named in admin/config.yml. To recover, replace or remove any unsupported file (such as .gif, .svg, .avif, .heic/.heif, uppercase extensions, or nested folders) with a lowercase .jpg, .jpeg, .png, or .webp photo in /admin, or open a reviewed pull request for non-content changes. Other CMS branches still publish; review or delete this branch."
               rejected_branches="${rejected_branches}${branch_clean} "
               echo "::endgroup::"
               continue

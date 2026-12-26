@@ -612,21 +612,32 @@ else {
   }
 
   var imgSourceDir = path.join(ROOT, "assets/img");
-  var strayGeneratedInImg = fs.readdirSync(imgSourceDir).filter(function (f) {
-    if (/\.avif$/i.test(f)) return true;
-    if (/-(?:480|800|48|96|144|192)\.webp$/i.test(f)) return true;
-    if (/-(?:jpg|jpeg|png)(?:-(?:480|800|48|96|144|192))?\.webp$/i.test(f)) return true;
-    return false;
+  var imgSourceEntries = fs.readdirSync(imgSourceDir).filter(function (f) {
+    try {
+      return !fs.statSync(path.join(imgSourceDir, f)).isDirectory();
+    } catch (e) {
+      return true;
+    }
   });
-  if (!strayGeneratedInImg.length) {
-    ok("assets/img/ contains no generated .avif or width-variant .webp files");
-  } else {
-    strayGeneratedInImg.forEach(function (f) {
-      fail(
-        "generated variant inside assets/img/",
-        f + " (move/regenerate variants into assets/img-optimized/)"
+  var optimizeImages = require("./optimize-images.js");
+  var strayGeneratedInImg = [];
+  var strayCheckFailed = false;
+  try {
+    strayGeneratedInImg = optimizeImages.findStrayFilesInImgDir(imgSourceEntries, manifest);
+  } catch (err) {
+    strayCheckFailed = true;
+    fail("assets/img/ source classification", err.message);
+  }
+  if (!strayCheckFailed) {
+    if (!strayGeneratedInImg.length) {
+      ok(
+        "assets/img/ contains no stray .avif or unregistered .webp files (all .webp sources registered in manifest)"
       );
-    });
+    } else {
+      strayGeneratedInImg.forEach(function (item) {
+        fail("generated variant inside assets/img/", item.file + " (" + item.reason + ")");
+      });
+    }
   }
 
   var misplacedVariants = [];
@@ -2721,13 +2732,29 @@ if (!fs.existsSync(configYmlPath)) {
       );
     }
 
-    var rasterTransform =
+    var mediaLibraryConfig =
       parsed &&
       parsed.media_libraries &&
       parsed.media_libraries.default &&
-      parsed.media_libraries.default.config &&
-      parsed.media_libraries.default.config.transformations &&
-      parsed.media_libraries.default.config.transformations.raster_image;
+      parsed.media_libraries.default.config;
+    var libraryAccept = mediaLibraryConfig && mediaLibraryConfig.accept;
+    if (libraryAccept === EXPECTED_ACCEPT) {
+      ok("CMS media_libraries.default.config enforces accept: " + EXPECTED_ACCEPT);
+    } else {
+      fail(
+        "admin/config.yml media_libraries",
+        'missing or mismatched accept under media_libraries.default.config (expected "' +
+          EXPECTED_ACCEPT +
+          '", got ' +
+          JSON.stringify(libraryAccept) +
+          ")"
+      );
+    }
+
+    var rasterTransform =
+      mediaLibraryConfig &&
+      mediaLibraryConfig.transformations &&
+      mediaLibraryConfig.transformations.raster_image;
     if (rasterTransform && rasterTransform.format === "webp") {
       ok(
         "CMS media_libraries enables browser-side raster_image -> webp conversion (HEIC/HEIF support)"
