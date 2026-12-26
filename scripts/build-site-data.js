@@ -8085,30 +8085,10 @@ function buildSiteData() {
     if (!fs.existsSync(swPath)) return;
     let swContent = fs.readFileSync(swPath, "utf8");
 
-    /* journal.html is precached even with the Journal switched off, which
-       pushed an unlinked, noindexed page into every visitor's cache. Toggle
-       the one line rather than rewriting the array, so flipping the switch
-       back on restores it in the same place. */
-    const journalLine = "  '/journal.html',\n";
+    /* /journal.html is deliberately NOT forced into ASSETS_TO_CACHE: journal
+       pages cache on demand during navigation rather than inflating the
+       install precache. Strip any stray entry if one ever appears. */
     swContent = swContent.replace(/[ \t]*'\/journal\.html',\n/, "");
-    if (SITE_CONFIG.enableJournal) {
-      /* Anchored on '/offline.html' -- the one entry that can never leave the
-         list, since it is what the worker exists to serve. This used to
-         anchor on '/404.html', which was removed from the precache on
-         2026-09-03 (the host serves it with a 404 status); for a while
-         switching the Journal on silently precached nothing (red-team H-1).
-         A build with the Journal on now refuses to continue if the line did
-         not land. */
-      const before = swContent;
-      swContent = swContent.replace(/([ \t]*'\/offline\.html',\n)/, function (m, line) {
-        return line + journalLine;
-      });
-      if (swContent === before) {
-        throw new Error(
-          "sw.js: could not re-insert '/journal.html' into ASSETS_TO_CACHE -- the '/offline.html' anchor is missing"
-        );
-      }
-    }
 
     const listMatch = /const ASSETS_TO_CACHE\s*=\s*\[([\s\S]*?)\];/.exec(swContent);
     const precached = [];

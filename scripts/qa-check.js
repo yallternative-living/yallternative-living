@@ -3073,6 +3073,64 @@ if (!fs.existsSync(swPath)) {
     } else {
       ok("sw.js: install precaches per asset, so one bad URL cannot empty the cache");
     }
+
+    /* Routes marked Cache-Control: no-store in _headers (orders, receipts,
+       order-status, admin) must never appear in ASSETS_TO_CACHE. Assert the
+       subject exists first so a broken _headers parser cannot pass vacuously. */
+    var headersPath = path.join(ROOT, "_headers");
+    if (!fs.existsSync(headersPath)) {
+      fail("sw.js no-store route check", "_headers file is missing");
+    } else {
+      var headersLines = fs.readFileSync(headersPath, "utf8").split(/\r?\n/);
+      var currentRoute = null;
+      var noStoreRoutes = [];
+      headersLines.forEach(function (line) {
+        var trimmed = line.trim();
+        if (!trimmed || trimmed.charAt(0) === "#") return;
+        if (!/^\s/.test(line)) {
+          currentRoute = trimmed;
+          return;
+        }
+        if (
+          currentRoute &&
+          /^cache-control\s*:/i.test(trimmed) &&
+          /\bno-store\b/i.test(trimmed) &&
+          noStoreRoutes.indexOf(currentRoute) === -1
+        ) {
+          noStoreRoutes.push(currentRoute);
+        }
+      });
+      if (!noStoreRoutes.length) {
+        fail("sw.js no-store route check", "0 Cache-Control: no-store routes parsed from _headers");
+      } else {
+        var precachedNoStore = [];
+        noStoreRoutes.forEach(function (route) {
+          if (route.endsWith("/*")) {
+            var prefix = route.slice(0, -1);
+            precached.forEach(function (entry) {
+              if (entry.indexOf(prefix) === 0 && precachedNoStore.indexOf(entry) === -1) {
+                precachedNoStore.push(entry);
+              }
+            });
+          } else if (precached.indexOf(route) !== -1 && precachedNoStore.indexOf(route) === -1) {
+            precachedNoStore.push(route);
+          }
+        });
+        if (!precachedNoStore.length) {
+          ok(
+            "sw.js: none of the " +
+              noStoreRoutes.length +
+              " Cache-Control: no-store routes from _headers are precached"
+          );
+        } else {
+          fail(
+            "sw.js ASSETS_TO_CACHE",
+            "precaches Cache-Control: no-store route(s) from _headers: " +
+              precachedNoStore.join(", ")
+          );
+        }
+      }
+    }
   }
 }
 
