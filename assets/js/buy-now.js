@@ -180,6 +180,71 @@
       });
   }
 
+  function classifyCheckoutRefusal(res, data, ctx) {
+    var err = checkoutRefusal(res, data, ctx);
+    var status = err.checkoutStatus;
+    if (status === 409) {
+      err.clearGiftCard = true;
+      err.clearGiftCardCode = typeof data?.giftCardCode === "string" ? data.giftCardCode : "";
+      if (!err.shopperMessage) {
+        err.shopperMessage = ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
+      }
+    }
+    if (data?.promo?.applied === false && data.promo.reason) {
+      err.promoReason = ctx.promoReasonClass(data.promo.reason);
+      err.clearPromo = status !== 0 && status < 500 && ctx.isFatalPromoReason(data.promo.reason);
+      err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
+    }
+    if (status === 400 && Array.isArray(data?.unavailable) && data.unavailable.length) {
+      err.unavailable = data.unavailable;
+    }
+    if (status === 400 && Array.isArray(data?.shortened) && data.shortened.length && ctx.state) {
+      err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
+    }
+    return err;
+  }
+
+  function reconcileCheckoutRefusal(err, ctx) {
+    var state = ctx.state;
+    if (state && err?.clearGiftCard) {
+      state.appliedGiftCards = err.clearGiftCardCode
+        ? state.appliedGiftCards.filter((c) => c.code !== err.clearGiftCardCode)
+        : [];
+      state.giftCardOpen = false;
+      state.giftCardError = "";
+      ctx.save();
+    }
+    if (err?.promoReason) {
+      ctx.track("Promo Code Rejected", { reason: err.promoReason });
+      if (state && err.clearPromo) {
+        state.appliedPromo = null;
+        state.promoOpen = true;
+        state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
+        ctx.save();
+      }
+    }
+    var removedNotice = "";
+    if (state && err?.unavailable) {
+      var dropped = dropUnavailableLines(err.unavailable, state.items, ctx);
+      if (dropped.notice) {
+        state.items = dropped.items;
+        state.undoItem = null;
+        if (state.undoTimer) clearTimeout(state.undoTimer);
+        ctx.save();
+        removedNotice = dropped.notice;
+      }
+    }
+    return removedNotice || err?.shortened || err?.shopperMessage || networkCheckoutError(err, ctx);
+  }
+
+  function handleCheckoutRefusal(res, data, ctx) {
+    var err = classifyCheckoutRefusal(res, data, ctx);
+    var message = reconcileCheckoutRefusal(err, ctx);
+    ctx.render?.();
+    ctx.trackCheckoutFailed?.(err);
+    return { err, message };
+  }
+
   function finishCartCheckout(postPromise, stripePk, ctx) {
     var state = ctx.state;
     return postPromise
@@ -207,61 +272,12 @@
           window.location = data.url;
           return;
         }
-        var err = checkoutRefusal(res, data, ctx);
-        var status = err.checkoutStatus;
-        if (status === 409) {
-          err.clearGiftCard = true;
-          err.clearGiftCardCode = typeof data?.giftCardCode === "string" ? data.giftCardCode : "";
-          if (!err.shopperMessage) {
-            err.shopperMessage = ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
-          }
-        }
-        if (data?.promo?.applied === false && data.promo.reason) {
-          err.promoReason = ctx.promoReasonClass(data.promo.reason);
-          err.clearPromo = ctx.isFatalPromoReason(data.promo.reason);
-          err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
-        }
-        if (status === 400 && Array.isArray(data?.unavailable) && data.unavailable.length) {
-          err.unavailable = data.unavailable;
-        }
-        if (status === 400 && Array.isArray(data?.shortened) && data.shortened.length) {
-          err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, state.items, ctx);
-        }
-        throw err;
+        throw classifyCheckoutRefusal(res, data, ctx);
       })
       .catch((err) => {
         ctx.settle();
-        if (err?.clearGiftCard) {
-          state.appliedGiftCards = err.clearGiftCardCode
-            ? state.appliedGiftCards.filter((c) => c.code !== err.clearGiftCardCode)
-            : [];
-          state.giftCardOpen = false;
-          state.giftCardError = "";
-          ctx.save();
-        }
-        if (err?.promoReason) {
-          ctx.track("Promo Code Rejected", { reason: err.promoReason });
-          if (err.clearPromo) {
-            state.appliedPromo = null;
-            state.promoOpen = true;
-            state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
-            ctx.save();
-          }
-        }
-        var removedNotice = "";
-        if (err?.unavailable) {
-          var dropped = dropUnavailableLines(err.unavailable, state.items, ctx);
-          if (dropped.notice) {
-            state.items = dropped.items;
-            state.undoItem = null;
-            if (state.undoTimer) clearTimeout(state.undoTimer);
-            ctx.save();
-            removedNotice = dropped.notice;
-          }
-        }
+        var msg = reconcileCheckoutRefusal(err, ctx);
         ctx.render();
-        var msg =
-          removedNotice || err?.shortened || err?.shopperMessage || networkCheckoutError(err, ctx);
         ctx.announce(
           ctx.tr("tpl.checkoutErrorAnnounce", { message: msg }, "Checkout error: " + msg)
         );
@@ -390,6 +406,10 @@
     readItem,
     showError,
     openEmbeddedCheckout,
+    checkoutRefusal,
+    classifyCheckoutRefusal,
+    reconcileCheckoutRefusal,
+    handleCheckoutRefusal,
     run,
     finishCartCheckout,
     dropUnavailableLines,

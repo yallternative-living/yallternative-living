@@ -3351,6 +3351,14 @@ function normalizeExpressAddress(raw) {
   return { country, state, postal_code: postalCode, city, line1, line2 };
 }
 
+function hasTaxableExpressItems(lineItems, chargeShippingCents) {
+  return (
+    (Array.isArray(lineItems) &&
+      lineItems.some((li) => li && !li.noTax && li.unitAmount > 0 && li.qty > 0)) ||
+    chargeShippingCents > 0
+  );
+}
+
 /**
  * Calls Stripe Tax Calculations API when Stripe Tax is active and a destination
  * address is available so Express Checkout Element shows exact destination tax
@@ -3358,9 +3366,9 @@ function normalizeExpressAddress(raw) {
  */
 async function calculateExpressTax(env, lineItems, discountCents, shippingCents, address, source) {
   if (!address || !address.country) return { taxCents: 0, calculationId: null };
+  if (!hasTaxableExpressItems(lineItems, shippingCents)) return { taxCents: 0, calculationId: null };
   const taxableLines = lineItems.filter((li) => !li.noTax && li.unitAmount > 0 && li.qty > 0);
   const grossTaxable = taxableLines.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
-  if (grossTaxable <= 0 && !(shippingCents > 0)) return { taxCents: 0, calculationId: null };
 
   const params = new URLSearchParams();
   params.append("currency", "usd");
@@ -3493,7 +3501,10 @@ async function handleExpressCheckout(request, env, ctx, origin) {
   }
   if (!limit.success) {
     return json(
-      { error: "Too many checkout attempts. Please wait a minute and try again." },
+      {
+        error: "Too many checkout attempts. Please wait a minute and try again.",
+        errorCode: "checkout_rate_limited"
+      },
       429,
       origin,
       env
@@ -3509,16 +3520,28 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         : "create";
     const items = body && body.items;
     if (!Array.isArray(items) || items.length === 0) {
-      return json({ error: "Cart is empty or invalid." }, 400, origin, env);
+      return json(
+        { error: "Cart is empty or invalid.", errorCode: "cart_empty" },
+        400,
+        origin,
+        env
+      );
     }
     if (items.length > MAX_LINE_ITEMS) {
-      return json({ error: "Too many line items." }, 400, origin, env);
+      return json(
+        { error: "Too many line items.", errorCode: "cart_too_many_items" },
+        400,
+        origin,
+        env
+      );
     }
 
     const rawPickup = body && (body.pickupMarket || body.pickup_market);
     if (rawPickup && typeof rawPickup === "string" && rawPickup.trim()) {
       throw new ClientError(
-        "Market pick-up orders use standard Checkout so we can pin the market location."
+        "Market pick-up orders use standard Checkout so we can pin the market location.",
+        400,
+        { errorCode: "express_pickup_unsupported" }
       );
     }
 
@@ -3539,7 +3562,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const availability = await availabilityForCheckout(env, catalog);
     const allocation = allocateStock(items, catalog, availability);
     if (uncountedTickets(allocation, availability).length) {
-      throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503);
+      throw new ClientError(TICKETS_UNCOUNTED_MESSAGE, 503, { errorCode: "tickets_uncounted" });
     }
 
     const { lineItems, retentionProductIds, retentionCategories } = buildLineItems(
@@ -3571,7 +3594,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const billingAddress = normalizeExpressAddress(body && (body.billingAddress || body.billing_address));
 
     if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
-      throw new ClientError("We currently ship physical orders within the United States only.", 400);
+      throw new ClientError("We currently ship physical orders within the United States only.", 400, {
+        errorCode: "express_us_shipping_only"
+      });
     }
     if (
       action === "create" &&
@@ -3583,7 +3608,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     ) {
       throw new ClientError(
         "A complete US shipping address (state and ZIP code) is required for express checkout.",
-        400
+        400,
+        { errorCode: "express_shipping_address_required" }
       );
     }
 
@@ -3854,20 +3880,26 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     let taxCalculationId = null;
     const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
     if (taxEnabled) {
+      const hasTaxableItems = hasTaxableExpressItems(lineItems, chargeShippingCents);
       const hasRequiredTaxAddress = Boolean(
         taxAddress &&
           taxAddress.country &&
           (taxAddress.country !== "US" || taxAddress.postal_code)
       );
-      if (action === "create" && !hasRequiredTaxAddress) {
+      if (action === "create" && hasTaxableItems && !hasRequiredTaxAddress) {
         throw new ClientError(
           hasPhysicalItems
             ? "A valid US shipping address with ZIP code is required to calculate sales tax."
             : "A valid billing address is required to calculate sales tax.",
-          400
+          400,
+          {
+            errorCode: hasPhysicalItems
+              ? "express_shipping_tax_address_required"
+              : "express_billing_tax_address_required"
+          }
         );
       }
-      if (taxAddress && taxAddress.country) {
+      if (hasTaxableItems && taxAddress && taxAddress.country) {
         const taxCalc = await calculateExpressTax(
           env,
           lineItems,
@@ -3924,7 +3956,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
       throw new ClientError(
         "Use standard Checkout to complete orders covered in full by a gift card or discount.",
-        400
+        400,
+        { errorCode: "express_below_minimum" }
       );
     }
 
@@ -4103,7 +4136,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       return json(clientErrorBody(err), err.status || 400, origin, env);
     }
     console.error("Express checkout failed:", err && err.stack ? err.stack : err);
-    return json({ error: "Express checkout failed. Please try again." }, 400, origin, env);
+    return json(
+      { error: "Express checkout failed. Please try again.", errorCode: "express_checkout_failed" },
+      400,
+      origin,
+      env
+    );
   }
 }
 
@@ -4635,5 +4673,6 @@ export {
   resolveFreeShippingThresholdCents,
   isQualifying2ozSalve,
   itemMatchesVolumeRule,
-  getVolumePricingRules
+  getVolumePricingRules,
+  hasTaxableExpressItems
 };

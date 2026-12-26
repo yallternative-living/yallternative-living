@@ -164,6 +164,30 @@
     ];
   }
 
+  function formatWorkerError(ctx, res, data) {
+    if (data && data.promo && data.promo.applied === false && data.promo.reason) {
+      if (ctx && typeof ctx.promoCopy === "function") {
+        return ctx.promoCopy(data.promo.reason, data.promo);
+      }
+    }
+    var raw = data && typeof data.error === "string" ? data.error.trim() : "";
+    if (data && data.errorCode && ctx && typeof ctx.serverErrorCopy === "function") {
+      return ctx.serverErrorCopy(data.errorCode, data.errorParams, raw);
+    }
+    return raw;
+  }
+
+  function quoteErrorMessage(current, res, data) {
+    if (current && typeof current.formatError === "function") {
+      var formatted = current.formatError(res, data);
+      if (formatted) return formatted;
+    }
+    if (data && typeof data.error === "string" && data.error.trim()) {
+      return data.error.trim();
+    }
+    return "Unable to update shipping. Please check your address and try again.";
+  }
+
   function deltaForLabel(optionsStr, label) {
     if (!optionsStr || !label) return 0;
     var parts = String(optionsStr).split("|");
@@ -290,6 +314,7 @@
           var thresholdCents = Math.round(Number(current.freeShippingThresholdCents || 4000) || 0);
           var resolveOpts = {
             emailRequired: true,
+            billingAddressRequired: !hasPhysical,
             shippingAddressRequired: hasPhysical
           };
           if (hasPhysical) {
@@ -318,6 +343,9 @@
               var res = out.res;
               var data = out.data;
               if (!res || !res.ok || !data || !data.ok) {
+                if (typeof current.onError === "function") {
+                  current.onError(quoteErrorMessage(current, res, data));
+                }
                 if (ev && typeof ev.reject === "function") ev.reject();
                 return;
               }
@@ -337,6 +365,9 @@
               }
             })
             .catch(function () {
+              if (typeof current.onError === "function") {
+                current.onError(quoteErrorMessage(current, null, null));
+              }
               if (ev && typeof ev.reject === "function") ev.reject();
             });
         });
@@ -358,6 +389,9 @@
               var res = out.res;
               var data = out.data;
               if (!res || !res.ok || !data || !data.ok) {
+                if (typeof current.onError === "function") {
+                  current.onError(quoteErrorMessage(current, res, data));
+                }
                 if (ev && typeof ev.reject === "function") ev.reject();
                 return;
               }
@@ -376,16 +410,25 @@
               }
             })
             .catch(function () {
+              if (typeof current.onError === "function") {
+                current.onError(quoteErrorMessage(current, null, null));
+              }
               if (ev && typeof ev.reject === "function") ev.reject();
             });
         });
 
         element.on("confirm", function (ev) {
           var current = ctrl.opts;
-          var fail = function (msg) {
+          var paymentFailedSent = false;
+          var rejectPaymentSheet = function () {
+            if (paymentFailedSent) return;
+            paymentFailedSent = true;
             if (ev && typeof ev.paymentFailed === "function") {
               ev.paymentFailed({ reason: "fail" });
             }
+          };
+          var fail = function (msg) {
+            rejectPaymentSheet();
             if (typeof current.onError === "function") {
               current.onError(msg || "Express checkout failed. Please try again.");
             }
@@ -405,6 +448,7 @@
               ? ctrl.elements.submit()
               : Promise.resolve({});
 
+          var lastCreateBody = null;
           submitPromise
             .then(function (submitRes) {
               if (submitRes && submitRes.error) {
@@ -438,6 +482,7 @@
                   });
                 if (earlier.length) createBody.priorSessions = earlier;
               }
+              lastCreateBody = createBody;
               return postExpress(createBody);
             })
             .then(function (out) {
@@ -446,14 +491,48 @@
               var data = out.data;
               var clientSecret = data && (data.clientSecret || data.client_secret);
               if (!res || !res.ok || !clientSecret) {
+                rejectPaymentSheet();
+                if (typeof current.onRefusal === "function") {
+                  return Promise.resolve(current.onRefusal(res, data, lastCreateBody)).then(
+                    function (msg) {
+                      fail(
+                        (typeof msg === "string" && msg) ||
+                          (data && typeof data.error === "string" && data.error) ||
+                          "Express checkout failed. Please try again."
+                      );
+                      return null;
+                    }
+                  );
+                }
+                var formatted =
+                  typeof current.formatError === "function" ? current.formatError(res, data) : "";
                 fail(
-                  (data && typeof data.error === "string" && data.error) ||
+                  formatted ||
+                    (data && typeof data.error === "string" && data.error) ||
                     "Express checkout failed. Please try again."
                 );
                 return null;
               }
               if (data.paymentIntentId) {
                 utils.rememberCheckoutSession(data.paymentIntentId, root && root.localStorage);
+              }
+              var amountChanged =
+                typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
+              var taxFallbackMsg =
+                "Sales tax updated your order total. Please complete your order using standard Checkout.";
+              if (amountChanged) {
+                ctrl.amountCents = data.amountCents;
+                if (
+                  data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
+                  typeof ctrl.elements.update === "function"
+                ) {
+                  try {
+                    ctrl.elements.update({ amount: data.amountCents });
+                  } catch {
+                    fail(taxFallbackMsg);
+                    return null;
+                  }
+                }
               }
               var returnUrl = buildReturnUrl(data.paymentIntentId || "");
               return ctrl.stripe
@@ -465,11 +544,11 @@
                 })
                 .then(function (confirmRes) {
                   if (confirmRes && confirmRes.error) {
-                    if (typeof current.onError === "function") {
-                      current.onError(
-                        confirmRes.error.message || "Payment could not be confirmed."
-                      );
-                    }
+                    fail(
+                      amountChanged
+                        ? taxFallbackMsg
+                        : confirmRes.error.message || "Payment could not be confirmed."
+                    );
                     return;
                   }
                   if (typeof window !== "undefined" && window.location) {
@@ -566,7 +645,15 @@
       subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
         ? 1000
         : 0;
-    var amountCents = subtotalCents + shippingCents;
+    var amountCents =
+      typeof opts.computeNetAmountCents === "function"
+        ? Math.round(Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents)) || 0)
+        : subtotalCents + shippingCents;
+    if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
+      unmount("pdp");
+      setFallbackState(mountEl, fallbackEl, false);
+      return Promise.resolve({ mounted: false });
+    }
 
     return mount({
       surface: "pdp",
@@ -586,6 +673,8 @@
           ? opts.buildBuyNowPayload(latestItem)
           : { items: [{ id: latestItem.id, qty: latestItem.qty || 1 }] };
       },
+      formatError: opts.formatError,
+      onRefusal: opts.onRefusal,
       onError: opts.onError,
       onConfirmStart: opts.onConfirmStart,
       onReady: opts.onReady
@@ -647,8 +736,10 @@
     freeShipThresholdFn,
     buildBodyFn,
     onError,
-    onReady
+    onReady,
+    getCheckoutCtx
   ) {
+    var cartCtx = typeof getCheckoutCtx === "function" ? getCheckoutCtx() : null;
     var cfg =
       arguments.length === 1 && ctx && typeof ctx === "object"
         ? ctx
@@ -665,6 +756,33 @@
             getPayload: function () {
               return buildBodyFn(false);
             },
+            formatError: cartCtx
+              ? function (res, data) {
+                  return formatWorkerError(cartCtx, res, data);
+                }
+              : null,
+            onRefusal:
+              typeof getCheckoutCtx === "function"
+                ? function (res, data, payload) {
+                    var c = getCheckoutCtx(payload && payload.items);
+                    if (c && typeof c.loadModule === "function") {
+                      return c
+                        .loadModule("buy-now", "YL_BUY_NOW")
+                        .then(function (bn) {
+                          return bn.handleCheckoutRefusal(res, data, c).message;
+                        })
+                        .catch(function () {
+                          return (
+                            formatWorkerError(c, res, data) ||
+                            (typeof c.genericCheckoutError === "function"
+                              ? c.genericCheckoutError()
+                              : "")
+                          );
+                        });
+                    }
+                    return formatWorkerError(c, res, data);
+                  }
+                : null,
             onError: onError,
             onReady: onReady
           };
@@ -686,6 +804,8 @@
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
       hasPhysicalItems: cfg.hasPhysicalItems,
       getPayload: cfg.getPayload,
+      formatError: cfg.formatError,
+      onRefusal: cfg.onRefusal,
       onError: cfg.onError,
       onReady: cfg.onReady
     });
@@ -699,6 +819,24 @@
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
             isPickup: buyNowCtx && buyNowCtx.isPickup,
+            computeNetAmountCents: buyNowCtx && buyNowCtx.computeNetAmountCents,
+            formatError:
+              buyNowCtx &&
+              (typeof buyNowCtx.serverErrorCopy === "function" ||
+                typeof buyNowCtx.promoCopy === "function")
+                ? function (res, data) {
+                    return formatWorkerError(buyNowCtx, res, data);
+                  }
+                : buyNowCtx && buyNowCtx.formatError,
+            onRefusal:
+              buyNowMod && typeof buyNowMod.handleCheckoutRefusal === "function" && buyNowCtx
+                ? function (res, data, payload) {
+                    var c = Object.assign({}, buyNowCtx, {
+                      checkoutItems: payload && payload.items
+                    });
+                    return buyNowMod.handleCheckoutRefusal(res, data, c).message;
+                  }
+                : null,
             readBuyNowItem: function (btn) {
               return buyNowMod.readItem(btn, buyNowCtx.startQtyFromAttr);
             },
@@ -728,6 +866,9 @@
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
       isPickup: cfg.isPickup,
+      computeNetAmountCents: cfg.computeNetAmountCents,
+      formatError: cfg.formatError,
+      onRefusal: cfg.onRefusal,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,
       onError: function (msg) {

@@ -2313,6 +2313,9 @@
     return Math.round(raw * 100) / 100;
   }
 
+  var cardCents = (c) => Math.max(0, Math.round((Number(c.balance) || 0) * 100));
+  var gcBalanceCents = () => state.appliedGiftCards.reduce((s, c) => s + cardCents(c), 0);
+
   /* The drawer's arithmetic, in one place. It lived inside render(), so
      nothing else could say what the total was -- and a quantity change has
      to announce the new total to someone who cannot see it. */
@@ -2343,8 +2346,7 @@
     var gcDiscountCents = 0;
     var gcShares = [];
     if (state.appliedGiftCards.length && !buyingGC) {
-      var cardCents = (c) => Math.max(0, Math.round((Number(c.balance) || 0) * 100));
-      var totalAvailCents = state.appliedGiftCards.reduce((sum, c) => sum + cardCents(c), 0);
+      var totalAvailCents = gcBalanceCents();
       gcDiscountCents = Math.min(maxCoverableCents, totalAvailCents);
       var dueAfterCardCents = maxCoverableCents - gcDiscountCents;
       if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
@@ -4290,17 +4292,33 @@
     return body;
   }
 
-  function buyNowCtx() {
+  function buyNowCtx(checkoutItems, settle) {
     return {
+      state,
+      settle,
+      render,
+      save,
+      lineKey,
+      catalogProduct,
+      checkoutItems,
+      giftCardConflict: GIFT_CARD_CONFLICT,
+      promoReasonClass,
+      isFatalPromoReason,
+      promoCopy,
+      restoreCheckoutFocus: () => {
+        if (drawerIsOpen && document.activeElement === document.body) {
+          restoreFooterFocus(".yl-cart-checkout");
+        }
+      },
       setInFlight: (v) => {
         checkoutInFlight = !!v;
       },
-      clearRedirectGuard: clearRedirectGuard,
-      markRedirecting: markRedirecting,
+      clearRedirectGuard,
+      markRedirecting,
       clearRestore: (fn) => {
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
-      startQtyFromAttr: startQtyFromAttr,
+      startQtyFromAttr,
       buildBuyNowPayload: (item, opts) => {
         var o = opts || {};
         var merged = Object.assign(
@@ -4320,29 +4338,36 @@
         return buildBuyNowPayload(item, merged);
       },
       isPickup: () => !!state.isPickup,
-      rememberCheckoutSession: rememberCheckoutSession,
-      getStripePublishableKey: getStripePublishableKey,
-      postCheckout: postCheckout,
-      loadModule: loadModule,
-      closeDrawer: closeDrawer,
-      serverErrorCopy: serverErrorCopy,
-      genericCheckoutError: genericCheckoutError,
-      trackCheckoutFailed: trackCheckoutFailed,
-      showCheckoutError: showCheckoutError,
-      announce: announce,
-      tr: tr,
-      track: track
+      computeNetAmountCents: (item, sub, ship) => {
+        if (item?.id === GIFT_CARD_ID) return sub + ship;
+        var p =
+          siteConf().enablePromoCodes !== false && state.appliedPromo
+            ? Math.round(promoDiscountFor(state.appliedPromo, sub / 100) * 100)
+            : 0;
+        return Math.max(0, Math.max(0, sub - p) + ship - gcBalanceCents());
+      },
+      rememberCheckoutSession,
+      getStripePublishableKey,
+      postCheckout,
+      loadModule,
+      closeDrawer,
+      serverErrorCopy,
+      genericCheckoutError,
+      trackCheckoutFailed,
+      showCheckoutError,
+      announce,
+      tr,
+      track
     };
   }
 
   function syncCartExpressCheckout() {
     var pk = getStripePublishableKey();
-    if (root.YL_EXPRESS_CHECKOUT && root.YL_EXPRESS_CHECKOUT.syncPdp) {
-      root.YL_EXPRESS_CHECKOUT.syncPdp();
-    }
-    if (!lastExpressCtx || (!pk && !root.YL_EXPRESS_CHECKOUT)) return;
-    var go = (ex) => {
-      ex.syncCart(
+    var ex = root.YL_EXPRESS_CHECKOUT;
+    ex?.syncPdp?.();
+    if (!lastExpressCtx || (!pk && !ex)) return;
+    var go = (m) => {
+      m.syncCart(
         lastExpressCtx,
         pk,
         drawerIsOpen,
@@ -4351,11 +4376,12 @@
         freeShipThreshold,
         buildCartCheckoutBody,
         showCheckoutError,
-        syncDockHeight
+        syncDockHeight,
+        buyNowCtx
       );
     };
     if (!pk || !drawerIsOpen || Math.round((Number(lastExpressCtx.totalDue) || 0) * 100) < 50) {
-      if (root.YL_EXPRESS_CHECKOUT) go(root.YL_EXPRESS_CHECKOUT);
+      if (ex) go(ex);
       return;
     }
     loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
@@ -4417,24 +4443,7 @@
     /* Prevent unhandled rejection if postPromise rejects before buy-now.js loads. */
     postPromise.catch(() => {});
 
-    var ctx = Object.assign(buyNowCtx(), {
-      state,
-      settle,
-      render,
-      save,
-      lineKey,
-      catalogProduct,
-      checkoutItems: checkoutBody.items,
-      giftCardConflict: GIFT_CARD_CONFLICT,
-      promoReasonClass,
-      isFatalPromoReason,
-      promoCopy,
-      restoreCheckoutFocus: () => {
-        if (drawerIsOpen && document.activeElement === document.body) {
-          restoreFooterFocus(".yl-cart-checkout");
-        }
-      }
-    });
+    var ctx = buyNowCtx(checkoutBody.items, settle);
 
     loadModule("buy-now", "YL_BUY_NOW")
       .then((bn) => bn.finishCartCheckout(postPromise, stripePk, ctx))
