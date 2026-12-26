@@ -4579,189 +4579,21 @@ function buildSiteData() {
     }
   });
 
-  /* ---------- 3) shop.html Product/ItemList JSON-LD ---------- */
+  /* ---------- 3) shop.html ItemList JSON-LD ----------
+     Since 2026-09-01 every products/<id>.html page is a real, indexable,
+     self-canonical PDP carrying its own Product or ProductGroup, Offer,
+     AggregateRating, and Review JSON-LD (see renderProductPdpHtml). Per
+     Google Search Central structured data policies, Product/Review markup
+     belongs on single-product pages rather than category listings, and
+     structured data must not mark up content hidden from the visible DOM.
+     shop.html therefore emits a lightweight ordered ItemList of URL-only
+     ListItem entries (position, url, name) pointing at each canonical PDP. */
   const itemListElement = PRODUCTS.map(function (p, i) {
-    // Schema.org's Product.image accepts either a single URL or an array --
-    // include every real photo (hero + any extra gallery shots) when a
-    // product has them, so search engines can surface more than one photo.
-    // Normalize a leading "/" (the CMS public_folder writes "/assets/img/x.jpg",
-    // hand-entered paths are relative "assets/img/x.jpg") so DOMAIN + "/" + img
-    // never produces a double-slash "domain.com//assets/img" URL in the JSON-LD.
-    // rasterImagePath() also swaps the coming-soon SVG for its PNG twin:
-    // schema.org Product images must be raster (audit C, finding H3), and
-    // the PDP's own Product JSON-LD does the same, so the two agree.
-    const allPhotos = [p.image]
-      .concat(Array.isArray(p.images) ? p.images.map(productImageSrc).filter(Boolean) : [])
-      .map(function (img) {
-        return rasterImagePath(img, "product");
-      });
-    const imageField =
-      allPhotos.length > 1
-        ? allPhotos.map(function (img) {
-            return DOMAIN + "/" + img;
-          })
-        : DOMAIN + "/" + allPhotos[0];
-    // Variants that actually change the price (e.g. a bigger size) get an
-    // AggregateOffer with a real low/high range instead of a single Offer --
-    // same-price variants (a size-only or scent-only pick) don't need one.
-    const range = variantPriceRange(p);
-    /* This page is now the ONLY place the catalogue's Product schema lives:
-       products/*.html canonicalise here and are noindex (see
-       renderProductPdpHtml), so the per-item Offer they used to carry --
-       price, availability, condition, seller, return policy and shipping --
-       moved onto these ItemList entries. Availability comes from the real
-       comingSoon/inStock/stock flags via schemaAvailability(), never from the
-       image filename. */
-    const availability = schemaAvailability(p);
-    const FINAL_SALE_CATS = ["salves", "body", "soaks", "ritual", "potions"];
-    const itemReturnPolicy =
-      FINAL_SALE_CATS.indexOf(p.category || "") !== -1
-        ? {
-            "@type": "MerchantReturnPolicy",
-            applicableCountry: "US",
-            returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
-            merchantReturnLink: DOMAIN + "/policies.html"
-          }
-        : {
-            "@type": "MerchantReturnPolicy",
-            applicableCountry: "US",
-            returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-            merchantReturnDays: 14,
-            returnMethod: "https://schema.org/ReturnByMail",
-            returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
-            itemCondition: "https://schema.org/NewCondition",
-            merchantReturnLink: DOMAIN + "/policies.html"
-          };
-    const freeShipFloor = freeShippingDollars(CATALOG.shop);
-    const qualifiesFreeShip =
-      p.id === "yallternative-gift-card" || (freeShipFloor > 0 && range.low >= freeShipFloor);
-    const itemShippingDetails = [
-      {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: qualifiesFreeShip ? "0.00" : "10.00",
-          currency: "USD"
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: "US"
-        },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: {
-            "@type": "QuantitativeValue",
-            minValue: 1,
-            maxValue: 3,
-            unitCode: "DAY"
-          },
-          transitTime: {
-            "@type": "QuantitativeValue",
-            minValue: 2,
-            maxValue: 5,
-            unitCode: "DAY"
-          }
-        }
-      }
-    ];
-    const offerCommon = {
-      priceCurrency: "USD",
-      validFrom: "2026-01-01",
-      priceValidUntil: "2027-12-31",
-      itemCondition: "https://schema.org/NewCondition",
-      availability: availability,
-      url: DOMAIN + "/products/" + p.id + ".html",
-      seller: {
-        "@type": "Organization",
-        "@id": DOMAIN + "/#business",
-        name: "Y'allternative Living",
-        url: DOMAIN + "/",
-        alternateName: [
-          "Yallternative Living",
-          "YallternativeLiving",
-          "Y'allternativeLiving",
-          "Y'allternative Livin'",
-          "Yallternative Livin",
-          "YallternativeLivinCO"
-        ]
-      },
-      hasMerchantReturnPolicy: itemReturnPolicy,
-      shippingDetails: itemShippingDetails
-    };
-    const offers =
-      range.low === range.high
-        ? Object.assign({ "@type": "Offer", price: range.low.toFixed(2) }, offerCommon)
-        : Object.assign(
-            {
-              "@type": "AggregateOffer",
-              lowPrice: range.low.toFixed(2),
-              highPrice: range.high.toFixed(2),
-              offerCount: range.offerCount
-            },
-            offerCommon
-          );
-    if (p.id === "yallternative-gift-card") {
-      delete offers.shippingDetails;
-      delete offers.hasMerchantReturnPolicy;
-    }
-    const productLd = {
-      "@type": "Product",
-      name: p.name,
-      description: p.blurb,
-      image: imageField,
-      url: DOMAIN + "/products/" + p.id + ".html",
-      sku: p.sku || p.id,
-      mpn: p.mpn || p.sku || p.id,
-      category: CATEGORY_LABEL[p.category] || p.category,
-      brand: {
-        "@type": "Brand",
-        "@id": DOMAIN + "/#brand",
-        name: "Y'allternative Living",
-        alternateName: ["Yallternative Living", "YallternativeLiving", "Y'allternativeLiving"]
-      },
-      offers: offers
-    };
-    // Only attach aggregateRating when this SPECIFIC product has its own real
-    // reviews (p.rating from products.json, or product-assigned reviews in
-    // site-reviews.json -- never the shop-wide 4.9/32). Google Search Console
-    // also requires aggregateRating whenever a Product emits review[]; products
-    // with zero reviews of their own get neither field.
-    const itemReviews = SITE_REVIEWS.filter(function (r) {
-      return r && r.productId === p.id;
-    });
-    const itemReviewNodes = generateProductReviewNodes(itemReviews);
-    if (p.rating) {
-      productLd.aggregateRating = {
-        "@type": "AggregateRating",
-        ratingValue: p.rating.value,
-        reviewCount: p.rating.count,
-        bestRating: "5",
-        worstRating: "1"
-      };
-    } else if (itemReviewNodes.length) {
-      const itemReviewAvg =
-        Math.round(
-          (itemReviewNodes.reduce(function (sum, n) {
-            return sum + Number(n.reviewRating.ratingValue);
-          }, 0) /
-            itemReviewNodes.length) *
-            10
-        ) / 10;
-      productLd.aggregateRating = {
-        "@type": "AggregateRating",
-        ratingValue: clampRating(itemReviewAvg, 5),
-        reviewCount: itemReviewNodes.length,
-        bestRating: "5",
-        worstRating: "1"
-      };
-    }
-    if (itemReviewNodes.length) {
-      productLd.review = itemReviewNodes;
-    }
     return {
       "@type": "ListItem",
       position: i + 1,
-      item: productLd
+      url: DOMAIN + "/products/" + p.id + ".html",
+      name: p.name
     };
   });
   const shopJsonLd = {
