@@ -131,6 +131,61 @@ function domainPatternSources(allowedDomains) {
 }
 
 /**
+ * Escapes HTML special characters so untrusted or dynamic text can never inject markup.
+ * @param {*} str Value to escape for safe HTML text or attribute interpolation.
+ * @return {string} HTML-escaped string.
+ */
+export function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
+ * Derives an HTTPS /admin recovery link from the first non-wildcard entry in ALLOWED_DOMAINS.
+ * Returns null when ALLOWED_DOMAINS is empty or contains only wildcards so the worker stays fail-closed.
+ * @param {?string|undefined} allowedDomains Comma-separated list of allowed domains or wildcard patterns.
+ * @return {?string} Primary https://<domain>/admin URL, or null when unavailable.
+ */
+export function primaryAdminUrl(allowedDomains) {
+  const host = (allowedDomains ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .find(
+      (s) =>
+        s &&
+        !s.includes("*") &&
+        /^[a-z0-9.-]+$/i.test(s) &&
+        !s.startsWith(".") &&
+        !s.endsWith(".") &&
+        !s.includes("..")
+    );
+  return host ? `https://${host}/admin` : null;
+}
+
+/**
+ * Maps GitHub OAuth token exchange error codes to plain-English editor guidance.
+ * @param {string} errorCode Raw GitHub OAuth error code.
+ * @return {string} Plain-English error message for CMS editors.
+ */
+function mapTokenError(errorCode) {
+  switch (errorCode) {
+    case "bad_verification_code":
+      return "Your GitHub sign-in code expired or was already used. Please return to the admin page and sign in again.";
+    case "incorrect_client_credentials":
+    case "redirect_uri_mismatch":
+      return "GitHub sign-in isn't configured correctly on the server. Please contact the site administrator.";
+    case "unverified_user_email":
+      return "Please verify your email address on GitHub, then return to the admin page and sign in again.";
+    default:
+      return "GitHub couldn't complete your sign-in right now. Please return to the admin page and try again.";
+  }
+}
+
+/**
  * Serializes values safely for embedding into inline script tags without XSS breakout.
  *
  * Also escapes "<" as unicode so that an embedded "</script>" string cannot terminate
@@ -219,7 +274,14 @@ async function verifyRevokeTicket(secret, provider, token, ticket) {
  * }} options Configuration options for rendering the HTML callback response.
  * @return {!Promise<!Response>} HTML response containing the inline script and appropriate cache/cookie headers.
  */
-async function outputHTML({ provider, status, content, allowedDomains, clearCsrfCookie, revokeTicket }) {
+export async function outputHTML({
+  provider,
+  status,
+  content,
+  allowedDomains,
+  clearCsrfCookie,
+  revokeTicket
+}) {
   const script = `
     (() => {
       const provider = ${serialize(provider)};
@@ -293,16 +355,28 @@ async function outputHTML({ provider, status, content, allowedDomains, clearCsrf
   `;
 
   const scriptHash = await sha256Base64(script);
+  const errorMessage =
+    content && typeof content.error === "string" && content.error.trim()
+      ? `<p>${escapeHtml(content.error)}</p>`
+      : "<p>You can close this window and try again.</p>";
+  const adminUrl = status === "success" ? null : primaryAdminUrl(allowedDomains);
+  const adminLink = adminUrl
+    ? `\n    <p><a href="${escapeHtml(adminUrl)}">Return to /admin to try again</a></p>`
+    : "";
+  const pageBody =
+    status === "success"
+      ? "<p>Signed in. You can close this window.</p>"
+      : `<h1>Sign-in failed</h1>\n    ${errorMessage}${adminLink}`;
   const body = `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
-    <title>Signing in&hellip;</title>
+    <title>${status === "success" ? "Signing in&hellip;" : "Sign-in failed"}</title>
   </head>
   <body>
-    <p>${status === "success" ? "Signed in. You can close this window." : "Sign-in failed. You can close this window and try again."}</p>
+    ${pageBody}
     <script>${script}</script>
   </body>
 </html>`;
@@ -348,7 +422,7 @@ function handleAuth(request, env) {
       status: "error",
       content: {
         provider,
-        error: "Unsupported OAuth provider.",
+        error: "This sign-in method isn't supported. Please return to the admin page and sign in with GitHub.",
         errorCode: "UNSUPPORTED_PROVIDER"
       },
       allowedDomains: env.ALLOWED_DOMAINS
@@ -362,7 +436,7 @@ function handleAuth(request, env) {
       status: "error",
       content: {
         provider,
-        error: "OAuth client ID is not configured on the server.",
+        error: "Sign-in is temporarily unavailable because GitHub login isn't configured yet. Please contact the site administrator.",
         errorCode: "MISCONFIGURED"
       },
       allowedDomains: env.ALLOWED_DOMAINS
@@ -403,6 +477,7 @@ async function handleCallback(request, env) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
   const state = searchParams.get("state");
+  const oauthError = searchParams.get("error");
 
   /* Recover the provider + CSRF token we stashed in the cookie in handleAuth.
      Anchored on a real cookie boundary -- start of the header or "; " -- not
@@ -426,37 +501,74 @@ async function handleCallback(request, env) {
       clearCsrfCookie: true
     });
 
-  if (!cfg) return fail("Invalid or missing provider.", "UNSUPPORTED_PROVIDER");
-  if (!code || !state) return fail("Failed to receive an authorization code.", "AUTH_CODE_MISSING");
+  if (oauthError === "access_denied") {
+    return fail(
+      "Sign-in was canceled on GitHub. Close this window or return to the admin page to try again.",
+      "ACCESS_DENIED"
+    );
+  }
+  if (!cfg) {
+    return fail(
+      "Your sign-in session expired (sign-in links last 10 minutes) or cookies are blocked. Please return to the admin page and sign in again.",
+      "UNSUPPORTED_PROVIDER"
+    );
+  }
+  if (!code || !state) {
+    return fail(
+      "GitHub didn't complete the sign-in request. Please return to the admin page and try signing in again.",
+      "AUTH_CODE_MISSING"
+    );
+  }
   if (!csrfToken || state !== csrfToken) {
-    return fail("Potential CSRF attack detected. Authentication flow aborted.", "CSRF_DETECTED");
+    return fail(
+      "This sign-in attempt no longer matches your current session, usually because another sign-in tab was opened. Please close extra sign-in tabs, return to the admin page, and try again.",
+      "CSRF_DETECTED"
+    );
   }
 
   const clientId = env[cfg.clientIdEnv];
   const clientSecret = env[cfg.clientSecretEnv];
   if (!clientId || !clientSecret) {
-    return fail("OAuth credentials are not configured on the server.", "MISCONFIGURED");
+    return fail(
+      "Sign-in is temporarily unavailable because GitHub login isn't configured yet. Please contact the site administrator.",
+      "MISCONFIGURED"
+    );
   }
 
   const hostname = env[cfg.hostnameEnv] || cfg.defaultHostname;
 
   let token = "";
-  let tokenError;
+  let tokenError = "";
+  let rawErrorCode = "";
+  let resStatus;
+  let networkFailed = false;
   try {
     const res = await fetch(`https://${hostname}${cfg.tokenPath}`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({ code, client_id: clientId, client_secret: clientSecret })
     });
+    resStatus = res.status;
     const data = await res.json();
-    token = data.access_token || "";
-    tokenError = data.error_description || data.error || "";
+    token = (data && data.access_token) || "";
+    rawErrorCode = data && typeof data.error === "string" ? data.error.slice(0, 100) : "";
+    if (!token) {
+      tokenError = mapTokenError(rawErrorCode);
+    }
   } catch (e) {
-    tokenError = "Could not reach the OAuth token endpoint.";
+    networkFailed = true;
+    console.error(`cms-auth: token exchange request failed (${(e && e.name) || "Error"})`);
+    tokenError =
+      "Couldn't reach GitHub to finish signing in. Check your connection and try again from the admin page.";
   }
 
   if (!token) {
-    return fail(tokenError || "Failed to retrieve an access token.", "TOKEN_REQUEST_FAILED");
+    if (!networkFailed) {
+      console.error(
+        `cms-auth: GitHub token exchange failed (error=${rawErrorCode || "unknown"}, status=${resStatus ?? "unknown"})`
+      );
+    }
+    return fail(tokenError || mapTokenError(""), "TOKEN_REQUEST_FAILED");
   }
 
   const revokeTicket = await signRevokeTicket(

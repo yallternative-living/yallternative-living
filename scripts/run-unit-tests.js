@@ -26,7 +26,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { runSuite, runSuitePool, formatFailure } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -98,95 +98,30 @@ console.log(
     `then ${FIXED_GATES.length} Node-only gates sequentially...\n`
 );
 
-function runSuite(file) {
-  return new Promise((resolve) => {
-    const startTime = Date.now();
-    const child = spawn(process.execPath, [path.join(SCRIPTS_DIR, file)], {
-      cwd: ROOT_DIR,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env
-    });
-
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-
-    child.on("close", (status, signal) => {
-      const durationMs = Date.now() - startTime;
-      resolve({
-        file,
-        status,
-        signal,
-        durationMs,
-        stdout,
-        stderr,
-        ok: status === 0 && !signal
-      });
-    });
-
-    child.on("error", (err) => {
-      const durationMs = Date.now() - startTime;
-      resolve({
-        file,
-        status: 1,
-        signal: null,
-        durationMs,
-        stdout,
-        stderr: stderr + "\n" + err.stack,
-        ok: false
-      });
-    });
-  });
-}
-
 (async () => {
-  const queue = [...suites];
-  const results = [];
-  const failures = [];
-
-  // Worker pool
-  async function worker() {
-    while (queue.length > 0) {
-      const file = queue.shift();
-      const res = await runSuite(file);
-      results.push(res);
-
-      console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
-      if (res.stdout) process.stdout.write(res.stdout);
-      if (res.stderr) process.stderr.write(res.stderr);
-      if (!res.stdout.endsWith("\n") && !res.stderr.endsWith("\n")) {
-        console.log();
-      }
-
-      if (!res.ok) {
-        failures.push(
-          `${res.file}${res.signal ? ` (killed by ${res.signal})` : ` (exit ${res.status})`}`
-        );
-      }
-    }
-  }
-
-  const workers = Array.from({ length: maxWorkers }, () => worker());
-  await Promise.all(workers);
+  const { results, failures } = await runSuitePool({
+    suites,
+    maxWorkers,
+    scriptsDir: SCRIPTS_DIR,
+    cwd: ROOT_DIR,
+    env: process.env,
+    formatHeader: (res) => `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`
+  });
 
   // Sequential Node-only gates. They are not `*.test.js` and are run last so
   // the build-driving one cannot race the pool.
   for (const file of FIXED_GATES) {
-    const res = await runSuite(file);
+    const res = await runSuite(file, {
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      env: process.env
+    });
     results.push(res);
     console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
     if (res.stdout) process.stdout.write(res.stdout);
     if (res.stderr) process.stderr.write(res.stderr);
     if (!res.ok) {
-      failures.push(
-        `${res.file}${res.signal ? ` (killed by ${res.signal})` : ` (exit ${res.status})`}`
-      );
+      failures.push(formatFailure(res));
     }
   }
 

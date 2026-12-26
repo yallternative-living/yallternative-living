@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Stripe's embedded checkout: loads Stripe.js, opens the dialog
  * and mounts the form in it.
@@ -11,55 +11,13 @@
 (function (root) {
   "use strict";
 
-  var stripeJsPromise = null;
+  var utils =
+    (root && root.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
   var activeEmbeddedCheckout = null;
   var embeddedDialogEl = null;
-
-  function loadStripeJs() {
-    if (root && typeof root.Stripe === "function") {
-      return Promise.resolve(root.Stripe);
-    }
-    if (typeof window !== "undefined" && typeof window.Stripe === "function") {
-      return Promise.resolve(window.Stripe);
-    }
-    if (stripeJsPromise) return stripeJsPromise;
-    stripeJsPromise = new Promise(function (resolve, reject) {
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        stripeJsPromise = null;
-        reject(new Error("Stripe.js requires a browser document"));
-        return;
-      }
-      var existing =
-        typeof document.querySelector === "function"
-          ? document.querySelector('script[src="https://js.stripe.com/v3/"]')
-          : null;
-      var onLoaded = function () {
-        var ctor = (root && root.Stripe) || (typeof window !== "undefined" && window.Stripe);
-        if (typeof ctor === "function") {
-          resolve(ctor);
-        } else {
-          stripeJsPromise = null;
-          reject(new Error("Stripe.js loaded without Stripe global"));
-        }
-      };
-      var onFailed = function () {
-        stripeJsPromise = null;
-        reject(new Error("Failed to load Stripe.js"));
-      };
-      if (existing) {
-        existing.addEventListener("load", onLoaded, { once: true });
-        existing.addEventListener("error", onFailed, { once: true });
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = "https://js.stripe.com/v3/";
-      script.async = true;
-      script.addEventListener("load", onLoaded, { once: true });
-      script.addEventListener("error", onFailed, { once: true });
-      (document.head || document.body || document.documentElement).appendChild(script);
-    });
-    return stripeJsPromise;
-  }
 
   function destroyActiveEmbeddedCheckout() {
     if (activeEmbeddedCheckout) {
@@ -171,7 +129,8 @@
       capturedOpener = null;
     }
 
-    return loadStripeJs()
+    return utils
+      .loadStripeJs()
       .then(function (StripeCtor) {
         var stripe = StripeCtor(opts.pk);
         if (!stripe || typeof stripe.initEmbeddedCheckout !== "function") {
