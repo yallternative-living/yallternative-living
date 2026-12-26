@@ -102,6 +102,7 @@ const RPC_METHODS = new Set([
   "commit",
   "release",
   "restore",
+  "void",
   "activeHolds",
   "history",
   "audit"
@@ -240,7 +241,7 @@ export class GiftCardLedger {
     const stored = card ? card.balance_cents : 0;
     const snapshot = this.#snapshot();
     const conserved = card
-      ? card.initial_cents + snapshot.restoredCents ===
+      ? card.initial_cents + snapshot.restoredCents - snapshot.voidedCents ===
         snapshot.balanceCents + snapshot.pendingCents + snapshot.spentCents
       : true;
     return { ok: derived === stored && conserved, derivedCents: derived, storedCents: stored };
@@ -591,6 +592,64 @@ export class GiftCardLedger {
     });
   }
 
+  /**
+   * Voids any remaining unspent balance on a purchased gift card (e.g., when
+   * the purchase order is fully refunded or disputed). Idempotent per
+   * `externalId` when provided. Reports `spentOrPendingCents` so the caller
+   * can alert the owner if part of the card was already used or held.
+   *
+   * @param {{reason?: string, externalId?: string}} [args]
+   */
+  async void(args) {
+    const params = args || {};
+    const reason = typeof params.reason === "string" ? params.reason.slice(0, 64) : "voided";
+    const externalId =
+      typeof params.externalId === "string" && params.externalId.trim()
+        ? params.externalId.trim().slice(0, 255)
+        : null;
+    const now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const card = this.#card();
+      if (!card) {
+        return {
+          issued: false,
+          voided: false,
+          alreadyVoided: false,
+          voidedCents: 0,
+          spentOrPendingCents: 0
+        };
+      }
+      if (externalId) {
+        const prior = this.sql
+          .exec("SELECT 1 FROM ledger WHERE kind = 'void' AND external_id = ? LIMIT 1", externalId)
+          .toArray()[0];
+        if (prior) {
+          const snap = this.#snapshot();
+          return {
+            ...snap,
+            voided: false,
+            alreadyVoided: true,
+            voidedCents: 0,
+            spentOrPendingCents: snap.pendingCents + snap.spentCents
+          };
+        }
+      }
+      const voidedCents = card.balance_cents;
+      if (voidedCents > 0) {
+        this.sql.exec("UPDATE card SET balance_cents = 0 WHERE code = ?", card.code);
+      }
+      this.#appendSync(now, "void", -voidedCents, 0, reason, externalId);
+      const snap = this.#snapshot();
+      return {
+        ...snap,
+        voided: voidedCents > 0,
+        alreadyVoided: false,
+        voidedCents,
+        spentOrPendingCents: snap.pendingCents + snap.spentCents
+      };
+    });
+  }
+
   /* ----------------------------------------------------------------- alarm */
 
   /** Releases every hold whose 24h life has run out, then re-arms for the next. */
@@ -648,6 +707,9 @@ export class GiftCardLedger {
     const restored = this.sql
       .exec("SELECT COALESCE(SUM(cents), 0) AS total FROM restores")
       .toArray()[0].total;
+    const voided = this.sql
+      .exec("SELECT COALESCE(SUM(-delta_cents), 0) AS total FROM ledger WHERE kind = 'void'")
+      .toArray()[0].total;
     return {
       issued: true,
       code: card.code,
@@ -655,6 +717,7 @@ export class GiftCardLedger {
       pendingCents: sums.pending,
       spentCents: sums.spent,
       restoredCents: restored,
+      voidedCents: voided,
       initialCents: card.initial_cents,
       recipientEmail: card.recipient_email,
       stripePromoId: card.stripe_promo_id,
@@ -740,6 +803,7 @@ export function giftCardLedger(env, code, bindingName = "GIFT_CARD_LEDGER") {
     commit: (args) => call("commit", args),
     release: (args) => call("release", args),
     restore: (args) => call("restore", args),
+    void: (args) => call("void", args),
     activeHolds: () => call("activeHolds", {}),
     history: () => call("history", {}),
     audit: () => call("audit", {})
