@@ -29,8 +29,29 @@ var { execSync } = require("child_process");
 var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
+var repoHygiene = require("./lib/repo-hygiene.js");
 
-var ROOT = path.join(__dirname, "..");
+var DEFAULT_ROOT = path.join(__dirname, "..");
+var cliArgs = process.argv.slice(2);
+var HYGIENE_ONLY = cliArgs.includes("--hygiene-only");
+var ROOT = DEFAULT_ROOT;
+var MAX_BLOB_BYTES = process.env.QA_MAX_BLOB_BYTES
+  ? Number(process.env.QA_MAX_BLOB_BYTES)
+  : repoHygiene.DEFAULT_MAX_BLOB_BYTES;
+
+for (var argIdx = 0; argIdx < cliArgs.length; argIdx++) {
+  var arg = cliArgs[argIdx];
+  if (arg === "--root" && cliArgs[argIdx + 1]) {
+    ROOT = path.resolve(cliArgs[++argIdx]);
+  } else if (arg.indexOf("--root=") === 0) {
+    ROOT = path.resolve(arg.slice("--root=".length));
+  } else if (arg === "--max-blob-bytes" && cliArgs[argIdx + 1]) {
+    MAX_BLOB_BYTES = Number(cliArgs[++argIdx]);
+  } else if (arg.indexOf("--max-blob-bytes=") === 0) {
+    MAX_BLOB_BYTES = Number(arg.slice("--max-blob-bytes=".length));
+  }
+}
+
 var PAGES = TOP_PAGES;
 
 /* The generated pages: one products/<id>.html per product and one
@@ -66,6 +87,41 @@ function fail(label, detail) {
 
 function section(title) {
   console.log("\n" + title);
+}
+
+if (HYGIENE_ONLY) {
+  section("Lockfile hygiene (one package manager, in sync with package.json)");
+  repoHygiene.runLockfileHygiene(ROOT, { ok: ok, fail: fail });
+
+  section("Tracked-artifact hygiene (no forbidden cache, temp, log, or OS files)");
+  repoHygiene.runTrackedArtifactHygiene(ROOT, { ok: ok, fail: fail });
+
+  section("Git blob-size gate (tracked non-image blobs)");
+  repoHygiene.runGitBlobSizeGate(ROOT, {
+    ok: ok,
+    fail: fail,
+    maxBlobBytes: MAX_BLOB_BYTES
+  });
+
+  section("Project documentation integrity & relative link validation");
+  repoHygiene.runMarkdownDocIntegrity(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireCoreDocs: ROOT === DEFAULT_ROOT
+  });
+
+  console.log("\n" + "=".repeat(50));
+  console.log(passCount + " checks passed, " + failures.length + " failed.");
+  if (failures.length) {
+    console.log("\nFAILURES:");
+    failures.forEach(function (f) {
+      console.log("  - " + f);
+    });
+    process.exit(1);
+  } else {
+    console.log("All good.");
+    process.exit(0);
+  }
 }
 
 /* ---------- 1) JS syntax ---------- */
@@ -3086,24 +3142,12 @@ if (fs.existsSync(giftCardRoutePath)) {
   else fail("workers/routes/gift-cards.js", "missing Resend idempotency header");
 }
 
-/* ---------- 27) Project documentation files integrity (docs/*.md) ---------- */
-section("Project documentation integrity (docs/*.md)");
-var docFiles = [
-  "docs/DEVELOPMENT.md",
-  "docs/EDITING-GUIDE.md",
-  "docs/SELF-HOSTING-FONTS.md",
-  "docs/STRIPE-MIGRATION.md"
-];
-docFiles.forEach(function (rel) {
-  var full = path.join(ROOT, rel);
-  if (!fs.existsSync(full)) {
-    fail(rel, "missing file");
-    return;
-  }
-  var text = fs.readFileSync(full, "utf8");
-  if (text.trim().length > 100 && /^#\s+/m.test(text))
-    ok(rel + ": non-empty markdown doc with H1 heading");
-  else fail(rel, "file empty or missing top-level H1 header");
+/* ---------- 27) Project documentation integrity & relative link validation ---------- */
+section("Project documentation integrity & relative link validation");
+repoHygiene.runMarkdownDocIntegrity(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireCoreDocs: ROOT === DEFAULT_ROOT
 });
 
 /* ---------- 28) Feature Expansion R1-R4 integrity ---------- */
@@ -3561,58 +3605,17 @@ section("Minified output is not committed");
 })();
 
 section("Lockfile hygiene (one package manager, in sync with package.json)");
-try {
-  var rivalLockfiles = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb"].filter(function (f) {
-    return fs.existsSync(path.join(ROOT, f));
-  });
-  if (!fs.existsSync(path.join(ROOT, "package-lock.json"))) {
-    fail(
-      "package-lock.json exists",
-      "npm is this project's package manager (see .github/workflows)"
-    );
-  } else if (rivalLockfiles.length) {
-    fail(
-      "package-lock.json is the only lockfile",
-      "also found " +
-        rivalLockfiles.join(", ") +
-        " -- a deploy host will install from that one instead"
-    );
-  } else {
-    ok("package-lock.json is the only lockfile");
-  }
+repoHygiene.runLockfileHygiene(ROOT, { ok: ok, fail: fail });
 
-  var pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  var lockJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
-  var declared = Object.assign({}, pkgJson.dependencies, pkgJson.devDependencies);
-  // The lockfile mirrors package.json's own dependency block under the ""
-  // (root) importer. Comparing the two catches a hand-edited package.json
-  // that nobody re-ran `npm install` after.
-  var lockRoot = (lockJson.packages && lockJson.packages[""]) || {};
-  var lockDeclared = Object.assign({}, lockRoot.dependencies, lockRoot.devDependencies);
-  var drift = [];
-  Object.keys(declared).forEach(function (name) {
-    if (lockDeclared[name] !== declared[name]) {
-      drift.push(
-        name +
-          " (package.json " +
-          declared[name] +
-          ", lock " +
-          (lockDeclared[name] || "absent") +
-          ")"
-      );
-    }
-  });
-  Object.keys(lockDeclared).forEach(function (name) {
-    if (!(name in declared)) drift.push(name + " (in lock, removed from package.json)");
-  });
-  if (drift.length) {
-    fail("package-lock.json matches package.json", drift.join("; ") + " -- run `npm install`");
-  } else {
-    ok("package-lock.json matches package.json's declared dependencies");
-  }
-} catch (e) {
-  fail("lockfile hygiene", e.message);
-}
+section("Tracked-artifact hygiene (no forbidden cache, temp, log, or OS files)");
+repoHygiene.runTrackedArtifactHygiene(ROOT, { ok: ok, fail: fail });
+
+section("Git blob-size gate (tracked non-image blobs)");
+repoHygiene.runGitBlobSizeGate(ROOT, {
+  ok: ok,
+  fail: fail,
+  maxBlobBytes: MAX_BLOB_BYTES
+});
 
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
