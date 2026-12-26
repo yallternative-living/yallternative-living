@@ -2958,6 +2958,18 @@ section {
   font-size: 0.78rem;
   color: var(--paper-dim);
 }
+.footer-bottom > span:has(a) {
+  line-height: 28px;
+}
+.footer-bottom a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  line-height: 1.2;
+  /* Keep each legal link on a single line so wrapped rows remain discrete
+     targets (WCAG 2.2 SC 2.5.8 / Technique C42). */
+  white-space: nowrap;
+}
 @media (max-width: 600px) {
   .footer-bottom {
     padding-right: 76px;
@@ -2968,7 +2980,7 @@ section {
 /* Touch: every footer link is a 44px row. They were 20px of text on a 30px
    pitch (the legal row 16px), twenty of them, at the bottom of the page
    where a thumb is least precise (rendered-page audit, 2026-12-11). A mouse
-   keeps the tighter list. */
+   keeps the tighter list while legal links still clear the 24px AA minimum. */
 @media (pointer: coarse) {
   .footer-grid li {
     margin-bottom: 0;
@@ -2984,10 +2996,7 @@ section {
     line-height: 44px;
   }
   .footer-bottom a {
-    padding-block: 14px;
-    /* "Terms of / Service" across two 44px lines was two targets for one
-       link; a link moves to the next line whole. */
-    white-space: nowrap;
+    min-height: 44px;
   }
   .footer-signup-form .btn {
     min-height: 44px;
