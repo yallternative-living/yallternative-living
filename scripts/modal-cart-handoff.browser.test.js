@@ -30,6 +30,41 @@ function check(name, ok, detail) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* The cart drawer enters and leaves with a 320ms `translate` transition
+   (cart.css). `:popover-open` flips at showPopover()/hidePopover() at the
+   START of the slide, so a fixed 250ms sleep can click `.yl-cart-close` while
+   it is still clipped off the right edge of the viewport under CI load. Wait
+   for the drawer geometry to settle instead of racing a clock. */
+async function waitForDrawerOpen(page) {
+  await page.waitForFunction(
+    () => {
+      const d = document.getElementById("yl-cart-drawer");
+      if (!d) return false;
+      const open = d.matches(":popover-open") || d.getAttribute("data-open") === "true";
+      const r = d.getBoundingClientRect();
+      return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
+    },
+    { timeout: 3000, polling: "raf" }
+  );
+}
+
+async function waitForDrawerClosed(page) {
+  await page.waitForFunction(
+    () => {
+      const d = document.getElementById("yl-cart-drawer");
+      if (!d) return true;
+      if (d.matches(":popover-open") || d.getAttribute("data-open") === "true") return false;
+      const r = d.getBoundingClientRect();
+      return (
+        window.getComputedStyle(d).display === "none" ||
+        r.width === 0 ||
+        r.left >= document.documentElement.clientWidth - 0.5
+      );
+    },
+    { timeout: 3000, polling: "raf" }
+  );
+}
+
 async function openPage(browser, baseUrl, route) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -137,7 +172,7 @@ async function run() {
         ? `#ylCompareModal .yl-add-item[data-item-id="${selectedVariant.productId}"]`
         : "#ylCompareModal .yl-add-item";
       await page.click(addSel);
-      await sleep(250);
+      await waitForDrawerOpen(page);
 
       const state = await readDrawerAndFocus(page);
       const compareOpen = await page.evaluate(
@@ -167,7 +202,7 @@ async function run() {
       }
 
       await page.click("#yl-cart-drawer .yl-cart-close");
-      await sleep(200);
+      await waitForDrawerClosed(page);
       const afterClose = await readDrawerAndFocus(page);
       check(
         "closing cart drawer after compare handoff restores focus to a visible page element and clears inert",
@@ -198,7 +233,7 @@ async function run() {
       });
 
       await page.click("#modalRitualSection .pdp-ritual-add-btn");
-      await sleep(250);
+      await waitForDrawerOpen(page);
 
       const state = await readDrawerAndFocus(page);
       const lightboxOpen = await page.evaluate(
@@ -219,7 +254,7 @@ async function run() {
       }
 
       await page.click("#yl-cart-drawer .yl-cart-close");
-      await sleep(200);
+      await waitForDrawerClosed(page);
       const afterClose = await readDrawerAndFocus(page);
       check(
         "closing cart drawer after lightbox handoff restores focus to #pdpGalleryOpen and clears inert",
@@ -317,7 +352,7 @@ async function run() {
         timeout: 5000
       });
       await page.click("#quiz-results-container .quiz-rec-add.yl-add-item");
-      await sleep(250);
+      await waitForDrawerOpen(page);
 
       const quizOpen = await page.evaluate(
         () => !!document.querySelector("#apothecary-quiz-modal[open]")

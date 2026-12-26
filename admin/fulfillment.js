@@ -2390,6 +2390,11 @@
       });
   }
 
+  function syncToggleVisibility(hasToken) {
+    if (!toggleBtn) return;
+    toggleBtn.hidden = !hasToken;
+  }
+
   /**
    * Entry point, and what "Check again" / "Refresh" / tab switches re-run.
    * No token means no request at all -- just the sign-in state.
@@ -2397,6 +2402,7 @@
   function start() {
     var token = readGitHubToken();
     lastObservedToken = token;
+    syncToggleVisibility(Boolean(token));
     if (!token) {
       abortActiveFetch();
       showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
@@ -2422,6 +2428,7 @@
    */
   function syncAuthState() {
     var currentToken = readGitHubToken();
+    syncToggleVisibility(Boolean(currentToken));
     if (currentToken === lastObservedToken) return;
     lastObservedToken = currentToken;
     if (!currentToken) {
@@ -2616,6 +2623,7 @@
         var detail = event && event.detail ? event.detail : {};
         if (detail.source === "fulfillment") return;
         wipeWorkspacePii();
+        syncToggleVisibility(Boolean(readGitHubToken()));
         if (isOpen) {
           showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
         }
@@ -2648,6 +2656,7 @@
       (params && params.get("panel") === "fulfillment") || window.location.hash === "#fulfillment";
 
     lastObservedToken = readGitHubToken();
+    syncToggleVisibility(Boolean(lastObservedToken));
     if (shouldAutoOpen) {
       openWorkspace();
     } else if (lastObservedToken) {
