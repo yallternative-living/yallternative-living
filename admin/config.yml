@@ -703,7 +703,7 @@ collections:
         minimize_collapsed: true
         required: false
         summary: "{{fields.keyword}}"
-        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). These are published with the product, so keep symptoms and conditions like eczema or insomnia OUT — put those under Site Settings → Search settings → Extra search words, which only translate what a customer typed."
+        hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). Named conditions, medical/treatment words, pest names, and unsubstantiated claims (like natural, organic, clean, safe) are blocked on both product keywords and Extra search words. Use Site Settings → Search settings → Extra search words only for everyday lay sensory phrases (e.g. itchy skin, dry patches, sore feet, can't sleep, porch nights)."
         field: { name: keyword, label: Keyword, widget: string }
 
       # --- 5. Register & external links (rarely touched) ---
@@ -3152,7 +3152,7 @@ singletons:
             collapsed: true
             minimize_collapsed: true
             summary: "{{fields.key}}: {{fields.terms}}"
-            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, bath sachet'. Type normal words with spaces (like 'dry skin' or 'bug spray'). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
+            hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, herbal soak'. Type normal words with spaces (like 'dry skin', 'itchy skin', 'sore feet', or 'porch nights'). Only everyday lay sensory phrases are allowed here: named conditions, medical/treatment words, pest or repellency words, and substantiation claims (like natural, organic, clean, or baby safe) are blocked on save and publish."
             fields:
               - { name: key, label: "Key word the search should look for", widget: string }
               - name: terms

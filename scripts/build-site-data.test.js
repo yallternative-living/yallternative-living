@@ -2077,7 +2077,7 @@ assert(
     }
     return false;
   }
-  const base = { lavender: ["lavendar"], sleep: ["insomnia", "bedtime"] };
+  const base = { lavender: ["lavendar"], sleep: ["wind down", "bedtime"] };
 
   let merged = buildScript.buildSearchSynonyms(base, undefined);
   eq(merged, base, "buildSearchSynonyms: no extras returns the defaults");
@@ -2086,7 +2086,7 @@ assert(
 
   merged = buildScript.buildSearchSynonyms(base, [
     { key: "Bath Tea", terms: ["Tub tea", "bath sachet", " "] },
-    { key: "sleep", terms: ["lights out", "insomnia"] }
+    { key: "sleep", terms: ["lights out", "wind down"] }
   ]);
   eq(
     merged.bath_tea,
@@ -2095,7 +2095,7 @@ assert(
   );
   eq(
     merged.sleep,
-    ["insomnia", "bedtime", "lights out"],
+    ["wind down", "bedtime", "lights out"],
     "buildSearchSynonyms: existing key gains new terms without duplicates"
   );
 
@@ -2117,16 +2117,30 @@ assert(
   assert(
     throwsMatching(
       () => buildScript.buildSearchSynonyms(base, [{ key: "wound care", terms: ["a"] }]),
-      /treatment claim/
+      /medical, condition, or pest router term/
     ),
     "buildSearchSynonyms: a claim word in the key is refused"
   );
   assert(
     throwsMatching(
       () => buildScript.buildSearchSynonyms(base, [{ key: "salve", terms: ["eczema treatment"] }]),
-      /treatment claim/
+      /medical, condition, or pest router term/
     ),
     "buildSearchSynonyms: a claim word in a term is refused"
+  );
+  assert(
+    throwsMatching(
+      () => buildScript.buildSearchSynonyms(base, [{ key: "sleep", terms: ["insomnia"] }]),
+      /medical, condition, or pest router term/
+    ),
+    "buildSearchSynonyms: named condition router word (insomnia) is refused"
+  );
+  assert(
+    throwsMatching(
+      () => buildScript.buildSearchSynonyms(base, [{ key: "salve", terms: ["baby safe"] }]),
+      /substantiation claim/
+    ),
+    "buildSearchSynonyms: substantiation claim (baby safe) is refused"
   );
 
   const notes = buildScript.resolveSafetyNotes({ stopUse: "  Stop if it stings. ", patchTest: "" });
