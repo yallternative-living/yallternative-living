@@ -104,10 +104,10 @@ if (!suites.length) {
   process.exit(1);
 }
 
-/* Suites that rewrite generated files on disk (via build-site-data.js) or
-   assert a wall-clock SLA budget under CI=true must not compete with
-   concurrent browser workers. Run them sequentially once the parallel pool
-   drains so neither CPU contention nor disk-write races skew results. */
+/* Suites that enforce wall-clock SLA budgets (e.g., smoke-test < 3000ms median
+   on CI) measure CPU contention rather than code speed when run concurrently
+   with three headless browser suites on a 4-core runner. Run them serially
+   with maxWorkers: 1 after the parallel pool finishes. */
 const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
 
 const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
@@ -125,9 +125,9 @@ if (shard) {
   suites.forEach((f) => console.log(`  - ${f}`));
 }
 console.log(
-  `Running ${parallelSuites.length} integration test suites in parallel across ${maxWorkers} workers` +
-    (serialSuites.length ? `, followed by ${serialSuites.length} sequential suite(s)` : "") +
-    "...\n"
+  `Running ${suites.length} integration test suites (${parallelSuites.length} in parallel across ${maxWorkers} workers` +
+    (serialSuites.length ? `, then ${serialSuites.length} serially` : "") +
+    `)...\n`
 );
 
 /* A suite that every shard runs a slice of is told which slice. */
@@ -142,25 +142,29 @@ const formatHeader = (res) =>
   `==================================================`;
 
 (async () => {
-  const parallelResult = await runSuitePool({
-    suites: parallelSuites,
-    maxWorkers,
-    scriptsDir: SCRIPTS_DIR,
-    cwd: ROOT_DIR,
-    envFor,
-    formatHeader
-  });
-
-  const serialResult = await runSuitePool({
-    suites: serialSuites,
-    maxWorkers: 1,
-    scriptsDir: SCRIPTS_DIR,
-    cwd: ROOT_DIR,
-    envFor,
-    formatHeader
-  });
-
-  const failures = parallelResult.failures.concat(serialResult.failures);
+  const failures = [];
+  if (parallelSuites.length) {
+    const res = await runSuitePool({
+      suites: parallelSuites,
+      maxWorkers,
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      envFor,
+      formatHeader
+    });
+    failures.push(...res.failures);
+  }
+  if (serialSuites.length) {
+    const res = await runSuitePool({
+      suites: serialSuites,
+      maxWorkers: 1,
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      envFor,
+      formatHeader
+    });
+    failures.push(...res.failures);
+  }
 
   console.log("\n" + "=".repeat(50));
   if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);

@@ -1703,6 +1703,193 @@ async function runAllSuites() {
     }
   );
 
+  // =========================================================================
+  // Suite 12: Pre-translated output tracking (WCAG SC 3.1.2)
+  // =========================================================================
+  await suite(
+    "12. pre_translated_output_tracking: YL_T registry, active locale phrases, data-yl-localized & es->en",
+    async () => {
+      await translator.init();
+      await translator.setLanguage("es");
+
+      /* 1. Outputs from t() / window.YL_T are recognized in text nodes and
+            attributes without stamping lang="en" or caching Spanish in __ylOriginal*. */
+      const giftLabel = translator.t("tpl.addGiftCard", { amount: "$25" });
+      const variantAria = translator.t("tpl.variantFor", {
+        variant: "Size",
+        product: "Sleep Salve"
+      });
+      const promoPh = translator.t("cart.promoPlaceholder", {});
+      const applyTxt = translator.t("cart.apply", {});
+
+      const giftSpan = new MockElement("span");
+      giftSpan.id = "addGiftCardBtnText";
+      giftSpan.textContent = giftLabel;
+
+      const variantSelect = new MockElement("select");
+      variantSelect.setAttribute("aria-label", variantAria);
+
+      const promoInput = new MockElement("input");
+      promoInput.setAttribute("placeholder", promoPh);
+      promoInput.setAttribute("aria-label", promoPh);
+      promoInput.setAttribute("title", promoPh);
+
+      const applyBtn = new MockElement("button");
+      applyBtn.textContent = applyTxt;
+
+      /* 2. Composite strings built from YL_T outputs carry data-yl-localized="es". */
+      const saveLbl = translator.t("cart.saveForLater", {});
+      const saveBtn = new MockElement("button");
+      saveBtn.className = "yl-cart-save-btn";
+      saveBtn.setAttribute("data-yl-localized", "es");
+      saveBtn.setAttribute("aria-label", saveLbl + ": Sleep Salve");
+      saveBtn.textContent = saveLbl;
+
+      /* 3. Active locale phrase set recognizes a Spanish dictionary value even
+            when it was not produced by t() in this pass. */
+      const directEs = new MockElement("span");
+      directEs.textContent = es("nav.shop");
+
+      /* 4. Genuinely untranslated English copy and protected brand terms still
+            receive lang="en" for WCAG SC 3.1.2 compliance. */
+      const englishCopy = new MockElement("p");
+      englishCopy.textContent = "Unmapped English phrase that is not in any dictionary";
+
+      const brandSpan = new MockElement("span");
+      brandSpan.textContent = "Y'allternative Living";
+
+      const container = new MockElement("div");
+      container.appendChild(giftSpan);
+      container.appendChild(variantSelect);
+      container.appendChild(promoInput);
+      container.appendChild(applyBtn);
+      container.appendChild(saveBtn);
+      container.appendChild(directEs);
+      container.appendChild(englishCopy);
+      container.appendChild(brandSpan);
+      mockDocument.body.appendChild(container);
+
+      translator.translateTree(container, "es");
+
+      assert.strictEqual(
+        giftSpan.getAttribute("lang"),
+        null,
+        "pre-translated YL_T text node must not receive lang='en'"
+      );
+      assert.strictEqual(
+        giftSpan.childNodes[0].__ylOriginalText,
+        undefined,
+        "pre-translated Spanish text must not be cached in __ylOriginalText"
+      );
+      assert.strictEqual(
+        variantSelect.getAttribute("lang"),
+        null,
+        "pre-translated YL_T aria-label must not receive lang='en'"
+      );
+      assert.strictEqual(
+        variantSelect.__ylOriginalAriaLabel,
+        undefined,
+        "pre-translated Spanish aria-label must not be cached in __ylOriginalAriaLabel"
+      );
+      assert.strictEqual(
+        promoInput.getAttribute("lang"),
+        null,
+        "pre-translated placeholder/aria-label/title must not receive lang='en'"
+      );
+      assert.strictEqual(
+        promoInput.__ylOriginalPlaceholder,
+        undefined,
+        "pre-translated Spanish placeholder must not be cached in __ylOriginalPlaceholder"
+      );
+      assert.strictEqual(
+        promoInput.__ylOriginalTitle,
+        undefined,
+        "pre-translated Spanish title must not be cached in __ylOriginalTitle"
+      );
+      assert.strictEqual(
+        applyBtn.getAttribute("lang"),
+        null,
+        "pre-translated Apply button must not receive lang='en'"
+      );
+      assert.strictEqual(
+        saveBtn.getAttribute("lang"),
+        null,
+        "composite data-yl-localized button must not receive lang='en'"
+      );
+      assert.strictEqual(
+        saveBtn.__ylOriginalAriaLabel,
+        undefined,
+        "composite data-yl-localized aria-label must not be cached in __ylOriginalAriaLabel"
+      );
+      assert.strictEqual(
+        directEs.getAttribute("lang"),
+        null,
+        "active locale dictionary phrase value must not receive lang='en'"
+      );
+      assert.strictEqual(
+        englishCopy.getAttribute("lang"),
+        "en",
+        "genuinely untranslated English copy must still receive lang='en'"
+      );
+      assert.strictEqual(
+        brandSpan.getAttribute("lang"),
+        "en",
+        "protected brand term must still receive lang='en'"
+      );
+
+      /* 5. Stale lang="en" stamped during an initial pass is cleared when a
+            dynamic yl-language-changed handler replaces the element's text with Spanish. */
+      const dynamicSpan = new MockElement("span");
+      dynamicSpan.textContent = "Add $50 Gift Card to Cart";
+      mockDocument.body.appendChild(dynamicSpan);
+      translator.translateTree(dynamicSpan, "es");
+      assert.strictEqual(
+        dynamicSpan.getAttribute("lang"),
+        "en",
+        "initial untranslated English text gets lang='en'"
+      );
+      dynamicSpan.textContent = translator.t("tpl.addGiftCard", { amount: "$50" });
+      translator.translateTree(dynamicSpan.childNodes[0], "es");
+      assert.strictEqual(
+        dynamicSpan.getAttribute("lang"),
+        null,
+        "stale lang='en' is cleared once dynamic text is updated to Spanish"
+      );
+
+      /* 6. Switching es -> en clears the registry and leaves no Spanish cached
+            in __ylOriginal* so dynamic listeners can re-render English cleanly. */
+      await translator.setLanguage("en");
+      assert.strictEqual(
+        giftSpan.childNodes[0].__ylOriginalText,
+        undefined,
+        "es->en switch does not cache Spanish into __ylOriginalText"
+      );
+      assert.strictEqual(
+        saveBtn.__ylOriginalAriaLabel,
+        undefined,
+        "es->en switch does not cache Spanish into __ylOriginalAriaLabel"
+      );
+      assert.strictEqual(
+        englishCopy.getAttribute("lang"),
+        null,
+        "lang='en' marks are cleared on switch back to English"
+      );
+
+      /* After clearing, a previously recorded dynamic template output is no longer
+         in the registry until t() is called again. */
+      await translator.setLanguage("es");
+      const staleOutputSpan = new MockElement("span");
+      staleOutputSpan.textContent = giftLabel;
+      mockDocument.body.appendChild(staleOutputSpan);
+      translator.translateTree(staleOutputSpan, "es");
+      assert.strictEqual(
+        staleOutputSpan.getAttribute("lang"),
+        "en",
+        "cleared registry does not leak previous-session dynamic t() outputs"
+      );
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");

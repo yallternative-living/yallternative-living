@@ -9,7 +9,7 @@
     "script that reached a page -- including text typed into the CMS at /admin",
     "and interpolated into the Tawk.to snippet by build-site-data.js -- was",
     "automatically allowlisted by the very policy meant to contain it. That is",
-    "findings C-4 and H-13 in docs/AUDIT-2026-09-01.md.",
+    "findings C-4 and H-13 in docs/archive/2026-09-01/AUDIT-2026-09-01.md.",
     "",
     "WHEN THE BUILD FAILS ON A NEW HASH: read the script it prints. Confirm",
     "line by line that it is a change you or a colleague made on purpose. Only",

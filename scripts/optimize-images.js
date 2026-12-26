@@ -125,13 +125,11 @@ const AVIF_QUALITY = 55;
 const AVIF_EFFORT = 2;
 
 /* Small/UI images that don't need the responsive treatment -- they really
-   ARE tiny. logo.jpg is the 5.7KB artwork source scripts/make-logo.js reads;
-   nothing on the site links to it. logo.png is deliberately NOT here any
-   more: the comment that justified skipping it ("already tiny") was false
-   for the 201KB file the repo actually shipped. Favicons stay skipped
-   because <link rel=icon> and the webmanifest need real PNGs, not AVIF --
-   their size problem is fixed by re-encoding in scripts/make-logo.js
-   instead. */
+   ARE tiny. logo.jpg is the 5.7KB source artwork; nothing on the site links
+   to it. logo.png is deliberately NOT here any more: the comment that
+   justified skipping it ("already tiny") was false for the 201KB file the
+   repo actually shipped. Favicons stay skipped because <link rel=icon> and
+   the webmanifest need real PNGs, not AVIF. */
 const SKIP_EXACT = ["logo.jpg"];
 
 const SOURCE_EXT_RE = /\.(jpe?g|png|webp)$/i;
