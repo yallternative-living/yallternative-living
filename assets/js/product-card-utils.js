@@ -17,7 +17,13 @@
   var isArr = Array.isArray;
   var isNum = (v) => typeof v === "number";
   var isObj = (v) => !!(v && typeof v === "object");
-  var finLe0 = (v) => isNum(v) && Number.isFinite(v) && v <= 0;
+  var fin = Number.isFinite;
+  var finLe0 = (v) => isNum(v) && fin(v) && v <= 0;
+  var norm = (s) =>
+    String(s ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
   var mkFlag = (type, label) => ({ type, className: "card-flag card-flag-" + type, label });
   var optsOf = (p) => (isArr(p?.variants?.options) ? p.variants.options.filter(isObj) : []);
 
@@ -72,6 +78,53 @@
     cardDefaultOption(p) {
       var i = cardApi.cardDefaultOptionIndex(p);
       return i < 0 ? null : p.variants.options[i];
+    },
+
+    normalizeVariantLabel: norm,
+
+    resolveVariantSalePricing(basePrice, originalPrice, priceDelta, activeSale) {
+      var base = isNum(basePrice) && fin(basePrice) && basePrice > 0 ? basePrice : 0;
+      var d = Number(priceDelta);
+      if (!fin(d)) d = 0;
+      var price = Math.max(0, base + d);
+      var showStrike = !!(
+        activeSale &&
+        !d &&
+        isNum(originalPrice) &&
+        fin(originalPrice) &&
+        originalPrice > price
+      );
+      return { price, delta: d, showStrike, originalPrice: showStrike ? originalPrice : null };
+    },
+
+    productQualifiesForVolumeRule(p, rule, selectedLabel) {
+      if (!isObj(p) || !isObj(rule)) return false;
+      var q = norm(rule.qualifyingVariant);
+      var id = String(p.id || "");
+      if (id === "miracle-balm") return false;
+      if (id === "sleep-salve") return true;
+      var o = optsOf(p);
+      if (o.length) {
+        return selectedLabel != null
+          ? norm(selectedLabel) === q
+          : o.some((x) => norm(x.label) === q);
+      }
+      return norm((p.name || "") + " " + (p.blurb || "") + " " + (p.description || "")).includes(q);
+    },
+
+    getMatchingVolumeRule(p, rules, selectedLabel) {
+      if (!isObj(p) || !p.category || !isArr(rules)) return null;
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (!isObj(r) || r.enabled === false || r.category !== p.category) continue;
+        var up = Number(r.unitPrice);
+        if (isNum(p.price) && fin(up) && up >= p.price) continue;
+        if (r.qualifyingVariant && !cardApi.productQualifiesForVolumeRule(p, r, selectedLabel)) {
+          continue;
+        }
+        return r;
+      }
+      return null;
     }
   };
 

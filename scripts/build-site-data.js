@@ -91,6 +91,10 @@ const {
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
 const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const {
+  resolveVariantSalePricing,
+  getMatchingVolumeRule
+} = require("../assets/js/product-card-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -5502,12 +5506,6 @@ function buildSiteData() {
     function i18nVars(vars) {
       return escapeHtml(JSON.stringify(vars));
     }
-    function normVariant(label) {
-      return String(label == null ? "" : label)
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, "");
-    }
     function cardHasPicker(p) {
       if (!p || p.id === "yallternative-gift-card") return false;
       if (p.comingSoon || isSoldOut(p)) return false;
@@ -5558,10 +5556,10 @@ function buildSiteData() {
     function cardPriceHtml(p) {
       const opt = cardDefaultOpt(p);
       if (opt) {
-        const delta = Number(opt.priceDelta) || 0;
-        let html = '<span class="price">' + formatMoney(p.price + delta);
-        if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-          html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+        const vp = resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale);
+        let html = '<span class="price">' + formatMoney(vp.price);
+        if (vp.showStrike) {
+          html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
         }
         return html + "</span>";
       }
@@ -5576,43 +5574,8 @@ function buildSiteData() {
       }
       return html + "</span>";
     }
-    function qualifiesForVolume(p, rule, selectedLabel) {
-      const normQ = normVariant(rule.qualifyingVariant);
-      const id = String(p.id || "");
-      if (id === "miracle-balm") return false;
-      if (id === "sleep-salve") return true;
-      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-      if (opts.length > 0) {
-        if (selectedLabel !== undefined && selectedLabel !== null) {
-          return normVariant(selectedLabel) === normQ;
-        }
-        return opts.some(function (opt) {
-          return normVariant(opt.label) === normQ;
-        });
-      }
-      const text = (
-        String(p.name || "") +
-        " " +
-        String(p.blurb || "") +
-        " " +
-        String(p.description || "")
-      )
-        .toLowerCase()
-        .replace(/\s+/g, "");
-      return text.indexOf(normQ) !== -1;
-    }
     function matchingVolumeRule(p, selectedLabel) {
-      if (!p || !p.category) return null;
-      for (let i = 0; i < volumeRules.length; i++) {
-        const r = volumeRules[i];
-        if (r.category !== p.category) continue;
-        if (typeof p.price === "number" && Number.isFinite(Number(r.unitPrice))) {
-          if (Number(r.unitPrice) >= p.price) continue;
-        }
-        if (r.qualifyingVariant && !qualifiesForVolume(p, r, selectedLabel)) continue;
-        return r;
-      }
-      return null;
+      return getMatchingVolumeRule(p, volumeRules, selectedLabel);
     }
     function cardFlagHtml(p) {
       if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
