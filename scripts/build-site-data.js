@@ -1244,18 +1244,17 @@ const HTML_ENTITIES = {
   "&nbsp;": " "
 };
 
+const HTML_ENTITY_RE =
+  /&(?:lt|gt|quot|middot|times|mdash|ndash|minus|copy|rsquo|lsquo|rdquo|ldquo|hellip|rarr|larr|bull|deg|apos|nbsp|#(\d+)|#x([0-9a-fA-F]+));/g;
+
 function decodeHtmlEntities(html) {
-  let out = html;
-  Object.keys(HTML_ENTITIES).forEach(function (ent) {
-    out = out.split(ent).join(HTML_ENTITIES[ent]);
+  if (html.indexOf("&") === -1) return html;
+  const out = html.indexOf("&amp;") !== -1 ? html.replaceAll("&amp;", "&") : html;
+  return out.replace(HTML_ENTITY_RE, function (match, dec, hex) {
+    if (dec !== undefined) return String.fromCodePoint(Number(dec));
+    if (hex !== undefined) return String.fromCodePoint(parseInt(hex, 16));
+    return HTML_ENTITIES[match];
   });
-  out = out.replace(/&#(\d+);/g, function (_m, dec) {
-    return String.fromCodePoint(Number(dec));
-  });
-  out = out.replace(/&#x([0-9a-fA-F]+);/g, function (_m, hex) {
-    return String.fromCodePoint(parseInt(hex, 16));
-  });
-  return out;
 }
 
 function collectBuiltHtml() {
@@ -1705,15 +1704,38 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys,
      the template that writes it. */
   const template = fs.readFileSync(path.join(ROOT, "scripts/build-site-data.js"), "utf8");
   const templateText = decodeHtmlEntities(template);
+  const exactFragments = new Set();
+  htmlPages.forEach(function (page) {
+    const parts = page.text.split(/[<>]/);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i].trim();
+      if (part) exactFragments.add(part);
+    }
+  });
+  scripts.forEach(function (page) {
+    const parts = page.text.split("\n");
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i]) exactFragments.add(parts[i]);
+    }
+  });
+  const allPagesText = pages
+    .map(function (page) {
+      return page.text;
+    })
+    .join("\0");
   const unreachable = [];
   const unreachableCmsKeys = [];
   keys.forEach(function (key) {
     const value = enPhrases[key];
     if (runtimeTexts.has(value)) return;
-    const found = pages.some(function (page) {
-      return page.text.indexOf(value) !== -1;
-    });
-    if (found || template.indexOf(value) !== -1 || templateText.indexOf(value) !== -1) return;
+    if (
+      exactFragments.has(value) ||
+      allPagesText.indexOf(value) !== -1 ||
+      template.indexOf(value) !== -1 ||
+      templateText.indexOf(value) !== -1
+    ) {
+      return;
+    }
     if (followsCms(key)) {
       unreachableCmsKeys.push(key + " = " + JSON.stringify(value));
     } else {
@@ -7083,7 +7105,66 @@ function buildSiteData() {
         "stale one. Run `git fetch --unshallow` to compute real per-page dates."
     );
   }
+  const SHARED_SOURCES = ["assets/data/content.json", "assets/data/footer.html"];
+  const PAGE_EXTRA_SOURCES = {
+    "index.html": [
+      "assets/data/products.json",
+      "assets/data/events.json",
+      "assets/data/site-reviews.json"
+    ],
+    "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
+    "events.html": ["assets/data/events.json"],
+    "reviews.html": ["assets/data/site-reviews.json"],
+    "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
+      return JOURNAL_DIR + "/" + post.id + ".json";
+    })
+  };
   const gitDateCache = {};
+  if (historyComplete) {
+    const sitemapSourceSet = new Set(SHARED_SOURCES);
+    PAGES.forEach(function (p) {
+      sitemapSourceSet.add(p.loc);
+      (PAGE_EXTRA_SOURCES[p.loc] || []).forEach(function (src) {
+        sitemapSourceSet.add(src);
+      });
+    });
+    PRODUCTS.forEach(function (p) {
+      sitemapSourceSet.add("products/" + p.id + ".html");
+    });
+    sitemapSourceSet.add("assets/data/products.json");
+    const sitemapSources = Array.from(sitemapSourceSet);
+    const remaining = new Set(sitemapSources);
+    try {
+      const logOut = require("child_process").execFileSync(
+        "git",
+        ["log", "--format=:::%cs", "--name-only", "--"].concat(sitemapSources),
+        {
+          cwd: ROOT,
+          encoding: "utf8",
+          maxBuffer: 64 * 1024 * 1024,
+          stdio: ["ignore", "pipe", "ignore"]
+        }
+      );
+      let currentDate = "";
+      const lines = logOut.split("\n");
+      for (let i = 0; i < lines.length && remaining.size > 0; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        if (line.startsWith(":::")) {
+          const candidate = line.slice(3);
+          currentDate = /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : "";
+        } else if (remaining.has(line)) {
+          gitDateCache[line] = currentDate;
+          remaining.delete(line);
+        }
+      }
+      remaining.forEach(function (untracked) {
+        gitDateCache[untracked] = "";
+      });
+    } catch (e) {
+      /* fall through to per-file lookup on error */
+    }
+  }
   function gitLastModified(file) {
     if (!historyComplete) return "";
     if (Object.hasOwn(gitDateCache, file)) return gitDateCache[file];
@@ -7114,20 +7195,6 @@ function buildSiteData() {
     }
     return carriedLastmods[fullUrl] || today;
   }
-  const SHARED_SOURCES = ["assets/data/content.json", "assets/data/footer.html"];
-  const PAGE_EXTRA_SOURCES = {
-    "index.html": [
-      "assets/data/products.json",
-      "assets/data/events.json",
-      "assets/data/site-reviews.json"
-    ],
-    "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
-    "events.html": ["assets/data/events.json"],
-    "reviews.html": ["assets/data/site-reviews.json"],
-    "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
-      return JOURNAL_DIR + "/" + post.id + ".json";
-    })
-  };
   const sitemapXml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     "<!-- Auto-generated by scripts/build-site-data.js. Do not hand-edit;\n" +
