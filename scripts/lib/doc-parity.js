@@ -520,28 +520,20 @@ function checkD1SchemaParity(root, { ok, fail }) {
 }
 
 /**
- * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
- *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ * Extracts all active (non-noop) Stripe webhook event types handled by
+ * `processStripeEvent()` in `workers/routes/stripe-webhook.js`.
+ *
+ * @param {string} src
+ * @returns {{ events: Set<string>, error?: string }}
  */
-function checkStripeWebhookEventParity(root, { ok, fail }) {
-  const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "workers/README.md";
-  const src = readRel(root, srcPath, { fail });
-  const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
-
+function extractActiveStripeWebhookEvents(src) {
   const fnMatch = /export\s+async\s+function\s+processStripeEvent\s*\([^)]*\)\s*\{/.exec(src);
   if (!fnMatch) {
-    fail("Stripe webhook event parity", `could not locate \`processStripeEvent\` in ${srcPath}`);
-    return;
+    return { events: new Set(), error: "could not locate `processStripeEvent`" };
   }
   const fnBlock = extractBalancedBlock(src, fnMatch.index + fnMatch[0].length - 1, "{", "}");
   if (!fnBlock) {
-    fail(
-      "Stripe webhook event parity",
-      `could not parse \`processStripeEvent\` body in ${srcPath}`
-    );
-    return;
+    return { events: new Set(), error: "could not parse `processStripeEvent` body" };
   }
 
   const cleanFn = stripJsComments(fnBlock);
@@ -566,6 +558,27 @@ function checkStripeWebhookEventParity(root, { ok, fail }) {
       activeEvents.add(evt);
     }
   }
+
+  return { events: activeEvents };
+}
+
+/**
+ * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
+ *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ */
+function checkStripeWebhookEventParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/stripe-webhook.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const parsed = extractActiveStripeWebhookEvents(src);
+  if (parsed.error) {
+    fail("Stripe webhook event parity", `${parsed.error} in ${srcPath}`);
+    return;
+  }
+  const activeEvents = parsed.events;
 
   if (activeEvents.size === 0) {
     fail("Stripe webhook event parity", `extracted 0 active Stripe webhook events from ${srcPath}`);
@@ -1524,10 +1537,14 @@ function checkOwnerAlertParity(root, { ok, fail }) {
  * 10. Development guide regression parity: verifies that `docs/DEVELOPMENT.md`
  *     does not reintroduce retired storefront claims that contradict shipped
  *     source contracts (compiled catalog pipeline, contact email, Resend-backed
- *     welcome codes, `reviews.html` review form, and `orders` D1 schema v9).
+ *     welcome codes, `reviews.html` review form, `orders` D1 schema v9, hidden
+ *     Kit/Tawk.to CMS fields, pinned Sveltia CMS >= 1.x, gift card presets and
+ *     `#giftDeliverOn` scheduling, `.webp` image optimizer support, and Section 20
+ *     `cms-auth/` Option A status, `cms-publish.yml` two-job auto-publisher, and
+ *     CMS labels).
  *
- *     Reads ONLY code/HTML source contracts and `docs/DEVELOPMENT.md` (never
- *     live CMS JSON files).
+ *     Reads ONLY code/HTML/YAML source contracts and `docs/DEVELOPMENT.md`
+ *     (never live CMS JSON files).
  */
 function checkDevelopmentGuideParity(root, { ok, fail }) {
   const docPath = "docs/DEVELOPMENT.md";
@@ -1537,6 +1554,12 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const welcomeJsPath = "assets/js/welcome.js";
   const reviewsHtmlPath = "reviews.html";
   const migrationsPath = "workers/state/migrations.js";
+  const adminConfigPath = "admin/config.yml";
+  const adminIndexPath = "admin/index.html";
+  const shopHtmlPath = "shop.html";
+  const optimizeImagesPath = "scripts/optimize-images.js";
+  const cmsPublishPath = ".github/workflows/cms-publish.yml";
+  const cmsLabelsPath = "admin/cms-labels.js";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1545,6 +1568,12 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const welcomeJsSrc = readRel(root, welcomeJsPath, { fail });
   const reviewsHtml = readRel(root, reviewsHtmlPath, { fail });
   const migrationsSrc = readRel(root, migrationsPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const adminIndexSrc = readRel(root, adminIndexPath, { fail });
+  const shopHtml = readRel(root, shopHtmlPath, { fail });
+  const optimizeImagesSrc = readRel(root, optimizeImagesPath, { fail });
+  const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
+  const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1552,7 +1581,13 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     retentionSrc === null ||
     welcomeJsSrc === null ||
     reviewsHtml === null ||
-    migrationsSrc === null
+    migrationsSrc === null ||
+    adminConfigSrc === null ||
+    adminIndexSrc === null ||
+    shopHtml === null ||
+    optimizeImagesSrc === null ||
+    cmsPublishSrc === null ||
+    cmsLabelsSrc === null
   ) {
     return;
   }
@@ -1590,6 +1625,101 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     fail(
       `Development guide parity (${migrationsPath} -> ${docPath})`,
       `could not locate v9 orders migration in ${migrationsPath}`
+    );
+    return;
+  }
+  for (const hiddenField of ["kitFormAction", "tawkToPropertyId", "tawkToWidgetId"]) {
+    const hiddenRe = new RegExp(
+      `\\bname:\\s*${hiddenField}\\b[\\s\\S]{0,80}?\\bwidget:\\s*hidden\\b`
+    );
+    if (!hiddenRe.test(adminConfigSrc)) {
+      fail(
+        `Development guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not locate widget: hidden field "${hiddenField}" in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+  if (!/\blabel:\s*["']Social Feed Backup["']/.test(adminConfigSrc)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate label "Social Feed Backup" in ${adminConfigPath}`
+    );
+    return;
+  }
+  if (!/yallternative-cms-auth\.y-allternative-living\.workers\.dev/.test(adminConfigSrc)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate deployed cms-auth Worker URL in ${adminConfigPath}`
+    );
+    return;
+  }
+  const sveltiaPinMatch = /@sveltia\/cms@(\d+)\.\d+/.exec(adminIndexSrc);
+  if (!sveltiaPinMatch || Number(sveltiaPinMatch[1]) < 1) {
+    fail(
+      `Development guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not locate @sveltia/cms@<major>. (major >= 1) pin in ${adminIndexPath}`
+    );
+    return;
+  }
+  if (!/\bid=["']giftDeliverOn["']/.test(shopHtml)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate #giftDeliverOn in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (/\bdata-amount=["']10["']/.test(shopHtml)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `unexpected data-amount="10" preset button found in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (!/\bSOURCE_EXT_RE\s*=\s*\/[^/\n]*webp[^/\n]*\//i.test(optimizeImagesSrc)) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `could not locate webp in SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    return;
+  }
+  const cmsPublishJobs = new Set(extractYamlChildKeys(cmsPublishSrc, "jobs"));
+  if (!cmsPublishJobs.has("debounce") || !cmsPublishJobs.has("batch-and-publish")) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate debounce and batch-and-publish jobs in ${cmsPublishPath}`
+    );
+    return;
+  }
+  if (!cmsLabelsSrc.includes('"Sign In Using Access Token"')) {
+    fail(
+      `Development guide parity (${cmsLabelsPath} -> ${docPath})`,
+      `could not locate "Sign In Using Access Token" in ${cmsLabelsPath}`
+    );
+    return;
+  }
+
+  const section15 = extractMarkdownSection(doc, /^## 15\./m, /^## \d+\./m);
+  const section18 = extractMarkdownSection(doc, /^## 18\./m, /^## \d+\./m);
+  const section20 = extractMarkdownSection(doc, /^## 20\./m, /^## \d+\./m);
+  if (!section15) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `could not locate Section 15 in ${docPath}`
+    );
+    return;
+  }
+  if (!section18) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate Section 18 in ${docPath}`
+    );
+    return;
+  }
+  if (!section20) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate Section 20 in ${docPath}`
     );
     return;
   }
@@ -1688,15 +1818,935 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 6) Retired Page Wording / Global Site Assets & Configurations CMS menu
+  const removedMenuMatch = /\bPage\s+Wording\b|Global\s+Site\s+Assets\s*&\s*Configurations/i.exec(
+    doc
+  );
+  if (removedMenuMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale menu "${removedMenuMatch[0]}" in ${docPath} contradicts widget: hidden Site Settings fields in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 7) Retired pre-1.0 Sveltia CMS warning
+  const pre1Match = /\bpre-1\.0\b/i.exec(doc);
+  if (pre1Match) {
+    fail(
+      `Development guide parity (${adminIndexPath} -> ${docPath})`,
+      `stale warning "${pre1Match[0]}" in ${docPath} contradicts pinned @sveltia/cms@${sveltiaPinMatch[1]}.x in ${adminIndexPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 8) Gift card $10 preset regression and missing Send on / #giftDeliverOn coverage in Section 18
+  const section18Norm = section18.replace(/\s+/g, " ");
+  const giftPreset10Match = /preset\s+amounts?\s*\([^)]*\$10\b|\$10\s*,\s*\$25\b/i.exec(
+    section18Norm
+  );
+  if (giftPreset10Match) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `stale gift card preset "${giftPreset10Match[0]}" in ${docPath} Section 18 contradicts ${shopHtmlPath} (no data-amount="10" preset)`
+    );
+    foundFailure = true;
+  }
+  if (!/(?:#giftDeliverOn|\bdeliverOn\b|\bSend\s+on\b)/i.test(section18Norm)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `missing scheduled delivery coverage ("Send on" / #giftDeliverOn) in ${docPath} Section 18 required by ${shopHtmlPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 9) JPEG/PNG-only image optimizer claims and missing .webp source coverage in Section 15
+  const section15Norm = section15.replace(/\s+/g, " ");
+  const jpegPngOnlyMatch =
+    /\bSupports\s+JPEGs?\s+and\s+PNGs?\b(?!\s*,?\s*and\s+WebP)|\bDrop\s+the\s+new\s+\.jpg\s+or\s+\.png\b(?!\s*,|\s*or\s+\.webp)|\bonly\s+(?:JPEGs?|\.jpe?g)\s+and\s+(?:PNGs?|\.png)\b/i.exec(
+      section15Norm
+    );
+  if (jpegPngOnlyMatch) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `stale format limit "${jpegPngOnlyMatch[0]}" in ${docPath} Section 15 contradicts webp support in SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\.webp\b/i.test(section15Norm)) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `missing ".webp" source format coverage in ${docPath} Section 15 required by SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 10) Section 20 CMS labels, cms-auth/ Option A status, and cms-publish.yml two-job flow
+  const staleTokenLabelMatch = /\bSign\s+in\s+with\s+Token\b/i.exec(doc);
+  if (staleTokenLabelMatch) {
+    fail(
+      `Development guide parity (${cmsLabelsPath} -> ${docPath})`,
+      `stale label "${staleTokenLabelMatch[0]}" in ${docPath} contradicts "Sign In Using Access Token" in ${cmsLabelsPath}`
+    );
+    foundFailure = true;
+  }
+
+  const staleSocialLabelMatch = /\bSocial\s+Media\s+Feed\b/i.exec(doc);
+  if (staleSocialLabelMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale label "${staleSocialLabelMatch[0]}" in ${docPath} contradicts "Social Feed Backup" in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  const section20Norm = section20.replace(/\s+/g, " ");
+  const staleCmsAuthOptionBMatch =
+    /cms-auth\/[^.]{0,160}\(Option\s+B\b|OAuth\s+login\s+popup\s*\(Option\s+B\)|just\s+needs\s+the\s+one-time\s+deploy/i.exec(
+      section20Norm
+    );
+  if (staleCmsAuthOptionBMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale cms-auth status "${staleCmsAuthOptionBMatch[0]}" in ${docPath} Section 20 contradicts already-deployed Option A Worker in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  for (const jobName of ["debounce", "batch-and-publish"]) {
+    if (!new RegExp(`\\b${jobName}\\b`).test(section20Norm)) {
+      fail(
+        `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+        `missing CMS Auto-Publisher job "${jobName}" in ${docPath} Section 20 required by ${cmsPublishPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, and D1 schema v9 contracts`
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, gift card, and image optimizer contracts`
   );
 }
 
 /**
- * Runs all ten zero-dependency code-to-documentation parity checks.
+ * 11. Project i18n architecture parity: verifies that `PROJECT.md` does not
+ *     reintroduce retired claims that `locales/en.js` loads on demand, that
+ *     `assets/js/main.js` injects only two scripts, or that `data-i18n` is
+ *     unused in shipped markup.
+ */
+function checkProjectI18nParity(root, { ok, fail }) {
+  const docPath = "PROJECT.md";
+  const mainPath = "assets/js/main.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  if (doc === null || mainSrc === null) return;
+
+  // Non-vacuous source contract assertions on assets/js/main.js
+  const eagerScripts = [
+    ["locales-data.js", /locales-data\.js[\s\S]{0,160}\.async\s*=\s*false/],
+    ["/locales/en.js", /\/locales\/en\.js[\s\S]{0,160}\.async\s*=\s*false/],
+    ["translator.js", /translator\.js[\s\S]{0,160}\.async\s*=\s*false/]
+  ];
+  for (const [label, re] of eagerScripts) {
+    if (!re.test(mainSrc)) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `could not locate eager .async = false injection for ${label} in ${mainPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract assertion on shipped HTML data-i18n attributes
+  const htmlCandidates = ["faq.html", "reviews.html"];
+  const productsDir = path.join(root, "products");
+  if (fs.existsSync(productsDir)) {
+    for (const f of fs.readdirSync(productsDir).sort()) {
+      if (f.endsWith(".html")) htmlCandidates.push(`products/${f}`);
+    }
+  }
+  let totalDataI18n = 0;
+  let filesWithDataI18n = 0;
+  for (const rel of htmlCandidates) {
+    const full = path.join(root, rel);
+    if (!fs.existsSync(full)) continue;
+    const html = fs.readFileSync(full, "utf8");
+    const matches = html.match(/\bdata-i18n=/g);
+    if (matches && matches.length) {
+      totalDataI18n += matches.length;
+      filesWithDataI18n++;
+    }
+  }
+  if (totalDataI18n === 0) {
+    fail(
+      `Project i18n parity (faq.html, reviews.html, products/*.html -> ${docPath})`,
+      `found 0 data-i18n attributes across shipped HTML files`
+    );
+    return;
+  }
+
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1a) Retired on-demand English dictionary claim
+  const onDemandEnRe =
+    /avoids\s+parsing\s+translation\s+tables\s+on\s+every\s+english\s+page\s+view|one\s+on-demand\s+file\s+per\s+dictionary[\s\S]{0,200}locales\/\{en,es\}\.js/i;
+  for (const para of paragraphs) {
+    const m = onDemandEnRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts eager locales-data.js, locales/en.js, and translator.js loading in ${mainPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 1b) Retired two-script injection claim
+  const twoScriptRe = /`?assets\/js\/main\.js`?\s+injects\s+both\s+scripts/i;
+  for (const para of paragraphs) {
+    const m = twoScriptRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts three-script injection (locales-data.js, locales/en.js, translator.js) in ${mainPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 2) Retired unused data-i18n claim
+  const unusedDataI18nRe =
+    /`?data-i18n`?\s+is\s+(?:not|never)\s+used\s+in\s+(?:the\s+)?shipped\s+markup/i;
+  for (const para of paragraphs) {
+    const m = unusedDataI18nRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (faq.html, reviews.html, products/*.html -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts active data-i18n attributes (${totalDataI18n} across ${filesWithDataI18n} shipped HTML files)`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath} and active data-i18n markup`
+  );
+}
+
+/**
+ * 12. Test infrastructure parity: verifies that `TEST_INFRA.md` does not
+ *     reintroduce retired claims contradicting `translator-lazy-locales.browser.test.js`
+ *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, or Spanish
+ *     localization of `search.medicalNoteLede`.
+ *
+ *     Reads ONLY code/test/compiled-locale files (never live CMS JSON).
+ */
+function checkTestInfraParity(root, { ok, fail }) {
+  const docPath = "TEST_INFRA.md";
+  const lazyTestPath = "scripts/translator-lazy-locales.browser.test.js";
+  const i18nNewPath = "scripts/i18n-new-strings.js";
+  const mainPath = "assets/js/main.js";
+  const esLocalePath = "assets/js/locales/es.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const lazyTestSrc = readRel(root, lazyTestPath, { fail });
+  const i18nNewSrc = readRel(root, i18nNewPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  const esLocaleSrc = readRel(root, esLocalePath, { fail });
+  if (
+    doc === null ||
+    lazyTestSrc === null ||
+    i18nNewSrc === null ||
+    mainSrc === null ||
+    esLocaleSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract assertions
+  if (
+    !/localeRequests\.length\s*===\s*1\s*&&\s*localeRequests\[0\]\s*===\s*["']en["']/.test(
+      lazyTestSrc
+    ) ||
+    !/registry\.length\s*===\s*1\s*&&\s*registry\[0\]\s*===\s*["']en["']/.test(lazyTestSrc)
+  ) {
+    fail(
+      `Test infra parity (${lazyTestPath} -> ${docPath})`,
+      `could not locate Scenario 1 en-only assertions in ${lazyTestPath}`
+    );
+    return;
+  }
+  if (
+    !/\bfunction\s+prunableOrphans\s*\(/.test(i18nNewSrc) ||
+    !/\bfunction\s+applyWrite\s*\(/.test(i18nNewSrc) ||
+    !/\bwithoutKeys\s*\(/.test(i18nNewSrc)
+  ) {
+    fail(
+      `Test infra parity (${i18nNewPath} -> ${docPath})`,
+      `could not locate prunableOrphans()/applyWrite() pruning contract in ${i18nNewPath}`
+    );
+    return;
+  }
+  if (!/data-i18n=["']search\.medicalNoteLede["']/.test(mainSrc)) {
+    fail(
+      `Test infra parity (${mainPath} -> ${docPath})`,
+      `could not locate data-i18n="search.medicalNoteLede" in ${mainPath}`
+    );
+    return;
+  }
+  if (!/"search\.medicalNoteLede"\s*:\s*"[^"]+"/.test(esLocaleSrc)) {
+    fail(
+      `Test infra parity (${esLocalePath} -> ${docPath})`,
+      `could not locate Spanish translation for search.medicalNoteLede in ${esLocalePath}`
+    );
+    return;
+  }
+
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1) Retired Scenario 1 no-locale / empty-registry claim
+  const lazyStaleRe =
+    /english\s+visit\s+requests\s+no\s+`?\/assets\/js\/locales\/\*\.js`?|leaves\s+the\s+registry\s+empty/i;
+  for (const para of paragraphs) {
+    const m = lazyStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${lazyTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts Scenario 1 (en fetched alone, en in window.YL_LOCALES) in ${lazyTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 2) Retired i18n:new never-deletes orphan claim
+  const orphanStaleRe =
+    /reported\s+only\.\s*nothing\s+is\s+ever\s+deleted|nothing\s+is\s+ever\s+deleted/i;
+  for (const para of paragraphs) {
+    if (!/\borphaned\b|i18n:new|i18n-new-strings/i.test(para)) continue;
+    const m = orphanStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${i18nNewPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts prunableOrphans()/applyWrite() CMS-owned orphan pruning in ${i18nNewPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 3) Retired English-only / no-dictionary-key medical-query note claim
+  const medicalStaleRe =
+    /the\s+note\s+is\s+english\s+in\s+both\s+shipped\s+locales|has\s+\*{0,2}no\s+dictionary\s+key\*{0,2}/i;
+  for (const para of paragraphs) {
+    const m = medicalStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${mainPath}, ${esLocalePath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts localized search.medicalNoteLede in ${mainPath} and ${esLocalePath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, and localized search.medicalNoteLede`
+  );
+}
+
+/**
+ * 13. Accessibility gate documentation parity: verifies that `AGENTS.md`
+ *     `### Accessibility Gate` documents `admin/index.html`, `PAGE_SKIP_RULES`,
+ *     bounded `domcontentloaded` loading, and `assertZoomableViewport()` from
+ *     `scripts/a11y-check.js`.
+ */
+function checkA11yGateDocParity(root, { ok, fail }) {
+  const docPath = "AGENTS.md";
+  const a11yPath = "scripts/a11y-check.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const a11ySrc = readRel(root, a11yPath, { fail });
+  if (doc === null || a11ySrc === null) return;
+
+  // Non-vacuous source contract assertions on scripts/a11y-check.js
+  const sourceContracts = [
+    ["admin/index.html", /["']admin\/index\.html["']/],
+    ["PAGE_SKIP_RULES", /\bconst\s+PAGE_SKIP_RULES\b/],
+    ["domcontentloaded", /waitUntil:\s*["']domcontentloaded["']/],
+    ["assertZoomableViewport()", /\bfunction\s+assertZoomableViewport\s*\(/]
+  ];
+  for (const [token, re] of sourceContracts) {
+    if (!re.test(a11ySrc)) {
+      fail(
+        `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+        `could not locate ${token} contract in ${a11yPath}`
+      );
+      return;
+    }
+  }
+
+  // Extract ### Accessibility Gate section from AGENTS.md
+  const headingMatch = /^###\s+Accessibility Gate\s*$/m.exec(doc);
+  if (!headingMatch) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `could not locate ### Accessibility Gate section in ${docPath}`
+    );
+    return;
+  }
+  const afterHeading = doc.slice(headingMatch.index + headingMatch[0].length);
+  const nextHeading = /\r?\n#{2,3}\s+/.exec(afterHeading);
+  const section = (nextHeading ? afterHeading.slice(0, nextHeading.index) : afterHeading).trim();
+  if (!section) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `empty ### Accessibility Gate section in ${docPath}`
+    );
+    return;
+  }
+
+  const requiredTokens = [
+    "admin/index.html",
+    "PAGE_SKIP_RULES",
+    "domcontentloaded",
+    "assertZoomableViewport()"
+  ];
+  const missing = requiredTokens.filter((token) => !section.includes(token));
+  if (missing.length) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `missing ${missing.join(", ")} in ${docPath} ### Accessibility Gate section (live contract in ${a11yPath})`
+    );
+    return;
+  }
+
+  ok(
+    `Accessibility gate doc parity: ${docPath} documents admin/index.html, PAGE_SKIP_RULES, domcontentloaded, and assertZoomableViewport() from ${a11yPath}`
+  );
+}
+
+/**
+ * 14. Gift card ledger RPC parity: every method in `RPC_METHODS` in
+ *     `workers/state/gift-card-ledger.js` vs the `gift-card-ledger.js` API
+ *     snippet in `workers/state/README.md`.
+ */
+function checkGiftCardLedgerRpcParity(root, { ok, fail }) {
+  const srcPath = "workers/state/gift-card-ledger.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const rpcDecl = /\bconst\s+RPC_METHODS\s*=\s*new\s+Set\s*\(\s*\[/.exec(cleanSrc);
+  if (!rpcDecl) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate RPC_METHODS Set in ${srcPath}`
+    );
+    return;
+  }
+  const bracketIdx = rpcDecl.index + rpcDecl[0].length - 1;
+  const block = extractBalancedBlock(cleanSrc, bracketIdx, "[", "]");
+  if (!block) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not extract RPC_METHODS array body in ${srcPath}`
+    );
+    return;
+  }
+
+  const liveMethods = new Set();
+  const strRe = /["']([A-Za-z_$][A-Za-z0-9_$]*)["']/g;
+  let m;
+  while ((m = strRe.exec(block)) !== null) {
+    liveMethods.add(m[1]);
+  }
+  if (liveMethods.size === 0) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `extracted 0 RPC_METHODS from ${srcPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `gift-card-ledger\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`gift-card-ledger.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+  const codeBlockMatch = /```js\b[\s\S]*?```/.exec(section);
+  if (!codeBlockMatch) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate js API snippet in \`gift-card-ledger.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const docMethods = new Set();
+  const callRe = /\bcard\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+  while ((m = callRe.exec(codeBlockMatch[0])) !== null) {
+    docMethods.add(m[1]);
+  }
+  if (docMethods.size === 0) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented card.<method>() calls in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveMethods].filter((k) => !docMethods.has(k)).sort();
+  const staleInDoc = [...docMethods].filter((k) => !liveMethods.has(k)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+        `undocumented RPC method(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Gift card ledger RPC parity (${docPath} -> ${srcPath})`,
+        `stale RPC method(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Gift card ledger RPC parity: all ${liveMethods.size} RPC_METHODS in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 15. Gift card deliveries export parity: every exported symbol in
+ *     `workers/state/gift-card-deliveries.js` vs the `Key exports` list in
+ *     `workers/state/README.md`.
+ */
+function checkGiftCardDeliveriesExportParity(root, { ok, fail }) {
+  const srcPath = "workers/state/gift-card-deliveries.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const liveExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanSrc)) !== null) {
+    liveExports.add(m[1]);
+  }
+  if (liveExports.size === 0) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `extracted 0 exported symbols from ${srcPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `gift-card-deliveries\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`gift-card-deliveries.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+  const keyExportsMatch = /- \*\*Key exports:\*\*([\s\S]*?)(?:\n- \*\*|\n\n|$)/.exec(section);
+  if (!keyExportsMatch) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `could not locate \`Key exports\` list in \`gift-card-deliveries.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const strippedExportsText = keyExportsMatch[1].replace(/\([^)]*\)/g, "");
+  const docExports = new Set();
+  const tokenRe = /`([A-Za-z_$][A-Za-z0-9_$]*)`/g;
+  while ((m = tokenRe.exec(strippedExportsText)) !== null) {
+    docExports.add(m[1]);
+  }
+  if (docExports.size === 0) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented exports from \`gift-card-deliveries.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveExports].filter((k) => !docExports.has(k)).sort();
+  const staleInDoc = [...docExports].filter((k) => !liveExports.has(k)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+        `undocumented export(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Gift card deliveries export parity (${docPath} -> ${srcPath})`,
+        `stale export(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Gift card deliveries export parity: all ${liveExports.size} exports in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 16. State layer refund, async-hold, and cart-recovery contract parity:
+ *     verifies `docs/STATE-LAYER.md` against `workers/routes/stripe-webhook.js`
+ *     and `workers/routes/retention-emails.js`.
+ */
+function checkStateLayerContractParity(root, { ok, fail }) {
+  const docPath = "docs/STATE-LAYER.md";
+  const webhookPath = "workers/routes/stripe-webhook.js";
+  const retentionEmailsPath = "workers/routes/retention-emails.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const webhookSrc = readRel(root, webhookPath, { fail });
+  const retentionEmailsSrc = readRel(root, retentionEmailsPath, { fail });
+  if (doc === null || webhookSrc === null || retentionEmailsSrc === null) return;
+
+  // Non-vacuous source contract assertions before scanning docs/STATE-LAYER.md.
+  if (
+    !/\bfullyRefunded\b/.test(webhookSrc) ||
+    !/restoredCents\s*:\s*0\b/.test(webhookSrc) ||
+    !/\brevokePurchasedGiftCards\s*\(/.test(webhookSrc)
+  ) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `could not locate fullyRefunded / restoredCents: 0 / revokePurchasedGiftCards contract in ${webhookPath}`
+    );
+    return;
+  }
+  if (!/\.extend\s*\([\s\S]{0,160}ASYNC_PAYMENT_HOLD_MS/.test(webhookSrc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `could not locate async-payment extend() / ASYNC_PAYMENT_HOLD_MS contract in ${webhookPath}`
+    );
+    return;
+  }
+  if (
+    !/session\.metadata\.recovery_cart\b/.test(retentionEmailsSrc) ||
+    !/\/shop\.html\?cart=/.test(retentionEmailsSrc) ||
+    !/&recovery=1\b/.test(retentionEmailsSrc)
+  ) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `could not locate session.metadata.recovery_cart / /shop.html?cart=...&recovery=1 contract in ${retentionEmailsPath}`
+    );
+    return;
+  }
+
+  let foundFailure = false;
+
+  // 1) Refund contract: reject retired min(applied, refunded) claim and require full-refund / 0-cent partial-refund rules.
+  const staleMinRefundMatch = /min\s*\(\s*applied\s*,\s*refunded\s*\)/i.exec(doc);
+  if (staleMinRefundMatch) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `stale refund claim "${staleMinRefundMatch[0]}" in ${docPath} contradicts partial-refund restoredCents: 0 in ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\brevokePurchasedGiftCards\b/.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing token "revokePurchasedGiftCards" in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/partial\s+refunds?\s+restore\s+`?0`?\s+cents/i.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing partial-refund "0 cents" rule in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 2) Async-payment hold contract: require 14-day extension via extend().
+  if (!/\b14\s*days?\b/i.test(doc) || !/\bextend\(\)/.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing 14-day async-payment hold "extend()" contract in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 3) Recovery contract: require metadata.recovery_cart and /shop.html?cart=...&recovery=1 fallback.
+  if (!/\bmetadata\.recovery_cart\b/.test(doc)) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `missing token "metadata.recovery_cart" in ${docPath} required by ${retentionEmailsPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\/shop\.html\?cart=[^`\s)]*&recovery=1/.test(doc)) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `missing token "/shop.html?cart=...&recovery=1" fallback in ${docPath} required by ${retentionEmailsPath}`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `State layer contract parity: ${docPath} matches refund, async-hold, and cart-recovery contracts in ${webhookPath} and ${retentionEmailsPath}`
+  );
+}
+
+/**
+ * 17. Setup guide Stripe webhook event parity: `workers/routes/stripe-webhook.js`
+ *     vs `docs/SETUP-GUIDE.md` Step 3.
+ */
+function checkSetupGuideWebhookParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/stripe-webhook.js";
+  const docPath = "docs/SETUP-GUIDE.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const parsed = extractActiveStripeWebhookEvents(src);
+  if (parsed.error) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `${parsed.error} in ${srcPath}`
+    );
+    return;
+  }
+  const activeEvents = parsed.events;
+  if (activeEvents.size === 0) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `extracted 0 active Stripe webhook events from ${srcPath}`
+    );
+    return;
+  }
+
+  const step3 = extractMarkdownSection(doc, /^## Step 3:/m, /^## Step 4:/m);
+  if (!step3) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## Step 3:\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...activeEvents].filter((evt) => !step3.includes("`" + evt + "`")).sort();
+
+  if (missingInDoc.length) {
+    fail(
+      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
+      `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Setup guide Stripe webhook parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
+  );
+}
+
+/**
+ * 18. Setup guide hidden integration fields parity: `admin/config.yml` vs `docs/SETUP-GUIDE.md`.
+ *     Ensures `docs/SETUP-GUIDE.md` does not instruct owners to edit fields marked
+ *     `widget: hidden` in `admin/config.yml`'s Connection codes block.
+ */
+function checkSetupGuideHiddenFieldsParity(root, { ok, fail }) {
+  const srcPath = "admin/config.yml";
+  const docPath = "docs/SETUP-GUIDE.md";
+  const cfg = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (cfg === null || doc === null) return;
+
+  const connStart = cfg.indexOf("# --- Connection codes");
+  const connEnd = connStart !== -1 ? cfg.indexOf("- name: home", connStart) : -1;
+  if (connStart === -1 || connEnd === -1) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `could not locate Connection codes section in ${srcPath}`
+    );
+    return;
+  }
+
+  const connBlock = cfg.slice(connStart, connEnd);
+  const hiddenFields = [];
+  const flowRe = /-\s*\{([\s\S]*?)\}/g;
+  let fm;
+  while ((fm = flowRe.exec(connBlock)) !== null) {
+    const body = fm[1];
+    if (!/\bwidget\s*:\s*hidden\b/.test(body)) continue;
+    const nameMatch = /\bname\s*:\s*["']?([A-Za-z0-9_]+)["']?/.exec(body);
+    if (nameMatch) hiddenFields.push(nameMatch[1]);
+  }
+
+  if (hiddenFields.length === 0) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `extracted 0 widget: hidden integration fields from ${srcPath}`
+    );
+    return;
+  }
+
+  const step9 = extractMarkdownSection(doc, /^## Step 9:/m, /^## Step 10:/m);
+  if (!step9) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## Step 9:\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const normalizedStep9 = step9.replace(/\s+/g, " ");
+  let hadFailure = false;
+
+  // 1) Reject any sentence/bullet instructing owners to edit a hidden field in /admin.
+  const ownerEditRe =
+    /\b(?:edit|enter|paste|fill\s+in|update|type|set)\b[^.\n]{0,120}\/admin|\bin\s+`?\/admin`?[^.\n]{0,120}\b(?:edit|enter|paste|fill\s+in|update|type|set)\b/i;
+  const hiddenQualifierRe =
+    /\b(?:hidden|developer(?:-managed)?|do\s+not\s+appear|not\s+appear|cannot\s+be\s+edited|rather\s+than)\b/i;
+
+  const sentences = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .flatMap((p) => p.split(/(?<=[.!?])\s+/));
+
+  for (const field of hiddenFields) {
+    const fieldRe = new RegExp(`\\b${field}\\b`);
+    for (const sentence of sentences) {
+      if (!fieldRe.test(sentence)) continue;
+      if (ownerEditRe.test(sentence) && !hiddenQualifierRe.test(sentence)) {
+        fail(
+          `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+          `hidden field "${field}" (widget: hidden in ${srcPath}) is documented as owner-editable in ${docPath}`
+        );
+        hadFailure = true;
+        break;
+      }
+    }
+  }
+
+  // 2) Reject the stale Step 9 Integration codes bullet that omits hidden/developer status.
+  if (
+    /-\s+\*\*Integration codes\*\*,\s+Kit link/i.test(normalizedStep9) ||
+    !/widget:\s*hidden/i.test(normalizedStep9) ||
+    !/\bdeveloper\b/i.test(normalizedStep9)
+  ) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `Step 9 in ${docPath} must explain that widget: hidden integration fields (${hiddenFields.join(", ")}) in ${srcPath} require a developer edit`
+    );
+    hadFailure = true;
+  }
+
+  // 3) Verify every hidden integration field from admin/config.yml is accounted for in Step 9.
+  const missingFields = hiddenFields.filter((f) => !step9.includes("`" + f + "`"));
+  if (missingFields.length) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `widget: hidden integration field(s) from ${srcPath} missing from Step 9 hidden-fields note in ${docPath}: ${missingFields.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Setup guide hidden fields parity: all ${hiddenFields.length} widget: hidden integration fields in ${srcPath} are documented as developer-managed in ${docPath}`
+  );
+}
+
+/**
+ * 19. Owner guide login label parity: `admin/cms-labels.js` vs
+ *     `docs/SETUP-GUIDE.md`, `docs/EDITING-GUIDE.md`, and `README.md`.
+ *     Fails if the stale label `"Sign in with Token"` reappears or if the live
+ *     Sveltia CMS button label `"Sign In Using Access Token"` is missing.
+ */
+function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
+  const srcPath = "admin/cms-labels.js";
+  const expectedLabel = "Sign In Using Access Token";
+  const staleLabel = "Sign in with Token";
+  const targetDocs = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+
+  const src = readRel(root, srcPath, { fail });
+  if (src === null) return;
+
+  if (!src.includes(`"${expectedLabel}"`)) {
+    fail(
+      `Owner guide login label parity (${srcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate live login label "${expectedLabel}" in ${srcPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  for (const docPath of targetDocs) {
+    const doc = readRel(root, docPath, { fail });
+    if (doc === null) {
+      hadFailure = true;
+      continue;
+    }
+    if (/sign in with token/i.test(doc)) {
+      fail(
+        `Owner guide login label parity (${srcPath} -> ${docPath})`,
+        `stale login label "${staleLabel}" found in ${docPath}; live label in ${srcPath} is "${expectedLabel}"`
+      );
+      hadFailure = true;
+    }
+    if (!doc.includes(expectedLabel)) {
+      fail(
+        `Owner guide login label parity (${srcPath} -> ${docPath})`,
+        `missing live login label "${expectedLabel}" (from ${srcPath}) in ${docPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (hadFailure) return;
+
+  ok(`Owner guide login label parity: "${expectedLabel}" matches across ${targetDocs.join(", ")}`);
+}
+
+/**
+ * Runs all nineteen zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -1712,6 +2762,15 @@ function runDocParityChecks(root, reporters) {
   checkBrowserAnalyticsParity(root, reporters);
   checkOwnerAlertParity(root, reporters);
   checkDevelopmentGuideParity(root, reporters);
+  checkProjectI18nParity(root, reporters);
+  checkTestInfraParity(root, reporters);
+  checkA11yGateDocParity(root, reporters);
+  checkGiftCardLedgerRpcParity(root, reporters);
+  checkGiftCardDeliveriesExportParity(root, reporters);
+  checkStateLayerContractParity(root, reporters);
+  checkSetupGuideWebhookParity(root, reporters);
+  checkSetupGuideHiddenFieldsParity(root, reporters);
+  checkOwnerGuideLoginLabelParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -1730,6 +2789,15 @@ module.exports = {
   checkBrowserAnalyticsParity,
   checkOwnerAlertParity,
   checkDevelopmentGuideParity,
+  checkProjectI18nParity,
+  checkTestInfraParity,
+  checkA11yGateDocParity,
+  checkGiftCardLedgerRpcParity,
+  checkGiftCardDeliveriesExportParity,
+  checkStateLayerContractParity,
+  checkSetupGuideWebhookParity,
+  checkSetupGuideHiddenFieldsParity,
+  checkOwnerGuideLoginLabelParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };

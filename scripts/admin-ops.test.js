@@ -934,6 +934,35 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
       style: {},
       children,
       dataset: {},
+      classList: {
+        contains(cls) {
+          return String(el.className || "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .includes(cls);
+        },
+        add(cls) {
+          const parts = String(el.className || "")
+            .split(/\s+/)
+            .filter(Boolean);
+          if (!parts.includes(cls)) {
+            parts.push(cls);
+            el.className = parts.join(" ");
+          }
+        },
+        remove(cls) {
+          el.className = String(el.className || "")
+            .split(/\s+/)
+            .filter((p) => p && p !== cls)
+            .join(" ");
+        },
+        toggle(cls, force) {
+          const shouldAdd = force === undefined ? !this.contains(cls) : Boolean(force);
+          if (shouldAdd) this.add(cls);
+          else this.remove(cls);
+          return shouldAdd;
+        }
+      },
       get innerHTML() {
         return _innerHTML;
       },
@@ -1067,7 +1096,8 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
         this.dispatchEvent({
           type: "click",
           target: this,
-          preventDefault() {}
+          preventDefault() {},
+          stopPropagation() {}
         });
       },
       submit() {
@@ -1189,6 +1219,9 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
     "fulfillment-toggle": makeEl("button", "fulfillment-toggle"),
     "fulfillment-badge": makeEl("span", "fulfillment-badge"),
     "fulfillment-workspace-summary": makeEl("p", "fulfillment-workspace-summary"),
+    "fulfillment-actions-menu": makeEl("div", "fulfillment-actions-menu"),
+    "fulfillment-more-btn": makeEl("button", "fulfillment-more-btn"),
+    "fulfillment-secondary-actions": makeEl("div", "fulfillment-secondary-actions"),
     "fulfillment-refresh": makeEl("button", "fulfillment-refresh"),
     "fulfillment-close": makeEl("button", "fulfillment-close"),
     "fulfillment-status-live": makeEl("div", "fulfillment-status-live"),
@@ -1206,6 +1239,10 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   els["fulfillment-workspace"].hidden = true;
   els["packing-slip-sheet"].hidden = true;
   els["fulfillment-close"].setAttribute("data-fulfillment-close", "");
+  els["fulfillment-more-btn"].setAttribute("aria-expanded", "false");
+  els["fulfillment-actions-menu"].appendChild(els["fulfillment-more-btn"]);
+  els["fulfillment-actions-menu"].appendChild(els["fulfillment-secondary-actions"]);
+  els["fulfillment-secondary-actions"].appendChild(els["fulfillment-copy-markets"]);
 
   const backdrop = makeEl("div");
   backdrop.className = "fulfillment-workspace__backdrop";
@@ -1222,6 +1259,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   tabInventory.setAttribute("data-tab", "inventory");
 
   els["fulfillment-workspace"].appendChild(backdrop);
+  els["fulfillment-workspace"].appendChild(els["fulfillment-actions-menu"]);
   els["fulfillment-workspace"].appendChild(els["fulfillment-close"]);
   els["fulfillment-workspace"].appendChild(tabUnfulfilled);
   els["fulfillment-workspace"].appendChild(tabAll);
@@ -1527,9 +1565,45 @@ async function runSessionRecoveryTests() {
     h.backdrop.click();
     eq(h.els["fulfillment-workspace"].hidden, true, "Backdrop click closes workspace");
 
-    // Escape key
+    // Mobile More actions menu: opens on click, closes on outside click and Escape (before closing dialog)
     h.els["fulfillment-toggle"].click();
     await flushMicrotasks();
+    h.els["fulfillment-more-btn"].click();
+    eq(
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      true,
+      "clicking More button opens mobile secondary actions menu"
+    );
+    eq(
+      h.els["fulfillment-more-btn"].getAttribute("aria-expanded"),
+      "true",
+      'opening mobile secondary actions menu sets aria-expanded="true"'
+    );
+    h.mockDoc.dispatchEvent({ type: "click", target: h.els.app });
+    eq(
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      false,
+      "clicking outside mobile secondary actions menu closes it"
+    );
+    h.els["fulfillment-more-btn"].click();
+    h.mockDoc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+    eq(
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      false,
+      "Escape closes open mobile secondary actions menu first"
+    );
+    eq(
+      h.els["fulfillment-workspace"].hidden,
+      false,
+      "Escape closing mobile secondary actions menu keeps fulfillment dialog open"
+    );
+    eq(
+      h.mockDoc.activeElement,
+      h.els["fulfillment-more-btn"],
+      "Escape closing mobile secondary actions menu restores focus to More button"
+    );
+
+    // Second Escape closes workspace
     h.mockDoc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
     eq(h.els["fulfillment-workspace"].hidden, true, "Escape key closes workspace");
 
@@ -2014,6 +2088,16 @@ async function runSessionRecoveryTests() {
       assert(
         rowHeaders.every((th) => th.getAttribute("scope") === "row"),
         'all inventory product cells carry scope="row"'
+      );
+
+      const firstRow = h.els.app.querySelector(".inventory-row");
+      const firstRowLabels = (firstRow ? firstRow.children : [])
+        .filter((n) => n.tagName === "TD")
+        .map((n) => n.getAttribute("data-label"));
+      eq(
+        firstRowLabels.join(","),
+        "On Hand,Reserved,Available,Waitlist,Updated",
+        "inventory cells include data-label attributes for responsive mobile cards"
       );
 
       const saveBtns = h.els.app.querySelectorAll(".inventory-save-btn");
