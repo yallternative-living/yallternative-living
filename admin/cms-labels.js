@@ -2366,168 +2366,367 @@
     return "";
   }
 
-  // Mirrors the unambiguous drug, pesticide, agency, and FTC phrases in
-  // scripts/lib/copy-claims-rules.js (omitting bare "safe"/"natural"/"organic"
-  // here so routine care notes don't trigger alert fatigue while typing).
-  var LIVE_CLAIM_TERMS = [
-    "heal",
-    "heals",
-    "healing",
-    "cure",
-    "cures",
-    "treat",
-    "treats",
-    "treatment",
-    "relief",
-    "relieve",
-    "relieves",
-    "anti-inflammatory",
-    "antibacterial",
-    "anti-bacterial",
-    "antiseptic",
-    "antifungal",
-    "anti-fungal",
-    "antimicrobial",
-    "anti-microbial",
-    "pain",
-    "inflammation",
-    "eczema",
-    "psoriasis",
-    "dermatitis",
-    "rosacea",
-    "acne",
-    "wound",
-    "infection",
-    "arthritis",
-    "migraine",
-    "insomnia",
-    "anxiety",
-    "helps you sleep",
-    "repel",
-    "repels",
-    "repellent",
-    "mosquito",
-    "mosquitoes",
-    "tick",
-    "ticks",
-    "bug spray",
-    "buzz off",
-    "all natural",
-    "chemical-free",
-    "non-toxic",
-    "preservative-free",
-    "hypoallergenic",
-    "dermatologist tested",
-    "dermatologist-tested",
-    "dermatologically tested",
-    "mocra-compliant",
-    "mocra compliant",
-    "fda-registered",
-    "fda registered",
-    "fda safety-substantiated",
-    "fda safety substantiated"
-  ];
-  var LIVE_CLAIM_PATTERNS = LIVE_CLAIM_TERMS.map(function (term) {
-    var escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return {
-      term: term,
-      re: new RegExp("(?:^|[^A-Za-z0-9])(" + escaped + ")(?:$|[^A-Za-z0-9])", "i")
-    };
-  });
+  var CLAIMS_SCAN_DEBOUNCE_MS = 180;
+  var claimsScanTimer = null;
+
+  function getCopyClaimsRules() {
+    if (typeof window !== "undefined" && window.CopyClaimsRules) {
+      return window.CopyClaimsRules;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./copy-claims-rules.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
 
   function findClaimTermsInText(text) {
     if (!text || typeof text !== "string") return [];
-    var found = [];
-    for (var i = 0; i < LIVE_CLAIM_PATTERNS.length; i++) {
-      var entry = LIVE_CLAIM_PATTERNS[i];
-      if (entry.re.test(text) && found.indexOf(entry.term) === -1) {
-        found.push(entry.term);
+    var rules = getCopyClaimsRules();
+    if (!rules || typeof rules.findLiveClaimMatches !== "function") return [];
+    return rules.findLiveClaimMatches(text);
+  }
+
+  var NON_COPY_CONTAINER_SELECTOR =
+    '#fulfillment-workspace, #unsaved-guard-dialog, .cms-banner-stack, dialog, [role="dialog"], [role="alertdialog"], [role="search"]';
+
+  var NON_COPY_INPUT_TYPES = {
+    hidden: true,
+    number: true,
+    date: true,
+    "datetime-local": true,
+    time: true,
+    month: true,
+    week: true,
+    url: true,
+    email: true,
+    tel: true,
+    color: true,
+    range: true,
+    checkbox: true,
+    radio: true,
+    file: true,
+    submit: true,
+    button: true,
+    reset: true,
+    image: true,
+    search: true,
+    password: true
+  };
+
+  var NON_COPY_KEY_LEAF_RE =
+    /^(?:id|slug|sku|skus|squareSku|squareSkus|mpn|url|href|link|image|images|photo|photos|video|videos|src|path|file|icon|email|handle|code|color|hex|date|startDate|endDate|publishedAt|time|month|year|price|originalPrice|priceDelta|stock|rating|count|step|order|weight|sortOrder|priority|hash|checksum|key)$|(?:Id|Slug|Url|URL|Href|Link|Image|Photo|Src|Path|File|Email|Sku|SKU|Color|Hex|Hash|Checksum)$/;
+
+  var COPY_KEY_ALLOW_RE = /(?:Alt|estimatedBatchDate)$/;
+
+  function extractKeyPath(el) {
+    if (!el) return "";
+    if (typeof el.getAttribute === "function") {
+      var direct = el.getAttribute("data-key-path");
+      if (direct) return String(direct).trim();
+    }
+    if (typeof el.closest === "function") {
+      var carrier = el.closest("[data-key-path]");
+      if (carrier && typeof carrier.getAttribute === "function") {
+        return String(carrier.getAttribute("data-key-path") || "").trim();
       }
     }
-    return found;
+    return "";
+  }
+
+  function isNonCopyKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return false;
+    var parts = keyPath.split(".").filter(function (part) {
+      return part !== "" && !/^\d+$/.test(part);
+    });
+    if (!parts.length) return false;
+    var leaf = parts[parts.length - 1];
+    if (COPY_KEY_ALLOW_RE.test(leaf)) return false;
+    if (NON_COPY_KEY_LEAF_RE.test(leaf)) return true;
+    for (var i = 0; i < parts.length - 1; i++) {
+      if (parts[i] === "squareSkus") return true;
+    }
+    return false;
+  }
+
+  function isElementHidden(el) {
+    if (!el) return true;
+    if (el.hidden) return true;
+    if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") {
+      return true;
+    }
+    if (typeof el.closest === "function" && el.closest('[hidden], [aria-hidden="true"]')) {
+      return true;
+    }
+    if (
+      typeof window !== "undefined" &&
+      typeof window.getComputedStyle === "function" &&
+      typeof Element !== "undefined" &&
+      el instanceof Element
+    ) {
+      try {
+        var style = window.getComputedStyle(el);
+        if (style && (style.display === "none" || style.visibility === "hidden")) {
+          return true;
+        }
+      } catch (e) {
+        // Ignore computed-style errors on detached nodes
+      }
+    }
+    return false;
+  }
+
+  function isNonCopyControl(el, keyPath) {
+    if (!el) return true;
+    if (typeof el.closest === "function" && el.closest(NON_COPY_CONTAINER_SELECTOR)) {
+      return true;
+    }
+    if (isElementHidden(el)) return true;
+    if (el.disabled || el.readOnly) return true;
+
+    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    var role =
+      typeof el.getAttribute === "function"
+        ? String(el.getAttribute("role") || "").toLowerCase()
+        : "";
+    if (role === "combobox" || role === "searchbox" || role === "spinbutton") {
+      return true;
+    }
+
+    if (tag === "INPUT") {
+      var inputType =
+        (typeof el.getAttribute === "function" ? el.getAttribute("type") : null) || el.type || "";
+      var normalizedType = String(inputType).toLowerCase().trim();
+      if (normalizedType && NON_COPY_INPUT_TYPES[normalizedType]) {
+        return true;
+      }
+    }
+
+    var resolvedKeyPath = typeof keyPath === "string" ? keyPath : extractKeyPath(el);
+    if (resolvedKeyPath && isNonCopyKeyPath(resolvedKeyPath)) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function readControlText(el) {
+    if (!el) return "";
+    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || typeof el.value === "string") {
+      return String(el.value || "");
+    }
+    if (typeof el.innerText === "string" && el.innerText.trim()) {
+      return el.innerText;
+    }
+    if (typeof el.textContent === "string") {
+      return el.textContent;
+    }
+    return "";
+  }
+
+  function cleanFieldLabel(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    return raw
+      .replace(ISOLATE, "")
+      .replace(/\s*(?:\*|Required|Optional)\s*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function humanizeKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return "";
+    var parts = keyPath.split(".").filter(function (part) {
+      return part !== "" && !/^\d+$/.test(part);
+    });
+    if (!parts.length) return "";
+    var leaf = parts[parts.length - 1];
+    var spaced = leaf
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .trim();
+    if (!spaced) return "";
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+  }
+
+  var GENERIC_CONTROL_LABEL_RE = /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
+
+  function resolveControlLabel(el, scope) {
+    if (!el) return "";
+    var root = scope || (typeof document !== "undefined" ? document : null);
+
+    if (typeof el.getAttribute === "function") {
+      var ariaLabel = cleanFieldLabel(el.getAttribute("aria-label") || "");
+      if (ariaLabel && !GENERIC_CONTROL_LABEL_RE.test(ariaLabel)) {
+        return ariaLabel;
+      }
+      var labelledBy = el.getAttribute("aria-labelledby");
+      if (labelledBy && root && typeof root.getElementById === "function") {
+        var ids = String(labelledBy).trim().split(/\s+/);
+        var parts = [];
+        for (var i = 0; i < ids.length; i++) {
+          var ref = root.getElementById(ids[i]);
+          var refText = ref ? cleanFieldLabel(ref.textContent || "") : "";
+          if (refText) parts.push(refText);
+        }
+        if (parts.length) return parts.join(" ");
+      }
+      var id = el.id || el.getAttribute("id");
+      if (id && root && typeof root.querySelector === "function") {
+        var escapedId = String(id).replace(/["\\]/g, "\\$&");
+        var explicitLabel = root.querySelector('label[for="' + escapedId + '"]');
+        var explicitText = explicitLabel ? cleanFieldLabel(explicitLabel.textContent || "") : "";
+        if (explicitText) return explicitText;
+      }
+    }
+
+    if (typeof el.closest === "function") {
+      var container =
+        el.closest("[data-key-path]") || el.closest('section, [role="group"], .field');
+      if (container && typeof container.querySelector === "function") {
+        var titleEl =
+          container.querySelector("h4, label") || container.querySelector("header");
+        var titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
+        if (titleText) return titleText;
+      }
+    }
+
+    var keyPath = extractKeyPath(el);
+    return keyPath ? humanizeKeyPath(keyPath) : "";
   }
 
   /**
-   * Non-blocking heads-up for Savanna while editing Product name / description:
-   * mirrors the core terms `claims-review.js` checks after saving, so risky
-   * wording stands out immediately instead of later on GitHub. Never alters
-   * text or stops Save.
+   * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
+   * runs the shared 68-rule copy-claims engine across all visible copy inputs,
+   * textareas, and rich-text/Markdown editors, skipping non-copy controls and
+   * overlays. Reports matched phrases and human-readable field labels, and
+   * never alters text or stops Save.
    */
-  function inspectProductClaimInputs(root, hash) {
-    if (!isProductEditorRoute(hash)) return "";
+  function inspectEditorClaimInputs(root, hash) {
+    if (!isEntryEditorRoute(hash)) return "";
     var scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return "";
+    var rules = getCopyClaimsRules();
+    var looksLikeCopy =
+      rules && typeof rules.looksLikeCopy === "function"
+        ? rules.looksLikeCopy
+        : function (v) {
+            return String(v || "").trim().length >= 2;
+          };
 
     var fields = [];
     var seen = [];
     function pushField(el) {
       if (!el || seen.indexOf(el) !== -1) return;
-      if (el.closest && el.closest("#fulfillment-workspace, #unsaved-guard-dialog")) return;
+      if (
+        el.parentElement &&
+        typeof el.parentElement.closest === "function" &&
+        el.parentElement.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]')
+      ) {
+        return;
+      }
+      var keyPath = extractKeyPath(el);
+      if (isNonCopyControl(el, keyPath)) return;
       seen.push(el);
       fields.push(el);
     }
 
-    var keyed = scope.querySelectorAll(
-      '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
+    var controls = scope.querySelectorAll(
+      'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]'
     );
-    for (var i = 0; i < keyed.length; i++) pushField(keyed[i]);
+    for (var i = 0; i < controls.length; i++) {
+      pushField(controls[i]);
+    }
 
     if (!fields.length) {
-      var sections = scope.querySelectorAll('section, [role="group"], .field');
-      for (var s = 0; s < sections.length; s++) {
-        var sec = sections[s];
-        if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
-          continue;
-        }
-        var titleEl =
-          sec.querySelector && (sec.querySelector("h4, label") || sec.querySelector("header"));
-        var labelText = titleEl
-          ? (titleEl.textContent || "")
-              .replace(ISOLATE, "")
-              .replace(/\s*(?:\*|Required)\s*$/i, "")
-              .trim()
-          : "";
-        if (labelText === "Product name" || labelText === "Product description") {
-          var control =
-            sec.querySelector && sec.querySelector('textarea, input[type="text"], input');
-          pushField(control);
-        }
+      var legacyKeyed = scope.querySelectorAll(
+        '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
+      );
+      for (var k = 0; k < legacyKeyed.length; k++) {
+        pushField(legacyKeyed[k]);
       }
     }
 
     var hits = [];
+    var fieldLabels = [];
     for (var f = 0; f < fields.length; f++) {
-      var val = String(fields[f].value || "");
+      var control = fields[f];
+      var val = readControlText(control);
+      if (!looksLikeCopy(val)) continue;
       var matched = findClaimTermsInText(val);
+      if (!matched.length) continue;
       for (var m = 0; m < matched.length; m++) {
         if (hits.indexOf(matched[m]) === -1) hits.push(matched[m]);
       }
+      var label = resolveControlLabel(control, scope);
+      if (label && fieldLabels.indexOf(label) === -1) {
+        fieldLabels.push(label);
+      }
     }
     if (!hits.length) return "";
-    var shown = hits.slice(0, 4).map(function (t) {
+
+    var shownTerms = hits.slice(0, 4).map(function (t) {
       return '"' + t + '"';
     });
-    var more = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    var moreTerms = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+
+    var fieldClause = "";
+    if (fieldLabels.length) {
+      var shownFields = fieldLabels.slice(0, 4);
+      var moreFields =
+        fieldLabels.length > 4 ? " (+ " + (fieldLabels.length - 4) + " more)" : "";
+      fieldClause = " in " + shownFields.join(", ") + moreFields;
+    }
+
     return (
       "Claims heads-up (still lets you save): " +
-      shown.join(", ") +
-      more +
-      " can read as a health or bug-repellent claim. Describe what it is, how it smells, or how it feels instead."
+      shownTerms.join(", ") +
+      moreTerms +
+      fieldClause +
+      " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead."
     );
   }
 
-  function syncClaimsWarningBanner() {
-    if (typeof document === "undefined") return;
-    var banner = document.getElementById("cms-claims-banner");
+  function inspectProductClaimInputs(root, hash) {
+    return inspectEditorClaimInputs(root, hash);
+  }
+
+  function syncClaimsWarningBanner(root, hash) {
+    if (claimsScanTimer) {
+      clearTimeout(claimsScanTimer);
+      claimsScanTimer = null;
+    }
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.getElementById !== "function") return;
+    var banner = scope.getElementById("cms-claims-banner");
     if (!banner) return;
-    var warning = inspectProductClaimInputs(document);
+    var warning = inspectEditorClaimInputs(scope, hash);
     if (warning) {
       if (banner.textContent !== warning) banner.textContent = warning;
-      banner.hidden = false;
+      if (banner.hidden !== false) banner.hidden = false;
     } else {
-      banner.textContent = "";
-      banner.hidden = true;
+      if (banner.textContent !== "") banner.textContent = "";
+      if (banner.hidden !== true) banner.hidden = true;
     }
+  }
+
+  function scheduleClaimsWarningBanner(delayMs, root, hash) {
+    if (typeof setTimeout !== "function") {
+      syncClaimsWarningBanner(root, hash);
+      return;
+    }
+    if (claimsScanTimer) {
+      clearTimeout(claimsScanTimer);
+      claimsScanTimer = null;
+    }
+    var wait = typeof delayMs === "number" && delayMs >= 0 ? delayMs : CLAIMS_SCAN_DEBOUNCE_MS;
+    claimsScanTimer = setTimeout(function () {
+      claimsScanTimer = null;
+      syncClaimsWarningBanner(root, hash);
+    }, wait);
   }
 
   var preSaveBannerState = {
@@ -3605,7 +3804,11 @@
     dismissSendForReviewDialog();
     syncFulfillmentLink();
     syncVariantValidationBanner();
-    syncClaimsWarningBanner();
+    if (!isEntryEditorRoute()) {
+      syncClaimsWarningBanner();
+    } else {
+      scheduleClaimsWarningBanner();
+    }
     hideJournalWhenOff();
     renameJargon();
     applyHelpfulTooltips();
@@ -4296,12 +4499,31 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
+      window.addEventListener("hashchange", function () {
+        if (!isEntryEditorRoute()) {
+          syncClaimsWarningBanner();
+        } else {
+          scheduleClaimsWarningBanner();
+        }
+      });
       document.addEventListener("input", clearPreSaveBannerOnEdit, true);
       document.addEventListener("change", clearPreSaveBannerOnEdit, true);
       document.addEventListener("input", syncVariantValidationBanner, true);
       document.addEventListener("change", syncVariantValidationBanner, true);
-      document.addEventListener("input", syncClaimsWarningBanner, true);
-      document.addEventListener("change", syncClaimsWarningBanner, true);
+      document.addEventListener(
+        "input",
+        function () {
+          scheduleClaimsWarningBanner();
+        },
+        true
+      );
+      document.addEventListener(
+        "change",
+        function () {
+          scheduleClaimsWarningBanner();
+        },
+        true
+      );
     });
   }
 
@@ -4318,7 +4540,13 @@
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
+      inspectEditorClaimInputs: inspectEditorClaimInputs,
       inspectProductClaimInputs: inspectProductClaimInputs,
+      syncClaimsWarningBanner: syncClaimsWarningBanner,
+      scheduleClaimsWarningBanner: scheduleClaimsWarningBanner,
+      isNonCopyControl: isNonCopyControl,
+      resolveControlLabel: resolveControlLabel,
+      CLAIMS_SCAN_DEBOUNCE_MS: CLAIMS_SCAN_DEBOUNCE_MS,
       toPlainValue: toPlainValue,
       resolvePreSaveTarget: resolvePreSaveTarget,
       resolvePendingBranchTarget: resolvePendingBranchTarget,
