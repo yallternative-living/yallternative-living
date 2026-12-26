@@ -448,8 +448,24 @@ async function run() {
     }
     console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
 
-    // 2. Signed-out open -> 0 API calls, background inert, Tab trapped, Escape closes
-    await page.click("#fulfillment-toggle");
+    // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
+    // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
+    const signedOutToggle = await page.evaluate(() => {
+      const toggle = document.getElementById("fulfillment-toggle");
+      return {
+        hidden: Boolean(toggle && toggle.hidden),
+        display: toggle ? window.getComputedStyle(toggle).display : ""
+      };
+    });
+    if (!signedOutToggle.hidden || signedOutToggle.display !== "none") {
+      throw new Error(
+        `#fulfillment-toggle must be hidden when signed out, got: ${JSON.stringify(signedOutToggle)}`
+      );
+    }
+    await page.goto(`http://localhost:${PORT}/admin/index.html?panel=fulfillment`, {
+      waitUntil: "networkidle2",
+      timeout: 20000
+    });
     await page.waitForSelector("#fulfillment-workspace:not([hidden])", { timeout: 5000 });
     const modalState = await page.evaluate(() => {
       const toggle = document.getElementById("fulfillment-toggle");
@@ -509,8 +525,16 @@ async function run() {
     });
     await page.waitForFunction(
       () => {
+        const t = document.getElementById("fulfillment-toggle");
         const b = document.getElementById("fulfillment-badge");
-        return b && !b.hidden && b.textContent.trim() === "2";
+        return (
+          t &&
+          !t.hidden &&
+          window.getComputedStyle(t).display !== "none" &&
+          b &&
+          !b.hidden &&
+          b.textContent.trim() === "2"
+        );
       },
       { timeout: 5000 }
     );
@@ -949,11 +973,16 @@ async function run() {
 
     const afterRace = await page.evaluate(() => ({
       appText: document.getElementById("app").textContent,
-      badgeHidden: document.getElementById("fulfillment-badge").hidden
+      badgeHidden: document.getElementById("fulfillment-badge").hidden,
+      toggleHidden: document.getElementById("fulfillment-toggle").hidden
     }));
-    if (afterRace.appText.includes("secret-pii@example.com") || !afterRace.badgeHidden) {
+    if (
+      afterRace.appText.includes("secret-pii@example.com") ||
+      !afterRace.badgeHidden ||
+      !afterRace.toggleHidden
+    ) {
       throw new Error(
-        `In-flight fetch re-painted PII after sign-out: ${JSON.stringify(afterRace)}`
+        `In-flight fetch re-painted PII or left toggle visible after sign-out: ${JSON.stringify(afterRace)}`
       );
     }
     console.log("  ✓ In-flight fetch aborted/discarded on sign-out (zero PII re-paint)");
@@ -976,6 +1005,15 @@ async function run() {
       waitUntil: "networkidle2",
       timeout: 20000
     });
+    // Step 7 signed out; restore signed-in session so authenticated CMS views show #fulfillment-toggle
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "sveltia-cms.user",
+        JSON.stringify({ login: "savanna", token: "gho_test_valid_token" })
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key: "sveltia-cms.user" }));
+    });
+    await page.waitForSelector("#fulfillment-toggle:not([hidden])", { timeout: 5000 });
 
     const mobileViewports = [
       { width: 320, height: 568 },
