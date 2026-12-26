@@ -7005,7 +7005,7 @@ function buildSiteData() {
     try {
       const logOut = require("child_process").execFileSync(
         "git",
-        ["log", "--format=:::%cs", "--name-only", "--"].concat(sitemapSources),
+        ["log", "--cc", "--format=:::%cs", "--name-only", "--"].concat(sitemapSources),
         {
           cwd: ROOT,
           encoding: "utf8",
