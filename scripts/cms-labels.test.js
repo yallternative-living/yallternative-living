@@ -2102,6 +2102,259 @@ assert(
     "Leaving a non-editor route must never be intercepted"
   );
 
+  // 7c. New-entry (/new) unsaved guard gating on user edits
+  const { isNewEntryEditorRoute, recordNewEntryUserEdit, isNewEntryEditClickTarget } = cmsLabels;
+
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/products/new"),
+    true,
+    "New product route must match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/journal/new"),
+    true,
+    "New journal route must match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/products/new?draft=1"),
+    true,
+    "New product route with query string must match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/products/entries/beard-salve"),
+    false,
+    "Existing entry route must not match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/products/entries/new"),
+    false,
+    "Existing entry with slug 'new' must not match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/_singletons/entries/events"),
+    false,
+    "Singleton editor route must not match isNewEntryEditorRoute"
+  );
+  assert.strictEqual(
+    isNewEntryEditorRoute("#/collections/products"),
+    false,
+    "Collection list route must not match isNewEntryEditorRoute"
+  );
+
+  resetUnsavedGuardState();
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "resetUnsavedGuardState must clear newEntryUserEdited"
+  );
+  assert.strictEqual(
+    hasUnsavedEditorChanges(dirtyRoot, "#/collections/products/new"),
+    false,
+    "Untouched /new product route must not report unsaved changes even when Save is enabled"
+  );
+  assert.strictEqual(
+    hasUnsavedEditorChanges(dirtyRoot, "#/collections/journal/new"),
+    false,
+    "Untouched /new journal route must not report unsaved changes even when Save is enabled"
+  );
+
+  const untouchedNewState = syncTrackedEditorState("#/collections/products/new", dirtyRoot);
+  assert.strictEqual(
+    untouchedNewState.dirty,
+    false,
+    "syncTrackedEditorState must keep untouched /new route clean"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", dirtyRoot),
+    false,
+    "Leaving an untouched /new route via hash change must not be intercepted"
+  );
+
+  assert.strictEqual(
+    recordNewEntryUserEdit("#/collections/products/entries/beard-salve"),
+    false,
+    "recordNewEntryUserEdit must ignore non-/new routes"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "newEntryUserEdited must remain false after non-/new record call"
+  );
+
+  assert.strictEqual(
+    recordNewEntryUserEdit("#/collections/products/new"),
+    true,
+    "recordNewEntryUserEdit must return true on /new routes"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    true,
+    "getUnsavedGuardState must expose newEntryUserEdited=true after edit"
+  );
+  assert.strictEqual(
+    hasUnsavedEditorChanges(dirtyRoot, "#/collections/products/new"),
+    true,
+    "Edited /new route with enabled Save button must report unsaved changes"
+  );
+  assert.strictEqual(
+    hasUnsavedEditorChanges(cleanRoot, "#/collections/products/new"),
+    false,
+    "Edited /new route with disabled Save button must report clean"
+  );
+
+  const editedNewState = syncTrackedEditorState("#/collections/products/new", dirtyRoot);
+  assert.strictEqual(
+    editedNewState.dirty,
+    true,
+    "syncTrackedEditorState must mark edited /new route dirty when Save is enabled"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", dirtyRoot),
+    true,
+    "Leaving an edited /new route via hash change must be intercepted"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", emptyRoot),
+    true,
+    "Leaving an edited /new route must fall back to trackedEditorDirty when Save is unmounted"
+  );
+
+  // Switching directly to a different /new route resets newEntryUserEdited
+  const switchedNewState = syncTrackedEditorState("#/collections/journal/new", dirtyRoot);
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "Switching to another /new route must reset newEntryUserEdited"
+  );
+  assert.strictEqual(
+    switchedNewState.dirty,
+    false,
+    "Fresh /new route after route switch must start clean"
+  );
+
+  // Leaving to collection list and returning to /new starts clean
+  recordNewEntryUserEdit("#/collections/journal/new");
+  syncTrackedEditorState("#/collections/journal", dirtyRoot);
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "Leaving /new to collection list must reset newEntryUserEdited"
+  );
+  assert.strictEqual(
+    syncTrackedEditorState("#/collections/journal/new", dirtyRoot).dirty,
+    false,
+    "Re-entering /new in the same session must start clean"
+  );
+
+  // executePendingExit resets newEntryUserEdited for both hash and back exits
+  recordNewEntryUserEdit("#/collections/products/new");
+  executePendingExit({ type: "hash", hash: "#/collections/products" }, { navigateHash() {} });
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "Hash executePendingExit must reset newEntryUserEdited"
+  );
+
+  recordNewEntryUserEdit("#/collections/products/new");
+  executePendingExit({ type: "back", button: mockBackBtn });
+  assert.strictEqual(
+    getUnsavedGuardState().newEntryUserEdited,
+    false,
+    "Back executePendingExit must reset newEntryUserEdited"
+  );
+
+  // Custom Svelte control click target classification
+  const makeMockClickEl = ({ id = "", ariaLabel = "", textContent = "", matches = {} } = {}) => {
+    const el = {
+      nodeType: 1,
+      id,
+      textContent,
+      getAttribute: (name) => (name === "aria-label" ? ariaLabel : null),
+      closest: (selector) => {
+        for (const [key, val] of Object.entries(matches)) {
+          if (selector.includes(key)) return val === true ? el : val;
+        }
+        return null;
+      }
+    };
+    return el;
+  };
+
+  assert.strictEqual(
+    isNewEntryEditClickTarget(makeMockClickEl({ matches: { '[role="switch"]': true } })),
+    true,
+    "Clicking a [role=switch] inside the editor must be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(makeMockClickEl({ matches: { '[role="checkbox"]': true } })),
+    true,
+    "Clicking a [role=checkbox] inside the editor must be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(makeMockClickEl({ matches: { '[role="option"]': true } })),
+    true,
+    "Clicking a [role=option] inside the editor must be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        textContent: "Add Variant",
+        matches: { button: true, "[data-key-path]": {} }
+      })
+    ),
+    true,
+    "Clicking a list/field button inside [data-key-path] must be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        ariaLabel: "Increase",
+        matches: { button: true }
+      })
+    ),
+    true,
+    "Clicking a number stepper button must be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        ariaLabel: "Cancel Editing",
+        matches: { button: true, "[data-key-path]": {} }
+      })
+    ),
+    false,
+    "Clicking Cancel Editing must never be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        textContent: "Save",
+        matches: { button: true, "[data-key-path]": {} }
+      })
+    ),
+    false,
+    "Clicking Save must never be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        ariaLabel: "Expand",
+        matches: { button: true, "[data-key-path]": {} }
+      })
+    ),
+    false,
+    "Clicking Expand disclosure toggle must not be treated as a user edit"
+  );
+  assert.strictEqual(
+    isNewEntryEditClickTarget(
+      makeMockClickEl({
+        matches: { "#unsaved-guard-dialog": {}, '[role="switch"]': true }
+      })
+    ),
+    false,
+    "Clicks inside #unsaved-guard-dialog must be ignored"
+  );
+
   resetUnsavedGuardState();
 }
 
