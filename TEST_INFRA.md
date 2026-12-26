@@ -186,13 +186,16 @@ section is held to.
   13 passed / 7 failed.
 
 - **`scripts/translator-lazy-locales.browser.test.js`** (integration pool).
-  The dictionaries are one file per language, fetched on demand. Three
-  scenarios: an English visit requests NO `/assets/js/locales/*.js` at all and
-  leaves the registry empty (the whole point of the split, and the assertion
-  that fails if someone folds the phrase data back into the core or preloads
-  every language); switching to Spanish fetches exactly `es` and `en`, `en`
-  because the matcher looks a node's text up in the English index first, and
-  a second switch to the same language re-fetches nothing; and a BLOCKED
+  The dictionaries are one file per language: `locales/en.js` loads eagerly
+  because English pages render `tpl.*` templates, while non-English
+  dictionaries (`locales/es.js`) are fetched on demand. Three scenarios:
+  Scenario 1 asserts that an English visit requests `en` alone (no other
+  `/assets/js/locales/*.js` files) and keeps `en` alone in `window.YL_LOCALES`
+  so `tpl.*` templates render English copy rather than raw keys; Scenario 2
+  asserts that switching to Spanish fetches `es` on demand without re-fetching
+  `en` (two total requests across the visit: `en` on load and `es` on switch),
+  and a second switch to the same language re-fetches nothing; and Scenario 3
+  asserts that a BLOCKED
   dictionary fetch leaves the page English, `setLanguage` returning `"en"`,
   the badge not claiming ES, and nothing written to storage. That last one is
   the point of the suite: on-demand loading puts a network request between
@@ -262,8 +265,11 @@ text is, and reports three sets against `assets/data/locales/en.json`:
   `digestEnglish`, imported rather than reimplemented, so this tool and
   `validateDictionaryCoverage` rule 4 can never disagree.
 - **ORPHANED** dictionary keys reachable nowhere: in the render, in the runtime
-  manifest, or verbatim in a built page. Reported only. Nothing is ever
-  deleted.
+  manifest, or verbatim in a built page. On `npm run i18n:new -- --write`,
+  `prunableOrphans()` and `applyWrite()` prune CMS-owned orphaned keys
+  (`auto.*` and manual keys sourced from CMS-editable files) from `en.json`,
+  `i18n-translation-basis.json`, and `es.json`; code-owned orphans remain
+  report-only so a human can decide whether the copy is returning.
 
 Strings that are reachable but not for translating, product names, INCI
 ingredients, verbatim Etsy review text, prices, filled `tpl.*` templates, are
@@ -992,16 +998,13 @@ horizontal overflow, no clipping.
 
 ### What this does NOT do
 
-- **The note is English in both shipped locales.** It is declared in
-  `assets/data/i18n-runtime-strings.json` (so the coverage gate re-checks its
-  wording against `main.js` on every build, with every routed variant in
-  `verify`) but it has **no dictionary key**, so `translator.js` falls back to
-  English for it. Giving it a key would mean hand-writing "diagnose, treat, cure
-  or prevent" into Spanish (`es.json`; historically five languages when this note
-  was written on 2026-09-04), where a legal sentence mistranslated into a
-  regulated register (e.g., es _curar_) is a worse outcome than an English one.
-  The follow-up is one key plus a Spanish translation plus one re-recorded basis
-  digest, authored with the claims gate rather than around it.
+- **The note is localized under `es` (previously English-only).** The lede is
+  keyed as `search.medicalNoteLede` via `data-i18n="search.medicalNoteLede"` in
+  `assets/js/main.js`, declared in `assets/data/i18n-runtime-strings.json`
+  (with every routed variant in `verify`), and translated in
+  `assets/data/locales/en.json` and `assets/data/locales/es.json` (compiled to
+  `assets/js/locales/es.js`) alongside the shelf invitation keys and
+  `search.medicalStartHere`, so the full note renders in Spanish under `es`.
 - **Nothing gates the note's WORDING against the brief.** The runtime manifest
   proves the string still exists in `main.js`; no test proves it still says what
   a lawyer approved.

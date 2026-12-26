@@ -1696,7 +1696,323 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all ten zero-dependency code-to-documentation parity checks.
+ * 11. Project i18n architecture parity: verifies that `PROJECT.md` does not
+ *     reintroduce retired claims that `locales/en.js` loads on demand, that
+ *     `assets/js/main.js` injects only two scripts, or that `data-i18n` is
+ *     unused in shipped markup.
+ */
+function checkProjectI18nParity(root, { ok, fail }) {
+  const docPath = "PROJECT.md";
+  const mainPath = "assets/js/main.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  if (doc === null || mainSrc === null) return;
+
+  // Non-vacuous source contract assertions on assets/js/main.js
+  const eagerScripts = [
+    ["locales-data.js", /locales-data\.js[\s\S]{0,160}\.async\s*=\s*false/],
+    ["/locales/en.js", /\/locales\/en\.js[\s\S]{0,160}\.async\s*=\s*false/],
+    ["translator.js", /translator\.js[\s\S]{0,160}\.async\s*=\s*false/]
+  ];
+  for (const [label, re] of eagerScripts) {
+    if (!re.test(mainSrc)) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `could not locate eager .async = false injection for ${label} in ${mainPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract assertion on shipped HTML data-i18n attributes
+  const htmlCandidates = ["faq.html", "reviews.html"];
+  const productsDir = path.join(root, "products");
+  if (fs.existsSync(productsDir)) {
+    for (const f of fs.readdirSync(productsDir).sort()) {
+      if (f.endsWith(".html")) htmlCandidates.push(`products/${f}`);
+    }
+  }
+  let totalDataI18n = 0;
+  let filesWithDataI18n = 0;
+  for (const rel of htmlCandidates) {
+    const full = path.join(root, rel);
+    if (!fs.existsSync(full)) continue;
+    const html = fs.readFileSync(full, "utf8");
+    const matches = html.match(/\bdata-i18n=/g);
+    if (matches && matches.length) {
+      totalDataI18n += matches.length;
+      filesWithDataI18n++;
+    }
+  }
+  if (totalDataI18n === 0) {
+    fail(
+      `Project i18n parity (faq.html, reviews.html, products/*.html -> ${docPath})`,
+      `found 0 data-i18n attributes across shipped HTML files`
+    );
+    return;
+  }
+
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1a) Retired on-demand English dictionary claim
+  const onDemandEnRe =
+    /avoids\s+parsing\s+translation\s+tables\s+on\s+every\s+english\s+page\s+view|one\s+on-demand\s+file\s+per\s+dictionary[\s\S]{0,200}locales\/\{en,es\}\.js/i;
+  for (const para of paragraphs) {
+    const m = onDemandEnRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts eager locales-data.js, locales/en.js, and translator.js loading in ${mainPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 1b) Retired two-script injection claim
+  const twoScriptRe = /`?assets\/js\/main\.js`?\s+injects\s+both\s+scripts/i;
+  for (const para of paragraphs) {
+    const m = twoScriptRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts three-script injection (locales-data.js, locales/en.js, translator.js) in ${mainPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 2) Retired unused data-i18n claim
+  const unusedDataI18nRe =
+    /`?data-i18n`?\s+is\s+(?:not|never)\s+used\s+in\s+(?:the\s+)?shipped\s+markup/i;
+  for (const para of paragraphs) {
+    const m = unusedDataI18nRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (faq.html, reviews.html, products/*.html -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts active data-i18n attributes (${totalDataI18n} across ${filesWithDataI18n} shipped HTML files)`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath} and active data-i18n markup`
+  );
+}
+
+/**
+ * 12. Test infrastructure parity: verifies that `TEST_INFRA.md` does not
+ *     reintroduce retired claims contradicting `translator-lazy-locales.browser.test.js`
+ *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, or Spanish
+ *     localization of `search.medicalNoteLede`.
+ *
+ *     Reads ONLY code/test/compiled-locale files (never live CMS JSON).
+ */
+function checkTestInfraParity(root, { ok, fail }) {
+  const docPath = "TEST_INFRA.md";
+  const lazyTestPath = "scripts/translator-lazy-locales.browser.test.js";
+  const i18nNewPath = "scripts/i18n-new-strings.js";
+  const mainPath = "assets/js/main.js";
+  const esLocalePath = "assets/js/locales/es.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const lazyTestSrc = readRel(root, lazyTestPath, { fail });
+  const i18nNewSrc = readRel(root, i18nNewPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  const esLocaleSrc = readRel(root, esLocalePath, { fail });
+  if (
+    doc === null ||
+    lazyTestSrc === null ||
+    i18nNewSrc === null ||
+    mainSrc === null ||
+    esLocaleSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract assertions
+  if (
+    !/localeRequests\.length\s*===\s*1\s*&&\s*localeRequests\[0\]\s*===\s*["']en["']/.test(
+      lazyTestSrc
+    ) ||
+    !/registry\.length\s*===\s*1\s*&&\s*registry\[0\]\s*===\s*["']en["']/.test(lazyTestSrc)
+  ) {
+    fail(
+      `Test infra parity (${lazyTestPath} -> ${docPath})`,
+      `could not locate Scenario 1 en-only assertions in ${lazyTestPath}`
+    );
+    return;
+  }
+  if (
+    !/\bfunction\s+prunableOrphans\s*\(/.test(i18nNewSrc) ||
+    !/\bfunction\s+applyWrite\s*\(/.test(i18nNewSrc) ||
+    !/\bwithoutKeys\s*\(/.test(i18nNewSrc)
+  ) {
+    fail(
+      `Test infra parity (${i18nNewPath} -> ${docPath})`,
+      `could not locate prunableOrphans()/applyWrite() pruning contract in ${i18nNewPath}`
+    );
+    return;
+  }
+  if (!/data-i18n=["']search\.medicalNoteLede["']/.test(mainSrc)) {
+    fail(
+      `Test infra parity (${mainPath} -> ${docPath})`,
+      `could not locate data-i18n="search.medicalNoteLede" in ${mainPath}`
+    );
+    return;
+  }
+  if (!/"search\.medicalNoteLede"\s*:\s*"[^"]+"/.test(esLocaleSrc)) {
+    fail(
+      `Test infra parity (${esLocalePath} -> ${docPath})`,
+      `could not locate Spanish translation for search.medicalNoteLede in ${esLocalePath}`
+    );
+    return;
+  }
+
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1) Retired Scenario 1 no-locale / empty-registry claim
+  const lazyStaleRe =
+    /english\s+visit\s+requests\s+no\s+`?\/assets\/js\/locales\/\*\.js`?|leaves\s+the\s+registry\s+empty/i;
+  for (const para of paragraphs) {
+    const m = lazyStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${lazyTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts Scenario 1 (en fetched alone, en in window.YL_LOCALES) in ${lazyTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 2) Retired i18n:new never-deletes orphan claim
+  const orphanStaleRe =
+    /reported\s+only\.\s*nothing\s+is\s+ever\s+deleted|nothing\s+is\s+ever\s+deleted/i;
+  for (const para of paragraphs) {
+    if (!/\borphaned\b|i18n:new|i18n-new-strings/i.test(para)) continue;
+    const m = orphanStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${i18nNewPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts prunableOrphans()/applyWrite() CMS-owned orphan pruning in ${i18nNewPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 3) Retired English-only / no-dictionary-key medical-query note claim
+  const medicalStaleRe =
+    /the\s+note\s+is\s+english\s+in\s+both\s+shipped\s+locales|has\s+\*{0,2}no\s+dictionary\s+key\*{0,2}/i;
+  for (const para of paragraphs) {
+    const m = medicalStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${mainPath}, ${esLocalePath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts localized search.medicalNoteLede in ${mainPath} and ${esLocalePath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, and localized search.medicalNoteLede`
+  );
+}
+
+/**
+ * 13. Accessibility gate documentation parity: verifies that `AGENTS.md`
+ *     `### Accessibility Gate` documents `admin/index.html`, `PAGE_SKIP_RULES`,
+ *     bounded `domcontentloaded` loading, and `assertZoomableViewport()` from
+ *     `scripts/a11y-check.js`.
+ */
+function checkA11yGateDocParity(root, { ok, fail }) {
+  const docPath = "AGENTS.md";
+  const a11yPath = "scripts/a11y-check.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const a11ySrc = readRel(root, a11yPath, { fail });
+  if (doc === null || a11ySrc === null) return;
+
+  // Non-vacuous source contract assertions on scripts/a11y-check.js
+  const sourceContracts = [
+    ["admin/index.html", /["']admin\/index\.html["']/],
+    ["PAGE_SKIP_RULES", /\bconst\s+PAGE_SKIP_RULES\b/],
+    ["domcontentloaded", /waitUntil:\s*["']domcontentloaded["']/],
+    ["assertZoomableViewport()", /\bfunction\s+assertZoomableViewport\s*\(/]
+  ];
+  for (const [token, re] of sourceContracts) {
+    if (!re.test(a11ySrc)) {
+      fail(
+        `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+        `could not locate ${token} contract in ${a11yPath}`
+      );
+      return;
+    }
+  }
+
+  // Extract ### Accessibility Gate section from AGENTS.md
+  const headingMatch = /^###\s+Accessibility Gate\s*$/m.exec(doc);
+  if (!headingMatch) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `could not locate ### Accessibility Gate section in ${docPath}`
+    );
+    return;
+  }
+  const afterHeading = doc.slice(headingMatch.index + headingMatch[0].length);
+  const nextHeading = /\r?\n#{2,3}\s+/.exec(afterHeading);
+  const section = (nextHeading ? afterHeading.slice(0, nextHeading.index) : afterHeading).trim();
+  if (!section) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `empty ### Accessibility Gate section in ${docPath}`
+    );
+    return;
+  }
+
+  const requiredTokens = [
+    "admin/index.html",
+    "PAGE_SKIP_RULES",
+    "domcontentloaded",
+    "assertZoomableViewport()"
+  ];
+  const missing = requiredTokens.filter((token) => !section.includes(token));
+  if (missing.length) {
+    fail(
+      `Accessibility gate doc parity (${a11yPath} -> ${docPath})`,
+      `missing ${missing.join(", ")} in ${docPath} ### Accessibility Gate section (live contract in ${a11yPath})`
+    );
+    return;
+  }
+
+  ok(
+    `Accessibility gate doc parity: ${docPath} documents admin/index.html, PAGE_SKIP_RULES, domcontentloaded, and assertZoomableViewport() from ${a11yPath}`
+  );
+}
+
+/**
+ * Runs all thirteen zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -1712,6 +2028,9 @@ function runDocParityChecks(root, reporters) {
   checkBrowserAnalyticsParity(root, reporters);
   checkOwnerAlertParity(root, reporters);
   checkDevelopmentGuideParity(root, reporters);
+  checkProjectI18nParity(root, reporters);
+  checkTestInfraParity(root, reporters);
+  checkA11yGateDocParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -1730,6 +2049,9 @@ module.exports = {
   checkBrowserAnalyticsParity,
   checkOwnerAlertParity,
   checkDevelopmentGuideParity,
+  checkProjectI18nParity,
+  checkTestInfraParity,
+  checkA11yGateDocParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };

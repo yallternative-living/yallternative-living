@@ -106,12 +106,13 @@ build-compiled dictionary engine.
      layer. The site ships English and hand-translated Latin American Spanish
      (`es`) only (earlier machine-translated locales were removed on
      2026-10-23; see "Known limitations" below).
-   - Compiled to a small always-loaded core plus one on-demand file per
-     dictionary: `assets/js/locales-data.js` (`window.YL_BRAND_GLOSSARY` and
-     `window.YL_LOCALE_MANIFEST`) and `assets/js/locales/{en,es}.js`, which
-     register themselves into `window.YL_LOCALES`. Keeping dictionaries
-     separate from the core avoids parsing translation tables on every
-     English page view.
+   - Compiled to a small always-loaded core (`assets/js/locales-data.js`,
+     carrying `window.YL_BRAND_GLOSSARY` and `window.YL_LOCALE_MANIFEST`) plus
+     one file per dictionary (`assets/js/locales/{en,es}.js`, which register
+     themselves into `window.YL_LOCALES`). `locales-data.js`, `locales/en.js`,
+     and `translator.js` load eagerly on every page because English pages
+     render `tpl.*` templates from `en.js` (e.g., cart milestones); only
+     non-English dictionaries (`locales/es.js`) load on demand.
    - `validateLocalesAndGlossary()` fails the build when a translation drops a
      protected term the English string contains.
    - `locales-data.js`, `locales/en.js` (the index every lookup starts from)
@@ -148,15 +149,20 @@ build-compiled dictionary engine.
      decision the shopper never made and could not see -- so changing the
      device language changes the shop. A stored `en` on a Spanish-language
      phone still wins: choosing English is a choice.
-   - `assets/js/main.js` injects both scripts with **`.async = false`**.
+   - `assets/js/main.js` eagerly injects all three scripts (`locales-data.js`,
+     `locales/en.js`, and `translator.js`) in dependency order with
+     **`.async = false`** so English pages can render `tpl.*` templates right
+     away while non-English dictionaries (`locales/es.js`) stay on demand.
      `defer` does nothing on a dynamically created script -- the spec sets
      force-async -- and without the ordering the 28KB engine beat the 71KB
      dictionaries on 10 cold loads out of 10, translating nothing while still
      flipping the header badge. The core is ~7KB now, which removes the size
      half of that race; the ordering still matters because the core creates
-     `window.YL_LOCALES` and carries the protected terms. `setLanguage()`
-     fetches the dictionary it needs BEFORE claiming the language, and
-     `translator.js` still re-runs `init()` if dictionaries arrive late.
+     `window.YL_LOCALES` and carries the protected terms, and `locales/en.js`
+     populates `tpl.*` templates before the engine runs. `setLanguage()`
+     fetches any non-English dictionary it needs (`locales/es.js`) BEFORE
+     claiming the language, and `translator.js` still re-runs `init()` if
+     dictionaries arrive late.
    - Accessible language selector in `.nav-cta`: `aria-haspopup="listbox"`,
      `aria-controls="langDropdown"`, maintained `aria-expanded`,
      ArrowUp/Down/Home/End/Escape/Tab with correct focus return, 42-44px
@@ -212,9 +218,11 @@ selectors are excluded from both halves). Re-derive, never quote:
   to Potions & Pour Decisions on Apple Maps") and 57 carrying a number the
   build derives ("Showing 20 of 20 goods", event dates). Both want `tpl.*`
   templates, not dictionary entries.
-- **`data-i18n` is not used in the shipped markup.** Lookup is by exact text;
-  copy is wrapped in `<!--YL:key-->` markers by the build, and `data-i18n-tpl`
-  carries the templated strings.
+- **`data-i18n` is actively used in shipped markup alongside exact-text lookup
+  and `data-i18n-tpl`.** `faq.html`, `reviews.html`, and 22 `products/*.html`
+  pages carry 240 `data-i18n` attributes in the shipped build, while unkeyed
+  copy falls back to exact-text lookup, build-injected copy uses `<!--YL:key-->`
+  markers, and `data-i18n-tpl` carries templated strings.
 - **`<html lang>` stays `"en"` on purpose.** About half of every page's text
   nodes stay English, so declaring the document Spanish would be a WCAG 2.1
   SC 3.1.1 failure. Elements whose text was actually replaced are marked
