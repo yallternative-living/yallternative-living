@@ -572,6 +572,13 @@
     Cache-Control = "no-store"
     Cross-Origin-Resource-Policy = "same-origin"
 
+[[headers]]
+  for = "/welcome.html"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
+    Cross-Origin-Resource-Policy = "same-origin"
+
 # Sveltia CMS (product editor, see docs/DEVELOPMENT.md section 20) gets its own
 # CSP here -- more specific paths win over "/*" on Netlify, so this
 # replaces (not adds to) the baseline CSP above for anything under

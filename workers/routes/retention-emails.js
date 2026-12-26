@@ -1375,6 +1375,11 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
 
   const current = await balance(db, email);
   if (current < config.loyaltyThreshold) return { paid: false, reason: "below_threshold" };
+  // Never debit points and mint a 30-day code if "lifecycle" mail is
+  // suppressed: the reward email would be skipped and the points lost.
+  if (await isSuppressed(db, email, "lifecycle")) {
+    return { paid: false, reason: "suppressed" };
+  }
   if (!config.loyaltyCouponId) {
     console.error("retention: STRIPE_LOYALTY_COUPON_ID is not set -- points cannot be paid out");
     return { paid: false, reason: "unconfigured" };

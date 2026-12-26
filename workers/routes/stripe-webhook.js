@@ -36,8 +36,10 @@ import { escapeHtml, json } from "./http.js";
 import {
   buyerEmailOf,
   createTaxTransactionFromCalculation,
+  deactivatePromotionCode,
   deleteCoupon,
   findSessionByPaymentIntent,
+  stripeGet,
   STRIPE_API_BASE,
   STRIPE_API_VERSION
 } from "./stripe.js";
@@ -60,7 +62,11 @@ import {
   renderQuoteWell
 } from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
-import { commitPromoRedemption, releasePromoRedemption } from "../state/promo-redemptions.js";
+import {
+  commitPromoRedemption,
+  countPromoRedemptions,
+  releasePromoRedemption
+} from "../state/promo-redemptions.js";
 import {
   creditLoyaltyForOrder,
   retentionConfig,
@@ -68,7 +74,10 @@ import {
   scheduleRecoveryEmail
 } from "./retention-emails.js";
 import { hashEmail, recordOrder } from "../state/retention.js";
-import { recordGiftCardDelivery } from "../state/gift-card-deliveries.js";
+import {
+  cancelScheduledGiftCardDeliveries,
+  recordGiftCardDelivery
+} from "../state/gift-card-deliveries.js";
 import {
   cancelPendingOrderEmails,
   findOrderByPaymentIntent,
@@ -1291,16 +1300,58 @@ async function settleRedemption(session, env) {
   if (!isFulfillable(session)) return null;
   const metadata = session.metadata || {};
 
-  // Commit D1 promo redemption tracking for stacked promo+gift-card orders.
+  // D1 promo redemption tracking:
+  // - Native Stripe Checkout (`promo_via === "promotion_code"`) already bumps
+  //   Stripe's own `times_redeemed`, so release the temporary D1 hold to avoid
+  //   double-counting.
+  // - Stacked ephemeral coupons and Express PaymentIntents do NOT bump Stripe's
+  //   `times_redeemed`, so commit in D1 and deactivate exhausted Stripe codes.
   if (metadata.promo_id && env && env.STATE_DB) {
     try {
-      await commitPromoRedemption(env.STATE_DB, session.id, {
-        promoId: metadata.promo_id,
-        couponId: metadata.promo_coupon_id || null,
-        code: metadata.discount_code || ""
-      });
+      if (metadata.promo_via === "promotion_code") {
+        await releasePromoRedemption(env.STATE_DB, session.id);
+      } else {
+        await commitPromoRedemption(env.STATE_DB, session.id, {
+          promoId: metadata.promo_id,
+          couponId: metadata.promo_coupon_id || null,
+          code: metadata.discount_code || ""
+        });
+        try {
+          const promo = await stripeGet(
+            env,
+            `/promotion_codes/${encodeURIComponent(metadata.promo_id)}?expand[]=coupon`
+          );
+          if (promo && promo.active !== false) {
+            const coupon = promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null;
+            const maxPromo = Number(promo.max_redemptions);
+            const maxCoupon = coupon ? Number(coupon.max_redemptions) : 0;
+            const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
+            const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
+            if (hasPromoCap || hasCouponCap) {
+              const counts = await countPromoRedemptions(
+                env.STATE_DB,
+                metadata.promo_id,
+                hasCouponCap && coupon && coupon.id ? coupon.id : null
+              );
+              const promoExhausted =
+                hasPromoCap && Number(promo.times_redeemed || 0) + counts.promoCount >= maxPromo;
+              const couponExhausted =
+                hasCouponCap &&
+                Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
+              if (promoExhausted || couponExhausted) {
+                await deactivatePromotionCode(env, metadata.promo_id);
+              }
+            }
+          }
+        } catch (deactErr) {
+          console.warn(
+            "stripe-webhook: promo deactivation check failed:",
+            deactErr && deactErr.message
+          );
+        }
+      }
     } catch (err) {
-      console.error("stripe-webhook: D1 promo_redemptions commit failed:", err && err.message);
+      console.error("stripe-webhook: D1 promo_redemptions settle failed:", err && err.message);
     }
   }
 
@@ -1613,7 +1664,50 @@ async function handleSessionExpired(session, env) {
  * re-sends `charge.refunded` on retry, so the amount already restored for THIS
  * charge is read back off the ledger and only the difference is credited.
  */
-async function handleChargeRefunded(charge, env) {
+async function revokePurchasedGiftCards(session, env, ctx, reason, externalId) {
+  if (!session || !session.id) return { cancelledDeliveries: 0, voided: [] };
+  let cancelledDeliveries = 0;
+  if (env && env.STATE_DB) {
+    try {
+      const out = await cancelScheduledGiftCardDeliveries(env.STATE_DB, session.id);
+      cancelledDeliveries = out.cancelled || 0;
+    } catch (err) {
+      console.warn(
+        "stripe-webhook: cancelScheduledGiftCardDeliveries failed:",
+        err && err.message
+      );
+    }
+  }
+  const units = giftCardUnitsFrom(session.metadata);
+  const voided = [];
+  if (units.length && env && env.STRIPE_WEBHOOK_SECRET && env.GIFT_CARD_LEDGER) {
+    for (const unit of units) {
+      const code = await deriveGiftCardCode(session.id, unit.unitKey, env.STRIPE_WEBHOOK_SECRET);
+      const res = await giftCardLedger(env, code).void({
+        reason: reason || "order_refunded",
+        externalId: externalId ? `${externalId}:${unit.unitKey}` : undefined
+      });
+      voided.push({ unitKey: unit.unitKey, ...res });
+      if (res && res.spentOrPendingCents > 0) {
+        alertOwner(env, ctx, {
+          key: `gift-card-revoke-spent:${session.id}:${unit.unitKey}`,
+          subject: "Refunded/disputed gift card already had balance spent or held",
+          details: {
+            "checkout session": session.id,
+            unit: unit.unitKey,
+            "gift card": maskGiftCardCode(code),
+            reason: reason || "order_refunded",
+            "voided balance": `$${((Number(res.voidedCents) || 0) / 100).toFixed(2)}`,
+            "already spent or held": `$${((Number(res.spentOrPendingCents) || 0) / 100).toFixed(2)}`
+          }
+        });
+      }
+    }
+  }
+  return { cancelledDeliveries, voided };
+}
+
+async function handleChargeRefunded(charge, env, ctx) {
   const paymentIntentId =
     charge.payment_intent && typeof charge.payment_intent === "object"
       ? charge.payment_intent.id
@@ -1643,23 +1737,27 @@ async function handleChargeRefunded(charge, env) {
     session = pi;
   }
 
-  const metadata = session.metadata || {};
-  const redemptions = parseGiftCardRedemptions(metadata);
-  if (!redemptions.length) return null;
-  // Stripe recovered sessions copy the original session's metadata even though
-  // the ephemeral gift-card coupon was deleted on expiry, so the buyer paid
-  // full price by card — never "restore" a gift card that was not redeemed.
-  if (session.recovered_from) {
-    return { code: redemptions[0].code, restoredCents: 0, recoveredSession: true };
-  }
-
   const refundedCents = Number(charge.amount_refunded || 0);
   if (!(refundedCents > 0)) return null;
   const chargedCents = Number(charge.amount);
   const fullyRefunded =
     charge.refunded === true || (Number.isFinite(chargedCents) && refundedCents >= chargedCents);
+  const metadata = session.metadata || {};
+  const redemptions = parseGiftCardRedemptions(metadata);
   if (!fullyRefunded) {
+    if (!redemptions.length) return null;
     return { code: redemptions[0].code, restoredCents: 0, partialRefund: true, refundedCents };
+  }
+
+  const revoked = await revokePurchasedGiftCards(session, env, ctx, "order_refunded", charge.id);
+  if (!redemptions.length) {
+    return revoked.cancelledDeliveries > 0 || revoked.voided.length > 0 ? { revoked } : null;
+  }
+  // Stripe recovered sessions copy the original session's metadata even though
+  // the ephemeral gift-card coupon was deleted on expiry, so the buyer paid
+  // full price by card — never "restore" a gift card that was not redeemed.
+  if (session.recovered_from) {
+    return { code: redemptions[0].code, restoredCents: 0, recoveredSession: true, revoked };
   }
 
   const restoredResults = [];
@@ -1806,16 +1904,20 @@ async function persistOrder(session, env) {
   // and shows the customer an accurate status on /orders.html.
   const isGiftCardOnly =
     normalized.length > 0 && normalized.every((line) => line.kind === "gift-card");
+  const now = Date.now();
+  const hasFutureScheduledGiftCard = giftCardUnitsFrom(session.metadata).some(
+    (unit) => Number.isFinite(unit.deliverAtMs) && unit.deliverAtMs > now
+  );
   const created = Number(session.created);
   const delivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
     paymentIntent: paymentIntentIdOf(session),
-    created: Number.isFinite(created) && created > 0 ? created * 1000 : Date.now(),
+    created: Number.isFinite(created) && created > 0 ? created * 1000 : now,
     amountTotal: Number(session.amount_total) || 0,
     currency: typeof session.currency === "string" ? session.currency : "usd",
-    status: isGiftCardOnly ? "fulfilled" : "processing",
+    status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,
     items: items || []
   });
@@ -1847,7 +1949,20 @@ async function markOrderRefunded(charge, env) {
   const fullyRefunded =
     charge.refunded === true || (Number.isFinite(chargedCents) && refundedCents >= chargedCents);
   if (!fullyRefunded) return { marked: false, partialRefund: true };
-  return { marked: await markRefunded(env.STATE_DB, intent) };
+  const marked = await markRefunded(env.STATE_DB, intent);
+  let cancelledEmails = 0;
+  let cancelledDeliveries = 0;
+  try {
+    const order = await findOrderByPaymentIntent(env.STATE_DB, intent);
+    if (order && order.session_id) {
+      cancelledEmails = await cancelPendingOrderEmails(env.STATE_DB, order.session_id);
+      const out = await cancelScheduledGiftCardDeliveries(env.STATE_DB, order.session_id);
+      cancelledDeliveries = out.cancelled || 0;
+    }
+  } catch (err) {
+    console.warn("stripe-webhook: refund cancellation cleanup failed:", err && err.message);
+  }
+  return { marked, cancelledEmails, cancelledDeliveries };
 }
 
 /**
@@ -2013,6 +2128,24 @@ export async function handleDisputeCreated(dispute, env, ctx) {
     orderMarked = await markOrderStatusByPaymentIntent(env.STATE_DB, paymentIntent, "disputed");
     if (order && order.session_id) {
       cancelledEmails = await cancelPendingOrderEmails(env.STATE_DB, order.session_id);
+      await cancelScheduledGiftCardDeliveries(env.STATE_DB, order.session_id).catch(() => {});
+    }
+  }
+  if (paymentIntent && env && env.STRIPE_SECRET_KEY) {
+    try {
+      let disputedSession = await findSessionByPaymentIntent(env, paymentIntent);
+      if (!disputedSession) {
+        const pi = await stripeGet(
+          env,
+          `/payment_intents/${encodeURIComponent(paymentIntent)}`
+        );
+        if (isExpressPaymentIntent(pi)) disputedSession = pi;
+      }
+      if (disputedSession) {
+        await revokePurchasedGiftCards(disputedSession, env, ctx, "order_disputed", disputeId);
+      }
+    } catch (err) {
+      console.warn("stripe-webhook: dispute gift-card revoke failed:", err && err.message);
     }
   }
 
@@ -2291,6 +2424,36 @@ function expressPaymentIntentToSession(pi) {
  * succeeded Express Checkout PaymentIntents.
  */
 async function fulfillPaidSession(session, env, ctx, outcome, failures) {
+  const meta = (session && session.metadata) || {};
+  if (
+    meta.yl_checkout_flow === "express" &&
+    meta.yl_has_physical === "true" &&
+    meta.yl_ship_country
+  ) {
+    const addr = (session.shipping_details && session.shipping_details.address) || {};
+    const actualCountry = String(addr.country || "").trim().toUpperCase();
+    const actualState = String(addr.state || "").trim().toUpperCase();
+    const actualZip5 = String(addr.postal_code || "").trim().slice(0, 5);
+    const mismatch =
+      actualCountry !== String(meta.yl_ship_country).toUpperCase() ||
+      (meta.yl_ship_state && actualState !== String(meta.yl_ship_state).toUpperCase()) ||
+      (meta.yl_ship_zip5 && actualZip5 !== String(meta.yl_ship_zip5));
+    if (mismatch) {
+      outcome.shippingTampered = true;
+      alertOwner(env, ctx, {
+        key: `express-shipping-tampered:${session.id}`,
+        subject: "Express order held — shipping address changed during payment confirmation",
+        details: {
+          "payment intent": session.id,
+          expected: `${meta.yl_ship_state || ""} ${meta.yl_ship_zip5 || ""} ${meta.yl_ship_country}`,
+          received: `${actualState} ${actualZip5} ${actualCountry}`,
+          "what to do":
+            "Review the PaymentIntent in Stripe Dashboard before packing; refund if shipping region or sales tax changed."
+        }
+      });
+      return { halted: true };
+    }
+  }
   try {
     outcome.redemption = await settleRedemption(session, env);
   } catch (err) {
@@ -2553,7 +2716,7 @@ export async function processStripeEvent(event, env, ctx) {
     }
   } else if (event.type === "charge.refunded") {
     try {
-      outcome.refund = await handleChargeRefunded(event.data.object || {}, env);
+      outcome.refund = await handleChargeRefunded(event.data.object || {}, env, ctx);
     } catch (err) {
       failures.push(`refund: ${err && err.message}`);
     }

@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vfc20352301e6";
+const CACHE_NAME = "yallternative-cache-v16baaf7cfb9c";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -37,8 +37,12 @@ const ASSETS_TO_CACHE = [
   '/shop.html',
   '/assets/css/styles.css',
   '/assets/css/cart.css',
+  '/assets/css/shop.css',
+  '/assets/css/pdp.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
+  '/assets/js/product-card-utils.js',
+  '/assets/js/workshop-utils.js',
   '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
   '/assets/js/cart.js',
@@ -289,7 +293,9 @@ self.addEventListener('fetch', event => {
     url.pathname === '/thank-you.html' ||
     url.pathname === '/thank-you' ||
     url.pathname === '/order-status.html' ||
-    url.pathname === '/order-status'
+    url.pathname === '/order-status' ||
+    url.pathname === '/welcome.html' ||
+    url.pathname === '/welcome'
   ) {
     return;
   }
@@ -311,7 +317,9 @@ self.addEventListener('fetch', event => {
 
   // Handle local same-origin assets (exact origin equality, never string prefix)
   if (url.origin === self.location.origin) {
+    const hadSearch = url.search !== "";
     url.search = "";
+    if (url.pathname === "/index.html") url.pathname = "/";
     const cleanRequest = new Request(url.toString());
 
     // Determine if the request is an HTML page navigation or a code asset (JS, CSS)
@@ -340,8 +348,16 @@ self.addEventListener('fetch', event => {
             }
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
+              const entry =
+                isNavigation && hadSearch
+                  ? new Response(responseClone.body, {
+                      status: responseClone.status,
+                      statusText: responseClone.statusText,
+                      headers: responseClone.headers
+                    })
+                  : responseClone;
               caches.open(CACHE_NAME).then(cache => {
-                cache.put(cleanRequest, responseClone);
+                cache.put(cleanRequest, entry);
               });
             }
             return response;
@@ -375,8 +391,16 @@ self.addEventListener('fetch', event => {
           const networkFetch = fetch(event.request).then(response => {
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
+              const entry =
+                isNavigation && hadSearch
+                  ? new Response(responseClone.body, {
+                      status: responseClone.status,
+                      statusText: responseClone.statusText,
+                      headers: responseClone.headers
+                    })
+                  : responseClone;
               caches.open(CACHE_NAME).then(cache => {
-                cache.put(cleanRequest, responseClone);
+                cache.put(cleanRequest, entry);
               });
             }
             return response;
