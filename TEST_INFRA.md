@@ -584,7 +584,8 @@ rewording to offer, so a finding is never a complaint without a suggestion.
 ## How the owner actually hears about it
 
 She will not open a GitHub issue, so a run with findings emails her. The
-provider is Resend, the one the site already uses in `workers/submit-form.js`:
+provider is Resend, the one the site already uses in `workers/routes/contact.js`
+(mounted at `/api/contact` and `/api/review` on `workers/checkout.js`):
 one POST to `https://api.resend.com/emails` with the key in an `Authorization`
 header, never a URL. The recipient is read from `content.json` `contact.email`
 at run time, never hard-coded, so changing it in the CMS changes it here.

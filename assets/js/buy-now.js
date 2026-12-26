@@ -24,16 +24,16 @@
           ) || btn
         : btn;
     var d = srcBtn.dataset || {};
-    var getAttr = (k, a) => d[k] || srcBtn.getAttribute?.(a) || "";
-    var id = getAttr("itemId", "data-item-id");
+    var attr = (k, a) => d["item" + k] || srcBtn.getAttribute?.("data-item-" + a) || "";
+    var id = attr("Id", "id");
     if (!id) return null;
-    var parsedMax = parseInt(getAttr("itemMaxQuantity", "data-item-max-quantity"), 10);
+    var max = parseInt(attr("MaxQuantity", "max-quantity"), 10);
     return {
       id,
-      name: getAttr("itemName", "data-item-name") || id,
-      variantLabel: getAttr("itemCustom1Value", "data-item-custom1-value") || "",
-      qty: startQtyFromAttr(getAttr("itemQuantity", "data-item-quantity")),
-      maxQty: parsedMax > 0 ? parsedMax : null
+      name: attr("Name", "name") || id,
+      variantLabel: attr("Custom1Value", "custom1-value"),
+      qty: startQtyFromAttr(attr("Quantity", "quantity")),
+      maxQty: max > 0 ? max : null
     };
   };
 
@@ -60,11 +60,9 @@
   var openEmbeddedCheckout = (clientSecret, fallbackUrl, ctx) => {
     var pk = ctx.getStripePublishableKey();
     if (!pk || !clientSecret) {
-      if (fallbackUrl) {
-        window.location = fallbackUrl;
-        return Promise.resolve({ mode: "hosted" });
-      }
-      return Promise.reject(new Error("Checkout unavailable"));
+      return fallbackUrl
+        ? ((window.location = fallbackUrl), Promise.resolve({ mode: "hosted" }))
+        : Promise.reject(new Error("Checkout unavailable"));
     }
     return ctx
       .loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
@@ -91,7 +89,7 @@
   };
 
   var networkCheckoutError = (err, ctx) =>
-    !err?.checkoutStatus && typeof navigator !== "undefined" && navigator?.onLine === false
+    !err?.checkoutStatus && globalThis.navigator?.onLine === false
       ? ctx.tr(
           "cart.checkoutOffline",
           null,
@@ -99,73 +97,77 @@
         )
       : ctx.genericCheckoutError();
 
-  var run = (itemOrBtn, btnEl, ctx) => {
+  var openOrRedirect = (res, data, pk, ctx, blocked, onDone) => {
+    if (!res?.ok) return;
+    ctx.rememberCheckoutSession?.(data);
+    if (blocked) return;
+    var cs = data?.clientSecret || data?.client_secret;
+    if (pk && cs) return openEmbeddedCheckout(cs, data.url || "", ctx).then((r) => (onDone(r), r));
+    if (data?.url)
+      return (
+        onDone({ mode: "hosted" }),
+        (window.location = data.url),
+        { mode: "hosted", url: data.url }
+      );
+  };
+
+  var run = (itemOrBtn, btnEl, ctx, skip) => {
     var isDomBtn = !!(itemOrBtn?.nodeType === 1 || itemOrBtn?.tagName || itemOrBtn?.getAttribute);
     var btn = btnEl || (isDomBtn ? itemOrBtn : null);
     var item = isDomBtn ? readItem(itemOrBtn, ctx.startQtyFromAttr) : itemOrBtn;
     var payload = ctx.buildBuyNowPayload(item);
     if (!payload) return Promise.resolve(false);
 
+    var setBtn = (dis, txt) => btn && ((btn.disabled = dis), (btn.textContent = txt));
     ctx.setInFlight(true);
     ctx.clearRedirectGuard();
-    var origLabel = btn?.textContent || "";
+    var p = (id) => btn?.parentNode?.querySelector?.(id);
+    var origLabel = btn?.textContent || "Buy Now";
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = ctx.tr("cart.startingCheckout", null, "Starting checkout…");
-      var oldErr = btn.parentNode?.querySelector?.(".yl-buy-now-error");
-      oldErr?.parentNode?.removeChild(oldErr);
+      setBtn(true, ctx.tr("cart.startingCheckout", null, "Starting checkout…"));
+      p(".yl-buy-now-error")?.remove?.();
     }
 
-    ctx.track("Checkout Start", {
-      itemCount: payload.items[0].qty,
-      isBuyNow: true
-    });
+    ctx.track("Checkout Start", { itemCount: payload.items[0].qty, isBuyNow: true });
 
     var restoreBtn = () => {
       ctx.clearRestore(restoreBtn);
       ctx.setInFlight(false);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = origLabel || "Buy Now";
-      }
+      setBtn(false, origLabel);
     };
 
     var startBuyNowRedirect = () => {
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = ctx.tr("cart.redirecting", null, "Redirecting…");
-      }
+      setBtn(true, ctx.tr("cart.redirecting", null, "Redirecting…"));
       ctx.markRedirecting(restoreBtn);
     };
 
     var stripePk = ctx.getStripePublishableKey();
-    var promoStep = ctx.resolvePdpPromo?.(item) || Promise.resolve(null);
-
-    return promoStep
+    return (
+      skip
+        ? Promise.resolve({ discountCode: null })
+        : ctx.resolvePdpPromo?.(item) || Promise.resolve(null)
+    )
       .then((promoRes) => {
-        var sendPayload =
-          (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
-          payload;
+        if (promoRes?.requiresConfirmation) {
+          restoreBtn();
+          ctx.confirmPromo
+            ? ctx.confirmPromo(btn, promoRes, item, () => run(itemOrBtn, btnEl, ctx, 1))
+            : showError(btn, promoRes.notice, ctx, true);
+          return;
+        }
         promoRes?.notice && showError(btn, promoRes.notice, ctx, true);
-        return ctx.postCheckout(sendPayload);
+        return ctx.postCheckout(
+          (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
+            payload
+        );
       })
       .then((out) => {
-        var res = out.res;
-        var data = out.data;
-        var clientSecret = data?.clientSecret || data?.client_secret;
-        if (res?.ok) ctx.rememberCheckoutSession?.(data);
-        if (res?.ok && stripePk && clientSecret) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
-            /^hosted/.test(result?.mode) ? startBuyNowRedirect() : restoreBtn();
-            return result;
-          });
-        }
-        if (res?.ok && data?.url)
-          return (
-            startBuyNowRedirect(),
-            (window.location = data.url),
-            { mode: "hosted", url: data.url }
-          );
+        if (!out) return false;
+        var { res, data } = out;
+        var launched = openOrRedirect(res, data, stripePk, ctx, 0, (r) =>
+          /^hosted/.test(r?.mode) ? startBuyNowRedirect() : restoreBtn()
+        );
+        if (launched) return launched;
         throw checkoutRefusal(res, data, ctx);
       })
       .catch((err) => {
@@ -179,24 +181,22 @@
 
   var classifyCheckoutRefusal = (res, data, ctx) => {
     var err = checkoutRefusal(res, data, ctx),
-      status = err.checkoutStatus;
-    if (status === 409) {
+      s = err.checkoutStatus;
+    if (s === 409) {
       err.clearGiftCard = true;
-      err.clearGiftCardCode = str(data?.giftCardCode);
-      if (!err.shopperMessage) {
-        err.shopperMessage = ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
-      }
+      err.gc = str(data?.giftCardCode);
+      err.shopperMessage ||= ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
     }
     if (data?.promo?.applied === false && data.promo.reason) {
       err.promoReason = ctx.promoReasonClass(data.promo.reason);
-      err.clearPromo = status !== 0 && status < 500 && ctx.isFatalPromoReason(data.promo.reason);
+      err.dp = s !== 0 && s < 500 && ctx.isFatalPromoReason(data.promo.reason);
       err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
     }
-    if (status === 400 && data?.unavailable?.length && isArr(data.unavailable)) {
-      err.unavailable = data.unavailable;
-    }
-    if (status === 400 && data?.shortened?.length && isArr(data.shortened) && ctx.state) {
-      err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
+    if (s === 400) {
+      if (isArr(data?.unavailable) && data.unavailable.length) err.unavailable = data.unavailable;
+      if (isArr(data?.shortened) && data.shortened.length && ctx.state) {
+        err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
+      }
     }
     return err;
   };
@@ -204,8 +204,8 @@
   var reconcileCheckoutRefusal = (err, ctx) => {
     var state = ctx.state;
     if (state && err?.clearGiftCard) {
-      state.appliedGiftCards = err.clearGiftCardCode
-        ? state.appliedGiftCards.filter((c) => c.code !== err.clearGiftCardCode)
+      state.appliedGiftCards = err.gc
+        ? state.appliedGiftCards.filter((c) => c.code !== err.gc)
         : [];
       state.giftCardOpen = false;
       state.giftCardError = "";
@@ -213,7 +213,7 @@
     }
     if (err?.promoReason) {
       ctx.track("Promo Code Rejected", { reason: err.promoReason });
-      if (state && err.clearPromo) {
+      if (state && err.dp) {
         state.appliedPromo = null;
         state.promoOpen = true;
         state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
@@ -225,7 +225,7 @@
     if (dropped?.notice) {
       state.items = dropped.items;
       state.undoItem = null;
-      state.undoTimer && clearTimeout(state.undoTimer);
+      clearTimeout(state.undoTimer);
       ctx.save();
     }
     return (
@@ -245,25 +245,14 @@
     var state = ctx.state;
     return postPromise
       .then((out) => {
-        var res = out.res;
-        var data = out.data;
+        var { res, data } = out;
         var promoSkipped =
           state.appliedPromo && data?.promo?.applied === false && data.promo.reason;
-        var clientSecret = data?.clientSecret || data?.client_secret;
-        if (res?.ok) ctx.rememberCheckoutSession(data);
-        if (res?.ok && stripePk && clientSecret && !promoSkipped) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
-            ctx.settle();
-            /^hosted/.test(result?.mode) ? ctx.markRedirecting() : ctx.render();
-            return result;
-          });
-        }
-        if (res?.ok && data?.url && !promoSkipped) {
+        var launched = openOrRedirect(res, data, stripePk, ctx, promoSkipped, (r) => {
           ctx.settle();
-          ctx.markRedirecting();
-          window.location = data.url;
-          return;
-        }
+          /^hosted/.test(r?.mode) ? ctx.markRedirecting() : ctx.render();
+        });
+        if (launched) return launched;
         throw classifyCheckoutRefusal(res, data, ctx);
       })
       .catch((err) => {
@@ -279,25 +268,28 @@
       });
   };
 
-  var sameLineId = (a, b) => {
-    var x = String(a || "");
-    var y = String(b || "");
-    return x === y || "bundle-" + x === y || x === "bundle-" + y;
-  };
+  var sameLineId = (a, b) => (
+    (a = str(a)),
+    (b = str(b)),
+    a === b || "bundle-" + a === b || a === "bundle-" + b
+  );
 
   var removalNotice = (item, refusal, ctx) => {
-    var name = lineLabel(item);
-    if (refusal.reason === "coming_soon") {
+    var name = lineLabel(item),
+      r = refusal.reason;
+    if (r === "coming_soon") {
       return ctx.tr(
         "tpl.cartRemovedComingSoon",
         { item: name },
         "Not available yet: " + name + " was removed from your cart."
       );
     }
-    if (refusal.reason === "member_unavailable") {
-      var member = str(refusal.member) && ctx.catalogProduct(refusal.member);
-      var memberName =
-        member?.name || refusal.member || ctx.tr("cart.oneOfItsItems", null, "one of its items");
+    if (r === "member_unavailable") {
+      var m = str(refusal.member),
+        memberName =
+          (m && ctx.catalogProduct(m)?.name) ||
+          m ||
+          ctx.tr("cart.oneOfItsItems", null, "one of its items");
       return ctx.tr(
         "tpl.cartRemovedMemberUnavailable",
         { item: name, member: memberName },
@@ -312,66 +304,63 @@
   };
 
   var dropUnavailableLines = (list, items, ctx) => {
-    var removedKeys = {};
-    var notices = [];
-    (isArr(list) ? list : []).forEach((refusal) => {
-      if (typeof refusal?.id !== "string") return;
-      var wantVariant = low(str(refusal.variant));
-      var member = str(refusal.member);
+    var removed = {},
+      notices = [];
+    (isArr(list) ? list : []).forEach((ref) => {
+      if (typeof ref?.id !== "string") return;
+      var want = low(str(ref.variant)),
+        member = str(ref.member);
       items.forEach((it) => {
-        if (!it || !sameLineId(it.id, refusal.id)) return;
-        if (wantVariant) {
+        if (!it || !sameLineId(it.id, ref.id)) return;
+        if (want) {
           var bv = it.bundleVariants && typeof it.bundleVariants === "object" && it.bundleVariants;
-          var bundleVarMatch =
-            bv &&
-            (member && bv[member]
-              ? low(bv[member]) === wantVariant
-              : Object.values(bv).some((v) => low(v) === wantVariant));
-          if (low(it.variantLabel) !== wantVariant && !bundleVarMatch) return;
+          if (
+            low(it.variantLabel) !== want &&
+            !(
+              bv &&
+              (member && bv[member]
+                ? low(bv[member]) === want
+                : Object.values(bv).some((v) => low(v) === want))
+            )
+          )
+            return;
         }
-        if (
-          it.id === "custom-box" &&
-          member &&
-          isArr(it.boxProductIds) &&
-          !it.boxProductIds.includes(member)
-        ) {
+        if (it.id === "custom-box" && member && it.boxProductIds?.includes?.(member) === false)
           return;
-        }
-        var key = ctx.lineKey(it);
-        if (removedKeys[key]) return;
-        removedKeys[key] = true;
-        notices.push(removalNotice(it, refusal, ctx));
+        var k = ctx.lineKey(it);
+        if (removed[k]) return;
+        removed[k] = 1;
+        notices.push(removalNotice(it, ref, ctx));
       });
     });
-    if (!notices.length) return { items, notice: "" };
     return {
-      items: items.filter((it) => !removedKeys[ctx.lineKey(it)]),
+      items: notices.length ? items.filter((it) => !removed[ctx.lineKey(it)]) : items,
       notice: notices.join(" ")
     };
   };
 
   var lowerQuantities = (list, sent, items, ctx) => {
     var notices = [];
-    (isArr(list) ? list : []).forEach((short) => {
-      var asked = short && sent && sent[short.line];
-      if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
+    (isArr(list) ? list : []).forEach((sh) => {
+      var ask = sh && sent?.[sh.line];
+      if (!ask || ask.id !== sh.id || !(sh.qty > 0) || sh.qty >= ask.qty) return;
       (items || []).forEach((it) => {
-        if (it.id !== asked.id || it.qty !== asked.qty) return;
-        if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
-        it.qty = short.qty;
-        var name = lineLabel(it);
+        if (it.id !== ask.id || it.qty !== ask.qty || str(it.variantLabel) !== str(ask.variant))
+          return;
+        it.qty = sh.qty;
+        var nm = lineLabel(it);
         notices.push(
           ctx.tr(
             "tpl.quantityLowered",
-            { count: short.qty, product: name, asked: asked.qty },
+            { count: sh.qty, product: nm, asked: ask.qty },
             "Only " +
-              short.qty +
+              sh.qty +
               " left of " +
-              name +
+              nm +
               ", so your cart now has " +
-              short.qty +
+              sh.qty +
               " instead of " +
-              asked.qty +
+              ask.qty +
               ". Check your total, then tap Checkout again."
           )
         );
@@ -381,7 +370,7 @@
     return notices.join(" ");
   };
 
-  var api = {
+  root.YL_BUY_NOW = {
     readItem,
     showError,
     openEmbeddedCheckout,
@@ -394,7 +383,5 @@
     dropUnavailableLines,
     lowerQuantities
   };
-
-  root.YL_BUY_NOW = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = root.YL_BUY_NOW;
 })(typeof window !== "undefined" ? window : this);

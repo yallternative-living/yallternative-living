@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Shared product-card state and allergen label helpers.
  * Extracted from assets/js/storefront-utils.js so the core 2.5 KB utility
@@ -26,6 +26,13 @@
       .replace(/\s+/g, "");
   var mkFlag = (type, label) => ({ type, className: "card-flag card-flag-" + type, label });
   var optsOf = (p) => (isArr(p?.variants?.options) ? p.variants.options.filter(isObj) : []);
+  var safeUrl = (u) =>
+    (
+      root?.YL_UTILS ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./storefront-utils.js")
+        : null)
+    )?.safeLinkUrl?.(u) || "";
 
   var ALLERGEN_MAP = {
     "tree-nuts": "Tree Nuts",
@@ -117,7 +124,14 @@
               (!r.qualifyingVariant || cardApi.productQualifiesForVolumeRule(p, r, selectedLabel))
             );
           }) || null
-        : null
+        : null,
+
+    instagramPermalink: (url) =>
+      /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(
+        (url = safeUrl(url))
+      )
+        ? url
+        : ""
   };
 
   if (root) {

@@ -67,7 +67,10 @@ import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import { listChangeRequestsForOrders } from "../state/change-requests.js";
-import { listGiftCardDeliveriesForOrders } from "../state/gift-card-deliveries.js";
+import {
+  listGiftCardDeliveriesForOrders,
+  withGiftCardDeliveryEligibility
+} from "../state/gift-card-deliveries.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
@@ -311,13 +314,27 @@ export async function handleOrdersList(request, env, origin, ctx) {
     else claimsBySession.set(claim.sessionId, [claim]);
   }
   const changeRequestsBySession = new Map();
+  const pendingCancelSessions = new Set();
   for (const req of changeRequests) {
     const bucket = changeRequestsBySession.get(req.sessionId);
     if (bucket) bucket.push(req);
     else changeRequestsBySession.set(req.sessionId, [req]);
+    if (req && req.requestType === "cancel_order" && req.status === "pending") {
+      pendingCancelSessions.add(req.sessionId);
+    }
   }
+  const orderStatusBySession = new Map();
+  for (const order of orders) {
+    orderStatusBySession.set(order.sessionId, order.status);
+  }
+  const enrichedGiftCardDeliveries = giftCardDeliveries.map((card) =>
+    withGiftCardDeliveryEligibility(card, {
+      orderStatus: orderStatusBySession.get(card.sessionId),
+      hasPendingCancel: pendingCancelSessions.has(card.sessionId)
+    })
+  );
   const giftCardsBySession = new Map();
-  for (const card of giftCardDeliveries) {
+  for (const card of enrichedGiftCardDeliveries) {
     const bucket = giftCardsBySession.get(card.sessionId);
     if (bucket) bucket.push(card);
     else giftCardsBySession.set(card.sessionId, [card]);
@@ -367,7 +384,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     loyalty,
     claims,
     changeRequests,
-    giftCardDeliveries,
+    giftCardDeliveries: enrichedGiftCardDeliveries,
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };

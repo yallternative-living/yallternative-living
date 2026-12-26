@@ -514,10 +514,21 @@ async function testWebhookCronOrdersAndResend() {
       !JSON.stringify(listData).includes("YALL-"),
       "GET /api/orders NEVER leaks any gift card code"
     );
+    const schedMeta = order.giftCardDeliveries.find((d) => d.unitKey === "3-1");
+    eq(schedMeta.canAct, true, "scheduled card on active order reports canAct=true");
+    eq(schedMeta.blockedReason, null, "scheduled card on active order has blockedReason=null");
+    eq(
+      schedMeta.requiresConfirmation,
+      true,
+      "scheduled card on active order reports requiresConfirmation=true"
+    );
+    const sentMeta = order.giftCardDeliveries.find((d) => d.unitKey === "2-1");
+    eq(sentMeta.canAct, true, "sent card under limit reports canAct=true");
+    eq(sentMeta.requiresConfirmation, false, "sent card reports requiresConfirmation=false");
     const claimToken = listData.claimToken;
 
-    // 1. Send-now on scheduled card 3-1
-    const sendNowRes = await worker.fetch(
+    // 1a. Send-now on scheduled card 3-1 WITHOUT confirm_early_send is rejected with 400
+    const unconfirmedRes = await worker.fetch(
       new Request(`${SITE}/api/orders/gift-card-resend`, {
         method: "POST",
         headers: {
@@ -531,10 +542,53 @@ async function testWebhookCronOrdersAndResend() {
       env,
       ctx
     );
+    eq(
+      unconfirmedRes.status,
+      400,
+      "POST /api/orders/gift-card-resend rejects scheduled card without confirm_early_send (400)"
+    );
+    const unconfirmedBody = await unconfirmedRes.json();
+    eq(
+      unconfirmedBody.code,
+      "confirm_early_send_required",
+      "unconfirmed scheduled send returns code=confirm_early_send_required"
+    );
+    eq(sentEmails.length, 0, "unconfirmed scheduled send emits zero emails");
+    assert(
+      !JSON.stringify(unconfirmedBody).includes("YALL-"),
+      "400 unconfirmed response never leaks code"
+    );
+
+    // 1b. Send-now on scheduled card 3-1 WITH confirm_early_send: true succeeds
+    const sendNowRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: sessionId,
+          unit_key: "3-1",
+          confirm_early_send: true
+        })
+      }),
+      env,
+      ctx
+    );
     eq(sendNowRes.status, 200, "POST /api/orders/gift-card-resend sends scheduled card early");
     const sendNowBody = await sendNowRes.json();
     eq(sendNowBody.action, "sent_now", "response reports action=sent_now");
     eq(sendNowBody.delivery.status, "sent", "delivery status transitions to sent");
+    eq(sendNowBody.delivery.canAct, true, "sent delivery reports canAct=true");
+    eq(sendNowBody.delivery.blockedReason, null, "sent delivery reports blockedReason=null");
+    eq(
+      sendNowBody.delivery.requiresConfirmation,
+      false,
+      "sent delivery reports requiresConfirmation=false"
+    );
     eq(sendNowBody.delivery.resendCount, 0, "early send-now does not consume resend count");
     assert(!JSON.stringify(sendNowBody).includes("YALL-"), "send-now response never leaks code");
     eq(
@@ -839,12 +893,261 @@ async function testRedTeamRefundAndPiResend() {
   eq((await cooldownRes.json()).code, "resend_cooldown", "cooldown response sets resend_cooldown");
 }
 
+async function testEligibilityHelperAndConflictStates() {
+  console.log(
+    "\n6. Shared eligibility helper, GET /api/orders metadata & 409 conflict delivery state"
+  );
+  const { evaluateGiftCardDeliveryEligibility } =
+    await import("../workers/state/gift-card-deliveries.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
+  const { default: worker } = await import("../workers/checkout.js");
+
+  // Direct unit checks of shared helper
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "scheduled", resendCount: 0 },
+      { orderStatus: "processing" }
+    ),
+    { canAct: true, blockedReason: null, requiresConfirmation: true },
+    "helper: scheduled card on processing order requiresConfirmation=true"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "sent", resendCount: 2 },
+      { orderStatus: "fulfilled" }
+    ),
+    { canAct: true, blockedReason: null, requiresConfirmation: false },
+    "helper: sent card under limit is actionable without confirmation"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "failed", resendCount: 0 },
+      { orderStatus: "processing" }
+    ),
+    { canAct: true, blockedReason: null, requiresConfirmation: false },
+    "helper: failed card is actionable without confirmation"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "cancelled", resendCount: 0 },
+      { orderStatus: "processing" }
+    ),
+    { canAct: false, blockedReason: "cancelled", requiresConfirmation: false },
+    "helper: cancelled delivery is blocked with reason=cancelled"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "sent", resendCount: 0 },
+      { orderStatus: "refunded" }
+    ),
+    { canAct: false, blockedReason: "order_refunded", requiresConfirmation: false },
+    "helper: refunded order blocks delivery with reason=order_refunded"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "sent", resendCount: 0 },
+      { orderStatus: "disputed" }
+    ),
+    { canAct: false, blockedReason: "order_disputed", requiresConfirmation: false },
+    "helper: disputed order blocks delivery with reason=order_disputed"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "sent", resendCount: 0 },
+      { orderStatus: "disputed_lost" }
+    ),
+    { canAct: false, blockedReason: "order_disputed", requiresConfirmation: false },
+    "helper: disputed_lost order blocks delivery with reason=order_disputed"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "scheduled", resendCount: 0 },
+      { orderStatus: "processing", hasPendingCancel: true }
+    ),
+    { canAct: false, blockedReason: "pending_cancel", requiresConfirmation: false },
+    "helper: pending cancel_order blocks scheduled card with reason=pending_cancel"
+  );
+  eq(
+    evaluateGiftCardDeliveryEligibility(
+      { status: "sent", resendCount: 5 },
+      { orderStatus: "fulfilled" }
+    ),
+    { canAct: false, blockedReason: "resend_limit_reached", requiresConfirmation: false },
+    "helper: sent card at max resends blocks with reason=resend_limit_reached"
+  );
+
+  // End-to-end GET /api/orders and POST /api/orders/gift-card-resend 409 conflict checks
+  const env = await makeEnv();
+  const ctx = { waitUntil: () => {} };
+  const now = Date.now();
+  const buyerEmail = "blocked-buyer@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  const futureDate = futureIsoDate(20);
+
+  const cases = [
+    {
+      sessionId: "cs_elig_cancelled",
+      orderStatus: "processing",
+      cardStatus: "cancelled",
+      expectedReason: "cancelled"
+    },
+    {
+      sessionId: "cs_elig_refunded",
+      orderStatus: "refunded",
+      cardStatus: "sent",
+      expectedReason: "order_refunded"
+    },
+    {
+      sessionId: "cs_elig_disputed",
+      orderStatus: "disputed",
+      cardStatus: "sent",
+      expectedReason: "order_disputed"
+    },
+    {
+      sessionId: "cs_elig_disputed_lost",
+      orderStatus: "disputed_lost",
+      cardStatus: "sent",
+      expectedReason: "order_disputed"
+    },
+    {
+      sessionId: "cs_elig_pending_cancel",
+      orderStatus: "processing",
+      cardStatus: "scheduled",
+      pendingCancel: true,
+      expectedReason: "pending_cancel"
+    }
+  ];
+
+  for (const c of cases) {
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: c.sessionId,
+      email: buyerEmail,
+      paymentIntent: `pi_${c.sessionId}`,
+      created: now - 5000,
+      amountTotal: 2500,
+      currency: "usd",
+      status: c.orderStatus,
+      delivery: "digital",
+      items: []
+    });
+    await env.STATE_DB.prepare(
+      `INSERT INTO gift_card_deliveries
+         (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+          sender_name, personal_message, deliver_on, deliver_at, status,
+          attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+       VALUES (?, '1-1', ?, 2500, 'rec@example.com', 'Alex', '', ?, ?, ?, 0, ?, 0, NULL, ?, ?)`
+    )
+      .bind(
+        c.sessionId,
+        buyerHash,
+        c.cardStatus === "scheduled" ? futureDate : null,
+        now + 86400_000,
+        c.cardStatus,
+        c.cardStatus === "sent" ? now - 4000 : null,
+        now - 5000,
+        now - 5000
+      )
+      .run();
+    if (c.pendingCancel) {
+      await env.STATE_DB.prepare(
+        `INSERT INTO order_change_requests
+           (id, session_id, email_hash, request_type, status, created_at, updated_at)
+         VALUES ('YL-CR-HOLD-1', ?, ?, 'cancel_order', 'pending', ?, ?)`
+      )
+        .bind(c.sessionId, buyerHash, now - 1000, now - 1000)
+        .run();
+    }
+  }
+
+  const magic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+
+  await withMockFetch({}, async ({ sentEmails }) => {
+    const listRes = await worker.fetch(
+      new Request(`${SITE}/api/orders?token=${encodeURIComponent(magic.token)}`, {
+        method: "GET",
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+      }),
+      env,
+      ctx
+    );
+    eq(listRes.status, 200, "GET /api/orders returns blocked orders");
+    const listData = await listRes.json();
+    assert(
+      !JSON.stringify(listData).includes("YALL-"),
+      "blocked GET /api/orders never leaks codes"
+    );
+
+    for (const c of cases) {
+      const ord = listData.orders.find((o) => o.sessionId === c.sessionId);
+      const card = ord && ord.giftCardDeliveries[0];
+      eq(card && card.canAct, false, `GET /api/orders ${c.sessionId}: canAct=false`);
+      eq(
+        card && card.blockedReason,
+        c.expectedReason,
+        `GET /api/orders ${c.sessionId}: blockedReason=${c.expectedReason}`
+      );
+      eq(
+        card && card.requiresConfirmation,
+        false,
+        `GET /api/orders ${c.sessionId}: requiresConfirmation=false`
+      );
+
+      const topCard = listData.giftCardDeliveries.find((d) => d.sessionId === c.sessionId);
+      eq(
+        topCard && topCard.blockedReason,
+        c.expectedReason,
+        `top-level giftCardDeliveries ${c.sessionId}: blockedReason=${c.expectedReason}`
+      );
+
+      const conflictRes = await worker.fetch(
+        new Request(`${SITE}/api/orders/gift-card-resend`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${listData.claimToken}`,
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: c.sessionId,
+            unit_key: "1-1",
+            confirm_early_send: true
+          })
+        }),
+        env,
+        ctx
+      );
+      eq(conflictRes.status, 409, `POST gift-card-resend ${c.sessionId} returns 409`);
+      const conflictBody = await conflictRes.json();
+      assert(
+        conflictBody.delivery &&
+          conflictBody.delivery.canAct === false &&
+          conflictBody.delivery.blockedReason === c.expectedReason,
+        `409 response for ${c.sessionId} includes updated serialized delivery with blockedReason=${c.expectedReason}`
+      );
+      assert(
+        !JSON.stringify(conflictBody).includes("YALL-"),
+        `409 response for ${c.sessionId} never leaks code`
+      );
+    }
+    eq(sentEmails.length, 0, "zero emails sent for blocked/cancelled 409 requests");
+  });
+}
+
 (async () => {
   await testDateParsingAndValidation();
   await testCheckoutMetadata();
   await testWebhookCronOrdersAndResend();
   await testCronFailureAlert();
   await testRedTeamRefundAndPiResend();
+  await testEligibilityHelperAndConflictStates();
   console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

@@ -295,9 +295,8 @@ shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
-| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds a "Have a code?" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Codes never apply to a gift card purchase, and can't be combined with a gift card. |
-| **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Have a code?"). Keep it short -- it shares a row with the gift card prompt. |
-| **Promo code + gift card notice** | same screen -> `Shop · Promo code + gift card notice` | The sentence shown when someone has a gift card applied and enters a promo code too. Stripe allows **one** discount per order, so the code waits (it is kept, greyed out) until the gift card is removed. |
+| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
+| **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Add promo code"). Keep it short -- it shares a row with the gift card prompt. |
 
 Things worth knowing:
 
@@ -463,8 +462,8 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
    - Apothecary Journal Blog (while it is off, the nav link, the page, the post pages, the
      RSS feed and the search index all stay empty until you switch it on)
    - UGC Social Feed
-4. Also under **Site Settings**, in the **Emails to me** group, is
-   **Where shop alerts go**. The checkout system watches itself: if an order
+4. Also under **Site Settings → Switches & branding**, look for
+   **Emails to me · Where shop alerts go**. The checkout system watches itself: if an order
    doesn't register after a payment goes through, if sales tax could not be switched on for an order,
    if an hourly job died, or if an email to a customer could not be sent after
    several tries, it emails a short plain-English alert saying what broke, the
@@ -477,12 +476,13 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
    **Two switches in that panel do less than their labels suggest.**
 
    - **Show Customer Rewards Points** (`enableLoyaltyPoints`, and the four
-     related "Rewards Currency" fields). Points are credited server-side from
-     every paid order and paid out automatically as a discount code at the
-     threshold, whatever this switch says; the earn message, the cart counter
-     and the redeem button stay removed. What the switch DOES control is
-     whether the customer's balance is shown on the **Your Orders** page
-     (Walkthrough 5c) -- off hides it there.
+     related "Rewards" fields). Points are credited server-side from every paid
+     order and paid out automatically as a $5 discount code at 100 points,
+     whatever this switch says. What the switch DOES control is the
+     customer-facing display: whether the cart shows the points-earned preview
+     card (how many points the order will earn, plus a link to check their
+     balance) and whether the customer's balance is shown on the **Your Orders**
+     page (`/orders.html`, Walkthrough 5c) -- off hides both.
    - **Show Order Lookup Tool** (`enableOrderStatusLookup`). Order lookup is
      now consolidated into **Your Orders** (`/orders.html`), and `/order-status`
      and `/order-status.html` permanently redirect (301) there (`netlify.toml`);
@@ -570,7 +570,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
-| **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Have a code?" box and see the discount before checkout |
+| **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |

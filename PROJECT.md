@@ -17,7 +17,7 @@
 | 3 | Social Media Profile URLs in CMS & Footer | Owner-controlled profile URLs (Instagram, TikTok, Facebook, Etsy, Pinterest, YouTube) in `content.json.site.social` and `admin/config.yml`, dynamically compiled into `footer.html`, all static HTML pages, Schema.org `sameAs` JSON-LD, and `llms.txt`. | M1 | R2 | DONE |
 | 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults` and `admin/config.yml`, consumed by `build-site-data.js` and `main.js` when product `ritualTitle` is omitted. | M1, M2 | R3 | DONE |
 | 5 | Pre-Order Batch Dates Merchandising | Optional `estimatedBatchDate` field in `products.json` and `admin/config.yml`, rendered on PDPs, catalog cards, and reflected in Schema.org `PreOrder` availability. | M1, M2 | R3 | DONE |
-| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `main.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
+| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `assets/js/shop-tools.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
 | 7 | Static QA Assertions & Unit Test Expansion | Expand `scripts/qa-check.js` with assertions for new CMS fields, regex guards, contrast tokens, social link sanitization, and referential integrity. Expand `scripts/build-site-data.test.js`, `scripts/main.test.js`, `scripts/cart.test.js`, `scripts/pdp-merchandising.test.js`. | M3 | QA Gates | DONE |
 | 8 | E2E Integration, a11y & Adversarial Verification | Full Puppeteer integration verification, axe-core WCAG 2.2 AA scans across all pages in light/dark themes, lint, format check, and forensic audit. | M4 | QA Gates | DONE |
 
@@ -52,7 +52,7 @@
    - `youtube`: string (URL, optional)
 4. **`site.ritualDefaults`**:
    - `title`: string ("Botanical Pairing")
-   - `subtitle`: string ("Pair this item with complementary botanicals crafted to work together.")
+   - `subtitle`: string ("Goods that pair well with this one.")
 5. **`products[].estimatedBatchDate`**:
    - string (e.g. "Late October 2026", optional)
 6. **`assets/data/quiz.json`** (merged into `YL_CONTENT.quiz` by the build):
@@ -72,7 +72,9 @@
 - `assets/data/products.json`: Compiled product catalog artifact overwritten by `loadCatalog()` in `scripts/build-site-data.js` (generated — do not hand-edit).
 - `assets/data/footer.html`: Canonical footer markup template.
 - `scripts/build-site-data.js`: Compiler pipeline.
-- `assets/js/main.js`: Core client controller and quiz engine.
+- `assets/js/main.js`: Core client controller.
+- `assets/js/shop-tools.js`: Shop-only tools (custom box builder and apothecary quiz engine).
+- `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
 - `assets/js/cart.js`: Cart drawer controller and notice rendering.
 - `assets/css/styles.css`: Sitewide styles, announcement accents, quiz styles.
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
@@ -201,7 +203,9 @@ selectors are excluded from both halves). Re-derive, never quote:
   2026-10-23: copy the scripts render from data (event cards, the cart
   drawer, bundle blurbs) is a literal in `assets/js/*.js`, and before that it
   could only be keyed through a hand-written manifest entry. The 58% dead-entry
-  rate this section used to report is 0% today (895 keys, 0 orphaned).
+  rate this section used to report is 0% today: `validateDictionaryCoverage`
+  enforces 0 orphaned entries across `assets/data/locales/en.json` on every
+  build.
 - **What is still deferred, and why.** `npm run i18n:new` reports strings the
   site shows that the dictionary lacks. On 2026-10-23, 126 were deferred: 69
   assembled at runtime from a template plus data ("+ Add $14", "Get directions
