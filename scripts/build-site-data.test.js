@@ -4333,6 +4333,84 @@ assert(
     "the Spanish sentences follow the threshold"
   );
 
+  /* Dedicated free gift setting syncs shop.shippingMilestones cleanly. */
+  const giftCatalog = (freeGift, milestones) =>
+    buildScript.applyFreeGiftToCatalog({
+      shop: {
+        freeShippingThreshold: 40,
+        ...(freeGift !== undefined ? { freeGift } : {}),
+        shippingMilestones: milestones || [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    });
+
+  const giftRenamed = giftCatalog({ threshold: 75, name: "Free Lavender Lip Balm" });
+  eq(
+    giftRenamed.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 75, reward: "Free Lavender Lip Balm", icon: "gift" }
+    ],
+    "applyFreeGiftToCatalog updates existing gift tier threshold and reward label"
+  );
+
+  const giftPrefixNormalized = giftCatalog({ threshold: 80, name: "Cedarwood Lip Balm" });
+  eq(
+    giftPrefixNormalized.shop.shippingMilestones[1].reward,
+    "Free Cedarwood Lip Balm",
+    "applyFreeGiftToCatalog prefixes 'Free ' when omitted from gift name"
+  );
+
+  const giftOff = giftCatalog({ threshold: 0, name: "Free Handcrafted Pocket Salve" });
+  eq(
+    giftOff.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the gift tier when threshold is 0, keeping free shipping"
+  );
+
+  const giftAppended = giftCatalog({ threshold: 65, name: "Free Ritual Sample" }, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }
+  ]);
+  eq(
+    giftAppended.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 65, reward: "Free Ritual Sample", icon: "gift" }
+    ],
+    "applyFreeGiftToCatalog appends a gift tier when active and none exists"
+  );
+
+  const giftWithCustomTier = giftCatalog({ threshold: 0, name: "Free Pocket Salve" }, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+    { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" },
+    { threshold: 100, reward: "VIP Sticker Pack", icon: "sparkle" }
+  ]);
+  eq(
+    giftWithCustomTier.shop.shippingMilestones,
+    [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 100, reward: "VIP Sticker Pack", icon: "sparkle" }
+    ],
+    "applyFreeGiftToCatalog leaves non-gift custom milestones untouched when turning gift off"
+  );
+
+  const legacyNoFreeGift = giftCatalog(undefined, [
+    { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+    { threshold: 65, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+  ]);
+  eq(
+    legacyNoFreeGift.shop.shippingMilestones[1].threshold,
+    65,
+    "applyFreeGiftToCatalog preserves legacy milestones when shop.freeGift is absent"
+  );
+  eq(
+    buildScript.freeGiftConfig({ freeGift: { threshold: "", name: "" } }),
+    { threshold: 60, name: "Free Handcrafted Pocket Salve", explicit: true },
+    "freeGiftConfig defaults blank threshold/name to $60 and Free Handcrafted Pocket Salve"
+  );
+
   /* A rating stays only while a listing or a review backs it. */
   const rated = [
     { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },

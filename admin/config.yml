@@ -965,6 +965,32 @@ singletons:
               before_input: "$",
               hint: "Orders at or above this amount ship free, e.g. 40. The cart, the FAQ, the policy page and the announcement bar follow this number. Set to 0 to turn free shipping off."
             }
+          - name: freeGift
+            label: "Free gift"
+            widget: object
+            required: false
+            collapsed: false
+            hint: "Automatic $0 gift added to the cart drawer and Stripe Checkout once physical items reach this amount. Set the threshold to 0 to turn the free gift off."
+            fields:
+              - {
+                  name: threshold,
+                  label: "Free gift threshold",
+                  widget: number,
+                  value_type: int,
+                  min: 0,
+                  max: 1000,
+                  before_input: "$",
+                  default: 60,
+                  hint: "Physical order subtotal that unlocks the free gift, e.g. 60. Set to 0 to turn the free gift off."
+                }
+              - {
+                  name: name,
+                  label: "Free gift name",
+                  widget: string,
+                  required: false,
+                  default: "Free Handcrafted Pocket Salve",
+                  hint: "Shown in the cart drawer, milestone bar, and Stripe Checkout receipt, e.g. Free Handcrafted Pocket Salve."
+                }
           - name: shippingMilestones
             label: "Cart reward tiers"
             widget: list
@@ -972,7 +998,7 @@ singletons:
             required: false
             collapsed: true
             summary: "${{fields.threshold}} — {{fields.reward}}"
-            hint: "Perks unlocked as the cart grows, e.g. $40 free shipping, $60 free pocket salve."
+            hint: "Perks unlocked as the cart grows. Free shipping and free gift tiers automatically stay in sync with the dedicated settings above."
             fields:
               - {
                   name: threshold,
