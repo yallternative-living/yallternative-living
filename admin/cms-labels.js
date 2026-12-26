@@ -915,7 +915,8 @@
       }
     });
     var publishView = resolvePublishNowViewState(location.hash);
-    var overlayDock = document.getElementById("cms-overlay-dock");
+    var overlayDock =
+      document.getElementById("cms-overlay-dock") || document.querySelector(".cms-overlay-dock");
     if (overlayDock && overlayDock.getAttribute("data-cms-view") !== publishView) {
       overlayDock.setAttribute("data-cms-view", publishView);
     }
@@ -932,12 +933,14 @@
   /**
    * Computes the non-negative virtual keyboard inset in CSS pixels from
    * `window.visualViewport`, falling back to `0` on browsers without
-   * `window.visualViewport`.
+   * `window.visualViewport` or during pinch-to-zoom (`scale > 1.05`).
    */
   function computeKeyboardOffset(win) {
     var targetWin = win || (typeof window !== "undefined" ? window : null);
     if (!targetWin || !targetWin.visualViewport) return 0;
     var vv = targetWin.visualViewport;
+    var scale = Number(vv.scale);
+    if (isFinite(scale) && scale > 1.05) return 0;
     var layoutHeight = Number(targetWin.innerHeight);
     var vvHeight = Number(vv.height);
     var vvOffsetTop = Number(vv.offsetTop) || 0;
@@ -947,9 +950,15 @@
     return Math.round(rawOffset);
   }
 
-  function syncKeyboardOffset(win, root) {
-    var targetRoot =
-      root || (typeof document !== "undefined" ? document.documentElement : null);
+  function syncKeyboardOffset(win, rootOrDoc) {
+    var targetRoot = null;
+    if (rootOrDoc && rootOrDoc.documentElement) {
+      targetRoot = rootOrDoc.documentElement;
+    } else if (rootOrDoc) {
+      targetRoot = rootOrDoc;
+    } else if (typeof document !== "undefined") {
+      targetRoot = document.documentElement;
+    }
     var offsetPx = computeKeyboardOffset(win);
     if (targetRoot && targetRoot.style && typeof targetRoot.style.setProperty === "function") {
       targetRoot.style.setProperty("--cms-keyboard-offset", offsetPx + "px");
@@ -957,10 +966,10 @@
     return offsetPx;
   }
 
-  function initVisualViewportOffset(win, root) {
+  function initVisualViewportOffset(win, rootOrDoc) {
     var targetWin = win || (typeof window !== "undefined" ? window : null);
     var targetRoot =
-      root || (typeof document !== "undefined" ? document.documentElement : null);
+      rootOrDoc || (typeof document !== "undefined" ? document.documentElement : null);
     syncKeyboardOffset(targetWin, targetRoot);
     if (!targetWin) {
       return function () {};
@@ -2150,6 +2159,7 @@
 
     syncTrackedEditorState();
 
+    var triggeringSaveAndLeave = false;
     saveAction.addEventListener("click", function () {
       var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
       var currentHash = getCurrentRouteHash();
@@ -2157,7 +2167,12 @@
       var editorSave = findEditorSaveButton();
       if (editorSave && isSaveButtonDirty(editorSave)) {
         armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
-        editorSave.click();
+        triggeringSaveAndLeave = true;
+        try {
+          editorSave.click();
+        } finally {
+          triggeringSaveAndLeave = false;
+        }
       } else {
         clearPendingSaveAndLeave();
         pendingExit = null;
@@ -2194,6 +2209,39 @@
 
     document.addEventListener("input", onEditorActivity, true);
     document.addEventListener("change", onEditorActivity, true);
+    document.addEventListener(
+      "click",
+      function (ev) {
+        if (triggeringSaveAndLeave || !pendingSaveAndLeave) return;
+        var target = ev && ev.target;
+        var btn = target && typeof target.closest === "function" ? target.closest("button") : null;
+        if (!btn || (typeof btn.closest === "function" && btn.closest("#unsaved-guard-dialog"))) {
+          return;
+        }
+        var editorSave = findEditorSaveButton();
+        if (editorSave && (btn === editorSave || editorSave.contains(btn))) {
+          clearPendingSaveAndLeave();
+          pendingExit = null;
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "keydown",
+      function (ev) {
+        if (
+          !triggeringSaveAndLeave &&
+          pendingSaveAndLeave &&
+          ev &&
+          (ev.metaKey || ev.ctrlKey) &&
+          String(ev.key || "").toLowerCase() === "s"
+        ) {
+          clearPendingSaveAndLeave();
+          pendingExit = null;
+        }
+      },
+      true
+    );
 
     function handleHashNavigationGuard(ev) {
       if (ev.type === "hashchange" && suppressNextHashChange) {
@@ -4602,6 +4650,7 @@
       computeKeyboardOffset: computeKeyboardOffset,
       syncKeyboardOffset: syncKeyboardOffset,
       initVisualViewportOffset: initVisualViewportOffset,
+      initKeyboardOffsetListener: initVisualViewportOffset,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,

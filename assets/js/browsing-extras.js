@@ -279,21 +279,14 @@
       track.innerHTML = displayList
         .map((item) => {
           var cat = catLabels[item.category] || item.category || "Handmade";
-          var imgSrc = item.image || "assets/img/logo.png";
-          if (
-            isPdp &&
-            !imgSrc.startsWith("http") &&
-            !imgSrc.startsWith("../") &&
-            !imgSrc.startsWith("/")
-          ) {
-            imgSrc = "../" + imgSrc;
-          }
+          var rawImg = String(item.image || "").replace(/^(?:\.\.\/)+/, "");
           var pdpUrl = (isPdp ? "" : "products/") + attrEsc(item.id) + ".html";
           var priceDisplay = item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price);
 
           var liveRvMap = getProductMap();
           var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
-          var trustedImg = liveRvProd && liveRvProd.image ? liveRvProd.image : safeImageSrc(imgSrc);
+          var trustedImg =
+            (liveRvProd && liveRvProd.image) || safeImageSrc(rawImg) || "assets/img/logo.png";
           return (
             '<div class="card recently-viewed-card" data-id="' +
             attrEsc(item.id) +

@@ -61,7 +61,7 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { alertOwner } from "./alerts.js";
-import { createPromotionCode } from "./stripe.js";
+import { createPromotionCode, deactivatePromotionCode, stripeGet } from "./stripe.js";
 import {
   loadPointsPerDollar,
   loadProductIndex,
@@ -1318,6 +1318,15 @@ export async function mintAndSendWelcomeCode(env, email, canonical, config, opts
  *
  * @returns {Promise<{processed: number, sent: number, skipped: number, failed: number}>}
  */
+function payloadOf(row) {
+  try {
+    const parsed = JSON.parse((row && row.payload) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
   const db = env.STATE_DB;
   const summary = { processed: 0, sent: 0, skipped: 0, failed: 0 };
@@ -1349,7 +1358,7 @@ export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
       let canonical;
       try {
         email = normalizeEmail(row.email);
-        const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
+        const payload = payloadOf(row);
         canonical =
           typeof payload.canonical === "string" && payload.canonical.trim()
             ? payload.canonical.trim()
@@ -1609,6 +1618,8 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
       email,
       payload: {
         code: promo.code,
+        promoId: promo.id,
+        orderId,
         amountCents: config.loyaltyRewardCents,
         points: config.loyaltyThreshold
       },
@@ -1617,6 +1628,93 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
     now
   );
   return { paid: true, code: promo.code, points: config.loyaltyThreshold };
+}
+
+/**
+ * Claws back earned Alt-Points (and deactivates any unredeemed `$5` reward
+ * promo code triggered by the same order) on a full refund or chargeback.
+ * Idempotent per `sessionId`.
+ */
+export async function revokeLoyaltyForOrder(env, sessionId, reason = "refund", now = Date.now()) {
+  const db = env && env.STATE_DB;
+  const sid = String(sessionId || "").trim();
+  if (!db || !sid) return { revoked: false };
+
+  const revokeRef = `loyalty-revoke:${sid}`;
+  const already = await db
+    .prepare("SELECT 1 FROM loyalty_ledger WHERE ref_id = ? LIMIT 1")
+    .bind(revokeRef)
+    .first();
+  if (already) return { revoked: false, duplicate: true };
+
+  const earned = await db
+    .prepare("SELECT email, points FROM loyalty_ledger WHERE order_id = ? AND points > 0 LIMIT 1")
+    .bind(sid)
+    .first();
+  if (!earned || !earned.email || !(Number(earned.points) > 0)) {
+    return { revoked: false, reason: "no_credit" };
+  }
+
+  let promoDeactivated = false;
+  let restoredPayoutPoints = 0;
+  const rewardRow = await db
+    .prepare("SELECT id, status, payload FROM email_queue WHERE kind = 'loyalty-reward' AND id LIKE ? LIMIT 1")
+    .bind(`%:${sid}`)
+    .first();
+  if (rewardRow) {
+    if (rewardRow.status === "pending") {
+      await markEmailSkipped(db, rewardRow.id, now);
+    }
+    const qPayload = payloadOf(rewardRow);
+    const promoId = typeof qPayload.promoId === "string" ? qPayload.promoId.trim() : "";
+    let unredeemed = rewardRow.status === "pending";
+    if (promoId && env.STRIPE_SECRET_KEY) {
+      try {
+        const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(promoId)}`);
+        if (promoObj && Number(promoObj.times_redeemed || 0) === 0) {
+          unredeemed = true;
+          promoDeactivated = await deactivatePromotionCode(env, promoId);
+        }
+      } catch (err) {
+        console.warn(`loyalty: could not deactivate reward promo ${promoId}:`, err && err.message);
+      }
+    }
+    if (unredeemed && (promoDeactivated || rewardRow.status === "pending")) {
+      const payoutDebit = await db
+        .prepare("SELECT points FROM loyalty_ledger WHERE ref_id = ? AND points < 0 LIMIT 1")
+        .bind(`loyalty-${sid}`)
+        .first();
+      const restorePts = payoutDebit ? Math.abs(Number(payoutDebit.points) || 0) : 0;
+      if (restorePts > 0) {
+        const restoreRef = `loyalty-payout-restore:${sid}`;
+        const existingRestore = await db
+          .prepare("SELECT 1 FROM loyalty_ledger WHERE ref_id = ? LIMIT 1")
+          .bind(restoreRef)
+          .first();
+        if (!existingRestore) {
+          await db
+            .prepare(
+              `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
+               VALUES (?, ?, NULL, 'payout_restored', ?, ?)`
+            )
+            .bind(earned.email, restorePts, restoreRef, now)
+            .run();
+          restoredPayoutPoints = restorePts;
+        }
+      }
+    }
+  }
+
+  const revokePts = Math.round(Number(earned.points));
+  await db
+    .prepare(
+      `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
+       VALUES (?, ?, NULL, ?, ?, ?)`
+    )
+    .bind(earned.email, -revokePts, String(reason || "refund").slice(0, 64), revokeRef, now)
+    .run();
+
+  return { revoked: true, pointsReversed: revokePts, promoDeactivated, restoredPayoutPoints };
 }
 
 /* ------------------------------------------------------ abandoned checkout */

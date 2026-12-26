@@ -144,7 +144,7 @@
      is often drawn before the dictionary has loaded, and the translator can
      only match whole phrases, so a line with a date or a total in it needs
      its template on the element (see el()) to be translated later. */
-  var templates = {};
+  var templates = Object.create(null);
 
   /** @return {boolean} Whether the shopper reads the site in Spanish. */
   function inSpanish() {
@@ -311,8 +311,8 @@
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text != null) node.textContent = text;
-    var tpl = templates[text];
-    if (tpl && typeof node.setAttribute === "function") {
+    var tpl = typeof text === "string" ? templates[text] : null;
+    if (tpl && tpl.key && typeof node.setAttribute === "function") {
       node.setAttribute("data-i18n-tpl", tpl.key);
       node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
     }
@@ -322,8 +322,8 @@
   /** An aria-label, with the template that translates it when it has one. */
   function label(node, text) {
     node.setAttribute("aria-label", text);
-    var tpl = templates[text];
-    if (!tpl) return;
+    var tpl = typeof text === "string" ? templates[text] : null;
+    if (!tpl || !tpl.key) return;
     node.setAttribute("data-i18n-tpl-aria-label", tpl.key);
     node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
   }
@@ -382,7 +382,12 @@
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i] || {};
       var entry = line.reorderable && line.productId ? catalogEntry(line.productId) : null;
-      if (!entry || entry.inStock === false || entry.comingSoon === true) {
+      if (
+        !entry ||
+        entry.inStock === false ||
+        entry.comingSoon === true ||
+        (typeof entry.stock === "number" && entry.stock <= 0)
+      ) {
         skipped++;
         continue;
       }
@@ -407,7 +412,12 @@
             break;
           }
         }
-        if (!opt || opt.inStock === false || opt.soldOut === true) {
+        if (
+          !opt ||
+          opt.inStock === false ||
+          opt.soldOut === true ||
+          (typeof opt.stock === "number" && opt.stock <= 0)
+        ) {
           skipped++;
           continue;
         }
@@ -2914,6 +2924,12 @@
 
     form.hidden = false;
     successBox.hidden = true;
+    var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
+    var noAddressChange = order.delivery === "pickup" || order.delivery === "digital";
+    if (editAddrOpt) {
+      editAddrOpt.hidden = noAddressChange;
+      editAddrOpt.disabled = noAddressChange;
+    }
     typeSelect.value = "cancel_order";
     addrFieldset.hidden = true;
     nameInput.value = "";

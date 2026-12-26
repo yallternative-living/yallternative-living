@@ -1057,8 +1057,17 @@ async function testEmbeddedCheckout() {
     );
     eq(embRes.status, 200, "uiMode=embedded returns 200");
     const embJson = await embRes.json();
+    assert(
+      typeof embJson.reclaimToken === "string" && /^[0-9a-f]{64}$/i.test(embJson.reclaimToken),
+      "uiMode=embedded returns 64-hex HMAC reclaimToken"
+    );
     eq(
-      embJson,
+      {
+        clientSecret: embJson.clientSecret,
+        sessionId: embJson.sessionId,
+        id: embJson.id,
+        uiMode: embJson.uiMode
+      },
       {
         clientSecret: "cs_test_embedded_123_secret_abc",
         sessionId: "cs_test_embedded_123",
@@ -1100,10 +1109,18 @@ async function testEmbeddedCheckout() {
     );
     eq(hostedRes.status, 200, "default hosted checkout returns 200");
     const hostedJson = await hostedRes.json();
+    assert(
+      typeof hostedJson.reclaimToken === "string" &&
+        /^[0-9a-f]{64}$/i.test(hostedJson.reclaimToken),
+      "default hosted checkout returns 64-hex HMAC reclaimToken"
+    );
     eq(
-      hostedJson,
-      { url: "https://checkout.stripe.com/c/pay/cs_test_hosted" },
-      "default hosted checkout still returns { url }"
+      { url: hostedJson.url, sessionId: hostedJson.sessionId },
+      {
+        url: "https://checkout.stripe.com/c/pay/cs_test_hosted",
+        sessionId: "cs_test_embedded_123"
+      },
+      "default hosted checkout returns { url, sessionId, reclaimToken }"
     );
     const hostedParams = stripeBodies[1];
     eq(hostedParams.get("ui_mode"), null, "hosted checkout omits ui_mode");

@@ -587,11 +587,54 @@ assert(
   "the editor links to its help page, in a new tab with rel=noopener so an unsaved edit survives"
 );
 assert(
+  /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*"/i.test(adminHtml),
+  "admin/index.html viewport meta tag must include viewport-fit=cover"
+);
+assert(
+  /<div\s+id="cms-overlay-dock"\s+class="cms-overlay-dock">[\s\S]*?<div\s+class="cms-banner-stack">[\s\S]*?id="publish-now-control"/i.test(
+    adminHtml
+  ),
+  "admin/index.html must group .cms-banner-stack and #publish-now-control inside #cms-overlay-dock"
+);
+assert(
   adminCss.includes('.admin-help-link[data-cms-view="editor"]') &&
     !/\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*display\s*:\s*none/i.test(adminCss) &&
     /\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*min-height\s*:\s*32px/i.test(adminCss),
-  "admin/admin.css must keep #admin-help-link visible as a compact pill (min-height: 32px) inside entry editors"
+  "admin/admin.css must keep #admin-help-link visible as a compact pill on desktop entry editors"
 );
+assert(
+  /\.cms-overlay-dock\s*\{[^}]*display\s*:\s*flex[^}]*flex-direction\s*:\s*column[^}]*pointer-events\s*:\s*none/is.test(
+    adminCss
+  ),
+  "admin/admin.css must style .cms-overlay-dock as a flex column with pointer-events: none"
+);
+assert(
+  !/body:has\(#publish-now-control[^)]*\)[^{]*\.cms-banner-stack/i.test(adminCss),
+  "admin/admin.css must not use hardcoded body:has(#publish-now-control...) bottom offsets for .cms-banner-stack"
+);
+assert(
+  adminCss.includes("env(safe-area-inset-bottom") &&
+    adminCss.includes("env(safe-area-inset-left") &&
+    adminCss.includes("env(safe-area-inset-right") &&
+    adminCss.includes("var(--cms-keyboard-offset, 0px)"),
+  "admin/admin.css must apply safe-area insets and --cms-keyboard-offset to bottom-anchored overlays"
+);
+const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
+assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+for (const mobileSelector of [
+  ".fulfillment-link",
+  ".admin-help-link",
+  '.admin-help-link[data-cms-view="editor"]',
+  ".publish-now-btn",
+  ".cms-error-card__dismiss"
+]) {
+  assert(
+    mobileMediaMatch[1].includes(mobileSelector) &&
+      mobileMediaMatch[1].includes("min-width: 44px") &&
+      mobileMediaMatch[1].includes("min-height: 44px"),
+    `admin/admin.css @media (max-width: 768px) must enforce 44x44px touch targets including ${mobileSelector}`
+  );
+}
 assert(
   !/\.admin-help-link\[data-cms-view="collection-list"\][^{]*\{[^}]*display\s*:\s*none/i.test(
     adminCss
@@ -599,10 +642,10 @@ assert(
   "admin/admin.css must keep #admin-help-link visible on mobile collection lists"
 );
 assert(
-  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?display\s*:\s*none\s*!important/i.test(
+  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?\.cms-overlay-dock[\s\S]*?display\s*:\s*none\s*!important/i.test(
     adminCss
   ),
-  "admin/admin.css must keep .admin-help-link hidden in @media print"
+  "admin/admin.css must keep .admin-help-link and .cms-overlay-dock hidden in @media print"
 );
 const screenText = (html) =>
   html
@@ -991,16 +1034,18 @@ assert.strictEqual(
     const publishEl = makeAttrEl();
     const bannerEl = makeAttrEl();
     let includeBanner = true;
+    let includeDock = true;
 
     global.document = {
       querySelector: (sel) => {
         if (sel === ".fulfillment-link") return linkEl;
+        if (sel === ".cms-overlay-dock") return includeDock ? dockEl : null;
         if (sel === ".admin-help-link") return helpEl;
         if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
         return null;
       },
       getElementById: (id) => {
-        if (id === "cms-overlay-dock") return dockEl;
+        if (id === "cms-overlay-dock") return includeDock ? dockEl : null;
         if (id === "publish-now-control") return publishEl;
         return null;
       }
@@ -1097,8 +1142,9 @@ assert.strictEqual(
       );
     }
 
-    // Null-safety when .cms-banner-stack is absent in synthetic DOMs
+    // Null-safety when .cms-overlay-dock and .cms-banner-stack are absent in synthetic DOMs
     includeBanner = false;
+    includeDock = false;
     global.location.hash = "#/collections/products";
     syncFulfillmentLink();
     assert.strictEqual(
@@ -1133,6 +1179,14 @@ assert.strictEqual(
     computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 840, offsetTop: 0 } }),
     0,
     "computeKeyboardOffset must clamp negative offsets to 0"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({
+      innerHeight: 812,
+      visualViewport: { height: 406, offsetTop: 0, scale: 2 }
+    }),
+    0,
+    "computeKeyboardOffset must return 0 during pinch-to-zoom (scale > 1.05)"
   );
 
   const props = {};
@@ -1201,6 +1255,14 @@ assert.strictEqual(
   cleanup();
   assert.strictEqual(vvListeners.resize, undefined, "cleanup must remove visualViewport resize");
   assert.strictEqual(vvListeners.scroll, undefined, "cleanup must remove visualViewport scroll");
+  assert.strictEqual(winListeners.resize, undefined, "cleanup must remove window resize");
+
+  assert.strictEqual(
+    syncKeyboardOffset({ innerHeight: 812 }, { documentElement: mockRoot }),
+    0,
+    "syncKeyboardOffset without visualViewport must reset --cms-keyboard-offset to 0px"
+  );
+  assert.strictEqual(props["--cms-keyboard-offset"], "0px");
 }
 
 // 6. Test Publish Now helpers & CMS tooltip application
@@ -2642,9 +2704,12 @@ assert(
 );
 const adminCssText = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 assert(
-  adminCssText.includes(".cms-overlay-dock") &&
-    /\.cms-overlay-dock\s*\{[^}]*flex-direction\s*:\s*column/i.test(adminCssText),
-  "admin/admin.css must stack validation/claims banners above #publish-now-control inside .cms-overlay-dock"
+  /\.cms-overlay-dock\s*\{[^}]*display\s*:\s*flex[^}]*flex-direction\s*:\s*column/is.test(
+    adminCssText
+  ) &&
+    adminHtml.includes('id="cms-overlay-dock"') &&
+    adminHtml.includes('id="publish-now-status"'),
+  "admin/admin.css must clear #publish-now-status via the flex-column .cms-overlay-dock when stacking validation/claims banners"
 );
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 

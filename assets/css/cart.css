@@ -2265,6 +2265,10 @@ body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
+body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+}
+
 @media (max-width: 600px) {
   .yl-promo-banner {
     padding: 8px 10px 8px 12px;

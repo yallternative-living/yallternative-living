@@ -601,8 +601,14 @@ async function readUnsubscribePost(request, queryToken) {
     return map;
   };
 
+  const bounded = await readBoundedRequest(
+    request,
+    MAX_TEXT_FORM_BYTES,
+    "Request body is too large."
+  );
+
   if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
-    const form = await request.formData();
+    const form = await bounded.formData();
     const token =
       queryToken || (typeof form.get("token") === "string" ? String(form.get("token")) : "");
     const lang = typeof form.get("lang") === "string" ? String(form.get("lang")).trim() : "";
@@ -622,7 +628,7 @@ async function readUnsubscribePost(request, queryToken) {
   }
 
   if (type.includes("application/json")) {
-    const body = await readJson(request);
+    const body = await readJson(bounded);
     const token = queryToken || (typeof body.token === "string" ? body.token : "");
     const lang = typeof body.lang === "string" ? body.lang.trim() : "";
     const action = typeof body.action === "string" ? body.action.trim() : "";
@@ -688,7 +694,19 @@ export async function handleUnsubscribe(request, env, origin) {
     }
   }
 
-  const parsed = await readUnsubscribePost(request, queryToken);
+  if (!queryToken && (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT))) {
+    return errorResponse(429, "Too many requests. Please try again in a minute.");
+  }
+
+  let parsed;
+  try {
+    parsed = await readUnsubscribePost(request, queryToken);
+  } catch (err) {
+    if (err instanceof ClientError) {
+      return errorResponse(err.status || 400, err.message, queryToken);
+    }
+    return errorResponse(400, "Invalid request payload.", queryToken);
+  }
   if (parsed.lang) lang = resolvePreferenceLang(request, parsed.lang);
   const token = parsed.token || "";
   const check = await verifyUnsubscribeToken(config.signingSecret, token);
@@ -696,7 +714,7 @@ export async function handleUnsubscribe(request, env, origin) {
     return errorResponse(400, "That unsubscribe link is not valid.");
   }
 
-  if (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT)) {
+  if (queryToken && (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT))) {
     return errorResponse(429, "Too many requests. Please try again in a minute.", token);
   }
 

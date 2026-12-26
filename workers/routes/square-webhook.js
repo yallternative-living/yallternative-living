@@ -833,12 +833,23 @@ export async function handleSquareWebhook(request, env, origin, ctx) {
     return json({ received: false, error: "state_unavailable" }, 503, origin, env);
   }
 
-  const rawBody = await request.text();
+  const sigHeader = request.headers.get(SIGNATURE_HEADER);
+  if (!sigHeader) {
+    return json({ error: "Invalid signature" }, 400, origin, env);
+  }
+  const { readBoundedRequest } = await import("./photo-uploads.js");
+  let rawBody;
+  try {
+    const bounded = await readBoundedRequest(request, 1024 * 1024, "Webhook payload too large.");
+    rawBody = await bounded.text();
+  } catch (err) {
+    return json({ error: (err && err.message) || "Webhook payload too large." }, 413, origin, env);
+  }
   let event;
   try {
     event = await verifySquareSignature(
       rawBody,
-      request.headers.get(SIGNATURE_HEADER),
+      sigHeader,
       env.SQUARE_WEBHOOK_SIGNATURE_KEY,
       notificationUrl(env)
     );
