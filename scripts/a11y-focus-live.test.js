@@ -40,7 +40,10 @@ test("exports expected YL_A11y API and loads in browser global without DOM side 
     "restoreFocus",
     "focusFallback",
     "ensureLiveRegion",
-    "updateLiveRegion"
+    "updateLiveRegion",
+    "setFieldError",
+    "clearFieldError",
+    "handleListRemoval"
   ].forEach((fn) => assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} is a function`));
 });
 
@@ -126,6 +129,133 @@ test("focusFallback skips hidden items and can set tabindex=-1 when allowProgram
   assert.strictEqual(a11y.focusFallback([hiddenBtn, statusBox], { allowProgrammatic: true }), true);
   assert.strictEqual(statusBox.attrs.tabindex, "-1");
   assert.strictEqual(focused, "statusBox");
+});
+
+test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria-describedby without dropping hints", () => {
+  function makeMockEl(initialDescribedBy) {
+    const attrs = {};
+    if (initialDescribedBy) attrs["aria-describedby"] = initialDescribedBy;
+    let focusCount = 0;
+    return {
+      attrs,
+      get focusCount() {
+        return focusCount;
+      },
+      getAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+      },
+      removeAttribute(k) {
+        delete attrs[k];
+      },
+      focus() {
+        focusCount++;
+      }
+    };
+  }
+
+  const photoInput = makeMockEl("ordersClaimPhotosHint");
+  assert.strictEqual(a11y.setFieldError(photoInput, "ordersClaimError", { focus: true }), true);
+  assert.strictEqual(photoInput.getAttribute("aria-invalid"), "true");
+  assert.strictEqual(
+    photoInput.getAttribute("aria-describedby"),
+    "ordersClaimError ordersClaimPhotosHint"
+  );
+  assert.strictEqual(photoInput.focusCount, 1);
+
+  // Calling again does not duplicate the error ID
+  a11y.setFieldError(photoInput, "ordersClaimError");
+  assert.strictEqual(
+    photoInput.getAttribute("aria-describedby"),
+    "ordersClaimError ordersClaimPhotosHint"
+  );
+
+  // Clearing removes aria-invalid and strips only the error ID, keeping the hint ID
+  assert.strictEqual(a11y.clearFieldError(photoInput, "ordersClaimError"), true);
+  assert.strictEqual(photoInput.getAttribute("aria-invalid"), null);
+  assert.strictEqual(photoInput.getAttribute("aria-describedby"), "ordersClaimPhotosHint");
+
+  // Element without a hint removes aria-describedby completely on clear
+  const streetInput = makeMockEl("");
+  a11y.setFieldError(streetInput, "ordersChangeError");
+  assert.strictEqual(streetInput.getAttribute("aria-describedby"), "ordersChangeError");
+  a11y.clearFieldError(streetInput, "ordersChangeError");
+  assert.strictEqual(streetInput.getAttribute("aria-invalid"), null);
+  assert.strictEqual(streetInput.getAttribute("aria-describedby"), null);
+
+  // Multiple elements (e.g. checkbox list) are all updated and cleared together
+  const cb1 = makeMockEl("");
+  const cb2 = makeMockEl("");
+  assert.strictEqual(a11y.setFieldError([cb1, cb2], "ordersClaimError", { focus: true }), true);
+  assert.strictEqual(cb1.getAttribute("aria-invalid"), "true");
+  assert.strictEqual(cb2.getAttribute("aria-invalid"), "true");
+  assert.strictEqual(cb1.getAttribute("aria-describedby"), "ordersClaimError");
+  assert.strictEqual(cb2.getAttribute("aria-describedby"), "ordersClaimError");
+  assert.strictEqual(cb1.focusCount, 1);
+  assert.strictEqual(cb2.focusCount, 0);
+
+  a11y.clearFieldError([cb1, cb2], "ordersClaimError");
+  assert.strictEqual(cb1.getAttribute("aria-invalid"), null);
+  assert.strictEqual(cb2.getAttribute("aria-invalid"), null);
+  assert.strictEqual(cb1.getAttribute("aria-describedby"), null);
+  assert.strictEqual(cb2.getAttribute("aria-describedby"), null);
+});
+
+test("handleListRemoval focuses next item, previous item, or fallback and updates live region", () => {
+  let focusedId = null;
+  function makeBtn(id) {
+    return {
+      id,
+      focus() {
+        focusedId = id;
+      }
+    };
+  }
+  const btnA = makeBtn("remove-a");
+  const btnB = makeBtn("remove-b");
+  const fallbackInput = makeBtn("ordersClaimPhotos");
+  const liveRegion = { textContent: "" };
+
+  // Removing index 0 when 2 items remain -> focuses item now at index 0 (btnA)
+  const r1 = a11y.handleListRemoval({
+    items: [btnA, btnB],
+    removedIndex: 0,
+    fallback: fallbackInput,
+    liveRegion,
+    message: "Removed first.png"
+  });
+  assert.strictEqual(r1.focused, true);
+  assert.strictEqual(r1.announced, true);
+  assert.strictEqual(focusedId, "remove-a");
+  assert.strictEqual(liveRegion.textContent, "Removed first.png");
+
+  // Removing last item (index 1 when 1 item remains) -> focuses previous item (index 0, btnA)
+  focusedId = null;
+  const r2 = a11y.handleListRemoval({
+    items: [btnA],
+    removedIndex: 1,
+    fallback: fallbackInput,
+    liveRegion,
+    message: "Removed last.png"
+  });
+  assert.strictEqual(r2.focused, true);
+  assert.strictEqual(focusedId, "remove-a");
+  assert.strictEqual(liveRegion.textContent, "Removed last.png");
+
+  // Removing final item (empty list) -> focuses fallback control
+  focusedId = null;
+  const r3 = a11y.handleListRemoval({
+    items: [],
+    removedIndex: 0,
+    fallback: fallbackInput,
+    liveRegion,
+    message: "Removed only.png"
+  });
+  assert.strictEqual(r3.focused, true);
+  assert.strictEqual(focusedId, "ordersClaimPhotos");
+  assert.strictEqual(liveRegion.textContent, "Removed only.png");
 });
 
 test("every storefront HTML page loads a11y-focus-live.js with defer before main.js and cart.js and sw.js precaches it", () => {

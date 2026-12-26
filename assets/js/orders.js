@@ -1025,6 +1025,148 @@
   var claimDialog = null;
   var activeClaimState = null;
 
+  function getA11y() {
+    return typeof window !== "undefined" && window.YL_A11y ? window.YL_A11y : null;
+  }
+
+  function focusControl(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    var a11y = getA11y();
+    if (a11y && typeof a11y.focusQuietly === "function") {
+      return a11y.focusQuietly(el);
+    }
+    try {
+      el.focus();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function toElementList(target) {
+    if (!target) return [];
+    if (typeof target.getAttribute === "function" && typeof target.setAttribute === "function") {
+      return [target];
+    }
+    if (Array.isArray(target)) return target;
+    if (typeof target.length === "number" && typeof target !== "string") {
+      return Array.from(target);
+    }
+    return [];
+  }
+
+  function setFieldErrorState(target, errorId, options) {
+    var a11y = getA11y();
+    if (a11y && typeof a11y.setFieldError === "function") {
+      return a11y.setFieldError(target, errorId, options);
+    }
+    var opts = options && typeof options === "object" ? options : {};
+    var elements = toElementList(target);
+    var idToken = typeof errorId === "string" ? errorId.trim() : "";
+    var updated = false;
+    for (var i = 0; i < elements.length; i++) {
+      var node = elements[i];
+      if (!node || typeof node.setAttribute !== "function") continue;
+      node.setAttribute("aria-invalid", "true");
+      if (idToken) {
+        var existing =
+          typeof node.getAttribute === "function"
+            ? node.getAttribute("aria-describedby") || ""
+            : "";
+        var tokens = existing
+          .trim()
+          .split(/\s+/)
+          .filter(function (token) {
+            return token && token !== idToken;
+          });
+        tokens.unshift(idToken);
+        node.setAttribute("aria-describedby", tokens.join(" "));
+      }
+      updated = true;
+    }
+    if (opts.focus && elements.length) {
+      focusControl(elements[0]);
+    }
+    return updated;
+  }
+
+  function clearFieldErrorState(target, errorId) {
+    var a11y = getA11y();
+    if (a11y && typeof a11y.clearFieldError === "function") {
+      return a11y.clearFieldError(target, errorId);
+    }
+    var elements = toElementList(target);
+    var idToken = typeof errorId === "string" ? errorId.trim() : "";
+    var updated = false;
+    for (var i = 0; i < elements.length; i++) {
+      var node = elements[i];
+      if (!node || typeof node.removeAttribute !== "function") continue;
+      node.removeAttribute("aria-invalid");
+      if (idToken && typeof node.getAttribute === "function") {
+        var existing = node.getAttribute("aria-describedby") || "";
+        if (existing.trim()) {
+          var remaining = existing
+            .trim()
+            .split(/\s+/)
+            .filter(function (token) {
+              return token && token !== idToken;
+            });
+          if (remaining.length) {
+            node.setAttribute("aria-describedby", remaining.join(" "));
+          } else {
+            node.removeAttribute("aria-describedby");
+          }
+        }
+      }
+      updated = true;
+    }
+    return updated;
+  }
+
+  function ensureClaimPhotoStatusRegion(parentEl) {
+    var existing = document.getElementById("ordersClaimPhotoStatus");
+    if (existing) return existing;
+    var parent =
+      parentEl ||
+      (document.getElementById("ordersClaimPhotos") &&
+        document.getElementById("ordersClaimPhotos").parentNode) ||
+      claimDialog ||
+      document.body;
+    var a11y = getA11y();
+    if (a11y && typeof a11y.ensureLiveRegion === "function") {
+      return a11y.ensureLiveRegion({
+        id: "ordersClaimPhotoStatus",
+        className: "sr-only",
+        role: "status",
+        live: "polite",
+        atomic: true,
+        parent: parent
+      });
+    }
+    var region = document.createElement("span");
+    region.id = "ordersClaimPhotoStatus";
+    region.className = "sr-only";
+    region.setAttribute("role", "status");
+    region.setAttribute("aria-live", "polite");
+    region.setAttribute("aria-atomic", "true");
+    if (parent && typeof parent.appendChild === "function") {
+      parent.appendChild(region);
+    }
+    return region;
+  }
+
+  function clearClaimFieldErrors(itemsList, photoInput) {
+    if (itemsList && typeof itemsList.querySelectorAll === "function") {
+      clearFieldErrorState(
+        itemsList.querySelectorAll('input[type="checkbox"]'),
+        "ordersClaimError"
+      );
+    }
+    if (photoInput) {
+      clearFieldErrorState(photoInput, "ordersClaimError");
+    }
+  }
+
   function ensureClaimDialog() {
     if (claimDialog) return claimDialog;
     var dlg = document.createElement("dialog");
@@ -1156,6 +1298,7 @@
     photoField.appendChild(photoInput);
     photoField.appendChild(photoHint);
     photoField.appendChild(photoList);
+    ensureClaimPhotoStatusRegion(photoField);
     form.appendChild(photoField);
 
     /* Notes */
@@ -1223,16 +1366,29 @@
       renderClaimPolicyNote(policyBox, activeClaimState.order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
       clearClaimError(errorBox);
+      clearClaimFieldErrors(itemsList, photoInput);
+    });
+
+    itemsList.addEventListener("change", function (ev) {
+      if (!ev || !ev.target || ev.target.type !== "checkbox") return;
+      var checkboxes = itemsList.querySelectorAll('input[type="checkbox"]');
+      var hadItemError = Array.from(checkboxes).some(function (cb) {
+        return cb.getAttribute("aria-invalid") === "true";
+      });
+      clearFieldErrorState(checkboxes, "ordersClaimError");
+      if (hadItemError) {
+        clearClaimError(errorBox);
+      }
     });
 
     photoInput.addEventListener("change", function () {
       if (!activeClaimState) return;
-      clearClaimError(errorBox);
+      clearClaimError(errorBox, photoInput);
       var incoming = photoInput.files ? Array.from(photoInput.files) : [];
       var combined = activeClaimState.files.concat(incoming);
       var checkErr = validateClaimPhotos(combined, "exchange");
       if (checkErr) {
-        showClaimError(errorBox, checkErr);
+        showClaimError(errorBox, checkErr, { invalidTargets: photoInput });
         photoInput.value = "";
         return;
       }
@@ -1245,6 +1401,7 @@
       e.preventDefault();
       if (!activeClaimState) return;
       clearClaimError(errorBox);
+      clearClaimFieldErrors(itemsList, photoInput);
 
       var order = activeClaimState.order;
       var claimType = typeSelect.value;
@@ -1253,14 +1410,15 @@
       if (!selectedItems.length) {
         showClaimError(
           errorBox,
-          tr("orders.claimSelectItem", null, "Please select at least one item from this order.")
+          tr("orders.claimSelectItem", null, "Please select at least one item from this order."),
+          { invalidTargets: itemsList.querySelectorAll('input[type="checkbox"]') }
         );
         return;
       }
 
       var photoErr = validateClaimPhotos(activeClaimState.files, claimType);
       if (photoErr) {
-        showClaimError(errorBox, photoErr);
+        showClaimError(errorBox, photoErr, { invalidTargets: photoInput });
         return;
       }
 
@@ -1337,18 +1495,30 @@
     return dlg;
   }
 
-  function showClaimError(errorBox, text) {
+  function showClaimError(errorBox, text, options) {
     if (!errorBox) return;
+    var opts = options && typeof options === "object" ? options : {};
     errorBox.textContent = text;
     errorBox.hidden = false;
-    errorBox.setAttribute("tabindex", "-1");
-    if (typeof errorBox.focus === "function") errorBox.focus();
+    var marked = false;
+    if (opts.invalidTargets) {
+      marked = setFieldErrorState(opts.invalidTargets, errorBox.id, {
+        focus: opts.focusTarget !== false
+      });
+    }
+    if (!marked || opts.focusTarget === false) {
+      errorBox.setAttribute("tabindex", "-1");
+      focusControl(errorBox);
+    }
   }
 
-  function clearClaimError(errorBox) {
+  function clearClaimError(errorBox, targets) {
     if (!errorBox) return;
     errorBox.textContent = "";
     errorBox.hidden = true;
+    if (targets) {
+      clearFieldErrorState(targets, errorBox.id);
+    }
   }
 
   function updatePhotoLabel(labelEl, claimType) {
@@ -1456,22 +1626,38 @@
       return;
     }
     listEl.hidden = false;
+    var removeLabelText = tr("orders.claimRemovePhoto", null, "Remove");
     for (var i = 0; i < state.files.length; i++) {
       (function (idx) {
         var f = state.files[idx];
+        var fileName = f.name || "Photo " + (idx + 1);
         var li = el("li", "orders-claim-photo-item");
-        li.appendChild(
-          el("span", "", (f.name || "Photo " + (idx + 1)) + " (" + formatFileSize(f.size) + ")")
-        );
-        var removeBtn = el(
-          "button",
-          "orders-claim-photo-remove",
-          tr("orders.claimRemovePhoto", null, "Remove")
-        );
+        li.appendChild(el("span", "", fileName + " (" + formatFileSize(f.size) + ")"));
+        var removeBtn = el("button", "orders-claim-photo-remove", removeLabelText);
         removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", removeLabelText + " " + fileName);
         removeBtn.addEventListener("click", function () {
           state.files.splice(idx, 1);
           renderSelectedPhotos(listEl, state);
+          var photoInput = document.getElementById("ordersClaimPhotos");
+          var statusRegion = ensureClaimPhotoStatusRegion();
+          var announcement = "Removed " + fileName;
+          var a11y = getA11y();
+          if (a11y && typeof a11y.handleListRemoval === "function") {
+            a11y.handleListRemoval({
+              listRoot: listEl,
+              itemSelector: ".orders-claim-photo-remove",
+              removedIndex: idx,
+              fallback: photoInput,
+              liveRegion: statusRegion,
+              message: announcement
+            });
+          } else {
+            var remaining = listEl.querySelectorAll(".orders-claim-photo-remove");
+            var nextFocus = remaining[idx] || remaining[idx - 1] || photoInput;
+            focusControl(nextFocus);
+            if (statusRegion) statusRegion.textContent = announcement;
+          }
         });
         li.appendChild(removeBtn);
         listEl.appendChild(li);
@@ -1573,6 +1759,14 @@
     notesInput.value = "";
     photoInput.value = "";
     clearClaimError(errorBox);
+    clearClaimFieldErrors(itemsList, photoInput);
+    var photoStatus = ensureClaimPhotoStatusRegion();
+    var a11y = getA11y();
+    if (a11y && typeof a11y.updateLiveRegion === "function") {
+      a11y.updateLiveRegion(photoStatus, "");
+    } else if (photoStatus) {
+      photoStatus.textContent = "";
+    }
     renderSelectedPhotos(photoList, activeClaimState);
     renderClaimPolicyNote(policyBox, order, typeSelect.value);
     updatePhotoLabel(photoLabel, typeSelect.value);
@@ -1668,17 +1862,16 @@
   };
 
   function clearChangeFieldInvalid(input) {
-    if (!input) return;
-    input.removeAttribute("aria-invalid");
-    if (input.getAttribute("aria-describedby") === "ordersChangeError") {
-      input.removeAttribute("aria-describedby");
-    }
+    clearFieldErrorState(input, "ordersChangeError");
   }
 
   function clearAllChangeAddressInvalid() {
-    Object.keys(CHANGE_ADDRESS_FIELD_IDS).forEach(function (key) {
-      clearChangeFieldInvalid(document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]));
-    });
+    var inputs = Object.keys(CHANGE_ADDRESS_FIELD_IDS)
+      .map(function (key) {
+        return document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]);
+      })
+      .filter(Boolean);
+    clearFieldErrorState(inputs, "ordersChangeError");
   }
 
   function validateUsShippingAddressDetailed(addr) {
@@ -2034,13 +2227,8 @@
         };
         var addrErr = validateUsShippingAddressDetailed(addr);
         if (addrErr) {
-          showClaimError(errorBox, addrErr.message);
           var invalidInput = addressInputs[addrErr.field];
-          if (invalidInput) {
-            invalidInput.setAttribute("aria-invalid", "true");
-            invalidInput.setAttribute("aria-describedby", "ordersChangeError");
-            if (typeof invalidInput.focus === "function") invalidInput.focus();
-          }
+          showClaimError(errorBox, addrErr.message, { invalidTargets: invalidInput });
           return;
         }
         payload.shipping_address = addr;
