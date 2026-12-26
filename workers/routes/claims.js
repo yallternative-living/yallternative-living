@@ -35,6 +35,19 @@ import { loadSiteSettings } from "../state/site-data.js";
 import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
+import {
+  assertPhotoRequestSize,
+  encodeValidatedPhotos,
+  isPhotoFormEntry
+} from "./photo-uploads.js";
+
+export {
+  ALLOWED_PHOTO_MIMES,
+  MAX_PHOTO_BYTES,
+  MAX_TOTAL_PHOTO_BYTES,
+  bytesToBase64,
+  detectImageMime
+} from "./photo-uploads.js";
 
 export const ORDER_CLAIM_TOKEN_PURPOSE = "order_claim";
 export const ORDER_CLAIM_TOKEN_TTL_SECONDS = 60 * 60;
@@ -43,18 +56,7 @@ export const CLAIM_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CLAIM_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
 
 export const MAX_CLAIM_PHOTOS = 3;
-export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
-export const MAX_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
-const MAX_REQUEST_BYTES = 11 * 1024 * 1024;
 const MAX_NOTES_LENGTH = 2000;
-
-export const ALLOWED_PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
-
-const MIME_EXTENSIONS = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp"
-};
 
 const CLAIM_TYPE_LABELS = {
   damaged: "Damaged item",
@@ -99,58 +101,6 @@ export function claimReference(getRandomValues) {
   return `YL-RC-${out.slice(0, 4)}-${out.slice(4, 8)}`;
 }
 
-/**
- * Inspects file magic bytes to verify JPEG, PNG, or WebP headers.
- *
- * @param {Uint8Array} bytes
- * @returns {"image/jpeg"|"image/png"|"image/webp"|null}
- */
-export function detectImageMime(bytes) {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 12) return null;
-  // JPEG: FF D8 FF
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return "image/jpeg";
-  }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return "image/png";
-  }
-  // WebP: RIFF....WEBP
-  if (
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return "image/webp";
-  }
-  return null;
-}
-
-/** Chunked Uint8Array -> base64 conversion safe for multi-megabyte buffers. */
-export function bytesToBase64(bytes) {
-  const CHUNK = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
-    binary += String.fromCharCode.apply(null, slice);
-  }
-  return btoa(binary);
-}
-
 /** Extracts bearer token from Authorization header if present. */
 function bearerToken(request) {
   const header = String(request.headers.get("Authorization") || "").trim();
@@ -164,13 +114,7 @@ function bearerToken(request) {
  * @returns {Promise<{fields: object, files: Array<File>}>}
  */
 async function parseClaimRequest(request) {
-  const contentLength = Number(request.headers.get("Content-Length") || 0);
-  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
-    throw new ClientError(
-      "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos.",
-      413
-    );
-  }
+  assertPhotoRequestSize(request);
 
   const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
@@ -185,10 +129,8 @@ async function parseClaimRequest(request) {
     for (const [key, value] of form.entries()) {
       if (typeof value === "string") {
         fields[key] = value;
-      } else if (value && typeof value.arrayBuffer === "function") {
-        if (key === "photos" || key === "photo" || key.startsWith("photo")) {
-          if (value.size > 0 || value.name) files.push(value);
-        }
+      } else if (isPhotoFormEntry(key, value)) {
+        files.push(value);
       }
     }
     return { fields, files };
@@ -214,48 +156,7 @@ async function validateAndEncodePhotos(files, claimType) {
     throw new ClientError(`You can attach up to ${MAX_CLAIM_PHOTOS} photos per claim.`, 400);
   }
 
-  let totalBytes = 0;
-  const attachments = [];
-
-  for (let i = 0; i < list.length; i++) {
-    const file = list[i];
-    const declaredMime = String(file.type || "")
-      .trim()
-      .toLowerCase();
-    if (!ALLOWED_PHOTO_MIMES.includes(declaredMime)) {
-      throw new ClientError("Photos must be JPEG, PNG, or WebP images.", 400);
-    }
-    if (typeof file.size === "number" && file.size > MAX_PHOTO_BYTES) {
-      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
-    }
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    if (bytes.length === 0) {
-      throw new ClientError("One of the uploaded photos is empty.", 400);
-    }
-    if (bytes.length > MAX_PHOTO_BYTES) {
-      throw new ClientError("Each photo must be 4 MB or smaller.", 413);
-    }
-    totalBytes += bytes.length;
-    if (totalBytes > MAX_TOTAL_PHOTO_BYTES) {
-      throw new ClientError("Total photo size must be 10 MB or smaller.", 413);
-    }
-    const detectedMime = detectImageMime(bytes);
-    if (!detectedMime || detectedMime !== declaredMime) {
-      throw new ClientError(
-        "Photo file contents did not match a valid JPEG, PNG, or WebP image.",
-        400
-      );
-    }
-    const ext = MIME_EXTENSIONS[detectedMime] || "jpg";
-    attachments.push({
-      filename: `claim-photo-${i + 1}.${ext}`,
-      content: bytesToBase64(bytes),
-      content_type: detectedMime
-    });
-  }
-
-  return attachments;
+  return encodeValidatedPhotos(list, "claim-photo");
 }
 
 /**
