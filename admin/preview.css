@@ -1107,3 +1107,55 @@ body {
   border-color: rgba(168, 36, 36, 0.4);
   color: #8c1d1d;
 }
+
+/* Mobile & coarse-pointer 44px touch targets for preview theme toggles and
+   ContentPreview section filter pills across all 8 preview templates.
+   Uses max-width: 540px (rather than 768px) inside the preview iframe because
+   Sveltia's 1280x800 desktop split-pane renders the preview iframe at ~614px
+   wide; portrait phones (375x812, 390x844, <= 540px) and all touch tablets /
+   landscape phones (pointer: coarse) receive 44px targets while desktop
+   split-pane previews with fine pointers stay at baseline dimensions. */
+@media (max-width: 540px), (pointer: coarse) {
+  .cms-preview-wrapper {
+    padding: 18px 12px 32px;
+  }
+
+  .cms-preview-toolbar {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .cms-preview-theme-switch {
+    padding: 3px;
+    gap: 4px;
+  }
+
+  .cms-preview-theme-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 16px;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+  .cms-section-tabs {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .cms-section-tab {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 14px;
+    font-size: 0.85rem;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+}

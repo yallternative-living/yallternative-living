@@ -5949,10 +5949,11 @@ assert(
     );
 
     console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
-=======
-  // 11. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
+  }
+
+  // 12. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
   //     field label reporting, non-copy filtering, and debouncing
-  console.log("--- 11. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
+  console.log("--- 12. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
   {
     const browserClaimsRules = require("../admin/copy-claims-rules.js");
     const nodeClaimsRules = require("./lib/copy-claims-rules.js");
@@ -6450,7 +6451,6 @@ assert(
     );
 
     console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
->>>>>>> origin/stitch/expand-live-cms-claims-banner-jm0-253c2767-6a26-42e2-ac28-2f786534a39a
   }
 
   console.log("==================================================");
