@@ -43,6 +43,7 @@
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
   var REVIEW_PROMPT_REPLACEMENT =
     "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
+  var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
   var USER_STORAGE_KEY = "sveltia-cms.user";
   var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
@@ -248,6 +249,180 @@
     if (dismissed && typeof schedulePostSaveRefresh === "function") {
       publishState.saveTriggered = true;
       schedulePostSaveRefresh();
+    }
+    return dismissed;
+  }
+
+  function focusValidationBanner(banner) {
+    if (!banner || banner.hidden) return false;
+    if (
+      typeof banner.setAttribute === "function" &&
+      (typeof banner.hasAttribute !== "function" || !banner.hasAttribute("tabindex"))
+    ) {
+      banner.setAttribute("tabindex", "-1");
+    }
+    if (typeof banner.scrollIntoView === "function") {
+      try {
+        banner.scrollIntoView({ block: "nearest", behavior: "auto" });
+      } catch {
+        try {
+          banner.scrollIntoView();
+        } catch {
+          // Ignore scroll failures in constrained environments.
+        }
+      }
+    }
+    if (typeof banner.focus === "function") {
+      try {
+        banner.focus({ preventScroll: true });
+      } catch {
+        try {
+          banner.focus();
+        } catch {
+          // Ignore focus failures in constrained environments.
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  var postDismissFocusGuardCleanup = null;
+
+  function armPostDismissBannerFocusGuard(banner) {
+    if (typeof postDismissFocusGuardCleanup === "function") {
+      postDismissFocusGuardCleanup();
+      postDismissFocusGuardCleanup = null;
+    }
+    if (
+      !banner ||
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function"
+    ) {
+      return;
+    }
+    var timer = null;
+    function disarm() {
+      if (timer !== null && typeof clearTimeout === "function") {
+        clearTimeout(timer);
+        timer = null;
+      }
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("pointerdown", disarm, true);
+      document.removeEventListener("keydown", disarm, true);
+      if (postDismissFocusGuardCleanup === disarm) {
+        postDismissFocusGuardCleanup = null;
+      }
+    }
+    function onFocusIn(event) {
+      var target = event && event.target;
+      if (!preSaveBannerState.active || banner.hidden) {
+        disarm();
+        return;
+      }
+      if (
+        target === banner ||
+        (typeof banner.contains === "function" && target && banner.contains(target))
+      ) {
+        return;
+      }
+      disarm();
+      focusValidationBanner(banner);
+    }
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("pointerdown", disarm, true);
+    document.addEventListener("keydown", disarm, true);
+    if (typeof setTimeout === "function") {
+      timer = setTimeout(disarm, 1000);
+    }
+    postDismissFocusGuardCleanup = disarm;
+  }
+
+  /**
+   * Auto-dismiss Sveltia's generic save-failure modal when our own preSave
+   * validator intentionally threw to abort the save and already rendered
+   * #cms-validation-banner.
+   *
+   * Double-gated on both `preSaveBannerState.suppressErrorDialog === true` and
+   * the deterministic `PRE_SAVE_BLOCKED_PREFIX` sentinel inside the open
+   * dialog so Delete Entry, Discard Changes, and genuine backend/network/auth
+   * save errors are never suppressed.
+   */
+  function dismissPreSaveErrorDialog(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return false;
+    var dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
+    var dismissed = false;
+    var hasOpenDialog = false;
+    for (var i = 0; i < dialogs.length; i++) {
+      var dlg = dialogs[i];
+      var isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
+      var isOpen = isNativeDialog
+        ? Boolean(dlg.open || dlg.hasAttribute("open"))
+        : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
+      if (!isOpen) {
+        if (dlg.dataset && dlg.dataset.ylPreSaveErrorDismissed) {
+          delete dlg.dataset.ylPreSaveErrorDismissed;
+        }
+        if (dlg.style && dlg.style.visibility === "hidden") {
+          dlg.style.visibility = "";
+        }
+        continue;
+      }
+      hasOpenDialog = true;
+      if (!preSaveBannerState.suppressErrorDialog) continue;
+      if (dlg.id === "unsaved-guard-dialog") continue;
+      var text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+      if (text.indexOf(PRE_SAVE_BLOCKED_PREFIX) === -1) continue;
+      if (dlg.dataset && dlg.dataset.ylPreSaveErrorDismissed === "1") continue;
+      var buttons = dlg.querySelectorAll("button");
+      var okBtn = null;
+      for (var b = 0; b < buttons.length; b++) {
+        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+        if (btnText === "OK") {
+          okBtn = buttons[b];
+          break;
+        }
+      }
+      if (!okBtn) continue;
+      if (dlg.dataset) dlg.dataset.ylPreSaveErrorDismissed = "1";
+      if (dlg.style) dlg.style.visibility = "hidden";
+      preSaveBannerState.suppressErrorDialog = false;
+      preSaveBannerState.pendingBannerFocus = true;
+      okBtn.click();
+      dismissed = true;
+      var stillOpenAfterClick = isNativeDialog
+        ? Boolean(dlg.open || dlg.hasAttribute("open"))
+        : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
+      if (!stillOpenAfterClick) {
+        hasOpenDialog = false;
+      }
+    }
+    if (dismissed || (preSaveBannerState.pendingBannerFocus && !hasOpenDialog)) {
+      var banner =
+        (typeof scope.getElementById === "function"
+          ? scope.getElementById("cms-validation-banner")
+          : null) ||
+        (typeof scope.querySelector === "function"
+          ? scope.querySelector("#cms-validation-banner")
+          : null) ||
+        (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+      if (!hasOpenDialog) {
+        preSaveBannerState.pendingBannerFocus = false;
+      }
+      if (banner && preSaveBannerState.active && !banner.hidden) {
+        focusValidationBanner(banner);
+        if (dismissed) {
+          armPostDismissBannerFocusGuard(banner);
+        }
+        if (!hasOpenDialog && typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(function () {
+            if (preSaveBannerState.active && !banner.hidden) {
+              focusValidationBanner(banner);
+            }
+          });
+        }
+      }
     }
     return dismissed;
   }
@@ -2828,7 +3003,8 @@
 
   var preSaveBannerState = {
     active: false,
-    route: ""
+    route: "",
+    suppressErrorDialog: false
   };
 
   function getValidationRules() {
@@ -3822,6 +3998,7 @@
       dismissBtn.setAttribute("aria-label", "Dismiss validation message");
       dismissBtn.addEventListener("click", function () {
         preSaveBannerState.active = false;
+        preSaveBannerState.suppressErrorDialog = false;
         renderValidationBanner(banner, []);
       });
       header.appendChild(dismissBtn);
@@ -3865,6 +4042,7 @@
   function clearPreSaveBannerOnEdit() {
     if (!preSaveBannerState.active) return;
     preSaveBannerState.active = false;
+    preSaveBannerState.suppressErrorDialog = false;
     syncVariantValidationBanner();
   }
 
@@ -3876,6 +4054,7 @@
     if (preSaveBannerState.active) {
       if (preSaveBannerState.route === currentHash) return;
       preSaveBannerState.active = false;
+      preSaveBannerState.suppressErrorDialog = false;
     }
     var warning = inspectProductVariantInputs(document);
     if (warning) {
@@ -3898,6 +4077,7 @@
   }
 
   function rename() {
+    dismissPreSaveErrorDialog();
     dismissSendForReviewDialog();
     syncFulfillmentLink();
     syncVariantValidationBanner();
@@ -3950,8 +4130,9 @@
 
   var scheduled = false;
   function schedule() {
-    /* Dismiss synchronously before the next paint so the review prompt never
-       flashes when Sveltia opens it after Save. */
+    /* Dismiss synchronously before the next paint so neither the pre-save
+       error modal nor the review prompt flashes when Sveltia opens it. */
+    dismissPreSaveErrorDialog();
     dismissSendForReviewDialog();
     if (scheduled) return;
     scheduled = true;
@@ -4336,17 +4517,21 @@
       if (banner) {
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
+        preSaveBannerState.suppressErrorDialog = true;
         renderValidationBanner(banner, result.errors, { dismissible: true });
+        focusValidationBanner(banner);
       }
       var summary = result.errors
         .map(function (err) {
           return (err.field ? err.field + ": " : "") + err.message;
         })
         .join(" | ");
-      var error = new Error("Save blocked — " + summary);
+      var error = new Error(PRE_SAVE_BLOCKED_PREFIX + summary);
       error.validationIssues = result.errors;
       throw error;
     }
+
+    preSaveBannerState.suppressErrorDialog = false;
 
     if (result.warnings && result.warnings.length > 0) {
       if (banner) {
@@ -4631,6 +4816,10 @@
       renameJargon: renameJargon,
       applyHelpfulTooltips: applyHelpfulTooltips,
       dismissSendForReviewDialog: dismissSendForReviewDialog,
+      dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
+      focusValidationBanner: focusValidationBanner,
+      preSaveBannerState: preSaveBannerState,
+      PRE_SAVE_BLOCKED_PREFIX: PRE_SAVE_BLOCKED_PREFIX,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
       syncFulfillmentLink: syncFulfillmentLink,
