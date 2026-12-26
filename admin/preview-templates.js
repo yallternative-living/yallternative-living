@@ -158,12 +158,14 @@
   var catalogState = {
     categories: Object.create(null),
     salesByCategory: Object.create(null),
+    bundlesById: Object.create(null),
     productsById: Object.create(null),
     loaded: false,
     loading: false,
     revision: 0
   };
   var catalogListeners = [];
+  var catalogLoadGen = 0;
 
   function initDefaultCategories() {
     var map = Object.create(null);
@@ -174,8 +176,10 @@
   }
 
   function resetCatalogData() {
+    catalogLoadGen += 1;
     catalogState.categories = initDefaultCategories();
     catalogState.salesByCategory = Object.create(null);
+    catalogState.bundlesById = Object.create(null);
     catalogState.productsById = Object.create(null);
     catalogState.loaded = false;
     catalogState.loading = false;
@@ -230,6 +234,15 @@
       });
       catalogState.salesByCategory = nextSales;
     }
+    if (Array.isArray(cfg.bundles)) {
+      var nextBundles = Object.create(null);
+      cfg.bundles.slice(0, 60).forEach(function (b) {
+        if (b && typeof b === "object" && typeof b.id === "string" && b.id.trim()) {
+          nextBundles[b.id.trim()] = b;
+        }
+      });
+      catalogState.bundlesById = nextBundles;
+    }
   }
 
   function applyProductsData(prodData) {
@@ -250,19 +263,26 @@
 
   function setCatalogData(opts) {
     if (!opts || typeof opts !== "object") return;
-    if (opts.categories || opts.sales) {
+    catalogLoadGen += 1;
+    if (
+      Array.isArray(opts.categories) ||
+      Array.isArray(opts.sales) ||
+      Array.isArray(opts.bundles)
+    ) {
       applyCatalogConfig(opts);
     }
     if (opts.products) {
       applyProductsData(opts.products);
     }
     catalogState.loaded = true;
+    catalogState.loading = false;
     notifyCatalogListeners();
   }
 
   function loadCatalogDataOnce() {
     if (catalogState.loaded || catalogState.loading) return;
     catalogState.loading = true;
+    var gen = catalogLoadGen;
 
     var fetches = [
       fetch("/assets/data/catalog-config.json", { credentials: "same-origin" })
@@ -270,7 +290,7 @@
           return res && res.ok ? res.json() : null;
         })
         .then(function (json) {
-          if (json) applyCatalogConfig(json);
+          if (gen === catalogLoadGen && json) applyCatalogConfig(json);
         })
         .catch(function () {
           /* graceful offline/test fallback */
@@ -280,7 +300,7 @@
           return res && res.ok ? res.json() : null;
         })
         .then(function (json) {
-          if (json) applyProductsData(json);
+          if (gen === catalogLoadGen && json) applyProductsData(json);
         })
         .catch(function () {
           /* graceful offline/test fallback */
@@ -288,6 +308,7 @@
     ];
 
     Promise.all(fetches).then(function () {
+      if (gen !== catalogLoadGen) return;
       catalogState.loaded = true;
       catalogState.loading = false;
       notifyCatalogListeners();
@@ -341,6 +362,11 @@
   function resolveProductById(productId) {
     if (typeof productId !== "string" || !productId.trim()) return null;
     return safeLookup(catalogState.productsById, productId.trim(), null);
+  }
+
+  function resolveBundleById(bundleId) {
+    if (typeof bundleId !== "string" || !bundleId.trim()) return null;
+    return safeLookup(catalogState.bundlesById, bundleId.trim(), null);
   }
 
   function preventLinkClick(e) {
@@ -3268,7 +3294,15 @@
 
   var QuizPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
@@ -3340,12 +3374,34 @@
                       "div",
                       { className: "cms-card-grid" },
                       opts.map(function (opt, oIdx) {
-                        var recProdCount = Array.isArray(opt.recommendedProductIds)
-                          ? opt.recommendedProductIds.length
-                          : 0;
-                        var recBundleCount = Array.isArray(opt.recommendedBundleIds)
-                          ? opt.recommendedBundleIds.length
-                          : 0;
+                        var recProdIds = Array.isArray(opt.recommendedProductIds)
+                          ? opt.recommendedProductIds
+                              .map(function (id) {
+                                return safeString(id);
+                              })
+                              .filter(Boolean)
+                          : [];
+                        var recBundleIds = Array.isArray(opt.recommendedBundleIds)
+                          ? opt.recommendedBundleIds
+                              .map(function (id) {
+                                return safeString(id);
+                              })
+                              .filter(Boolean)
+                          : [];
+                        var recProdCount = recProdIds.length;
+                        var recBundleCount = recBundleIds.length;
+                        var recProdNames = recProdIds.slice(0, 20).map(function (id) {
+                          var prod = resolveProductById(id);
+                          return prod && typeof prod.name === "string" && prod.name.trim()
+                            ? prod.name.trim()
+                            : id;
+                        });
+                        var recBundleNames = recBundleIds.slice(0, 20).map(function (id) {
+                          var bundle = resolveBundleById(id);
+                          return bundle && typeof bundle.name === "string" && bundle.name.trim()
+                            ? bundle.name.trim()
+                            : id;
+                        });
                         return h(
                           "div",
                           { className: "cms-mini-card", key: oIdx },
@@ -3358,11 +3414,29 @@
                                 "div",
                                 { className: "cms-mini-card-meta" },
                                 [
-                                  recProdCount ? recProdCount + " products" : "",
-                                  recBundleCount ? recBundleCount + " bundles" : ""
+                                  recProdCount
+                                    ? recProdCount + (recProdCount === 1 ? " product" : " products")
+                                    : "",
+                                  recBundleCount
+                                    ? recBundleCount + (recBundleCount === 1 ? " bundle" : " bundles")
+                                    : ""
                                 ]
                                   .filter(Boolean)
                                   .join(" · ")
+                              )
+                            : null,
+                          recProdNames.length
+                            ? h(
+                                "div",
+                                { className: "cms-mini-card-meta cms-quiz-rec-products" },
+                                "Products: " + recProdNames.join(", ")
+                              )
+                            : null,
+                          recBundleNames.length
+                            ? h(
+                                "div",
+                                { className: "cms-mini-card-meta cms-quiz-rec-bundles" },
+                                "Bundles: " + recBundleNames.join(", ")
                               )
                             : null
                         );
@@ -3383,7 +3457,15 @@
 
   var SocialFeedPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
@@ -3429,7 +3511,12 @@
                     var caption = safeString(post.caption, "");
                     var handle = safeString(post.handle, safeString(post.author, "@yallternativeliving"));
                     var prodId = safeString(post.productId, "");
-                    var prodDisplayName = safeString(post.productName, "");
+                    var linkedProd = prodId ? resolveProductById(prodId) : null;
+                    var catalogProdName =
+                      linkedProd && typeof linkedProd.name === "string" && linkedProd.name.trim()
+                        ? linkedProd.name.trim()
+                        : "";
+                    var prodDisplayName = safeString(post.productName, "") || catalogProdName;
                     var prodName = prodDisplayName || prodId;
                     var rawUrl = safeString(post.url, "");
                     var postLink =

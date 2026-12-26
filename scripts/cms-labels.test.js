@@ -4280,6 +4280,275 @@ assert(
         5,
         "Once all branches succeed, unchanged refs must not trigger extra /contents/ calls"
       );
+
+      // 9h. Preview bridge: merged overlays forward explicit arrays to window.YL_CMS_PREVIEWS.setCatalogData
+      const { recordSessionSave } = cmsLabels;
+      assert.strictEqual(
+        typeof recordSessionSave,
+        "function",
+        "cms-labels.js must export recordSessionSave"
+      );
+
+      invalidateValidationContext();
+      const previewCalls = [];
+      let liveBridgeProducts = [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          ingredients: ["Shea Butter"]
+        },
+        {
+          id: "old-balm",
+          name: "Old Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          ingredients: ["Beeswax"]
+        }
+      ];
+      let liveBridgeSales = [{ category: "salves", percentOff: 15, label: "Salve Sale" }];
+      let liveBridgeCategories = [{ id: "salves", label: "Salves & Balms" }];
+      let liveBridgeBundles = [
+        {
+          id: "night-ritual-set",
+          name: "Night Ritual Set",
+          productIds: ["sleep-salve", "old-balm"],
+          discountPercent: 10
+        }
+      ];
+      let bridgeRefs = [];
+      const bridgeContentsCalls = [];
+
+      const bridgeGhStore = {
+        "sveltia-cms.user": JSON.stringify({ token: "ghp_preview_bridge_token" })
+      };
+      global.window = {
+        location: { hostname: "localhost" },
+        navigator: { webdriver: false },
+        __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+        localStorage: {
+          getItem: (k) =>
+            Object.prototype.hasOwnProperty.call(bridgeGhStore, k) ? bridgeGhStore[k] : null,
+          setItem: (k, v) => {
+            bridgeGhStore[k] = String(v);
+          },
+          removeItem: (k) => {
+            delete bridgeGhStore[k];
+          }
+        },
+        YL_CMS_PREVIEWS: {
+          setCatalogData: (payload) => {
+            previewCalls.push(payload);
+          }
+        }
+      };
+      global.document = {
+        visibilityState: "visible",
+        getElementById: () => null
+      };
+
+      global.fetch = async (url) => {
+        if (url === "/assets/data/products.json") {
+          return { ok: true, status: 200, json: async () => ({ products: liveBridgeProducts }) };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              shop: { freeShippingThreshold: 40 },
+              categories: liveBridgeCategories,
+              sales: liveBridgeSales,
+              bundles: liveBridgeBundles,
+              concerns: [{ id: "sleep", name: "Sleep" }]
+            })
+          };
+        }
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(40);
+          return { ok: true, status: 200, json: async () => live[url] || {} };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => bridgeRefs };
+        }
+        if (url.includes("/actions/workflows/cms-publish.yml/runs")) {
+          return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+        }
+        if (url.includes("/contents/")) {
+          bridgeContentsCalls.push(url);
+          if (url.includes("assets/data/products/branch-potion.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "branch-potion",
+                  name: "Branch Potion",
+                  category: "potions",
+                  price: 22,
+                  inStock: true
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/products/old-balm.json")) {
+            return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+          }
+          if (url.includes("assets/data/products/sleep-salve.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "sleep-salve",
+                  name: "Sleep Salve",
+                  category: "salves",
+                  price: 18,
+                  draft: true
+                })
+              })
+            };
+          }
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      // Initial loadValidationContext pushes live arrays
+      await loadValidationContext();
+      assert.strictEqual(
+        previewCalls.length,
+        1,
+        "loadValidationContext must push initial snapshot"
+      );
+      assert(
+        Array.isArray(previewCalls[0].categories) &&
+          Array.isArray(previewCalls[0].sales) &&
+          Array.isArray(previewCalls[0].bundles) &&
+          Array.isArray(previewCalls[0].products),
+        "Snapshot must pass explicit arrays for categories, sales, bundles, and products"
+      );
+      assert.strictEqual(previewCalls[0].products.length, 2);
+      assert.strictEqual(previewCalls[0].sales.length, 1);
+      assert.strictEqual(previewCalls[0].bundles[0].name, "Night Ritual Set");
+
+      // recordSessionSave: add product, draft product, clear all sales
+      recordSessionSave("products", {
+        id: "session-oil",
+        name: "Session Shimmer Oil",
+        category: "body",
+        price: 24,
+        inStock: true
+      });
+      const afterAdd = previewCalls[previewCalls.length - 1];
+      assert(
+        afterAdd.products.some((p) => p.id === "session-oil" && p.name === "Session Shimmer Oil"),
+        "recordSessionSave product addition must push new product to previews"
+      );
+
+      recordSessionSave("products", {
+        id: "session-oil",
+        name: "Session Shimmer Oil",
+        category: "body",
+        price: 24,
+        draft: true
+      });
+      const afterDraft = previewCalls[previewCalls.length - 1];
+      assert(
+        !afterDraft.products.some((p) => p.id === "session-oil"),
+        "Drafting a product via recordSessionSave must exclude it from preview products"
+      );
+
+      recordSessionSave("storeConfig", {
+        shop: { freeShippingThreshold: 40 },
+        categories: [{ id: "salves", label: "Botanical Salves" }],
+        sales: [],
+        bundles: [
+          { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
+        ]
+      });
+      const afterConfig = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterConfig.sales,
+        [],
+        "Clearing all sales must push explicit empty sales array to previews"
+      );
+      assert.strictEqual(afterConfig.categories[0].label, "Botanical Salves");
+      assert.strictEqual(afterConfig.bundles[0].name, "Renamed Night Ritual");
+
+      // syncPendingBranchOverlayFromRefs: adds branch-potion, deletes old-balm (404), drafts sleep-salve
+      bridgeRefs = [
+        { ref: "refs/heads/cms/products/branch-potion", object: { sha: "sha-bp-1" } },
+        { ref: "refs/heads/cms/products/old-balm", object: { sha: "sha-ob-del" } },
+        { ref: "refs/heads/cms/products/sleep-salve", object: { sha: "sha-ss-draft" } }
+      ];
+      await syncPendingBranchOverlayFromRefs(bridgeRefs);
+      const afterPending = previewCalls[previewCalls.length - 1];
+      assert(
+        afterPending.products.some((p) => p.id === "branch-potion"),
+        "Pending branch product addition must appear in preview snapshot"
+      );
+      assert(
+        !afterPending.products.some((p) => p.id === "old-balm"),
+        "Pending branch 404 deletion must remove product from preview snapshot"
+      );
+      assert(
+        !afterPending.products.some((p) => p.id === "sleep-salve"),
+        "Pending branch draft: true must remove product from preview snapshot"
+      );
+
+      // Publish completion: invalidates overlays and reloads fresh live catalog into previews without /contents/ calls
+      const contentsBeforePublish = bridgeContentsCalls.length;
+      const callsBeforePublish = previewCalls.length;
+      liveBridgeProducts = [
+        {
+          id: "published-elixir",
+          name: "Published Elixir",
+          category: "potions",
+          price: 28,
+          inStock: true
+        }
+      ];
+      liveBridgeSales = [];
+      liveBridgeBundles = [
+        { id: "fresh-bundle", name: "Fresh Bundle", productIds: ["published-elixir"] }
+      ];
+      bridgeRefs = [];
+      clearPublishTimers();
+      publishState.inFlight = false;
+      publishState.mode = "publishing";
+      publishState.pendingCount = 3;
+      await refreshPublishStatus();
+      await loadValidationContext();
+      assert(
+        previewCalls.length > callsBeforePublish,
+        "Publish completion must push refreshed live catalog snapshot into previews"
+      );
+      const afterPublish = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterPublish.products.map((p) => p.id),
+        ["published-elixir"],
+        "Publish completion must replace stale session/branch overlays with fresh live products"
+      );
+      assert.strictEqual(afterPublish.bundles[0].name, "Fresh Bundle");
+      assert.strictEqual(
+        bridgeContentsCalls.length,
+        contentsBeforePublish,
+        "Publish completion reload must not fire extra GitHub /contents/ calls"
+      );
+
+      // Guard when window.YL_CMS_PREVIEWS is absent (must not throw)
+      delete global.window.YL_CMS_PREVIEWS;
+      recordSessionSave("products", {
+        id: "no-preview-obj",
+        name: "No Preview Obj",
+        category: "salves",
+        price: 12
+      });
     } finally {
       clearPublishTimers();
       publishState.mode = "idle";

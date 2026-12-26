@@ -1990,6 +1990,382 @@ runTest(
   }
 );
 
+// --- SECTION 12: LIVE OVERLAY BRIDGE & ALL SIX SUBSCRIBED PREVIEW TEMPLATES ---
+console.log("\n12. Live Overlay Bridge & All Six Subscribed Preview Templates:");
+
+runTest(
+  "QuizPreview subscribes to catalogState, resolves product and bundle names alongside counts, and resists prototype keys",
+  () => {
+    resetCatalogData();
+    const inst = new QuizPreview({
+      entry: {
+        data: {
+          title: "Apothecary Match",
+          questions: [
+            {
+              title: "Step 1",
+              options: [
+                {
+                  label: "Southern Gothic Calm",
+                  description: "Lavender & dark cedar",
+                  recommendedProductIds: ["sleep-salve", "new-cedar-balm", "toString"],
+                  recommendedBundleIds: ["night-ritual-set", "__proto__"]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    });
+
+    inst.componentDidMount();
+    const beforeVdom = inst.render();
+    const beforeText = extractText(beforeVdom);
+    assert(beforeText.includes("3 products · 2 bundles"), "Shows raw counts before catalog loads");
+    assert(
+      beforeText.includes("sleep-salve"),
+      "Falls back to raw product slug before catalog loads"
+    );
+    assert(
+      beforeText.includes("night-ritual-set"),
+      "Falls back to raw bundle slug before catalog loads"
+    );
+    assert(
+      !beforeText.includes("[Function"),
+      "Prototype keys must not resolve to Object.prototype"
+    );
+
+    const prevRev = inst.state.catalogRevision;
+    setCatalogData({
+      products: [
+        { id: "sleep-salve", name: "Magnesium Sleep Salve", price: 18 },
+        { id: "new-cedar-balm", name: "Cedar & Sage Balm", price: 20 }
+      ],
+      bundles: [{ id: "night-ritual-set", name: "Backwoods Burnout Recovery Kit" }]
+    });
+    assert(
+      inst.state.catalogRevision > prevRev,
+      "QuizPreview must update catalogRevision on setCatalogData()"
+    );
+
+    const afterVdom = inst.render();
+    const afterText = extractText(afterVdom);
+    assert(afterText.includes("Magnesium Sleep Salve"), "Resolves product name from catalogState");
+    assert(afterText.includes("Cedar & Sage Balm"), "Resolves newly added product name");
+    assert(
+      afterText.includes("Backwoods Burnout Recovery Kit"),
+      "Resolves bundle name from catalogState.bundlesById"
+    );
+    assert(
+      afterText.includes("3 products · 2 bundles"),
+      "Retains count summary alongside resolved names"
+    );
+
+    // Clearing bundles & removing a product reverts to raw slugs
+    setCatalogData({
+      products: [{ id: "sleep-salve", name: "Magnesium Sleep Salve", price: 18 }],
+      bundles: []
+    });
+    const clearedText = extractText(inst.render());
+    assert(
+      !clearedText.includes("Cedar & Sage Balm") && clearedText.includes("new-cedar-balm"),
+      "Removing a product reverts QuizPreview to raw product slug"
+    );
+    assert(
+      !clearedText.includes("Backwoods Burnout Recovery Kit") &&
+        clearedText.includes("night-ritual-set"),
+      "Clearing bundles via bundles: [] empties bundlesById and reverts QuizPreview to raw bundle slug"
+    );
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "SocialFeedPreview subscribes to catalogState and resolves missing productName (including Shop fallback link)",
+  () => {
+    resetCatalogData();
+    const inst = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "No explicit productName",
+              handle: "@yallternativeliving",
+              productId: "pending-salve",
+              url: ""
+            },
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Explicit productName preserved",
+              handle: "@yallternativeliving",
+              productId: "pending-salve",
+              productName: "Custom Override Label",
+              url: ""
+            }
+          ]
+        }
+      }
+    });
+
+    inst.componentDidMount();
+    const beforeCards = findNodesByClass(inst.render(), "cms-social-card");
+    assert(
+      extractText(beforeCards[0]).includes("pending-salve"),
+      "Falls back to raw slug before catalog resolves"
+    );
+    assert.strictEqual(
+      findNodesByClass(beforeCards[0], "cms-social-product-link").length,
+      0,
+      "Omits Shop fallback link when neither productName nor catalog entry exists"
+    );
+
+    const prevRev = inst.state.catalogRevision;
+    setCatalogData({
+      products: [{ id: "pending-salve", name: "Midnight Cedar Salve", price: 19 }]
+    });
+    assert(
+      inst.state.catalogRevision > prevRev,
+      "SocialFeedPreview must update catalogRevision on setCatalogData()"
+    );
+
+    const afterCards = findNodesByClass(inst.render(), "cms-social-card");
+    assert(
+      extractText(afterCards[0]).includes("Midnight Cedar Salve"),
+      "Resolves missing productName from catalogState.productsById"
+    );
+    const shopLinks = findNodesByClass(afterCards[0], "cms-social-product-link");
+    assert.strictEqual(
+      shopLinks.length,
+      1,
+      "Renders Shop fallback link when catalog resolves productName"
+    );
+    assert(
+      extractText(shopLinks[0]).includes("Shop Midnight Cedar Salve"),
+      "Shop fallback link uses resolved catalog product name"
+    );
+    const img0 = findNodesByType(afterCards[0], "img")[0];
+    assert.strictEqual(img0.props.alt, "Midnight Cedar Salve", "Image alt uses resolved name");
+
+    // Explicit productName still takes precedence
+    assert(
+      extractText(afterCards[1]).includes("Custom Override Label"),
+      "Explicit post.productName remains preserved"
+    );
+
+    // Deleting/drafting the product drops the resolved name and Shop link
+    setCatalogData({ products: [] });
+    const removedCards = findNodesByClass(inst.render(), "cms-social-card");
+    assert(
+      !extractText(removedCards[0]).includes("Midnight Cedar Salve") &&
+        extractText(removedCards[0]).includes("pending-salve"),
+      "Deleting/drafting product reverts SocialFeedPreview tag to raw slug"
+    );
+    assert.strictEqual(
+      findNodesByClass(removedCards[0], "cms-social-product-link").length,
+      0,
+      "Deleting/drafting product hides Shop fallback link when productName is omitted"
+    );
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "All six subscribed preview templates react to merged setCatalogData() updates (add, edit, clear sales, delete/draft)",
+  () => {
+    resetCatalogData();
+
+    const prodInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "hero-balm",
+          name: "Hero Balm",
+          category: "custom-elixirs",
+          price: 20,
+          inStock: true,
+          pairsWith: ["pending-oil"]
+        }
+      }
+    });
+    const journalInst = new JournalPreview({
+      entry: {
+        data: {
+          title: "Launch Story",
+          body: "Trying out our newest batch.",
+          featuredProductId: "pending-oil"
+        }
+      }
+    });
+    const storeInst = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "launch-bundle",
+              name: "Launch Bundle",
+              price: "",
+              discountPercent: 10,
+              productIds: ["hero-balm", "pending-oil"]
+            }
+          ]
+        }
+      }
+    });
+    const reviewsInst = new ReviewsPreview({
+      entry: {
+        data: {
+          reviews: [{ name: "Sam", rating: 5, text: "Love it", productId: "pending-oil" }]
+        }
+      }
+    });
+    const quizInst = new QuizPreview({
+      entry: {
+        data: {
+          questions: [
+            {
+              title: "Pick",
+              options: [
+                {
+                  label: "Glow",
+                  recommendedProductIds: ["pending-oil"],
+                  recommendedBundleIds: ["launch-bundle"]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    });
+    const socialInst = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [{ image: "assets/img/shimmer-oil.jpg", productId: "pending-oil", url: "" }]
+        }
+      }
+    });
+
+    const allInsts = [prodInst, journalInst, storeInst, reviewsInst, quizInst, socialInst];
+    allInsts.forEach((inst) => inst.componentDidMount());
+
+    // Before overlay push: Journal shows fallback, StoreConfig hides price
+    assert(
+      extractText(journalInst.render()).includes(
+        "Product card will display automatically on the published post."
+      ),
+      "JournalPreview shows fallback before pending product arrives"
+    );
+    assert.strictEqual(
+      findNodesByClass(storeInst.render(), "price").length,
+      0,
+      "StoreConfigPreview hides bundle price before pending product arrives"
+    );
+
+    // Push merged overlay with new product, custom category label, category sale, and bundle
+    setCatalogData({
+      categories: [{ id: "custom-elixirs", label: "Botanical Elixirs" }],
+      sales: [{ category: "custom-elixirs", percentOff: 25, label: "Elixir Flash Sale" }],
+      bundles: [{ id: "launch-bundle", name: "Fresh Launch Bundle" }],
+      products: [
+        {
+          id: "hero-balm",
+          name: "Hero Balm",
+          category: "custom-elixirs",
+          price: 20,
+          inStock: true
+        },
+        {
+          id: "pending-oil",
+          name: "Pending Shimmer Oil",
+          category: "custom-elixirs",
+          price: 30,
+          inStock: true
+        }
+      ]
+    });
+
+    const prodText = extractText(prodInst.render());
+    assert(
+      prodText.includes("Botanical Elixirs"),
+      "ProductPreview resolves pending category label"
+    );
+    assert(prodText.includes("Elixir Flash Sale"), "ProductPreview applies pending category sale");
+    assert(prodText.includes("$15.00"), "ProductPreview computes 25% off $20 => $15.00");
+    assert(prodText.includes("Pending Shimmer Oil"), "ProductPreview resolves pairsWith name");
+
+    const journalText = extractText(journalInst.render());
+    assert(
+      !journalText.includes("Product card will display automatically on the published post.") &&
+        journalText.includes("Pending Shimmer Oil"),
+      "JournalPreview renders full product card for pending product"
+    );
+
+    const storePrices = findNodesByClass(storeInst.render(), "price");
+    assert.strictEqual(storePrices.length, 1, "StoreConfigPreview computes bundle price");
+    assert.strictEqual(
+      extractText(storePrices[0]),
+      "$45.00",
+      "Bundle of $20 + $30 with 10% off computes $45.00"
+    );
+
+    assert(
+      extractText(reviewsInst.render()).includes("Pending Shimmer Oil"),
+      "ReviewsPreview resolves pending product name"
+    );
+    assert(
+      extractText(quizInst.render()).includes("Pending Shimmer Oil") &&
+        extractText(quizInst.render()).includes("Fresh Launch Bundle"),
+      "QuizPreview resolves pending product and bundle names"
+    );
+    assert(
+      extractText(socialInst.render()).includes("Shop Pending Shimmer Oil"),
+      "SocialFeedPreview resolves pending product name for Shop link"
+    );
+
+    // Clear all sales and remove pending-oil (deleted or drafted)
+    setCatalogData({
+      categories: [],
+      sales: [],
+      bundles: [],
+      products: [
+        { id: "hero-balm", name: "Hero Balm", category: "custom-elixirs", price: 20, inStock: true }
+      ]
+    });
+
+    const clearedProdText = extractText(prodInst.render());
+    assert(
+      !clearedProdText.includes("Elixir Flash Sale") && clearedProdText.includes("$20.00"),
+      "Clearing sales via sales: [] removes category sale from ProductPreview"
+    );
+    assert(
+      !clearedProdText.includes("Botanical Elixirs"),
+      "Clearing categories via categories: [] removes custom category label"
+    );
+    assert(
+      extractText(journalInst.render()).includes(
+        "Product card will display automatically on the published post."
+      ),
+      "Deleting/drafting product reverts JournalPreview to missing-product fallback"
+    );
+    assert.strictEqual(
+      findNodesByClass(storeInst.render(), "price").length,
+      0,
+      "Deleting/drafting product hides StoreConfigPreview bundle price"
+    );
+    assert(
+      !extractText(reviewsInst.render()).includes("Pending Shimmer Oil") &&
+        extractText(reviewsInst.render()).includes("pending-oil"),
+      "Deleting/drafting product reverts ReviewsPreview to raw slug"
+    );
+
+    allInsts.forEach((inst) => inst.componentWillUnmount());
+    resetCatalogData();
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
