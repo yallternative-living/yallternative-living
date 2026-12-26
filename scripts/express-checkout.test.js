@@ -1313,7 +1313,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "RACEONE"
+              discountCode: "RACEONE",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           });
 
@@ -1419,7 +1420,8 @@ async function run() {
             body: JSON.stringify({
               action: "create",
               items: [{ id: sampleProduct.id, qty: 1 }],
-              discountCode: "D1ERR1"
+              discountCode: "D1ERR1",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
             })
           }),
           env,

@@ -284,57 +284,6 @@
       } catch {
         /* ignore private-mode storage failures */
       }
-    },
-
-    workshopSpotsGiven(v) {
-      return isNum(v) || (typeof v === "string" && v.trim() !== "");
-    },
-
-    workshopSellsOnSite(w) {
-      if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
-        return false;
-      }
-      var p = +w.price;
-      var s = +w.spots;
-      return api.workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
-    },
-
-    classifyWorkshopTicket(ev, opts) {
-      var e = ev || {};
-      var o = opts || {};
-      var p = +e.price;
-      var ok = isFinite(p) && p > 0;
-      var onSite = o.requireId
-        ? Boolean(e.ticketId && ok && api.workshopSpotsGiven(e.spots))
-        : api.workshopSellsOnSite(e);
-      var s = +e.spots;
-      var intS = Number.isInteger(s) ? s : null;
-      var left = onSite
-        ? isNum(e.liveSpots)
-          ? e.liveSpots
-          : s === 0
-            ? 0
-            : o.useCms
-              ? intS
-              : null
-        : null;
-      var url = !onSite && e.ticketUrl ? (o.safeUrl || api.safeLinkUrl)(e.ticketUrl) : "";
-      return {
-        state: onSite
-          ? left === 0
-            ? "sold-out"
-            : left !== null && left <= (o.lowStock > 0 ? o.lowStock : 5)
-              ? "low-stock"
-              : "available"
-          : url
-            ? "external"
-            : "coming-soon",
-        price: p,
-        priceText: ok ? api.money(p) : "",
-        left,
-        maxQty: onSite ? (left !== null ? left : intS) : null,
-        ticketUrl: url || ""
-      };
     }
   };
 

@@ -76,6 +76,19 @@
         })()
       : null);
 
+  // Resolve shared workshop ticketing utilities (browser global from assets/js/workshop-utils.js or Node require)
+  var sharedWorkshopUtils =
+    (root && root.YL_WORKSHOP_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/workshop-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   var CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
@@ -1717,8 +1730,8 @@
   // =========================================================================
 
   function classifyPreviewWorkshopTicket(ev) {
-    if (sharedUtils && typeof sharedUtils.classifyWorkshopTicket === "function") {
-      return sharedUtils.classifyWorkshopTicket(ev, {
+    if (sharedWorkshopUtils && typeof sharedWorkshopUtils.classifyWorkshopTicket === "function") {
+      return sharedWorkshopUtils.classifyWorkshopTicket(ev, {
         useCms: true,
         lowStock: LOW_STOCK_THRESHOLD,
         safeUrl: sanitizeLinkUrl

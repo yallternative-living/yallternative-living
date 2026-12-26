@@ -90,7 +90,7 @@ const {
   TOP_PAGES
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
-const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/storefront-utils.js");
+const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -2202,7 +2202,7 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /* "Tickets available" was actually filled in: a number, or a string with
    something in it. Shared with assets/js/main.js and admin/preview-templates.js
-   via assets/js/storefront-utils.js (mirror of workers/state/tickets.js). */
+   via assets/js/workshop-utils.js (mirror of workers/state/tickets.js). */
 
 /* Folds events.json's `workshops` into `upcoming`, so everything that reads
    the calendar -- the events page, the countdown, search, Event JSON-LD, the

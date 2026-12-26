@@ -32,7 +32,12 @@
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
-  var classifyWorkshopTicket = utils.classifyWorkshopTicket;
+  var workshopUtils =
+    (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./workshop-utils.js")
+      : {});
+  var classifyWorkshopTicket = workshopUtils.classifyWorkshopTicket;
 
   var a11y =
     (typeof window !== "undefined" && window.YL_A11y) ||
