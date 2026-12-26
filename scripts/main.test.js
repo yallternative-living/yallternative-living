@@ -1178,8 +1178,8 @@ eq(
   );
 }
 
-/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
-   2026-09-01/research-K-reviews-ugc.md §3/§5). */
+/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/archive/
+   2026-09-01/research/research-K-reviews-ugc.md §3/§5). */
 assert(
   main.ratingHTML({ id: "x", rating: { value: 5, count: 3 } }) !== "",
   "ratingHTML renders at 3 reviews (the old threshold still works)"
@@ -3379,8 +3379,9 @@ assert(
   "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
 );
 assert(
-  mainJsSource.indexOf("attrEsc(safeImageSrc(post.image))") !== -1,
-  "the UGC feed image src goes through safeImageSrc"
+  mainJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
+    mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
+  "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
 /* rootAbsLink() sanitises through safeLinkUrl() and then makes the path
    root-absolute, because the modal also renders on /products/<id>.html where

@@ -75,6 +75,17 @@
   var normalizedPhraseToKey = null;
   var glossaryTermsSet = null;
 
+  /* Bounded registry of non-English strings resolved by t() / window.YL_T,
+     keyed by target language code, so dynamic UI pre-translated before DOM
+     insertion is recognized as target-language copy rather than English. */
+  var MAX_LOCALIZED_OUTPUTS = 500;
+  var localizedOutputsByLang = new Map();
+
+  /* Lookup set of active target-language dictionary phrase values, built when
+     translating into a non-English language. */
+  var activeLocalePhrasesLang = null;
+  var activeLocalePhrases = null;
+
   // Built-in hardcoded fallback list of core protected terms in case glossary is not yet loaded.
   var FALLBACK_PROTECTED_TERMS = [
     "Y'allternative Living",
@@ -477,6 +488,136 @@
   }
 
   /**
+   * Records a resolved non-English string (and its normalized form) in the
+   * bounded per-language output registry.
+   *
+   * @param {string} lang The target ISO language code.
+   * @param {string} str The resolved localized string.
+   */
+  function recordLocalizedOutput(lang, str) {
+    if (!lang || lang === "en" || typeof str !== "string") return;
+    var trimmed = str.trim();
+    if (!trimmed) return;
+    var set = localizedOutputsByLang.get(lang);
+    if (!set) {
+      set = new Set();
+      localizedOutputsByLang.set(lang, set);
+    }
+    function addBounded(val) {
+      if (!val || set.has(val)) return;
+      if (set.size >= MAX_LOCALIZED_OUTPUTS) {
+        var oldest = set.values().next().value;
+        set.delete(oldest);
+      }
+      set.add(val);
+    }
+    addBounded(trimmed);
+    var normalized = normalizeText(trimmed);
+    if (normalized && normalized !== trimmed) {
+      addBounded(normalized);
+    }
+  }
+
+  /**
+   * Builds the lookup set of active target-language phrase values from the
+   * loaded locale dictionary, excluding values identical to English.
+   *
+   * @param {string} targetLang The target ISO language code.
+   * @return {?Set<string>} The built phrase set, or null for English/unloaded.
+   */
+  function buildActiveLocalePhrases(targetLang) {
+    if (!targetLang || targetLang === "en") {
+      activeLocalePhrasesLang = null;
+      activeLocalePhrases = null;
+      return null;
+    }
+    var locales = getLocales();
+    var targetPhrases = locales && locales[targetLang] ? locales[targetLang].phrases : null;
+    if (!targetPhrases) {
+      activeLocalePhrasesLang = null;
+      activeLocalePhrases = null;
+      return null;
+    }
+    var enPhrases = locales && locales.en ? locales.en.phrases : null;
+    var set = new Set();
+    for (var key in targetPhrases) {
+      if (!Object.prototype.hasOwnProperty.call(targetPhrases, key)) continue;
+      var val = targetPhrases[key];
+      if (typeof val !== "string") continue;
+      var trimmed = val.trim();
+      if (!trimmed) continue;
+      var enVal = enPhrases && typeof enPhrases[key] === "string" ? enPhrases[key].trim() : null;
+      if (enVal && trimmed === enVal) continue;
+      set.add(trimmed);
+      var normalized = normalizeText(trimmed);
+      if (normalized && normalized !== trimmed) {
+        set.add(normalized);
+      }
+    }
+    activeLocalePhrasesLang = targetLang;
+    activeLocalePhrases = set;
+    return set;
+  }
+
+  /**
+   * Checks whether text matches a known target-language output from t() or an
+   * active target-language dictionary phrase value.
+   *
+   * @param {?string} text Candidate string to check.
+   * @param {string} targetLang The active target ISO language code.
+   * @return {boolean} True if text is known to be in targetLang.
+   */
+  function isKnownTargetText(text, targetLang) {
+    if (!text || typeof text !== "string" || !targetLang || targetLang === "en") return false;
+    var trimmed = text.trim();
+    if (!trimmed) return false;
+    var normalized = normalizeText(trimmed);
+
+    var outputs = localizedOutputsByLang.get(targetLang);
+    if (outputs && (outputs.has(trimmed) || (normalized && outputs.has(normalized)))) {
+      return true;
+    }
+
+    if (activeLocalePhrasesLang !== targetLang || !activeLocalePhrases) {
+      buildActiveLocalePhrases(targetLang);
+    }
+    if (
+      activeLocalePhrases &&
+      (activeLocalePhrases.has(trimmed) || (normalized && activeLocalePhrases.has(normalized)))
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Checks whether a node (or an ancestor) carries data-yl-localized matching
+   * the active target language for composite strings built from YL_T outputs.
+   *
+   * @param {?Node} node The DOM node or element to inspect.
+   * @param {string} targetLang The active target ISO language code.
+   * @return {boolean} True if explicitly marked localized for targetLang.
+   */
+  function isElementLocalizedFor(node, targetLang) {
+    if (!node || !targetLang || targetLang === "en") return false;
+    var curr = node.nodeType === 1 ? node : node.parentNode;
+    var body = typeof document !== "undefined" ? document.body : null;
+    var docEl = typeof document !== "undefined" ? document.documentElement : null;
+    while (curr && curr !== body && curr !== docEl) {
+      if (
+        curr.nodeType === 1 &&
+        typeof curr.getAttribute === "function" &&
+        curr.getAttribute("data-yl-localized") === targetLang
+      ) {
+        return true;
+      }
+      curr = curr.parentNode;
+    }
+    return false;
+  }
+
+  /**
    * Translates a template dictionary key and interpolates variables at composition time.
    *
    * Resolves the template phrase for `targetLang` (falling back to English), and populates
@@ -495,7 +636,14 @@
     var lang = targetLang || currentLang;
     var template = lookupByKey(key, lang);
     if (!template) return key;
-    return renderTemplate(template, vars, lang);
+    var result = renderTemplate(template, vars, lang);
+    if (lang && lang !== "en") {
+      var locales = getLocales();
+      if (locales && locales[lang] && locales[lang].phrases && locales[lang].phrases[key]) {
+        recordLocalizedOutput(lang, result);
+      }
+    }
+    return result;
   }
 
   /**
@@ -620,7 +768,7 @@
   function clearLangMarks() {
     for (var i = 0; i < langMarkedElements.length; i++) {
       var el = langMarkedElements[i];
-      if (!el || typeof el.setAttribute !== "function") continue;
+      if (!el || !el.__ylLangMarked || typeof el.setAttribute !== "function") continue;
       if (el.__ylOriginalLang === null || el.__ylOriginalLang === undefined) {
         if (typeof el.removeAttribute === "function") el.removeAttribute("lang");
       } else {
@@ -630,6 +778,7 @@
       el.__ylOriginalLang = undefined;
     }
     langMarkedElements.length = 0;
+    localizedOutputsByLang.clear();
   }
 
   /**
@@ -660,8 +809,22 @@
     });
 
     langHits.forEach(function (count, el) {
-      if (!count || typeof el.closest !== "function") return;
+      if (!count) return;
       if (langMisses.get(el)) return;
+      if (
+        el.__ylLangMarked &&
+        typeof el.getAttribute === "function" &&
+        el.getAttribute("lang") !== targetLang
+      ) {
+        if (el.__ylOriginalLang === null || el.__ylOriginalLang === undefined) {
+          if (typeof el.removeAttribute === "function") el.removeAttribute("lang");
+        } else if (typeof el.setAttribute === "function") {
+          el.setAttribute("lang", el.__ylOriginalLang);
+        }
+        el.__ylLangMarked = false;
+        el.__ylOriginalLang = undefined;
+      }
+      if (typeof el.closest !== "function") return;
       var nearest = el.closest("[lang]");
       if (nearest && nearest !== el && nearest.getAttribute("lang") !== targetLang) {
         markLang(el, targetLang);
@@ -706,13 +869,28 @@
         return;
       }
 
-      if (node.__ylOriginalText === undefined) {
-        node.__ylOriginalText = node.nodeValue !== null ? node.nodeValue : "";
+      if (targetLang === "en") {
+        if (node.__ylOriginalText !== undefined) {
+          node.nodeValue = node.__ylOriginalText;
+        }
+        return;
       }
 
-      if (targetLang === "en") {
-        node.nodeValue = node.__ylOriginalText;
-        return;
+      var textParent = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : null;
+      if (node.__ylOriginalText === undefined) {
+        var currentText = node.nodeValue !== null ? node.nodeValue : "";
+        var currentTrimmed = currentText.trim();
+        if (!currentTrimmed) {
+          return;
+        }
+        if (
+          isElementLocalizedFor(textParent, targetLang) ||
+          isKnownTargetText(currentTrimmed, targetLang)
+        ) {
+          noteLang(textParent, true);
+          return;
+        }
+        node.__ylOriginalText = currentText;
       }
 
       var raw = node.__ylOriginalText;
@@ -721,7 +899,6 @@
         return;
       }
 
-      var textParent = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : null;
       if (isProtectedTerm(trimmed)) {
         noteLang(textParent, false);
         return;
@@ -838,49 +1015,62 @@
           ? node.hasAttribute("placeholder")
           : node.placeholder !== undefined;
       if (hasPlaceholder) {
-        if (node.__ylOriginalPlaceholder === undefined) {
-          node.__ylOriginalPlaceholder =
-            (typeof node.getAttribute === "function" && node.getAttribute("placeholder")) ||
-            node.placeholder ||
-            "";
-        }
-        if (node.__ylOriginalPlaceholder) {
-          if (targetLang === "en") {
+        if (targetLang === "en") {
+          if (node.__ylOriginalPlaceholder !== undefined && node.__ylOriginalPlaceholder) {
             if (typeof node.setAttribute === "function") {
               node.setAttribute("placeholder", node.__ylOriginalPlaceholder);
             }
             node.placeholder = node.__ylOriginalPlaceholder;
+          }
+        } else {
+          var pTplKey =
+            typeof node.getAttribute === "function"
+              ? node.getAttribute("data-i18n-tpl-placeholder")
+              : null;
+          var pKey =
+            typeof node.getAttribute === "function"
+              ? node.getAttribute("data-i18n-placeholder")
+              : null;
+          var pCurrent =
+            (typeof node.getAttribute === "function" && node.getAttribute("placeholder")) ||
+            node.placeholder ||
+            "";
+          if (
+            node.__ylOriginalPlaceholder === undefined &&
+            !pTplKey &&
+            !pKey &&
+            pCurrent.trim() &&
+            (isElementLocalizedFor(node, targetLang) || isKnownTargetText(pCurrent, targetLang))
+          ) {
+            noteLang(node, true);
           } else {
-            var pOrig = node.__ylOriginalPlaceholder.trim();
-            var pTplKey =
-              typeof node.getAttribute === "function"
-                ? node.getAttribute("data-i18n-tpl-placeholder")
-                : null;
-            var pKey =
-              typeof node.getAttribute === "function"
-                ? node.getAttribute("data-i18n-placeholder")
-                : null;
-            var pTrans = pTplKey
-              ? t(pTplKey, parseI18nVars(node), targetLang)
-              : pKey
-                ? lookupByKey(pKey, targetLang)
-                : lookupPhrase(pOrig, targetLang);
-            /* t() answers with the KEY when nothing resolves. The text branch
-               above refuses that; these three wrote "tpl.whatever" straight
-               into the attribute -- heard only by a screen-reader user, which
-               is the worst place to be silently wrong (audit 2026-09-04). */
-            if (pTrans && pTrans !== pTplKey) {
-              if (typeof node.setAttribute === "function") {
-                node.setAttribute("placeholder", pTrans);
-              }
-              node.placeholder = pTrans;
-              if (pTrans !== pOrig) {
-                noteLang(node, true);
+            if (node.__ylOriginalPlaceholder === undefined) {
+              node.__ylOriginalPlaceholder = pCurrent;
+            }
+            if (node.__ylOriginalPlaceholder) {
+              var pOrig = node.__ylOriginalPlaceholder.trim();
+              var pTrans = pTplKey
+                ? t(pTplKey, parseI18nVars(node), targetLang)
+                : pKey
+                  ? lookupByKey(pKey, targetLang)
+                  : lookupPhrase(pOrig, targetLang);
+              /* t() answers with the KEY when nothing resolves. The text branch
+                 above refuses that; these three wrote "tpl.whatever" straight
+                 into the attribute -- heard only by a screen-reader user, which
+                 is the worst place to be silently wrong (audit 2026-09-04). */
+              if (pTrans && pTrans !== pTplKey) {
+                if (typeof node.setAttribute === "function") {
+                  node.setAttribute("placeholder", pTrans);
+                }
+                node.placeholder = pTrans;
+                if (pTrans !== pOrig) {
+                  noteLang(node, true);
+                } else if (hasTranslatableText(pOrig)) {
+                  noteLang(node, false);
+                }
               } else if (hasTranslatableText(pOrig)) {
                 noteLang(node, false);
               }
-            } else if (hasTranslatableText(pOrig)) {
-              noteLang(node, false);
             }
           }
         }
@@ -888,30 +1078,43 @@
 
       // 3. Aria-label attribute.
       if (typeof node.hasAttribute === "function" && node.hasAttribute("aria-label")) {
-        if (node.__ylOriginalAriaLabel === undefined) {
-          node.__ylOriginalAriaLabel = node.getAttribute("aria-label") || "";
-        }
-        if (node.__ylOriginalAriaLabel) {
-          if (targetLang === "en") {
+        if (targetLang === "en") {
+          if (node.__ylOriginalAriaLabel !== undefined && node.__ylOriginalAriaLabel) {
             node.setAttribute("aria-label", node.__ylOriginalAriaLabel);
+          }
+        } else {
+          var aTplKey = node.getAttribute("data-i18n-tpl-aria-label");
+          var aKey = node.getAttribute("data-i18n-aria-label");
+          var aCurrent = node.getAttribute("aria-label") || "";
+          if (
+            node.__ylOriginalAriaLabel === undefined &&
+            !aTplKey &&
+            !aKey &&
+            aCurrent.trim() &&
+            (isElementLocalizedFor(node, targetLang) || isKnownTargetText(aCurrent, targetLang))
+          ) {
+            noteLang(node, true);
           } else {
-            var aOrig = node.__ylOriginalAriaLabel.trim();
-            var aTplKey = node.getAttribute("data-i18n-tpl-aria-label");
-            var aKey = node.getAttribute("data-i18n-aria-label");
-            var aTrans = aTplKey
-              ? t(aTplKey, parseI18nVars(node), targetLang)
-              : aKey
-                ? lookupByKey(aKey, targetLang)
-                : lookupPhrase(aOrig, targetLang);
-            if (aTrans && aTrans !== aTplKey) {
-              node.setAttribute("aria-label", aTrans);
-              if (aTrans !== aOrig) {
-                noteLang(node, true);
+            if (node.__ylOriginalAriaLabel === undefined) {
+              node.__ylOriginalAriaLabel = aCurrent;
+            }
+            if (node.__ylOriginalAriaLabel) {
+              var aOrig = node.__ylOriginalAriaLabel.trim();
+              var aTrans = aTplKey
+                ? t(aTplKey, parseI18nVars(node), targetLang)
+                : aKey
+                  ? lookupByKey(aKey, targetLang)
+                  : lookupPhrase(aOrig, targetLang);
+              if (aTrans && aTrans !== aTplKey) {
+                node.setAttribute("aria-label", aTrans);
+                if (aTrans !== aOrig) {
+                  noteLang(node, true);
+                } else if (hasTranslatableText(aOrig)) {
+                  noteLang(node, false);
+                }
               } else if (hasTranslatableText(aOrig)) {
                 noteLang(node, false);
               }
-            } else if (hasTranslatableText(aOrig)) {
-              noteLang(node, false);
             }
           }
         }
@@ -919,30 +1122,43 @@
 
       // 4. Title attribute.
       if (typeof node.hasAttribute === "function" && node.hasAttribute("title")) {
-        if (node.__ylOriginalTitle === undefined) {
-          node.__ylOriginalTitle = node.getAttribute("title") || "";
-        }
-        if (node.__ylOriginalTitle) {
-          if (targetLang === "en") {
+        if (targetLang === "en") {
+          if (node.__ylOriginalTitle !== undefined && node.__ylOriginalTitle) {
             node.setAttribute("title", node.__ylOriginalTitle);
+          }
+        } else {
+          var tTplKey = node.getAttribute("data-i18n-tpl-title");
+          var tKey = node.getAttribute("data-i18n-title");
+          var tCurrent = node.getAttribute("title") || "";
+          if (
+            node.__ylOriginalTitle === undefined &&
+            !tTplKey &&
+            !tKey &&
+            tCurrent.trim() &&
+            (isElementLocalizedFor(node, targetLang) || isKnownTargetText(tCurrent, targetLang))
+          ) {
+            noteLang(node, true);
           } else {
-            var tOrig = node.__ylOriginalTitle.trim();
-            var tTplKey = node.getAttribute("data-i18n-tpl-title");
-            var tKey = node.getAttribute("data-i18n-title");
-            var tTrans = tTplKey
-              ? t(tTplKey, parseI18nVars(node), targetLang)
-              : tKey
-                ? lookupByKey(tKey, targetLang)
-                : lookupPhrase(tOrig, targetLang);
-            if (tTrans && tTrans !== tTplKey) {
-              node.setAttribute("title", tTrans);
-              if (tTrans !== tOrig) {
-                noteLang(node, true);
+            if (node.__ylOriginalTitle === undefined) {
+              node.__ylOriginalTitle = tCurrent;
+            }
+            if (node.__ylOriginalTitle) {
+              var tOrig = node.__ylOriginalTitle.trim();
+              var tTrans = tTplKey
+                ? t(tTplKey, parseI18nVars(node), targetLang)
+                : tKey
+                  ? lookupByKey(tKey, targetLang)
+                  : lookupPhrase(tOrig, targetLang);
+              if (tTrans && tTrans !== tTplKey) {
+                node.setAttribute("title", tTrans);
+                if (tTrans !== tOrig) {
+                  noteLang(node, true);
+                } else if (hasTranslatableText(tOrig)) {
+                  noteLang(node, false);
+                }
               } else if (hasTranslatableText(tOrig)) {
                 noteLang(node, false);
               }
-            } else if (hasTranslatableText(tOrig)) {
-              noteLang(node, false);
             }
           }
         }
@@ -951,30 +1167,43 @@
       // 5. Image alt attribute (decorative alt="" is intentionally skipped).
       var imgTag = node.tagName ? node.tagName.toUpperCase() : "";
       if (imgTag === "IMG" && typeof node.hasAttribute === "function" && node.hasAttribute("alt")) {
-        if (node.__ylOriginalAlt === undefined) {
-          node.__ylOriginalAlt = node.getAttribute("alt") || "";
-        }
-        var altOrig = node.__ylOriginalAlt.trim();
-        if (altOrig) {
-          if (targetLang === "en") {
+        if (targetLang === "en") {
+          if (node.__ylOriginalAlt !== undefined && node.__ylOriginalAlt.trim()) {
             node.setAttribute("alt", node.__ylOriginalAlt);
+          }
+        } else {
+          var altTplKey = node.getAttribute("data-i18n-tpl-alt");
+          var altKey = node.getAttribute("data-i18n-alt");
+          var altCurrent = node.getAttribute("alt") || "";
+          if (
+            node.__ylOriginalAlt === undefined &&
+            !altTplKey &&
+            !altKey &&
+            altCurrent.trim() &&
+            (isElementLocalizedFor(node, targetLang) || isKnownTargetText(altCurrent, targetLang))
+          ) {
+            noteLang(node, true);
           } else {
-            var altTplKey = node.getAttribute("data-i18n-tpl-alt");
-            var altKey = node.getAttribute("data-i18n-alt");
-            var altTrans = altTplKey
-              ? t(altTplKey, parseI18nVars(node), targetLang)
-              : altKey
-                ? lookupByKey(altKey, targetLang)
-                : lookupPhrase(altOrig, targetLang);
-            if (altTrans && altTrans !== altTplKey) {
-              node.setAttribute("alt", altTrans);
-              if (altTrans !== altOrig) {
-                noteLang(node, true);
+            if (node.__ylOriginalAlt === undefined) {
+              node.__ylOriginalAlt = altCurrent;
+            }
+            var altOrig = node.__ylOriginalAlt.trim();
+            if (altOrig) {
+              var altTrans = altTplKey
+                ? t(altTplKey, parseI18nVars(node), targetLang)
+                : altKey
+                  ? lookupByKey(altKey, targetLang)
+                  : lookupPhrase(altOrig, targetLang);
+              if (altTrans && altTrans !== altTplKey) {
+                node.setAttribute("alt", altTrans);
+                if (altTrans !== altOrig) {
+                  noteLang(node, true);
+                } else if (hasTranslatableText(altOrig)) {
+                  noteLang(node, false);
+                }
               } else if (hasTranslatableText(altOrig)) {
                 noteLang(node, false);
               }
-            } else if (hasTranslatableText(altOrig)) {
-              noteLang(node, false);
             }
           }
         }
@@ -1287,6 +1516,7 @@
          a string that had an es entry may have no ja entry. Drop them all and
          let this pass re-earn each one. */
       clearLangMarks();
+      buildActiveLocalePhrases(target);
       if (typeof document !== "undefined" && document.body) {
         translateTree(document.body, target);
       }
@@ -1736,6 +1966,8 @@
       currentLang = "en";
       isTranslating = false;
       clearLangMarks();
+      activeLocalePhrasesLang = null;
+      activeLocalePhrases = null;
       if (pendingLocalesWatch !== null) {
         try {
           clearTimeout(pendingLocalesWatch);

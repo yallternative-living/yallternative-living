@@ -21,7 +21,6 @@
  * Run: node scripts/shop-audit-fixes.browser.test.js
  */
 
-/* global window, document, getComputedStyle */
 // (inside page.evaluate callbacks, which run in the browser)
 
 const fs = require("fs");

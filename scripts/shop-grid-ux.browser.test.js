@@ -32,7 +32,6 @@
  * Run: node scripts/shop-grid-ux.browser.test.js
  */
 
-/* global window, document, getComputedStyle, location, requestAnimationFrame */
 // (inside page.evaluate callbacks, which run in the browser)
 
 const fs = require("fs");

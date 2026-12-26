@@ -9,8 +9,6 @@
  * Run: node scripts/mobile-variant-select-font-size.browser.test.js
  */
 
-/* global window, document, getComputedStyle */
-
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
