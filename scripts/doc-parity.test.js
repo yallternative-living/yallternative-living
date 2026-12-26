@@ -86,7 +86,8 @@ const liveChecks = [
   ["npm script parity", docParity.checkNpmScriptParity],
   ["CI workflow parity", docParity.checkCiWorkflowParity],
   ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
-  ["Owner alert parity", docParity.checkOwnerAlertParity]
+  ["Owner alert parity", docParity.checkOwnerAlertParity],
+  ["Development guide parity", docParity.checkDevelopmentGuideParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -428,6 +429,84 @@ test("fails vacuously-empty owner alert extraction when Section 2f has no rows",
   });
 });
 
+test("Development guide parity passes on clean fixture and rejects each retired claim", () => {
+  function seedDevGuideFixture(dir) {
+    [
+      "docs/DEVELOPMENT.md",
+      "scripts/build-site-data.js",
+      "workers/routes/contact.js",
+      "workers/routes/retention.js",
+      "assets/js/welcome.js",
+      "reviews.html",
+      "workers/state/migrations.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes with zero failures
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: each retired claim must fail naming source contract, stale token, and docs/DEVELOPMENT.md
+  const regressions = [
+    {
+      name: "hand-edit products.json instruction",
+      snippet: "\nYou can hand-edit assets/data/products.json directly to update prices.\n",
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "products.json"
+    },
+    {
+      name: "retired Gmail address",
+      snippet: "\n- Email: y.allternative.living@gmail.com\n",
+      expectedSource: "workers/routes/contact.js",
+      expectedToken: "y.allternative.living@gmail.com"
+    },
+    {
+      name: "blocked paid-Kit welcome email claim",
+      snippet: "\n**Approach A, automated email from Kit. Blocked: needs a paid Kit plan.**\n",
+      expectedSource: "workers/routes/retention.js",
+      expectedToken: "Blocked: needs a paid Kit plan"
+    },
+    {
+      name: "shop.html hosting #reviewForm",
+      snippet: "\n`shop.html` hosts `#reviewForm` below the product grid.\n",
+      expectedSource: "reviews.html",
+      expectedToken: "#reviewForm"
+    },
+    {
+      name: "orders attributed to schema v8",
+      snippet:
+        "\n**Where the data lives.** `orders` in D1 (schema v8; `workers/state/orders.js`).\n",
+      expectedSource: "workers/state/migrations.js",
+      expectedToken: "schema v8"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedDevGuideFixture(dir);
+      fs.appendFileSync(path.join(dir, "docs/DEVELOPMENT.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkDevelopmentGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/DEVELOPMENT.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -445,7 +524,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 9 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -462,7 +541,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 9 parity checks and exits
   assert.ok(
     res.stdout.includes("Worker HTTP route parity") &&
       res.stdout.includes("D1 schema parity") &&
-      res.stdout.includes("Owner alert parity"),
+      res.stdout.includes("Owner alert parity") &&
+      res.stdout.includes("Development guide parity"),
     "expected parity checks in --hygiene-only output"
   );
 });

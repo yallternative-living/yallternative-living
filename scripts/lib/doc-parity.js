@@ -1521,7 +1521,182 @@ function checkOwnerAlertParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all nine zero-dependency code-to-documentation parity checks.
+ * 10. Development guide regression parity: verifies that `docs/DEVELOPMENT.md`
+ *     does not reintroduce retired storefront claims that contradict shipped
+ *     source contracts (compiled catalog pipeline, contact email, Resend-backed
+ *     welcome codes, `reviews.html` review form, and `orders` D1 schema v9).
+ *
+ *     Reads ONLY code/HTML source contracts and `docs/DEVELOPMENT.md` (never
+ *     live CMS JSON files).
+ */
+function checkDevelopmentGuideParity(root, { ok, fail }) {
+  const docPath = "docs/DEVELOPMENT.md";
+  const buildPath = "scripts/build-site-data.js";
+  const contactPath = "workers/routes/contact.js";
+  const retentionPath = "workers/routes/retention.js";
+  const welcomeJsPath = "assets/js/welcome.js";
+  const reviewsHtmlPath = "reviews.html";
+  const migrationsPath = "workers/state/migrations.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const buildSrc = readRel(root, buildPath, { fail });
+  const contactSrc = readRel(root, contactPath, { fail });
+  const retentionSrc = readRel(root, retentionPath, { fail });
+  const welcomeJsSrc = readRel(root, welcomeJsPath, { fail });
+  const reviewsHtml = readRel(root, reviewsHtmlPath, { fail });
+  const migrationsSrc = readRel(root, migrationsPath, { fail });
+  if (
+    doc === null ||
+    buildSrc === null ||
+    contactSrc === null ||
+    retentionSrc === null ||
+    welcomeJsSrc === null ||
+    reviewsHtml === null ||
+    migrationsSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract assertions before scanning docs/DEVELOPMENT.md.
+  if (!/\bfunction\s+loadCatalog\s*\(/.test(buildSrc)) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not locate loadCatalog() in ${buildPath}`
+    );
+    return;
+  }
+  if (!/hello@yallternativeliving\.com/i.test(contactSrc)) {
+    fail(
+      `Development guide parity (${contactPath} -> ${docPath})`,
+      `could not locate hello@yallternativeliving.com in ${contactPath}`
+    );
+    return;
+  }
+  if (!/\bexport\s+async\s+function\s+handleWelcomeCode\b/.test(retentionSrc)) {
+    fail(
+      `Development guide parity (${retentionPath} -> ${docPath})`,
+      `could not locate handleWelcomeCode() in ${retentionPath}`
+    );
+    return;
+  }
+  if (!/\bid=["']reviewForm["']/.test(reviewsHtml)) {
+    fail(
+      `Development guide parity (${reviewsHtmlPath} -> ${docPath})`,
+      `could not locate #reviewForm in ${reviewsHtmlPath}`
+    );
+    return;
+  }
+  if (!/\/\/\s*v9\b[\s\S]{0,200}CREATE TABLE IF NOT EXISTS orders\b/.test(migrationsSrc)) {
+    fail(
+      `Development guide parity (${migrationsPath} -> ${docPath})`,
+      `could not locate v9 orders migration in ${migrationsPath}`
+    );
+    return;
+  }
+
+  // Normalize single line-wraps within paragraphs so multi-line claims match reliably.
+  const paragraphs = doc
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  let foundFailure = false;
+
+  // 1) Retired hand-edit instructions on compiled products.json
+  const handEditPatterns = [
+    /\b(?:hand-?edit(?:ing)?|edit(?:ing)?\s+(?:the\s+[^.;]{0,40}\s+in\s+)?)`?[^`\s.;]*products\.json`?(?:\s+(?:directly|by\s+hand))?/i,
+    /\bproducts\.json`?\s*,?\s*the\s+real,\s*canonical,\s*hand\/CMS-edited\b/i,
+    /\bproducts\.json`?\s*\(the\s+canonical\s+source,\s*editable\s+by\s+hand\b/i,
+    /\bproducts\.json`?\s*\(edit\s+directly,\s*or\s+via\s+\/admin\b/i,
+    /\bproducts\.json\s+Canonical\s+catalog[^.\n]*edit\s+directly\b/i,
+    /\bedits\s+the\s+real\s+`?[^`\s.;]*products\.json`?/i
+  ];
+  const negationPrefix = /\b(?:never|do\s+not|don't)\s+(?:hand-?edit|edit)\b/i;
+
+  for (const para of paragraphs) {
+    const sentences = para.split(/(?<=[.!?])\s+/);
+    for (const sentence of sentences) {
+      if (!/products\.json/i.test(sentence)) continue;
+      if (negationPrefix.test(sentence)) continue;
+      for (const re of handEditPatterns) {
+        const m = re.exec(sentence);
+        if (m) {
+          fail(
+            `Development guide parity (${buildPath} -> ${docPath})`,
+            `stale claim "${m[0]}" in ${docPath} contradicts loadCatalog() in ${buildPath} (compiled products.json must not be hand-edited)`
+          );
+          foundFailure = true;
+          break;
+        }
+      }
+      if (foundFailure) break;
+    }
+    if (foundFailure) break;
+  }
+
+  // 2) Retired Gmail address
+  const gmailMatch = /y\.allternative\.living@gmail\.com/i.exec(doc);
+  if (gmailMatch) {
+    fail(
+      `Development guide parity (${contactPath} -> ${docPath})`,
+      `stale email "${gmailMatch[0]}" in ${docPath} contradicts hello@yallternativeliving.com in ${contactPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 3) Retired blocked paid-Kit welcome email claim
+  const kitBlockedRe =
+    /automated\s+email\s+from\s+kit\.\s*blocked:\s*needs\s+a\s+paid\s+kit\s+plan|blocked:\s*needs\s+a\s+paid\s+kit\s+plan|automated\s+email\s+from\s+kit\.\s*blocked|kit['’]s\s+free\s+tier\s+does\s+not\s+include\s+sequences\s+or\s+visual\s+automations/i;
+  for (const para of paragraphs) {
+    const m = kitBlockedRe.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${retentionPath}, ${welcomeJsPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts POST /api/welcome-code in ${retentionPath} and ${welcomeJsPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 4) Retired shop.html Customer Reviews / #reviewForm claim
+  const shopReviewRe =
+    /`?shop\.html`?\s+has\s+a\s+"?customer\s+reviews"?\s+section|`?shop\.html`?[^.\n]{0,80}#reviewForm|#reviewForm[^.\n]{0,80}`?shop\.html`?/i;
+  for (const para of paragraphs) {
+    const m = shopReviewRe.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${reviewsHtmlPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts #reviewForm in ${reviewsHtmlPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 5) Retired D1 schema v8 attribution for orders table
+  const ordersV8Re = /\borders\b[^.\n]{0,60}\bschema\s+v8\b|\bschema\s+v8\b[^.\n]{0,60}\borders\b/i;
+  for (const para of paragraphs) {
+    const m = ordersV8Re.exec(para);
+    if (m) {
+      fail(
+        `Development guide parity (${migrationsPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts v9 orders migration in ${migrationsPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, and D1 schema v9 contracts`
+  );
+}
+
+/**
+ * Runs all ten zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -1536,6 +1711,7 @@ function runDocParityChecks(root, reporters) {
   checkCiWorkflowParity(root, reporters);
   checkBrowserAnalyticsParity(root, reporters);
   checkOwnerAlertParity(root, reporters);
+  checkDevelopmentGuideParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -1553,6 +1729,7 @@ module.exports = {
   checkCiWorkflowParity,
   checkBrowserAnalyticsParity,
   checkOwnerAlertParity,
+  checkDevelopmentGuideParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
