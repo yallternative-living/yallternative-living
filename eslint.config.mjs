@@ -5,6 +5,7 @@ export default [
   {
     ignores: [
       "node_modules/",
+      "**/.wrangler/",
       "assets/js/products-data.js",
       "assets/js/events-data.js",
       "assets/js/site-reviews-data.js",
