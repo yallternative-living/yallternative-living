@@ -126,7 +126,6 @@ var BLOCKED_PATHS = [
   "/.nvmrc",
   "/.prettierignore",
   "/.prettierrc.json",
-  "/.stylelintrc.json",
   "/run-launch-checks.command"
 ];
 

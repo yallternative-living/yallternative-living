@@ -3110,12 +3110,8 @@ function buildSiteData() {
   // -- the window.YL_SITE_REVIEWS global shop.html loads -- is generated from it
   // below. These are NEVER folded into aggregateRating JSON-LD (reserved for
   // genuine Etsy-verified ratings only).
-  try {
-    const { syncSocialFeed } = require("./sync-social-feed");
-    syncSocialFeed();
-  } catch (e) {
-    /* fallback if missing */
-  }
+  const { syncSocialFeed } = require("./sync-social-feed");
+  syncSocialFeed();
 
   const SITE_REVIEWS = readJson("assets/data/site-reviews.json").reviews || [];
   const SOCIAL_FEED = readJson("assets/data/social-feed.json");
