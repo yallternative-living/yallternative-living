@@ -132,6 +132,12 @@ const { spawnSync } = require("child_process");
    which copy is stale. Requiring it is safe -- the module only builds when it
    is the main module. */
 const build = require("./build-site-data.js");
+const {
+  templateIsSpecificEnough,
+  buildTemplateMatchers,
+  matchingTemplateKey,
+  readJsonIfPresent
+} = require("./lib/i18n-tooling.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const EXTRACTOR = path.join(__dirname, "extract-i18n-strings.js");
@@ -145,12 +151,6 @@ const MANIFEST_PATH = "assets/data/i18n-runtime-strings.json";
    Node-only unit pool; the browser half is proved by the run recorded in
    TEST_INFRA.md instead.
    --------------------------------------------------------------- */
-
-function readJsonIfPresent(rel) {
-  const p = path.isAbsolute(rel) ? rel : path.join(ROOT, rel);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, "utf8"));
-}
 
 /** camelCase slug from the first four alphabetic words of a string. */
 function slugFromText(text) {
@@ -197,59 +197,6 @@ function assignKeys(texts, existingKeys, digestFn) {
     taken.add(key);
     return { key: key, text: text };
   });
-}
-
-/**
- * True when a tpl.* template has enough literal text of its own to be worth
- * matching against. See buildTemplateMatchers for why that matters.
- */
-function templateIsSpecificEnough(template) {
-  const literal = template.replace(/\{\w+\}/g, "");
-  if (literal.replace(/\s+/g, " ").trim().length >= 8) return true;
-  /* Anchored at both ends by literal text, so it cannot swallow a sentence
-     that merely contains the connective. */
-  return !/^\{\w+\}/.test(template) && !/\{\w+\}$/.test(template);
-}
-
-/**
- * Regexes for the tpl.* phrases. Same construction as the one in
- * scripts/extract-i18n-strings.js (which is a hand-run script with no exports
- * to import): escape the literal parts, turn each {placeholder} into a capture
- * group. Without it every finished template string -- one per product, per
- * gift-card amount -- looks like untranslated copy forever.
- */
-function buildTemplateMatchers(enPhrases) {
-  const matchers = [];
-  Object.keys(enPhrases || {}).forEach(function (key) {
-    if (key.indexOf("tpl.") !== 0) return;
-    const template = enPhrases[key];
-    if (typeof template !== "string" || template.indexOf("{") === -1) return;
-    /* A template that is placeholders either side of a two-letter connective
-       matches almost anything: tpl.variantFor ("{variant} for {product}")
-       accepts "Aromatherapy mist for the threshold." and tpl.bundleVariantLabel
-       ("{product} - {variant}") accepts any sentence with an em dash. Treating
-       those as coverage hides real untranslated copy, which is the one failure
-       mode this tool must not have, so they are not used as matchers. The
-       strings they legitimately describe are labels built out of catalog atoms
-       and get skipped by isCatalogComposite instead. */
-    if (!templateIsSpecificEnough(template)) return;
-    const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = escaped.replace(/\\\{(\w+)\\\}/g, "(.+?)");
-    try {
-      matchers.push({ key: key, regex: new RegExp("^" + pattern + "$", "u") });
-    } catch {
-      /* An unbuildable pattern just means this key cannot be recognised here.
-         It still fails loud in validateDictionaryCoverage if it is truly dead. */
-    }
-  });
-  return matchers;
-}
-
-function matchingTemplateKey(matchers, text) {
-  for (let i = 0; i < matchers.length; i++) {
-    if (matchers[i].regex.test(text)) return matchers[i].key;
-  }
-  return null;
 }
 
 /** Split "A, B (C, D), E" on top-level commas only, so an INCI list inside

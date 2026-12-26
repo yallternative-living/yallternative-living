@@ -83,7 +83,14 @@ const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
    still agree. */
 const { ANALYTICS_LOADER_PATH } = require("./lib/analytics-proxy");
 const { extractJsLiterals } = require("./lib/js-literals");
+const {
+  escapeHtml,
+  truncateForMeta,
+  productImageSrc,
+  TOP_PAGES
+} = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
+const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -605,28 +612,54 @@ function loadCatalog() {
     return readJson("assets/data/products.json");
   }
   const config = readJson("assets/data/catalog-config.json");
-  const products = productFiles
-    .map(function (rel) {
-      const p = readJson(rel);
-      const fileId = path.basename(rel, ".json");
-      if (!p.id) p.id = fileId;
-      validateProductId(p.id, rel);
-      /* The file name is the id the CMS wrote; a JSON body that claims another
-         id would publish a page under a name the catalog config, cart and
-         inventory ledger cannot see. */
-      if (p.id !== fileId) {
-        throw new Error(
-          "[build] " +
-            rel +
-            ": product id " +
-            JSON.stringify(p.id) +
-            " must match the file name (" +
-            fileId +
-            "). Rename the file or fix the id."
-        );
-      }
-      return { product: p, rel: rel };
+  const allEntries = productFiles.map(function (rel) {
+    const p = readJson(rel);
+    const fileId = path.basename(rel, ".json");
+    if (!p.id) p.id = fileId;
+    validateProductId(p.id, rel);
+    /* The file name is the id the CMS wrote; a JSON body that claims another
+       id would publish a page under a name the catalog config, cart and
+       inventory ledger cannot see. */
+    if (p.id !== fileId) {
+      throw new Error(
+        "[build] " +
+          rel +
+          ": product id " +
+          JSON.stringify(p.id) +
+          " must match the file name (" +
+          fileId +
+          "). Rename the file or fix the id."
+      );
+    }
+    return { product: p, rel: rel };
+  });
+  const draftRefs = allEntries
+    .filter(function (entry) {
+      return entry.product.draft === true;
     })
+    .map(function (entry) {
+      return {
+        id: entry.product.id,
+        name: entry.product.name || entry.product.id
+      };
+    })
+    .sort(function (a, b) {
+      return String(a.id).localeCompare(String(b.id));
+    });
+  const draftRefsJson = JSON.stringify({ drafts: draftRefs }, null, 2) + "\n";
+  const draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  const existingDraftRefs = fs.existsSync(draftRefsPath)
+    ? fs.readFileSync(draftRefsPath, "utf8")
+    : "";
+  if (draftRefsJson !== existingDraftRefs) {
+    fs.writeFileSync(draftRefsPath, draftRefsJson, "utf8");
+    console.log(
+      "[build] compiled assets/data/product-draft-refs.json from " +
+        draftRefs.length +
+        " draft product files"
+    );
+  }
+  const products = allEntries
     .filter(function (entry) {
       return entry.product.draft !== true;
     })
@@ -706,24 +739,6 @@ function loadJournal(content) {
     },
     posts: posts
   };
-}
-
-function escapeHtml(s) {
-  // Escapes the full set of HTML-significant characters, not just &/</>.
-  // This runs on data pulled from assets/data/*.json (editable via the
-  // Sveltia CMS at /admin) and lands in both text nodes AND attribute
-  // values (meta content="...", href="...", og:* tags) -- so a stray
-  // unescaped `"` in, say, a product description can break out of an
-  // attribute and inject a new one (e.g. content="foo" onmouseover="...").
-  // Quotes and backticks must be escaped too, matching attrEsc() in
-  // assets/js/main.js and escapeHtml()/escapeAttr() in assets/js/cart.js.
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/`/g, "&#96;");
 }
 
 /* Serializes vars for a data-i18n-vars attribute (see the "TEMPLATES" section
@@ -1624,7 +1639,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys,
      the finished string is a literal nowhere. */
   const sourceCache = {};
   function readSource(rel) {
-    if (!Object.prototype.hasOwnProperty.call(sourceCache, rel)) {
+    if (!Object.hasOwn(sourceCache, rel)) {
       const p = path.join(ROOT, rel);
       if (fs.existsSync(p)) {
         const raw = fs.readFileSync(p, "utf8");
@@ -1744,7 +1759,7 @@ function validateDictionaryCoverage(locales, runtimeManifest, basisDoc, cmsKeys,
       }
     });
     const extra = Object.keys(phrases).filter(function (k) {
-      return !Object.prototype.hasOwnProperty.call(enPhrases, k);
+      return !Object.hasOwn(enPhrases, k);
     });
     if (missing.length) {
       /* The `auto.` prefix is minted by scripts/i18n-new-strings.js, so a run
@@ -2186,24 +2201,8 @@ function assignEventIds(events) {
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /* "Tickets available" was actually filled in: a number, or a string with
-   something in it. A blank CMS number field saves as null or "", and
-   Number(null) / Number("") are 0 -- so a workshop whose spots were not
-   typed yet sold out on the card and in checkout while the warning below
-   said "Tickets coming soon" (red team, 2026-10-09). Mirror of
-   workers/state/tickets.js spotsGiven(). */
-function workshopSpotsGiven(value) {
-  if (typeof value === "number") return true;
-  return typeof value === "string" && value.trim() !== "";
-}
-
-function workshopSellsOnSite(w) {
-  if (!w || typeof w !== "object") return false;
-  if (typeof w.ticketUrl === "string" && w.ticketUrl.trim()) return false;
-  if (!workshopSpotsGiven(w.spots)) return false;
-  const price = Number(w.price);
-  const spots = Number(w.spots);
-  return Number.isFinite(price) && price > 0 && Number.isInteger(spots) && spots >= 0;
-}
+   something in it. Shared with assets/js/main.js and admin/preview-templates.js
+   via assets/js/workshop-utils.js (mirror of workers/state/tickets.js). */
 
 /* Folds events.json's `workshops` into `upcoming`, so everything that reads
    the calendar -- the events page, the countdown, search, Event JSON-LD, the
@@ -2960,21 +2959,6 @@ function rasterImagePath(imagePath, kind) {
 }
 
 /**
- * Extracts the image path from either a legacy string entry or a paired
- * `{ photo, alt }` gallery object in `product.images`.
- *
- * @param {string|!Object|null|undefined} item Gallery entry.
- * @return {string} Trimmed image path or empty string.
- */
-function productImageSrc(item) {
-  if (typeof item === "string") return item.trim();
-  if (item && typeof item === "object" && typeof item.photo === "string") {
-    return item.photo.trim();
-  }
-  return "";
-}
-
-/**
  * Extracts editor-authored alt text from a paired `{ photo, alt }` gallery
  * entry, falling back to `fallback` when blank or when given a legacy string.
  *
@@ -2987,23 +2971,6 @@ function productImageAlt(item, fallback) {
     return item.alt.trim();
   }
   return fallback || "";
-}
-
-/* Meta descriptions are cut to <=155 characters at a word boundary.
-   Google truncates around 155-160 and the raw product blurbs run to 304, so
-   20 of them were being cut mid-word by the search engine instead (Medium
-   finding in the audit's SEO section). The visible on-page description is
-   never truncated -- only what goes into <meta>/og:/twitter: tags. */
-function truncateForMeta(text, maxLen) {
-  const limit = maxLen || 155;
-  const clean = String(text == null ? "" : text)
-    .replace(/\s+/g, " ")
-    .trim();
-  if (clean.length <= limit) return clean;
-  const slice = clean.slice(0, limit - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
-  return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
 }
 
 let PRODUCTS_BY_ID = {};
@@ -6913,24 +6880,7 @@ function buildSiteData() {
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   const FOOTER_RE = /<footer class="site-footer">[\s\S]*?<\/footer>/;
 
-  [
-    "index.html",
-    "shop.html",
-    "about.html",
-    "contact.html",
-    "events.html",
-    "faq.html",
-    "privacy.html",
-    "terms.html",
-    "policies.html",
-    "404.html",
-    "thank-you.html",
-    "welcome.html",
-    "journal.html",
-    "reviews.html",
-    "orders.html",
-    "safety.html"
-  ].forEach(function (page) {
+  TOP_PAGES.forEach(function (page) {
     const filePath = path.join(ROOT, page);
     if (!fs.existsSync(filePath)) return;
     let html;
@@ -7136,7 +7086,7 @@ function buildSiteData() {
   const gitDateCache = {};
   function gitLastModified(file) {
     if (!historyComplete) return "";
-    if (Object.prototype.hasOwnProperty.call(gitDateCache, file)) return gitDateCache[file];
+    if (Object.hasOwn(gitDateCache, file)) return gitDateCache[file];
     let out;
     try {
       out = require("child_process")

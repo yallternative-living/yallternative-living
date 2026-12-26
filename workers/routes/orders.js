@@ -52,7 +52,7 @@
  * answer 404 and the page shows the contact hand-off instead of a form.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import { ClientError, bearerToken, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -278,12 +278,10 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }
 
   const queryToken = new URL(request.url).searchParams.get("token") || "";
-  const authHeader = request.headers.get("Authorization") || "";
-  const bearerMatch = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
-  const bearerToken = bearerMatch ? bearerMatch[1] : "";
+  const headerToken = bearerToken(request);
 
   const usingMagicLink = queryToken.length > 0;
-  const token = usingMagicLink ? queryToken : bearerToken;
+  const token = usingMagicLink ? queryToken : headerToken;
   const purpose = usingMagicLink ? ORDERS_TOKEN_PURPOSE : ORDERS_SESSION_PURPOSE;
   const check = await verifyToken(config.signingSecret, token, { purpose });
   // One message for every refusal: expired, tampered, wrong purpose, a points

@@ -370,13 +370,6 @@
     }
   }
 
-  if (typeof fetch !== "function") {
-    /* No fetch (a very old browser): the shared CMS code is the only thing this
-       page can honestly offer. */
-    showFallbackOrNothing();
-    return;
-  }
-
   if (tokenFromUrl) {
     claimWithToken(tokenFromUrl);
   } else if (EMAIL_RE.test(emailFromUrl)) {

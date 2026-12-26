@@ -18,7 +18,7 @@
     var container = toolbar.closest ? toolbar.closest(".contact-faq") : toolbar.parentNode;
     if (!container) return;
 
-    var blocks = Array.prototype.slice.call(container.querySelectorAll('[id^="faq-"]'));
+    var blocks = Array.from(container.querySelectorAll('[id^="faq-"]'));
     if (!blocks.length) return;
 
     var items = blocks.map(function (el) {
@@ -35,7 +35,7 @@
     var countEl = byId("faqFilterCount");
     var emptyEl = byId("faqEmptyState");
     var resetBtn = byId("faqResetBtn");
-    var pills = Array.prototype.slice.call(toolbar.querySelectorAll("[data-faq-filter]"));
+    var pills = Array.from(toolbar.querySelectorAll("[data-faq-filter]"));
 
     var activeCategory = "all";
     var query = "";

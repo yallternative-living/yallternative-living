@@ -27,47 +27,11 @@ var { execSync } = require("child_process");
    below has to know about them -- and the CSP checks further down assert that
    NO Umami host is allow-listed precisely because these paths exist. */
 var analyticsProxy = require("./lib/analytics-proxy");
+var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 
-/* Mirrors escapeHtml() in scripts/build-site-data.js -- this check
-   independently re-derives the expected FAQ HTML and diffs it against
-   what build-data actually wrote, so the two escaping implementations
-   must stay in lockstep or every FAQ answer with an apostrophe "fails". */
-function escapeHtml(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/`/g, "&#96;");
-}
-
 var ROOT = path.join(__dirname, "..");
-var PAGES = [
-  "index.html",
-  "shop.html",
-  "about.html",
-  "contact.html",
-  "events.html",
-  "faq.html",
-  "privacy.html",
-  "terms.html",
-  "policies.html",
-  "404.html",
-  "thank-you.html",
-  "welcome.html",
-  "journal.html",
-  "reviews.html",
-  // The unified passwordless order history + single-order receipt lookup.
-  // Noindexed and absent from sitemap.xml, but it ships every piece of chrome
-  // the other pages do.
-  "orders.html",
-  // The MoCRA adverse-event page. It ships the same chrome as every other
-  // top-level page (Tawk block, search modal, footer, Umami marker), so it
-  // belongs in this list or none of those assertions would ever see it.
-  "safety.html"
-];
+var PAGES = TOP_PAGES;
 
 /* The generated pages: one products/<id>.html per product and one
    journal/<slug>.html per published post. Both directories are built by
@@ -4535,11 +4499,16 @@ section("Draft products exclusion & stale product page pruning");
 
   var publishedProductIds = [];
   var draftProductIds = [];
+  var expectedDraftRefs = [];
   allProductIds.forEach(function (id) {
     try {
       var parsed = JSON.parse(fs.readFileSync(path.join(productsDataDir, id + ".json"), "utf8"));
       if (parsed && parsed.draft === true) {
         draftProductIds.push(id);
+        expectedDraftRefs.push({
+          id: parsed.id || id,
+          name: parsed.name || parsed.id || id
+        });
       } else {
         publishedProductIds.push(id);
       }
@@ -4547,6 +4516,57 @@ section("Draft products exclusion & stale product page pruning");
       publishedProductIds.push(id);
     }
   });
+  expectedDraftRefs.sort(function (a, b) {
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  var draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  if (!fs.existsSync(draftRefsPath)) {
+    fail(
+      "assets/data/product-draft-refs.json is missing",
+      "re-run npm run build-data to generate the CMS draft product index"
+    );
+  } else {
+    try {
+      var draftRefsParsed = JSON.parse(fs.readFileSync(draftRefsPath, "utf8"));
+      var actualDrafts =
+        draftRefsParsed && Array.isArray(draftRefsParsed.drafts) ? draftRefsParsed.drafts : null;
+      if (!actualDrafts) {
+        fail(
+          "assets/data/product-draft-refs.json must have a top-level drafts array",
+          "re-run npm run build-data"
+        );
+      } else {
+        var extraKeyEntry = actualDrafts.find(function (entry) {
+          if (!entry || typeof entry !== "object") return true;
+          var keys = Object.keys(entry).sort();
+          return keys.length !== 2 || keys[0] !== "id" || keys[1] !== "name";
+        });
+        if (extraKeyEntry) {
+          fail(
+            "assets/data/product-draft-refs.json entries must contain only id and name",
+            JSON.stringify(extraKeyEntry)
+          );
+        } else if (JSON.stringify(actualDrafts) !== JSON.stringify(expectedDraftRefs)) {
+          fail(
+            "assets/data/product-draft-refs.json disagrees with draft === true files in assets/data/products/*.json",
+            "expected=" +
+              JSON.stringify(expectedDraftRefs) +
+              ", actual=" +
+              JSON.stringify(actualDrafts)
+          );
+        } else {
+          ok(
+            "assets/data/product-draft-refs.json matches the " +
+              expectedDraftRefs.length +
+              " drafted product file(s) with minimal { id, name } entries"
+          );
+        }
+      }
+    } catch (e) {
+      fail("assets/data/product-draft-refs.json is invalid JSON", e.message);
+    }
+  }
 
   var publishedSet = new Set(publishedProductIds);
   var compiledIds = PRODUCTS.map(function (p) {
@@ -5131,7 +5151,7 @@ section("Square SKUs (register) each map to exactly one product");
   var aliasCount = 0;
   var problems = 0;
   squareEntries.forEach(function (e) {
-    if (!e || !Object.prototype.hasOwnProperty.call(e, "squareSkus")) return;
+    if (!e || !Object.hasOwn(e, "squareSkus")) return;
     if (!Array.isArray(e.squareSkus)) {
       fail(e.id + ": squareSkus must be a list of strings", JSON.stringify(e.squareSkus));
       problems++;
@@ -7077,7 +7097,7 @@ section("Form hygiene: all interactive form controls carry name attributes");
     }
     function hasName(tag) {
       var attrs = tagAttributes(tag);
-      return Object.prototype.hasOwnProperty.call(attrs, "name") && attrs.name.trim() !== "";
+      return Object.hasOwn(attrs, "name") && attrs.name.trim() !== "";
     }
     /* The rule's own subject, checked before it is trusted with the site. */
     if (

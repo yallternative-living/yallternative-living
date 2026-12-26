@@ -272,6 +272,7 @@ import {
 } from "./routes/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
+  hasPromoRedemptionCap,
   isPromoExhaustedInD1,
   releasePromoRedemption,
   reservePromoRedemption
@@ -2099,7 +2100,7 @@ const ROUTES = {
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
-  // `hasOwnProperty(ROUTES, route)`, so a route missing from this table 404s
+  // `Object.hasOwn(ROUTES, route)`, so a route missing from this table 404s
   // before any method branch runs -- which is exactly what happened to
   // /unfulfilled-orders between 2026-09-15 and 2026-09-16: the handler
   // existed, the GET branch existed, and the dashboard still got a 404,
@@ -3080,7 +3081,9 @@ async function handleCheckout(request, env, ctx, origin) {
       // does not increment promotion_code.times_redeemed on discounts[0][coupon]).
       let promoReservedInD1 = false;
       if (activeGiftCardRedemptions.length > 0 && promoCodeMeta && env.STATE_DB) {
+        const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
         let promoRes = { ok: true };
+        let promoErrored = false;
         try {
           promoRes = await reservePromoRedemption(env.STATE_DB, {
             sessionId: session.id,
@@ -3093,7 +3096,11 @@ async function handleCheckout(request, env, ctx, origin) {
             stripeCouponTimesRedeemed: promoCodeMeta.stripeCouponTimesRedeemed
           });
         } catch (promoErr) {
+          promoErrored = true;
           console.error("checkout: D1 promo_redemptions reserve failed:", promoErr);
+          if (promoHasCap) {
+            promoRes = { ok: false, reason: "unavailable" };
+          }
         }
         if (!promoRes.ok) {
           await unwindRefusedSession(env, session.id, appliedGiftCardCouponId);
@@ -3102,11 +3109,18 @@ async function handleCheckout(request, env, ctx, origin) {
           } catch (unwindErr) {
             console.error(`Promo unwind: releasing inventory for ${session.id} threw:`, unwindErr);
           }
+          if (promoRes.reason === "unavailable") {
+            throw new ClientError(PROMO_COPY.unavailable, 503, {
+              promo: { code: promoCodeMeta.code, applied: false, reason: "unavailable" }
+            });
+          }
           throw new ClientError(PROMO_COPY.expired, 400, {
             promo: { code: promoCodeMeta.code, applied: false, reason: "expired" }
           });
         }
-        promoReservedInD1 = true;
+        if (!promoErrored) {
+          promoReservedInD1 = true;
+        }
       }
 
       // Take the holds LAST, against the session that now exists, in
@@ -3520,6 +3534,19 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
       throw new ClientError("We currently ship physical orders within the United States only.", 400);
     }
+    if (
+      action === "create" &&
+      hasPhysicalItems &&
+      (!shippingAddress ||
+        shippingAddress.country !== "US" ||
+        !shippingAddress.state ||
+        !shippingAddress.postal_code)
+    ) {
+      throw new ClientError(
+        "A complete US shipping address (state and ZIP code) is required for express checkout.",
+        400
+      );
+    }
 
     const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
     const flatShippingRateCents = 1000;
@@ -3787,17 +3814,32 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     let taxCents = 0;
     let taxCalculationId = null;
     const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
-    if (taxEnabled && taxAddress && taxAddress.country) {
-      const taxCalc = await calculateExpressTax(
-        env,
-        lineItems,
-        totalGoodsDiscountCents,
-        chargeShippingCents,
-        taxAddress,
-        hasPhysicalItems ? "shipping" : "billing"
+    if (taxEnabled) {
+      const hasRequiredTaxAddress = Boolean(
+        taxAddress &&
+          taxAddress.country &&
+          (taxAddress.country !== "US" || taxAddress.postal_code)
       );
-      taxCents = taxCalc.taxCents;
-      taxCalculationId = taxCalc.calculationId;
+      if (action === "create" && !hasRequiredTaxAddress) {
+        throw new ClientError(
+          hasPhysicalItems
+            ? "A valid US shipping address with ZIP code is required to calculate sales tax."
+            : "A valid billing address is required to calculate sales tax.",
+          400
+        );
+      }
+      if (taxAddress && taxAddress.country) {
+        const taxCalc = await calculateExpressTax(
+          env,
+          lineItems,
+          totalGoodsDiscountCents,
+          chargeShippingCents,
+          taxAddress,
+          hasPhysicalItems ? "shipping" : "billing"
+        );
+        taxCents = taxCalc.taxCents;
+        taxCalculationId = taxCalc.calculationId;
+      }
     }
 
     const amountCents =
@@ -3914,7 +3956,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
     let promoReservedInD1 = false;
     if (promoCodeMeta && env && env.STATE_DB) {
+      const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
       let promoRes = { ok: true };
+      let promoErrored = false;
       try {
         promoRes = await reservePromoRedemption(env.STATE_DB, {
           sessionId: pi.id,
@@ -3927,16 +3971,27 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           stripeCouponTimesRedeemed: promoCodeMeta.stripeCouponTimesRedeemed
         });
       } catch (promoErr) {
+        promoErrored = true;
         console.error("express-checkout: D1 promo_redemptions reserve failed:", promoErr);
+        if (promoHasCap) {
+          promoRes = { ok: false, reason: "unavailable" };
+        }
       }
       if (!promoRes.ok) {
         await cancelPaymentIntent(env, pi.id).catch(() => {});
         await releaseInventoryForSession({ id: pi.id }, env, "promo-unwind").catch(() => {});
+        if (promoRes.reason === "unavailable") {
+          throw new ClientError(PROMO_COPY.unavailable, 503, {
+            promo: { code: promoCodeMeta.code, applied: false, reason: "unavailable" }
+          });
+        }
         throw new ClientError(PROMO_COPY.expired, 400, {
           promo: { code: promoCodeMeta.code, applied: false, reason: "expired" }
         });
       }
-      promoReservedInD1 = true;
+      if (!promoErrored) {
+        promoReservedInD1 = true;
+      }
     }
 
     if (activeGiftCardRedemptions.length > 0) {
@@ -4024,7 +4079,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const known = route === "/checkout" || Object.prototype.hasOwnProperty.call(ROUTES, route);
+    const known = route === "/checkout" || Object.hasOwn(ROUTES, route);
 
     if (request.method === "OPTIONS") {
       // Preflight for a route that does not exist still gets a CORS answer;

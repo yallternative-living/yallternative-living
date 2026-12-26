@@ -687,13 +687,13 @@
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
-    ? Array.prototype.slice.call(workspace.querySelectorAll('[role="tab"]'))
+    ? Array.from(workspace.querySelectorAll('[role="tab"]'))
     : [];
   var chipButtons = statusChipsWrap
-    ? Array.prototype.slice.call(statusChipsWrap.querySelectorAll("[data-status-filter]"))
+    ? Array.from(statusChipsWrap.querySelectorAll("[data-status-filter]"))
     : [];
   var inventoryChipButtons = inventoryChipsWrap
-    ? Array.prototype.slice.call(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
+    ? Array.from(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
@@ -1790,7 +1790,7 @@
       var form = tr.querySelector("form");
       var input = tr.querySelector('input[name="onHand"]');
       var saveBtn = tr.querySelector(".inventory-save-btn");
-      var stepBtns = Array.prototype.slice.call(tr.querySelectorAll(".inventory-step-btn"));
+      var stepBtns = Array.from(tr.querySelectorAll(".inventory-step-btn"));
       var feedbackEl = tr.querySelector(".inventory-row-feedback");
       var availableBadge = tr.querySelector(".inventory-available-badge");
       var updatedCell = tr.querySelector(".inventory-updated");
