@@ -6485,6 +6485,7 @@
     if (!bundlesList) return;
     if (!data.bundles || !data.bundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -6501,11 +6502,25 @@
 
     if (!filteredBundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
     if (bundlesSection) bundlesSection.style.display = "";
+    var bundleSig = filteredBundles
+      .map(function (b) {
+        return b.id;
+      })
+      .join("|");
+    if (
+      bundlesList.getAttribute("data-yl-bundles") === bundleSig &&
+      bundlesList.children &&
+      bundlesList.children.length === filteredBundles.length
+    ) {
+      return;
+    }
     bundlesList.innerHTML = bundlesHTML(filteredBundles, pMap);
+    bundlesList.setAttribute("data-yl-bundles", bundleSig);
     wireReveal(bundlesList);
   }
 
@@ -9077,6 +9092,7 @@
             .join("");
 
         scentSelect.addEventListener("change", function () {
+          if (scentSelect.value === state.scent) return;
           state.scent = scentSelect.value;
           renderFromUser();
         });
@@ -9087,6 +9103,218 @@
     // render after that was triggered by a deliberate filter/sort click,
     // well after LCP, so it should always load lazily.
     var isFirstRender = true;
+    var cardCache = new Map();
+    var noResultsEl = null;
+
+    function getNoResultsEl() {
+      if (noResultsEl) return noResultsEl;
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        return null;
+      }
+      var wrap = document.createElement("div");
+      wrap.innerHTML =
+        '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--whiskey);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
+        '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
+        '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
+        "</div>";
+      noResultsEl = wrap.firstElementChild;
+      return noResultsEl;
+    }
+
+    function canReconcileGrid(container) {
+      return (
+        !!container &&
+        typeof container.insertBefore === "function" &&
+        typeof container.removeChild === "function" &&
+        typeof document !== "undefined" &&
+        typeof document.createDocumentFragment === "function" &&
+        typeof document.createElement === "function"
+      );
+    }
+
+    function seedCardCacheFromStatic(container, products) {
+      if (!canReconcileGrid(container) || !canHydrateStaticCards(container, products)) {
+        return false;
+      }
+      hydrateStaticCards(container, products);
+      directStaticCards(container).forEach(function (card) {
+        var id = card.getAttribute("data-id");
+        if (id) cardCache.set(id, card);
+      });
+      return true;
+    }
+
+    function getOrCreateCardNode(p, eager) {
+      var cached = cardCache.get(p.id);
+      if (cached) return cached;
+      var tpl = document.createElement("div");
+      tpl.innerHTML = cardHTML(p, { eager: eager });
+      var node = tpl.firstElementChild;
+      if (node) cardCache.set(p.id, node);
+      return node;
+    }
+
+    function clearGridChildren(container) {
+      while (container.firstChild) {
+        container.removeChild(container.firstChild);
+      }
+    }
+
+    function showNoResultsInGrid(container) {
+      if (!canReconcileGrid(container)) {
+        renderCards(container, []);
+        return;
+      }
+      var panel = getNoResultsEl();
+      if (!panel) {
+        renderCards(container, []);
+        return;
+      }
+      if (
+        container.children &&
+        container.children.length === 1 &&
+        container.firstElementChild === panel
+      ) {
+        return;
+      }
+      clearGridChildren(container);
+      container.appendChild(panel);
+    }
+
+    function syncReattachedCardState(cards, pMap) {
+      if (!cards.length) return;
+      var compareIds = getCompareIds();
+      var wishList = getWishlist();
+      var wishIds = new Set();
+      for (var w = 0; w < wishList.length; w++) {
+        var entry = wishList[w];
+        if (typeof entry === "string") wishIds.add(entry.split("::")[0]);
+        else if (entry && entry.id) wishIds.add(entry.id);
+      }
+      var needWishSync = false;
+      for (var i = 0; i < cards.length; i++) {
+        var card = cards[i];
+        var id = card.getAttribute("data-id");
+        var p = pMap && id ? pMap.get(id) : null;
+        if (p) {
+          var cBtn = card.querySelector(".card-compare-btn");
+          if (cBtn) {
+            var cmp = compareIds.indexOf(p.id) !== -1;
+            var wasCmp = cBtn.classList.contains("is-comparing");
+            if (cmp !== wasCmp) {
+              cBtn.classList.toggle("is-comparing", cmp);
+              cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
+              cBtn.setAttribute(
+                "aria-label",
+                cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
+              );
+              var cSpan = cBtn.querySelector("span");
+              if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
+            }
+          }
+        }
+        var wBtn = card.querySelector(".wish-btn[data-id]");
+        if (wBtn) {
+          var hasWish = wishIds.has(id);
+          if (hasWish || wBtn.classList.contains("active")) {
+            var active = isWished(id, getActiveVariantForWishBtn(wBtn));
+            if (active !== wBtn.classList.contains("active")) {
+              needWishSync = true;
+            }
+          }
+        }
+      }
+      if (needWishSync) syncWishButtons();
+    }
+
+    function reconcileShopGrid(container, products, opts) {
+      opts = opts || {};
+      if (!canReconcileGrid(container)) {
+        if (opts.medicalOnly) {
+          container.innerHTML = "";
+        } else {
+          renderCards(container, products, { eagerFirst: opts.eagerFirst });
+        }
+        return;
+      }
+      if (opts.medicalOnly) {
+        clearGridChildren(container);
+        return;
+      }
+      if (!products || !products.length) {
+        showNoResultsInGrid(container);
+        return;
+      }
+      var eagerFirst = opts.eagerFirst === true;
+      var desired = [];
+      var desiredSet = new Set();
+      for (var i = 0; i < products.length; i++) {
+        var node = getOrCreateCardNode(products[i], eagerFirst && i < EAGER_CARD_COUNT);
+        if (node) {
+          desired.push(node);
+          desiredSet.add(node);
+        }
+      }
+      // Remove any non-matching cards, bundle tiles, or empty-state nodes without
+      // destroying cached product card elements held in cardCache.
+      var child = container.firstChild;
+      while (child) {
+        var next = child.nextSibling;
+        if (!desiredSet.has(child)) {
+          container.removeChild(child);
+        }
+        child = next;
+      }
+      var reattached = [];
+      var children = container.children;
+      for (var idx = 0; idx < desired.length; idx++) {
+        var want = desired[idx];
+        var current = children[idx];
+        if (current === want) continue;
+        if (!current) {
+          var tailFrag = document.createDocumentFragment();
+          for (var j = idx; j < desired.length; j++) {
+            var tailNode = desired[j];
+            if (tailNode.parentNode !== container) reattached.push(tailNode);
+            tailFrag.appendChild(tailNode);
+          }
+          container.appendChild(tailFrag);
+          break;
+        }
+        if (want.parentNode !== container) {
+          var batchFrag = document.createDocumentFragment();
+          while (
+            idx < desired.length &&
+            desired[idx] !== current &&
+            desired[idx].parentNode !== container
+          ) {
+            reattached.push(desired[idx]);
+            batchFrag.appendChild(desired[idx]);
+            idx++;
+          }
+          container.insertBefore(batchFrag, current);
+          idx--;
+          continue;
+        }
+        container.insertBefore(want, current);
+      }
+      if (reattached.length) {
+        syncReattachedCardState(reattached, opts.pMap);
+        var needsReveal = false;
+        for (var r = 0; r < reattached.length; r++) {
+          if (
+            reattached[r].classList.contains("reveal") &&
+            !reattached[r].classList.contains("in")
+          ) {
+            needsReveal = true;
+            break;
+          }
+        }
+        if (needsReveal) wireReveal(container, false);
+      }
+    }
 
     // 2-Tier FLIR-Style Semantic & Intent Search Ontology
     var STOPWORDS = new Set([
@@ -9742,6 +9970,10 @@
          catalogue that is never coming. */
       if (grid && grid.classList) grid.classList.toggle("yl-grid-answered", medicalOnly);
 
+      if (isFirstRender) {
+        seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
+      }
+
       if (state.filter === "gift-sets") {
         var filteredBundles = filterBundlesList(
           window.YL_PRODUCTS.bundles,
@@ -9778,8 +10010,9 @@
         } else {
           /* Nothing was drawn here, so the empty grid went on shimmering
              like a page still loading (live audit 2026-12-11). */
-          renderCards(grid, []);
+          showNoResultsInGrid(grid);
         }
+        isFirstRender = false;
         state.lastResultCount = filteredBundles.length;
 
         if (bundlesSection) bundlesSection.style.display = "none";
@@ -9854,29 +10087,11 @@
           sortedProducts = sortProducts(matchedProds, state.sort);
         }
 
-        if (medicalOnly) {
-          /* Zero tiles, and NOT the "No Apothecary Items Found" panel: that
-             panel is the right answer to a search that failed, and this search
-             did not fail. It was answered, by the note directly above the
-             empty grid. matchesQuery() has already returned nothing for every
-             product, so this branch exists for the grid markup, not the list. */
-          grid.innerHTML = "";
-        } else if (
-          isFirstRender &&
-          state.filter === "all" &&
-          state.concern === "all" &&
-          state.scent === "all" &&
-          !state.tags.length &&
-          !state.excl.length &&
-          !state.inStock &&
-          !q &&
-          (!state.sort || state.sort === "featured" || state.sort === "default") &&
-          canHydrateStaticCards(grid, sortedProducts)
-        ) {
-          hydrateStaticCards(grid, sortedProducts);
-        } else {
-          renderCards(grid, sortedProducts, { eagerFirst: isFirstRender });
-        }
+        reconcileShopGrid(grid, sortedProducts, {
+          eagerFirst: isFirstRender,
+          medicalOnly: medicalOnly,
+          pMap: pMap
+        });
         isFirstRender = false;
         state.lastResultCount = sortedProducts.length;
 
@@ -9977,6 +10192,7 @@
 
     function anchorResults() {
       if (!grid || typeof grid.getBoundingClientRect !== "function") return;
+      if (typeof window !== "undefined" && window.scrollY <= 0) return;
       var stack = stickyStackBottom();
       if (grid.getBoundingClientRect().top >= stack) return;
       var chips = byId("shopActiveFilters");
@@ -10168,7 +10384,9 @@
     row.addEventListener("click", function (e) {
       var btn = e.target.closest(".filter-pill");
       if (!btn) return;
-      state.filter = btn.getAttribute("data-filter");
+      var nextFilter = btn.getAttribute("data-filter");
+      if (nextFilter === state.filter) return;
+      state.filter = nextFilter;
       syncBtns(row, "data-filter", [state.filter]);
       renderFromUser();
     });
@@ -10177,7 +10395,9 @@
       concernRow.addEventListener("click", function (e) {
         var btn = e.target.closest(".concern-pill");
         if (!btn) return;
-        state.concern = btn.getAttribute("data-concern");
+        var nextConcern = btn.getAttribute("data-concern");
+        if (nextConcern === state.concern) return;
+        state.concern = nextConcern;
         syncBtns(concernRow, "data-concern", [state.concern]);
         renderFromUser();
       });
@@ -10297,6 +10517,7 @@
 
     if (sortSelect) {
       sortSelect.addEventListener("change", function () {
+        if (sortSelect.value === state.sort) return;
         state.sort = sortSelect.value;
         renderFromUser();
       });
