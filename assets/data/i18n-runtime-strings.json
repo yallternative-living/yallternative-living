@@ -661,10 +661,64 @@
       "text": "Run a market, fair, or Pride event and want us at your table?",
       "source": "assets/js/main.js",
       "verify": [
-        "Run a market, fair, or Pride event and want us at ",
-        "your table? <a href="
+        "Run a market, fair, or Pride event and want us at your table?"
       ],
-      "note": "eventInviteOrganizerHTML(), rendered under the upcoming events list"
+      "note": "eventInviteOrganizerHTML(), rendered inside the off-season empty card"
+    },
+    {
+      "key": "events.inviteUs",
+      "text": "Invite us",
+      "source": "assets/js/main.js",
+      "verify": [
+        "data-i18n=\"events.inviteUs\">Invite us<"
+      ],
+      "note": "eventInviteOrganizerHTML() mailto link label"
+    },
+    {
+      "key": "events.marketAlertConsent",
+      "text": "One email the day before each market. Unsubscribe any time.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "One email the day before each market. Unsubscribe any time."
+      ],
+      "note": "MARKET_ALERT_CONSENT consent line in eventEmailCaptureHTML()"
+    },
+    {
+      "key": "events.emptyTitle",
+      "text": "Between Market Seasons",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Between Market Seasons"
+      ],
+      "note": "Off-season .event-empty card heading"
+    },
+    {
+      "key": "events.emptyBody",
+      "text": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "No upcoming pop-ups are on the calendar yet.",
+        "send you a quick note before the next one."
+      ],
+      "note": "Off-season .event-empty card body copy"
+    },
+    {
+      "key": "market.error",
+      "text": "That didn't save. Please try again in a moment.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "market.error"
+      ],
+      "note": "initMarketAlertForm() generic error status message"
+    },
+    {
+      "key": "market.saving",
+      "text": "Saving...",
+      "source": "assets/js/main.js",
+      "verify": [
+        "market.saving"
+      ],
+      "note": "initMarketAlertForm() submit button busy label"
     },
     {
       "key": "events.wantNextMarketDate",

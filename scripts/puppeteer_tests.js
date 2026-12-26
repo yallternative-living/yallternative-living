@@ -363,7 +363,7 @@ function createStaticServer(port = 8082) {
         upcoming: [],
         hero: "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC",
         spans: { days: false, hours: false, minutes: false },
-        banner: "Check back soon for upcoming market appearances!"
+        bannerHidden: true
       }
     ];
     for (const state of tickerStates) {
@@ -415,8 +415,12 @@ function createStaticServer(port = 8082) {
           .catch(() => null);
 
         await tickerPage.goto(`${url}/events.html`, { waitUntil: "networkidle2" });
-        const bannerText = await tickerPage
-          .$eval("#eventsCountdownBanner", (el) => el.textContent.replace(/\s+/g, " ").trim())
+        const bannerInfo = await tickerPage
+          .$eval("#eventsCountdownBanner", (el) => ({
+            text: el.textContent.replace(/\s+/g, " ").trim(),
+            hidden: el.hidden === true,
+            height: Math.round(el.getBoundingClientRect().height)
+          }))
           .catch(() => null);
 
         const problems = [];
@@ -440,17 +444,27 @@ function createStaticServer(port = 8082) {
             }
           }
         }
-        if (bannerText === null) {
+        if (bannerInfo === null) {
           problems.push("#eventsCountdownBanner missing on events.html");
-        } else if (!bannerText.includes(state.banner)) {
-          problems.push(`banner read "${bannerText}", expected it to contain "${state.banner}"`);
+        } else if (state.bannerHidden) {
+          if (!bannerInfo.hidden || bannerInfo.height !== 0 || bannerInfo.text !== "") {
+            problems.push(
+              `expected #eventsCountdownBanner hidden with 0 height (got hidden=${bannerInfo.hidden}, height=${bannerInfo.height}, text="${bannerInfo.text}")`
+            );
+          }
+        } else if (!bannerInfo.text.includes(state.banner)) {
+          problems.push(
+            `banner read "${bannerInfo.text}", expected it to contain "${state.banner}"`
+          );
         }
 
         if (problems.length) {
           console.log(`❌ Countdown ticker, ${state.label}: ${problems.join("; ")}.`);
           exitCode = 1;
         } else {
-          console.log(`✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.banner}".`);
+          console.log(
+            `✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.bannerHidden ? "hidden" : state.banner}".`
+          );
         }
       } finally {
         await context.close();

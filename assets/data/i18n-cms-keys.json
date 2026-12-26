@@ -13,6 +13,8 @@
     "cart.remove",
     "contact.customOrders",
     "contact.messageHint",
+    "events.followText",
+    "events.heroIntro",
     "faq.aMeetPrefix",
     "faq.aMeetSuffix",
     "faq.comingSoon",
