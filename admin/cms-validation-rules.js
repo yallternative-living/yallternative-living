@@ -33,6 +33,18 @@
         })()
       : null);
 
+  var searchQueryPolicy =
+    (root && root.SearchQueryPolicy) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("./search-query-policy.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
       return sharedUtils.instagramPermalink(url);
@@ -1211,7 +1223,9 @@
   }
 
   /**
-   * Rule 9: Banned treatment terms in search.extraSynonyms.
+   * Rule 9: Restricted medical/pest router terms and substantiation claims in
+   * search.extraSynonyms (shared with scripts/lib/search-enrichment-rules.js
+   * via admin/search-query-policy.js).
    */
   function validateSearchExtraSynonyms(extra) {
     var issues = [];
@@ -1228,6 +1242,30 @@
         )
       );
       return issues;
+    }
+
+    var medicalTerms =
+      searchQueryPolicy && Array.isArray(searchQueryPolicy.MEDICAL_QUERY_TERMS)
+        ? searchQueryPolicy.MEDICAL_QUERY_TERMS
+        : null;
+    var substantiationTerms =
+      searchQueryPolicy && Array.isArray(searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS)
+        ? searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS
+        : null;
+    var matchBest =
+      searchQueryPolicy && typeof searchQueryPolicy.bestHit === "function"
+        ? searchQueryPolicy.bestHit
+        : searchQueryPolicy && typeof searchQueryPolicy.firstHit === "function"
+          ? searchQueryPolicy.firstHit
+          : null;
+
+    function findPolicyHit(texts, list) {
+      if (!matchBest || !list) return null;
+      for (var tIdx = 0; tIdx < texts.length; tIdx++) {
+        var hit = matchBest(texts[tIdx], list);
+        if (hit) return hit;
+      }
+      return null;
     }
 
     for (var i = 0; i < extra.length; i++) {
@@ -1284,31 +1322,98 @@
         continue;
       }
 
-      var phrases = [key.replace(/_/g, " ")].concat(terms);
-      for (var pIdx = 0; pIdx < phrases.length; pIdx++) {
-        var phrase = phrases[pIdx];
-        var words = phrase.split(/\s+/);
-        for (var wIdx = 0; wIdx < words.length; wIdx++) {
-          var word = words[wIdx];
-          if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
+      var rawKeyDisplay = entry.key.trim();
+      var rawKeyText = rawKeyDisplay.replace(/_/g, " ");
+      var normKeyText = key.replace(/_/g, " ");
+      var keyTexts = rawKeyText === normKeyText ? [rawKeyText] : [rawKeyText, normKeyText];
+
+      var subjects = [
+        {
+          display: rawKeyDisplay,
+          texts: keyTexts,
+          fieldLabel: 'Extra search words ("' + key + '") -> Key word',
+          fieldPath: pathPrefix + ".key"
+        }
+      ];
+      for (var termIdx = 0; termIdx < terms.length; termIdx++) {
+        subjects.push({
+          display: terms[termIdx],
+          texts: [terms[termIdx]],
+          fieldLabel: 'Extra search words ("' + key + '") -> Words customers type',
+          fieldPath: pathPrefix + ".terms." + termIdx
+        });
+      }
+
+      for (var sIdx = 0; sIdx < subjects.length; sIdx++) {
+        var subject = subjects[sIdx];
+        if (medicalTerms && substantiationTerms && matchBest) {
+          var medHit = findPolicyHit(subject.texts, medicalTerms);
+          if (medHit) {
             issues.push(
               makeIssue(
                 "search-synonyms-banned-term",
                 "error",
-                'Extra search words ("' + key + '")',
-                pathPrefix,
-                'search.extraSynonyms: "' +
-                  phrase +
-                  '" (' +
+                subject.fieldLabel,
+                subject.fieldPath,
+                'Extra search words ("' +
                   key +
-                  ") reads as a treatment claim and is refused.",
+                  '"): "' +
+                  subject.display +
+                  '" contains "' +
+                  medHit.term +
+                  '", which is a restricted medical, condition, or pest router term and cannot map to a product.',
                 'Remove "' +
-                  word +
-                  '" (banned treatment terms: ' +
-                  SEARCH_SYNONYM_BANNED.join(", ") +
-                  ")."
+                  medHit.term +
+                  '" and use everyday lay sensory words instead (for example: "dry skin", "itchy skin", "rough hands", "sore feet", "can\'t sleep", or "porch nights").'
               )
             );
+          }
+
+          var subHit = findPolicyHit(subject.texts, substantiationTerms);
+          if (subHit) {
+            issues.push(
+              makeIssue(
+                "search-synonyms-banned-term",
+                "error",
+                subject.fieldLabel,
+                subject.fieldPath,
+                'Extra search words ("' +
+                  key +
+                  '"): "' +
+                  subject.display +
+                  '" contains "' +
+                  subHit.term +
+                  '", which is a restricted substantiation claim and cannot be used in Extra search words.',
+                'Remove "' +
+                  subHit.term +
+                  '" and use everyday lay sensory words instead (for example: "dry skin", "sensitive skin", "herbal soak", or "tub tea").'
+              )
+            );
+          }
+        } else {
+          var words = subject.texts[0].toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+          for (var wIdx = 0; wIdx < words.length; wIdx++) {
+            var word = words[wIdx];
+            if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
+              issues.push(
+                makeIssue(
+                  "search-synonyms-banned-term",
+                  "error",
+                  subject.fieldLabel,
+                  subject.fieldPath,
+                  'search.extraSynonyms: "' +
+                    subject.display +
+                    '" (' +
+                    key +
+                    ") reads as a treatment claim and is refused.",
+                  'Remove "' +
+                    word +
+                    '" (banned treatment terms: ' +
+                    SEARCH_SYNONYM_BANNED.join(", ") +
+                    ")."
+                )
+              );
+            }
           }
         }
       }

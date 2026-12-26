@@ -12,6 +12,8 @@ const yaml = require("js-yaml");
 
 const ROOT = path.resolve(__dirname, "..");
 const rules = require("../admin/cms-validation-rules.js");
+const queryPolicy = require("../admin/search-query-policy.js");
+const searchRules = require("./lib/search-enrichment-rules.js");
 const cmsLabels = require("../admin/cms-labels.js");
 
 console.log("Running Shared CMS Validation Rules Test Suite...");
@@ -22,12 +24,32 @@ console.log("Running Shared CMS Validation Rules Test Suite...");
 console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---");
 {
   const src = fs.readFileSync(path.join(ROOT, "admin/cms-validation-rules.js"), "utf8");
+  const policySrc = fs.readFileSync(path.join(ROOT, "admin/search-query-policy.js"), "utf8");
   const sandbox = { window: {} };
+  vm.runInNewContext(policySrc, sandbox);
   vm.runInNewContext(src, sandbox);
+  assert(
+    sandbox.window.SearchQueryPolicy &&
+      typeof sandbox.window.SearchQueryPolicy.containsPhrase === "function",
+    "admin/search-query-policy.js must attach SearchQueryPolicy to window in browsers"
+  );
   assert(
     sandbox.window.CmsValidationRules &&
       typeof sandbox.window.CmsValidationRules.validateEntry === "function",
     "admin/cms-validation-rules.js must attach CmsValidationRules to window in browsers"
+  );
+  assert(
+    sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
+      { key: "salve", terms: ["eczema", "baby safe", "anti-inflammatory"] }
+    ]).filter((i) => i.ruleId === "search-synonyms-banned-term").length === 3,
+    "Browser window.CmsValidationRules.validateSearchExtraSynonyms must enforce shared SearchQueryPolicy"
+  );
+  assert.strictEqual(
+    sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
+      { key: "salve", terms: ["dry skin", "manicure"] }
+    ]).length,
+    0,
+    "Browser window.CmsValidationRules.validateSearchExtraSynonyms must allow valid lay phrases and preserve whole-word boundaries"
   );
   assert.strictEqual(
     typeof rules.validateEntry,
@@ -410,26 +432,137 @@ const SAMPLE_CONTEXT = {
   );
 }
 
-// Rule 9: Banned treatment terms in search.extraSynonyms
+// Rule 9: Restricted query-side terms in search.extraSynonyms (CMS <-> CI parity)
 {
   assert.strictEqual(
-    rules.validateSearchExtraSynonyms([{ key: "bath_tea", terms: ["tub tea", "herbal soak"] }])
-      .length,
+    searchRules.MEDICAL_QUERY_TERMS,
+    queryPolicy.MEDICAL_QUERY_TERMS,
+    "search-enrichment-rules.js and admin/search-query-policy.js must share MEDICAL_QUERY_TERMS"
+  );
+  assert.strictEqual(
+    searchRules.QUERY_SIDE_SUBSTANTIATION_WORDS,
+    queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS,
+    "search-enrichment-rules.js and admin/search-query-policy.js must share QUERY_SIDE_SUBSTANTIATION_WORDS"
+  );
+  assert.strictEqual(
+    queryPolicy.MEDICAL_QUERY_TERMS.length,
+    40,
+    "MEDICAL_QUERY_TERMS must contain all 40 router terms"
+  );
+  assert.strictEqual(
+    queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS.length,
+    25,
+    "QUERY_SIDE_SUBSTANTIATION_WORDS must contain all 25 substantiation terms"
+  );
+
+  // Allowed lay sensory and whole-word-boundary phrases must pass both CMS and CI.
+  const allowedLayTerms = [
+    "dry skin",
+    "tub tea",
+    "herbal soak",
+    "manicure",
+    "itchy skin",
+    "sore feet",
+    "can't sleep",
+    "porch nights"
+  ];
+  assert.strictEqual(
+    rules.validateSearchExtraSynonyms([{ key: "bath_tea", terms: allowedLayTerms }]).length,
     0,
-    "Clean synonyms pass"
+    "Clean lay sensory synonyms and whole-word-safe terms (manicure) pass CMS validation"
   );
-  assert(
-    rules
-      .validateSearchExtraSynonyms([{ key: "salve", terms: ["eczema treatment"] }])
-      .some((i) => i.ruleId === "search-synonyms-banned-term"),
-    "Banned term in synonym terms fails"
+  assert.doesNotThrow(
+    () => searchRules.assertQuerySideClean("bath_tea", allowedLayTerms),
+    "Clean lay sensory synonyms and whole-word-safe terms (manicure) pass CI assertQuerySideClean"
   );
-  assert(
-    rules
-      .validateSearchExtraSynonyms([{ key: "wound care", terms: ["balm"] }])
-      .some((i) => i.ruleId === "search-synonyms-banned-term"),
-    "Banned term in synonym key fails"
-  );
+
+  // Every single one of the 40 MEDICAL_QUERY_TERMS must fail both CMS (key + terms) and CI.
+  queryPolicy.MEDICAL_QUERY_TERMS.forEach((entry) => {
+    const term = entry.term;
+    const termIssues = rules.validateSearchExtraSynonyms([{ key: "salve", terms: [term] }]);
+    const termBanned = termIssues.filter(
+      (i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"
+    );
+    assert(
+      termBanned.length > 0,
+      'CMS validateSearchExtraSynonyms must reject MEDICAL_QUERY_TERMS word "' + term + '" in terms'
+    );
+    assert(
+      termBanned.some((i) => /medical, condition, or pest router term/i.test(i.message)),
+      'CMS error for "' + term + '" must identify it as a medical/condition/pest router term'
+    );
+
+    const keyIssues = rules.validateSearchExtraSynonyms([{ key: term, terms: ["balm"] }]);
+    assert(
+      keyIssues.some((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"),
+      'CMS validateSearchExtraSynonyms must reject MEDICAL_QUERY_TERMS word "' + term + '" in key'
+    );
+
+    assert.throws(
+      () => searchRules.assertQuerySideClean("salve", [term]),
+      'CI assertQuerySideClean must reject MEDICAL_QUERY_TERMS word "' + term + '"'
+    );
+  });
+
+  // Every single one of the 25 QUERY_SIDE_SUBSTANTIATION_WORDS must fail both CMS (key + terms) and CI.
+  queryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS.forEach((term) => {
+    const termIssues = rules.validateSearchExtraSynonyms([{ key: "salve", terms: [term] }]);
+    const termBanned = termIssues.filter(
+      (i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"
+    );
+    assert(
+      termBanned.length > 0,
+      'CMS validateSearchExtraSynonyms must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' +
+        term +
+        '" in terms'
+    );
+    assert(
+      termBanned.some((i) => /substantiation claim/i.test(i.message)),
+      'CMS error for "' + term + '" must identify it as a substantiation claim'
+    );
+
+    const keyIssues = rules.validateSearchExtraSynonyms([{ key: term, terms: ["balm"] }]);
+    assert(
+      keyIssues.some((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error"),
+      'CMS validateSearchExtraSynonyms must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' +
+        term +
+        '" in key'
+    );
+
+    assert.throws(
+      () => searchRules.assertQuerySideClean("salve", [term]),
+      'CI assertQuerySideClean must reject QUERY_SIDE_SUBSTANTIATION_WORDS term "' + term + '"'
+    );
+  });
+
+  // Phrase-aware matching for multi-word, hyphenated, and embedded phrases.
+  [
+    { key: "salve", terms: ["eczema treatment"], expectTerm: "eczema" },
+    { key: "wound care", terms: ["balm"], expectTerm: "wound" },
+    { key: "salve", terms: ["joint pain"], expectTerm: "pain" },
+    { key: "salve", terms: ["anti-inflammatory balm"], expectTerm: "anti-inflammatory" },
+    { key: "anti-inflammatory", terms: ["balm"], expectTerm: "anti-inflammatory" },
+    { key: "salve", terms: ["baby safe balm"], expectTerm: "baby safe" },
+    { key: "baby-safe", terms: ["balm"], expectTerm: "baby-safe" },
+    { key: "salve", terms: ["non-toxic soak"], expectTerm: "non-toxic" },
+    { key: "salve", terms: ["all natural butter"], expectTerm: "all natural" },
+    { key: "salve", terms: ["fda approved salve"], expectTerm: "fda approved" }
+  ].forEach((tc) => {
+    const found = rules
+      .validateSearchExtraSynonyms([{ key: tc.key, terms: tc.terms }])
+      .filter((i) => i.ruleId === "search-synonyms-banned-term" && i.severity === "error");
+    assert(
+      found.length > 0,
+      'CMS must reject phrase case key="' + tc.key + '" terms=' + JSON.stringify(tc.terms)
+    );
+    assert(
+      found.some((i) => i.message.includes('"' + tc.expectTerm + '"')),
+      'CMS message should name "' +
+        tc.expectTerm +
+        '", got: ' +
+        found.map((i) => i.message).join(" | ")
+    );
+  });
 }
 
 // Rule 10: Event and workshop endDate >= date
@@ -833,12 +966,40 @@ console.log(
 
   // admin/index.html script order & CSP
   const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+  const policyTagIdx = adminHtml.indexOf('<script src="search-query-policy.js" defer></script>');
   const rulesTagIdx = adminHtml.indexOf('<script src="cms-validation-rules.js" defer></script>');
   const labelsTagIdx = adminHtml.indexOf('<script src="cms-labels.js" defer></script>');
+  assert(policyTagIdx !== -1, "admin/index.html must load search-query-policy.js with defer");
   assert(rulesTagIdx !== -1, "admin/index.html must load cms-validation-rules.js with defer");
+  assert(
+    policyTagIdx < rulesTagIdx,
+    "search-query-policy.js must load before cms-validation-rules.js in admin/index.html"
+  );
   assert(
     rulesTagIdx < labelsTagIdx,
     "cms-validation-rules.js must load before cms-labels.js in admin/index.html"
+  );
+
+  // admin/config.yml hints for product keywords & search.extraSynonyms must not
+  // direct editors to put eczema, insomnia, or symptom/condition names into Extra search words.
+  const keywordsField = productsCol && productsCol.fields.find((f) => f.name === "keywords");
+  const contentFile = config.singletons.find((s) => s.name === "content");
+  const searchObj = contentFile && contentFile.fields.find((f) => f.name === "search");
+  const extraSynField = searchObj && searchObj.fields.find((f) => f.name === "extraSynonyms");
+  assert(
+    keywordsField &&
+      typeof keywordsField.hint === "string" &&
+      !/\beczema\b/i.test(keywordsField.hint) &&
+      !/\binsomnia\b/i.test(keywordsField.hint),
+    "admin/config.yml product keywords hint must not direct editors to put eczema or insomnia in Extra search words"
+  );
+  assert(
+    extraSynField &&
+      typeof extraSynField.hint === "string" &&
+      !/\beczema\b/i.test(extraSynField.hint) &&
+      !/\binsomnia\b/i.test(extraSynField.hint) &&
+      !/symptom words are fine/i.test(extraSynField.hint),
+    "admin/config.yml search.extraSynonyms hint must not claim symptom words are fine or name eczema/insomnia as allowed"
   );
 
   // scripts/qa-check.js and scripts/build-site-data.js both import the shared module
