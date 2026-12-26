@@ -8780,6 +8780,7 @@ dialog.global-search-modal {
   width: min(680px, 94vw);
   max-width: 680px;
   max-height: min(85vh, 760px);
+  max-height: min(85dvh, 760px);
   z-index: 1000;
   color: var(--paper);
   box-sizing: border-box;
@@ -9033,6 +9034,7 @@ dialog.global-search-modal::backdrop {
 /* --- Results Listbox & Sections --- */
 .global-search-results-wrapper {
   max-height: min(56vh, 480px);
+  max-height: min(56dvh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
