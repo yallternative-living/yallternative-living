@@ -43,7 +43,8 @@ test("exports expected YL_A11y API and loads in browser global without DOM side 
     "updateLiveRegion",
     "setFieldError",
     "clearFieldError",
-    "handleListRemoval"
+    "handleListRemoval",
+    "announce"
   ].forEach((fn) => assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} is a function`));
 });
 
@@ -109,6 +110,212 @@ test("updateLiveRegion updates textContent on persistent node without replacing 
   assert.strictEqual(node.textContent, "3 picked");
   assert.strictEqual(a11y.updateLiveRegion(node, "3 picked"), true);
   assert.strictEqual(a11y.updateLiveRegion(null, "ignored"), false);
+});
+
+function createSyntheticAnnounceEnv(opts = {}) {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const makeEl = (tagName) => {
+    const attrs = {};
+    const el = {
+      tagName: String(tagName || "div").toUpperCase(),
+      nodeType: 1,
+      isConnected: true,
+      hidden: false,
+      className: "",
+      textContent: "",
+      children: [],
+      parentNode: null,
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+      },
+      getAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      },
+      hasAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k);
+      },
+      removeAttribute(k) {
+        delete attrs[k];
+      },
+      appendChild(child) {
+        child.parentNode = el;
+        el.children.push(child);
+        return child;
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (sel.includes("[inert]") && cur.hasAttribute("inert")) return cur;
+          if (sel.includes("[hidden]") && (cur.hidden || cur.hasAttribute("hidden"))) return cur;
+          if (sel.includes("[aria-hidden='true']") && cur.getAttribute("aria-hidden") === "true") {
+            return cur;
+          }
+          cur = cur.parentNode;
+        }
+        return null;
+      }
+    };
+    return el;
+  };
+
+  const body = makeEl("body");
+  const selectorResults = opts.selectorResults || {};
+  const documentMock = {
+    body,
+    createElement: makeEl,
+    getElementById: () => null,
+    querySelectorAll(sel) {
+      if (opts.throwOnModal && sel === "dialog:modal") {
+        throw new Error("Unsupported selector :modal");
+      }
+      return selectorResults[sel] || [];
+    }
+  };
+
+  const queuedFrames = [];
+  let nextFrameId = 1;
+  const sandbox = {
+    document: documentMock,
+    requestAnimationFrame(fn) {
+      const id = nextFrameId++;
+      queuedFrames.push({ id, fn, cancelled: false });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      const item = queuedFrames.find((f) => f.id === id);
+      if (item) item.cancelled = true;
+    },
+    setTimeout,
+    clearTimeout
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  return {
+    api: sandbox.YL_A11y,
+    body,
+    makeEl,
+    flushFrames() {
+      const batch = queuedFrames.splice(0, queuedFrames.length);
+      batch.forEach((f) => {
+        if (!f.cancelled) f.fn();
+      });
+    }
+  };
+}
+
+test("announce targets topmost active modal <dialog> (:modal and dialog[open]) and reuses one sr-only status node", () => {
+  const modalDialog = createSyntheticAnnounceEnv().makeEl("dialog");
+  modalDialog.setAttribute("open", "");
+  const ariaDrawer = createSyntheticAnnounceEnv().makeEl("div");
+  ariaDrawer.setAttribute("role", "dialog");
+  ariaDrawer.setAttribute("aria-modal", "true");
+
+  const env = createSyntheticAnnounceEnv({
+    selectorResults: {
+      "dialog:modal": [modalDialog],
+      '[role="dialog"][aria-modal="true"]': [ariaDrawer]
+    }
+  });
+
+  const first = env.api.announce("13 results");
+  assert.ok(first, "announce returns the live region node");
+  assert.strictEqual(first.parentNode, modalDialog, "mounted inside active :modal dialog");
+  assert.strictEqual(first.getAttribute("role"), "status");
+  assert.strictEqual(first.getAttribute("aria-live"), "polite");
+  assert.strictEqual(first.getAttribute("aria-atomic"), "true");
+  assert.strictEqual(first.className, "sr-only");
+  assert.strictEqual(first.textContent, "13 results");
+  assert.strictEqual(env.body.children.length, 0, "did not mount on document.body");
+
+  const second = env.api.announce("5 results");
+  assert.strictEqual(second, first, "reuses the same persistent live region node");
+  assert.strictEqual(modalDialog.children.length, 1, "only one live region mounted in dialog");
+  assert.strictEqual(second.textContent, "5 results");
+
+  // Fallback to dialog[open] when :modal is unsupported
+  const openDialog = env.makeEl("dialog");
+  openDialog.setAttribute("open", "");
+  const fallbackEnv = createSyntheticAnnounceEnv({
+    throwOnModal: true,
+    selectorResults: {
+      "dialog[open]": [openDialog]
+    }
+  });
+  const region = fallbackEnv.api.announce("2 results");
+  assert.strictEqual(region.parentNode, openDialog, "falls back to dialog[open]");
+  assert.strictEqual(region.textContent, "2 results");
+});
+
+test("announce targets active non-inert aria-modal drawer and skips inert drawers", () => {
+  const closedDrawer = createSyntheticAnnounceEnv().makeEl("div");
+  closedDrawer.setAttribute("role", "dialog");
+  closedDrawer.setAttribute("aria-modal", "true");
+  closedDrawer.setAttribute("inert", "");
+
+  const openDrawer = createSyntheticAnnounceEnv().makeEl("div");
+  openDrawer.setAttribute("role", "dialog");
+  openDrawer.setAttribute("aria-modal", "true");
+
+  const env = createSyntheticAnnounceEnv({
+    selectorResults: {
+      '[role="dialog"][aria-modal="true"]': [openDrawer, closedDrawer]
+    }
+  });
+
+  const region = env.api.announce("Wishlist link copied to clipboard");
+  assert.strictEqual(region.parentNode, openDrawer, "mounted inside open non-inert drawer");
+  assert.strictEqual(closedDrawer.children.length, 0, "skipped inert drawer");
+  assert.strictEqual(region.textContent, "Wishlist link copied to clipboard");
+});
+
+test("announce falls back to document.body when no overlay is open and respects explicit options.container", () => {
+  const env = createSyntheticAnnounceEnv();
+  const inertDrawer = env.makeEl("div");
+  inertDrawer.setAttribute("role", "dialog");
+  inertDrawer.setAttribute("aria-modal", "true");
+  inertDrawer.setAttribute("inert", "");
+  env.body.appendChild(inertDrawer);
+
+  // Pre-ensure inside inert drawer explicitly
+  const drawerRegion = env.api.announce("", { container: inertDrawer });
+  assert.strictEqual(drawerRegion.parentNode, inertDrawer, "explicit container honored");
+  assert.strictEqual(drawerRegion.textContent, "", "pre-ensure leaves text empty");
+
+  // Announcing without explicit container while drawer is inert falls back to document.body
+  const bodyRegion = env.api.announce("Catalog updated");
+  assert.strictEqual(bodyRegion.parentNode, env.body, "falls back to document.body");
+  assert.notStrictEqual(bodyRegion, drawerRegion, "does not reuse inert drawer live region");
+  assert.strictEqual(bodyRegion.textContent, "Catalog updated");
+});
+
+test("announce clears and re-writes text asynchronously on repeated identical messages", () => {
+  const env = createSyntheticAnnounceEnv();
+  const region = env.api.announce("Wishlist link copied to clipboard");
+  assert.strictEqual(region.textContent, "Wishlist link copied to clipboard");
+
+  // Repeat identical message: clears synchronously, then restores on next frame
+  const repeatRegion = env.api.announce("Wishlist link copied to clipboard");
+  assert.strictEqual(repeatRegion, region, "reuses the same node");
+  assert.strictEqual(region.textContent, "", "cleared synchronously for repeat announcement");
+
+  env.flushFrames();
+  assert.strictEqual(
+    region.textContent,
+    "Wishlist link copied to clipboard",
+    "restored asynchronously on next animation frame"
+  );
+
+  // A newer message cancels a pending repeat write
+  env.api.announce("Wishlist link copied to clipboard");
+  assert.strictEqual(region.textContent, "");
+  env.api.announce("3 results");
+  assert.strictEqual(region.textContent, "3 results");
+  env.flushFrames();
+  assert.strictEqual(
+    region.textContent,
+    "3 results",
+    "cancelled repeat write does not clobber newer message"
+  );
 });
 
 test("focusFallback skips hidden items and can set tabindex=-1 when allowProgrammatic is true", () => {
