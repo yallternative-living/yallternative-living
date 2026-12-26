@@ -35,8 +35,10 @@
    `cdn.snipcart.com` / `*.snipcart.com` references from
    `scripts/build-security-headers.js`, deleted `assets/data/snipcart-products.json`,
    updated `scripts/build-site-data.js` and `scripts/qa-check.js` (including a
-   CSP regression guard against Snipcart leftovers), and cached `cart.js`,
-   `cart.css`, `thank-you.js`, and `thank-you.html` in `sw.js`.
+   CSP regression guard against Snipcart leftovers), and configured `sw.js` to
+   precache `cart.js` and `cart.css` while omitting `thank-you.js` from
+   `ASSETS_TO_CACHE` and bypassing `/thank-you.html` and `/thank-you`
+   (`Cache-Control: no-store`).
 
 ### 6. Fulfillment = Stripe webhook, NOT the redirect
 

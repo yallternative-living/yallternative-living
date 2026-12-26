@@ -1031,6 +1031,496 @@ function checkWranglerConfigParity(root, { ok, fail }) {
 }
 
 /**
+ * Normalizes an owner-alert key pattern so JS template interpolations
+ * (`${session.id}`) and Markdown table placeholders (`<session id>`) compare
+ * identically (`<*>`).
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeAlertKeyPattern(raw) {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === "$" && raw[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < raw.length && depth > 0) {
+        if (raw[i] === "{") depth++;
+        else if (raw[i] === "}") depth--;
+        if (depth > 0) i++;
+      }
+      out += "<*>";
+      continue;
+    }
+    out += raw[i];
+  }
+  return out.replace(/<[^>]+>/g, "<*>").trim();
+}
+
+/**
+ * Reads a template literal starting at index 0 (which must be `` ` ``) and
+ * returns its raw inner text (without outer backticks), respecting escapes and
+ * nested `${...}` blocks.
+ *
+ * @param {string} str
+ * @returns {string|null}
+ */
+function readLeadingTemplateLiteral(str) {
+  if (!str || str[0] !== "`") return null;
+  let i = 1;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && str[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < str.length && depth > 0) {
+        if (str[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (str[i] === "{") depth++;
+        else if (str[i] === "}") depth--;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "`") {
+      return str.slice(1, i);
+    }
+    i++;
+  }
+  return null;
+}
+
+/**
+ * Extracts the top-level value expression for `propName` inside a balanced
+ * JS object literal `{ ... }` (depth 1 only, ignoring nested objects like
+ * `details: { ... }`).
+ *
+ * @param {string} objBlock
+ * @param {string} propName
+ * @returns {string|null}
+ */
+function extractTopLevelPropertyExpr(objBlock, propName) {
+  if (!objBlock || objBlock[0] !== "{") return null;
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  const propRe = new RegExp(`^(?:["']${propName}["']|${propName})\\s*:`);
+
+  for (let i = 0; i < objBlock.length; i++) {
+    const ch = objBlock[i];
+    if (inSingle) {
+      if (ch === "\\") i++;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      if (ch === "\\") i++;
+      else if (ch === "`") inTemplate = false;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      continue;
+    }
+
+    if (ch === "{" || ch === "(" || ch === "[") {
+      depth++;
+      continue;
+    }
+    if (ch === "}" || ch === ")" || ch === "]") {
+      depth--;
+      continue;
+    }
+
+    if (depth === 1) {
+      const prev = i > 0 ? objBlock[i - 1] : "";
+      if (/[A-Za-z0-9_$]/.test(prev)) continue;
+      const m = propRe.exec(objBlock.slice(i));
+      if (!m) continue;
+
+      let start = i + m[0].length;
+      while (start < objBlock.length && /\s/.test(objBlock[start])) start++;
+
+      let valDepth = 0;
+      let vSingle = false;
+      let vDouble = false;
+      let vTemplate = false;
+      for (let j = start; j < objBlock.length; j++) {
+        const c = objBlock[j];
+        if (vSingle) {
+          if (c === "\\") j++;
+          else if (c === "'") vSingle = false;
+          continue;
+        }
+        if (vDouble) {
+          if (c === "\\") j++;
+          else if (c === '"') vDouble = false;
+          continue;
+        }
+        if (vTemplate) {
+          if (c === "\\") j++;
+          else if (c === "`") vTemplate = false;
+          continue;
+        }
+        if (c === "'") {
+          vSingle = true;
+          continue;
+        }
+        if (c === '"') {
+          vDouble = true;
+          continue;
+        }
+        if (c === "`") {
+          vTemplate = true;
+          continue;
+        }
+        if (c === "{" || c === "(" || c === "[") {
+          valDepth++;
+          continue;
+        }
+        if (c === "}" || c === ")" || c === "]") {
+          if (valDepth === 0) return objBlock.slice(start, j).trim();
+          valDepth--;
+          continue;
+        }
+        if (c === "," && valDepth === 0) {
+          return objBlock.slice(start, j).trim();
+        }
+      }
+      return objBlock.slice(start).trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the top-level `{ ... }` options object argument inside an
+ * `alertOwner(...)` call's balanced argument list `(...)`.
+ *
+ * @param {string} callArgs
+ * @returns {string|null}
+ */
+function findOptionsObjectInCall(callArgs) {
+  if (!callArgs || callArgs[0] !== "(") return null;
+  let parenDepth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+
+  for (let i = 0; i < callArgs.length; i++) {
+    const ch = callArgs[i];
+    if (inSingle) {
+      if (ch === "\\") i++;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTemplate) {
+      if (ch === "\\") i++;
+      else if (ch === "`") inTemplate = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")") {
+      parenDepth--;
+      continue;
+    }
+    if (ch === "{" && parenDepth === 1) {
+      return extractBalancedBlock(callArgs, i, "{", "}");
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves an `alertOwner` `key:` expression into one or more normalized key
+ * patterns. Supports direct string/template literals and indirect local
+ * variables or helper functions (e.g. `clientErrorAlertKey` in
+ * `workers/routes/client-report.js` and `cron:${label}` in `workers/checkout.js`).
+ *
+ * @param {string} expr
+ * @param {string} cleanSrc
+ * @param {number} callIndex
+ * @param {Set<string>} [visited]
+ * @returns {string[]}
+ */
+function resolveAlertKeyExpr(expr, cleanSrc, callIndex, visited = new Set()) {
+  const trimmed = String(expr || "").trim();
+  if (!trimmed) return [];
+
+  // Direct single- or double-quoted string literal
+  const strMatch = /^["']([^"']+)["']$/.exec(trimmed);
+  if (strMatch) {
+    return [normalizeAlertKeyPattern(strMatch[1])];
+  }
+
+  // Direct template literal (optionally chained with .replace(...) etc.)
+  if (trimmed[0] === "`") {
+    const inner = readLeadingTemplateLiteral(trimmed);
+    if (inner !== null && inner.trim()) {
+      return [normalizeAlertKeyPattern(inner)];
+    }
+    return [];
+  }
+
+  // Indirect variable or member property (e.g. `alertKey` or `failure.alertKey`)
+  if (/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(trimmed)) {
+    const varName = trimmed.split(".").pop();
+    if (visited.has("var:" + varName)) return [];
+    visited.add("var:" + varName);
+
+    const assignRe = new RegExp(`\\b(?:const|let|var)\\s+${varName}\\s*=\\s*([^;\\n]+)`, "g");
+    const searchRegion = cleanSrc.slice(0, callIndex);
+    let lastRhs = null;
+    let m;
+    while ((m = assignRe.exec(searchRegion)) !== null) {
+      lastRhs = m[1].trim();
+    }
+    if (!lastRhs) {
+      assignRe.lastIndex = 0;
+      while ((m = assignRe.exec(cleanSrc)) !== null) {
+        lastRhs = m[1].trim();
+      }
+    }
+    if (!lastRhs) return [];
+    return resolveAlertKeyExpr(lastRhs, cleanSrc, callIndex, visited);
+  }
+
+  // Helper function call inside expression (e.g. `record.kind === "error" ? clientErrorAlertKey(record) : null`)
+  const callRe = /\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+  const out = [];
+  let cm;
+  while ((cm = callRe.exec(trimmed)) !== null) {
+    const fnName = cm[1];
+    if (visited.has("fn:" + fnName)) continue;
+    visited.add("fn:" + fnName);
+
+    const fnDeclRe = new RegExp(`\\bfunction\\s+${fnName}\\s*\\([^)]*\\)\\s*\\{`);
+    const fnMatch = fnDeclRe.exec(cleanSrc);
+    if (!fnMatch) continue;
+    const braceIdx = fnMatch.index + fnMatch[0].length - 1;
+    const fnBody = extractBalancedBlock(cleanSrc, braceIdx, "{", "}");
+    if (!fnBody) continue;
+
+    const returnStrRe = /\breturn\s+(["'])([^"']+)\1/g;
+    let rm;
+    while ((rm = returnStrRe.exec(fnBody)) !== null) {
+      if (rm[2].trim()) out.push(normalizeAlertKeyPattern(rm[2]));
+    }
+    const returnTplRe = /\breturn\s+`/g;
+    let tm;
+    while ((tm = returnTplRe.exec(fnBody)) !== null) {
+      const inner = readLeadingTemplateLiteral(fnBody.slice(tm.index + tm[0].length - 1));
+      if (inner !== null && inner.trim()) {
+        out.push(normalizeAlertKeyPattern(inner));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Recursively collects all non-test `.js` files under `workers/` as sorted
+ * POSIX-style relative paths.
+ *
+ * @param {string} root
+ * @returns {string[]}
+ */
+function collectWorkerJsFiles(root) {
+  const workersDir = path.join(root, "workers");
+  if (!fs.existsSync(workersDir)) return [];
+  const results = [];
+
+  function walk(absDir, relDir) {
+    const entries = fs.readdirSync(absDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const absPath = path.join(absDir, entry.name);
+      const relPath = relDir + "/" + entry.name;
+      if (entry.isDirectory()) {
+        walk(absPath, relPath);
+      } else if (entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) {
+        results.push(relPath);
+      }
+    }
+  }
+
+  walk(workersDir, "workers");
+  return results.sort();
+}
+
+/**
+ * 9. Owner alert key parity: all `alertOwner()` keys across `workers/` vs
+ *    Section 2f (`### 2f. Owner alerts`) in `workers/README.md`.
+ */
+function checkOwnerAlertParity(root, { ok, fail }) {
+  const docPath = "workers/README.md";
+  const doc = readRel(root, docPath, { fail });
+  if (doc === null) return;
+
+  const section = extractMarkdownSection(doc, /^### 2f\. Owner alerts\b/m, /^### /m);
+  if (!section) {
+    fail("Owner alert parity", `could not locate \`### 2f. Owner alerts\` section in ${docPath}`);
+    return;
+  }
+
+  const docKeys = new Map();
+  const lines = section.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim().startsWith("|")) continue;
+    const rowMatch = /^\|\s*[^|]+\|\s*`([^`]+)`\s*\|/.exec(line);
+    if (!rowMatch) continue;
+    const rawKey = rowMatch[1].trim();
+    docKeys.set(normalizeAlertKeyPattern(rawKey), rawKey);
+  }
+
+  if (docKeys.size === 0) {
+    fail(
+      "Owner alert parity",
+      `extracted 0 owner alert keys from \`### 2f. Owner alerts\` table in ${docPath}`
+    );
+    return;
+  }
+
+  const workerFiles = collectWorkerJsFiles(root);
+  if (workerFiles.length === 0) {
+    fail(
+      "Owner alert parity",
+      `found 0 Worker .js files under workers/ to compare with ${docPath}`
+    );
+    return;
+  }
+
+  const liveKeys = new Map();
+  const unresolved = [];
+
+  for (const rel of workerFiles) {
+    const src = readRel(root, rel, { fail });
+    if (src === null) return;
+    const clean = stripJsComments(src);
+    const callRe = /\balertOwner\s*\(/g;
+    let m;
+    while ((m = callRe.exec(clean)) !== null) {
+      const before = clean.slice(Math.max(0, m.index - 24), m.index);
+      if (/\bfunction\s+$/.test(before)) continue;
+
+      const openParenIdx = m.index + m[0].length - 1;
+      const callArgs = extractBalancedBlock(clean, openParenIdx, "(", ")");
+      if (!callArgs) {
+        unresolved.push({ file: rel, expr: "(unbalanced alertOwner call)" });
+        continue;
+      }
+
+      const optsObj = findOptionsObjectInCall(callArgs);
+      if (!optsObj) {
+        unresolved.push({ file: rel, expr: "(missing options object)" });
+        continue;
+      }
+
+      const keyExpr = extractTopLevelPropertyExpr(optsObj, "key");
+      const resolved = resolveAlertKeyExpr(keyExpr, clean, m.index);
+      if (resolved.length === 0) {
+        unresolved.push({ file: rel, expr: keyExpr || "(missing key property)" });
+        continue;
+      }
+
+      for (const normKey of resolved) {
+        if (!liveKeys.has(normKey)) liveKeys.set(normKey, new Set());
+        liveKeys.get(normKey).add(rel);
+      }
+    }
+  }
+
+  if (liveKeys.size === 0) {
+    fail(
+      "Owner alert parity",
+      `extracted 0 alertOwner() keys from workers/ to compare with ${docPath}`
+    );
+    return;
+  }
+
+  if (unresolved.length > 0) {
+    const detail = unresolved.map((u) => `${u.expr} (${u.file})`).join(", ");
+    fail(
+      `Owner alert parity (workers/ -> ${docPath})`,
+      `could not resolve alertOwner() key expression(s) for ${docPath}: ${detail}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveKeys.entries()]
+    .filter(([normKey]) => !docKeys.has(normKey))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const staleInDoc = [...docKeys.entries()]
+    .filter(([normKey]) => !liveKeys.has(normKey))
+    .sort((a, b) => a[1].localeCompare(b[1]));
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      const detail = missingInDoc
+        .map(([normKey, files]) => `"${normKey}" (${[...files].sort().join(", ")})`)
+        .join(", ");
+      fail(
+        `Owner alert parity (workers/ -> ${docPath})`,
+        `undocumented alertOwner() key(s) in ${docPath}: ${detail}`
+      );
+    }
+    if (staleInDoc.length) {
+      const detail = staleInDoc.map(([, rawKey]) => `"${rawKey}"`).join(", ");
+      fail(
+        `Owner alert parity (${docPath} -> workers/)`,
+        `stale owner alert key(s) in ${docPath} not emitted in workers/: ${detail}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Owner alert parity: all ${liveKeys.size} alertOwner() key patterns across workers/ match ${docPath}`
+  );
+}
+
+/**
  * Runs all nine zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
@@ -1045,6 +1535,7 @@ function runDocParityChecks(root, reporters) {
   checkNpmScriptParity(root, reporters);
   checkCiWorkflowParity(root, reporters);
   checkBrowserAnalyticsParity(root, reporters);
+  checkOwnerAlertParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -1061,6 +1552,7 @@ module.exports = {
   checkNpmScriptParity,
   checkCiWorkflowParity,
   checkBrowserAnalyticsParity,
+  checkOwnerAlertParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
