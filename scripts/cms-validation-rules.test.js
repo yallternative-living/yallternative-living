@@ -3497,7 +3497,7 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "products",
       {
         id: "test-salve",
-        name: "Sleep Salve",
+        name: "Cedarwood Salve",
         price: 18,
         category: "salves",
         ingredients: ["Olive oil", "Beeswax"]
@@ -3669,6 +3669,463 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ SERP title length validation rules verified");
+
+  // ---------------------------------------------------------------------------
+  // SERP 155-char blurb limits & cross-entry SERP uniqueness
+  // ---------------------------------------------------------------------------
+  console.log("--- Testing SERP 155-char blurb limits and cross-entry uniqueness ---");
+  {
+    const siteMeta = require("./lib/site-metadata.js");
+    assert.strictEqual(rules.SERP_DESC_MAX, 155, "SERP_DESC_MAX must be exported as 155");
+
+    // 1. Parity with scripts/lib/site-metadata.js#truncateForMeta
+    const longSample =
+      "Small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing magnesium for evening rest.";
+    assert.strictEqual(
+      rules.truncateForMeta(longSample, 155),
+      siteMeta.truncateForMeta(longSample, 155),
+      "truncateForMeta in cms-validation-rules.js must match scripts/lib/site-metadata.js"
+    );
+    assert(rules.truncateForMeta(longSample, 155).length <= 155);
+
+    // 2. resolveSerpTitle mirrors build-site-data.js#pdpPageTitle
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", ""),
+      "Sleep Salve | Y'allternative Living"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Y'allternative Gift Card", ""),
+      "Y'allternative Gift Card"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", "Custom Tab | Brand"),
+      "Custom Tab | Brand"
+    );
+
+    // 3. Explicit product description & journal seoDescription <= 155 pass; > 155 block
+    const exact155 = "A".repeat(155);
+    const over155 = "A".repeat(156);
+
+    const exactProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "exact-desc-prod",
+        name: "Exact Desc Salve",
+        description: exact155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exactProdDesc.valid, true, "Exact 155-char product description must pass");
+
+    const overProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "over-desc-prod",
+        name: "Over Desc Salve",
+        description: over155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(overProdDesc.valid, false, "Over-155 product description must block save");
+    assert(
+      overProdDesc.errors.some(
+        (e) => e.ruleId === "product-serp-description-too-long" && e.fieldPath === "description"
+      ),
+      "Over-155 product description emits product-serp-description-too-long error"
+    );
+
+    const overJournalDesc = rules.validateEntry(
+      "journal",
+      {
+        id: "over-desc-post",
+        title: "Over Desc Journal Post",
+        seoDescription: over155
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      overJournalDesc.valid,
+      false,
+      "Over-155 journal seoDescription must block save"
+    );
+    assert(
+      overJournalDesc.errors.some(
+        (e) => e.ruleId === "journal-serp-description-too-long" && e.fieldPath === "seoDescription"
+      ),
+      "Over-155 journal seoDescription emits journal-serp-description-too-long error"
+    );
+
+    // 4. Fallback product blurb & journal excerpt/summary > 155 emit non-blocking warnings
+    const longFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-prod",
+        name: "Long Blurb Salve",
+        blurb: longSample,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackProd.valid,
+      true,
+      "Over-155 fallback product blurb must warn without blocking"
+    );
+    assert(
+      longFallbackProd.warnings.some(
+        (w) => w.ruleId === "product-blurb-serp-length" && w.fieldPath === "blurb"
+      ),
+      "Over-155 fallback product blurb emits product-blurb-serp-length warning"
+    );
+
+    const suppressedFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-with-desc",
+        name: "Suppressed Blurb Salve",
+        blurb: longSample,
+        description: "Short custom search blurb for this salve.",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(suppressedFallbackProd.valid, true);
+    assert.strictEqual(
+      suppressedFallbackProd.warnings.filter((w) => w.ruleId === "product-blurb-serp-length")
+        .length,
+      0,
+      "Explicit <=155 product description suppresses fallback blurb warning"
+    );
+
+    const longFallbackJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-excerpt-post",
+        title: "Long Excerpt Post",
+        excerpt: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackJournal.valid,
+      true,
+      "Over-155 fallback journal excerpt must warn without blocking"
+    );
+    assert(
+      longFallbackJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "excerpt"
+      ),
+      "Over-155 fallback journal excerpt emits journal-excerpt-serp-length warning"
+    );
+
+    const longSummaryJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-summary-post",
+        title: "Long Summary Post",
+        summary: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longSummaryJournal.valid, true);
+    assert(
+      longSummaryJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "summary"
+      ),
+      "Over-155 fallback journal summary emits journal-excerpt-serp-length warning"
+    );
+
+    // 5. Cross-entry SERP uniqueness (product vs product, journal vs journal, product vs journal)
+    const sharedPrefix =
+      "Whipped small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing cedarwood";
+    const serpCtx = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        },
+        {
+          id: "draft-salve",
+          name: "Draft Only Salve",
+          blurb: "Draft only blurb text.",
+          draft: true,
+          price: 20,
+          category: "salves"
+        }
+      ],
+      productsById: {
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        }
+      },
+      journalPosts: [
+        {
+          id: "bedtime-ritual-notes",
+          title: "Bedtime Ritual Notes",
+          seoTitle: "",
+          seoDescription: "",
+          excerpt: "Quiet evening routines with botanical salves and warm tea.",
+          summary: ""
+        }
+      ]
+    };
+
+    // Duplicate title: product vs product
+    const dupProdTitle = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-copy",
+        name: "Sleep Salve",
+        blurb: "Unique short product blurb.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(dupProdTitle.valid, false, "Duplicate product title must block save");
+    const dupProdTitleErr = dupProdTitle.errors.find(
+      (e) => e.ruleId === "product-serp-title-duplicate"
+    );
+    assert(dupProdTitleErr, "Must emit product-serp-title-duplicate error");
+    assert(
+      dupProdTitleErr.message.includes("Sleep Salve") &&
+        dupProdTitleErr.message.includes("sleep-salve"),
+      "Error message must name conflicting product"
+    );
+
+    // Duplicate truncated description: two blurbs > 155 sharing the same opening 155 chars
+    const dupTruncDesc = rules.validateEntry(
+      "products",
+      {
+        id: "cedar-salve",
+        name: "Cedar Salve",
+        blurb: sharedPrefix + " for trail recovery.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      dupTruncDesc.valid,
+      false,
+      "Duplicate 155-char truncated description must block save"
+    );
+    const dupDescErr = dupTruncDesc.errors.find(
+      (e) => e.ruleId === "product-serp-description-duplicate"
+    );
+    assert(dupDescErr, "Must emit product-serp-description-duplicate error");
+    assert(
+      dupDescErr.message.includes("Sleep Salve") && dupDescErr.fix.includes("Sleep Salve"),
+      "Duplicate description error and fix text must name conflicting entry"
+    );
+
+    // Cross-collection collision: journal post colliding with product title & description
+    const journalVsProduct = rules.validateEntry(
+      "journal",
+      {
+        id: "sleep-salve",
+        title: "Sleep Salve",
+        seoDescription: rules.truncateForMeta(sharedPrefix + " for bedtime rituals.", 155)
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      journalVsProduct.valid,
+      false,
+      "Journal post sharing product SERP title/description must block even with same slug"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-title-duplicate"),
+      "Journal post emits journal-serp-title-duplicate against product"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-description-duplicate"),
+      "Journal post emits journal-serp-description-duplicate against product"
+    );
+
+    // Cross-collection collision: product colliding with journal post
+    const productVsJournal = rules.validateEntry(
+      "products",
+      {
+        id: "bedtime-kit",
+        name: "Bedtime Ritual Notes",
+        description: "Quiet evening routines with botanical salves and warm tea.",
+        price: 22,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      productVsJournal.valid,
+      false,
+      "Product colliding with journal post SERP title/description must block"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-title-duplicate" &&
+          e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product title collision names conflicting journal post"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-description-duplicate" &&
+          e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product description collision names conflicting journal post"
+    );
+
+    // Self-edit bypass: editing existing product or journal post with same id must NOT collide with itself
+    const selfProductEdit = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(selfProductEdit.valid, true, "Editing existing product must skip self-match");
+
+    const selfJournalEdit = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-ritual-notes",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea."
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      selfJournalEdit.valid,
+      true,
+      "Editing existing journal post must skip self-match"
+    );
+
+    // Draft bypass: draft entry skips duplicate checks, and draft siblings are ignored
+    const draftDupProd = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-draft-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        draft: true,
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(draftDupProd.valid, true, "Draft product must bypass duplicate SERP checks");
+
+    const draftDupJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-draft-copy",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea.",
+        draft: true
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      draftDupJournal.valid,
+      true,
+      "Draft journal post must bypass duplicate SERP checks"
+    );
+
+    const vsDraftSibling = rules.validateEntry(
+      "products",
+      {
+        id: "live-salve-new",
+        name: "Draft Only Salve",
+        blurb: "Draft only blurb text.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      vsDraftSibling.valid,
+      true,
+      "Live entry must not collide with a draft sibling in context"
+    );
+
+    // liveDataUnavailable bypass: do not false-block when sibling data is unavailable
+    const offlineDup = rules.validateEntry(
+      "products",
+      {
+        id: "offline-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      Object.assign({}, serpCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineDup.valid,
+      true,
+      "liveDataUnavailable: true must skip duplicate SERP checks"
+    );
+
+    // 6. admin/config.yml enforces maxlength: 155 on product description and journal seoDescription
+    const configYml = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+    assert(
+      /name:\s*description[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml product description must set maxlength: 155"
+    );
+    assert(
+      /name:\s*seoDescription[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml journal seoDescription must set maxlength: 155"
+    );
+
+    // 7. assets/data/journal-refs.json exports seoTitle, seoDescription, excerpt, and summary
+    const journalRefs = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/journal-refs.json"), "utf8")
+    );
+    assert(
+      Array.isArray(journalRefs.posts) && journalRefs.posts.length > 0,
+      "journal-refs.json must contain published journal posts"
+    );
+    for (const jp of journalRefs.posts) {
+      for (const field of ["seoTitle", "seoDescription", "excerpt", "summary"]) {
+        assert.strictEqual(
+          typeof jp[field],
+          "string",
+          `journal-refs.json post "${jp.id}" must export string field "${field}"`
+        );
+      }
+    }
+  }
+  console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

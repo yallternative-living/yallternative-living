@@ -3746,10 +3746,15 @@ assert(
       slug: "content",
       path: "assets/data/content.json"
     });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/journal/spring-notes"), {
+      kind: "journal",
+      slug: "spring-notes",
+      path: "assets/data/journal/spring-notes.json"
+    });
     assert.strictEqual(
-      resolvePendingBranchTarget("cms/journal/spring-notes"),
+      resolvePendingBranchTarget("cms/journal/../evil"),
       null,
-      "journal branches must be ignored"
+      "journal path traversal slugs must be rejected"
     );
     assert.strictEqual(
       resolvePendingBranchTarget("cms/_singletons/events"),
@@ -4241,16 +4246,12 @@ assert(
       );
       assert.strictEqual(
         ghContentsCalls.length,
-        5,
-        "Only the 5 validation-relevant branches should fetch /contents/ (journal/events/quiz/socialFeed ignored)"
+        6,
+        "Only the 6 validation-relevant branches should fetch /contents/ (events/quiz/socialFeed ignored)"
       );
       assert(
         ghContentsCalls.every(
-          (u) =>
-            !u.includes("journal") &&
-            !u.includes("events") &&
-            !u.includes("quiz") &&
-            !u.includes("social-feed")
+          (u) => !u.includes("events") && !u.includes("quiz") && !u.includes("social-feed")
         ),
         "Ignored cms/* branches must not trigger /contents/ requests"
       );
@@ -5077,6 +5078,236 @@ assert(
         category: "salves",
         price: 12
       });
+
+      // Journal pending-branch overlay (add, edit, delete, draft) & session-save SERP blocking
+      invalidateValidationContext();
+      const liveJournalPayloads = {
+        productsJson: {
+          products: [
+            {
+              id: "sleep-salve",
+              name: "Sleep Salve",
+              blurb: "Soothing magnesium and arnica bedtime salve.",
+              category: "salves",
+              price: 20,
+              inStock: true
+            }
+          ]
+        },
+        configJson: {
+          shop: { freeShippingThreshold: 40 },
+          categories: [{ id: "salves", label: "Salves" }],
+          sales: [],
+          bundles: []
+        },
+        reviewsJson: { reviews: [] },
+        contentJson: { site: {} },
+        extraPayloads: {
+          journalRefsJson: {
+            posts: [
+              {
+                id: "live-post",
+                title: "Live Herbal Notes",
+                seoTitle: "",
+                seoDescription: "",
+                excerpt: "Live herbal teaser text.",
+                summary: "",
+                featuredProductId: "sleep-salve"
+              },
+              {
+                id: "deleted-post",
+                title: "Deleted Post Title",
+                seoTitle: "",
+                seoDescription: "",
+                excerpt: "Old teaser to be deleted.",
+                summary: "",
+                featuredProductId: ""
+              }
+            ]
+          }
+        },
+        offline: false
+      };
+
+      const journalPendingRefs = [
+        { ref: "refs/heads/cms/journal/pending-post", object: { sha: "sha-jp-1" } },
+        { ref: "refs/heads/cms/journal/deleted-post", object: { sha: "sha-jp-del" } },
+        { ref: "refs/heads/cms/journal/live-post", object: { sha: "sha-jp-edit" } }
+      ];
+      global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => journalPendingRefs };
+        }
+        if (u.includes("/contents/assets/data/journal/pending-post.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                title: "Pending Branch Herbal Guide",
+                excerpt: "Pending branch unique teaser text."
+              })
+            })
+          };
+        }
+        if (u.includes("/contents/assets/data/journal/deleted-post.json")) {
+          return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+        }
+        if (u.includes("/contents/assets/data/journal/live-post.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                title: "Live Herbal Notes",
+                draft: true,
+                excerpt: "Drafted on pending branch."
+              })
+            })
+          };
+        }
+        if (u.includes("/assets/data/products.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.productsJson };
+        }
+        if (u.includes("/assets/data/catalog-config.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.configJson };
+        }
+        if (u.includes("/assets/data/site-reviews.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.reviewsJson };
+        }
+        if (u.includes("/assets/data/content.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.contentJson };
+        }
+        if (u.includes("/assets/data/journal-refs.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => liveJournalPayloads.extraPayloads.journalRefsJson
+          };
+        }
+        if (u.includes("/assets/data/")) {
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      };
+
+      const journalOverlayCtx = await loadValidationContext();
+      assert.deepStrictEqual(
+        journalOverlayCtx.journalPosts.map((p) => p.id),
+        ["pending-post"],
+        "Pending journal overlay must add pending-post, remove 404 deleted-post, and exclude drafted live-post"
+      );
+
+      // preSave blocks a product whose title collides with the pending-branch journal post
+      const serpBanner = {
+        id: "cms-validation-banner",
+        hidden: true,
+        innerHTML: "",
+        children: [],
+        attributes: {},
+        setAttribute(k, v) {
+          this.attributes[k] = v;
+        },
+        removeAttribute(k) {
+          delete this.attributes[k];
+        },
+        querySelector() {
+          return null;
+        },
+        focus() {}
+      };
+      let pendingCollisionBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "new-herbal-balm", {
+            id: "new-herbal-balm",
+            name: "Pending Branch Herbal Guide",
+            blurb: "Unique short blurb.",
+            price: 18,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }),
+          { banner: serpBanner, hash: "#/collections/products/new" }
+        );
+      } catch (err) {
+        pendingCollisionBlocked = /Pending Branch Herbal Guide/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        pendingCollisionBlocked,
+        true,
+        "preSave must block product colliding with pending-branch journal post"
+      );
+      assert.strictEqual(
+        serpBanner.hidden,
+        false,
+        "Blocking SERP collision must display #cms-validation-banner"
+      );
+
+      // Session save overlay tracks journal posts and catches back-to-back session collisions
+      await handlePreSaveValidate(
+        makeEntryEvent("journal", "session-post-one", {
+          title: "Session Post One",
+          excerpt: "Session-saved unique teaser text."
+        }),
+        { banner: serpBanner, hash: "#/collections/journal/entries/session-post-one" }
+      );
+      let sessionCollisionBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("journal", "session-post-two", {
+            title: "Session Post Two",
+            excerpt: "Session-saved unique teaser text."
+          }),
+          { banner: serpBanner, hash: "#/collections/journal/entries/session-post-two" }
+        );
+      } catch (err) {
+        sessionCollisionBlocked = /Session Post One/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        sessionCollisionBlocked,
+        true,
+        "preSave must block second journal post colliding with session-saved journal post"
+      );
+
+      // Re-saving session-post-one (self-edit via entry.slug) must pass
+      await handlePreSaveValidate(
+        makeEntryEvent("journal", "session-post-one", {
+          title: "Session Post One",
+          excerpt: "Session-saved unique teaser text."
+        }),
+        { banner: serpBanner, hash: "#/collections/journal/entries/session-post-one" }
+      );
+
+      // Explicit >155-char blurb blocks in #cms-validation-banner
+      let longBlurbBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "too-long-blurb", {
+            id: "too-long-blurb",
+            name: "Unique Salve Name",
+            description: "B".repeat(160),
+            price: 18,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }),
+          { banner: serpBanner, hash: "#/collections/products/new" }
+        );
+      } catch (err) {
+        longBlurbBlocked = /155/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        longBlurbBlocked,
+        true,
+        "preSave must block explicit product description over 155 chars"
+      );
+      assert.strictEqual(
+        serpBanner.hidden,
+        false,
+        "Over-155 explicit blurb error must display #cms-validation-banner"
+      );
     } finally {
       clearPublishTimers();
       publishState.mode = "idle";

@@ -82,6 +82,7 @@
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
   var SERP_TITLE_MAX = 60;
+  var SERP_DESC_MAX = 155;
   var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
   var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
@@ -1816,25 +1817,354 @@
   }
 
   /**
-   * Rule 12b: Journal post featuredProductId referential integrity and SERP title length.
+   * Mirrors scripts/lib/site-metadata.js#truncateForMeta so pre-save validation
+   * produces the exact same <=155-char word-boundary meta description as the build.
+   */
+  function truncateForMeta(text, maxLen) {
+    var limit = maxLen || SERP_DESC_MAX;
+    var clean = String(text == null ? "" : text)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (clean.length <= limit) return clean;
+    var slice = clean.slice(0, limit - 1);
+    var lastSpace = slice.lastIndexOf(" ");
+    var base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
+    return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
+  }
+
+  /**
+   * Mirrors scripts/build-site-data.js#pdpPageTitle so pre-save validation
+   * resolves the exact same <title> string checked by scripts/qa-check.js.
+   */
+  function resolveSerpTitle(primaryTitle, seoTitle) {
+    var override = String(seoTitle == null ? "" : seoTitle)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (override) {
+      return override.indexOf("|") !== -1
+        ? truncateForMeta(override, SERP_TITLE_MAX)
+        : resolveSerpTitle(override);
+    }
+    var clean = String(primaryTitle == null ? "" : primaryTitle)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return "";
+    if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, SERP_TITLE_MAX);
+    var full = clean + " | Y'allternative Living";
+    if (full.length <= SERP_TITLE_MAX) return full;
+    var shortTitle = clean + " | Y'allternative";
+    return shortTitle.length <= SERP_TITLE_MAX
+      ? shortTitle
+      : truncateForMeta(clean, SERP_TITLE_MAX);
+  }
+
+  function resolveSerpDescription(explicitDesc, fallbackDesc) {
+    var explicit = String(explicitDesc == null ? "" : explicitDesc)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (explicit) return truncateForMeta(explicit, SERP_DESC_MAX);
+    var fallback = String(fallbackDesc == null ? "" : fallbackDesc)
+      .replace(/\s+/g, " ")
+      .trim();
+    return fallback ? truncateForMeta(fallback, SERP_DESC_MAX) : "";
+  }
+
+  /**
+   * Shared SERP <meta name="description"> length check (max 155 characters).
+   * - Emits a blocking error when an explicit description / seoDescription
+   *   exceeds SERP_DESC_MAX.
+   * - Emits a non-blocking warning when the explicit blurb is blank and the
+   *   fallback blurb / excerpt / summary exceeds SERP_DESC_MAX (because the
+   *   build will truncate it at 155 characters).
+   */
+  function validateSerpDescription(opts) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    var explicitRaw = opts.explicitDescription;
+    var fallbackRaw = opts.fallbackDescription;
+    var explicit =
+      explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
+    var fallback =
+      fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
+    var explicitField = opts.explicitField || "Search & share blurb";
+    var explicitFieldPath = opts.explicitFieldPath || "description";
+    var fallbackField = opts.fallbackField || "Product description";
+    var fallbackFieldPath = opts.fallbackFieldPath || "blurb";
+
+    if (explicit) {
+      if (explicit.length > SERP_DESC_MAX) {
+        issues.push(
+          makeIssue(
+            opts.explicitRuleId || "serp-description-too-long",
+            "error",
+            explicitField,
+            explicitFieldPath,
+            explicitField +
+              " is " +
+              explicit.length +
+              " characters (maximum " +
+              SERP_DESC_MAX +
+              " for Google search results and link previews).",
+            "Shorten " + explicitField + " to " + SERP_DESC_MAX + " characters or fewer."
+          )
+        );
+      }
+      return issues;
+    }
+
+    if (fallback.length > SERP_DESC_MAX) {
+      issues.push(
+        makeIssue(
+          opts.fallbackRuleId || "serp-fallback-description-length",
+          "warning",
+          fallbackField,
+          fallbackFieldPath,
+          fallbackField +
+            " is " +
+            fallback.length +
+            " characters (over the " +
+            SERP_DESC_MAX +
+            "-character search blurb limit); the build will truncate the search description at " +
+            SERP_DESC_MAX +
+            " characters.",
+          "Shorten " +
+            fallbackField +
+            " to " +
+            SERP_DESC_MAX +
+            " characters or fewer, or enter a custom " +
+            explicitField +
+            " of " +
+            SERP_DESC_MAX +
+            " characters or fewer so Google results don't cut off the ending."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Cross-entry SERP uniqueness check across non-draft products and journal
+   * posts. Mirrors scripts/qa-check.js#checkSerpText: blocks saving when the
+   * resolved <title> or 155-character truncated <meta name="description">
+   * matches another published entry in the validation context.
+   */
+  function validateSerpUniqueness(opts, context) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    if (opts.draft === true) return issues;
+    var ctx = context || {};
+    if (ctx.liveDataUnavailable === true) return issues;
+
+    var entryKind = opts.kind || "products";
+    var entryId = opts.id == null ? "" : String(opts.id).trim();
+    var resolvedTitle = resolveSerpTitle(opts.primaryTitle, opts.seoTitle);
+    var resolvedDesc = resolveSerpDescription(opts.explicitDescription, opts.fallbackDescription);
+    if (!resolvedTitle && !resolvedDesc) return issues;
+
+    var hasExplicitSeoTitle = Boolean(
+      opts.seoTitle != null && String(opts.seoTitle).replace(/\s+/g, " ").trim()
+    );
+    var hasExplicitDesc = Boolean(
+      opts.explicitDescription != null &&
+        String(opts.explicitDescription).replace(/\s+/g, " ").trim()
+    );
+
+    var siblingProducts = Array.isArray(ctx.products)
+      ? ctx.products
+      : ctx.productsById && typeof ctx.productsById === "object"
+        ? Object.keys(ctx.productsById).map(function (k) {
+            return ctx.productsById[k];
+          })
+        : [];
+    var siblingJournalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
+
+    var titleConflict = null;
+    var descConflict = null;
+
+    function checkSibling(sibKind, sib) {
+      if (!sib || typeof sib !== "object" || sib.draft === true) return;
+      var sibId = sib.id == null ? "" : String(sib.id).trim();
+      if (sibKind === entryKind && entryId && sibId && sibId === entryId) return;
+
+      var sibLabel =
+        sibKind === "products"
+          ? sib.name || sibId || "(untitled product)"
+          : sib.title || sibId || "(untitled journal post)";
+      var sibTypeName = sibKind === "products" ? "product" : "journal post";
+
+      if (!titleConflict && resolvedTitle) {
+        var sibTitle =
+          sibKind === "products"
+            ? resolveSerpTitle(sib.name, sib.seoTitle)
+            : resolveSerpTitle(sib.title, sib.seoTitle);
+        if (sibTitle && sibTitle === resolvedTitle) {
+          titleConflict = {
+            kind: sibKind,
+            typeName: sibTypeName,
+            id: sibId,
+            label: sibLabel
+          };
+        }
+      }
+
+      if (!descConflict && resolvedDesc) {
+        var sibDesc =
+          sibKind === "products"
+            ? resolveSerpDescription(sib.description, sib.blurb)
+            : resolveSerpDescription(sib.seoDescription, sib.excerpt || sib.summary);
+        if (sibDesc && sibDesc === resolvedDesc) {
+          descConflict = {
+            kind: sibKind,
+            typeName: sibTypeName,
+            id: sibId,
+            label: sibLabel
+          };
+        }
+      }
+    }
+
+    for (var i = 0; i < siblingProducts.length; i++) {
+      checkSibling("products", siblingProducts[i]);
+      if (titleConflict && descConflict) break;
+    }
+    if (!titleConflict || !descConflict) {
+      for (var j = 0; j < siblingJournalPosts.length; j++) {
+        checkSibling("journal", siblingJournalPosts[j]);
+        if (titleConflict && descConflict) break;
+      }
+    }
+
+    if (titleConflict) {
+      var titleConflictRef = titleConflict.id
+        ? titleConflict.typeName + ' "' + titleConflict.label + '" (' + titleConflict.id + ")"
+        : titleConflict.typeName + ' "' + titleConflict.label + '"';
+      var titleField = hasExplicitSeoTitle
+        ? opts.seoField || "Google / tab title (optional)"
+        : opts.primaryField || "Title";
+      var titleFieldPath = hasExplicitSeoTitle
+        ? opts.seoFieldPath || "seoTitle"
+        : opts.primaryFieldPath || "title";
+      issues.push(
+        makeIssue(
+          opts.duplicateTitleRuleId || "serp-title-duplicate",
+          "error",
+          titleField,
+          titleFieldPath,
+          'Search title "' +
+            resolvedTitle +
+            '" is already used by ' +
+            titleConflictRef +
+            ".",
+          'Enter a unique Google / tab title (optional) or rename this entry so its search title does not match ' +
+            titleConflictRef +
+            "."
+        )
+      );
+    }
+
+    if (descConflict) {
+      var descConflictRef = descConflict.id
+        ? descConflict.typeName + ' "' + descConflict.label + '" (' + descConflict.id + ")"
+        : descConflict.typeName + ' "' + descConflict.label + '"';
+      var descField = hasExplicitDesc
+        ? opts.explicitField || "Search & share blurb"
+        : opts.fallbackField || "Product description";
+      var descFieldPath = hasExplicitDesc
+        ? opts.explicitFieldPath || "description"
+        : opts.fallbackFieldPath || "blurb";
+      issues.push(
+        makeIssue(
+          opts.duplicateDescRuleId || "serp-description-duplicate",
+          "error",
+          descField,
+          descFieldPath,
+          (opts.explicitField || "Search & share blurb") +
+            " matches " +
+            descConflictRef +
+            " after " +
+            SERP_DESC_MAX +
+            "-character search formatting.",
+          "Write a distinct " +
+            (opts.explicitField || "Search & share blurb") +
+            " (" +
+            SERP_DESC_MAX +
+            " characters or fewer) so its opening " +
+            SERP_DESC_MAX +
+            " characters do not match " +
+            descConflictRef +
+            "."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 12b: Journal post featuredProductId referential integrity, SERP title/blurb
+   * limits, and cross-entry SERP uniqueness.
    */
   function validateJournalPost(post, context) {
     var issues = [];
     if (!post || typeof post !== "object") return issues;
-    issues = issues.concat(
-      validateSerpTitle({
-        primaryTitle: post.title,
-        seoTitle: post.seoTitle,
-        hasSeoTitleField: true,
-        primaryField: "Title",
-        primaryFieldPath: "title",
-        seoField: "Google / tab title (optional)",
-        seoFieldPath: "seoTitle",
-        primaryRuleId: "journal-title-serp-length",
-        seoRuleId: "journal-seo-title-too-long"
-      })
+    var hasExcerpt = Boolean(
+      post.excerpt != null && String(post.excerpt).replace(/\s+/g, " ").trim()
     );
+    var journalFallbackDesc = hasExcerpt ? post.excerpt : post.summary;
+    var journalFallbackField = hasExcerpt ? "Short teaser" : "Summary";
+    var journalFallbackFieldPath = hasExcerpt ? "excerpt" : "summary";
     var ctx = context || {};
+    issues = issues
+      .concat(
+        validateSerpTitle({
+          primaryTitle: post.title,
+          seoTitle: post.seoTitle,
+          hasSeoTitleField: true,
+          primaryField: "Title",
+          primaryFieldPath: "title",
+          seoField: "Google / tab title (optional)",
+          seoFieldPath: "seoTitle",
+          primaryRuleId: "journal-title-serp-length",
+          seoRuleId: "journal-seo-title-too-long"
+        })
+      )
+      .concat(
+        validateSerpDescription({
+          explicitDescription: post.seoDescription,
+          fallbackDescription: journalFallbackDesc,
+          explicitField: "Search & share blurb (optional)",
+          explicitFieldPath: "seoDescription",
+          fallbackField: journalFallbackField,
+          fallbackFieldPath: journalFallbackFieldPath,
+          explicitRuleId: "journal-serp-description-too-long",
+          fallbackRuleId: "journal-excerpt-serp-length"
+        })
+      )
+      .concat(
+        validateSerpUniqueness(
+          {
+            kind: "journal",
+            id: post.id,
+            draft: post.draft === true,
+            primaryTitle: post.title,
+            seoTitle: post.seoTitle,
+            explicitDescription: post.seoDescription,
+            fallbackDescription: journalFallbackDesc,
+            primaryField: "Title",
+            primaryFieldPath: "title",
+            seoField: "Google / tab title (optional)",
+            seoFieldPath: "seoTitle",
+            explicitField: "Search & share blurb (optional)",
+            explicitFieldPath: "seoDescription",
+            fallbackField: journalFallbackField,
+            fallbackFieldPath: journalFallbackFieldPath,
+            duplicateTitleRuleId: "journal-serp-title-duplicate",
+            duplicateDescRuleId: "journal-serp-description-duplicate"
+          },
+          ctx
+        )
+      );
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
       var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
       if (draftFeatured) {
@@ -2999,6 +3329,42 @@
               primaryRuleId: "product-title-serp-length",
               seoRuleId: "product-seo-title-too-long"
             })
+              .concat(
+                validateSerpDescription({
+                  explicitDescription: product.description,
+                  fallbackDescription: product.blurb,
+                  explicitField: "Search & share blurb",
+                  explicitFieldPath: "description",
+                  fallbackField: "Product description",
+                  fallbackFieldPath: "blurb",
+                  explicitRuleId: "product-serp-description-too-long",
+                  fallbackRuleId: "product-blurb-serp-length"
+                })
+              )
+              .concat(
+                validateSerpUniqueness(
+                  {
+                    kind: "products",
+                    id: product.id,
+                    draft: product.draft === true,
+                    primaryTitle: product.name,
+                    seoTitle: product.seoTitle,
+                    explicitDescription: product.description,
+                    fallbackDescription: product.blurb,
+                    primaryField: "Product name",
+                    primaryFieldPath: "name",
+                    seoField: "Google / tab title (optional)",
+                    seoFieldPath: "seoTitle",
+                    explicitField: "Search & share blurb",
+                    explicitFieldPath: "description",
+                    fallbackField: "Product description",
+                    fallbackFieldPath: "blurb",
+                    duplicateTitleRuleId: "product-serp-title-duplicate",
+                    duplicateDescRuleId: "product-serp-description-duplicate"
+                  },
+                  ctx
+                )
+              )
           : []
       );
 
@@ -3546,6 +3912,7 @@
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
     SERP_TITLE_MAX: SERP_TITLE_MAX,
+    SERP_DESC_MAX: SERP_DESC_MAX,
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
@@ -3578,7 +3945,12 @@
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
+    truncateForMeta: truncateForMeta,
+    resolveSerpTitle: resolveSerpTitle,
+    resolveSerpDescription: resolveSerpDescription,
     validateSerpTitle: validateSerpTitle,
+    validateSerpDescription: validateSerpDescription,
+    validateSerpUniqueness: validateSerpUniqueness,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
