@@ -77,31 +77,48 @@
             <p id="fulfillment-workspace-summary" class="fulfillment-workspace__summary"></p>
           </div>
           <div class="fulfillment-workspace__actions">
-            <button
-              type="button"
-              id="fulfillment-copy-markets"
-              class="fulfillment-btn fulfillment-btn--ghost"
-              title="Copy upcoming markets and workshops as a ready-to-paste Instagram or Facebook post."
-            >
-              Copy Market Post
-            </button>
-            <a
-              href="https://dashboard.stripe.com/coupons"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="fulfillment-btn fulfillment-btn--ghost"
-              title="Create, edit, or archive promo codes in Stripe."
-            >
-              Stripe Coupons &#8599;
-            </a>
-            <a
-              href="https://yallternativeliving.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="fulfillment-btn fulfillment-btn--ghost"
-            >
-              View Site &#8599;
-            </a>
+            <div class="fulfillment-more-menu" id="fulfillment-more-menu" data-open="false">
+              <button
+                type="button"
+                id="fulfillment-more-btn"
+                class="fulfillment-btn fulfillment-btn--ghost fulfillment-more-btn"
+                aria-expanded="false"
+                aria-controls="fulfillment-secondary-actions"
+                aria-label="More workspace actions"
+              >
+                More &#9662;
+              </button>
+              <div
+                id="fulfillment-secondary-actions"
+                class="fulfillment-secondary-actions"
+              >
+                <button
+                  type="button"
+                  id="fulfillment-copy-markets"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                  title="Copy upcoming markets and workshops as a ready-to-paste Instagram or Facebook post."
+                >
+                  Copy Market Post
+                </button>
+                <a
+                  href="https://dashboard.stripe.com/coupons"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                  title="Create, edit, or archive promo codes in Stripe."
+                >
+                  Stripe Coupons &#8599;
+                </a>
+                <a
+                  href="https://yallternativeliving.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                >
+                  View Site &#8599;
+                </a>
+              </div>
+            </div>
             <button
               type="button"
               id="fulfillment-refresh"
