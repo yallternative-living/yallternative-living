@@ -515,10 +515,30 @@ assert.strictEqual(
   "Singleton editor route must resolve to 'editor'"
 );
 assert.strictEqual(
-  resolveCmsViewState("#/assets"),
+  resolveCmsViewState("#/collections/products/entries/cleansing-spray?tab=preview"),
   "editor",
-  "Secondary full-screen routes must resolve to 'editor'"
+  "Product entry editor route with query string must resolve to 'editor'"
 );
+for (const tabBarHash of [
+  "#/assets",
+  "#/assets/",
+  "#/assets/photos",
+  "#/assets/photos/",
+  "#/assets?q=salve",
+  "#/menu",
+  "#/menu/",
+  "#/search",
+  "#/search?q=salve",
+  "#/settings",
+  "#/settings/",
+  "#/unknown-route"
+]) {
+  assert.strictEqual(
+    resolveCmsViewState(tabBarHash),
+    "tab-bar",
+    `Top-level tab-bar or fallback route '${tabBarHash}' must resolve to 'tab-bar'`
+  );
+}
 
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
@@ -539,11 +559,54 @@ assert(
   "the editor links to its help page, in a new tab with rel=noopener so an unsaved edit survives"
 );
 assert(
+  /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*"/i.test(adminHtml),
+  "admin/index.html viewport meta tag must include viewport-fit=cover"
+);
+assert(
+  /<div\s+id="cms-overlay-dock"\s+class="cms-overlay-dock">[\s\S]*?<div\s+class="cms-banner-stack">[\s\S]*?id="publish-now-control"/i.test(
+    adminHtml
+  ),
+  "admin/index.html must group .cms-banner-stack and #publish-now-control inside #cms-overlay-dock"
+);
+assert(
   adminCss.includes('.admin-help-link[data-cms-view="editor"]') &&
     !/\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*display\s*:\s*none/i.test(adminCss) &&
     /\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*min-height\s*:\s*32px/i.test(adminCss),
-  "admin/admin.css must keep #admin-help-link visible as a compact pill (min-height: 32px) inside entry editors"
+  "admin/admin.css must keep #admin-help-link visible as a compact pill on desktop entry editors"
 );
+assert(
+  /\.cms-overlay-dock\s*\{[^}]*display\s*:\s*flex[^}]*flex-direction\s*:\s*column[^}]*pointer-events\s*:\s*none/is.test(
+    adminCss
+  ),
+  "admin/admin.css must style .cms-overlay-dock as a flex column with pointer-events: none"
+);
+assert(
+  !/body:has\(#publish-now-control[^)]*\)[^{]*\.cms-banner-stack/i.test(adminCss),
+  "admin/admin.css must not use hardcoded body:has(#publish-now-control...) bottom offsets for .cms-banner-stack"
+);
+assert(
+  adminCss.includes("env(safe-area-inset-bottom") &&
+    adminCss.includes("env(safe-area-inset-left") &&
+    adminCss.includes("env(safe-area-inset-right") &&
+    adminCss.includes("var(--cms-keyboard-offset, 0px)"),
+  "admin/admin.css must apply safe-area insets and --cms-keyboard-offset to bottom-anchored overlays"
+);
+const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
+assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+for (const mobileSelector of [
+  ".fulfillment-link",
+  ".admin-help-link",
+  '.admin-help-link[data-cms-view="editor"]',
+  ".publish-now-btn",
+  ".cms-error-card__dismiss"
+]) {
+  assert(
+    mobileMediaMatch[1].includes(mobileSelector) &&
+      mobileMediaMatch[1].includes("min-width: 44px") &&
+      mobileMediaMatch[1].includes("min-height: 44px"),
+    `admin/admin.css @media (max-width: 768px) must enforce 44x44px touch targets including ${mobileSelector}`
+  );
+}
 assert(
   !/\.admin-help-link\[data-cms-view="collection-list"\][^{]*\{[^}]*display\s*:\s*none/i.test(
     adminCss
@@ -551,10 +614,10 @@ assert(
   "admin/admin.css must keep #admin-help-link visible on mobile collection lists"
 );
 assert(
-  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?display\s*:\s*none\s*!important/i.test(
+  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?\.cms-overlay-dock[\s\S]*?display\s*:\s*none\s*!important/i.test(
     adminCss
   ),
-  "admin/admin.css must keep .admin-help-link hidden in @media print"
+  "admin/admin.css must keep .admin-help-link and .cms-overlay-dock hidden in @media print"
 );
 const screenText = (html) =>
   html
@@ -873,8 +936,15 @@ assert.deepStrictEqual(
 }
 
 assert(
-  adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),
-  "admin/admin.css must hide .fulfillment-link inside entry editors"
+  adminCss.includes('.fulfillment-link[data-cms-view="editor"]') &&
+    adminCss.includes('.fulfillment-link[data-cms-view="tab-bar"]'),
+  "admin/admin.css must hide .fulfillment-link inside entry editors and tab-bar routes"
+);
+assert(
+  adminCss.includes('.admin-help-link[data-cms-view="tab-bar"]') &&
+    adminCss.includes('.publish-now-control[data-cms-view="tab-bar"]') &&
+    adminCss.includes('.cms-overlay-dock[data-cms-view="tab-bar"]'),
+  "admin/admin.css must apply mobile tab-bar clearance rules to .admin-help-link, .publish-now-control, and .cms-overlay-dock"
 );
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="collection-list"]'),
@@ -915,13 +985,18 @@ assert.strictEqual(
   const savedLocation = global.location;
   try {
     const linkEl = makeAttrEl();
+    const dockEl = makeAttrEl();
+    const helpEl = makeAttrEl();
     const publishEl = makeAttrEl();
     const bannerEl = makeAttrEl();
     let includeBanner = true;
+    let includeDock = true;
 
     global.document = {
       querySelector: (sel) => {
         if (sel === ".fulfillment-link") return linkEl;
+        if (sel === ".cms-overlay-dock") return includeDock ? dockEl : null;
+        if (sel === ".admin-help-link") return helpEl;
         if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
         return null;
       },
@@ -930,17 +1005,60 @@ assert.strictEqual(
     global.location = { hash: "" };
 
     const cases = [
-      { hash: "", link: "home", publish: "home", banner: "home" },
+      { hash: "", link: "home", help: "home", publish: "home", banner: "home" },
       {
         hash: "#/collections/products",
         link: "collection-list",
+        help: "collection-list",
         publish: "collection-list",
         banner: "collection-list"
       },
-      { hash: "#/workflow", link: "editor", publish: "workflow", banner: "workflow" },
+      {
+        hash: "#/workflow",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "workflow",
+        banner: "workflow"
+      },
+      {
+        hash: "#/assets",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/assets/photos",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/menu",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/search?q=salve",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/settings",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
       {
         hash: "#/collections/products/entries/sleep-salve",
         link: "editor",
+        help: "editor",
         publish: "editor",
         banner: "editor"
       }
@@ -955,6 +1073,16 @@ assert.strictEqual(
         `syncFulfillmentLink(${tc.hash}) must set .fulfillment-link data-cms-view='${tc.link}'`
       );
       assert.strictEqual(
+        dockEl.getAttribute("data-cms-view"),
+        tc.publish,
+        `syncFulfillmentLink(${tc.hash}) must set .cms-overlay-dock data-cms-view='${tc.publish}'`
+      );
+      assert.strictEqual(
+        helpEl.getAttribute("data-cms-view"),
+        tc.help,
+        `syncFulfillmentLink(${tc.hash}) must set .admin-help-link data-cms-view='${tc.help}'`
+      );
+      assert.strictEqual(
         publishEl.getAttribute("data-cms-view"),
         tc.publish,
         `syncFulfillmentLink(${tc.hash}) must set #publish-now-control data-cms-view='${tc.publish}'`
@@ -966,8 +1094,9 @@ assert.strictEqual(
       );
     }
 
-    // Null-safety when .cms-banner-stack is absent in synthetic DOMs
+    // Null-safety when .cms-overlay-dock and .cms-banner-stack are absent in synthetic DOMs
     includeBanner = false;
+    includeDock = false;
     global.location.hash = "#/collections/products";
     syncFulfillmentLink();
     assert.strictEqual(
@@ -979,6 +1108,87 @@ assert.strictEqual(
     global.document = savedDocument;
     global.location = savedLocation;
   }
+}
+
+// 5c. Test visualViewport keyboard offset computation and listener
+{
+  const { computeKeyboardOffset, syncKeyboardOffset, initKeyboardOffsetListener } = cmsLabels;
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812 }),
+    0,
+    "computeKeyboardOffset must fall back to 0 when visualViewport is absent"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 840, offsetTop: 0 } }),
+    0,
+    "computeKeyboardOffset must clamp negative insets to 0"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 460, offsetTop: 0 } }),
+    352,
+    "computeKeyboardOffset must compute positive keyboard inset in pixels"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 460, offsetTop: 20 } }),
+    332,
+    "computeKeyboardOffset must subtract visualViewport.offsetTop"
+  );
+
+  const props = {};
+  const mockDoc = {
+    documentElement: {
+      style: {
+        setProperty: (k, v) => {
+          props[k] = v;
+        }
+      }
+    }
+  };
+  const listeners = {};
+  const mockWin = {
+    innerHeight: 812,
+    visualViewport: {
+      height: 812,
+      offsetTop: 0,
+      addEventListener: (ev, fn) => {
+        listeners[ev] = fn;
+      },
+      removeEventListener: (ev, fn) => {
+        if (listeners[ev] === fn) delete listeners[ev];
+      }
+    }
+  };
+  const cleanup = initKeyboardOffsetListener(mockWin, mockDoc);
+  assert.strictEqual(props["--cms-keyboard-offset"], "0px", "initial keyboard offset must be 0px");
+  assert.strictEqual(typeof listeners.resize, "function", "must listen for visualViewport resize");
+  assert.strictEqual(typeof listeners.scroll, "function", "must listen for visualViewport scroll");
+
+  mockWin.visualViewport.height = 500;
+  listeners.resize();
+  assert.strictEqual(
+    props["--cms-keyboard-offset"],
+    "312px",
+    "resize event must update --cms-keyboard-offset"
+  );
+
+  mockWin.visualViewport.offsetTop = 12;
+  listeners.scroll();
+  assert.strictEqual(
+    props["--cms-keyboard-offset"],
+    "300px",
+    "scroll event must update --cms-keyboard-offset"
+  );
+
+  cleanup();
+  assert.strictEqual(listeners.resize, undefined, "cleanup must remove resize listener");
+  assert.strictEqual(listeners.scroll, undefined, "cleanup must remove scroll listener");
+
+  assert.strictEqual(
+    syncKeyboardOffset({ innerHeight: 812 }, mockDoc),
+    0,
+    "syncKeyboardOffset without visualViewport must reset --cms-keyboard-offset to 0px"
+  );
+  assert.strictEqual(props["--cms-keyboard-offset"], "0px");
 }
 
 // 6. Test Publish Now helpers & CMS tooltip application
@@ -1489,6 +1699,20 @@ assert.strictEqual(
   "editor",
   "Entry editors must resolve to 'editor' so Publish Now switches to the compact editor bar"
 );
+for (const tabBarHash of [
+  "#/assets",
+  "#/assets/photos",
+  "#/menu",
+  "#/search",
+  "#/search?q=salve",
+  "#/settings"
+]) {
+  assert.strictEqual(
+    resolvePublishNowViewState(tabBarHash),
+    "tab-bar",
+    `Tab-bar route '${tabBarHash}' must resolve to 'tab-bar' in resolvePublishNowViewState`
+  );
+}
 
 {
   const attrs1 = {};
@@ -1603,6 +1827,270 @@ assert(
     adminHtml.includes('id="unsaved-guard-leave"'),
   "admin/index.html must declare the unsaved-changes guard dialog and all 3 action buttons"
 );
+
+// 7b. Pending exit normalization, Save & Leave coordination, postSave, preSave cancellation, and hash guard
+{
+  const {
+    normalizePendingExit,
+    armPendingSaveAndLeave,
+    clearPendingSaveAndLeave,
+    completePendingSaveAndLeave,
+    handlePostSaveLeave,
+    executePendingExit,
+    registerPostSaveLeaveHandler,
+    syncTrackedEditorState,
+    shouldInterceptHashNavigation,
+    getUnsavedGuardState,
+    resetUnsavedGuardState,
+    handlePreSaveValidate
+  } = cmsLabels;
+
+  resetUnsavedGuardState();
+
+  const mockBackBtn = {
+    clicks: 0,
+    sawBypass: false,
+    click() {
+      this.clicks += 1;
+      this.sawBypass = getUnsavedGuardState().bypassUnsavedGuard;
+    }
+  };
+
+  assert.deepStrictEqual(
+    normalizePendingExit(mockBackBtn),
+    { type: "back", button: mockBackBtn },
+    "normalizePendingExit must wrap a back button element"
+  );
+  assert.deepStrictEqual(
+    normalizePendingExit("#/collections/products"),
+    { type: "hash", hash: "#/collections/products" },
+    "normalizePendingExit must wrap a hash string"
+  );
+  assert.deepStrictEqual(
+    normalizePendingExit({ type: "hash", hash: " #/workflow " }),
+    { type: "hash", hash: "#/workflow" },
+    "normalizePendingExit must trim structured hash targets"
+  );
+
+  // Save & Leave armed -> mismatched route cancels without exiting
+  armPendingSaveAndLeave(mockBackBtn, "#/collections/products/entries/beard-salve", null, {
+    hasCmsPostSave: true
+  });
+  assert.strictEqual(
+    completePendingSaveAndLeave({ currentHash: "#/collections/products" }),
+    false,
+    "completePendingSaveAndLeave must cancel if user already left the editor route"
+  );
+  assert.strictEqual(mockBackBtn.clicks, 0, "Mismatched route must not click back button");
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "Mismatched route must clear pendingSaveAndLeave"
+  );
+
+  // Save & Leave armed -> postSave listener completes exit with bypassUnsavedGuard enabled
+  const registeredListeners = [];
+  const mockCms = {
+    registerEventListener(cfg) {
+      registeredListeners.push(cfg);
+    }
+  };
+  assert.strictEqual(
+    registerPostSaveLeaveHandler(mockCms),
+    true,
+    "registerPostSaveLeaveHandler must register a postSave listener on CMS"
+  );
+  assert.strictEqual(
+    registeredListeners.length,
+    1,
+    "Exactly one postSave listener should be registered"
+  );
+  assert.strictEqual(registeredListeners[0].name, "postSave", "Listener name must be postSave");
+
+  armPendingSaveAndLeave({ type: "back", button: mockBackBtn }, "", null, {
+    hasCmsPostSave: true
+  });
+  registeredListeners[0].handler();
+  assert.strictEqual(mockBackBtn.clicks, 1, "postSave handler must click pending back button");
+  assert.strictEqual(
+    mockBackBtn.sawBypass,
+    true,
+    "bypassUnsavedGuard must be true while executing pending back exit"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().bypassUnsavedGuard,
+    false,
+    "bypassUnsavedGuard must reset after synchronous back button click"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "pendingSaveAndLeave must clear after postSave completion"
+  );
+
+  // Hash pending exit navigates with bypass active
+  let navigatedHash = null;
+  let sawBypassOnHashNav = false;
+  assert.strictEqual(
+    executePendingExit(
+      { type: "hash", hash: "#/collections/products" },
+      {
+        navigateHash(next) {
+          navigatedHash = next;
+          sawBypassOnHashNav = getUnsavedGuardState().bypassUnsavedGuard;
+        }
+      }
+    ),
+    true,
+    "executePendingExit must execute hash destination navigation"
+  );
+  assert.strictEqual(
+    navigatedHash,
+    "#/collections/products",
+    "Hash exit must navigate to stored destination hash"
+  );
+  assert.strictEqual(
+    sawBypassOnHashNav,
+    true,
+    "bypassUnsavedGuard must be active during hash exit navigation"
+  );
+  resetUnsavedGuardState();
+
+  // preSave validation error cancels pending Save & Leave so a later postSave never exits
+  armPendingSaveAndLeave(mockBackBtn, "#/collections/products/entries/beard-salve", null, {
+    hasCmsPostSave: true
+  });
+  let validationThrew = false;
+  try {
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          slug: "bad-product",
+          data: { id: "bad-product", name: "", price: -5 }
+        }
+      },
+      {
+        hash: "#/collections/products/entries/beard-salve",
+        context: {
+          products: [],
+          catalogConfig: { categories: [{ id: "salves", label: "Salves" }] },
+          events: { upcoming: [], past: [] },
+          reviews: { reviews: [] },
+          content: {},
+          quiz: {}
+        }
+      }
+    );
+  } catch (err) {
+    validationThrew = Boolean(err && Array.isArray(err.validationIssues));
+  }
+  assert.strictEqual(validationThrew, true, "Invalid product preSave must throw validation error");
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "preSave validation error must clear pendingSaveAndLeave"
+  );
+  assert.strictEqual(
+    handlePostSaveLeave(),
+    false,
+    "Subsequent postSave must not exit after preSave validation canceled Save & Leave"
+  );
+  assert.strictEqual(mockBackBtn.clicks, 1, "Back button must not be clicked after blocked save");
+
+  // Clean-button fallback MutationObserver completes Save & Leave when window.CMS is unavailable
+  resetUnsavedGuardState();
+  let observerCallback = null;
+  let observerDisconnected = false;
+  function MockMutationObserver(cb) {
+    observerCallback = cb;
+  }
+  MockMutationObserver.prototype.observe = function () {};
+  MockMutationObserver.prototype.disconnect = function () {
+    observerDisconnected = true;
+  };
+  const mockSaveBtn = {
+    id: "",
+    textContent: "Save",
+    disabled: false,
+    getAttribute: () => null
+  };
+  armPendingSaveAndLeave(mockBackBtn, "", mockSaveBtn, {
+    hasCmsPostSave: false,
+    MutationObserver: MockMutationObserver
+  });
+  assert(observerCallback, "Fallback MutationObserver must be attached when CMS is unavailable");
+  // Still dirty -> callback should not exit
+  observerCallback();
+  assert.strictEqual(mockBackBtn.clicks, 1, "Observer must not exit while Save is still enabled");
+  // Now save completes -> Save button becomes disabled -> exits and disconnects observer
+  mockSaveBtn.disabled = true;
+  observerCallback();
+  assert.strictEqual(
+    mockBackBtn.clicks,
+    2,
+    "Fallback observer must complete pending exit once Save button becomes disabled"
+  );
+  assert.strictEqual(
+    observerDisconnected,
+    true,
+    "Fallback observer must disconnect after completing Save & Leave"
+  );
+
+  // clearPendingSaveAndLeave cancels an armed exit cleanly
+  armPendingSaveAndLeave(mockBackBtn, "", null, { hasCmsPostSave: true });
+  clearPendingSaveAndLeave();
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "clearPendingSaveAndLeave must clear armed state"
+  );
+
+  // Hash navigation guard helpers
+  resetUnsavedGuardState();
+  const dirtyRoot = {
+    querySelectorAll: () => [
+      { id: "", textContent: "Save", disabled: false, getAttribute: () => null }
+    ]
+  };
+  const cleanRoot = {
+    querySelectorAll: () => [
+      { id: "", textContent: "Save", disabled: true, getAttribute: () => "true" }
+    ]
+  };
+  const emptyRoot = { querySelectorAll: () => [] };
+
+  syncTrackedEditorState("#/collections/products/entries/beard-salve", dirtyRoot);
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", dirtyRoot),
+    true,
+    "Leaving a dirty editor route via hash change must be intercepted"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products/entries/beard-salve", dirtyRoot),
+    false,
+    "Staying on the same editor route hash must not be intercepted"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", cleanRoot),
+    false,
+    "Clean editor Save button in DOM must allow hash navigation without prompting"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", emptyRoot),
+    true,
+    "Should fall back to tracked dirty state if editor Save button was already unmounted"
+  );
+
+  syncTrackedEditorState("#/collections/products", dirtyRoot);
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/workflow", dirtyRoot),
+    false,
+    "Leaving a non-editor route must never be intercepted"
+  );
+
+  resetUnsavedGuardState();
+}
 
 console.log("✓ Unsaved-changes navigation guard verified");
 
@@ -2142,8 +2630,12 @@ assert(
 );
 const adminCssText = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 assert(
-  adminCssText.includes("#publish-now-status:not([hidden])"),
-  "admin/admin.css must clear #publish-now-status when stacking validation/claims banners"
+  /\.cms-overlay-dock\s*\{[^}]*display\s*:\s*flex[^}]*flex-direction\s*:\s*column/is.test(
+    adminCssText
+  ) &&
+    adminHtml.includes('id="cms-overlay-dock"') &&
+    adminHtml.includes('id="publish-now-status"'),
+  "admin/admin.css must clear #publish-now-status via the flex-column .cms-overlay-dock when stacking validation/claims banners"
 );
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 
@@ -3746,10 +4238,15 @@ assert(
       slug: "content",
       path: "assets/data/content.json"
     });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/journal/spring-notes"), {
+      kind: "journal",
+      slug: "spring-notes",
+      path: "assets/data/journal/spring-notes.json"
+    });
     assert.strictEqual(
-      resolvePendingBranchTarget("cms/journal/spring-notes"),
+      resolvePendingBranchTarget("cms/journal/../evil"),
       null,
-      "journal branches must be ignored"
+      "journal path traversal slugs must be rejected"
     );
     assert.strictEqual(
       resolvePendingBranchTarget("cms/_singletons/events"),
@@ -4241,16 +4738,12 @@ assert(
       );
       assert.strictEqual(
         ghContentsCalls.length,
-        5,
-        "Only the 5 validation-relevant branches should fetch /contents/ (journal/events/quiz/socialFeed ignored)"
+        6,
+        "Only the 6 validation-relevant branches should fetch /contents/ (events/quiz/socialFeed ignored)"
       );
       assert(
         ghContentsCalls.every(
-          (u) =>
-            !u.includes("journal") &&
-            !u.includes("events") &&
-            !u.includes("quiz") &&
-            !u.includes("social-feed")
+          (u) => !u.includes("events") && !u.includes("quiz") && !u.includes("social-feed")
         ),
         "Ignored cms/* branches must not trigger /contents/ requests"
       );
@@ -5077,6 +5570,236 @@ assert(
         category: "salves",
         price: 12
       });
+
+      // Journal pending-branch overlay (add, edit, delete, draft) & session-save SERP blocking
+      invalidateValidationContext();
+      const liveJournalPayloads = {
+        productsJson: {
+          products: [
+            {
+              id: "sleep-salve",
+              name: "Sleep Salve",
+              blurb: "Soothing magnesium and arnica bedtime salve.",
+              category: "salves",
+              price: 20,
+              inStock: true
+            }
+          ]
+        },
+        configJson: {
+          shop: { freeShippingThreshold: 40 },
+          categories: [{ id: "salves", label: "Salves" }],
+          sales: [],
+          bundles: []
+        },
+        reviewsJson: { reviews: [] },
+        contentJson: { site: {} },
+        extraPayloads: {
+          journalRefsJson: {
+            posts: [
+              {
+                id: "live-post",
+                title: "Live Herbal Notes",
+                seoTitle: "",
+                seoDescription: "",
+                excerpt: "Live herbal teaser text.",
+                summary: "",
+                featuredProductId: "sleep-salve"
+              },
+              {
+                id: "deleted-post",
+                title: "Deleted Post Title",
+                seoTitle: "",
+                seoDescription: "",
+                excerpt: "Old teaser to be deleted.",
+                summary: "",
+                featuredProductId: ""
+              }
+            ]
+          }
+        },
+        offline: false
+      };
+
+      const journalPendingRefs = [
+        { ref: "refs/heads/cms/journal/pending-post", object: { sha: "sha-jp-1" } },
+        { ref: "refs/heads/cms/journal/deleted-post", object: { sha: "sha-jp-del" } },
+        { ref: "refs/heads/cms/journal/live-post", object: { sha: "sha-jp-edit" } }
+      ];
+      global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => journalPendingRefs };
+        }
+        if (u.includes("/contents/assets/data/journal/pending-post.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                title: "Pending Branch Herbal Guide",
+                excerpt: "Pending branch unique teaser text."
+              })
+            })
+          };
+        }
+        if (u.includes("/contents/assets/data/journal/deleted-post.json")) {
+          return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+        }
+        if (u.includes("/contents/assets/data/journal/live-post.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              encoding: "base64",
+              content: encodeB64({
+                title: "Live Herbal Notes",
+                draft: true,
+                excerpt: "Drafted on pending branch."
+              })
+            })
+          };
+        }
+        if (u.includes("/assets/data/products.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.productsJson };
+        }
+        if (u.includes("/assets/data/catalog-config.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.configJson };
+        }
+        if (u.includes("/assets/data/site-reviews.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.reviewsJson };
+        }
+        if (u.includes("/assets/data/content.json")) {
+          return { ok: true, status: 200, json: async () => liveJournalPayloads.contentJson };
+        }
+        if (u.includes("/assets/data/journal-refs.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => liveJournalPayloads.extraPayloads.journalRefsJson
+          };
+        }
+        if (u.includes("/assets/data/")) {
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      };
+
+      const journalOverlayCtx = await loadValidationContext();
+      assert.deepStrictEqual(
+        journalOverlayCtx.journalPosts.map((p) => p.id),
+        ["pending-post"],
+        "Pending journal overlay must add pending-post, remove 404 deleted-post, and exclude drafted live-post"
+      );
+
+      // preSave blocks a product whose title collides with the pending-branch journal post
+      const serpBanner = {
+        id: "cms-validation-banner",
+        hidden: true,
+        innerHTML: "",
+        children: [],
+        attributes: {},
+        setAttribute(k, v) {
+          this.attributes[k] = v;
+        },
+        removeAttribute(k) {
+          delete this.attributes[k];
+        },
+        querySelector() {
+          return null;
+        },
+        focus() {}
+      };
+      let pendingCollisionBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "new-herbal-balm", {
+            id: "new-herbal-balm",
+            name: "Pending Branch Herbal Guide",
+            blurb: "Unique short blurb.",
+            price: 18,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }),
+          { banner: serpBanner, hash: "#/collections/products/new" }
+        );
+      } catch (err) {
+        pendingCollisionBlocked = /Pending Branch Herbal Guide/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        pendingCollisionBlocked,
+        true,
+        "preSave must block product colliding with pending-branch journal post"
+      );
+      assert.strictEqual(
+        serpBanner.hidden,
+        false,
+        "Blocking SERP collision must display #cms-validation-banner"
+      );
+
+      // Session save overlay tracks journal posts and catches back-to-back session collisions
+      await handlePreSaveValidate(
+        makeEntryEvent("journal", "session-post-one", {
+          title: "Session Post One",
+          excerpt: "Session-saved unique teaser text."
+        }),
+        { banner: serpBanner, hash: "#/collections/journal/entries/session-post-one" }
+      );
+      let sessionCollisionBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("journal", "session-post-two", {
+            title: "Session Post Two",
+            excerpt: "Session-saved unique teaser text."
+          }),
+          { banner: serpBanner, hash: "#/collections/journal/entries/session-post-two" }
+        );
+      } catch (err) {
+        sessionCollisionBlocked = /Session Post One/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        sessionCollisionBlocked,
+        true,
+        "preSave must block second journal post colliding with session-saved journal post"
+      );
+
+      // Re-saving session-post-one (self-edit via entry.slug) must pass
+      await handlePreSaveValidate(
+        makeEntryEvent("journal", "session-post-one", {
+          title: "Session Post One",
+          excerpt: "Session-saved unique teaser text."
+        }),
+        { banner: serpBanner, hash: "#/collections/journal/entries/session-post-one" }
+      );
+
+      // Explicit >155-char blurb blocks in #cms-validation-banner
+      let longBlurbBlocked = false;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "too-long-blurb", {
+            id: "too-long-blurb",
+            name: "Unique Salve Name",
+            description: "B".repeat(160),
+            price: 18,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }),
+          { banner: serpBanner, hash: "#/collections/products/new" }
+        );
+      } catch (err) {
+        longBlurbBlocked = /155/.test(String(err && err.message));
+      }
+      assert.strictEqual(
+        longBlurbBlocked,
+        true,
+        "preSave must block explicit product description over 155 chars"
+      );
+      assert.strictEqual(
+        serpBanner.hidden,
+        false,
+        "Over-155 explicit blurb error must display #cms-validation-banner"
+      );
     } finally {
       clearPublishTimers();
       publishState.mode = "idle";
@@ -5091,6 +5814,782 @@ assert(
       "✓ Validation context overlays (session, GitHub cms/* branches, publish invalidation, API fallback) verified"
     );
   }
+
+  // 10. WCAG 2.2 SC 1.4.4 viewport restoration & SC 2.5.3 Expand/Collapse CSS label alignment
+  {
+    console.log("--- 10. Testing WCAG 2.2 viewport restoration & toggle label alignment ---");
+    const { sanitizeViewportContent, restoreZoomableViewport, observeViewportMeta } = cmsLabels;
+
+    assert.strictEqual(
+      sanitizeViewportContent(
+        "width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content"
+      ),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must strip maximum-scale=1 and restore width=device-width, initial-scale=1.0"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0, user-scalable=no"),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must strip user-scalable=no"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0"),
+      "width=device-width, initial-scale=1.0",
+      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
+    );
+
+    const metas = [
+      {
+        content: "width=device-width, initial-scale=1.0",
+        getAttribute(k) {
+          return k === "content" ? this.content : null;
+        },
+        setAttribute(k, v) {
+          if (k === "content") this.content = v;
+        }
+      },
+      {
+        content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+        getAttribute(k) {
+          return k === "content" ? this.content : null;
+        },
+        setAttribute(k, v) {
+          if (k === "content") this.content = v;
+        }
+      }
+    ];
+    const mockHead = {
+      querySelectorAll(sel) {
+        return sel === 'meta[name="viewport"]' ? metas : [];
+      }
+    };
+    assert.strictEqual(
+      restoreZoomableViewport(mockHead),
+      1,
+      "restoreZoomableViewport must update only zoom-blocking viewport meta tags"
+    );
+    assert.strictEqual(
+      metas[1].content,
+      "width=device-width, initial-scale=1.0",
+      "restoreZoomableViewport must restore zoom-safe viewport content on injected meta tag"
+    );
+    assert.strictEqual(
+      restoreZoomableViewport(mockHead),
+      0,
+      "restoreZoomableViewport must be idempotent once restored"
+    );
+
+    const savedMO = global.MutationObserver;
+    let capturedCallback = null;
+    let observedTarget = null;
+    let observedOpts = null;
+    try {
+      global.MutationObserver = class MockHeadObserver {
+        constructor(cb) {
+          capturedCallback = cb;
+        }
+        observe(target, opts) {
+          observedTarget = target;
+          observedOpts = opts;
+        }
+      };
+      metas[1].content = "width=device-width, initial-scale=1, maximum-scale=1";
+      observeViewportMeta(mockHead);
+      assert.strictEqual(
+        observedTarget,
+        mockHead,
+        "observeViewportMeta must observe document.head"
+      );
+      assert.strictEqual(observedOpts.childList, true, "observer must watch childList");
+      assert.strictEqual(observedOpts.attributes, true, "observer must watch attributes");
+      assert.strictEqual(
+        metas[1].content,
+        "width=device-width, initial-scale=1.0",
+        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately"
+      );
+      metas[1].content = "width=device-width, initial-scale=1, user-scalable=no";
+      capturedCallback();
+      assert.strictEqual(
+        metas[1].content,
+        "width=device-width, initial-scale=1.0",
+        "observeViewportMeta callback must sanitize runtime viewport mutations"
+      );
+    } finally {
+      global.MutationObserver = savedMO;
+    }
+
+    const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+    assert(
+      /button\[aria-controls\]\[aria-label="Expand"\][^{]*::after\s*\{\s*content:\s*"Expand";/m.test(
+        adminCss
+      ),
+      'admin/admin.css must render "Expand" in ::after on aria-label="Expand" buttons (WCAG 2.5.3)'
+    );
+    assert(
+      /button\[aria-controls\]\[aria-label="Collapse"\][^{]*::after\s*\{\s*content:\s*"Collapse";/m.test(
+        adminCss
+      ),
+      'admin/admin.css must render "Collapse" in ::after on aria-label="Collapse" buttons (WCAG 2.5.3)'
+    );
+    assert(
+      !/content:\s*"Click to (?:open|close)"/i.test(adminCss),
+      'admin/admin.css must not inject mismatched "Click to open" / "Click to close" labels'
+    );
+    console.log("✓ WCAG 2.2 viewport restoration & toggle label alignment verified");
+  }
+
+  console.log(
+    "--- 11. Testing sign-in hierarchy, token modal copy rewrite, and signed-out toggle ---"
+  );
+  {
+    const { replaceJargonInText, renameJargon } = cmsLabels;
+
+    const repoSentence =
+      "Enter your token below. It must have read/write access to the repository content. ";
+    const workflowSentence =
+      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.";
+    const combinedCopy = `${repoSentence.trim()} ${workflowSentence}`;
+    const generatePrefix = "You can generate a token on the ";
+
+    const replacedRepo = replaceJargonInText(repoSentence);
+    assert(
+      !/repository content/i.test(replacedRepo) && replacedRepo.endsWith(" "),
+      "token modal repository-content sentence must be rewritten in plain language while preserving trailing space"
+    );
+
+    const replacedWorkflow = replaceJargonInText(workflowSentence);
+    assert(
+      !/Editorial Workflow|pull requests/i.test(replacedWorkflow),
+      "token modal Editorial Workflow / pull requests sentence must be rewritten in plain language"
+    );
+
+    const replacedCombined = replaceJargonInText(combinedCopy);
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(replacedCombined),
+      "combined token modal copy must not retain repository content, Editorial Workflow, or pull requests jargon"
+    );
+
+    const replacedGenerate = replaceJargonInText(generatePrefix);
+    assert(
+      replacedGenerate !== generatePrefix && replacedGenerate.endsWith(" "),
+      "token generation lead-in must be rewritten in plain language while preserving trailing space"
+    );
+
+    // Verify renameJargon() inspects [role="alertdialog"] and its text-bearing children
+    const makeTextNode = (text) => ({ nodeType: 3, textContent: text, nextSibling: null });
+    const text1 = makeTextNode(repoSentence);
+    const text2 = makeTextNode(workflowSentence);
+    const text3 = makeTextNode(generatePrefix);
+    text1.nextSibling = text2;
+    text2.nextSibling = text3;
+    const bodyDiv = {
+      firstChild: text1,
+      closest: () => null,
+      getAttribute: () => null,
+      setAttribute: () => {}
+    };
+    const pNode = {
+      firstChild: makeTextNode(combinedCopy),
+      closest: () => null,
+      getAttribute: () => null,
+      setAttribute: () => {}
+    };
+
+    const savedDocument = global.document;
+    let queriedSelector = "";
+    try {
+      global.document = {
+        querySelectorAll(sel) {
+          queriedSelector = sel;
+          return [bodyDiv, pNode];
+        }
+      };
+      renameJargon();
+    } finally {
+      global.document = savedDocument;
+    }
+
+    assert(
+      queriedSelector.includes('[role="alertdialog"]') &&
+        queriedSelector.includes('[role="alertdialog"] p') &&
+        queriedSelector.includes('[role="alertdialog"] div'),
+      'renameJargon() must query [role="alertdialog"] and text-bearing children'
+    );
+    const rewrittenBodyText = text1.textContent + text2.textContent + text3.textContent;
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(rewrittenBodyText),
+      "renameJargon() must rewrite alertdialog body text nodes without developer jargon"
+    );
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(pNode.firstChild.textContent),
+      "renameJargon() must rewrite paragraph nodes inside alertdialog without developer jargon"
+    );
+
+    // Verify signed-out #fulfillment-toggle hiding in HTML, CSS, and fulfillment.js
+    const adminHtmlSrc = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+    const toggleTagMatch = adminHtmlSrc.match(/<button\b[^>]*id="fulfillment-toggle"[^>]*>/);
+    assert(
+      toggleTagMatch && /\bhidden\b/.test(toggleTagMatch[0]),
+      "admin/index.html must include the hidden attribute on #fulfillment-toggle on initial load"
+    );
+
+    const adminCssSrc = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+    assert(
+      /\.fulfillment-link\[hidden\]\s*\{[^}]*display\s*:\s*none\s*!important/i.test(adminCssSrc),
+      "admin/admin.css must enforce display: none !important on .fulfillment-link[hidden]"
+    );
+    assert(
+      /button\[data-label\*="Sign In with"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(adminCssSrc) &&
+        /button\[data-label\*="Sign In with"\]\s*\{[^}]*font-size\s*:\s*16px/i.test(adminCssSrc),
+      "admin/admin.css must size primary Sign In with GitHub button to >=44px height and >=16px font"
+    );
+    assert(
+      /button\[data-label="Sign In Using Access Token"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(
+        adminCssSrc
+      ) &&
+        /button\[data-label="Sign In Using Access Token"\]\s*\{[^}]*background(?:-color)?\s*:\s*transparent/i.test(
+          adminCssSrc
+        ),
+      "admin/admin.css must demote Sign In Using Access Token to a transparent secondary link with >=44px height"
+    );
+    assert(
+      /\[role="alertdialog"\]\s+input[^\n{]*\{[^}]*font-size\s*:\s*16px/i.test(adminCssSrc) &&
+        /\[role="alertdialog"\]\s+input[^\n{]*\{[^}]*min-height\s*:\s*44px/i.test(adminCssSrc),
+      'admin/admin.css must size [role="alertdialog"] token input to >=16px font and >=44px height'
+    );
+    assert(
+      /\[role="alertdialog"\]\s+button\[data-label="Sign In"\][\s\S]*?\[role="alertdialog"\]\s+button\[data-label="Cancel"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(
+        adminCssSrc
+      ),
+      'admin/admin.css must size [role="alertdialog"] Sign In and Cancel buttons to >=44px height'
+    );
+
+    const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+    assert(
+      /function syncToggleVisibility\s*\(/.test(fulfillmentSrc) &&
+        /function start\s*\(\)\s*\{[\s\S]*?syncToggleVisibility\(Boolean\(token\)\)/.test(
+          fulfillmentSrc
+        ) &&
+        /function syncAuthState\s*\(\)\s*\{[\s\S]*?syncToggleVisibility\(Boolean\(currentToken\)\)/.test(
+          fulfillmentSrc
+        ),
+      "admin/fulfillment.js must sync #fulfillment-toggle visibility with readGitHubToken() in start() and syncAuthState()"
+    );
+
+    const helpSrc = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
+    assert(
+      helpSrc.includes('href="#signin"') &&
+        helpSrc.includes('id="signin"') &&
+        helpSrc.includes("Sign In with GitHub") &&
+        helpSrc.includes("Sign In Using Access Token"),
+      "admin/help.html must include a #signin TOC link and plain-language Signing in section"
+    );
+
+    console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
+  }
+
+  // 12. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
+  //     field label reporting, non-copy filtering, and debouncing
+  console.log("--- 12. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
+  {
+    const browserClaimsRules = require("../admin/copy-claims-rules.js");
+    const nodeClaimsRules = require("./lib/copy-claims-rules.js");
+    const {
+      inspectEditorClaimInputs,
+      syncClaimsWarningBanner,
+      scheduleClaimsWarningBanner,
+      isNonCopyControl,
+      resolveControlLabel,
+      CLAIMS_SCAN_DEBOUNCE_MS
+    } = cmsLabels;
+
+    // 11a. Single-source 68-rule parity & browser bundle guardrails
+    assert.strictEqual(
+      browserClaimsRules.CLAIM_TABLE,
+      nodeClaimsRules.CLAIM_TABLE,
+      "admin/copy-claims-rules.js and scripts/lib/copy-claims-rules.js must share the exact same CLAIM_TABLE"
+    );
+    const flatBrowser = browserClaimsRules.flattenTerms(browserClaimsRules.CLAIM_TABLE);
+    const flatNode = nodeClaimsRules.flattenTerms(nodeClaimsRules.CLAIM_TABLE);
+    assert.strictEqual(flatBrowser.length, 68, "Shared CLAIM_TABLE must contain all 68 rules");
+    assert.strictEqual(
+      flatBrowser.length,
+      flatNode.length,
+      "Browser and Node flattened rule counts must match"
+    );
+    assert.strictEqual(
+      flatBrowser.filter((r) => Boolean(r.pattern)).length,
+      8,
+      "Shared CLAIM_TABLE must include all 8 regex pattern rules"
+    );
+    assert(
+      flatBrowser.some((r) => r.term === "bites" && r.category === "pesticide"),
+      "Shared CLAIM_TABLE must include 'bites' under pesticide"
+    );
+    assert.deepStrictEqual(
+      flatBrowser.map((r) => r.term).sort(),
+      flatNode.map((r) => r.term).sort(),
+      "Browser and Node rule terms must be identical"
+    );
+
+    const browserClaimsSrc = fs.readFileSync(path.join(ROOT, "admin/copy-claims-rules.js"), "utf8");
+    assert(
+      browserClaimsSrc.includes("root.CopyClaimsRules = api"),
+      "admin/copy-claims-rules.js must expose window.CopyClaimsRules in browsers"
+    );
+    assert(
+      !/\brequire\s*\(/.test(browserClaimsSrc),
+      "admin/copy-claims-rules.js must have zero runtime dependencies"
+    );
+
+    const claimsScriptIdx = adminHtml.indexOf('<script src="copy-claims-rules.js" defer></script>');
+    const labelsScriptIdx = adminHtml.indexOf('<script src="cms-labels.js" defer></script>');
+    assert(
+      claimsScriptIdx !== -1,
+      "admin/index.html must load copy-claims-rules.js as a deferred same-origin script"
+    );
+    assert(
+      claimsScriptIdx < labelsScriptIdx,
+      "admin/index.html must load copy-claims-rules.js before cms-labels.js"
+    );
+
+    // 11b. All 8 regex patterns, 'bites', and alert-fatigue bare-word exclusions
+    assert(
+      findClaimTermsInText("Keeps mosquitoes and bites away on the porch").includes("bites"),
+      "Live claims matcher must catch 'bites'"
+    );
+    assert(
+      findClaimTermsInText("Our clean beauty balm for daily use").some((m) =>
+        /clean beauty/i.test(m)
+      ),
+      "Live claims matcher must catch 'clean (as a formulation claim)' regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText("Apply to clean, dry skin after a warm shower."),
+      [],
+      "Literal 'clean, dry skin' must not trigger formulation-claim regex"
+    );
+    assert(
+      findClaimTermsInText("Temporarily protects minor cuts and scrapes").some((m) =>
+        /temporarily protects/i.test(m)
+      ),
+      "Live claims matcher must catch OTC skin-protectant monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Helps relieve minor skin irritation fast").some((m) =>
+        /relieve minor skin irritation/i.test(m)
+      ),
+      "Live claims matcher must catch OTC colloidal-oatmeal monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Made for the treatment of blemishes").some((m) =>
+        /for the treatment of/i.test(m)
+      ),
+      "Live claims matcher must catch OTC acne-treatment monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Controls the symptoms of dry scalp").some((m) =>
+        /controls the symptoms of/i.test(m)
+      ),
+      "Live claims matcher must catch OTC symptom-control monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Contains calendula, known for soothing skin").some((m) =>
+        /contains calendula, known for sooth/i.test(m)
+      ),
+      "Live claims matcher must catch ingredient-extrapolation ('contains X, known for...') regex"
+    );
+    assert(
+      findClaimTermsInText("Arnica is traditionally used to heal bruises").some((m) =>
+        /is traditionally used to heal/i.test(m)
+      ),
+      "Live claims matcher must catch ingredient-extrapolation ('X is traditionally used...') regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText("Soothes inflamed skin after gardening"),
+      ["Soothes inflamed"],
+      "Live claims matcher must catch 'soothes/calms + symptom' collocation regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText(
+        "Soothing scent for a calm evening with natural light and organic cotton, safe to gift."
+      ),
+      [],
+      "Sensory wording and bare excluded words (safe/natural/organic) must not nag while typing"
+    );
+
+    // Helper to build realistic Sveltia-like mock DOM controls
+    function makeMockControl({
+      tagName = "INPUT",
+      type = "text",
+      value = "",
+      textContent = "",
+      keyPath = "",
+      label = "",
+      ariaLabel = "",
+      role = "",
+      contentEditable = false,
+      hidden = false,
+      disabled = false,
+      readOnly = false,
+      inContainer = "",
+      parentEditable = false
+    }) {
+      const section =
+        keyPath || label
+          ? {
+              getAttribute(attr) {
+                return attr === "data-key-path" ? keyPath || null : null;
+              },
+              querySelector(sel) {
+                if (
+                  label &&
+                  (sel.includes("h4") || sel.includes("label") || sel.includes("header"))
+                ) {
+                  return { textContent: label };
+                }
+                return null;
+              }
+            }
+          : null;
+
+      return {
+        tagName,
+        type,
+        value: tagName === "INPUT" || tagName === "TEXTAREA" ? value : undefined,
+        textContent: tagName === "INPUT" || tagName === "TEXTAREA" ? "" : textContent,
+        innerText: tagName === "INPUT" || tagName === "TEXTAREA" ? "" : textContent,
+        hidden,
+        disabled,
+        readOnly,
+        parentElement: parentEditable
+          ? {
+              closest(sel) {
+                return sel.includes("contenteditable") ? {} : null;
+              }
+            }
+          : null,
+        getAttribute(attr) {
+          if (attr === "type") return type || null;
+          if (attr === "aria-label") return ariaLabel || null;
+          if (attr === "role") return role || null;
+          if (attr === "contenteditable") return contentEditable ? "true" : null;
+          return null;
+        },
+        closest(sel) {
+          if (inContainer && sel.includes(inContainer)) return {};
+          if (hidden && sel.includes("[hidden]")) return {};
+          if (section && sel.includes("[data-key-path]") && keyPath) return section;
+          if (section && sel.includes("section") && (keyPath || label)) return section;
+          return null;
+        }
+      };
+    }
+
+    function makeMockDoc(controls, bannerEl) {
+      return {
+        querySelectorAll() {
+          return controls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? bannerEl || null : null;
+        }
+      };
+    }
+
+    // 11c. Non-header Product copy fields & field label resolution
+    const productControls = [
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "usageGuide.howToApply",
+        label: "How to apply *",
+        value: "Soothes inflamed skin after yard work."
+      }),
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "description",
+        label: "Full description",
+        value: "Keeps mosquitoes away on summer nights."
+      }),
+      makeMockControl({
+        tagName: "INPUT",
+        keyPath: "ingredientsNote",
+        label: "Ingredients note",
+        value: "Preservative-free small batch."
+      }),
+      makeMockControl({
+        tagName: "INPUT",
+        keyPath: "variants.options.0.label",
+        label: "Option name",
+        value: "2 oz Healing Tin"
+      })
+    ];
+    const productWarning = inspectEditorClaimInputs(
+      makeMockDoc(productControls),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      productWarning.includes("Claims heads-up (still lets you save):") &&
+        productWarning.includes('"Soothes inflamed"') &&
+        productWarning.includes('"mosquitoes"') &&
+        productWarning.includes('"preservative-free"') &&
+        productWarning.includes('"healing"') &&
+        productWarning.includes("in How to apply, Full description, Ingredients note, Option name"),
+      `Product non-header fields must report matched phrases and field labels; got: ${productWarning}`
+    );
+
+    // Humanized keyPath fallback when no section heading exists
+    const keyPathOnlyControl = makeMockControl({
+      tagName: "INPUT",
+      keyPath: "usageGuide.patchTest",
+      label: "",
+      value: "test"
+    });
+    assert.strictEqual(
+      resolveControlLabel(keyPathOnlyControl),
+      "Patch test",
+      "resolveControlLabel must humanize data-key-path when no heading is present"
+    );
+
+    // 11d. All six other CMS collections/singletons + rich-text Markdown editor
+    const routeCases = [
+      {
+        route: "#/collections/journal/entries/autumn-ritual",
+        control: makeMockControl({
+          tagName: "DIV",
+          contentEditable: true,
+          role: "textbox",
+          keyPath: "body",
+          label: "Post body",
+          textContent: "This salve keeps bites away during evening campfires."
+        }),
+        expectedTerm: '"bites"',
+        expectedLabel: "Post body"
+      },
+      {
+        route: "#/collections/_singletons/entries/storeConfig",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "faq.0.answer",
+          label: "Answer",
+          value: "Our balm is dermatologist-tested and chemical-free."
+        }),
+        expectedTerm: '"chemical-free"',
+        expectedLabel: "Answer"
+      },
+      {
+        route: "#/collections/_singletons/entries/content",
+        control: makeMockControl({
+          tagName: "INPUT",
+          keyPath: "home.heroTagline",
+          label: "Hero tagline",
+          value: "Clean beauty balms made in Landrum."
+        }),
+        expectedTerm: '"Clean beauty"',
+        expectedLabel: "Hero tagline"
+      },
+      {
+        route: "#/collections/_singletons/entries/events",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "upcoming.0.note",
+          label: "Event note",
+          value: "Try our anti-inflammatory cedarwood soak."
+        }),
+        expectedTerm: '"anti-inflammatory"',
+        expectedLabel: "Event note"
+      },
+      {
+        route: "#/collections/_singletons/entries/quiz",
+        control: makeMockControl({
+          tagName: "INPUT",
+          keyPath: "questions.0.title",
+          label: "Question",
+          value: "Looking for eczema support?"
+        }),
+        expectedTerm: '"eczema"',
+        expectedLabel: "Question"
+      },
+      {
+        route: "#/collections/_singletons/entries/reviews",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "reviews.0.ownerReply",
+          label: "Reply from Savanna",
+          value: "So glad it gave you pain relief!"
+        }),
+        expectedTerm: '"pain"',
+        expectedLabel: "Reply from Savanna"
+      }
+    ];
+
+    for (const tc of routeCases) {
+      const msg = inspectEditorClaimInputs(makeMockDoc([tc.control]), tc.route);
+      assert(
+        msg.includes(tc.expectedTerm) && msg.includes(tc.expectedLabel),
+        `Route ${tc.route} must report ${tc.expectedTerm} in ${tc.expectedLabel}; got: ${msg}`
+      );
+    }
+
+    assert.strictEqual(
+      inspectEditorClaimInputs(makeMockDoc([routeCases[0].control]), "#/collections/journal"),
+      "",
+      "Collection list routes must not show claims warnings"
+    );
+
+    // 11e. Non-copy filtering (URLs, image paths, IDs, SKUs, numbers, dates, overlays)
+    const nonCopyControls = [
+      makeMockControl({
+        type: "url",
+        keyPath: "shop.etsyShopUrl",
+        label: "Etsy shop link",
+        value: "https://etsy.com/shop/yall-heal-now"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "image",
+        label: "Main photo",
+        value: "/assets/img/pain-relief-salve.webp"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "id",
+        label: "Product ID",
+        value: "yall-heal-now"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "variants.options.0.squareSku",
+        label: "Square SKU",
+        value: "YL-HEAL-2OZ"
+      }),
+      makeMockControl({
+        type: "number",
+        keyPath: "price",
+        label: "Price",
+        value: "18"
+      }),
+      makeMockControl({
+        type: "date",
+        keyPath: "date",
+        label: "Date",
+        value: "2026-10-01"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed URL",
+        value: "https://yallternativeliving.com/products/bug-spray.html"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed image path",
+        value: "assets/img/mosquito-balm.jpg"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed SKU",
+        value: "YL-PAIN-004"
+      }),
+      makeMockControl({
+        type: "text",
+        inContainer: "#fulfillment-workspace",
+        label: "Order note",
+        value: "Heal pain relief"
+      }),
+      makeMockControl({
+        type: "text",
+        inContainer: "#unsaved-guard-dialog",
+        label: "Dialog input",
+        value: "Cure eczema"
+      }),
+      makeMockControl({
+        type: "text",
+        hidden: true,
+        keyPath: "blurb",
+        label: "Hidden blurb",
+        value: "Cures inflammation"
+      }),
+      makeMockControl({
+        type: "text",
+        role: "combobox",
+        keyPath: "category",
+        label: "Category",
+        value: "Healing Salves"
+      })
+    ];
+    assert.strictEqual(
+      inspectEditorClaimInputs(
+        makeMockDoc(nonCopyControls),
+        "#/collections/products/entries/woodland-salve"
+      ),
+      "",
+      "Non-copy controls, metadata values, and overlay inputs must never trigger claims warnings"
+    );
+    assert.strictEqual(
+      isNonCopyControl(
+        makeMockControl({ keyPath: "imageAlt", label: "Photo description", value: "Healing balm" })
+      ),
+      false,
+      "imageAlt must still be scanned as copy"
+    );
+    assert.strictEqual(
+      isNonCopyControl(
+        makeMockControl({
+          keyPath: "estimatedBatchDate",
+          label: "Estimated batch date",
+          value: "Curing now"
+        })
+      ),
+      false,
+      "estimatedBatchDate must still be scanned as copy"
+    );
+
+    // 11f. Debounced scheduling & immediate hide on route exit
+    assert(
+      typeof CLAIMS_SCAN_DEBOUNCE_MS === "number" && CLAIMS_SCAN_DEBOUNCE_MS >= 100,
+      "CLAIMS_SCAN_DEBOUNCE_MS must be a positive debounce delay"
+    );
+    const mockBanner = { textContent: "", hidden: true };
+    let scanCount = 0;
+    const debouncedDoc = {
+      querySelectorAll() {
+        scanCount += 1;
+        return [productControls[0]];
+      },
+      getElementById(id) {
+        return id === "cms-claims-banner" ? mockBanner : null;
+      }
+    };
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    assert.strictEqual(scanCount, 0, "Debounced calls must not scan synchronously");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.strictEqual(scanCount, 1, "Rapid debounced calls must coalesce into a single scan");
+    assert.strictEqual(mockBanner.hidden, false, "Banner must become visible after debounced scan");
+    assert(
+      mockBanner.textContent.includes('"Soothes inflamed"') &&
+        mockBanner.textContent.includes("How to apply"),
+      "Banner text must include matched phrase and field label"
+    );
+    syncClaimsWarningBanner(debouncedDoc, "#/collections/products");
+    assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
+    assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
+
+    // 11g. Help page reflects expanded behavior and collapsed sections note
+    const helpPlain = screenText(helpHtml);
+    assert(
+      helpPlain.includes("any open field across the editor") &&
+        helpPlain.includes("collapsed sections are checked once opened"),
+      "admin/help.html must document the expanded live banner and collapsed sections behavior"
+    );
+
+    console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");

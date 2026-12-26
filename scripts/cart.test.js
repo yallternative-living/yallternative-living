@@ -3848,6 +3848,145 @@ assert(
       if (bannerRm14) bannerRm14._fire("click");
       sessionMap.clear();
 
+      // 15) Promo banner height var (--promo-banner-h), focus recovery, and dismiss announcement
+      {
+        const promoBannerMod = require("../assets/js/promo-banner.js");
+        const origStyle = mockDocument.documentElement.style;
+        const origGetById = mockDocument.getElementById;
+        const origDocQs = mockDocument.querySelector;
+        const origActive = mockDocument.activeElement;
+        const origBodyAppend = mockDocument.body.appendChild;
+        const cssVars = new Map();
+        mockDocument.documentElement.style = {
+          setProperty: (k, v) => cssVars.set(k, String(v)),
+          removeProperty: (k) => cssVars.delete(k)
+        };
+        const mountedNodes = [];
+        const mainLandmark = createMockElement("main");
+        mainLandmark.focus = () => {
+          mockDocument.activeElement = mainLandmark;
+        };
+        const makeTrackable = (node) => {
+          const origAppend = node.appendChild;
+          node.appendChild = (ch) => {
+            ch.parentNode = node;
+            return origAppend(ch);
+          };
+          node.removeChild = (ch) => {
+            const idx = node.children.indexOf(ch);
+            if (idx !== -1) node.children.splice(idx, 1);
+            ch.parentNode = null;
+          };
+          node.contains = (target) => {
+            if (!target) return false;
+            if (target === node) return true;
+            return node.children.some((c) => c === target || (c.contains && c.contains(target)));
+          };
+          return node;
+        };
+        makeTrackable(mainLandmark);
+        const origCreate = mockDocument.createElement;
+        mockDocument.createElement = (tag) => {
+          const el = makeTrackable(origCreate(tag));
+          if (tag === "div") el.offsetHeight = 64;
+          el.focus = () => {
+            mockDocument.activeElement = el;
+          };
+          return el;
+        };
+        mockDocument.querySelector = (sel) => (sel === "main" ? mainLandmark : null);
+        mockDocument.getElementById = (id) =>
+          mountedNodes.find((n) => n.id === id) ||
+          mainLandmark.children.find((n) => n.id === id) ||
+          null;
+        mockDocument.body.appendChild = (ch) => {
+          ch.parentNode = mockDocument.body;
+          mountedNodes.push(ch);
+          return origBodyAppend(ch);
+        };
+
+        const announcements = [];
+        let removePromoCalls = 0;
+        const makeCtx = () => ({
+          state: { items: [], appliedPromo: null },
+          siteConf: () => ({ enablePromoCodes: true }),
+          subtotal: () => 0,
+          pendingPromo: () => "BDAY5",
+          promoGiftCardPurchaseNotice: () => "",
+          promoDiscountFor: () => 0,
+          tr: (_k, _v, fb) => fb,
+          announce: (msg) => announcements.push(msg),
+          removePromo: (focusToggle) => {
+            removePromoCalls++;
+            eq(focusToggle, false, "banner remove calls removePromo(false)");
+            promoBannerMod.sync(null);
+          }
+        });
+
+        promoBannerMod.clearDismissed();
+        promoBannerMod.sync(makeCtx());
+        const bannerEl = mockDocument.getElementById("yl-promo-banner");
+        assert(!!bannerEl, "promo-banner.sync mounts #yl-promo-banner");
+        eq(
+          cssVars.get("--promo-banner-h"),
+          "64px",
+          "sync sets --promo-banner-h on documentElement"
+        );
+
+        const dismissBtn = findByClass(bannerEl, "yl-promo-banner-dismiss");
+        assert(!!dismissBtn, "banner renders .yl-promo-banner-dismiss");
+        mockDocument.activeElement = dismissBtn;
+        dismissBtn._fire("click");
+        eq(
+          mockDocument.getElementById("yl-promo-banner"),
+          null,
+          "clicking dismiss removes #yl-promo-banner"
+        );
+        eq(
+          cssVars.has("--promo-banner-h"),
+          false,
+          "clicking dismiss clears --promo-banner-h from documentElement"
+        );
+        assert(
+          mockDocument.activeElement && mockDocument.activeElement !== mockDocument.body,
+          "clicking dismiss while focused inside banner moves focus off document.body"
+        );
+        eq(
+          announcements[announcements.length - 1],
+          "Promo banner dismissed",
+          "clicking dismiss announces Promo banner dismissed"
+        );
+
+        // Re-mount and test remove button focus recovery + --promo-banner-h cleanup
+        promoBannerMod.clearDismissed();
+        promoBannerMod.sync(makeCtx());
+        const bannerEl2 = mockDocument.getElementById("yl-promo-banner");
+        eq(cssVars.get("--promo-banner-h"), "64px", "re-sync sets --promo-banner-h");
+        const removeBtn = findByClass(bannerEl2, "yl-promo-banner-remove");
+        assert(!!removeBtn, "banner renders .yl-promo-banner-remove");
+        mockDocument.activeElement = removeBtn;
+        removeBtn._fire("click");
+        eq(removePromoCalls, 1, "clicking remove invokes ctx.removePromo(false)");
+        eq(
+          cssVars.has("--promo-banner-h"),
+          false,
+          "clicking remove clears --promo-banner-h from documentElement"
+        );
+        assert(
+          mockDocument.activeElement && mockDocument.activeElement !== mockDocument.body,
+          "clicking remove while focused inside banner moves focus off document.body"
+        );
+
+        // Restore mockDocument overrides
+        mockDocument.documentElement.style = origStyle;
+        mockDocument.getElementById = origGetById;
+        mockDocument.querySelector = origDocQs;
+        mockDocument.createElement = origCreate;
+        mockDocument.activeElement = origActive;
+        mockDocument.body.appendChild = origBodyAppend;
+        promoBannerMod.clearDismissed();
+      }
+
       // Restore mocks
       global.sessionStorage = origSessionStorage;
       mockWindow.location = origLocation;

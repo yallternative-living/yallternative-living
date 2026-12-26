@@ -33,6 +33,18 @@
         })()
       : null);
 
+  var workshopUtils =
+    (root && root.YL_WORKSHOP_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/workshop-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   var searchQueryPolicy =
     (root && root.SearchQueryPolicy) ||
     (typeof require === "function"
@@ -44,6 +56,35 @@
           }
         })()
       : null);
+
+  function safeLinkUrl(url) {
+    if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
+      return sharedUtils.safeLinkUrl(url);
+    }
+    // eslint-disable-next-line no-control-regex
+    var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
+    var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+    return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
+  }
+
+  function workshopSpotsGiven(v) {
+    if (workshopUtils && typeof workshopUtils.workshopSpotsGiven === "function") {
+      return workshopUtils.workshopSpotsGiven(v);
+    }
+    return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
+  }
+
+  function workshopSellsOnSite(w) {
+    if (workshopUtils && typeof workshopUtils.workshopSellsOnSite === "function") {
+      return workshopUtils.workshopSellsOnSite(w);
+    }
+    if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
+      return false;
+    }
+    var p = +w.price;
+    var s = +w.spots;
+    return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
+  }
 
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
@@ -82,6 +123,7 @@
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
   var SERP_TITLE_MAX = 60;
+  var SERP_DESC_MAX = 155;
   var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
   var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
@@ -1250,6 +1292,234 @@
   }
 
   /**
+   * Checks whether a single product is sellable and eligible for the
+   * Build-Your-Own Box, matching assets/js/shop-tools.js and
+   * workers/checkout.js (in stock, not draft, not coming soon, not the gift
+   * card, at least one open variant option when variants exist, and matching
+   * eligibleCategories when specified).
+   */
+  function isCustomBoxEligibleProduct(product, eligibleCategories) {
+    if (!product || typeof product !== "object") return false;
+    if (product.draft === true) return false;
+    if (product.comingSoon) return false;
+    if (product.inStock === false) return false;
+    if (typeof product.stock === "number" && product.stock <= 0) return false;
+    if (product.id === "yallternative-gift-card") return false;
+    var options =
+      product.variants && Array.isArray(product.variants.options)
+        ? product.variants.options
+        : [];
+    if (options.length > 0) {
+      var hasOpenOption = options.some(function (opt) {
+        return opt && typeof opt.label === "string" && opt.label.trim() && !opt.soldOut;
+      });
+      if (!hasOpenOption) return false;
+    }
+    var cats = Array.isArray(eligibleCategories) ? eligibleCategories : [];
+    if (cats.length > 0 && cats.indexOf(product.category) === -1) return false;
+    return true;
+  }
+
+  /**
+   * Counts how many products in a list qualify for the given Build-Your-Own Box
+   * configuration.
+   */
+  function countEligibleCustomBoxProducts(products, customBox) {
+    if (!Array.isArray(products)) return 0;
+    var cats =
+      customBox && typeof customBox === "object" && Array.isArray(customBox.eligibleCategories)
+        ? customBox.eligibleCategories
+        : [];
+    var count = 0;
+    for (var i = 0; i < products.length; i++) {
+      if (isCustomBoxEligibleProduct(products[i], cats)) count++;
+    }
+    return count;
+  }
+
+  /**
+   * Validates Build-Your-Own Box settings (shop.customBox):
+   * - minItems and maxItems must be integers from 2 to 20 with minItems <= maxItems
+   * - discountPercent must be a number from 0 to 90
+   * - eligibleCategories (when provided) must only contain known category IDs
+   * - at least minItems sellable eligible products must exist when live product
+   *   data is available (non-blocking warning when live product data is unavailable)
+   */
+  function validateCustomBox(customBox, categoryIds, products, options) {
+    var issues = [];
+    if (customBox === null || customBox === undefined) return issues;
+    var opts = options || {};
+
+    if (typeof customBox !== "object" || Array.isArray(customBox)) {
+      issues.push(
+        makeIssue(
+          "custom-box-object",
+          "error",
+          "Build-Your-Own Box",
+          "shop.customBox",
+          "Build-Your-Own Box settings are malformed and could not be read.",
+          "Re-enter the Build-Your-Own Box limits, discount, and categories in Shop & Catalog Settings."
+        )
+      );
+      return issues;
+    }
+
+    var minItems = customBox.minItems;
+    var maxItems = customBox.maxItems;
+    var minValid =
+      typeof minItems === "number" && Number.isInteger(minItems) && minItems >= 2 && minItems <= 20;
+    var maxValid =
+      typeof maxItems === "number" && Number.isInteger(maxItems) && maxItems >= 2 && maxItems <= 20;
+
+    if (!minValid) {
+      issues.push(
+        makeIssue(
+          "custom-box-min-items",
+          "error",
+          "Build-Your-Own Box -> Minimum items in a box",
+          "shop.customBox.minItems",
+          "Minimum items in a box must be a whole number from 2 to 20.",
+          "Set Minimum items in a box to a whole number between 2 and 20."
+        )
+      );
+    }
+
+    if (!maxValid) {
+      issues.push(
+        makeIssue(
+          "custom-box-max-items",
+          "error",
+          "Build-Your-Own Box -> Maximum items in a box",
+          "shop.customBox.maxItems",
+          "Maximum items in a box must be a whole number from 2 to 20.",
+          "Set Maximum items in a box to a whole number between 2 and 20."
+        )
+      );
+    }
+
+    if (minValid && maxValid && minItems > maxItems) {
+      issues.push(
+        makeIssue(
+          "custom-box-range-inverted",
+          "error",
+          "Build-Your-Own Box -> Minimum items in a box",
+          "shop.customBox.minItems",
+          "Minimum items in a box (" +
+            minItems +
+            ") cannot be greater than Maximum items in a box (" +
+            maxItems +
+            ").",
+          "Lower Minimum items in a box or raise Maximum items in a box so Minimum items in a box is less than or equal to Maximum items in a box."
+        )
+      );
+    }
+
+    var discount = customBox.discountPercent;
+    if (typeof discount !== "number" || !Number.isFinite(discount) || discount < 0 || discount > 90) {
+      issues.push(
+        makeIssue(
+          "custom-box-discount-percent",
+          "error",
+          "Build-Your-Own Box -> Discount",
+          "shop.customBox.discountPercent",
+          "Build-Your-Own Box Discount must be a number between 0% and 90%.",
+          "Set Discount to a number from 0 to 90."
+        )
+      );
+    }
+
+    var rawCats = customBox.eligibleCategories;
+    var hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
+    if (rawCats !== undefined && rawCats !== null && !Array.isArray(rawCats)) {
+      issues.push(
+        makeIssue(
+          "custom-box-eligible-categories-array",
+          "error",
+          "Build-Your-Own Box -> Categories customers can pick from",
+          "shop.customBox.eligibleCategories",
+          "Categories customers can pick from must be a list of shop categories.",
+          "Select one or more shop categories under Categories customers can pick from."
+        )
+      );
+    } else if (Array.isArray(rawCats) && hasCats) {
+      var unknownCats = [];
+      var seenUnknown = {};
+      for (var cIdx = 0; cIdx < rawCats.length; cIdx++) {
+        var catVal = rawCats[cIdx];
+        var catKey = typeof catVal === "string" ? catVal.trim() : String(catVal);
+        if (typeof catVal !== "string" || !catKey || categoryIds.indexOf(catVal) === -1) {
+          var label = catKey || "(blank)";
+          if (!seenUnknown[label]) {
+            seenUnknown[label] = true;
+            unknownCats.push(label);
+          }
+        }
+      }
+      if (unknownCats.length > 0) {
+        issues.push(
+          makeIssue(
+            "custom-box-unknown-category",
+            "error",
+            "Build-Your-Own Box -> Categories customers can pick from",
+            "shop.customBox.eligibleCategories",
+            "Categories customers can pick from includes unrecognized " +
+              (unknownCats.length === 1 ? "category: " : "categories: ") +
+              unknownCats.join(", ") +
+              ".",
+            "Remove unrecognized entries from Categories customers can pick from and pick only existing shop categories."
+          )
+        );
+      }
+    }
+
+    if (minValid) {
+      if (opts.liveDataUnavailable) {
+        var unverifiedCount = Array.isArray(products)
+          ? countEligibleCustomBoxProducts(products, customBox)
+          : 0;
+        if (!Array.isArray(products) || unverifiedCount < minItems) {
+          issues.push(
+            makeIssue(
+              "custom-box-eligible-pool-unverified",
+              "warning",
+              "Build-Your-Own Box -> Categories customers can pick from",
+              "shop.customBox.eligibleCategories",
+              "Live catalog products could not be loaded to verify that at least " +
+                minItems +
+                " in-stock products qualify for Build-Your-Own Box.",
+              "Double-check that at least " +
+                minItems +
+                " in-stock products belong to Categories customers can pick from before publishing."
+            )
+          );
+        }
+      } else if (Array.isArray(products)) {
+        var eligibleCount = countEligibleCustomBoxProducts(products, customBox);
+        if (eligibleCount < minItems) {
+          issues.push(
+            makeIssue(
+              "custom-box-insufficient-products",
+              "error",
+              "Build-Your-Own Box -> Categories customers can pick from",
+              "shop.customBox.eligibleCategories",
+              "Only " +
+                eligibleCount +
+                " in-stock " +
+                (eligibleCount === 1 ? "product qualifies" : "products qualify") +
+                " for Build-Your-Own Box, which is fewer than the minimum of " +
+                minItems +
+                ".",
+              "Add more categories under Categories customers can pick from, restock eligible products, or lower Minimum items in a box."
+            )
+          );
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Rule 9: Restricted medical/pest router terms and substantiation claims in
    * search.extraSynonyms (shared with scripts/lib/search-enrichment-rules.js
    * via admin/search-query-policy.js).
@@ -1494,6 +1764,145 @@
     var workshops = Array.isArray(events.workshops) ? events.workshops : [];
     for (var j = 0; j < workshops.length; j++) {
       checkEvent(workshops[j], "workshop", "workshops", j);
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 10b: Workshop ticketing completeness, value validity, and external link
+   * override diagnostics (aligned with assets/js/workshop-utils.js).
+   */
+  function validateWorkshopTicketing(events) {
+    var issues = [];
+    if (!events || typeof events !== "object") return issues;
+
+    function checkWorkshop(w, listKey, idx) {
+      if (!w || typeof w !== "object") return;
+      var label = w.name || w.id || "(no name)";
+      var pathPrefix = listKey + "." + idx;
+
+      var priceGiven =
+        typeof w.price === "number" || (typeof w.price === "string" && w.price.trim() !== "");
+      var priceNum = Number(w.price);
+      var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+
+      var spotsGiven = workshopSpotsGiven(w.spots);
+      var spotsNum = Number(w.spots);
+      var validSpots = spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
+
+      var rawUrl = typeof w.ticketUrl === "string" ? w.ticketUrl.trim() : "";
+      var hasUrl = rawUrl !== "";
+      var safeUrl = hasUrl ? safeLinkUrl(rawUrl) : "";
+
+      if (priceGiven && !validPrice) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-price-invalid",
+            "error",
+            'Workshop "' + label + '" -> Ticket price ($)',
+            pathPrefix + ".price",
+            'Workshop "' +
+              label +
+              '" has an invalid Ticket price (' +
+              JSON.stringify(w.price) +
+              "). Ticket price must be greater than 0.",
+            "Enter a price above 0 (for example, 60), or leave Ticket price blank while tickets are not on sale yet."
+          )
+        );
+      }
+
+      if (spotsGiven && !validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-spots-invalid",
+            "error",
+            'Workshop "' + label + '" -> Tickets available',
+            pathPrefix + ".spots",
+            'Workshop "' +
+              label +
+              '" has an invalid Tickets available count (' +
+              JSON.stringify(w.spots) +
+              "). Tickets available must be a whole number 0 or greater.",
+            "Enter a whole number 0 or greater (0 means sold out), or leave Tickets available blank while tickets are not on sale yet."
+          )
+        );
+      }
+
+      if (hasUrl && !safeUrl) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-url-unsafe",
+            "error",
+            'Workshop "' + label + '" -> Outside ticket link',
+            pathPrefix + ".ticketUrl",
+            'Workshop "' +
+              label +
+              '" has an unsupported Outside ticket link (' +
+              JSON.stringify(rawUrl) +
+              "). Only https://, http://, or mailto: links are allowed.",
+            "Use a full https:// link (for example, https://checkout.square.site/...), or clear Outside ticket link to sell tickets on this website."
+          )
+        );
+      }
+
+      if (workshopSellsOnSite(w)) return;
+
+      if (hasUrl && safeUrl && validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-external-overrides-spots",
+            "warning",
+            'Workshop "' + label + '" -> Outside ticket link',
+            pathPrefix + ".ticketUrl",
+            'Workshop "' +
+              label +
+              '" has both Outside ticket link and Tickets available filled in -- the outside link overrides and disables on-site checkout.',
+            "Clear Outside ticket link to sell tickets on this website, or clear Tickets available to sell exclusively through the external link."
+          )
+        );
+        return;
+      }
+
+      if (!hasUrl && validPrice && !spotsGiven) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-missing-spots",
+            "warning",
+            'Workshop "' + label + '" -> Tickets available',
+            pathPrefix + ".spots",
+            'Workshop "' +
+              label +
+              '" has a Ticket price but no Tickets available -- on-site checkout is disabled and the card shows "Tickets coming soon" until both are filled in.',
+            'Fill in Tickets available to enable on-site checkout, add an Outside ticket link for external sales, or leave both blank for a "Tickets coming soon" announcement.'
+          )
+        );
+      } else if (!hasUrl && !priceGiven && validSpots) {
+        issues.push(
+          makeIssue(
+            "workshop-ticket-missing-price",
+            "warning",
+            'Workshop "' + label + '" -> Ticket price ($)',
+            pathPrefix + ".price",
+            'Workshop "' +
+              label +
+              '" has Tickets available but no Ticket price -- on-site checkout is disabled and the card shows "Tickets coming soon" until both are filled in.',
+            'Fill in Ticket price ($) to enable on-site checkout, or clear Tickets available for a "Tickets coming soon" announcement.'
+          )
+        );
+      }
+    }
+
+    var workshops = Array.isArray(events.workshops) ? events.workshops : [];
+    for (var i = 0; i < workshops.length; i++) {
+      checkWorkshop(workshops[i], "workshops", i);
+    }
+
+    var upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
+    for (var j = 0; j < upcoming.length; j++) {
+      if (upcoming[j] && upcoming[j].kind === "workshop") {
+        checkWorkshop(upcoming[j], "upcoming", j);
+      }
     }
 
     return issues;
@@ -1816,25 +2225,354 @@
   }
 
   /**
-   * Rule 12b: Journal post featuredProductId referential integrity and SERP title length.
+   * Mirrors scripts/lib/site-metadata.js#truncateForMeta so pre-save validation
+   * produces the exact same <=155-char word-boundary meta description as the build.
+   */
+  function truncateForMeta(text, maxLen) {
+    var limit = maxLen || SERP_DESC_MAX;
+    var clean = String(text == null ? "" : text)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (clean.length <= limit) return clean;
+    var slice = clean.slice(0, limit - 1);
+    var lastSpace = slice.lastIndexOf(" ");
+    var base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
+    return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
+  }
+
+  /**
+   * Mirrors scripts/build-site-data.js#pdpPageTitle so pre-save validation
+   * resolves the exact same <title> string checked by scripts/qa-check.js.
+   */
+  function resolveSerpTitle(primaryTitle, seoTitle) {
+    var override = String(seoTitle == null ? "" : seoTitle)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (override) {
+      return override.indexOf("|") !== -1
+        ? truncateForMeta(override, SERP_TITLE_MAX)
+        : resolveSerpTitle(override);
+    }
+    var clean = String(primaryTitle == null ? "" : primaryTitle)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return "";
+    if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, SERP_TITLE_MAX);
+    var full = clean + " | Y'allternative Living";
+    if (full.length <= SERP_TITLE_MAX) return full;
+    var shortTitle = clean + " | Y'allternative";
+    return shortTitle.length <= SERP_TITLE_MAX
+      ? shortTitle
+      : truncateForMeta(clean, SERP_TITLE_MAX);
+  }
+
+  function resolveSerpDescription(explicitDesc, fallbackDesc) {
+    var explicit = String(explicitDesc == null ? "" : explicitDesc)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (explicit) return truncateForMeta(explicit, SERP_DESC_MAX);
+    var fallback = String(fallbackDesc == null ? "" : fallbackDesc)
+      .replace(/\s+/g, " ")
+      .trim();
+    return fallback ? truncateForMeta(fallback, SERP_DESC_MAX) : "";
+  }
+
+  /**
+   * Shared SERP <meta name="description"> length check (max 155 characters).
+   * - Emits a blocking error when an explicit description / seoDescription
+   *   exceeds SERP_DESC_MAX.
+   * - Emits a non-blocking warning when the explicit blurb is blank and the
+   *   fallback blurb / excerpt / summary exceeds SERP_DESC_MAX (because the
+   *   build will truncate it at 155 characters).
+   */
+  function validateSerpDescription(opts) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    var explicitRaw = opts.explicitDescription;
+    var fallbackRaw = opts.fallbackDescription;
+    var explicit =
+      explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
+    var fallback =
+      fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
+    var explicitField = opts.explicitField || "Search & share blurb";
+    var explicitFieldPath = opts.explicitFieldPath || "description";
+    var fallbackField = opts.fallbackField || "Product description";
+    var fallbackFieldPath = opts.fallbackFieldPath || "blurb";
+
+    if (explicit) {
+      if (explicit.length > SERP_DESC_MAX) {
+        issues.push(
+          makeIssue(
+            opts.explicitRuleId || "serp-description-too-long",
+            "error",
+            explicitField,
+            explicitFieldPath,
+            explicitField +
+              " is " +
+              explicit.length +
+              " characters (maximum " +
+              SERP_DESC_MAX +
+              " for Google search results and link previews).",
+            "Shorten " + explicitField + " to " + SERP_DESC_MAX + " characters or fewer."
+          )
+        );
+      }
+      return issues;
+    }
+
+    if (fallback.length > SERP_DESC_MAX) {
+      issues.push(
+        makeIssue(
+          opts.fallbackRuleId || "serp-fallback-description-length",
+          "warning",
+          fallbackField,
+          fallbackFieldPath,
+          fallbackField +
+            " is " +
+            fallback.length +
+            " characters (over the " +
+            SERP_DESC_MAX +
+            "-character search blurb limit); the build will truncate the search description at " +
+            SERP_DESC_MAX +
+            " characters.",
+          "Shorten " +
+            fallbackField +
+            " to " +
+            SERP_DESC_MAX +
+            " characters or fewer, or enter a custom " +
+            explicitField +
+            " of " +
+            SERP_DESC_MAX +
+            " characters or fewer so Google results don't cut off the ending."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Cross-entry SERP uniqueness check across non-draft products and journal
+   * posts. Mirrors scripts/qa-check.js#checkSerpText: blocks saving when the
+   * resolved <title> or 155-character truncated <meta name="description">
+   * matches another published entry in the validation context.
+   */
+  function validateSerpUniqueness(opts, context) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    if (opts.draft === true) return issues;
+    var ctx = context || {};
+    if (ctx.liveDataUnavailable === true) return issues;
+
+    var entryKind = opts.kind || "products";
+    var entryId = opts.id == null ? "" : String(opts.id).trim();
+    var resolvedTitle = resolveSerpTitle(opts.primaryTitle, opts.seoTitle);
+    var resolvedDesc = resolveSerpDescription(opts.explicitDescription, opts.fallbackDescription);
+    if (!resolvedTitle && !resolvedDesc) return issues;
+
+    var hasExplicitSeoTitle = Boolean(
+      opts.seoTitle != null && String(opts.seoTitle).replace(/\s+/g, " ").trim()
+    );
+    var hasExplicitDesc = Boolean(
+      opts.explicitDescription != null &&
+        String(opts.explicitDescription).replace(/\s+/g, " ").trim()
+    );
+
+    var siblingProducts = Array.isArray(ctx.products)
+      ? ctx.products
+      : ctx.productsById && typeof ctx.productsById === "object"
+        ? Object.keys(ctx.productsById).map(function (k) {
+            return ctx.productsById[k];
+          })
+        : [];
+    var siblingJournalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
+
+    var titleConflict = null;
+    var descConflict = null;
+
+    function checkSibling(sibKind, sib) {
+      if (!sib || typeof sib !== "object" || sib.draft === true) return;
+      var sibId = sib.id == null ? "" : String(sib.id).trim();
+      if (sibKind === entryKind && entryId && sibId && sibId === entryId) return;
+
+      var sibLabel =
+        sibKind === "products"
+          ? sib.name || sibId || "(untitled product)"
+          : sib.title || sibId || "(untitled journal post)";
+      var sibTypeName = sibKind === "products" ? "product" : "journal post";
+
+      if (!titleConflict && resolvedTitle) {
+        var sibTitle =
+          sibKind === "products"
+            ? resolveSerpTitle(sib.name, sib.seoTitle)
+            : resolveSerpTitle(sib.title, sib.seoTitle);
+        if (sibTitle && sibTitle === resolvedTitle) {
+          titleConflict = {
+            kind: sibKind,
+            typeName: sibTypeName,
+            id: sibId,
+            label: sibLabel
+          };
+        }
+      }
+
+      if (!descConflict && resolvedDesc) {
+        var sibDesc =
+          sibKind === "products"
+            ? resolveSerpDescription(sib.description, sib.blurb)
+            : resolveSerpDescription(sib.seoDescription, sib.excerpt || sib.summary);
+        if (sibDesc && sibDesc === resolvedDesc) {
+          descConflict = {
+            kind: sibKind,
+            typeName: sibTypeName,
+            id: sibId,
+            label: sibLabel
+          };
+        }
+      }
+    }
+
+    for (var i = 0; i < siblingProducts.length; i++) {
+      checkSibling("products", siblingProducts[i]);
+      if (titleConflict && descConflict) break;
+    }
+    if (!titleConflict || !descConflict) {
+      for (var j = 0; j < siblingJournalPosts.length; j++) {
+        checkSibling("journal", siblingJournalPosts[j]);
+        if (titleConflict && descConflict) break;
+      }
+    }
+
+    if (titleConflict) {
+      var titleConflictRef = titleConflict.id
+        ? titleConflict.typeName + ' "' + titleConflict.label + '" (' + titleConflict.id + ")"
+        : titleConflict.typeName + ' "' + titleConflict.label + '"';
+      var titleField = hasExplicitSeoTitle
+        ? opts.seoField || "Google / tab title (optional)"
+        : opts.primaryField || "Title";
+      var titleFieldPath = hasExplicitSeoTitle
+        ? opts.seoFieldPath || "seoTitle"
+        : opts.primaryFieldPath || "title";
+      issues.push(
+        makeIssue(
+          opts.duplicateTitleRuleId || "serp-title-duplicate",
+          "error",
+          titleField,
+          titleFieldPath,
+          'Search title "' +
+            resolvedTitle +
+            '" is already used by ' +
+            titleConflictRef +
+            ".",
+          'Enter a unique Google / tab title (optional) or rename this entry so its search title does not match ' +
+            titleConflictRef +
+            "."
+        )
+      );
+    }
+
+    if (descConflict) {
+      var descConflictRef = descConflict.id
+        ? descConflict.typeName + ' "' + descConflict.label + '" (' + descConflict.id + ")"
+        : descConflict.typeName + ' "' + descConflict.label + '"';
+      var descField = hasExplicitDesc
+        ? opts.explicitField || "Search & share blurb"
+        : opts.fallbackField || "Product description";
+      var descFieldPath = hasExplicitDesc
+        ? opts.explicitFieldPath || "description"
+        : opts.fallbackFieldPath || "blurb";
+      issues.push(
+        makeIssue(
+          opts.duplicateDescRuleId || "serp-description-duplicate",
+          "error",
+          descField,
+          descFieldPath,
+          (opts.explicitField || "Search & share blurb") +
+            " matches " +
+            descConflictRef +
+            " after " +
+            SERP_DESC_MAX +
+            "-character search formatting.",
+          "Write a distinct " +
+            (opts.explicitField || "Search & share blurb") +
+            " (" +
+            SERP_DESC_MAX +
+            " characters or fewer) so its opening " +
+            SERP_DESC_MAX +
+            " characters do not match " +
+            descConflictRef +
+            "."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 12b: Journal post featuredProductId referential integrity, SERP title/blurb
+   * limits, and cross-entry SERP uniqueness.
    */
   function validateJournalPost(post, context) {
     var issues = [];
     if (!post || typeof post !== "object") return issues;
-    issues = issues.concat(
-      validateSerpTitle({
-        primaryTitle: post.title,
-        seoTitle: post.seoTitle,
-        hasSeoTitleField: true,
-        primaryField: "Title",
-        primaryFieldPath: "title",
-        seoField: "Google / tab title (optional)",
-        seoFieldPath: "seoTitle",
-        primaryRuleId: "journal-title-serp-length",
-        seoRuleId: "journal-seo-title-too-long"
-      })
+    var hasExcerpt = Boolean(
+      post.excerpt != null && String(post.excerpt).replace(/\s+/g, " ").trim()
     );
+    var journalFallbackDesc = hasExcerpt ? post.excerpt : post.summary;
+    var journalFallbackField = hasExcerpt ? "Short teaser" : "Summary";
+    var journalFallbackFieldPath = hasExcerpt ? "excerpt" : "summary";
     var ctx = context || {};
+    issues = issues
+      .concat(
+        validateSerpTitle({
+          primaryTitle: post.title,
+          seoTitle: post.seoTitle,
+          hasSeoTitleField: true,
+          primaryField: "Title",
+          primaryFieldPath: "title",
+          seoField: "Google / tab title (optional)",
+          seoFieldPath: "seoTitle",
+          primaryRuleId: "journal-title-serp-length",
+          seoRuleId: "journal-seo-title-too-long"
+        })
+      )
+      .concat(
+        validateSerpDescription({
+          explicitDescription: post.seoDescription,
+          fallbackDescription: journalFallbackDesc,
+          explicitField: "Search & share blurb (optional)",
+          explicitFieldPath: "seoDescription",
+          fallbackField: journalFallbackField,
+          fallbackFieldPath: journalFallbackFieldPath,
+          explicitRuleId: "journal-serp-description-too-long",
+          fallbackRuleId: "journal-excerpt-serp-length"
+        })
+      )
+      .concat(
+        validateSerpUniqueness(
+          {
+            kind: "journal",
+            id: post.id,
+            draft: post.draft === true,
+            primaryTitle: post.title,
+            seoTitle: post.seoTitle,
+            explicitDescription: post.seoDescription,
+            fallbackDescription: journalFallbackDesc,
+            primaryField: "Title",
+            primaryFieldPath: "title",
+            seoField: "Google / tab title (optional)",
+            seoFieldPath: "seoTitle",
+            explicitField: "Search & share blurb (optional)",
+            explicitFieldPath: "seoDescription",
+            fallbackField: journalFallbackField,
+            fallbackFieldPath: journalFallbackFieldPath,
+            duplicateTitleRuleId: "journal-serp-title-duplicate",
+            duplicateDescRuleId: "journal-serp-description-duplicate"
+          },
+          ctx
+        )
+      );
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
       var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
       if (draftFeatured) {
@@ -2999,6 +3737,42 @@
               primaryRuleId: "product-title-serp-length",
               seoRuleId: "product-seo-title-too-long"
             })
+              .concat(
+                validateSerpDescription({
+                  explicitDescription: product.description,
+                  fallbackDescription: product.blurb,
+                  explicitField: "Search & share blurb",
+                  explicitFieldPath: "description",
+                  fallbackField: "Product description",
+                  fallbackFieldPath: "blurb",
+                  explicitRuleId: "product-serp-description-too-long",
+                  fallbackRuleId: "product-blurb-serp-length"
+                })
+              )
+              .concat(
+                validateSerpUniqueness(
+                  {
+                    kind: "products",
+                    id: product.id,
+                    draft: product.draft === true,
+                    primaryTitle: product.name,
+                    seoTitle: product.seoTitle,
+                    explicitDescription: product.description,
+                    fallbackDescription: product.blurb,
+                    primaryField: "Product name",
+                    primaryFieldPath: "name",
+                    seoField: "Google / tab title (optional)",
+                    seoFieldPath: "seoTitle",
+                    explicitField: "Search & share blurb",
+                    explicitFieldPath: "description",
+                    fallbackField: "Product description",
+                    fallbackFieldPath: "blurb",
+                    duplicateTitleRuleId: "product-serp-title-duplicate",
+                    duplicateDescRuleId: "product-serp-description-duplicate"
+                  },
+                  ctx
+                )
+              )
           : []
       );
 
@@ -3049,6 +3823,11 @@
     return []
       .concat(validateCategorySales(data.sales, categoryIds))
       .concat(validateVolumePricing(data.volumePricing, categoryIds, ctx.products))
+      .concat(
+        validateCustomBox(data.shop && data.shop.customBox, categoryIds, ctx.products, {
+          liveDataUnavailable: ctx.liveDataUnavailable
+        })
+      )
       .concat(
         validateBundles(data.bundles, {
           productsById: ctx.productsById,
@@ -3508,7 +4287,7 @@
     } else if (target === "storeConfig") {
       issues = validateStoreConfig(data, context);
     } else if (target === "events") {
-      issues = validateEventDateRanges(data);
+      issues = [].concat(validateEventDateRanges(data)).concat(validateWorkshopTicketing(data));
     } else if (target === "content") {
       issues = validateContent(data, context);
     } else if (target === "journal") {
@@ -3546,6 +4325,7 @@
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
     SERP_TITLE_MAX: SERP_TITLE_MAX,
+    SERP_DESC_MAX: SERP_DESC_MAX,
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
@@ -3567,8 +4347,12 @@
     validateProductComplianceCopy: validateProductComplianceCopy,
     validateCategorySales: validateCategorySales,
     validateVolumePricing: validateVolumePricing,
+    isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
+    countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
+    validateCustomBox: validateCustomBox,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
+    validateWorkshopTicketing: validateWorkshopTicketing,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
     validateSocialFeed: validateSocialFeed,
@@ -3578,7 +4362,12 @@
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
+    truncateForMeta: truncateForMeta,
+    resolveSerpTitle: resolveSerpTitle,
+    resolveSerpDescription: resolveSerpDescription,
     validateSerpTitle: validateSerpTitle,
+    validateSerpDescription: validateSerpDescription,
+    validateSerpUniqueness: validateSerpUniqueness,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,

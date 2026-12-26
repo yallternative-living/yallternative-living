@@ -1346,6 +1346,121 @@ runTest(
 );
 
 runTest(
+  "EventsPreview shows editor-only diagnostic callouts for partial, overridden, and invalid workshop tickets",
+  () => {
+    const inst = new EventsPreview({
+      entry: {
+        data: {
+          workshops: [
+            {
+              name: "Price Only Workshop",
+              date: "2026-11-10",
+              price: 60,
+              spots: ""
+            },
+            {
+              name: "Spots Only Workshop",
+              date: "2026-11-11",
+              spots: 8
+            },
+            {
+              name: "External Override Workshop",
+              date: "2026-11-12",
+              price: 55,
+              spots: 10,
+              ticketUrl: "https://square.link/u/override"
+            },
+            {
+              name: "Invalid Values Workshop",
+              date: "2026-11-13",
+              price: 0,
+              spots: 2.5
+            },
+            {
+              name: "Unsafe Link Workshop",
+              date: "2026-11-14",
+              price: 40,
+              ticketUrl: "javascript:alert(1)"
+            },
+            {
+              name: "Intentional Draft Workshop",
+              date: "2026-11-15"
+            },
+            {
+              name: "Clean On-Site Workshop",
+              date: "2026-11-16",
+              price: 50,
+              spots: 12
+            },
+            {
+              name: "Clean External Workshop",
+              date: "2026-11-17",
+              price: 60,
+              ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/123"
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const cards = findNodesByClass(vdom, "cms-event-card");
+    const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
+    const diagOf = (needle) => findNodesByClass(cardByName(needle), "cms-event-ticket-diagnostic");
+
+    const priceOnlyDiag = diagOf("Price Only Workshop");
+    assert.strictEqual(priceOnlyDiag.length, 1, "Price without spots must render diagnostic note");
+    assert(
+      extractText(priceOnlyDiag[0]).includes("Tickets available is missing"),
+      "Price without spots diagnostic must explain Tickets available is missing"
+    );
+    assert.strictEqual(priceOnlyDiag[0].props.role, "status");
+
+    const spotsOnlyDiag = diagOf("Spots Only Workshop");
+    assert.strictEqual(spotsOnlyDiag.length, 1, "Spots without price must render diagnostic note");
+    assert(
+      extractText(spotsOnlyDiag[0]).includes("Ticket price is missing"),
+      "Spots without price diagnostic must explain Ticket price is missing"
+    );
+
+    const overrideDiag = diagOf("External Override Workshop");
+    assert.strictEqual(overrideDiag.length, 1, "External link + spots must render override note");
+    assert(
+      extractText(overrideDiag[0]).includes("Outside ticket link overrides Tickets available"),
+      "Override diagnostic must explain that external link disables on-site checkout"
+    );
+
+    const invalidDiag = diagOf("Invalid Values Workshop");
+    assert.strictEqual(invalidDiag.length, 1, "Invalid price/spots must render error diagnostic");
+    assert.strictEqual(invalidDiag[0].props.role, "alert");
+    assert(
+      String(invalidDiag[0].props.className).includes("is-error"),
+      "Invalid ticket values diagnostic must have is-error class"
+    );
+
+    const unsafeDiag = diagOf("Unsafe Link Workshop");
+    assert.strictEqual(unsafeDiag.length, 1, "Unsafe ticketUrl must render error diagnostic");
+    assert.strictEqual(unsafeDiag[0].props.role, "alert");
+
+    assert.strictEqual(
+      diagOf("Intentional Draft Workshop").length,
+      0,
+      "Intentional blank coming-soon workshop must not render diagnostic callout"
+    );
+    assert.strictEqual(
+      diagOf("Clean On-Site Workshop").length,
+      0,
+      "Active on-site workshop must not render diagnostic callout"
+    );
+    assert.strictEqual(
+      diagOf("Clean External Workshop").length,
+      0,
+      "External workshop without spots must not render diagnostic callout"
+    );
+  }
+);
+
+runTest(
   "JournalPreview renders Draft banner when data.draft is true and omits it otherwise",
   () => {
     const draftVdom = new JournalPreview({
@@ -2042,6 +2157,114 @@ runTest(
     const protoText = extractText(pills[2]);
     assert(!protoText.includes("[Function"), "Prototype-safe category lookup for volumePricing");
     assert(protoText.includes("toString"), "Unknown category ID falls back to literal string");
+  }
+);
+
+runTest(
+  "StoreConfigPreview validates customBox against catalogState.productsById, shows eligible count, and renders role='alert' on failure",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "salve-a", name: "Salve A", category: "salves", inStock: true, stock: 4 },
+        { id: "body-a", name: "Body A", category: "body", inStock: true },
+        { id: "soak-a", name: "Soak A", category: "soaks", inStock: true },
+        { id: "sold-out-salve", name: "Sold Out", category: "salves", inStock: false },
+        { id: "yallternative-gift-card", name: "Gift Card", category: "salves", inStock: true }
+      ]
+    });
+
+    // Valid customBox: normal pill with eligible count, zero alert callouts
+    const validVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 3,
+              maxItems: 5,
+              discountPercent: 10,
+              eligibleCategories: ["salves", "body", "soaks"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const validPills = findNodesByClass(validVdom, "cms-stat-pill");
+    const validBoxPill = validPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(validBoxPill, "Valid customBox renders summary pill");
+    assert(
+      extractText(validBoxPill).includes("3 eligible"),
+      "Valid customBox pill shows eligible product count"
+    );
+    assert(
+      !String(validBoxPill.props.className || "").includes("is-warning"),
+      "Valid customBox pill must not carry is-warning class"
+    );
+    assert.strictEqual(
+      findNodesByClass(validVdom, "cms-custom-box-alert").length,
+      0,
+      "Valid customBox must not render alert callout"
+    );
+
+    // Invalid customBox (inverted range + insufficient eligible pool)
+    const invalidVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 6,
+              maxItems: 4,
+              discountPercent: 10,
+              eligibleCategories: ["salves"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const invalidPills = findNodesByClass(invalidVdom, "cms-stat-pill");
+    const invalidBoxPill = invalidPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(invalidBoxPill, "Invalid customBox renders warning pill");
+    assert(
+      String(invalidBoxPill.props.className || "").includes("is-warning"),
+      "Invalid customBox pill carries is-warning class"
+    );
+    assert(
+      extractText(invalidBoxPill).includes("1 eligible"),
+      "Invalid customBox pill shows current eligible count"
+    );
+
+    const alerts = findNodesByClass(invalidVdom, "cms-custom-box-alert");
+    assert.strictEqual(alerts.length, 1, "Invalid customBox renders alert callout");
+    assert.strictEqual(alerts[0].props.role, "alert", "Custom box alert callout has role='alert'");
+    const alertText = extractText(alerts[0]);
+    assert(
+      alertText.includes("1 eligible in-stock product"),
+      "Alert callout displays eligible product count"
+    );
+    assert(
+      alertText.includes(
+        "Minimum items in a box (6) cannot be greater than Maximum items in a box (4)"
+      ),
+      "Alert callout displays inverted range message"
+    );
+    assert(
+      alertText.includes("Only 1 in-stock product qualifies"),
+      "Alert callout displays insufficient eligible product count message"
+    );
+
+    resetCatalogData();
   }
 );
 

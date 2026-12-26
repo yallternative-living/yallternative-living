@@ -88,6 +88,19 @@
         })()
       : null);
 
+  // Resolve shared CMS validation rules dynamically (cms-validation-rules.js loads after preview-templates.js in admin/index.html)
+  function getValidationRules() {
+    if (root && root.CmsValidationRules) return root.CmsValidationRules;
+    if (typeof require === "function") {
+      try {
+        return require("./cms-validation-rules.js");
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   // Resolve shared product card state helpers (browser global from assets/js/product-card-utils.js or Node require)
   var sharedCardUtils =
     (root && root.YL_CARD_UTILS) ||
@@ -2044,6 +2057,72 @@
         : [];
 
       var customBox = shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
+      var validationRules = getValidationRules();
+      var liveProducts = Object.keys(catalogState.productsById).map(function (id) {
+        return catalogState.productsById[id];
+      });
+      var hasLoadedProducts = catalogState.loaded || liveProducts.length > 0;
+      var configCategoryIds = categories
+        .map(function (c) {
+          return c && c.id;
+        })
+        .filter(Boolean);
+      if (!configCategoryIds.length) {
+        configCategoryIds = Object.keys(catalogState.categories);
+      }
+      var customBoxIssues =
+        customBox && validationRules && typeof validationRules.validateCustomBox === "function"
+          ? validationRules.validateCustomBox(
+              customBox,
+              configCategoryIds,
+              hasLoadedProducts ? liveProducts : null,
+              { liveDataUnavailable: false }
+            )
+          : [];
+      var customBoxEligibleCount =
+        customBox &&
+        hasLoadedProducts &&
+        validationRules &&
+        typeof validationRules.countEligibleCustomBoxProducts === "function"
+          ? validationRules.countEligibleCustomBoxProducts(liveProducts, customBox)
+          : null;
+      var customBoxMinDisplay =
+        customBox &&
+        customBox.minItems !== null &&
+        customBox.minItems !== undefined &&
+        String(customBox.minItems).trim() !== "" &&
+        isFinite(Number(customBox.minItems))
+          ? Number(customBox.minItems)
+          : 3;
+      var customBoxMaxDisplay =
+        customBox &&
+        customBox.maxItems !== null &&
+        customBox.maxItems !== undefined &&
+        String(customBox.maxItems).trim() !== "" &&
+        isFinite(Number(customBox.maxItems))
+          ? Number(customBox.maxItems)
+          : 5;
+      var customBoxPctDisplay =
+        customBox &&
+        customBox.discountPercent !== null &&
+        customBox.discountPercent !== undefined &&
+        String(customBox.discountPercent).trim() !== "" &&
+        isFinite(Number(customBox.discountPercent))
+          ? Number(customBox.discountPercent)
+          : 0;
+      var customBoxHasIssues = customBoxIssues.length > 0;
+      var customBoxPillText = customBox
+        ? "Custom Box: " +
+          customBoxMinDisplay +
+          "\u2013" +
+          customBoxMaxDisplay +
+          " items (" +
+          customBoxPctDisplay +
+          "% off)" +
+          (customBoxEligibleCount !== null
+            ? " \u00b7 " + customBoxEligibleCount + " eligible"
+            : "")
+        : "";
 
       return h(
         "div",
@@ -2086,17 +2165,42 @@
               customBox
                 ? h(
                     "span",
-                    { className: "cms-stat-pill" },
-                    "Custom Box: " +
-                      (parseInt(customBox.minItems, 10) || 3) +
-                      "–" +
-                      (parseInt(customBox.maxItems, 10) || 5) +
-                      " items (" +
-                      (Number(customBox.discountPercent) || 0) +
-                      "% off)"
+                    {
+                      className: "cms-stat-pill" + (customBoxHasIssues ? " is-warning" : "")
+                    },
+                    customBoxPillText
                   )
                 : null
             ),
+            customBoxHasIssues
+              ? h(
+                  "div",
+                  { className: "cms-custom-box-alert", role: "alert" },
+                  h(
+                    "div",
+                    { className: "cms-custom-box-alert-title" },
+                    "Build-Your-Own Box needs attention" +
+                      (customBoxEligibleCount !== null
+                        ? " (" +
+                          customBoxEligibleCount +
+                          " eligible in-stock " +
+                          (customBoxEligibleCount === 1 ? "product" : "products") +
+                          ")"
+                        : "")
+                  ),
+                  h(
+                    "ul",
+                    { className: "cms-custom-box-alert-list" },
+                    customBoxIssues.map(function (issue, idx) {
+                      return h(
+                        "li",
+                        { key: issue.ruleId || idx },
+                        issue.message + (issue.fix ? " " + issue.fix : "")
+                      );
+                    })
+                  )
+                )
+              : null,
             milestones.length > 0
               ? h(
                   "div",
@@ -2332,6 +2436,72 @@
     };
   }
 
+  function diagnosePreviewWorkshopTicket(ev) {
+    if (!ev || typeof ev !== "object") return null;
+    var priceGiven =
+      typeof ev.price === "number" || (typeof ev.price === "string" && ev.price.trim() !== "");
+    var priceNum = Number(ev.price);
+    var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+
+    var spotsGiven =
+      sharedWorkshopUtils && typeof sharedWorkshopUtils.workshopSpotsGiven === "function"
+        ? sharedWorkshopUtils.workshopSpotsGiven(ev.spots)
+        : typeof ev.spots === "number" || (typeof ev.spots === "string" && ev.spots.trim() !== "");
+    var spotsNum = Number(ev.spots);
+    var validSpots =
+      spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
+
+    var rawUrl = typeof ev.ticketUrl === "string" ? ev.ticketUrl.trim() : "";
+    var hasUrl = rawUrl !== "";
+    var safeUrl = hasUrl ? sanitizeLinkUrl(rawUrl) : "";
+
+    var errorParts = [];
+    if (priceGiven && !validPrice) {
+      errorParts.push(
+        "Ticket price must be greater than 0 to enable on-site checkout. Enter a positive price or leave it blank."
+      );
+    }
+    if (spotsGiven && !validSpots) {
+      errorParts.push(
+        "Tickets available must be a whole number 0 or greater to enable on-site checkout. Fix the count or leave it blank."
+      );
+    }
+    if (hasUrl && !safeUrl) {
+      errorParts.push(
+        "Outside ticket link uses an unsupported URL scheme and is ignored on the storefront. Use an https:// link or clear it to sell on site."
+      );
+    }
+    if (errorParts.length > 0) {
+      return {
+        severity: "error",
+        text: "Editor note: " + errorParts.join(" ")
+      };
+    }
+
+    if (hasUrl && safeUrl && validSpots) {
+      return {
+        severity: "warning",
+        text: "Editor note: Outside ticket link overrides Tickets available, so on-site checkout is disabled. Clear Outside ticket link to sell on site, or clear Tickets available for external sales."
+      };
+    }
+
+    if (!hasUrl && validPrice && !spotsGiven) {
+      return {
+        severity: "warning",
+        text: "Editor note: On-site checkout is inactive because Tickets available is missing. Fill in Tickets available to enable on-site sales, or add an Outside ticket link."
+      };
+    }
+
+    if (!hasUrl && !priceGiven && validSpots) {
+      return {
+        severity: "warning",
+        text: "Editor note: On-site checkout is inactive because Ticket price is missing. Fill in Ticket price ($) to enable on-site sales."
+      };
+    }
+
+    return null;
+  }
+
   function renderEventCard(ev, idx, kind, getAsset) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
@@ -2383,6 +2553,7 @@
 
     var ticketNoticeEl = null;
     var ticketCtaEl = null;
+    var ticketDiagnosticEl = null;
     if (kind === "workshop") {
       if (ticket.state === "sold-out") {
         ticketNoticeEl = h("p", { className: "cms-event-spots is-sold-out" }, "Sold out");
@@ -2424,6 +2595,19 @@
       } else {
         ticketNoticeEl = h("p", { className: "cms-event-spots" }, "Tickets coming soon");
       }
+
+      var ticketDiag = diagnosePreviewWorkshopTicket(ev);
+      if (ticketDiag) {
+        ticketDiagnosticEl = h(
+          "div",
+          {
+            className:
+              "cms-event-ticket-diagnostic" + (ticketDiag.severity === "error" ? " is-error" : ""),
+            role: ticketDiag.severity === "error" ? "alert" : "status"
+          },
+          ticketDiag.text
+        );
+      }
     } else if (sanitizeLinkUrl(ev.ticketUrl)) {
       ticketCtaEl = h(
         "span",
@@ -2464,7 +2648,8 @@
         : null,
       goodToKnow ? h("p", { className: "cms-muted-note" }, goodToKnow) : null,
       ticketNoticeEl,
-      ticketCtaEl
+      ticketCtaEl,
+      ticketDiagnosticEl
     );
   }
 

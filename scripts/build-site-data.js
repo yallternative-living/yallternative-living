@@ -90,7 +90,7 @@ const {
   TOP_PAGES
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
-const { workshopSpotsGiven, workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const {
   resolveVariantSalePricing,
   getMatchingVolumeRule
@@ -2418,20 +2418,12 @@ function mergeWorkshopsIntoUpcoming(events) {
     seen.set(id, w.name);
     const merged = Object.assign({}, w, { id: id, kind: "workshop" });
     if (workshopSellsOnSite(w)) merged.ticketId = "ticket-" + id;
-    /* Half set up is not an error -- the card says "Tickets coming soon" --
-       but say so, so it isn't a mystery why there is no Buy button. */
-    const hasOutside = typeof w.ticketUrl === "string" && w.ticketUrl.trim();
-    const hasPrice = Number(w.price) > 0;
-    const hasSpots = workshopSpotsGiven(w.spots) && Number.isInteger(Number(w.spots));
-    if (!hasOutside && hasPrice !== hasSpots) {
-      console.warn(
-        '[workshops] "' +
-          (w.name || id) +
-          '" has ' +
-          (hasPrice ? "a price but no Tickets available" : "Tickets available but no price") +
-          ' -- it shows "Tickets coming soon" until both are filled in.'
-      );
-    }
+    /* Reuse the shared CMS workshop ticketing validator so CI build logs and
+       the CMS pre-save banner report the exact same diagnostics. */
+    const ticketIssues = cmsRules.validateWorkshopTicketing({ workshops: [merged] });
+    ticketIssues.forEach(function (issue) {
+      console.warn("[workshops] " + issue.message + " " + issue.fix);
+    });
     if (typeof w.image === "string" && w.image.trim()) {
       const rel = w.image.trim().replace(/^\/+/, "");
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(w.image.trim())) {
@@ -3757,14 +3749,18 @@ function buildSiteData() {
   writeFile("assets/js/journal-data.js", journalDataJs);
 
   /* Small compiled reference index of non-draft journal posts' featuredProductId
-     so /admin can show inbound journal notices when saving a product as a draft
-     (even while site.enableJournal is off). */
+     and SERP fields so /admin can show inbound journal notices and check
+     cross-entry SERP uniqueness (even while site.enableJournal is off). */
   const journalRefs = {
     posts: ((JOURNAL && JOURNAL.posts) || [])
       .map(function (post) {
         return {
           id: post.id,
           title: post.title || post.id,
+          seoTitle: post.seoTitle || "",
+          seoDescription: post.seoDescription || "",
+          excerpt: post.excerpt || "",
+          summary: post.summary || "",
           featuredProductId: post.featuredProductId || ""
         };
       })
@@ -12970,16 +12966,17 @@ function getPdpBundleSavings(product, bundles, productsById, shop, allProducts, 
     isProductCustomBoxEligible(product, cfg)
   ) {
     const minItems = Number(cfg.minItems) || 3;
+    const maxItems = Number(cfg.maxItems) || 5;
     const pool = Array.isArray(allProducts) ? allProducts : null;
     const poolCount = pool
       ? pool.filter(function (q) {
           return isProductCustomBoxEligible(q, cfg);
         }).length
       : minItems;
-    if (poolCount >= minItems) {
+    if (minItems <= maxItems && poolCount >= minItems) {
       customBox = {
         minItems: minItems,
-        maxItems: Number(cfg.maxItems) || 5,
+        maxItems: maxItems,
         discountPercent: Number(cfg.discountPercent) || 10
       };
     }

@@ -105,7 +105,58 @@ function collectPages() {
           .map((f) => `${sub}/${f}`)
       : [];
   });
-  return top.sort().concat(generated.sort());
+  const extra = [];
+  if (fs.existsSync(path.join(ROOT, "admin/index.html"))) {
+    extra.push("admin/index.html");
+  }
+  return top.sort().concat(generated.sort(), extra);
+}
+
+/* Phase-1 per-page best-practice skips. @sveltia/cms@5.1.0 mounts its
+   third-party login shell <h1> and .powered-by outside an ARIA landmark
+   (region), and when unpkg.com is unreachable offline it mounts no <main> or
+   <h1> at rest. All WCAG 2.0/2.1/2.2 A/AA rules (including meta-viewport,
+   color-contrast, label, and aria-*) remain active on admin/index.html. */
+const PAGE_SKIP_RULES = {
+  "admin/index.html": ["region", "landmark-one-main", "page-has-heading-one"]
+};
+
+async function gotoPage(page, boundPort, pageName) {
+  const url = `http://127.0.0.1:${boundPort}/${pageName}`;
+  if (pageName !== "admin/index.html") {
+    await page.goto(url, { waitUntil: "networkidle2", timeout: 30000 });
+    return;
+  }
+  /* admin/index.html loads @sveltia/cms@5.1.0 from unpkg.com. Use
+     domcontentloaded plus a bounded settle window so offline or slow CDN
+     responses never stall networkidle2 and flake CI. */
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await page
+    .waitForFunction(
+      () =>
+        document.readyState === "complete" &&
+        (typeof window.CMS !== "undefined" || Boolean(document.querySelector("#nc-root *"))),
+      { timeout: 4000 }
+    )
+    .catch(() => {});
+  await new Promise((r) => setTimeout(r, 250));
+}
+
+async function assertZoomableViewport(page, label) {
+  const bad = await page.evaluate(() => {
+    const metas = Array.from(document.querySelectorAll('meta[name="viewport"]'));
+    if (!metas.length) return ["missing meta[name=viewport]"];
+    return metas
+      .map((m) => m.getAttribute("content") || "")
+      .filter((c) =>
+        /maximum-scale\s*=\s*1(?:\.0+)?\b|user-scalable\s*=\s*(?:no|0|false)/i.test(c)
+      );
+  });
+  if (bad.length) {
+    throw new Error(
+      `Zoom-blocking viewport meta tag on ${label}: ${bad.map((c) => JSON.stringify(c)).join(", ")}`
+    );
+  }
 }
 
 /* Per-scan budget for axe results that axe itself could not decide. Measured,
@@ -153,6 +204,10 @@ const INCOMPLETE_BASELINE = {
   "404.html [light]": NOT_FOUND_PAGE_PIN,
   "about.html [dark]": 14,
   "about.html [light]": 14,
+  /* admin/index.html: 0 incomplete nodes when Sveltia mounts online; 1 bypass
+     incomplete node when offline without Sveltia's <main>. */
+  "admin/index.html [dark]": 1,
+  "admin/index.html [light]": 1,
   "contact.html [dark]": 17,
   "contact.html [light]": 17,
   /* events.html scales with the CMS data: every event card renders a row of
@@ -308,6 +363,55 @@ const OPEN_HELPERS = `
     }
     return els;
   }
+  function assertFooterLegalTargets() {
+    var links = assertAll(".footer-bottom a", 4, "footer legal links");
+    var rects = [];
+    for (var i = 0; i < links.length; i++) {
+      var el = links[i];
+      var text = (el.textContent || "").replace(/\\s+/g, " ").trim();
+      var clientRects = el.getClientRects();
+      if (clientRects.length !== 1) {
+        throw new Error(
+          "expected .footer-bottom a " + JSON.stringify(text) + " to stay on 1 line, got " + clientRects.length + " line boxes"
+        );
+      }
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 23.9 || rect.height < 23.9) {
+        throw new Error(
+          "expected .footer-bottom a " + JSON.stringify(text) + " >= 24x24px (WCAG 2.2 SC 2.5.8), got " +
+            rect.width.toFixed(1) + "x" + rect.height.toFixed(1) + "px"
+        );
+      }
+      rects.push({ text: text, rect: rect });
+    }
+    for (var a = 0; a < rects.length; a++) {
+      for (var b = a + 1; b < rects.length; b++) {
+        var rA = rects[a].rect;
+        var rB = rects[b].rect;
+        var overlaps =
+          rA.right > rB.left + 0.5 &&
+          rA.left < rB.right - 0.5 &&
+          rA.bottom > rB.top + 0.5 &&
+          rA.top < rB.bottom - 0.5;
+        if (overlaps) {
+          throw new Error(
+            "expected non-overlapping .footer-bottom a targets, but " +
+              JSON.stringify(rects[a].text) + " and " + JSON.stringify(rects[b].text) + " overlap"
+          );
+        }
+        var dx = (rA.left + rA.right) / 2 - (rB.left + rB.right) / 2;
+        var dy = (rA.top + rA.bottom) / 2 - (rB.top + rB.bottom) / 2;
+        var dist = Math.hypot(dx, dy);
+        if (dist < 23.9) {
+          throw new Error(
+            "expected >= 24px center spacing between .footer-bottom a targets, got " +
+              dist.toFixed(1) + "px between " + JSON.stringify(rects[a].text) + " and " + JSON.stringify(rects[b].text)
+          );
+        }
+      }
+    }
+    return rects.length;
+  }
 `;
 
 const INTERACTIVE_STATES = [
@@ -322,7 +426,8 @@ const INTERACTIVE_STATES = [
       ${OPEN_HELPERS}
       assertPresent(".nav-toggle", "the mobile nav toggle");
       assertPresent(".cart-toggle", "the cart button");
-      return "at rest";
+      var footerLinkCount = assertFooterLegalTargets();
+      return "at rest, " + footerLinkCount + " footer legal links >= 24px";
     `
   },
   {
@@ -486,7 +591,8 @@ const INTERACTIVE_STATES = [
           throw new Error("expected .ugc-product-link href to point to shop.html#<id>, got " + JSON.stringify(pHref));
         }
       }
-      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links";
+      var footerLinkCount = assertFooterLegalTargets();
+      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links, " + footerLinkCount + " footer legal links >= 24px";
     `
   },
   {
@@ -545,6 +651,51 @@ const INTERACTIVE_STATES = [
         throw new Error("the custom gift card amount input is not visible");
       }
       return "gift card custom amount visible";
+    `
+  },
+  {
+    name: "fulfillment workspace open @1280",
+    pages: ["admin/index.html"],
+    viewport: { width: 1280, height: 800 },
+    settle: 350,
+    open: `
+      ${OPEN_HELPERS}
+      var metas = assertAll('meta[name="viewport"]', 1, "viewport meta tag");
+      for (var i = 0; i < metas.length; i++) {
+        var vp = metas[i].getAttribute("content") || "";
+        if (/maximum-scale\\s*=\\s*1(?:\\.0+)?\\b|user-scalable\\s*=\\s*(?:no|0|false)/i.test(vp)) {
+          throw new Error("zoom-blocking viewport directive survived boot: " + vp);
+        }
+      }
+      /* Exercise the head MutationObserver directly so offline runs still verify
+         that Sveltia runtime viewport injections are sanitized immediately. */
+      var probeMeta = document.createElement("meta");
+      probeMeta.setAttribute("name", "viewport");
+      probeMeta.setAttribute(
+        "content",
+        "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+      );
+      document.head.appendChild(probeMeta);
+      var toggle = assertPresent("#fulfillment-toggle", "the Orders & Fulfillment toggle");
+      toggle.click();
+      var workspace = assertPresent("#fulfillment-workspace", "the fulfillment workspace dialog");
+      if (workspace.hidden) {
+        throw new Error("expected #fulfillment-workspace to open after clicking #fulfillment-toggle");
+      }
+      if (
+        workspace.getAttribute("role") !== "dialog" ||
+        workspace.getAttribute("aria-modal") !== "true"
+      ) {
+        throw new Error("expected #fulfillment-workspace role=dialog and aria-modal=true");
+      }
+      var filterCount = assertPresent("#fulfillment-filter-count", "the filter count status");
+      if (
+        filterCount.getAttribute("role") !== "status" ||
+        filterCount.getAttribute("aria-live") !== "polite"
+      ) {
+        throw new Error("expected #fulfillment-filter-count role=status and aria-live=polite");
+      }
+      return "fulfillment workspace open";
     `
   }
 ];
@@ -671,7 +822,11 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "shop.html [dark] {gift card custom amount @390}": 5,
   "shop.html [light] {gift card custom amount @390}": 5,
   "products/yallternative-gift-card.html [dark] {gift card custom amount @390}": 5,
-  "products/yallternative-gift-card.html [light] {gift card custom amount @390}": 5
+  "products/yallternative-gift-card.html [light] {gift card custom amount @390}": 5,
+  /* Measured on 1280x800 with #fulfillment-workspace open: 0 undecidable nodes
+     and 0 violations in both dark and light themes. */
+  "admin/index.html [dark] {fulfillment workspace open @1280}": 0,
+  "admin/index.html [light] {fulfillment workspace open @1280}": 0
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
@@ -1091,14 +1246,14 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
               }
             }, theme);
 
-            await page.goto(`http://127.0.0.1:${boundPort}/${pageName}`, {
-              waitUntil: "networkidle2",
-              timeout: 30000
-            });
+            await gotoPage(page, boundPort, pageName);
             await page.evaluate((t) => {
               document.documentElement.setAttribute("data-theme", t);
             }, theme);
             const label = `${pageName} [${theme}]`;
+            if (pageName === "admin/index.html") {
+              await assertZoomableViewport(page, label);
+            }
 
             /* axe "incomplete" results are checks axe could not finish, not
                checks that passed. This gate only ever failed on `violations`,
@@ -1126,7 +1281,7 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
               axeSource,
               incompleteByPage,
               baselineFor(label),
-              [],
+              PAGE_SKIP_RULES[pageName] || [],
               violationDetails
             );
             if (found) violationCount += found;
@@ -1198,10 +1353,7 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
               theme,
               state.storage || null
             );
-            await page.goto(`http://127.0.0.1:${boundPort}/${pageName}`, {
-              waitUntil: "networkidle2",
-              timeout: 30000
-            });
+            await gotoPage(page, boundPort, pageName);
             await page.evaluate((t) => {
               document.documentElement.setAttribute("data-theme", t);
             }, theme);
@@ -1221,6 +1373,9 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
               );
             }
             await new Promise((r) => setTimeout(r, state.settle || 300));
+            if (pageName === "admin/index.html") {
+              await assertZoomableViewport(page, label);
+            }
 
             const found = await scanAndRecord(
               page,

@@ -25,9 +25,17 @@ console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---"
 {
   const src = fs.readFileSync(path.join(ROOT, "admin/cms-validation-rules.js"), "utf8");
   const policySrc = fs.readFileSync(path.join(ROOT, "admin/search-query-policy.js"), "utf8");
+  const workshopUtilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/workshop-utils.js"), "utf8");
   const sandbox = { window: {} };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(workshopUtilsSrc, sandbox);
   vm.runInNewContext(policySrc, sandbox);
   vm.runInNewContext(src, sandbox);
+  assert(
+    sandbox.window.YL_WORKSHOP_UTILS &&
+      typeof sandbox.window.YL_WORKSHOP_UTILS.workshopSellsOnSite === "function",
+    "assets/js/workshop-utils.js must attach YL_WORKSHOP_UTILS to window in browsers"
+  );
   assert(
     sandbox.window.SearchQueryPolicy &&
       typeof sandbox.window.SearchQueryPolicy.containsPhrase === "function",
@@ -35,8 +43,15 @@ console.log("--- 1. Browser window.CmsValidationRules & Node module.exports ---"
   );
   assert(
     sandbox.window.CmsValidationRules &&
-      typeof sandbox.window.CmsValidationRules.validateEntry === "function",
-    "admin/cms-validation-rules.js must attach CmsValidationRules to window in browsers"
+      typeof sandbox.window.CmsValidationRules.validateEntry === "function" &&
+      typeof sandbox.window.CmsValidationRules.validateWorkshopTicketing === "function",
+    "admin/cms-validation-rules.js must attach CmsValidationRules (including validateWorkshopTicketing) to window in browsers"
+  );
+  assert(
+    sandbox.window.CmsValidationRules.validateWorkshopTicketing({
+      workshops: [{ name: "Browser Workshop", price: 60 }]
+    }).some((i) => i.ruleId === "workshop-ticket-missing-spots" && i.severity === "warning"),
+    "Browser window.CmsValidationRules.validateWorkshopTicketing must flag missing spots as a warning"
   );
   assert(
     sandbox.window.CmsValidationRules.validateSearchExtraSynonyms([
@@ -601,6 +616,267 @@ const SAMPLE_CONTEXT = {
       })
       .some((i) => i.ruleId === "event-date-order"),
     "Workshop with endDate < date fails"
+  );
+}
+
+// Rule 10b: Workshop ticketing validation (valid, advisory warnings, blocking errors)
+{
+  // Valid combinations: zero errors and zero warnings
+  const validEventsCases = [
+    {
+      label: "Active on-site workshop (price + spots)",
+      workshop: { name: "On-Site Class", date: "2026-11-10", price: 60, spots: 12 }
+    },
+    {
+      label: "Sold-out on-site workshop (price + spots: 0)",
+      workshop: { name: "Sold Out Class", date: "2026-11-10", price: 45, spots: 0 }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three blank)",
+      workshop: {
+        name: "Coming Soon Class",
+        date: "2026-11-10",
+        price: "",
+        spots: "",
+        ticketUrl: ""
+      }
+    },
+    {
+      label: "Intentional Tickets coming soon (all three omitted)",
+      workshop: { name: "Draft Announcement", date: "2026-11-10" }
+    },
+    {
+      label: "External workshop with price badge and no spots",
+      workshop: {
+        name: "Yuletide Gathering",
+        date: "2026-12-11",
+        price: 60,
+        ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/ABC"
+      }
+    },
+    {
+      label: "External workshop without price badge and no spots",
+      workshop: {
+        name: "External RSVP",
+        date: "2026-12-12",
+        ticketUrl: "https://eventbrite.com/e/123"
+      }
+    }
+  ];
+  for (const tc of validEventsCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(
+      res.valid,
+      true,
+      `${tc.label}: must pass validateEntry (errors: ${JSON.stringify(res.errors)})`
+    );
+    assert.strictEqual(
+      res.warnings.length,
+      0,
+      `${tc.label}: must produce zero warnings (got: ${JSON.stringify(res.warnings)})`
+    );
+  }
+
+  // Advisory warnings (non-blocking: valid === true, warnings.length > 0)
+  const priceNoSpots = rules.validateEntry("events", {
+    workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+  });
+  assert.strictEqual(priceNoSpots.valid, true, "Price without spots must not block save");
+  assert.strictEqual(priceNoSpots.errors.length, 0);
+  assert(
+    priceNoSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-spots" &&
+        w.fieldPath === "workshops.0.spots" &&
+        w.message.includes("Potions Night")
+    ),
+    "Price without spots must emit workshop-ticket-missing-spots warning naming the workshop"
+  );
+
+  const spotsNoPrice = rules.validateEntry("events", {
+    workshops: [{ name: "Salve Making", date: "2026-11-16", spots: 10 }]
+  });
+  assert.strictEqual(spotsNoPrice.valid, true, "Spots without price must not block save");
+  assert.strictEqual(spotsNoPrice.errors.length, 0);
+  assert(
+    spotsNoPrice.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-missing-price" &&
+        w.fieldPath === "workshops.0.price" &&
+        w.message.includes("Salve Making")
+    ),
+    "Spots without price must emit workshop-ticket-missing-price warning naming the workshop"
+  );
+
+  const externalOverridesSpots = rules.validateEntry("events", {
+    workshops: [
+      {
+        name: "Candle Pouring",
+        date: "2026-11-17",
+        price: 55,
+        spots: 15,
+        ticketUrl: "https://square.link/u/candle"
+      }
+    ]
+  });
+  assert.strictEqual(
+    externalOverridesSpots.valid,
+    true,
+    "External link + spots must emit warning without blocking save"
+  );
+  assert.strictEqual(externalOverridesSpots.errors.length, 0);
+  assert(
+    externalOverridesSpots.warnings.some(
+      (w) =>
+        w.ruleId === "workshop-ticket-external-overrides-spots" &&
+        w.fieldPath === "workshops.0.ticketUrl" &&
+        w.message.includes("Candle Pouring")
+    ),
+    "External link + spots must emit workshop-ticket-external-overrides-spots warning"
+  );
+
+  // Blocking errors (valid === false, errors.length > 0)
+  const blockingCases = [
+    {
+      label: "Zero price",
+      workshop: { name: "Zero Price Class", date: "2026-11-20", price: 0, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative price",
+      workshop: { name: "Negative Price Class", date: "2026-11-20", price: -25, spots: 10 },
+      ruleId: "workshop-ticket-price-invalid",
+      fieldPath: "workshops.0.price"
+    },
+    {
+      label: "Negative spots",
+      workshop: { name: "Negative Spots Class", date: "2026-11-20", price: 50, spots: -3 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (number)",
+      workshop: { name: "Half Spot Class", date: "2026-11-20", price: 50, spots: 4.5 },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Fractional spots (string)",
+      workshop: { name: "String Fraction Class", date: "2026-11-20", price: 50, spots: "2.5" },
+      ruleId: "workshop-ticket-spots-invalid",
+      fieldPath: "workshops.0.spots"
+    },
+    {
+      label: "Unsafe ticketUrl (javascript:)",
+      workshop: {
+        name: "Unsafe Link Class",
+        date: "2026-11-20",
+        price: 50,
+        ticketUrl: "javascript:alert(1)"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    },
+    {
+      label: "Unsafe ticketUrl (ftp:)",
+      workshop: {
+        name: "FTP Link Class",
+        date: "2026-11-20",
+        ticketUrl: "ftp://example.com/tickets"
+      },
+      ruleId: "workshop-ticket-url-unsafe",
+      fieldPath: "workshops.0.ticketUrl"
+    }
+  ];
+  for (const tc of blockingCases) {
+    const res = rules.validateEntry("events", { workshops: [tc.workshop] });
+    assert.strictEqual(res.valid, false, `${tc.label}: must block save (valid === false)`);
+    assert(
+      res.errors.some(
+        (e) =>
+          e.ruleId === tc.ruleId &&
+          e.fieldPath === tc.fieldPath &&
+          e.message.includes(tc.workshop.name) &&
+          e.fix.length > 0
+      ),
+      `${tc.label}: must emit ${tc.ruleId} error naming the workshop with fix instruction`
+    );
+  }
+
+  // End-to-end preSave hook for events: warning does not block save; error blocks save
+  const eventsWarnBanner = {
+    hidden: true,
+    innerHTML: "",
+    textContent: "",
+    children: [],
+    setAttribute() {},
+    removeAttribute() {},
+    appendChild(child) {
+      this.children.push(child);
+    },
+    querySelector() {
+      return null;
+    }
+  };
+  let warnThrew = false;
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Potions Night", date: "2026-11-15", price: 60, spots: "" }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch {
+    warnThrew = true;
+  }
+  assert.strictEqual(
+    warnThrew,
+    false,
+    "handlePreSaveValidate must allow saving workshops with advisory ticketing warnings"
+  );
+
+  let errorBlocked = false;
+  let errorMsg = "";
+  try {
+    cmsLabels.handlePreSaveValidate(
+      {
+        entry: {
+          collection: "_singletons",
+          slug: "events",
+          data: {
+            workshops: [{ name: "Broken Price Class", date: "2026-11-15", price: 0, spots: 10 }]
+          }
+        }
+      },
+      {
+        context: SAMPLE_CONTEXT,
+        banner: eventsWarnBanner,
+        hash: "#/collections/_singletons/entries/events"
+      }
+    );
+  } catch (err) {
+    errorBlocked = true;
+    errorMsg = err.message;
+  }
+  assert.strictEqual(
+    errorBlocked,
+    true,
+    "handlePreSaveValidate must block saving workshops with invalid ticket values"
+  );
+  assert(
+    errorMsg.includes("Save blocked") && errorMsg.includes("Broken Price Class"),
+    "Blocked workshop pre-save error must name the workshop: " + errorMsg
   );
 }
 
@@ -1863,6 +2139,20 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     liveQuizRes.valid,
     true,
     `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
+  );
+  const liveEvents = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/events.json"), "utf8")
+  );
+  const liveEventsRes = rules.validateEntry("events", liveEvents, liveCtx);
+  assert.strictEqual(
+    liveEventsRes.valid,
+    true,
+    `Live events.json must pass validateEntry: ${JSON.stringify(liveEventsRes.errors)}`
+  );
+  assert.strictEqual(
+    liveEventsRes.warnings.length,
+    0,
+    `Live events.json must produce zero warnings: ${JSON.stringify(liveEventsRes.warnings)}`
   );
   const liveReviewsRes = rules.validateEntry("reviews", liveReviews, liveCtx);
   assert.strictEqual(
@@ -3497,7 +3787,7 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "products",
       {
         id: "test-salve",
-        name: "Sleep Salve",
+        name: "Cedarwood Salve",
         price: 18,
         category: "salves",
         ingredients: ["Olive oil", "Beeswax"]
@@ -3669,6 +3959,696 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ SERP title length validation rules verified");
+
+  // --- 22. Build-Your-Own Box (shop.customBox) validation ---
+  console.log("--- 22. Build-Your-Own Box (shop.customBox) validation ---");
+  {
+    assert.strictEqual(
+      typeof rules.validateCustomBox,
+      "function",
+      "CmsValidationRules must export validateCustomBox"
+    );
+    assert.strictEqual(
+      typeof rules.isCustomBoxEligibleProduct,
+      "function",
+      "CmsValidationRules must export isCustomBoxEligibleProduct"
+    );
+    assert.strictEqual(
+      typeof rules.countEligibleCustomBoxProducts,
+      "function",
+      "CmsValidationRules must export countEligibleCustomBoxProducts"
+    );
+
+    const sampleCats = ["salves", "body", "soaks", "potions", "ritual", "apparel", "gift-cards"];
+    const sampleProducts = [
+      { id: "p-salve-1", category: "salves", inStock: true, stock: 5 },
+      {
+        id: "p-body-1",
+        category: "body",
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [
+            { label: "Cedar", priceDelta: 0, soldOut: true },
+            { label: "Clove", priceDelta: 2, soldOut: false }
+          ]
+        }
+      },
+      { id: "p-soak-1", category: "soaks", inStock: true },
+      { id: "p-soldout", category: "salves", inStock: false },
+      { id: "p-zero-stock", category: "salves", inStock: true, stock: 0 },
+      { id: "p-coming", category: "salves", inStock: true, comingSoon: true },
+      { id: "p-draft", category: "salves", inStock: true, draft: true },
+      {
+        id: "p-all-variants-out",
+        category: "salves",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [{ label: "2 oz", soldOut: true }]
+        }
+      },
+      { id: "yallternative-gift-card", category: "salves", inStock: true },
+      { id: "p-tee", category: "apparel", inStock: true }
+    ];
+
+    const validBox = {
+      minItems: 3,
+      maxItems: 5,
+      discountPercent: 10,
+      eligibleCategories: ["salves", "body", "soaks", "potions", "ritual"]
+    };
+
+    assert.strictEqual(
+      rules.countEligibleCustomBoxProducts(sampleProducts, validBox),
+      3,
+      "countEligibleCustomBoxProducts counts only sellable eligible products (including open upgraded variants)"
+    );
+    assert.strictEqual(
+      rules.validateCustomBox(validBox, sampleCats, sampleProducts).length,
+      0,
+      "Valid customBox with 3 eligible products passes with zero issues"
+    );
+
+    // Inverted minItems > maxItems via validateEntry("storeConfig", ...)
+    const invertedResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 6,
+            maxItems: 4,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body", "soaks"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(
+      invertedResult.valid,
+      false,
+      "Saving storeConfig with minItems: 6 and maxItems: 4 must fail validation"
+    );
+    const invErr = invertedResult.errors.find((e) => e.ruleId === "custom-box-range-inverted");
+    assert(invErr, "Inverted range emits custom-box-range-inverted blocking error");
+    assert(
+      /Minimum items in a box/i.test(invErr.message) &&
+        /Maximum items in a box/i.test(invErr.message) &&
+        !/minItems|maxItems/.test(invErr.message),
+      "Inverted range message uses plain-language CMS labels without raw JSON keys"
+    );
+
+    // Out-of-bounds min/max/discount & non-integer limits
+    const boundsIssues = rules.validateCustomBox(
+      {
+        minItems: 1,
+        maxItems: 21,
+        discountPercent: 95,
+        eligibleCategories: ["salves"]
+      },
+      sampleCats,
+      sampleProducts
+    );
+    assert(boundsIssues.some((i) => i.ruleId === "custom-box-min-items" && i.severity === "error"));
+    assert(boundsIssues.some((i) => i.ruleId === "custom-box-max-items" && i.severity === "error"));
+    assert(
+      boundsIssues.some((i) => i.ruleId === "custom-box-discount-percent" && i.severity === "error")
+    );
+
+    const floatIssues = rules.validateCustomBox(
+      {
+        minItems: 2.5,
+        maxItems: 4.5,
+        discountPercent: -1,
+        eligibleCategories: ["salves"]
+      },
+      sampleCats,
+      sampleProducts
+    );
+    assert(floatIssues.some((i) => i.ruleId === "custom-box-min-items" && i.severity === "error"));
+    assert(floatIssues.some((i) => i.ruleId === "custom-box-max-items" && i.severity === "error"));
+    assert(
+      floatIssues.some((i) => i.ruleId === "custom-box-discount-percent" && i.severity === "error")
+    );
+
+    // Unknown category ID
+    const unknownCatResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 2,
+            maxItems: 4,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body", "ghost-category"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(unknownCatResult.valid, false, "Unknown category ID must block save");
+    assert(
+      unknownCatResult.errors.some(
+        (e) => e.ruleId === "custom-box-unknown-category" && e.message.includes("ghost-category")
+      ),
+      "Unknown category emits custom-box-unknown-category error naming the invalid ID"
+    );
+
+    // Insufficient eligible products when live product data is available
+    const narrowResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(
+      narrowResult.valid,
+      false,
+      "Fewer than minItems sellable eligible products must block save when live products exist"
+    );
+    assert(
+      narrowResult.errors.some((e) => e.ruleId === "custom-box-insufficient-products"),
+      "Insufficient eligible pool emits custom-box-insufficient-products error"
+    );
+
+    // Non-blocking warning when live product data is unavailable
+    const offlineResult = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCats.map((id) => ({ id, label: id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { products: [], liveDataUnavailable: true }
+    );
+    assert.strictEqual(
+      offlineResult.valid,
+      true,
+      "Unavailable live product data must emit a non-blocking warning instead of blocking save"
+    );
+    assert(
+      offlineResult.warnings.some((w) => w.ruleId === "custom-box-eligible-pool-unverified"),
+      "Unavailable live product data emits custom-box-eligible-pool-unverified warning"
+    );
+
+    // Production catalog-config.json must pass with zero warnings or errors
+    const prodConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    const prodCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const prodCatIds = (prodConfig.categories || []).map((c) => c && c.id).filter(Boolean);
+    const prodBoxIssues = rules.validateCustomBox(
+      prodConfig.shop && prodConfig.shop.customBox,
+      prodCatIds,
+      prodCatalog.products || []
+    );
+    assert.strictEqual(
+      prodBoxIssues.length,
+      0,
+      "Production catalog-config.json customBox must pass with zero issues"
+    );
+  }
+  console.log("✓ Build-Your-Own Box validation rules verified");
+
+  // ---------------------------------------------------------------------------
+  // SERP 155-char blurb limits & cross-entry SERP uniqueness
+  // ---------------------------------------------------------------------------
+  console.log("--- Testing SERP 155-char blurb limits and cross-entry uniqueness ---");
+  {
+    const siteMeta = require("./lib/site-metadata.js");
+    assert.strictEqual(rules.SERP_DESC_MAX, 155, "SERP_DESC_MAX must be exported as 155");
+
+    // 1. Parity with scripts/lib/site-metadata.js#truncateForMeta
+    const longSample =
+      "Small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing magnesium for evening rest.";
+    assert.strictEqual(
+      rules.truncateForMeta(longSample, 155),
+      siteMeta.truncateForMeta(longSample, 155),
+      "truncateForMeta in cms-validation-rules.js must match scripts/lib/site-metadata.js"
+    );
+    assert(rules.truncateForMeta(longSample, 155).length <= 155);
+
+    // 2. resolveSerpTitle mirrors build-site-data.js#pdpPageTitle
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", ""),
+      "Sleep Salve | Y'allternative Living"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Y'allternative Gift Card", ""),
+      "Y'allternative Gift Card"
+    );
+    assert.strictEqual(
+      rules.resolveSerpTitle("Sleep Salve", "Custom Tab | Brand"),
+      "Custom Tab | Brand"
+    );
+
+    // 3. Explicit product description & journal seoDescription <= 155 pass; > 155 block
+    const exact155 = "A".repeat(155);
+    const over155 = "A".repeat(156);
+
+    const exactProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "exact-desc-prod",
+        name: "Exact Desc Salve",
+        description: exact155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(exactProdDesc.valid, true, "Exact 155-char product description must pass");
+
+    const overProdDesc = rules.validateEntry(
+      "products",
+      {
+        id: "over-desc-prod",
+        name: "Over Desc Salve",
+        description: over155,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(overProdDesc.valid, false, "Over-155 product description must block save");
+    assert(
+      overProdDesc.errors.some(
+        (e) => e.ruleId === "product-serp-description-too-long" && e.fieldPath === "description"
+      ),
+      "Over-155 product description emits product-serp-description-too-long error"
+    );
+
+    const overJournalDesc = rules.validateEntry(
+      "journal",
+      {
+        id: "over-desc-post",
+        title: "Over Desc Journal Post",
+        seoDescription: over155
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      overJournalDesc.valid,
+      false,
+      "Over-155 journal seoDescription must block save"
+    );
+    assert(
+      overJournalDesc.errors.some(
+        (e) => e.ruleId === "journal-serp-description-too-long" && e.fieldPath === "seoDescription"
+      ),
+      "Over-155 journal seoDescription emits journal-serp-description-too-long error"
+    );
+
+    // 4. Fallback product blurb & journal excerpt/summary > 155 emit non-blocking warnings
+    const longFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-prod",
+        name: "Long Blurb Salve",
+        blurb: longSample,
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackProd.valid,
+      true,
+      "Over-155 fallback product blurb must warn without blocking"
+    );
+    assert(
+      longFallbackProd.warnings.some(
+        (w) => w.ruleId === "product-blurb-serp-length" && w.fieldPath === "blurb"
+      ),
+      "Over-155 fallback product blurb emits product-blurb-serp-length warning"
+    );
+
+    const suppressedFallbackProd = rules.validateEntry(
+      "products",
+      {
+        id: "long-blurb-with-desc",
+        name: "Suppressed Blurb Salve",
+        blurb: longSample,
+        description: "Short custom search blurb for this salve.",
+        price: 18,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(suppressedFallbackProd.valid, true);
+    assert.strictEqual(
+      suppressedFallbackProd.warnings.filter((w) => w.ruleId === "product-blurb-serp-length")
+        .length,
+      0,
+      "Explicit <=155 product description suppresses fallback blurb warning"
+    );
+
+    const longFallbackJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-excerpt-post",
+        title: "Long Excerpt Post",
+        excerpt: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      longFallbackJournal.valid,
+      true,
+      "Over-155 fallback journal excerpt must warn without blocking"
+    );
+    assert(
+      longFallbackJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "excerpt"
+      ),
+      "Over-155 fallback journal excerpt emits journal-excerpt-serp-length warning"
+    );
+
+    const longSummaryJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "long-summary-post",
+        title: "Long Summary Post",
+        summary: longSample
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(longSummaryJournal.valid, true);
+    assert(
+      longSummaryJournal.warnings.some(
+        (w) => w.ruleId === "journal-excerpt-serp-length" && w.fieldPath === "summary"
+      ),
+      "Over-155 fallback journal summary emits journal-excerpt-serp-length warning"
+    );
+
+    // 5. Cross-entry SERP uniqueness (product vs product, journal vs journal, product vs journal)
+    const sharedPrefix =
+      "Whipped small-batch botanical salve crafted in the Appalachian foothills with raw shea butter, cold-pressed olive oil, lavender, chamomile, beeswax, and soothing cedarwood";
+    const serpCtx = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        },
+        {
+          id: "draft-salve",
+          name: "Draft Only Salve",
+          blurb: "Draft only blurb text.",
+          draft: true,
+          price: 20,
+          category: "salves"
+        }
+      ],
+      productsById: {
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          blurb: sharedPrefix + " for bedtime rituals.",
+          price: 20,
+          category: "salves"
+        }
+      },
+      journalPosts: [
+        {
+          id: "bedtime-ritual-notes",
+          title: "Bedtime Ritual Notes",
+          seoTitle: "",
+          seoDescription: "",
+          excerpt: "Quiet evening routines with botanical salves and warm tea.",
+          summary: ""
+        }
+      ]
+    };
+
+    // Duplicate title: product vs product
+    const dupProdTitle = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-copy",
+        name: "Sleep Salve",
+        blurb: "Unique short product blurb.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(dupProdTitle.valid, false, "Duplicate product title must block save");
+    const dupProdTitleErr = dupProdTitle.errors.find(
+      (e) => e.ruleId === "product-serp-title-duplicate"
+    );
+    assert(dupProdTitleErr, "Must emit product-serp-title-duplicate error");
+    assert(
+      dupProdTitleErr.message.includes("Sleep Salve") &&
+        dupProdTitleErr.message.includes("sleep-salve"),
+      "Error message must name conflicting product"
+    );
+
+    // Duplicate truncated description: two blurbs > 155 sharing the same opening 155 chars
+    const dupTruncDesc = rules.validateEntry(
+      "products",
+      {
+        id: "cedar-salve",
+        name: "Cedar Salve",
+        blurb: sharedPrefix + " for trail recovery.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      dupTruncDesc.valid,
+      false,
+      "Duplicate 155-char truncated description must block save"
+    );
+    const dupDescErr = dupTruncDesc.errors.find(
+      (e) => e.ruleId === "product-serp-description-duplicate"
+    );
+    assert(dupDescErr, "Must emit product-serp-description-duplicate error");
+    assert(
+      dupDescErr.message.includes("Sleep Salve") && dupDescErr.fix.includes("Sleep Salve"),
+      "Duplicate description error and fix text must name conflicting entry"
+    );
+
+    // Cross-collection collision: journal post colliding with product title & description
+    const journalVsProduct = rules.validateEntry(
+      "journal",
+      {
+        id: "sleep-salve",
+        title: "Sleep Salve",
+        seoDescription: rules.truncateForMeta(sharedPrefix + " for bedtime rituals.", 155)
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      journalVsProduct.valid,
+      false,
+      "Journal post sharing product SERP title/description must block even with same slug"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-title-duplicate"),
+      "Journal post emits journal-serp-title-duplicate against product"
+    );
+    assert(
+      journalVsProduct.errors.some((e) => e.ruleId === "journal-serp-description-duplicate"),
+      "Journal post emits journal-serp-description-duplicate against product"
+    );
+
+    // Cross-collection collision: product colliding with journal post
+    const productVsJournal = rules.validateEntry(
+      "products",
+      {
+        id: "bedtime-kit",
+        name: "Bedtime Ritual Notes",
+        description: "Quiet evening routines with botanical salves and warm tea.",
+        price: 22,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      productVsJournal.valid,
+      false,
+      "Product colliding with journal post SERP title/description must block"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-title-duplicate" && e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product title collision names conflicting journal post"
+    );
+    assert(
+      productVsJournal.errors.some(
+        (e) =>
+          e.ruleId === "product-serp-description-duplicate" &&
+          e.message.includes("Bedtime Ritual Notes")
+      ),
+      "Product description collision names conflicting journal post"
+    );
+
+    // Self-edit bypass: editing existing product or journal post with same id must NOT collide with itself
+    const selfProductEdit = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      selfProductEdit.valid,
+      true,
+      "Editing existing product must skip self-match"
+    );
+
+    const selfJournalEdit = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-ritual-notes",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea."
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      selfJournalEdit.valid,
+      true,
+      "Editing existing journal post must skip self-match"
+    );
+
+    // Draft bypass: draft entry skips duplicate checks, and draft siblings are ignored
+    const draftDupProd = rules.validateEntry(
+      "products",
+      {
+        id: "sleep-salve-draft-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        draft: true,
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(draftDupProd.valid, true, "Draft product must bypass duplicate SERP checks");
+
+    const draftDupJournal = rules.validateEntry(
+      "journal",
+      {
+        id: "bedtime-draft-copy",
+        title: "Bedtime Ritual Notes",
+        excerpt: "Quiet evening routines with botanical salves and warm tea.",
+        draft: true
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      draftDupJournal.valid,
+      true,
+      "Draft journal post must bypass duplicate SERP checks"
+    );
+
+    const vsDraftSibling = rules.validateEntry(
+      "products",
+      {
+        id: "live-salve-new",
+        name: "Draft Only Salve",
+        blurb: "Draft only blurb text.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      serpCtx
+    );
+    assert.strictEqual(
+      vsDraftSibling.valid,
+      true,
+      "Live entry must not collide with a draft sibling in context"
+    );
+
+    // liveDataUnavailable bypass: do not false-block when sibling data is unavailable
+    const offlineDup = rules.validateEntry(
+      "products",
+      {
+        id: "offline-copy",
+        name: "Sleep Salve",
+        blurb: sharedPrefix + " for bedtime rituals.",
+        price: 20,
+        category: "salves",
+        ingredients: ["Olive oil", "Beeswax"]
+      },
+      Object.assign({}, serpCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineDup.valid,
+      true,
+      "liveDataUnavailable: true must skip duplicate SERP checks"
+    );
+
+    // 6. admin/config.yml enforces maxlength: 155 on product description and journal seoDescription
+    const configYml = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+    assert(
+      /name:\s*description[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml product description must set maxlength: 155"
+    );
+    assert(
+      /name:\s*seoDescription[\s\S]{0,220}maxlength:\s*155/.test(configYml),
+      "admin/config.yml journal seoDescription must set maxlength: 155"
+    );
+
+    // 7. assets/data/journal-refs.json exports seoTitle, seoDescription, excerpt, and summary
+    const journalRefs = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/journal-refs.json"), "utf8")
+    );
+    assert(
+      Array.isArray(journalRefs.posts) && journalRefs.posts.length > 0,
+      "journal-refs.json must contain published journal posts"
+    );
+    for (const jp of journalRefs.posts) {
+      for (const field of ["seoTitle", "seoDescription", "excerpt", "summary"]) {
+        assert.strictEqual(
+          typeof jp[field],
+          "string",
+          `journal-refs.json post "${jp.id}" must export string field "${field}"`
+        );
+      }
+    }
+  }
+  console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

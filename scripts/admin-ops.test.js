@@ -979,6 +979,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
             else if (k === "hidden") child.hidden = true;
             child.setAttribute(k, v);
           }
+          child.parentNode = parent;
           parent.children.push(child);
           if (!isSelfClose) {
             stack.push(child);
@@ -1012,20 +1013,47 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
       },
       appendChild(child) {
         if (child && child._isFragment) {
-          (child.children || []).forEach((c) => children.push(c));
+          (child.children || []).forEach((c) => {
+            c.parentNode = el;
+            children.push(c);
+          });
         } else if (child) {
+          child.parentNode = el;
           children.push(child);
         }
         return child;
       },
-      remove() {},
-      focus() {},
+      remove() {
+        if (this.parentNode && Array.isArray(this.parentNode.children)) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx !== -1) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+        }
+      },
+      focus() {
+        mockDoc.activeElement = this;
+      },
       getClientRects() {
         return this.hidden ? [] : [{}];
       },
       contains(target) {
         if (target === el) return true;
         return children.some((c) => c.contains && c.contains(target));
+      },
+      closest(sel) {
+        let cur = this;
+        const cls = sel && sel.startsWith(".") ? sel.slice(1) : null;
+        while (cur) {
+          if (
+            cls &&
+            typeof cur.className === "string" &&
+            cur.className.split(/\s+/).includes(cls)
+          ) {
+            return cur;
+          }
+          cur = cur.parentNode || null;
+        }
+        return null;
       },
       addEventListener(type, fn) {
         if (!listeners.has(type)) listeners.set(type, []);
@@ -1086,6 +1114,43 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           }
           if (sel === ".btn-print-slip") {
             return node.className.split(/\s+/).includes("btn-print-slip");
+          }
+          if (sel === ".btn-copy-email") {
+            return node.className.split(/\s+/).includes("btn-copy-email");
+          }
+          if (sel === ".error-msg") {
+            return node.className.split(/\s+/).includes("error-msg");
+          }
+          if (sel === ".empty-state") {
+            return node.className.split(/\s+/).includes("empty-state");
+          }
+          if (sel === "caption") return node.tagName === "CAPTION";
+          if (sel === "thead th") {
+            return (
+              node.tagName === "TH" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "THEAD"
+            );
+          }
+          if (sel === "tbody th") {
+            return (
+              node.tagName === "TH" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "TBODY"
+            );
+          }
+          if (sel === "tbody td") {
+            return (
+              node.tagName === "TD" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "TBODY"
+            );
           }
           if (sel === "form") return node.tagName === "FORM";
           if (sel === "tbody") return node.tagName === "TBODY";
@@ -1717,6 +1782,351 @@ async function runSessionRecoveryTests() {
       global.document = savedDocument;
       global.fetch = savedFetch;
     }
+  }
+
+  // Scenario H: WCAG 2.2 admin fulfillment & inventory accessibility requirements
+  {
+    console.log("--- 7. Admin Fulfillment & Inventory WCAG 2.2 Accessibility Checks ---");
+
+    // 7a. admin/index.html #fulfillment-filter-count live region attributes
+    const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+    assert(
+      /<span[^>]*id="fulfillment-filter-count"[^>]*role="status"[^>]*aria-live="polite"/.test(
+        adminHtml
+      ),
+      'admin/index.html #fulfillment-filter-count carries role="status" and aria-live="polite"'
+    );
+
+    // 7b. showError() exposes role="alert" on .error-msg
+    {
+      const h = createFulfillmentHarness({
+        initialToken: "gho_err_tok",
+        fetchImpl: async () => ({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: "Database unavailable" })
+        })
+      });
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      const errBox = h.els.app.querySelector(".error-msg");
+      eq(
+        errBox && errBox.getAttribute("role"),
+        "alert",
+        'showError() renders .error-msg with role="alert"'
+      );
+    }
+
+    // 7c. Tracking URL validation (aria-invalid + aria-describedby), copy email live status,
+    //     and focus order on card removal (next card -> previous card -> empty state)
+    {
+      const clipboardWrites = [];
+      const h = createFulfillmentHarness({
+        initialToken: "gho_focus_tok",
+        fetchImpl: async (url) => {
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                orders: [
+                  {
+                    session_id: "cs_live_order_001",
+                    payment_intent: "pi_001",
+                    created: 1764288000,
+                    status: "processing",
+                    customer_name: "Alex First",
+                    customer_email: "alex@example.com",
+                    items: [{ name: "Miracle Balm", quantity: 1 }],
+                    amount_total: 2400
+                  },
+                  {
+                    session_id: "cs_live_order_002",
+                    payment_intent: "pi_002",
+                    created: 1764289000,
+                    status: "processing",
+                    customer_name: "Sam Second",
+                    customer_email: "sam@example.com",
+                    items: [{ name: "Sleep Salve", quantity: 1 }],
+                    amount_total: 2600
+                  }
+                ],
+                truncated: false
+              })
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+      });
+      // Inject clipboard mock
+      h.mockWin.navigator = {
+        clipboard: {
+          writeText: async (text) => {
+            clipboardWrites.push(text);
+          }
+        }
+      };
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+
+      const cards = h.els.app.querySelectorAll(".card");
+      eq(cards.length, 2, "renders 2 unfulfilled order cards for focus-order test");
+
+      // Copy email button must not have static aria-label="Copy customer email"
+      const copyBtn = cards[0].querySelector(".btn-copy-email");
+      assert(Boolean(copyBtn), "renders .btn-copy-email for order with email");
+      eq(
+        copyBtn.getAttribute("aria-label"),
+        null,
+        ".btn-copy-email does not override visible text with a static aria-label"
+      );
+      copyBtn.click();
+      await flushMicrotasks();
+      assert(
+        h.els["fulfillment-status-live"].textContent.includes("copy") ||
+          h.els["fulfillment-status-live"].textContent.includes("Copied"),
+        "clicking .btn-copy-email announces status via #fulfillment-status-live"
+      );
+
+      // Invalid tracking URL sets aria-invalid & aria-describedby pointing to .card-error id
+      const form1 = cards[0].querySelector("form");
+      const tracking1 = cards[0].querySelector('input[name="tracking"]');
+      const err1 = cards[0].querySelector(".card-error");
+      tracking1.value = "9400123456789";
+      form1.submit();
+      eq(
+        tracking1.getAttribute("aria-invalid"),
+        "true",
+        'invalid tracking URL sets aria-invalid="true"'
+      );
+      assert(
+        Boolean(err1 && err1.id) && tracking1.getAttribute("aria-describedby") === err1.id,
+        "invalid tracking URL sets aria-describedby matching unique .card-error ID"
+      );
+
+      // Valid input clears aria-invalid and aria-describedby
+      tracking1.value = "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123456789";
+      tracking1.dispatchEvent({ type: "input", target: tracking1 });
+      eq(
+        tracking1.getAttribute("aria-invalid"),
+        null,
+        "valid tracking URL input clears aria-invalid"
+      );
+      eq(
+        tracking1.getAttribute("aria-describedby"),
+        null,
+        "valid tracking URL input clears aria-describedby"
+      );
+
+      // Fulfilling first card moves focus into second card (never document.body)
+      form1.submit();
+      await new Promise((r) => setTimeout(r, 320));
+      assert(
+        cards[1].contains(h.mockDoc.activeElement),
+        "fulfilling first order card moves focus into next sibling .card"
+      );
+
+      // Fulfilling last remaining card moves focus to .empty-state
+      const form2 = cards[1].querySelector("form");
+      form2.submit();
+      await new Promise((r) => setTimeout(r, 320));
+      const emptyState = h.els.app.querySelector(".empty-state");
+      assert(
+        Boolean(emptyState) && h.mockDoc.activeElement === emptyState,
+        "fulfilling final order card moves focus to .empty-state container"
+      );
+    }
+
+    // 7d. Semantic inventory table, non-color stock labels, product-specific Save label,
+    //     and inventory validation aria-invalid / aria-describedby / role=alert -> role=status
+    {
+      eq(fulfillment.inventoryStatusLabel(0), "Sold out", "inventoryStatusLabel(0) -> Sold out");
+      eq(fulfillment.inventoryStatusLabel(3), "Low", "inventoryStatusLabel(3) -> Low");
+      eq(fulfillment.inventoryStatusLabel(12), "In stock", "inventoryStatusLabel(12) -> In stock");
+      eq(
+        fulfillment.formatInventoryAvailableBadge(0),
+        "0 · Sold out",
+        "formatInventoryAvailableBadge(0) includes numeric count and text status"
+      );
+
+      const h = createFulfillmentHarness({
+        initialToken: "gho_inv_wcag_tok",
+        fetchImpl: async (url, init) => {
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return { ok: true, status: 200, json: async () => ({ orders: [], truncated: false }) };
+          }
+          if (
+            String(url).includes("/api/fulfillment/inventory") &&
+            (!init || init.method !== "POST")
+          ) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                inventory: [
+                  {
+                    productId: "miracle-balm",
+                    name: "Miracle Balm",
+                    onHand: 3,
+                    reserved: 0,
+                    available: 3,
+                    restockWaiting: 0
+                  },
+                  {
+                    productId: "sleep-salve",
+                    name: "Sleep Salve",
+                    onHand: 0,
+                    reserved: 0,
+                    available: 0,
+                    restockWaiting: 2
+                  }
+                ],
+                restockSummary: []
+              })
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ onHand: 12, available: 12 })
+          };
+        }
+      });
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      h.tabInventory.click();
+      await flushMicrotasks();
+
+      const caption = h.els.app.querySelector("caption");
+      assert(Boolean(caption && caption.textContent.trim()), "inventory table renders a <caption>");
+
+      const colHeaders = h.els.app.querySelectorAll("thead th");
+      eq(colHeaders.length, 6, "inventory table renders 6 column headers");
+      assert(
+        colHeaders.every((th) => th.getAttribute("scope") === "col"),
+        'all inventory table <thead> <th> cells carry scope="col"'
+      );
+
+      const rowHeaders = h.els.app.querySelectorAll("tbody th");
+      eq(rowHeaders.length, 2, "inventory table renders <th scope=row> for each product row");
+      assert(
+        rowHeaders.every((th) => th.getAttribute("scope") === "row"),
+        'all inventory product cells carry scope="row"'
+      );
+
+      const saveBtns = h.els.app.querySelectorAll(".inventory-save-btn");
+      assert(
+        saveBtns[0] &&
+          saveBtns[0].getAttribute("aria-label") === "Save on-hand stock for Miracle Balm",
+        'inventory Save button has product-specific aria-label starting with "Save"'
+      );
+
+      const badges = h.els.app.querySelectorAll(".inventory-available-badge");
+      assert(
+        badges[0] && badges[0].textContent.includes("Low"),
+        "low-stock .inventory-available-badge includes explicit Low text label"
+      );
+      assert(
+        badges[1] && badges[1].textContent.includes("Sold out"),
+        "out-of-stock .inventory-available-badge includes explicit Sold out text label"
+      );
+
+      // Invalid stock submission sets aria-invalid, aria-describedby, and role="alert"
+      const invForm = h.els.app.querySelector("form");
+      const invInput = h.els.app.querySelector('input[name="onHand"]');
+      const invFeedback = h.els.app.querySelector(".inventory-row-feedback");
+      invInput.value = "-5";
+      invForm.submit();
+      eq(
+        invInput.getAttribute("aria-invalid"),
+        "true",
+        'invalid stock sets aria-invalid="true" on onHand input'
+      );
+      assert(
+        Boolean(invFeedback && invFeedback.id) &&
+          invInput.getAttribute("aria-describedby") === invFeedback.id,
+        "invalid stock sets aria-describedby referencing unique .inventory-row-feedback ID"
+      );
+      eq(
+        invFeedback.getAttribute("role"),
+        "alert",
+        'invalid stock switches .inventory-row-feedback to role="alert"'
+      );
+
+      // Valid save clears aria-invalid / aria-describedby and switches feedback to role="status"
+      invInput.value = "12";
+      invForm.submit();
+      await flushMicrotasks();
+      eq(invInput.getAttribute("aria-invalid"), null, "valid stock save clears aria-invalid");
+      eq(
+        invInput.getAttribute("aria-describedby"),
+        null,
+        "valid stock save clears aria-describedby"
+      );
+      eq(
+        invFeedback.getAttribute("role"),
+        "status",
+        'successful stock save sets .inventory-row-feedback back to role="status"'
+      );
+      assert(
+        badges[0].textContent.includes("In stock"),
+        "updated .inventory-available-badge includes In stock text label"
+      );
+
+      // Mobile card labels on inventory cells
+      const labeledCells = h.els.app.querySelectorAll("tbody td");
+      assert(
+        labeledCells.length >= 5 &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "On Hand") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Reserved") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Available") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Waitlist") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Updated"),
+        "inventory table cells include data-label attributes for mobile stacked card layout"
+      );
+    }
+
+    // 7d. Mobile fulfillment redesign markup & CSS contract
+    assert(
+      /id="fulfillment-actions-menu"/.test(adminHtml) &&
+        /id="fulfillment-more-btn"/.test(adminHtml) &&
+        /aria-controls="fulfillment-secondary-actions"/.test(adminHtml) &&
+        /id="fulfillment-secondary-actions"/.test(adminHtml),
+      "admin/index.html groups secondary header actions into collapsible mobile menu"
+    );
+
+    const mobileMediaIdx = adminCss.indexOf("@media (max-width: 600px)");
+    const mobileCss = mobileMediaIdx !== -1 ? adminCss.slice(mobileMediaIdx) : "";
+    assert(
+      mobileCss.includes("font-size: 16px") &&
+        mobileCss.includes(".fulfillment-filter-input") &&
+        mobileCss.includes(".fulfillment-form input") &&
+        mobileCss.includes(".fulfillment-form select") &&
+        mobileCss.includes(".inventory-input"),
+      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes below 600px"
+    );
+    assert(
+      mobileCss.includes("min-height: 44px") &&
+        mobileCss.includes("min-width: 44px") &&
+        mobileCss.includes(".fulfillment-btn--ghost") &&
+        mobileCss.includes(".fulfillment-chip") &&
+        mobileCss.includes(".btn-copy-email") &&
+        mobileCss.includes(".btn-print-slip") &&
+        mobileCss.includes(".inventory-step-btn") &&
+        mobileCss.includes(".inventory-save-btn") &&
+        mobileCss.includes(".fulfillment-inline-recovery-btn") &&
+        mobileCss.includes(".btn-retry"),
+      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls below 600px"
+    );
+    assert(
+      mobileCss.includes(".fulfillment-status-chips") &&
+        mobileCss.includes("flex-wrap: nowrap") &&
+        mobileCss.includes("overflow-x: auto") &&
+        mobileCss.includes("tr.inventory-row[hidden]"),
+      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
+    );
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);
