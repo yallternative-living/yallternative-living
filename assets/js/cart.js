@@ -986,33 +986,29 @@
     return [{ threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }];
   };
 
-  /* The free pocket salve. workers/checkout.js adds it to the order as a $0
-     line once the PHYSICAL subtotal reaches the gift milestone
-     (resolveFreeGiftThresholdCents: the first milestone, in CMS order, whose
-     icon is "gift" or whose reward names a salve or a gift; $60 when there
-     is none) -- on pick-up orders too. The drawer only ever mentioned it in
-     the meter's sentence, so the one free thing in the order was the one
-     thing missing from its list of lines. Same rule here, in cents like the
-     Worker, so the line can be shown the moment it is earned. Returns
-     {name, threshold} or null. */
-  var DEFAULT_FREE_GIFT_THRESHOLD = 60;
-  var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+  /* Free gift milestone. workers/checkout.js adds it to the order as a $0
+     line once the PHYSICAL subtotal reaches the first valid tier in
+     shop.shippingMilestones with addsFreeGift === true and threshold > 0
+     (resolveFreeGift) -- on pick-up orders too. Same rule here, in cents
+     like the Worker, with no silent fallback when no tier is marked.
+     Returns {name, threshold} or null. */
   var freeGiftFor = (physSub) => {
     var shop = shopConfig();
-    var raw = isArr(shop.shippingMilestones) ? shop.shippingMilestones : [];
-    var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
-    var name = DEFAULT_FREE_GIFT_NAME;
+    var raw = isArr(shop.shippingMilestones) ? shop.shippingMilestones : null;
+    if (!raw) return null;
+    var threshold = null;
+    var name = "";
     for (var i = 0; i < raw.length; i++) {
       var m = raw[i];
-      if (!m) continue;
-      var reward = String(m.reward || "").trim();
+      if (!m || typeof m !== "object" || m.addsFreeGift !== true) continue;
       var dollars = Number(m.threshold);
-      if ((m.icon === "gift" || /salve|gift/i.test(reward)) && isFinite(dollars) && dollars > 0) {
+      if (isFinite(dollars) && dollars > 0) {
         threshold = dollars;
-        if (reward) name = reward.toLowerCase().startsWith("free ") ? reward : "Free " + reward;
+        name = String(m.reward || "").trim() || "Free Gift";
         break;
       }
     }
+    if (threshold === null) return null;
     var subCents = Math.round((Number(physSub) || 0) * 100);
     return subCents >= Math.round(threshold * 100) ? { name: name, threshold: threshold } : null;
   };

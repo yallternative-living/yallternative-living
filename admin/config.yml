@@ -1002,6 +1002,14 @@ singletons:
                     ],
                   hint: "The little icon shown next to this reward tier."
                 }
+              - {
+                  name: addsFreeGift,
+                  label: "Add free gift at checkout",
+                  widget: boolean,
+                  required: false,
+                  default: false,
+                  hint: "Turn on to add a $0 free gift line in the cart drawer and on Stripe receipts using the Perk name above once the cart reaches this total. Turn off or delete this tier to disable the free gift. Only the first checked tier applies."
+                }
           - name: customBox
             label: "Build-Your-Own Box"
             widget: object

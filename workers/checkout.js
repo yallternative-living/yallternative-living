@@ -1489,29 +1489,34 @@ function validateGiftRecipientEmail(raw) {
   return clean;
 }
 
-// The cart drawer's milestone meter promises a free pocket salve once the
-// physical subtotal clears the top shipping milestone. Read the number from
-// the same CMS-editable list the meter renders from (products.json
-// shop.shippingMilestones) so raising it in /admin moves the promise and what
-// Stripe puts on the order together; fall back to the $60 the copy has always
-// quoted when the field is missing or malformed.
-const DEFAULT_FREE_GIFT_THRESHOLD_CENTS = 6000; // $60.00
-const FREE_GIFT_LINE_NAME = "Free Handcrafted Pocket Salve (gift)";
-
-function resolveFreeGiftThresholdCents(catalog) {
+// The cart drawer's milestone meter and Stripe Checkout share one rule:
+// select the first valid tier in shop.shippingMilestones (in CMS order)
+// where addsFreeGift === true and threshold > 0. Returning null when
+// shippingMilestones is absent, empty, or has no marked tier disables the
+// free gift cleanly without crashing or falling back to a hardcoded salve.
+function resolveFreeGift(catalog) {
   const milestones =
     catalog && catalog.shop && Array.isArray(catalog.shop.shippingMilestones)
       ? catalog.shop.shippingMilestones
-      : [];
+      : null;
+  if (!milestones) return null;
   for (const m of milestones) {
-    if (!m) continue;
-    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(String(m.reward || ""));
+    if (!m || typeof m !== "object" || m.addsFreeGift !== true) continue;
     const dollars = Number(m.threshold);
-    if (isGiftMilestone && Number.isFinite(dollars) && dollars > 0) {
-      return Math.round(dollars * 100);
+    if (Number.isFinite(dollars) && dollars > 0) {
+      const reward = String(m.reward || "").trim();
+      return {
+        thresholdCents: Math.round(dollars * 100),
+        name: reward || "Free Gift"
+      };
     }
   }
-  return DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+  return null;
+}
+
+function resolveFreeGiftThresholdCents(catalog) {
+  const gift = resolveFreeGift(catalog);
+  return gift ? gift.thresholdCents : null;
 }
 
 // Build-your-own box. The shopper picks their own mix, so unlike a bundle
@@ -2521,10 +2526,11 @@ async function handleCheckout(request, env, ctx, origin) {
       // shopper saw and nobody downstream did. A $0 line item makes it part
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
-      if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+      const freeGift = resolveFreeGift(catalog);
+      if (freeGift && physicalSubtotalCents >= freeGift.thresholdCents) {
         metadata.free_gift = "true";
         lineItems.push({
-          name: FREE_GIFT_LINE_NAME,
+          name: freeGift.name,
           image: null,
           description: null,
           unitAmount: 0,
@@ -3732,10 +3738,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const shippingCents =
       hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
-    if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+    const freeGift = resolveFreeGift(catalog);
+    if (freeGift && physicalSubtotalCents >= freeGift.thresholdCents) {
       metadata.free_gift = "true";
       lineItems.push({
-        name: FREE_GIFT_LINE_NAME,
+        name: freeGift.name,
         image: null,
         description: null,
         unitAmount: 0,
@@ -4839,8 +4846,8 @@ export {
   findVariantOption,
   hasVariantOptions,
   validateGiftRecipientEmail,
+  resolveFreeGift,
   resolveFreeGiftThresholdCents,
-  FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,
   resolveUnitAmountCents,
   resolveGiftCardAmountCents,

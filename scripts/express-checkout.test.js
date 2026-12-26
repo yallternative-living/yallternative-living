@@ -214,6 +214,123 @@ async function run() {
   );
 
   await checkAsync(
+    "POST /api/express-checkout free gift uses explicit addsFreeGift tier name and omits gift when disabled",
+    async () => {
+      const origFetch = global.fetch;
+      const origMilestones = catalogJson.shop.shippingMilestones;
+      const qtyFor80 = Math.ceil(80 / sampleProduct.price);
+      const runCreate = async (milestones) => {
+        catalogJson.shop.shippingMilestones = milestones;
+        let piParams = null;
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents")) {
+            piParams = new URLSearchParams(String(opts.body || ""));
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_express_gift",
+                client_secret: "pi_test_express_gift_secret"
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const req = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: qtyFor80 }],
+            email: "buyer@example.com",
+            shippingName: "Alex Buyer",
+            shippingAddress: {
+              country: "US",
+              state: "SC",
+              postal_code: "29356",
+              city: "Landrum",
+              line1: "123 Main St"
+            }
+          })
+        });
+        const res = await worker.fetch(req, env, { waitUntil() {} });
+        const data = await res.json();
+        return { status: res.status, data, piParams };
+      };
+
+      try {
+        // Custom marked gift tier with sparkle icon uses exact reward name and sets metadata.free_gift
+        const custom = await runCreate([
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          {
+            threshold: 65,
+            reward: "Free Cedarwood Soap Sample",
+            icon: "sparkle",
+            addsFreeGift: true
+          }
+        ]);
+        assert.strictEqual(custom.status, 200, JSON.stringify(custom.data));
+        assert.strictEqual(
+          custom.piParams.get("metadata[free_gift]"),
+          "true",
+          "express checkout sets metadata.free_gift='true' for marked tier"
+        );
+        const customGiftLines = (custom.data.lineItems || []).filter(
+          (li) => li.amount === 0 && li.name === "Free Cedarwood Soap Sample"
+        );
+        assert.strictEqual(
+          customGiftLines.length,
+          1,
+          "express checkout includes exact custom reward name as $0 line item"
+        );
+
+        // Disabled gift (deleted / unmarked) omits both the $0 line item and metadata.free_gift
+        const disabled = await runCreate([
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          {
+            threshold: 60,
+            reward: "Free Handcrafted Pocket Salve",
+            icon: "gift",
+            addsFreeGift: false
+          }
+        ]);
+        assert.strictEqual(disabled.status, 200, JSON.stringify(disabled.data));
+        assert.strictEqual(
+          disabled.piParams.get("metadata[free_gift]"),
+          null,
+          "express checkout omits metadata.free_gift when gift is disabled"
+        );
+        assert.strictEqual(
+          (disabled.data.lineItems || []).filter((li) => li.amount === 0).length,
+          0,
+          "express checkout omits $0 gift line when gift is disabled"
+        );
+
+        // Two marked tiers inject only the first valid tier
+        const dupes = await runCreate([
+          { threshold: 50, reward: "First Express Gift", icon: "heart", addsFreeGift: true },
+          { threshold: 60, reward: "Second Express Gift", icon: "gift", addsFreeGift: true }
+        ]);
+        assert.strictEqual(dupes.status, 200, JSON.stringify(dupes.data));
+        const dupeGiftLines = (dupes.data.lineItems || []).filter((li) => li.amount === 0);
+        assert.strictEqual(dupeGiftLines.length, 1, "express checkout never injects two $0 lines");
+        assert.strictEqual(
+          dupeGiftLines[0].name,
+          "First Express Gift",
+          "express checkout picks the first valid marked tier"
+        );
+      } finally {
+        catalogJson.shop.shippingMilestones = origMilestones;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
     "POST /api/express-checkout rejects non-US shipping and market pickup orders",
     async () => {
       const origFetch = global.fetch;

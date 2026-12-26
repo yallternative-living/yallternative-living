@@ -1672,13 +1672,20 @@
         ? "Free Shipping: Off"
         : "Free Shipping at $" + freeShipAmount.toFixed(0);
 
-      var milestones = Array.isArray(shop.shippingMilestones)
-        ? shop.shippingMilestones
-            .filter(function (m) {
-              return m && typeof m === "object";
-            })
-            .slice(0, 8)
+      var rawMilestones = Array.isArray(shop.shippingMilestones)
+        ? shop.shippingMilestones.filter(function (m) {
+            return m && typeof m === "object";
+          })
         : [];
+      var activeGiftTier = null;
+      for (var mi = 0; mi < rawMilestones.length; mi++) {
+        var mt = Number(rawMilestones[mi].threshold);
+        if (rawMilestones[mi].addsFreeGift === true && isFinite(mt) && mt > 0) {
+          activeGiftTier = rawMilestones[mi];
+          break;
+        }
+      }
+      var milestones = rawMilestones.slice(0, 8);
 
       var sales = Array.isArray(data.sales)
         ? data.sales
@@ -1763,6 +1770,9 @@
                 { className: "cms-stat-pill" + (freeShipDisabled ? " is-muted" : "") },
                 freeShipPillText
               ),
+              !activeGiftTier
+                ? h("span", { className: "cms-stat-pill is-muted" }, "No checkout gift")
+                : null,
               customBox
                 ? h(
                     "span",
@@ -1784,11 +1794,22 @@
                   milestones.map(function (m, idx) {
                     var thresh = Number(m.threshold);
                     var threshStr = isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
+                    var isGift = m === activeGiftTier;
                     return h(
                       "div",
-                      { className: "cms-milestone-item", key: idx },
-                      h("strong", null, threshStr + "+"),
-                      " — " + safeString(m.reward, "Reward")
+                      {
+                        className: "cms-milestone-item" + (isGift ? " is-checkout-gift" : ""),
+                        key: idx
+                      },
+                      h(
+                        "span",
+                        null,
+                        h("strong", null, threshStr + "+"),
+                        " — " + safeString(m.reward, "Reward")
+                      ),
+                      isGift
+                        ? h("span", { className: "cms-milestone-gift-badge" }, "Checkout gift")
+                        : null
                     );
                   })
                 )

@@ -155,7 +155,12 @@ const mockCatalog = {
     freeShippingThreshold: 40,
     shippingMilestones: [
       { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
-      { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+      {
+        threshold: 60,
+        reward: "Free Handcrafted Pocket Salve",
+        icon: "gift",
+        addsFreeGift: true
+      }
     ]
   }
 };
@@ -1287,9 +1292,10 @@ async function runWorkerCheckoutTests() {
 
   /* ==========================================================
      Test 15 (H-2): the promised free gift is a real $0 line on the order,
-     not just a metadata flag nobody downstream ever sees. The threshold
-     comes from shop.shippingMilestones, so moving it in the CMS moves both
-     the promise and the order.
+     not just a metadata flag nobody downstream ever sees. Both the threshold
+     and the exact Stripe line item name come from the first valid tier in
+     shop.shippingMilestones with addsFreeGift === true, with no silent fallback
+     when deleted, unmarked, empty, or absent.
      ========================================================== */
   {
     const below = await executeCheckout({ items: [{ id: "lavender-soak", qty: 1 }] }); // $18
@@ -1303,8 +1309,8 @@ async function runWorkerCheckoutTests() {
     eq(above.status, 200, "Qualifying order returns HTTP 200");
     eq(
       above.sessionParams.get("line_items[1][price_data][product_data][name]"),
-      "Free Handcrafted Pocket Salve (gift)",
-      "Qualifying order carries the free gift as a real line item"
+      "Free Handcrafted Pocket Salve",
+      "Qualifying order carries the free gift as a real line item with the tier's reward name"
     );
     eq(
       above.sessionParams.get("line_items[1][price_data][unit_amount]"),
@@ -1318,19 +1324,100 @@ async function runWorkerCheckoutTests() {
       "Free gift line carries no tax code (tax is off in this harness anyway)"
     );
 
-    // The milestone is read from the catalog, not hardcoded: $54 clears a
-    // $50 milestone even though it is under the $60 default.
+    // Custom gift name, threshold, and non-gift icon (sparkle): $72 clears $65.
     const originalMilestones = mockCatalog.shop.shippingMilestones;
-    mockCatalog.shop.shippingMilestones = [
-      { threshold: 50, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
-    ];
-    const cmsDriven = await executeCheckout({ items: [{ id: "lavender-soak", qty: 3 }] }); // $54
-    mockCatalog.shop.shippingMilestones = originalMilestones;
-    eq(
-      cmsDriven.sessionParams.get("line_items[1][price_data][product_data][name]"),
-      "Free Handcrafted Pocket Salve (gift)",
-      "Free gift milestone follows shop.shippingMilestones from the CMS"
-    );
+    try {
+      mockCatalog.shop.shippingMilestones = [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        {
+          threshold: 65,
+          reward: "Free Cedarwood Soap Sample",
+          icon: "sparkle",
+          addsFreeGift: true
+        }
+      ];
+      const customUnder = await executeCheckout({ items: [{ id: "lavender-soak", qty: 3 }] }); // $54
+      eq(
+        customUnder.sessionParams.get("line_items[1][price_data][product_data][name]"),
+        null,
+        "Under custom $65 gift threshold omits the free gift line"
+      );
+      eq(
+        customUnder.sessionParams.get("metadata[free_gift]"),
+        null,
+        "Under custom $65 gift threshold omits metadata.free_gift"
+      );
+
+      const customOver = await executeCheckout({ items: [{ id: "lavender-soak", qty: 4 }] }); // $72
+      eq(
+        customOver.sessionParams.get("line_items[1][price_data][product_data][name]"),
+        "Free Cedarwood Soap Sample",
+        "Stripe Checkout line item uses the matched tier's exact reward name with sparkle icon"
+      );
+      eq(
+        customOver.sessionParams.get("metadata[free_gift]"),
+        "true",
+        "Custom marked gift tier sets metadata.free_gift='true'"
+      );
+
+      // Deleting the gift tier (empty array) or unmarking addsFreeGift disables the gift.
+      for (const [label, tiers] of [
+        ["empty milestones array", []],
+        [
+          "gift tier deleted (shipping only)",
+          [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }]
+        ],
+        [
+          "unmarked tier with gift icon and salve wording",
+          [{ threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }]
+        ],
+        [
+          "addsFreeGift explicitly false",
+          [
+            {
+              threshold: 60,
+              reward: "Free Handcrafted Pocket Salve",
+              icon: "gift",
+              addsFreeGift: false
+            }
+          ]
+        ],
+        ["missing shippingMilestones (undefined)", undefined]
+      ]) {
+        mockCatalog.shop.shippingMilestones = tiers;
+        const res = await executeCheckout({ items: [{ id: "lavender-soak", qty: 4 }] }); // $72
+        eq(res.status, 200, `Disabled gift (${label}) checks out cleanly without crashing`);
+        eq(
+          res.sessionParams.get("line_items[1][price_data][product_data][name]"),
+          null,
+          `Disabled gift (${label}) omits the $0 gift line item`
+        );
+        eq(
+          res.sessionParams.get("metadata[free_gift]"),
+          null,
+          `Disabled gift (${label}) omits metadata.free_gift`
+        );
+      }
+
+      // Two tiers marked addsFreeGift: true deterministically use only the first valid tier.
+      mockCatalog.shop.shippingMilestones = [
+        { threshold: 50, reward: "First Marked Gift", icon: "heart", addsFreeGift: true },
+        { threshold: 60, reward: "Second Marked Gift", icon: "gift", addsFreeGift: true }
+      ];
+      const dupes = await executeCheckout({ items: [{ id: "lavender-soak", qty: 4 }] }); // $72
+      eq(
+        dupes.sessionParams.get("line_items[1][price_data][product_data][name]"),
+        "First Marked Gift",
+        "Two marked gift tiers inject the first valid tier in CMS order"
+      );
+      eq(
+        dupes.sessionParams.get("line_items[2][price_data][product_data][name]"),
+        null,
+        "Two marked gift tiers never inject a second $0 gift line"
+      );
+    } finally {
+      mockCatalog.shop.shippingMilestones = originalMilestones;
+    }
   }
 
   /* ==========================================================

@@ -1926,7 +1926,8 @@ window.YL_PRODUCTS = {
       {
         "threshold": 60,
         "reward": "Free Handcrafted Pocket Salve",
-        "icon": "gift"
+        "icon": "gift",
+        "addsFreeGift": true
       }
     ],
     "customBox": {

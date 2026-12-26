@@ -864,58 +864,88 @@ assert(
 );
 
 /* ==========================================================
-   2026-12 rendered audit: the free pocket salve is a line in the order,
+   2026-12 rendered audit: the free gift is a line in the order,
    and the pick-up picker says when and where
    ----------------------------------------------------------
-   The meter promised "Free Handcrafted Pocket Salve unlocked" and then the
-   order summary showed nothing of the kind: the Worker adds the line at
-   checkout, so the drawer never listed it. freeGiftFor() applies the
-   Worker's own rule (resolveFreeGiftThresholdCents in workers/checkout.js:
-   the first milestone with the gift icon or "salve"/"gift" in its reward,
-   else $60, against the PHYSICAL subtotal).
+   freeGiftFor() applies the Worker's own rule (resolveFreeGift /
+   resolveFreeGiftThresholdCents in workers/checkout.js): the first valid
+   milestone in CMS order with addsFreeGift === true and threshold > 0,
+   against the PHYSICAL subtotal, with no silent fallback when absent,
+   empty, or unmarked.
    ========================================================== */
 {
   const internals = require("../assets/js/cart.js");
-  const { resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  const { resolveFreeGift, resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
   eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
+  eq(typeof resolveFreeGift, "function", "the Worker exports resolveFreeGift to compare against");
   eq(
     typeof resolveFreeGiftThresholdCents,
     "function",
     "the Worker exports its free gift threshold to compare against"
   );
 
-  const SHOPS = [
-    ["no shop settings at all", undefined],
+  const ENABLED_SHOPS = [
     [
       "the shipped milestones",
       {
         shippingMilestones: [
           { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
-          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+          {
+            threshold: 60,
+            reward: "Free Handcrafted Pocket Salve",
+            icon: "gift",
+            addsFreeGift: true
+          }
         ]
-      }
+      },
+      60,
+      "Free Handcrafted Pocket Salve"
     ],
     [
-      "a raised gift milestone",
+      "a custom gift with sparkle icon at $65",
       {
         shippingMilestones: [
-          { threshold: 50, reward: "Free Tracked Shipping", icon: "truck" },
-          { threshold: 75, reward: "Handcrafted Pocket Salve", icon: "gift" }
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          {
+            threshold: 65,
+            reward: "Free Cedarwood Soap Sample",
+            icon: "sparkle",
+            addsFreeGift: true
+          }
         ]
-      }
+      },
+      65,
+      "Free Cedarwood Soap Sample"
     ],
     [
-      "a gift milestone named only by its reward",
-      { shippingMilestones: [{ threshold: 45.5, reward: "A little gift from us" }] }
+      "a custom gift with heart icon and exact reward name",
+      {
+        shippingMilestones: [
+          { threshold: 45.5, reward: "Mini Salve Tin", icon: "heart", addsFreeGift: true }
+        ]
+      },
+      45.5,
+      "Mini Salve Tin"
     ],
     [
-      "a malformed gift milestone",
-      { shippingMilestones: [{ threshold: "soon", reward: "Free Pocket Salve", icon: "gift" }] }
+      "two marked tiers deterministically pick the first valid tier in CMS order",
+      {
+        shippingMilestones: [
+          { threshold: "soon", reward: "Invalid Gift", icon: "gift", addsFreeGift: true },
+          { threshold: 55, reward: "First Valid Gift", icon: "sparkle", addsFreeGift: true },
+          { threshold: 80, reward: "Second Valid Gift", icon: "heart", addsFreeGift: true }
+        ]
+      },
+      55,
+      "First Valid Gift"
     ]
   ];
-  SHOPS.forEach(([label, shop]) => {
-    mockWindow.YL_PRODUCTS = shop ? { products: [], shop } : null;
-    const cents = resolveFreeGiftThresholdCents(shop ? { shop } : null);
+  ENABLED_SHOPS.forEach(([label, shop, expectedDollars, expectedName]) => {
+    mockWindow.YL_PRODUCTS = { products: [], shop };
+    const workerGift = resolveFreeGift({ shop });
+    const cents = resolveFreeGiftThresholdCents({ shop });
+    eq(cents, Math.round(expectedDollars * 100), `free gift, ${label}: Worker threshold matches`);
+    eq(workerGift && workerGift.name, expectedName, `free gift, ${label}: Worker name matches`);
     const dollars = cents / 100;
     eq(
       internals.freeGiftFor(dollars - 0.01),
@@ -928,19 +958,91 @@ assert(
       dollars,
       `free gift, ${label}: exactly the Worker's $${dollars} earns it`
     );
-    assert(
-      earned && /^Free /.test(earned.name) && !/^Free Free/.test(earned.name),
-      `free gift, ${label}: the line is named "Free ..." once (${earned && earned.name})`
+    eq(
+      earned && earned.name,
+      expectedName,
+      `free gift, ${label}: drawer uses the exact reward name (${earned && earned.name})`
     );
   });
 
-  /* In the drawer: a line of its own once earned, never before, never for
-     a cart with nothing to ship, and never one of the shopper's lines. */
-  mockWindow.YL_PRODUCTS = null;
+  const DISABLED_SHOPS = [
+    ["no shop settings at all", undefined],
+    ["missing shippingMilestones", {}],
+    ["non-array shippingMilestones", { shippingMilestones: "none" }],
+    ["explicit empty shippingMilestones", { shippingMilestones: [] }],
+    [
+      "unmarked gift icon and salve wording",
+      {
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "explicitly addsFreeGift: false",
+      {
+        shippingMilestones: [
+          {
+            threshold: 60,
+            reward: "Free Handcrafted Pocket Salve",
+            icon: "gift",
+            addsFreeGift: false
+          }
+        ]
+      }
+    ],
+    [
+      "malformed threshold on marked tier",
+      {
+        shippingMilestones: [
+          { threshold: "soon", reward: "Free Pocket Salve", icon: "gift", addsFreeGift: true },
+          { threshold: 0, reward: "Zero Gift", icon: "gift", addsFreeGift: true }
+        ]
+      }
+    ]
+  ];
+  DISABLED_SHOPS.forEach(([label, shop]) => {
+    mockWindow.YL_PRODUCTS = shop ? { products: [], shop } : null;
+    eq(
+      resolveFreeGift(shop ? { shop } : null),
+      null,
+      `free gift disabled, ${label}: Worker returns null`
+    );
+    eq(
+      resolveFreeGiftThresholdCents(shop ? { shop } : null),
+      null,
+      `free gift disabled, ${label}: Worker threshold is null`
+    );
+    eq(
+      internals.freeGiftFor(200),
+      null,
+      `free gift disabled, ${label}: cart drawer earns nothing even at $200`
+    );
+  });
+
+  /* In the drawer: a line of its own once earned, never before, never when
+     disabled, never for a cart with nothing to ship, and never one of the
+     shopper's lines. */
   const giftCart = (items) => {
     storage.set("yl-cart-v1", JSON.stringify(items));
     YLCart.init({ force: true });
     return drawerItemsHTML();
+  };
+
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        {
+          threshold: 60,
+          reward: "Free Handcrafted Pocket Salve",
+          icon: "gift",
+          addsFreeGift: true
+        }
+      ]
+    }
   };
   const under = giftCart([{ id: "physical-item", qty: 2, price: 29.99, name: "Physical Item" }]);
   assert(under.includes("yl-cart-line"), "free gift fixture: the $59.98 cart renders its line");
@@ -964,6 +1066,55 @@ assert(
     eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
   }
   eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+
+  /* Deleting or unmarking the gift tier removes the gift line from the drawer. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      shippingMilestones: [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }]
+    }
+  };
+  const disabledOver = giftCart([
+    { id: "physical-item", qty: 3, price: 30, name: "Physical Item" }
+  ]);
+  assert(
+    !disabledOver.includes("yl-cart-gift-line"),
+    "when no tier has addsFreeGift: true, no free gift line is shown even at $90"
+  );
+
+  /* Custom name and sparkle icon render that exact name in the drawer. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      shippingMilestones: [
+        {
+          threshold: 65,
+          reward: "Free Cedarwood Soap Sample",
+          icon: "sparkle",
+          addsFreeGift: true
+        }
+      ]
+    }
+  };
+  const customOver = giftCart([{ id: "physical-item", qty: 1, price: 65, name: "Physical Item" }]);
+  assert(
+    customOver.includes("yl-cart-gift-line") && customOver.includes("Free Cedarwood Soap Sample"),
+    "a marked sparkle tier renders its exact custom reward name in the drawer"
+  );
+
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      shippingMilestones: [
+        {
+          threshold: 60,
+          reward: "Free Handcrafted Pocket Salve",
+          icon: "gift",
+          addsFreeGift: true
+        }
+      ]
+    }
+  };
   const cardsOnly = giftCart([
     {
       id: "yallternative-gift-card",
@@ -977,8 +1128,9 @@ assert(
   assert(cardsOnly.includes("yl-cart-line"), "free gift fixture: the $100 gift card renders");
   assert(
     !cardsOnly.includes("yl-cart-gift-line"),
-    "a $100 gift card earns no pocket salve: nothing ships, as at the Worker"
+    "a $100 gift card earns no free gift: nothing ships, as at the Worker"
   );
+  mockWindow.YL_PRODUCTS = null;
 
   /* The pick-up picker. */
   eq(typeof internals.pickupOptionText, "function", "cart.js exports pickupOptionText");
