@@ -9,8 +9,6 @@
  * Run: node scripts/challenger-m3-stress.browser.test.js
  */
 
-/* global window, document */
-
 const fs = require("fs");
 const path = require("path");
 const PRODUCT_COUNT = JSON.parse(

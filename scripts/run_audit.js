@@ -8,17 +8,22 @@ const PORT = 8080;
 const URL_BASE = `http://127.0.0.1:${PORT}`;
 function getAllPages() {
   const root = path.resolve(__dirname, "..");
-  const topPages = fs.readdirSync(root).filter((f) => f.endsWith(".html"));
+  const topPages = fs
+    .readdirSync(root)
+    .filter((f) => f.endsWith(".html"))
+    .sort();
 
-  const productsDir = path.join(root, "products");
-  const productPages = fs.existsSync(productsDir)
-    ? fs
-        .readdirSync(productsDir)
-        .filter((f) => f.endsWith(".html"))
-        .map((f) => `products/${f}`)
-    : [];
+  const subPages = ["products", "journal"].flatMap((sub) => {
+    const dir = path.join(root, sub);
+    if (!fs.existsSync(dir)) return [];
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".html"))
+      .sort()
+      .map((f) => `${sub}/${f}`);
+  });
 
-  return [...topPages, ...productPages];
+  return [...topPages, ...subPages];
 }
 
 const PAGES = getAllPages();
@@ -403,7 +408,7 @@ function createStaticServer(port = 8080) {
     await browser.close();
   }
 
-  // Compile and Save Report to /Users/steven/Documents/GitHub/yallternative-living/ui_ux_report.md
+  // Compile and save report to ui_ux_report.md at the repository root
   console.log("\nGenerating Audit Report...");
   let md = `# Y'allternative Living UI/UX and Accessibility QA Audit Report
 
@@ -426,7 +431,7 @@ Accessibility scans were performed using **axe-core** against WCAG 2.2 AA guidel
     if (!pageData || !pageData.a11y) continue;
     const a11y = pageData.a11y;
     const isPass = a11y.criticalCount === 0 ? "✅ Pass" : "❌ Fail";
-    md += `| [${pageName}](file:///Users/steven/Documents/GitHub/yallternative-living/${pageName}) | ${a11y.violationsCount} | ${a11y.criticalCount} | ${isPass} |\n`;
+    md += `| [${pageName}](${pageName}) | ${a11y.violationsCount} | ${a11y.criticalCount} | ${isPass} |\n`;
   }
 
   md += `

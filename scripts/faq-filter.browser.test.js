@@ -19,8 +19,6 @@
  * Run: node scripts/faq-filter.browser.test.js
  */
 
-/* global document, window */
-
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
