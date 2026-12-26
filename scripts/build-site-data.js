@@ -6739,7 +6739,7 @@ function buildSiteData() {
        the noindexed page does not advertise posts it does not show. */
     const reLd = /(<!--YL:journal\.jsonLd-->)[\s\S]*?(<!--\/YL:journal\.jsonLd-->)/;
     if (reLd.test(updated)) {
-      const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN) : null;
+      const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN, PRODUCTS_BY_ID) : null;
       const ldTag = ld
         ? '<script type="application/ld+json">\n' +
           escapeJsonForScript(JSON.stringify(ld, null, 2)) +
@@ -11690,7 +11690,7 @@ function journalOrgNode(dom) {
 /* One BlogPosting node, shared by the Blog on journal.html (its blogPost
    list) and by the post's own page (where it is the top-level entity), so
    the two descriptions of a post are the same description. */
-function journalPostingNode(post, dom) {
+function journalPostingNode(post, dom, productsById) {
   const url = journalPostUrl(post, dom);
   const org = journalOrgNode(dom);
   const text = String(post.content || "");
@@ -11713,18 +11713,27 @@ function journalPostingNode(post, dom) {
   if (post.image) node.image = dom + "/" + String(post.image).replace(/^\/+/, "");
   if (Array.isArray(post.tags) && post.tags.length) node.keywords = post.tags.join(", ");
   if (text) node.wordCount = text.split(/\s+/).filter(Boolean).length;
-  if (post.featuredProductId) {
+  const featuredProduct =
+    post.featuredProductId && productsById && Object.hasOwn(productsById, post.featuredProductId)
+      ? productsById[post.featuredProductId]
+      : null;
+  if (featuredProduct && !featuredProduct.draft) {
+    const featuredSlug = String(featuredProduct.id || post.featuredProductId);
     node.about = {
-      "@type": "Product",
-      url: dom + "/products/" + encodeURIComponent(post.featuredProductId) + ".html"
+      "@type": "WebPage",
+      name: String(featuredProduct.name || featuredSlug),
+      url: dom + "/products/" + encodeURIComponent(featuredSlug) + ".html"
     };
   }
   return node;
 }
 
-function generateJournalPostJsonLd(post, domainUrl) {
+function generateJournalPostJsonLd(post, domainUrl, productsById) {
   const dom = (domainUrl || SITE_ORIGIN).replace(/\/+$/, "");
-  return Object.assign({ "@context": "https://schema.org" }, journalPostingNode(post, dom));
+  return Object.assign(
+    { "@context": "https://schema.org" },
+    journalPostingNode(post, dom, productsById)
+  );
 }
 
 function generateJournalBreadcrumbJsonLd(post, journalData, domainUrl) {
@@ -12004,7 +12013,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     ? (c.categoryLabelMap && c.categoryLabelMap[featured.category]) || featured.category || ""
     : "";
   const featuredHtml = renderJournalFeaturedCardHtml(featured, featuredLabel, manifest);
-  const postJsonLd = generateJournalPostJsonLd(post, dom);
+  const postJsonLd = generateJournalPostJsonLd(post, dom, c.productsById);
   const crumbJsonLd = generateJournalBreadcrumbJsonLd(post, journalData, dom);
   /* escapeJsonForScript: "<", ">" and "&" become \uXXXX escapes, so a post
      title of "<script>" cannot even look like a tag inside the block. */
@@ -12680,100 +12689,28 @@ function renderReviewCardHtmlStatic(r, product) {
 }
 
 /**
- * Structured data graph for reviews.html: WebPage, BreadcrumbList,
- * LocalBusiness with AggregateRating, and all Review entities.
+ * Structured data graph for reviews.html: CollectionPage, BreadcrumbList,
+ * and Organization publisher metadata (without self-serving LocalBusiness
+ * ratings/reviews or bare Product stubs).
  */
 function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
-  const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const rawDomain = typeof reviews === "string" ? reviews : domainUrl;
+  void productsById;
+  const dom = (rawDomain || "https://yallternativeliving.com").replace(/\/+$/, "");
   const pageUrl = dom + "/reviews.html";
-  const map = productsById || {};
-  const validReviews = (Array.isArray(reviews) ? reviews : [])
-    .filter(function (r) {
-      return r && r.text && Number.isFinite(Number(r.rating));
-    })
-    .slice()
-    .sort(function (a, b) {
-      return String(b.date || "").localeCompare(String(a.date || ""));
-    });
-
-  const reviewNodes = validReviews.map(function (r) {
-    const product = r.productId && map[r.productId] ? map[r.productId] : null;
-    const node = {
-      "@type": "Review",
-      author: {
-        "@type": "Person",
-        name:
-          String(r.name || "Verified buyer")
-            .replace(/\s*\((?:etsy|site|website)\)\s*$/i, "")
-            .trim() || "Verified buyer"
-      },
-      reviewBody: String(r.text),
-      reviewRating: {
-        "@type": "Rating",
-        ratingValue: clampRating(Number(r.rating), 5),
-        bestRating: "5",
-        worstRating: "1"
-      },
-      itemReviewed: product
-        ? {
-            "@type": "Product",
-            name: String(product.name || ""),
-            url: dom + "/products/" + product.id + ".html"
-          }
-        : {
-            "@type": "LocalBusiness",
-            "@id": dom + "/#business",
-            name: "Y'allternative Living"
-          }
-    };
-    if (r.date && /^\d{4}-\d{2}-\d{2}/.test(String(r.date))) {
-      node.datePublished = String(r.date).slice(0, 10);
-    }
-    return node;
-  });
-
-  const businessNode = {
-    "@type": "LocalBusiness",
-    "@id": dom + "/#business",
-    name: "Y'allternative Living",
-    url: dom + "/",
-    logo: dom + "/assets/img/logo.png"
-  };
-
-  if (reviewNodes.length) {
-    const sum = reviewNodes.reduce(function (acc, n) {
-      return acc + Number(n.reviewRating.ratingValue);
-    }, 0);
-    const avg = Math.round((sum / reviewNodes.length) * 100) / 100;
-    businessNode.aggregateRating = {
-      "@type": "AggregateRating",
-      ratingValue: clampRating(avg, 5),
-      reviewCount: reviewNodes.length,
-      bestRating: "5",
-      worstRating: "1"
-    };
-    businessNode.review = reviewNodes;
-  }
 
   return {
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": "WebPage",
+        "@type": "CollectionPage",
         "@id": pageUrl + "#webpage",
         url: pageUrl,
         name: "Customer Reviews | Y'allternative Living",
         description:
           "Read verified customer reviews and feedback for small-batch handmade self-care, salves, soaks, and apparel from Y'allternative Living.",
         breadcrumb: { "@id": pageUrl + "#breadcrumb" },
-        mainEntity: { "@id": dom + "/#business" },
-        publisher: {
-          "@type": "Organization",
-          "@id": dom + "/#business",
-          name: "Y'allternative Living",
-          url: dom,
-          logo: dom + "/assets/img/logo.png"
-        }
+        publisher: { "@id": dom + "/#business" }
       },
       {
         "@type": "BreadcrumbList",
@@ -12793,7 +12730,16 @@ function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
           }
         ]
       },
-      businessNode
+      {
+        "@type": "Organization",
+        "@id": dom + "/#business",
+        name: "Y'allternative Living",
+        url: dom + "/",
+        logo: {
+          "@type": "ImageObject",
+          url: dom + "/assets/img/logo.png"
+        }
+      }
     ]
   };
 }
@@ -12804,7 +12750,7 @@ function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
  * holds). Author and publisher are the shop itself: posts are written in the
  * shop's voice and no post carries a byline field.
  */
-function generateJournalJsonLd(journalData, domainUrl) {
+function generateJournalJsonLd(journalData, domainUrl, productsById) {
   const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const posts = ((journalData && journalData.posts) || []).filter(Boolean);
   const pageUrl = dom + "/journal.html";
@@ -12821,7 +12767,7 @@ function generateJournalJsonLd(journalData, domainUrl) {
     /* Each entry's url/@id is the post's own static page (journalPostingNode
        is what that page carries as its top-level entity too). */
     blogPost: posts.map(function (post) {
-      return journalPostingNode(post, dom);
+      return journalPostingNode(post, dom, productsById);
     })
   };
 }

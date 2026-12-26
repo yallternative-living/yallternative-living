@@ -2817,6 +2817,16 @@ assert(
     "BlogPosting isPartOf the Blog on journal.html"
   );
   eq(
+    posting && posting.about && posting.about["@type"],
+    "WebPage",
+    "BlogPosting about uses non-Product WebPage reference"
+  );
+  eq(
+    posting && posting.about && posting.about.name,
+    productsById["sleep-salve"].name,
+    "BlogPosting about includes published featured product name"
+  );
+  eq(
     posting && posting.about && posting.about.url,
     "https://yallternativeliving.com/products/sleep-salve.html",
     "BlogPosting about = featured product page"
@@ -2828,7 +2838,8 @@ assert(
   );
   const blogLd = buildScript.generateJournalJsonLd(
     { title: "J", posts: [hostile, older] },
-    "https://yallternativeliving.com"
+    "https://yallternativeliving.com",
+    productsById
   );
   eq(
     blogLd.blogPost.map((n) => n.url),
@@ -2838,9 +2849,55 @@ assert(
   eq(
     JSON.stringify(blogLd.blogPost[0]),
     JSON.stringify(
-      buildScript.generateJournalPostJsonLd(hostile, "https://yallternativeliving.com")
+      buildScript.generateJournalPostJsonLd(
+        hostile,
+        "https://yallternativeliving.com",
+        productsById
+      )
     ).replace('{"@context":"https://schema.org",', "{"),
     "the Blog's entry and the page's BlogPosting are the same node"
+  );
+  // Draft or missing featured product must be omitted completely from JSON-LD.
+  const draftFeaturedPost = Object.assign({}, older, {
+    id: "draft-featured-post",
+    featuredProductId: "draft-only-product"
+  });
+  const draftPostLd = buildScript.generateJournalPostJsonLd(
+    draftFeaturedPost,
+    "https://yallternativeliving.com",
+    productsById
+  );
+  eq(
+    draftPostLd.about,
+    undefined,
+    "generateJournalPostJsonLd omits about when featuredProductId is a draft/missing product"
+  );
+  const draftBlogLd = buildScript.generateJournalJsonLd(
+    { title: "J", posts: [draftFeaturedPost] },
+    "https://yallternativeliving.com",
+    productsById
+  );
+  eq(
+    draftBlogLd.blogPost[0].about,
+    undefined,
+    "generateJournalJsonLd omits about when featuredProductId is a draft/missing product"
+  );
+  const draftPostHtml = buildScript.renderJournalPostHtml(
+    draftFeaturedPost,
+    journal,
+    "https://yallternativeliving.com",
+    {
+      manifest: {},
+      footerInner: '<div class="footer-grid">footer</div>',
+      productsById: productsById,
+      categoryLabelMap: { apothecary: "Apothecary" },
+      enableJournal: true,
+      site: {}
+    }
+  );
+  assert(
+    draftPostHtml.indexOf('"@type": "Product"') === -1,
+    "journal post with draft featuredProductId emits zero Product JSON-LD nodes"
   );
 
   // Body: markdown through the shared module at heading level 2, meta, tags, featured card, pager.
@@ -3561,9 +3618,9 @@ assert(
   const graph = Array.isArray(reviewsLd["@graph"]) ? reviewsLd["@graph"] : [];
   assert(
     graph.some(function (n) {
-      return n["@type"] === "WebPage";
+      return n["@type"] === "CollectionPage";
     }),
-    "reviews.html JSON-LD includes WebPage"
+    "reviews.html JSON-LD includes CollectionPage"
   );
   assert(
     graph.some(function (n) {
@@ -3571,22 +3628,21 @@ assert(
     }),
     "reviews.html JSON-LD includes BreadcrumbList"
   );
-  const biz = graph.find(function (n) {
-    return n["@type"] === "LocalBusiness";
-  });
   assert(
-    !!(biz && biz.aggregateRating && biz.aggregateRating["@type"] === "AggregateRating"),
-    "reviews.html JSON-LD includes AggregateRating"
+    graph.some(function (n) {
+      return n["@type"] === "Organization";
+    }),
+    "reviews.html JSON-LD includes Organization"
   );
-  eq(
-    biz && biz.aggregateRating && biz.aggregateRating.reviewCount,
-    allReviews.length,
-    "reviews.html JSON-LD AggregateRating reviewCount matches site-reviews.json"
+  assert(
+    !graph.some(function (n) {
+      return n["@type"] === "LocalBusiness" || n.aggregateRating || n.review;
+    }),
+    "reviews.html JSON-LD omits self-serving LocalBusiness, aggregateRating, and review blocks"
   );
-  eq(
-    biz && Array.isArray(biz.review) ? biz.review.length : 0,
-    allReviews.length,
-    "reviews.html JSON-LD includes all " + allReviews.length + " Review entities"
+  assert(
+    JSON.stringify(reviewsLd).indexOf('"@type":"Product"') === -1,
+    "reviews.html JSON-LD emits zero Product stubs"
   );
 
   // 3. renderReviewCardHtmlStatic edge cases: verified buyer badge + HTML escaping + clamping
