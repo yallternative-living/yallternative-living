@@ -6526,7 +6526,7 @@
 
      Threshold used to be 3+ reviews, which hid the star row on most of the
      catalog (a 1-2 review product showed nothing at all despite having real
-     Etsy history to draw on -- see docs/research-2026-09-01/research-K-
+     Etsy history to draw on -- see docs/archive/2026-09-01/research/research-K-
      reviews-ugc.md §3/§5: the steep conversion lift is 0->a few reviews,
      not 12->32, so hiding social proof at exactly the volume this shop
      actually has was the wrong call). Now shows from 1 review, with the
@@ -7818,7 +7818,7 @@
 
   /* location as a schema.org Place/PostalAddress -- never an `organizer`
      (Y'allternative Living is a vendor/exhibitor at these markets, not the
-     host: see docs/research-2026-09-01/research-E-local-discovery.md §3 on
+     host: see docs/archive/2026-09-01/research/research-E-local-discovery.md §3 on
      why marking this shop as `organizer` of a market it doesn't run is
      against Google's own content policy) and never an `offers` block
      (there is no ticket to buy) -- for a MARKET. A workshop is the shop's own
@@ -7843,7 +7843,7 @@
   }
 
   /* One Event JSON-LD object for one upcoming market -- see
-     docs/research-2026-09-01/research-E-local-discovery.md §3/§6 for the
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §3/§6 for the
      eligibility fields and the organizer/offers omissions. endDate is only
      included for a genuine multi-day event (ev.endDate set, same rule the
      CMS field itself documents: "only for multi-day events") -- a
@@ -7976,7 +7976,7 @@
   /* "Invite us to your market" -- a plain mailto line under the upcoming
      events list, for market/Pride organizers browsing the page (a
      different audience than shoppers). See
-     docs/research-2026-09-01/research-E-local-discovery.md §6 checklist
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §6 checklist
      item 8. */
   function eventInviteOrganizerHTML() {
     return (

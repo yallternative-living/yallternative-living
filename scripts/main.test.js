@@ -1174,8 +1174,8 @@ eq(
   );
 }
 
-/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
-   2026-09-01/research-K-reviews-ugc.md §3/§5). */
+/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/archive/
+   2026-09-01/research/research-K-reviews-ugc.md §3/§5). */
 assert(
   main.ratingHTML({ id: "x", rating: { value: 5, count: 3 } }) !== "",
   "ratingHTML renders at 3 reviews (the old threshold still works)"
