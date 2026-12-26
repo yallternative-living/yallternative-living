@@ -5269,19 +5269,20 @@
   }
 
   function pendingPromo(val) {
-    var s = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+    var prev = pendingPromoMem;
     try {
-      var cur = s ? normalizePromoCode(s.getItem(PENDING_PROMO_KEY) || "") : pendingPromoMem;
-      if (!arguments.length) return cur;
+      var s = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+      prev = s ? normalizePromoCode(s.getItem(PENDING_PROMO_KEY) || "") : prev;
+      if (!arguments.length) return prev;
       pendingPromoMem = val || "";
       if (s) {
         if (pendingPromoMem) s.setItem(PENDING_PROMO_KEY, pendingPromoMem);
         else s.removeItem(PENDING_PROMO_KEY);
       }
-      if (pendingPromoMem !== cur) root.YL_PROMO_BANNER?.resetPending();
     } catch {
       if (arguments.length) pendingPromoMem = val || "";
     }
+    if (arguments.length && pendingPromoMem !== prev) root.YL_PROMO_BANNER?.resetPending();
     return pendingPromoMem;
   }
 
