@@ -1593,6 +1593,8 @@
 
   var GC_STORAGE_KEY = "yl_applied_gift_card";
   var PROMO_STORAGE_KEY = "yl_applied_promo";
+  var PENDING_PROMO_KEY = "yl_pending_welcome_promo";
+  var pendingPromoMem = "";
   /* A stored code confirmed within this long is trusted on page load. */
   var PROMO_RECHECK_MS = 15 * 60 * 1000;
   var GIFT_ORDER_KEY = "yl_is_gift_order";
@@ -4211,6 +4213,7 @@
       if (drawerTouchedAt <= tappedAt) revealInDrawer(lineElement(newKey));
     }, UPSELL_REVEAL_MS);
     announceAdded(p.name);
+    applyPendingPromo();
   }
 
   /* ---------------- Cart operations ---------------- */
@@ -4265,6 +4268,7 @@
     render();
     openDrawer();
     if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
+    applyPendingPromo();
   }
 
   /* True when "+" can add nothing: the product's stock, counted across all
@@ -4947,6 +4951,7 @@
     render();
     openDrawer();
     if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
+    applyPendingPromo();
   }
 
   function addItems(itemsArray) {
@@ -4967,6 +4972,7 @@
     openDrawer();
     if (capped.length) showNotice(capped.join(" "));
     else announce(itemsArray.length + " items added to cart");
+    applyPendingPromo();
   }
 
   /* ---------------- Promo codes (drawer) ---------------- */
@@ -5150,6 +5156,7 @@
       }
       state.promoLoading = true;
       state.promoError = "";
+      pendingPromo("");
       render();
       /* Apply is disabled while the code is checked and cannot hold focus;
          the box can. */
@@ -5187,6 +5194,7 @@
         state.promoError = "";
         state.promoDraft = "";
         promoCartSig = null;
+        pendingPromo("");
         save();
         render();
         restoreFooterFocus(".yl-cart-promo-toggle");
@@ -5215,6 +5223,7 @@
   function applyPromoCode(verdict) {
     var normalized = normalizeAppliedPromo(verdict);
     if (!normalized) return false;
+    pendingPromo("");
     state.appliedPromo = normalized;
     state.promoOpen = false;
     state.promoError = "";
@@ -5367,21 +5376,11 @@
       window.location.replace("/shop.html" + search);
       return false;
     }
-    var stripParams = () => {
-      if (typeof window !== "undefined" && window.history && window.history.replaceState) {
-        try {
-          params.delete("cart");
-          if (isRecovery) params.delete("recovery");
-          if (isReplenish) params.delete("replenish");
-          var newSearch = params.toString();
-          var newUrl =
-            window.location.pathname + (newSearch ? "?" + newSearch : "") + window.location.hash;
-          window.history.replaceState(null, "", newUrl);
-        } catch {
-          /* ignore */
-        }
-      }
-    };
+    var stripParams = () =>
+      stripQueryParams(
+        params,
+        ["cart"].concat(isRecovery ? ["recovery"] : [], isReplenish ? ["replenish"] : [])
+      );
     /* The other half of "Cart Shared": that event says a basket was sent, this
        one says somebody opened it. Without the pair, a shared cart looks like
        a dead end in the funnel even when it is the shop's best channel.
@@ -5431,6 +5430,7 @@
         "! " +
         lost
     );
+    applyPendingPromo();
     return true;
   }
 
@@ -5483,12 +5483,15 @@
     }
 
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (siteCfg.enableShareCart !== false) {
-      restoreCartFromUrl();
-    }
-
+    var urlPromo = "";
     if (typeof window !== "undefined" && window.location && window.location.search) {
       var params = new URLSearchParams(window.location.search);
+      if (params.has("promo") || params.has("code")) {
+        if (siteCfg.enablePromoCodes !== false) {
+          urlPromo = normalizePromoCode(params.get("promo") || params.get("code") || "");
+        }
+        stripQueryParams(params, ["promo", "code"]);
+      }
       var market = params.get("pickup_market") || params.get("pickup");
       /* Only a market that is actually on the calendar switches pickup on,
          and it is stored under the same label the pickup <select> and the
@@ -5504,6 +5507,14 @@
         save();
         render();
       }
+    }
+
+    if (urlPromo) pendingPromo(urlPromo);
+    if (siteCfg.enableShareCart !== false) restoreCartFromUrl();
+    if (siteCfg.enablePromoCodes !== false) {
+      var staged = pendingPromo();
+      if (urlPromo && staged === urlPromo) checkAndApplyPromoCode(urlPromo, 1);
+      else if (staged && state.items.length) applyPendingPromo();
     }
 
     // Add to Cart (buttons keep their existing classes/attributes --
@@ -5604,15 +5615,105 @@
     openDrawer();
     if (noteStockCap(boxLine, 1, before)) return false;
     announce("Custom box added to cart.");
+    applyPendingPromo();
     return true;
   }
 
-  function checkAndApplyPromoCode(rawCode) {
+  function stripQueryParams(params, keys) {
+    if (typeof window !== "undefined" && window.history && window.history.replaceState) {
+      try {
+        keys.forEach((k) => params.delete(k));
+        var q = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + (q ? "?" + q : "") + window.location.hash
+        );
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function pendingPromo(val) {
+    var hasArg = arguments.length > 0;
+    if (hasArg) pendingPromoMem = val || "";
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        if (hasArg) {
+          if (pendingPromoMem) sessionStorage.setItem(PENDING_PROMO_KEY, pendingPromoMem);
+          else sessionStorage.removeItem(PENDING_PROMO_KEY);
+          return pendingPromoMem;
+        }
+        return normalizePromoCode(sessionStorage.getItem(PENDING_PROMO_KEY) || "");
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    return pendingPromoMem;
+  }
+
+  function applyPendingPromo() {
+    if (
+      root.YL_CONTENT &&
+      root.YL_CONTENT.site &&
+      root.YL_CONTENT.site.enablePromoCodes === false
+    ) {
+      pendingPromo("");
+      return Promise.resolve(false);
+    }
+    var pending = pendingPromo();
+    return pending && state.items.length
+      ? checkAndApplyPromoCode(pending, 1)
+      : Promise.resolve(false);
+  }
+
+  function checkAndApplyPromoCode(rawCode, showErrors) {
+    if (
+      root.YL_CONTENT &&
+      root.YL_CONTENT.site &&
+      root.YL_CONTENT.site.enablePromoCodes === false
+    ) {
+      return Promise.resolve(false);
+    }
     var code = normalizePromoCode(rawCode);
     if (!code) return Promise.resolve(false);
+    if (!state.items.length || buyingGiftCard()) {
+      pendingPromo(code);
+      showNotice(
+        buyingGiftCard()
+          ? promoGiftCardPurchaseNotice()
+          : "Promo code " + code + " saved — applies when you add an item."
+      );
+      return Promise.resolve(false);
+    }
+    pendingPromo("");
+    function fail(reason, data) {
+      if (!showErrors) return false;
+      state.promoOpen = true;
+      state.promoDraft = code;
+      state.promoError = promoCopy(reason, data);
+      state.optionsOpen = null;
+      track("Promo Code Rejected", { reason: reason });
+      render();
+      announce(state.promoError);
+      return false;
+    }
     return checkPromoCode(code, state.items)
-      .then((data) => applyPromoCode(data))
-      .catch(() => false);
+      .then((data) => {
+        if (applyPromoCode(data)) {
+          var off = promoDiscountFor(state.appliedPromo, subtotal(state.items));
+          showNotice(
+            "Promo code " +
+              state.appliedPromo.code +
+              " applied" +
+              (off > 0 ? " (" + money(off) + " off)." : ".")
+          );
+          return true;
+        }
+        return fail(promoReasonClass(data && data.reason), data);
+      })
+      .catch((err) => fail(promoReasonClass(err && err.reason ? err.reason : "network")));
   }
 
   root.YLCart = {
@@ -5654,21 +5755,8 @@
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
       init();
-      consumePendingWelcomePromo();
     });
   } else {
     init();
-    consumePendingWelcomePromo();
-  }
-  function consumePendingWelcomePromo() {
-    try {
-      var pending = sessionStorage.getItem("yl_pending_welcome_promo");
-      if (pending) {
-        sessionStorage.removeItem("yl_pending_welcome_promo");
-        checkAndApplyPromoCode(pending);
-      }
-    } catch {
-      /* storage unavailable */
-    }
   }
 })(typeof window !== "undefined" ? window : this);

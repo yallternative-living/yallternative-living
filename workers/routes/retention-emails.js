@@ -570,6 +570,7 @@ export function recoveryEmail(recoveryUrl, intro) {
 export function birthdayEmail(code, amountCents, siteOrigin, intro) {
   const amount = (amountCents / 100).toFixed(2);
   const customIntro = typeof intro === "string" ? intro.trim() : "";
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     (customIntro
       ? emailP(escapeHtml(customIntro))
@@ -583,11 +584,14 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
         ? `$${amount} off on orders $20+ — one use, yours only, good for 30 days.`
         : "One use, yours only, good for 30 days on orders $20+."
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Go treat yourself") +
-    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
-      muted: true,
-      margin: "0"
-    });
+    renderEmailButton(shopUrl, "Go treat yourself") +
+    emailP(
+      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: `Happy birthday — here is $${amount} off your next order.`,
     heading: "Happy birthday, y'all",
@@ -597,7 +601,7 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     `Happy birthday, y'all.\n\n` +
     (customIntro ? `${customIntro}\n\n` : "") +
     `Here's $${amount} off: ${code}\n` +
-    `One use, yours only, good for 30 days on orders $20+. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
+    `One use, yours only, good for 30 days on orders $20+. Tap the link below to apply it automatically, or enter it at checkout.\n\n${shopUrl}`;
   return { subject: `Happy birthday — here's $${amount} on us`, html, text };
 }
 
@@ -607,6 +611,7 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
  * typed an address, which made every subscriber's code anybody's.
  */
 export function welcomeCodeEmail(code, siteOrigin) {
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     emailP(
       "Thanks for joining the list. Here&#39;s the 10% off we promised for your first order."
@@ -616,11 +621,14 @@ export function welcomeCodeEmail(code, siteOrigin) {
       value: code,
       subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Start shopping") +
-    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
-      muted: true,
-      margin: "0"
-    });
+    renderEmailButton(shopUrl, "Start shopping") +
+    emailP(
+      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: "Your 10% welcome code is inside.",
     heading: "Welcome to the list, y'all",
@@ -629,8 +637,8 @@ export function welcomeCodeEmail(code, siteOrigin) {
   const text =
     "Welcome to the list, y'all.\n\n" +
     `Here's 10% off your first order: ${code}\n` +
-    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Enter it at checkout.\n\n` +
-    `${siteOrigin}/shop.html`;
+    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Tap the link below to apply it automatically, or enter it at checkout.\n\n` +
+    shopUrl;
   return { subject: "Your Y'allternative Living welcome code", html, text };
 }
 
@@ -666,6 +674,7 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
 /** Loyalty payout: the points turned into a code without anyone asking. */
 export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, pointsUrl) {
   const amount = (amountCents / 100).toFixed(2);
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     emailP(
       `That&#39;s ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, no balance to babysit — we did it for you.`
@@ -675,12 +684,15 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       value: code,
       subline: "One use, yours only, good for 30 days."
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Spend it") +
+    renderEmailButton(shopUrl, "Spend it") +
     pointsLine(pointsUrl) +
-    emailP("Points keep adding up from here; the next code turns up on its own.", {
-      muted: true,
-      margin: "0"
-    });
+    emailP(
+      "Tap the button above to apply it automatically. Points keep adding up from here; the next code turns up on its own.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: `Your ${pointsSpent} Alt-Points turned into $${amount} off.`,
     heading: `You just earned $${amount} off`,
@@ -688,7 +700,7 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
   });
   const text =
     `You just earned $${amount} off — ${pointsSpent} Alt-Points cashed in.\n\n` +
-    `Code: ${code}\nOne use, yours only, good for 30 days.\n\n${siteOrigin}/shop.html\n` +
+    `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n` +
     pointsLineText(pointsUrl);
   return { subject: `Your Alt-Points just turned into $${amount} off`, html, text };
 }
