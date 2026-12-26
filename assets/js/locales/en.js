@@ -1834,7 +1834,23 @@
     "gift.remainingZero": "This gift code has a remaining balance of $0.",
     "gift.badFormat": "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional).",
     "gift.notFound": "We couldn't find a gift card with that code. Check the code in your gift email and try again.",
-    "gift.networkError": "Network error checking balance. Please try again."
+    "gift.networkError": "Network error checking balance. Please try again.",
+    "tpl.earnPoints": "{emoji} Earn {points} {unit}",
+    "tpl.cartLoyaltyEarn": "{emoji} This order earns {points} {unit}",
+    "tpl.cartLoyaltyRate": "100 {unit} = $5 off code emailed automatically.",
+    "tpl.thankYouEarnedPoints": "{emoji} You earned {points} {unit} on this order",
+    "loyalty.checkBalance": "Check balance",
+    "thankYou.pickupFallbackPrefix": "Need market hours or directions? View upcoming markets on our",
+    "thankYou.eventsPage": "Events page",
+    "faq.aShipTrackMid": "to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open",
+    "faq.aShipTrackSuffix": "from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away.",
+    "faq.qAltPoints": "How do Alt-Points rewards work?",
+    "faq.aAltPointsPrefix": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on",
+    "faq.aAltPointsSuffix": "with a one-time email link.",
+    "faq.aReturnPrefix": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on",
+    "faq.aReturnMid": "to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on",
+    "faq.aReturnSuffix": "(or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our",
+    "faq.aGiftSetsSuffix": ": pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each."
   }
 };
 

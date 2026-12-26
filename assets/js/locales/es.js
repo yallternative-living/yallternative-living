@@ -1834,7 +1834,23 @@
     "gift.remainingZero": "Este código de regalo tiene un saldo restante de $0.",
     "gift.badFormat": "Ese código no parece correcto. Debe tener el formato YALL-XXXX-XXXX-XXXX (los guiones son opcionales).",
     "gift.notFound": "No encontramos una tarjeta de regalo con ese código. Revisa el código en tu correo de regalo e inténtalo de nuevo.",
-    "gift.networkError": "Error de red al consultar el saldo. Inténtalo de nuevo."
+    "gift.networkError": "Error de red al consultar el saldo. Inténtalo de nuevo.",
+    "tpl.earnPoints": "{emoji} Gana {points} {unit}",
+    "tpl.cartLoyaltyEarn": "{emoji} Este pedido gana {points} {unit}",
+    "tpl.cartLoyaltyRate": "100 {unit} = código de $5 de descuento enviado automáticamente por correo.",
+    "tpl.thankYouEarnedPoints": "{emoji} Ganaste {points} {unit} en este pedido",
+    "loyalty.checkBalance": "Consultar saldo",
+    "thankYou.pickupFallbackPrefix": "¿Necesitas el horario del mercado o cómo llegar? Consulta los próximos mercados en nuestra",
+    "thankYou.eventsPage": "página de eventos",
+    "faq.aShipTrackMid": "para recibir un enlace único por correo con todos tus pedidos anteriores (vence en 24 horas), o consulta un solo pedido al instante con tu código de recibo y el correo de pago. ¿Notaste un error o una errata en la dirección antes de que salga tu pedido? Abre",
+    "faq.aShipTrackSuffix": "desde el enlace de tu correo y haz clic en Cancelar o editar dirección en cualquier pedido que aún no se haya enviado para pausar el empaque de inmediato.",
+    "faq.qAltPoints": "¿Cómo funcionan las recompensas de Alt-Points?",
+    "faq.aAltPointsPrefix": "Ganas 1 Alt-Point por cada dólar entero que gastes en pedidos pagados, sin necesidad de cuenta ni registro. Los puntos se registran automáticamente con el correo electrónico de tu compra y, cuando alcanzas 100 Alt-Points, te enviamos automáticamente por correo un código de recompensa de un solo uso por $5 de descuento para un futuro pedido. Consulta tu saldo actual en cualquier momento en",
+    "faq.aAltPointsSuffix": "con un enlace único por correo electrónico.",
+    "faq.aReturnPrefix": "Los ungüentos, exfoliantes, bálsamos y sales de baño abiertos o usados son venta final por motivos de higiene; una vez roto el sello, es tuyo. La ropa sin usar y los artículos aún sellados pueden cambiarse dentro de los 14 días posteriores a la entrega: abre tu pedido en",
+    "faq.aReturnMid": "para iniciar una solicitud (o escribe a orders@yallternativeliving.com con tu número de pedido; tú cubres el envío del cambio a menos que haya sido error nuestro). ¿Llegó roto o equivocado? Eso corre por nuestra cuenta: envía un reclamo por daños con fotos en",
+    "faq.aReturnSuffix": "(o escribe a orders@yallternativeliving.com) dentro de los 7 días y lo solucionaremos con un reemplazo o un reembolso. El texto completo está en nuestra",
+    "faq.aGiftSetsSuffix": ": elige de 3 a 5 artículos y toda la caja tiene 10% de descuento. Además, dos o más ungüentos de 2 oz quedan a $15 cada uno."
   }
 };
 

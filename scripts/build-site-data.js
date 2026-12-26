@@ -5981,12 +5981,19 @@ function buildSiteData() {
             escapeHtml(promoFormatted) +
             " (Mix &amp; Match)</p>";
         }
+        const shownPts = Math.floor(shownPrice * loyaltyCfg.rate);
         const pointsBadgeHtml = loyaltyCfg.enabled
-          ? '<span class="alt-points-badge">' +
+          ? '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+            i18nVars({
+              emoji: loyaltyCfg.emoji,
+              points: String(shownPts),
+              unit: loyaltyCfg.name
+            }) +
+            '">' +
             escapeHtml(loyaltyCfg.emoji) +
-            ' Earn <span class="pts-val">' +
-            Math.floor(shownPrice * loyaltyCfg.rate) +
-            "</span> " +
+            " Earn " +
+            shownPts +
+            " " +
             escapeHtml(loyaltyCfg.name) +
             "</span>"
           : "";
