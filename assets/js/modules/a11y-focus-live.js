@@ -646,6 +646,68 @@
     }
   }
 
+  function handoffModalDialog(container, keepOpenAttr) {
+    try {
+      var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
+      var dlg =
+        typeof document !== "undefined" && typeof document.querySelector === "function"
+          ? document.querySelector("dialog[open]")
+          : null;
+      if (!dlg || dlg === container) return { blocked: false, opener: null, dialog: null };
+      if (dlg.hasAttribute && dlg.hasAttribute(attr)) {
+        return { blocked: true, opener: null, dialog: dlg };
+      }
+      var saved = dlg._ylOpener;
+      var opener =
+        saved &&
+        typeof saved.focus === "function" &&
+        saved !== document.body &&
+        !(dlg.contains && dlg.contains(saved)) &&
+        !(container && container.contains && container.contains(saved))
+          ? saved
+          : null;
+      dlg._ylCartHandoff = true;
+      try {
+        if (typeof dlg.close === "function") dlg.close();
+        else if (dlg.removeAttribute) dlg.removeAttribute("open");
+      } catch {
+        if (dlg.removeAttribute) dlg.removeAttribute("open");
+      }
+      if (
+        dlg.open ||
+        (dlg.hasAttribute && dlg.hasAttribute("open")) ||
+        hasOtherModalDialog(container)
+      ) {
+        dlg._ylCartHandoff = false;
+        return { blocked: true, opener: null, dialog: dlg };
+      }
+      return { blocked: false, opener: opener, dialog: dlg };
+    } catch {
+      return { blocked: false, opener: null, dialog: null };
+    }
+  }
+
+  function flashInlineConfirm(btn, keepOpenAttr) {
+    var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
+    var t = btn || (typeof document !== "undefined" ? document.activeElement : null);
+    if (
+      !t ||
+      (t.tagName !== "BUTTON" && t.getAttribute?.("role") !== "button") ||
+      t.classList?.contains("is-added") ||
+      t.closest?.("[" + attr + "]")
+    ) {
+      return false;
+    }
+    var orig = t.textContent;
+    t.classList?.add("is-added");
+    t.textContent = "✓ Added";
+    setTimeout(function () {
+      t.classList?.remove("is-added");
+      if (t.textContent === "✓ Added") t.textContent = orig;
+    }, 1200);
+    return true;
+  }
+
   function focusWithRetry(target, isOpen, attemptsLeft, schedule) {
     if (!isOpen() || !target || typeof target.focus !== "function") return;
     if (typeof document !== "undefined" && document.activeElement === target) return;
@@ -722,6 +784,8 @@
     pickOpener: pickOpener,
     restoreOpener: restoreOpener,
     hasOtherModalDialog: hasOtherModalDialog,
+    handoffModalDialog: handoffModalDialog,
+    flashInlineConfirm: flashInlineConfirm,
     focusWithRetry: focusWithRetry,
     focusIsIn: focusIsIn,
     prefersReducedMotion: prefersReducedMotion,

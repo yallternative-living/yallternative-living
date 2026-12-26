@@ -259,6 +259,11 @@
       var restore = () => {
         var op = opener;
         opener = 0;
+        if (modal) modal._ylOpener = 0;
+        if (modal?._ylCartHandoff) {
+          modal._ylCartHandoff = false;
+          return;
+        }
         var fb = [".yl-compare-open-btn", ".card-compare-btn"];
         a11y?.restoreFocus ? a11y.restoreFocus(op, { fallback: fb }) : focusFb([op, ...fb]);
       };
@@ -374,6 +379,8 @@
             ]);
           });
         }
+        modal._ylOpener = opener;
+        modal._ylCartHandoff = false;
         modal.querySelector("#ylCompareModalBody").innerHTML = renderCompareTableHtml(ps);
         typeof modal.showModal == "function" ? modal.showModal() : modal.setAttribute("open", "");
       };

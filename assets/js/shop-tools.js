@@ -516,8 +516,17 @@
       var openBtn = byId("open-apothecary-quiz-btn");
       var closeBtn = byId("close-apothecary-quiz-modal");
 
-      var openQuizModal = () =>
-          modal.showModal ? modal.showModal() : modal.setAttribute("open", "true"),
+      var openQuizModal = () => {
+          var ae = document.activeElement;
+          if (modal) {
+            modal._ylOpener =
+              ae && ae !== document.body && ae !== document.documentElement && !modal.contains(ae)
+                ? ae
+                : openBtn || null;
+            modal._ylCartHandoff = false;
+          }
+          return modal.showModal ? modal.showModal() : modal.setAttribute("open", "true");
+        },
         closeQuizModal = () =>
           modal && (modal.close ? modal.close() : modal.removeAttribute("open"));
       if (openBtn && modal) openBtn.addEventListener("click", openQuizModal);
@@ -662,14 +671,11 @@
 
       if (results) {
         results.addEventListener("click", (e) => {
-          /* Added to the cart, or a link out of the result (the full page, a
-             runner-up, a gift set further down this same page): the dialog must
-             not stay sitting on top of where that leads. Closed here and now,
-             before cart.js's document-level listener opens the drawer: a closing
-             dialog hands focus back to whatever opened it, and when this waited
-             50ms that happened AFTER the drawer had taken focus, leaving a
-             keyboard user behind the open cart. */
-          if (e.target.closest(".yl-add-item") || e.target.closest("a[href]")) {
+          /* Links out of the result close the quiz modal immediately; Add to
+             Cart clicks (.yl-add-item) use cart.js's shared modal-to-cart
+             handoff contract. */
+          if (e.target.closest(".yl-add-item")) return;
+          if (e.target.closest("a[href]")) {
             closeQuizModal();
             return;
           }

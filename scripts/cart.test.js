@@ -3833,6 +3833,108 @@ assert(
       YLCart.close();
       assert(!landmark.hasAttribute("inert"), "...and closes cleanly again");
 
+      /* ---- Shared modal-to-cart handoff contract --------------------------- */
+      {
+        const origQuerySelector = mockDocument.querySelector;
+        let activeDialog = null;
+        mockDocument.querySelector = (sel) => {
+          if (sel === "dialog[open]") {
+            return activeDialog && (activeDialog.open || activeDialog.hasAttribute("open"))
+              ? activeDialog
+              : null;
+          }
+          return origQuerySelector ? origQuerySelector.call(mockDocument, sel) : null;
+        };
+
+        // 1. Blocking modal without opt-out closes synchronously and hands off opener
+        const trigger = focusable(createMockElement("button"));
+        const modal = createMockElement("dialog");
+        modal.open = true;
+        modal.setAttribute("open", "");
+        modal._ylOpener = trigger;
+        const innerBtn = focusable(createMockElement("button"));
+        modal.appendChild(innerBtn);
+        modal.close = () => {
+          modal.open = false;
+          modal.removeAttribute("open");
+        };
+        activeDialog = modal;
+        mockDocument.activeElement = innerBtn;
+
+        const openedFromModal = YLCart.open();
+        eq(openedFromModal, true, "openDrawer returns true after closing a blocking modal dialog");
+        assert(
+          !modal.open && !modal.hasAttribute("open"),
+          "...blocking dialog closed synchronously"
+        );
+        assert(modal._ylCartHandoff === true, "...marks dialog with _ylCartHandoff flag");
+        assert(
+          mockDocument.activeElement === closeBtn,
+          "...moves focus into the cart drawer close button"
+        );
+        assert(landmark.hasAttribute("inert"), "...marks background inert");
+        YLCart.close();
+        assert(
+          mockDocument.activeElement === trigger,
+          "...closing the drawer restores focus to the dismissed modal's page trigger"
+        );
+        assert(!landmark.hasAttribute("inert"), "...and clears inert on close");
+
+        // 2. Opt-out modal (data-yl-keep-open-on-cart) stays open and suppresses drawer
+        const searchModal = createMockElement("dialog");
+        searchModal.open = true;
+        searchModal.setAttribute("open", "");
+        searchModal.setAttribute("data-yl-keep-open-on-cart", "1");
+        const searchBtn = focusable(createMockElement("button"));
+        searchBtn.textContent = "+ Add";
+        searchBtn.closest = (sel) => (sel === "[data-yl-keep-open-on-cart]" ? searchModal : null);
+        searchModal.appendChild(searchBtn);
+        activeDialog = searchModal;
+        mockDocument.activeElement = searchBtn;
+
+        const suppressedOptOut = YLCart.open();
+        eq(
+          suppressedOptOut,
+          false,
+          "openDrawer returns false when dialog opts out via data-yl-keep-open-on-cart"
+        );
+        assert(searchModal.open, "...opt-out dialog remains open");
+        YLCart.addItem({ id: "search-probe", name: "Search Probe", price: 9 });
+        eq(
+          searchBtn.textContent,
+          "+ Add",
+          "...does not clobber button text inside an opt-out dialog managing its own inline state"
+        );
+
+        // 3. Unclosable modal without opt-out suppresses drawer and triggers fallback confirmation
+        const stuckModal = createMockElement("dialog");
+        stuckModal.open = true;
+        stuckModal.setAttribute("open", "");
+        stuckModal.close = () => {
+          /* intentionally refuses to close */
+        };
+        const fallbackBtn = focusable(createMockElement("button"));
+        fallbackBtn.textContent = "Add to Cart";
+        fallbackBtn.closest = () => null;
+        stuckModal.appendChild(fallbackBtn);
+        activeDialog = stuckModal;
+        mockDocument.activeElement = fallbackBtn;
+
+        YLCart.addItem({ id: "fallback-probe", name: "Fallback Probe", price: 11 });
+        eq(
+          fallbackBtn.textContent,
+          "✓ Added",
+          "suppressed add without opt-out shows brief fallback confirmation on trigger button"
+        );
+        assert(
+          fallbackBtn.classList.contains("is-added"),
+          "...and applies is-added class to the trigger button"
+        );
+
+        activeDialog = null;
+        mockDocument.querySelector = origQuerySelector;
+      }
+
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
       delete mockDocument.activeElement;
