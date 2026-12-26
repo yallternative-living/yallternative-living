@@ -16133,6 +16133,7 @@
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
       isStripeSessionId: orderStatus.isStripeSessionId,
+      isOrderReceiptId: orderStatus.isOrderReceiptId,
       isLookupEmail: orderStatus.isLookupEmail,
       validateOrderLookup: orderStatus.validateOrderLookup,
       orderStatusPlainWords: orderStatus.orderStatusPlainWords,

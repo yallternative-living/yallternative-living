@@ -33,7 +33,7 @@
     function parseOrderStatusQuery(val) {
       var str = trim(val);
       if (!str) return null;
-      var isSessionId = /^cs_[a-zA-Z0-9_]+/i.test(str);
+      var isSessionId = /^(cs|pi)_[a-zA-Z0-9_]+/i.test(str);
       var isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
       var isOrderRef = /^(YL-|ORD-)[a-zA-Z0-9_-]+/i.test(str);
       if (!isSessionId && !isEmail && !isOrderRef) return null;
@@ -49,6 +49,8 @@
     var ORDER_STATUS_ENDPOINT = "/api/order-status";
 
     var isStripeSessionId = (v) => /^cs_(live|test)_[A-Za-z0-9]+$/.test(trim(v));
+    var isStripePaymentIntentId = (v) => /^pi_[A-Za-z0-9_]{8,255}$/.test(trim(v));
+    var isOrderReceiptId = (v) => isStripeSessionId(v) || isStripePaymentIntentId(v);
 
     function isLookupEmail(v) {
       var s = trim(v);
@@ -73,7 +75,7 @@
           "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
         );
       }
-      if (!isStripeSessionId(ref) && !isShortOrderNumber(ref)) {
+      if (!isOrderReceiptId(ref) && !isShortOrderNumber(ref)) {
         return fail(
           "reference",
           "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email."
@@ -668,7 +670,7 @@
       try {
         if (typeof window !== "undefined" && window.location && window.location.search) {
           var sessionParam = new URLSearchParams(window.location.search).get("session_id");
-          if (sessionParam && input && /^cs_[a-zA-Z0-9_]+$/.test(sessionParam)) {
+          if (sessionParam && input && /^(cs|pi)_[a-zA-Z0-9_]+$/.test(sessionParam)) {
             input.value = sessionParam;
             var receiptDetails = byId("ordersReceiptLookup");
             if (receiptDetails) {
@@ -697,6 +699,7 @@
       orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT,
       isStripeSessionId,
+      isOrderReceiptId,
       isLookupEmail,
       validateOrderLookup,
       orderStatusPlainWords,
