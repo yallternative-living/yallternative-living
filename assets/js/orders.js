@@ -791,7 +791,12 @@
    * @param {?Object} data Orders payload returned from the backend.
    * @return {void}
    */
+  var lastRenderedOrdersContainer = null;
+  var lastRenderedOrdersData = null;
+
   function renderOrders(container, data) {
+    lastRenderedOrdersContainer = container;
+    lastRenderedOrdersData = data;
     while (container.firstChild) container.removeChild(container.firstChild);
     var orders = data && Array.isArray(data.orders) ? data.orders : [];
     var heading = el(
@@ -2811,6 +2816,14 @@
     isEligibleForChangeRequest: isEligibleForChangeRequest,
     validateUsShippingAddress: validateUsShippingAddress
   };
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", function () {
+      if (lastRenderedOrdersContainer && lastRenderedOrdersData) {
+        renderOrders(lastRenderedOrdersContainer, lastRenderedOrdersData);
+      }
+    });
+  }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
