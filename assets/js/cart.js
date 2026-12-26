@@ -1452,23 +1452,31 @@
   /**
    * Builds a single-item Buy Now /api/checkout payload without mutating cart state.
    * @param {!Object} item Single product line { id, name?, variant?|variantLabel?, qty? }.
-   * @param {Object=} opts Optional { uiMode }.
+   * @param {Object=} opts Optional { uiMode, pickupMarket, giftCardCodes, isGiftOrder, giftMessage, discountCode, priorSessions }.
    * @return {?Object}
    */
   function buildBuyNowPayload(item, opts) {
     if (!item || !item.id) return null;
+    var o = opts || {};
     var normalized = Object.assign({}, item, {
       id: String(item.id),
       qty: clampQty(item.qty || 1, item.maxQty),
       variantLabel: item.variantLabel || item.variant || ""
     });
-    var payload = toCheckoutPayload([normalized]);
+    var ships = !shipsNothing(normalized);
+    var payload = toCheckoutPayload(
+      [normalized],
+      ships ? o.pickupMarket || null : null,
+      normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
+      Boolean(ships && o.isGiftOrder),
+      o.giftMessage,
+      o.discountCode
+    );
+    if (payload.giftCardCode && Array.isArray(o.priorSessions) && o.priorSessions.length) {
+      payload.priorSessions = o.priorSessions.slice();
+    }
     var uiMode =
-      opts && typeof opts.uiMode === "string"
-        ? opts.uiMode
-        : getStripePublishableKey()
-          ? "embedded"
-          : "";
+      typeof o.uiMode === "string" ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
     if (uiMode === "embedded") payload.uiMode = "embedded";
     return payload;
   }
@@ -4570,7 +4578,26 @@
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
       startQtyFromAttr: startQtyFromAttr,
-      buildBuyNowPayload: buildBuyNowPayload,
+      buildBuyNowPayload: (item, opts) => {
+        var o = opts || {};
+        var merged = Object.assign(
+          {
+            pickupMarket: o.includePickup !== false && state.isPickup ? state.pickupMarket : null,
+            giftCardCodes: state.appliedGiftCards.length
+              ? state.appliedGiftCards.map((c) => c.code)
+              : null,
+            isGiftOrder: state.isGiftOrder,
+            giftMessage: state.giftMessage,
+            discountCode: promoCodeToSend(),
+            priorSessions: recentCheckoutSessions().map((e) => e.id)
+          },
+          o
+        );
+        if (o.includePickup === false) merged.pickupMarket = null;
+        return buildBuyNowPayload(item, merged);
+      },
+      isPickup: () => !!state.isPickup,
+      rememberCheckoutSession: rememberCheckoutSession,
       getStripePublishableKey: getStripePublishableKey,
       postCheckout: postCheckout,
       loadModule: loadModule,
@@ -4587,6 +4614,9 @@
 
   function syncCartExpressCheckout() {
     var pk = getStripePublishableKey();
+    if (root.YL_EXPRESS_CHECKOUT && root.YL_EXPRESS_CHECKOUT.syncPdp) {
+      root.YL_EXPRESS_CHECKOUT.syncPdp();
+    }
     if (!lastExpressCtx || (!pk && !root.YL_EXPRESS_CHECKOUT)) return;
     var go = (ex) => {
       ex.syncCart(
@@ -4667,7 +4697,6 @@
     var ctx = Object.assign(buyNowCtx(), {
       state,
       settle,
-      rememberCheckoutSession,
       render,
       save,
       lineKey,

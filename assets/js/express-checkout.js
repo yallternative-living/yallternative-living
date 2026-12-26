@@ -22,6 +22,7 @@
   var controllers = {};
   var mountSeq = {};
   var pdpObserver = null;
+  var lastPdpOpts = null;
   var themeObserver = null;
   var themeObservedEl = null;
   var lastTheme = null;
@@ -493,7 +494,10 @@
    * #pdpBuyNow's variant, price, quantity, and stock state.
    */
   function syncPdp(opts) {
-    opts = opts || {};
+    if (!opts) {
+      if (!lastPdpOpts) return Promise.resolve({ mounted: false });
+      opts = lastPdpOpts;
+    }
     var mountEl =
       opts.mountEl ||
       (typeof document !== "undefined" && document.getElementById("pdpExpressCheckout"));
@@ -543,7 +547,16 @@
     var qty = Math.max(1, Number(item.qty) || 1);
     var subtotalCents = Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
-      item.id === "yallternative-gift-card" || String(item.id).indexOf("workshop-") === 0;
+      item.id === "yallternative-gift-card" ||
+      String(item.id).indexOf("workshop-") === 0 ||
+      String(item.id).indexOf("ticket-") === 0;
+    var isPickup =
+      typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
+    if (isPickup && !isDigital) {
+      unmount("pdp");
+      setFallbackState(mountEl, fallbackEl, false);
+      return Promise.resolve({ mounted: false });
+    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
       subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
@@ -576,6 +589,7 @@
   }
 
   function watchPdp(opts) {
+    lastPdpOpts = opts;
     syncPdp(opts);
     if (pdpObserver) {
       try {
@@ -680,11 +694,15 @@
         : {
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
+            isPickup: buyNowCtx && buyNowCtx.isPickup,
             readBuyNowItem: function (btn) {
               return buyNowMod.readItem(btn, buyNowCtx.startQtyFromAttr);
             },
             buildBuyNowPayload: function (item) {
-              return buyNowMod && buyNowCtx.buildBuyNowPayload(item, { uiMode: "" });
+              return (
+                buyNowMod &&
+                buyNowCtx.buildBuyNowPayload(item, { uiMode: "", includePickup: false })
+              );
             },
             onError: function (btn, msg) {
               buyNowMod.showError(btn, msg, buyNowCtx);
@@ -705,6 +723,7 @@
       mountEl: mountEl,
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
+      isPickup: cfg.isPickup,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,
       onError: function (msg) {
