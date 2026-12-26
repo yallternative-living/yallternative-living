@@ -14,8 +14,8 @@
   function qs(s) {
     return document.querySelector(s);
   }
-  function qsa(s) {
-    return document.querySelectorAll(s);
+  function qsa(s, r) {
+    return Array.from((r || document).querySelectorAll(s));
   }
   function compareAscii(a, b) {
     var la = String(a || "").toLowerCase();
