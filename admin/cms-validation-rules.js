@@ -544,6 +544,19 @@
     return issues;
   }
 
+  function getDraftProduct(ctx, productId) {
+    if (
+      !ctx ||
+      !ctx.draftProductsById ||
+      typeof ctx.draftProductsById !== "object" ||
+      !productId ||
+      !Object.prototype.hasOwnProperty.call(ctx.draftProductsById, productId)
+    ) {
+      return null;
+    }
+    return ctx.draftProductsById[productId] || null;
+  }
+
   /**
    * Rule 11: pairsWith self-pairing, valid product IDs, and optional ritualTitle.
    * Both pairsWith and ritualTitle are optional (required: false in admin/config.yml)
@@ -595,16 +608,39 @@
               )
             );
           } else if (ctx.productsById && !ctx.productsById[pairedId]) {
-            issues.push(
-              makeIssue(
-                "pairs-with-unknown-id",
-                ctx.liveDataUnavailable ? "warning" : "error",
-                "Pairs well with",
-                "pairsWith." + i,
-                "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
-                "Remove '" + pairedId + "' and select an existing product."
-              )
-            );
+            var draftPaired = getDraftProduct(ctx, pairedId);
+            if (draftPaired) {
+              var draftPairedLabel = draftPaired.name || pairedId;
+              issues.push(
+                makeIssue(
+                  "pairs-with-draft-product",
+                  "warning",
+                  "Pairs well with",
+                  "pairsWith." + i,
+                  "Product '" +
+                    id +
+                    "' pairsWith references '" +
+                    draftPairedLabel +
+                    "' (" +
+                    pairedId +
+                    "), which is currently saved as a draft.",
+                  "The live storefront pauses this pairing automatically while '" +
+                    draftPairedLabel +
+                    "' is a draft — keep this selection so it restores automatically when you publish it again."
+                )
+              );
+            } else {
+              issues.push(
+                makeIssue(
+                  "pairs-with-unknown-id",
+                  ctx.liveDataUnavailable ? "warning" : "error",
+                  "Pairs well with",
+                  "pairsWith." + i,
+                  "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
+                  "Remove '" + pairedId + "' and select an existing product."
+                )
+              );
+            }
           }
         }
       }
@@ -1400,20 +1436,51 @@
           return !productsMap[pid];
         });
         if (missingIds.length) {
-          issues.push(
-            makeIssue(
-              "bundle-dangling-product",
-              ctx.liveDataUnavailable ? "warning" : "error",
-              'Bundle "' + label + '" -> Products in this bundle',
-              pathPrefix + ".productIds",
-              'Bundle "' +
-                label +
-                '" references unknown product id(s): ' +
-                missingIds.join(", ") +
-                ".",
-              "Remove the deleted product(s) and select active products."
-            )
-          );
+          var draftedIds = [];
+          var unknownIds = [];
+          for (var m = 0; m < missingIds.length; m++) {
+            if (getDraftProduct(ctx, missingIds[m])) {
+              draftedIds.push(missingIds[m]);
+            } else {
+              unknownIds.push(missingIds[m]);
+            }
+          }
+          if (unknownIds.length) {
+            issues.push(
+              makeIssue(
+                "bundle-dangling-product",
+                ctx.liveDataUnavailable ? "warning" : "error",
+                'Bundle "' + label + '" -> Products in this bundle',
+                pathPrefix + ".productIds",
+                'Bundle "' +
+                  label +
+                  '" references unknown product id(s): ' +
+                  unknownIds.join(", ") +
+                  ".",
+                "Remove the deleted product(s) and select active products."
+              )
+            );
+          }
+          if (draftedIds.length) {
+            var draftedLabels = draftedIds.map(function (pid) {
+              var draftEntry = getDraftProduct(ctx, pid);
+              return draftEntry && draftEntry.name ? draftEntry.name + " (" + pid + ")" : pid;
+            });
+            issues.push(
+              makeIssue(
+                "bundle-draft-product",
+                "warning",
+                'Bundle "' + label + '" -> Products in this bundle',
+                pathPrefix + ".productIds",
+                'Bundle "' +
+                  label +
+                  '" includes drafted product(s): ' +
+                  draftedLabels.join(", ") +
+                  ".",
+                "The live storefront pauses this gift set automatically while those product(s) are saved as drafts — keep this selection to auto-restore the set when you publish them again."
+              )
+            );
+          }
         } else {
           var pricing = bundlePricing(b, productsMap);
           if (pricing) {
@@ -1508,20 +1575,43 @@
     if (!post || typeof post !== "object") return issues;
     var ctx = context || {};
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
-      issues.push(
-        makeIssue(
-          "journal-dangling-product",
-          ctx.liveDataUnavailable ? "warning" : "error",
-          "Featured product",
-          "featuredProductId",
-          "Journal post '" +
-            (post.id || post.title || "(untitled)") +
-            "' has featuredProductId '" +
-            post.featuredProductId +
-            "', which is not a product in products.json.",
-          "Pick an existing product in Featured product, or clear the field."
-        )
-      );
+      var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
+      if (draftFeatured) {
+        var draftFeaturedLabel = draftFeatured.name || post.featuredProductId;
+        issues.push(
+          makeIssue(
+            "journal-draft-product",
+            "warning",
+            "Featured product",
+            "featuredProductId",
+            "Journal post '" +
+              (post.id || post.title || "(untitled)") +
+              "' features '" +
+              draftFeaturedLabel +
+              "' (" +
+              post.featuredProductId +
+              "), which is currently saved as a draft.",
+            "The live storefront pauses this featured product link automatically while '" +
+              draftFeaturedLabel +
+              "' is a draft — keep this selection so it restores automatically when you publish it again."
+          )
+        );
+      } else {
+        issues.push(
+          makeIssue(
+            "journal-dangling-product",
+            ctx.liveDataUnavailable ? "warning" : "error",
+            "Featured product",
+            "featuredProductId",
+            "Journal post '" +
+              (post.id || post.title || "(untitled)") +
+              "' has featuredProductId '" +
+              post.featuredProductId +
+              "', which is not a product in products.json.",
+            "Pick an existing product in Featured product, or clear the field."
+          )
+        );
+      }
     }
     return issues;
   }
@@ -1549,11 +1639,13 @@
 
     var ctx = context || {};
     var pMap = ctx.productsById || {};
+    var dMap = ctx.draftProductsById || {};
     var cMap = ctx.categoriesById || {};
     var bMap = ctx.bundlesById || {};
     var vMap = ctx.concernsById || {};
     var refSeverity = ctx.liveDataUnavailable ? "warning" : "error";
-    var hasProducts = Object.keys(pMap).length > 0 || Object.keys(bMap).length > 0;
+    var hasProducts =
+      Object.keys(pMap).length > 0 || Object.keys(bMap).length > 0 || Object.keys(dMap).length > 0;
     var hasBundles = Object.keys(bMap).length > 0;
     var hasCategories = Object.keys(cMap).length > 0;
     var hasConcerns = Object.keys(vMap).length > 0;
@@ -1607,22 +1699,47 @@
           for (var rp = 0; rp < opt.recommendedProductIds.length; rp++) {
             var pid = opt.recommendedProductIds[rp];
             if (!pMap[pid] && !bMap[pid]) {
-              issues.push(
-                makeIssue(
-                  "quiz-dangling-product",
-                  refSeverity,
-                  "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended products",
-                  optPath + ".recommendedProductIds",
-                  "Quiz option '" +
-                    (opt.value || optIdx) +
-                    "' in question '" +
-                    (q.id || qIdx) +
-                    "' references unknown product/bundle ID: '" +
-                    pid +
-                    "'.",
-                  "Remove '" + pid + "' and pick an existing product."
-                )
-              );
+              var draftQuizProd = getDraftProduct(ctx, pid);
+              if (draftQuizProd) {
+                var draftQuizLabel = draftQuizProd.name || pid;
+                issues.push(
+                  makeIssue(
+                    "quiz-draft-product",
+                    "warning",
+                    "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended products",
+                    optPath + ".recommendedProductIds",
+                    "Quiz option '" +
+                      (opt.value || optIdx) +
+                      "' in question '" +
+                      (q.id || qIdx) +
+                      "' recommends '" +
+                      draftQuizLabel +
+                      "' (" +
+                      pid +
+                      "), which is currently saved as a draft.",
+                    "The live storefront pauses this recommendation automatically while '" +
+                      draftQuizLabel +
+                      "' is a draft — keep this selection so it restores automatically when you publish it again."
+                  )
+                );
+              } else {
+                issues.push(
+                  makeIssue(
+                    "quiz-dangling-product",
+                    refSeverity,
+                    "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended products",
+                    optPath + ".recommendedProductIds",
+                    "Quiz option '" +
+                      (opt.value || optIdx) +
+                      "' in question '" +
+                      (q.id || qIdx) +
+                      "' references unknown product/bundle ID: '" +
+                      pid +
+                      "'.",
+                    "Remove '" + pid + "' and pick an existing product."
+                  )
+                );
+              }
             }
           }
         }
@@ -2427,6 +2544,7 @@
       if (affectedBundles.length) {
         var bundleIssues = validateBundles(affectedBundles, {
           productsById: updatedMap,
+          draftProductsById: ctx.draftProductsById,
           liveDataUnavailable: ctx.liveDataUnavailable
         });
         for (var i = 0; i < bundleIssues.length; i++) {
@@ -2460,6 +2578,7 @@
       .concat(
         validateBundles(data.bundles, {
           productsById: ctx.productsById,
+          draftProductsById: ctx.draftProductsById,
           liveDataUnavailable: ctx.liveDataUnavailable,
           includeBundleDiscountWarnings: true
         })
@@ -2493,7 +2612,7 @@
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz"
    * @param {Object} data - Plain JS entry data object
-   * @param {Object} [context] - Optional cross-file context ({ products, productsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
+   * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
   function validateEntry(target, data, context) {
     var issues = [];

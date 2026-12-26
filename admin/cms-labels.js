@@ -2073,9 +2073,23 @@
         : Array.isArray(socialFeedJson)
           ? socialFeedJson
           : [];
+    var draftProductRefsJson = extra.draftProductRefsJson;
+    var draftProducts =
+      draftProductRefsJson && Array.isArray(draftProductRefsJson.drafts)
+        ? draftProductRefsJson.drafts
+        : Array.isArray(draftProductRefsJson)
+          ? draftProductRefsJson
+          : [];
+    var draftProductsById = {};
+    for (var d = 0; d < draftProducts.length; d++) {
+      if (draftProducts[d] && draftProducts[d].id) {
+        draftProductsById[draftProducts[d].id] = draftProducts[d];
+      }
+    }
     return {
       products: products,
       productsById: productsById,
+      draftProductsById: draftProductsById,
       bundles: bundles,
       bundlesById: bundlesById,
       categoriesById: categoriesById,
@@ -2109,17 +2123,17 @@
       return Promise.resolve(cachedValidationContext);
     }
     var anyFailed = false;
-    function fetchJsonSafe(url) {
+    function fetchJsonSafe(url, optional) {
       return fetch(url, { cache: "no-store" })
         .then(function (res) {
           if (!res || !res.ok) {
-            anyFailed = true;
+            if (!optional) anyFailed = true;
             return null;
           }
           return res.json();
         })
         .catch(function () {
-          anyFailed = true;
+          if (!optional) anyFailed = true;
           return null;
         });
     }
@@ -2130,7 +2144,8 @@
       fetchJsonSafe("/assets/data/content.json"),
       fetchJsonSafe("/assets/data/quiz.json"),
       fetchJsonSafe("/assets/data/journal-refs.json"),
-      fetchJsonSafe("/assets/data/social-feed.json")
+      fetchJsonSafe("/assets/data/social-feed.json"),
+      fetchJsonSafe("/assets/data/product-draft-refs.json", true)
     ]).then(function (results) {
       cachedValidationContext = buildValidationContextFromPayloads(
         results[0],
@@ -2141,7 +2156,8 @@
         {
           quizJson: results[4],
           journalRefsJson: results[5],
-          socialFeedJson: results[6]
+          socialFeedJson: results[6],
+          draftProductRefsJson: results[7]
         }
       );
       return cachedValidationContext;

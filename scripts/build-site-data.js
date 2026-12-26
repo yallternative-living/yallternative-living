@@ -605,28 +605,54 @@ function loadCatalog() {
     return readJson("assets/data/products.json");
   }
   const config = readJson("assets/data/catalog-config.json");
-  const products = productFiles
-    .map(function (rel) {
-      const p = readJson(rel);
-      const fileId = path.basename(rel, ".json");
-      if (!p.id) p.id = fileId;
-      validateProductId(p.id, rel);
-      /* The file name is the id the CMS wrote; a JSON body that claims another
-         id would publish a page under a name the catalog config, cart and
-         inventory ledger cannot see. */
-      if (p.id !== fileId) {
-        throw new Error(
-          "[build] " +
-            rel +
-            ": product id " +
-            JSON.stringify(p.id) +
-            " must match the file name (" +
-            fileId +
-            "). Rename the file or fix the id."
-        );
-      }
-      return { product: p, rel: rel };
+  const allEntries = productFiles.map(function (rel) {
+    const p = readJson(rel);
+    const fileId = path.basename(rel, ".json");
+    if (!p.id) p.id = fileId;
+    validateProductId(p.id, rel);
+    /* The file name is the id the CMS wrote; a JSON body that claims another
+       id would publish a page under a name the catalog config, cart and
+       inventory ledger cannot see. */
+    if (p.id !== fileId) {
+      throw new Error(
+        "[build] " +
+          rel +
+          ": product id " +
+          JSON.stringify(p.id) +
+          " must match the file name (" +
+          fileId +
+          "). Rename the file or fix the id."
+      );
+    }
+    return { product: p, rel: rel };
+  });
+  const draftRefs = allEntries
+    .filter(function (entry) {
+      return entry.product.draft === true;
     })
+    .map(function (entry) {
+      return {
+        id: entry.product.id,
+        name: entry.product.name || entry.product.id
+      };
+    })
+    .sort(function (a, b) {
+      return String(a.id).localeCompare(String(b.id));
+    });
+  const draftRefsJson = JSON.stringify({ drafts: draftRefs }, null, 2) + "\n";
+  const draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  const existingDraftRefs = fs.existsSync(draftRefsPath)
+    ? fs.readFileSync(draftRefsPath, "utf8")
+    : "";
+  if (draftRefsJson !== existingDraftRefs) {
+    fs.writeFileSync(draftRefsPath, draftRefsJson, "utf8");
+    console.log(
+      "[build] compiled assets/data/product-draft-refs.json from " +
+        draftRefs.length +
+        " draft product files"
+    );
+  }
+  const products = allEntries
     .filter(function (entry) {
       return entry.product.draft !== true;
     })
