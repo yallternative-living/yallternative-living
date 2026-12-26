@@ -87,7 +87,10 @@ const liveChecks = [
   ["CI workflow parity", docParity.checkCiWorkflowParity],
   ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
   ["Owner alert parity", docParity.checkOwnerAlertParity],
-  ["Development guide parity", docParity.checkDevelopmentGuideParity]
+  ["Development guide parity", docParity.checkDevelopmentGuideParity],
+  ["Gift card ledger RPC parity", docParity.checkGiftCardLedgerRpcParity],
+  ["Gift card deliveries export parity", docParity.checkGiftCardDeliveriesExportParity],
+  ["State layer contract parity", docParity.checkStateLayerContractParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -507,6 +510,215 @@ test("Development guide parity passes on clean fixture and rejects each retired 
   });
 });
 
+test("detects undocumented and stale RPC_METHODS in gift-card-ledger.js vs workers/state/README.md", () => {
+  // Undocumented RPC added to source
+  withTempDir((dir) => {
+    const ledgerPath = copyRel(dir, "workers/state/gift-card-ledger.js");
+    copyRel(dir, "workers/state/README.md");
+    const src = fs.readFileSync(ledgerPath, "utf8");
+    const mutated = src.replace('  "audit"\n]);', '  "audit",\n  "undocumentedRpc"\n]);');
+    assert.notStrictEqual(mutated, src, "RPC_METHODS mutation must apply");
+    fs.writeFileSync(ledgerPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardLedgerRpcParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected RPC parity failure for undocumented method");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-ledger.js") &&
+          f.includes("undocumentedRpc") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, missing RPC, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Stale RPC documented in README
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/gift-card-ledger.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "await card.audit();",
+      "await card.audit();\nawait card.staleRemovedRpc();"
+    );
+    assert.notStrictEqual(mutated, doc, "README RPC mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardLedgerRpcParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected RPC parity failure for stale method");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-ledger.js") &&
+          f.includes("staleRemovedRpc") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, stale RPC, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented and stale exports in gift-card-deliveries.js vs workers/state/README.md", () => {
+  // Undocumented export added to source
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/gift-card-deliveries.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.appendFileSync(srcPath, "\nexport function undocumentedDeliveryHelper() { return true; }\n");
+
+    const c = makeCollector();
+    docParity.checkGiftCardDeliveriesExportParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected export parity failure for undocumented symbol");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-deliveries.js") &&
+          f.includes("undocumentedDeliveryHelper") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, missing export, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Stale export in README
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/gift-card-deliveries.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "`hasPendingCancelRequest`.",
+      "`hasPendingCancelRequest`, `staleRemovedExport`."
+    );
+    assert.notStrictEqual(mutated, doc, "README export mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardDeliveriesExportParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected export parity failure for stale symbol");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-deliveries.js") &&
+          f.includes("staleRemovedExport") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, stale export, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md", () => {
+  const seedStateLayerFixture = (dir) => {
+    copyRel(dir, "docs/STATE-LAYER.md");
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "workers/routes/retention-emails.js");
+  };
+
+  // 1) Reintroduced retired min(applied, refunded) claim
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    fs.appendFileSync(docPath, "\nPartial refunds restore min(applied, refunded).\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale min(applied, refunded) claim");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("min(applied, refunded)") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, stale token, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 2) Missing revokePurchasedGiftCards
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs
+      .readFileSync(docPath, "utf8")
+      .replace(/revokePurchasedGiftCards/g, "removedFn");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when revokePurchasedGiftCards is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("revokePurchasedGiftCards") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, revokePurchasedGiftCards, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 3) Missing 14-day async-payment extend() contract
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs.readFileSync(docPath, "utf8").replace(/extend\(\)/g, "removedMethod()");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when extend() is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("extend()") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, extend(), and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 4) Missing metadata.recovery_cart and storefront fallback
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs
+      .readFileSync(docPath, "utf8")
+      .replace(/metadata\.recovery_cart/g, "metadata.removed_key")
+      .replace(/\/shop\.html\?cart=[^`\s)]*&recovery=1/g, "/removed-fallback");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length >= 2, "expected failures for missing recovery_cart and fallback URL");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/retention-emails.js") &&
+          f.includes("metadata.recovery_cart") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name retention-emails.js, metadata.recovery_cart, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/retention-emails.js") &&
+          f.includes("/shop.html?cart=...&recovery=1") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name retention-emails.js, fallback URL, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -524,7 +736,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 13 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -542,8 +754,11 @@ test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exit
     res.stdout.includes("Worker HTTP route parity") &&
       res.stdout.includes("D1 schema parity") &&
       res.stdout.includes("Owner alert parity") &&
-      res.stdout.includes("Development guide parity"),
-    "expected parity checks in --hygiene-only output"
+      res.stdout.includes("Development guide parity") &&
+      res.stdout.includes("Gift card ledger RPC parity") &&
+      res.stdout.includes("Gift card deliveries export parity") &&
+      res.stdout.includes("State layer contract parity"),
+    "expected all parity checks in --hygiene-only output"
   );
 });
 

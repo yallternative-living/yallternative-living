@@ -29,7 +29,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
 | `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
 | `gift-card-deliveries.js` | D1 (`gift_card_deliveries`) | Scheduled digital gift card delivery queue and self-serve resend tracking (never stores plaintext codes) |
-| `gift-card-ledger.js` | Durable Object (`GiftCardLedger`) | Serialised per-code gift-card balance, 24h holds, commits, releases, and audit |
+| `gift-card-ledger.js` | Durable Object (`GiftCardLedger`) | Serialised per-code gift-card balance, 24h / 14d async holds, commits, releases, voids, and audit |
 | `inventory.js` | D1 (`inventory`, `inventory_holds`) | Live product/option/ticket stock counts, 35m checkout holds, and 14d async holds |
 | `job-state.js` | D1 (`job_state`) | Daily/monthly cron markers (`nyClock`) and transient D1 retry helpers |
 | `loyalty.js` | D1 (`loyalty_ledger`) | Append-only Alt-Points ledger with atomic balance-checked debits |
@@ -80,9 +80,12 @@ const card = giftCardLedger(env, "YALL-GIFT50"); // handles idFromName for you
 await card.issue({ code, initialCents, recipientEmail, source, stripePromoId });
 await card.getBalance(); // { balanceCents, pendingCents, spentCents, ... }
 await card.reserve({ sessionId, cents }); // { reservationId, reservedCents, remainingCents, expiresAt }
+await card.extend({ sessionId, ttlMs }); // { extended, expiresAt?, cents?, reason? } (14d default for async payments)
 await card.commit({ sessionId }); // { committed, alreadyCommitted, cents }
 await card.release({ sessionId, reason }); // { released, reason?, remainingCents? }
 await card.restore({ chargeId, cents }); // { restored, alreadyRestored, balanceCents }
+await card.void({ reason, externalId }); // { voided, alreadyVoided, voidedCents, spentOrPendingCents, ... }
+await card.activeHolds(); // [{ sessionId, cents }, ...] (oldest active holds first)
 await card.history(); // { card, reservations, ledger[] }
 await card.audit(); // { ok, derivedCents, storedCents }
 ```
@@ -93,12 +96,19 @@ await card.audit(); // { ok, derivedCents, storedCents }
 - `reserve` is the whole point: it deducts the hold immediately, so a second tab
   reserving the same card sees the reduced balance. It refuses a second
   reservation for the same session, and refuses when the balance is short.
-- `commit`, `release` and `restore` are **idempotent** — safe under Stripe's
-  at-least-once webhook delivery. `release` on a committed reservation is a
-  no-op that reports `reason: "committed"`; it never un-charges an order.
-- Reservations expire after 24h (a Stripe session's maximum life) via
-  `ctx.storage.setAlarm`. `reserve` also sweeps stale holds before judging the
-  balance, so a missed alarm can only ever delay a release, never lose money.
+- `commit`, `release`, `restore`, `extend`, and `void` are **idempotent** — safe
+  under Stripe's at-least-once webhook delivery. `release` on a committed
+  reservation is a no-op that reports `reason: "committed"`; it never un-charges
+  an order. `void` zeroes remaining unspent balance on a refunded or disputed
+  purchased card (idempotent per `externalId`). `activeHolds` lists open active
+  reservations oldest-first so checkout can reclaim abandoned holds.
+- Standard reservations expire after 24h (a Stripe session's maximum life) via
+  `ctx.storage.setAlarm`; delayed-notification / async-payment sessions (e.g.,
+  ACH/SEPA) call `extend()` to extend active holds to 14 days
+  (`ASYNC_PAYMENT_HOLD_MS`, capped at 30 days) so the 24h alarm does not credit
+  the card back while payment is still clearing. `reserve` also sweeps stale
+  holds before judging the balance, so a missed alarm can only ever delay a
+  release, never lose money.
 - Errors are `LedgerError` with a stable `.code` (`insufficient_balance`,
   `reservation_exists`, `already_issued`, `not_issued`, …) and an HTTP `.status`.
 
@@ -340,11 +350,15 @@ self-serve resends from `/orders.html`.
 
 - **Key exports:** `MAX_GIFT_CARD_RESENDS` (`5`),
   `GIFT_CARD_RESEND_COOLDOWN_MS` (5m), `GIFT_CARD_RESEND_COOLDOWN_SECONDS`
-  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`), `serializeGiftCardDelivery`,
-  `recordGiftCardDelivery`, `listDueGiftCardDeliveries`,
-  `markGiftCardDeliverySent`, `recordGiftCardDeliveryAttemptFailure`,
-  `listGiftCardDeliveriesForOrders`, `findGiftCardDelivery`,
-  `recordGiftCardResend`, `getSerializedGiftCardDelivery`.
+  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`), `BLOCKED_GIFT_CARD_ORDER_STATUSES`
+  (`refunded`, `disputed`, `disputed_lost`),
+  `evaluateGiftCardDeliveryEligibility`, `withGiftCardDeliveryEligibility`,
+  `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
+  `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
+  `recordGiftCardDeliveryAttemptFailure`, `listGiftCardDeliveriesForOrders`,
+  `findGiftCardDelivery`, `recordGiftCardResend`,
+  `getSerializedGiftCardDelivery`, `cancelScheduledGiftCardDeliveries`,
+  `hasPendingCancelRequest`.
 - **Contract:** Plaintext gift card codes are **never** stored in D1 or returned
   by any function in this module — codes are re-derived on demand via
   `deriveGiftCardCode(sessionId, unitKey, env.STRIPE_WEBHOOK_SECRET)`. Kept
@@ -352,7 +366,12 @@ self-serve resends from `/orders.html`.
   are transactional and must never be blocked by marketing opt-outs.
   `recordGiftCardDelivery` is idempotent (`INSERT OR IGNORE`); cron failures
   increment `attempts` and flip to `failed` at `MAX_DELIVERY_ATTEMPTS`;
-  self-serve resends enforce `MAX_GIFT_CARD_RESENDS` and the 5-minute cooldown.
+  self-serve resends enforce `MAX_GIFT_CARD_RESENDS`, the 5-minute cooldown,
+  blocked order statuses (`refunded`, `disputed`, `disputed_lost`) and pending
+  `cancel_order` holds (`409`), and require `confirm_early_send: true` for early
+  "Send now" requests on scheduled cards (`400 confirm_early_send_required`).
+  `cancelScheduledGiftCardDeliveries` cancels scheduled or failed deliveries on
+  refunded or disputed orders.
 
 ## `restock-signups.js` — D1, back-in-stock notifications
 
@@ -460,7 +479,11 @@ Wraps `site-fetch.js` for non-money-path callers (retention, alerts, Square
 sync, `/api/inventory`) to read `products.json`, `content.json`, and
 `events.json` (including workshop tickets via `tickets.js`).
 
-- **Key exports:** `DEFAULT_POINTS_PER_DOLLAR` (`1`), `loadSiteJson`,
-  `loadProductIndex`, `loadSiteSettings`, `loadPointsPerDollar`, `loadEvents`.
+- **Key exports:** `DEFAULT_POINTS_PER_DOLLAR` (`1`),
+  `DEFAULT_LOYALTY_POINTS_NAME` (`"Alt-Points"`),
+  `DEFAULT_LOYALTY_POINTS_SINGULAR` (`"Alt-Point"`),
+  `DEFAULT_LOYALTY_BADGE_EMOJI` (`"★"`), `loadSiteJson`, `loadProductIndex`,
+  `loadSiteSettings`, `normalizeLoyaltyConfig`, `loadLoyaltyConfig`,
+  `loadPointsPerDollar`, `loadEvents`.
 - **Contract:** Degrades gracefully to empty indexes or documented defaults on
   fetch errors so a static-origin blip never blocks webhooks or cron jobs.

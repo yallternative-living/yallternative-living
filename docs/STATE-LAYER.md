@@ -144,8 +144,9 @@ shares these architectural guarantees:
 
 - **Envelope and CORS:** JSON API endpoints return `Cache-Control: no-store`
   (public feeds `/api/catalog.json` and `/api/merchant-feed.xml` send public
-  cache headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
-  `GET /api/birthday-club/confirm` render HTML). CORS is restricted to the apex
+  cache headers, and `/api/gift-note`, `GET/POST /api/unsubscribe` (for HTML
+  preference-center form submissions), and `GET /api/birthday-club/confirm`
+  render HTML). CORS is restricted to the apex
   and `www` origins with `Vary: Origin`, `OPTIONS` answers 204 preflight, and
   unknown paths return a JSON 404.
 - **Proxy path normalization:** Netlify proxies `/api/*` to the Worker with
@@ -194,9 +195,9 @@ authorised by it.
 | `checkout.session.completed`, order used a card  | `commit({sessionId})` from `session.metadata.gift_card_redeemed_code`, then a balance-update email. Idempotent.                                                                                                                                                                                                                                                                     |
 | `checkout.session.completed`, order bought cards | for each `gift_card_N_*` group expanded by `_qty`: derive the code, `issue(...)`, email recipient and buyer.                                                                                                                                                                                                                                                                        |
 | `checkout.session.expired`                       | `release({sessionId, reason:"session_expired"})` and delete the ephemeral coupon.                                                                                                                                                                                                                                                                                                   |
-| `charge.refunded`                                | find the session by `payment_intent`, `restore` `min(applied, refunded)` minus whatever is already restored for that charge.                                                                                                                                                                                                                                                        |
+| `charge.refunded`                                | find the session (or Express PaymentIntent) by `payment_intent`. **Partial refunds restore `0` cents** (`restoredCents: 0`, no-op for gift cards). **Full refunds only** trigger `revokePurchasedGiftCards` (cancelling scheduled/failed deliveries and voiding remaining unspent balance on purchased cards) and restore applied redemptions (skipping `session.recovered_from` sessions, minus any amount already restored for that charge). |
 | Every webhook, before anything else              | `claimEvent(db, event.id, event.type)` → work → `markEventDone`; `releaseEvent` in the catch. Each sub-step has its own try/catch, so one failure cannot block the others (H-9).                                                                                                                                                                                                    |
-| A 24h-old unpaid session                         | the Durable Object's alarm releases the hold by itself.                                                                                                                                                                                                                                                                                                                             |
+| Unpaid session / async-payment hold              | standard holds expire after 24h via the Durable Object's alarm; delayed-notification / async-payment sessions (e.g., ACH/SEPA) extend active holds to 14 days (`ASYNC_PAYMENT_HOLD_MS`) via `extend()` so the 24h alarm cannot release the balance while payment is still clearing. |
 
 **Stripe promotion codes are out of the gift-card path entirely.** There is no
 rollover, no per-card promotion code, and the webhook never inspects
@@ -303,11 +304,11 @@ volume, and the template says "good, bad, or 'it's fine, I guess'" on purpose.
 
 | Trigger                                                      | What happens                                                                                                                                                                          |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/checkout` creates a session                             | `after_expiration[recovery][enabled]=true`, `consent_collection[promotions]=auto`, `consent_collection[terms_of_service]=required` + linked terms text, and `retention_product_ids` / `retention_categories` in metadata |
+| `/api/checkout` creates a session                             | enables Stripe hosted recovery (`after_expiration[recovery][enabled]=true`, `allow_promotion_codes=true`) **only** when all six conditions hold: not embedded (`!isEmbedded`), no tracked inventory holds (`!checkoutHolds.length`), no workshop ticket line (`!cartHasTicketLine`), not local pickup (`!isPickup`), no purchased gift-card line (`!cartHasGiftCardLine`), and no redeemed gift-card code (`rawGiftCardListPrecheck.length === 0`); when tracked inventory holds exist (and none of the gift-card/ticket/pickup exclusions apply), writes `metadata.recovery_cart` for storefront recovery instead. Also sets `consent_collection[promotions]=auto`, `consent_collection[terms_of_service]=required` + linked terms text, and `retention_product_ids` / `retention_categories` in metadata |
 | `checkout.session.completed`                                  | one `order_signals` row; queue "how to use your …" and a review request, both counted from DISPATCH, assumed 3 days out, then +4 days (CMS-adjustable) and +7 days (apparel, gift cards) or +12 days (everything else, mixed orders included). A gift-card-only order assumes no dispatch delay |
 | cron, hourly (`runShipNoticeSweep`)                          | list the last 45 days of PaymentIntents; for each one whose `fulfillment_status` reads shipped and is not yet in `order_emails`, send the ship notice, then re-anchor both queued rows on the real dispatch moment. No Stripe event fires for a metadata edit |
 | `checkout.session.completed`                                  | credit points on `amount_subtotal` (goods, not postage) at the CMS rate, keyed on the order id; if the balance reaches `LOYALTY_REDEEM_THRESHOLD`, debit it atomically, mint a single-use code and queue the email |
-| `checkout.session.expired`                                    | queue the recovery email at +45 minutes, **only** with a recovery URL, an address AND `consent.promotions === "opt_in"`                                                              |
+| `checkout.session.expired`                                    | queue the recovery email at +45 minutes using Stripe's hosted recovery URL when present, or falling back to `${SITE_ORIGIN}/shop.html?cart=<recovery_cart>&recovery=1` from `metadata.recovery_cart` — **only** with a valid HTTPS recovery URL, an address, AND `consent.promotions === "opt_in"` |
 | cron, 9am America/New_York                                    | mint and queue a single-use $5 code for every `birthday_club` member whose `MM-DD` is today, idempotent per member per year                                                            |
 | `GET/POST /api/unsubscribe`                                   | `GET` renders a JS-free 4-topic preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus a global opt-out button without mutating D1; `POST` saves per-topic choices or records a global opt-out in `email_suppression` (also supporting RFC 8058 one-click); suppressed topics/addresses are skipped at send time, not retried |
 
@@ -635,7 +636,11 @@ Neither can be checked from the repository.
   theoretical._ A card's Durable Object is addressed by its code, so reissuing a
   card under a new code does not carry its balance across. Codes are immutable
   today and nothing reissues them.
-- **What happens to a hold nobody resolves?** _Answered._ The object's alarm
-  releases anything older than 24 hours, which is a Stripe session's maximum
-  life. `checkout.session.expired` normally gets there first; the alarm is the
-  backstop for an event that never arrives.
+- **What happens to a hold nobody resolves?** _Answered._ Standard checkout
+  holds expire after 24 hours (a Stripe session's maximum life) via the Durable
+  Object's alarm; `checkout.session.expired` normally gets there first and the
+  alarm is the backstop for an event that never arrives. For delayed-notification
+  / async-payment methods (e.g., ACH or SEPA), `stripe-webhook.js` calls
+  `extend()` to stretch the active hold to 14 days (`ASYNC_PAYMENT_HOLD_MS`) so
+  the balance cannot be released and double-spent while payment is still
+  clearing.

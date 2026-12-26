@@ -1696,7 +1696,293 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all ten zero-dependency code-to-documentation parity checks.
+ * 11. Gift card ledger RPC parity: every method in `RPC_METHODS` in
+ *     `workers/state/gift-card-ledger.js` vs the `gift-card-ledger.js` API
+ *     snippet in `workers/state/README.md`.
+ */
+function checkGiftCardLedgerRpcParity(root, { ok, fail }) {
+  const srcPath = "workers/state/gift-card-ledger.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const rpcDecl = /\bconst\s+RPC_METHODS\s*=\s*new\s+Set\s*\(\s*\[/.exec(cleanSrc);
+  if (!rpcDecl) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate RPC_METHODS Set in ${srcPath}`
+    );
+    return;
+  }
+  const bracketIdx = rpcDecl.index + rpcDecl[0].length - 1;
+  const block = extractBalancedBlock(cleanSrc, bracketIdx, "[", "]");
+  if (!block) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not extract RPC_METHODS array body in ${srcPath}`
+    );
+    return;
+  }
+
+  const liveMethods = new Set();
+  const strRe = /["']([A-Za-z_$][A-Za-z0-9_$]*)["']/g;
+  let m;
+  while ((m = strRe.exec(block)) !== null) {
+    liveMethods.add(m[1]);
+  }
+  if (liveMethods.size === 0) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `extracted 0 RPC_METHODS from ${srcPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `gift-card-ledger\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`gift-card-ledger.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+  const codeBlockMatch = /```js\b[\s\S]*?```/.exec(section);
+  if (!codeBlockMatch) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `could not locate js API snippet in \`gift-card-ledger.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const docMethods = new Set();
+  const callRe = /\bcard\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+  while ((m = callRe.exec(codeBlockMatch[0])) !== null) {
+    docMethods.add(m[1]);
+  }
+  if (docMethods.size === 0) {
+    fail(
+      `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented card.<method>() calls in ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveMethods].filter((k) => !docMethods.has(k)).sort();
+  const staleInDoc = [...docMethods].filter((k) => !liveMethods.has(k)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Gift card ledger RPC parity (${srcPath} -> ${docPath})`,
+        `undocumented RPC method(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Gift card ledger RPC parity (${docPath} -> ${srcPath})`,
+        `stale RPC method(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Gift card ledger RPC parity: all ${liveMethods.size} RPC_METHODS in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 12. Gift card deliveries export parity: every exported symbol in
+ *     `workers/state/gift-card-deliveries.js` vs the `Key exports` list in
+ *     `workers/state/README.md`.
+ */
+function checkGiftCardDeliveriesExportParity(root, { ok, fail }) {
+  const srcPath = "workers/state/gift-card-deliveries.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const liveExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanSrc)) !== null) {
+    liveExports.add(m[1]);
+  }
+  if (liveExports.size === 0) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `extracted 0 exported symbols from ${srcPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `gift-card-deliveries\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`gift-card-deliveries.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+  const keyExportsMatch = /- \*\*Key exports:\*\*([\s\S]*?)(?:\n- \*\*|\n\n|$)/.exec(section);
+  if (!keyExportsMatch) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `could not locate \`Key exports\` list in \`gift-card-deliveries.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const strippedExportsText = keyExportsMatch[1].replace(/\([^)]*\)/g, "");
+  const docExports = new Set();
+  const tokenRe = /`([A-Za-z_$][A-Za-z0-9_$]*)`/g;
+  while ((m = tokenRe.exec(strippedExportsText)) !== null) {
+    docExports.add(m[1]);
+  }
+  if (docExports.size === 0) {
+    fail(
+      `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented exports from \`gift-card-deliveries.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const missingInDoc = [...liveExports].filter((k) => !docExports.has(k)).sort();
+  const staleInDoc = [...docExports].filter((k) => !liveExports.has(k)).sort();
+
+  if (missingInDoc.length || staleInDoc.length) {
+    if (missingInDoc.length) {
+      fail(
+        `Gift card deliveries export parity (${srcPath} -> ${docPath})`,
+        `undocumented export(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+      );
+    }
+    if (staleInDoc.length) {
+      fail(
+        `Gift card deliveries export parity (${docPath} -> ${srcPath})`,
+        `stale export(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+      );
+    }
+    return;
+  }
+
+  ok(
+    `Gift card deliveries export parity: all ${liveExports.size} exports in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 13. State layer refund, async-hold, and cart-recovery contract parity:
+ *     verifies `docs/STATE-LAYER.md` against `workers/routes/stripe-webhook.js`
+ *     and `workers/routes/retention-emails.js`.
+ */
+function checkStateLayerContractParity(root, { ok, fail }) {
+  const docPath = "docs/STATE-LAYER.md";
+  const webhookPath = "workers/routes/stripe-webhook.js";
+  const retentionEmailsPath = "workers/routes/retention-emails.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const webhookSrc = readRel(root, webhookPath, { fail });
+  const retentionEmailsSrc = readRel(root, retentionEmailsPath, { fail });
+  if (doc === null || webhookSrc === null || retentionEmailsSrc === null) return;
+
+  // Non-vacuous source contract assertions before scanning docs/STATE-LAYER.md.
+  if (
+    !/\bfullyRefunded\b/.test(webhookSrc) ||
+    !/restoredCents\s*:\s*0\b/.test(webhookSrc) ||
+    !/\brevokePurchasedGiftCards\s*\(/.test(webhookSrc)
+  ) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `could not locate fullyRefunded / restoredCents: 0 / revokePurchasedGiftCards contract in ${webhookPath}`
+    );
+    return;
+  }
+  if (!/\.extend\s*\([\s\S]{0,160}ASYNC_PAYMENT_HOLD_MS/.test(webhookSrc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `could not locate async-payment extend() / ASYNC_PAYMENT_HOLD_MS contract in ${webhookPath}`
+    );
+    return;
+  }
+  if (
+    !/session\.metadata\.recovery_cart\b/.test(retentionEmailsSrc) ||
+    !/\/shop\.html\?cart=/.test(retentionEmailsSrc) ||
+    !/&recovery=1\b/.test(retentionEmailsSrc)
+  ) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `could not locate session.metadata.recovery_cart / /shop.html?cart=...&recovery=1 contract in ${retentionEmailsPath}`
+    );
+    return;
+  }
+
+  let foundFailure = false;
+
+  // 1) Refund contract: reject retired min(applied, refunded) claim and require full-refund / 0-cent partial-refund rules.
+  const staleMinRefundMatch = /min\s*\(\s*applied\s*,\s*refunded\s*\)/i.exec(doc);
+  if (staleMinRefundMatch) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `stale refund claim "${staleMinRefundMatch[0]}" in ${docPath} contradicts partial-refund restoredCents: 0 in ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\brevokePurchasedGiftCards\b/.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing token "revokePurchasedGiftCards" in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/partial\s+refunds?\s+restore\s+`?0`?\s+cents/i.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing partial-refund "0 cents" rule in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 2) Async-payment hold contract: require 14-day extension via extend().
+  if (!/\b14\s*days?\b/i.test(doc) || !/\bextend\(\)/.test(doc)) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      `missing 14-day async-payment hold "extend()" contract in ${docPath} required by ${webhookPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 3) Recovery contract: require metadata.recovery_cart and /shop.html?cart=...&recovery=1 fallback.
+  if (!/\bmetadata\.recovery_cart\b/.test(doc)) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `missing token "metadata.recovery_cart" in ${docPath} required by ${retentionEmailsPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\/shop\.html\?cart=[^`\s)]*&recovery=1/.test(doc)) {
+    fail(
+      `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
+      `missing token "/shop.html?cart=...&recovery=1" fallback in ${docPath} required by ${retentionEmailsPath}`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `State layer contract parity: ${docPath} matches refund, async-hold, and cart-recovery contracts in ${webhookPath} and ${retentionEmailsPath}`
+  );
+}
+
+/**
+ * Runs all thirteen zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -1712,6 +1998,9 @@ function runDocParityChecks(root, reporters) {
   checkBrowserAnalyticsParity(root, reporters);
   checkOwnerAlertParity(root, reporters);
   checkDevelopmentGuideParity(root, reporters);
+  checkGiftCardLedgerRpcParity(root, reporters);
+  checkGiftCardDeliveriesExportParity(root, reporters);
+  checkStateLayerContractParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -1730,6 +2019,9 @@ module.exports = {
   checkBrowserAnalyticsParity,
   checkOwnerAlertParity,
   checkDevelopmentGuideParity,
+  checkGiftCardLedgerRpcParity,
+  checkGiftCardDeliveriesExportParity,
+  checkStateLayerContractParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
