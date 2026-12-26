@@ -18,6 +18,7 @@
   var normalizeGiftCardCode = utils.normalizeGiftCardCode;
   var readJson = utils.readJsonSafely;
   var escapeHtml = utils.escapeHtml;
+  var todayInEastern = utils.todayInEastern;
 
   function say(key, vars, english) {
     var out =
@@ -725,21 +726,14 @@
     });
   }
 
-  function isoLocalDate(dateObj) {
-    var y = dateObj.getFullYear();
-    var m = String(dateObj.getMonth() + 1).padStart(2, "0");
-    var d = String(dateObj.getDate()).padStart(2, "0");
-    return y + "-" + m + "-" + d;
+  function deliverOnBounds(now) {
+    var min = todayInEastern(now);
+    var p = min.split("-");
+    var max = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 365)).toISOString().slice(0, 10);
+    return { min: min, max: max };
   }
 
-  function deliverOnBounds() {
-    var now = new Date();
-    var minDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    var maxDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 365);
-    return { min: isoLocalDate(minDate), max: isoLocalDate(maxDate) };
-  }
-
-  function validateDeliverOnInput(raw) {
+  function validateDeliverOnInput(raw, now) {
     var val = String(raw || "").trim();
     if (!val) return "";
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
@@ -757,7 +751,7 @@
     ) {
       return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
     }
-    var bounds = deliverOnBounds();
+    var bounds = deliverOnBounds(now);
     if (val < bounds.min) {
       return say("gift.pastDeliverOn", null, "Send date cannot be in the past.");
     }
@@ -771,11 +765,19 @@
     return "";
   }
 
-  if (giftDeliverOn) {
+  function refreshDeliverOnBounds() {
     var bounds = deliverOnBounds();
-    giftDeliverOn.setAttribute("min", bounds.min);
-    giftDeliverOn.setAttribute("max", bounds.max);
+    if (giftDeliverOn) {
+      giftDeliverOn.setAttribute("min", bounds.min);
+      giftDeliverOn.setAttribute("max", bounds.max);
+    }
+    return bounds;
+  }
+
+  if (giftDeliverOn) {
+    refreshDeliverOnBounds();
     var syncDeliverOn = function () {
+      refreshDeliverOnBounds();
       var err = document.getElementById("giftDeliverOnError");
       if (err) err.hidden = true;
       giftDeliverOn.removeAttribute("aria-invalid");
@@ -786,6 +788,7 @@
   }
 
   addGiftCardBtn.addEventListener("click", function (e) {
+    if (giftDeliverOn) refreshDeliverOnBounds();
     if (giftRecipientEmail) {
       addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
     }

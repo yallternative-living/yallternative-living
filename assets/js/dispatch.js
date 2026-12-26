@@ -206,10 +206,49 @@
     };
   }
 
+  function giftDeliverBounds(min) {
+    var p = min.split("-");
+    return {
+      min,
+      max: new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 365)).toISOString().slice(0, 10)
+    };
+  }
+
+  function giftDeliverError(raw, min) {
+    var v = String(raw || "").trim();
+    if (!v) return "";
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (!m || new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) !== v) {
+      return "Please pick a valid send date.";
+    }
+    var b = giftDeliverBounds(min);
+    if (v < b.min) return "Send date passed (ET). Pick a new date or Send now.";
+    if (v > b.max) return "Max 365 days ahead (ET).";
+    return "";
+  }
+
+  function giftDeliverHtml(val, key, idx, min, esc) {
+    var b = giftDeliverBounds(min),
+      err = giftDeliverError(val, min),
+      k = esc(key),
+      c = "yl-cart-deliver",
+      id = "yl-d-" + idx;
+    return (
+      `<div class="${c}${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">Send on (ET)</label>` +
+      `<div class="${c}-row"><input type="date" id="${id}" class="${c}-input" data-cart-action="deliver-date" data-key="${k}" value="${esc(val)}" min="${b.min}" max="${b.max}"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}>` +
+      `<button type="button" class="${c}-now" data-cart-action="deliver-now" data-key="${k}">Send now</button></div>` +
+      (err ? `<p class="${c}-alert" id="${id}e" role="alert">${esc(err)}</p>` : "") +
+      "</div>"
+    );
+  }
+
   root.YL_DISPATCH = {
     status: calculateDispatchStatus,
     getPostalHolidays: getPostalHolidays,
-    isBusinessDay: isDispatchBusinessDay
+    isBusinessDay: isDispatchBusinessDay,
+    giftDeliverBounds: giftDeliverBounds,
+    giftDeliverError: giftDeliverError,
+    giftDeliverHtml: giftDeliverHtml
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.YL_DISPATCH;
 })(typeof window !== "undefined" ? window : this);
