@@ -102,7 +102,7 @@
 <main id="main-content">
 
   <div class="hero-frame">
-  <section class="hero tight-hero">
+  <section class="hero tight-hero not-found-hero">
     <div class="container center">
       <span class="eyebrow">404</span>
       <h1>Well, This Trail Went Cold</h1>
@@ -110,15 +110,54 @@
         Whatever you were looking for isn't at this address. Maybe it moved,
         maybe it never existed, maybe a link's just a little rusty.
       </p>
+      <div class="not-found-search">
+        <button type="button" class="not-found-search-trigger" data-action="open-global-search" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
+          <span class="not-found-search-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>Search salves, soaks, FAQ…</span>
+          </span>
+          <kbd class="not-found-search-kbd" aria-hidden="true">&#8984;K</kbd>
+        </button>
+      </div>
+      <div class="not-found-chips" role="group" aria-label="Popular searches">
+        <button type="button" class="search-chip" data-search-query="sleep">Bedtime &amp; Wind-Down</button>
+        <button type="button" class="search-chip" data-search-query="soak">Bath Soaks</button>
+        <button type="button" class="search-chip" data-search-query="dry skin">Dry, Rough Skin</button>
+        <button type="button" class="search-chip" data-search-query="bug spray">Bug Defense</button>
+        <button type="button" class="search-chip" data-search-query="gift card">Gift Cards</button>
+      </div>
       <div class="hero-actions center">
         <a class="btn btn-primary" href="/index.html">Back To Home</a>
         <a class="btn btn-outline" href="/shop.html">Shop The Collection</a>
       </div>
+      <nav class="not-found-links" aria-label="Helpful recovery links">
+        <a href="/shop.html#salves">Salves &amp; Balms</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#soaks">Soaks</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#body">Body &amp; Skin</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/shop.html#apparel">Apparel</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/orders.html">Track Your Orders</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/faq.html">FAQ</a>
+        <span class="not-found-sep" aria-hidden="true">&middot;</span>
+        <a href="/contact.html">Contact</a>
+      </nav>
     </div>
   </section>
   </div>
 
-  <h2 class="sr-only">Site Navigation</h2>
+  <section class="not-found-popular" id="notFoundPopularSection" aria-labelledby="notFoundPopularTitle">
+    <div class="container">
+      <div class="not-found-popular-head">
+        <h2 id="notFoundPopularTitle">Popular Picks</h2>
+        <a class="not-found-view-all" href="/shop.html">View All &rarr;</a>
+      </div>
+      <div id="notFoundPopularGrid" class="grid grid-3 stagger"></div>
+    </div>
+  </section>
 </main>
 <footer class="site-footer">
   <div class="container">

@@ -359,7 +359,27 @@
         <p class="pdp-reviews-summary"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;5.0&quot;}">5.0 out of 5</strong> <span data-i18n-tpl="tpl.pdpReviewsSummaryOther" data-i18n-vars="{&quot;count&quot;:2}">from 2 reviews of this product</span></p>
         <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>
       </div>
-      <div class="grid grid-3 reviews-list">
+      <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 2 reviews: 2 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">2</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
+      <div class="pdp-reviews-controls">
+        <div class="reviews-toolbar">
+          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (2)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" aria-label="5 star, 2 reviews">5★ (2)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button></div>
+          <div class="reviews-select-group">
+            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
+            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
+              <option value="newest">Sort: Newest first</option>
+              <option value="highest">Sort: Highest rated</option>
+              <option value="lowest">Sort: Lowest rated</option>
+              <option value="photos">Sort: With photos first</option>
+            </select>
+          </div>
+        </div>
+        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing 2 reviews</div>
+        <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>
+          <p>No reviews found matching your selected filters.</p>
+          <button type="button" class="btn btn-sm btn-outline" id="pdpReviewsResetBtn">Clear Filters</button>
+        </div>
+      </div>
+      <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="whipped-body-butter">
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" aria-hidden="true">★★★★★</span>
@@ -388,11 +408,11 @@
           <input type="hidden" name="product" id="reviewProductName" value="Y&#39;all Means All Rainbow Whipped Body Butter">
           <div class="form-grid">
             <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>
-            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" required autocomplete="email" placeholder="you@email.com"></div>
+            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>
           </div>
-          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it's fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>
+          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it's fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>
           <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="How did it feel, smell, or hold up?"></textarea></div>
-          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>
+          <div class="field field-wide"><label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>
           <button class="btn btn-primary" type="submit">Submit review</button>
           <div class="form-hp" aria-hidden="true" inert>
             <label for="review_website">Leave this field blank</label>
@@ -645,6 +665,8 @@
   <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>
   <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
   <script src="/assets/js/dispatch.js?v=2.0" defer></script>
+  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>
+  <script src="/assets/js/product-compare.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
   <script src="/assets/js/buy-now.js" defer></script>

@@ -165,7 +165,11 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
         {
           paymentIntent: intentId,
           status: metadata.fulfillment_status,
-          trackingUrl: safeUrl(metadata.tracking_url)
+          trackingUrl: safeUrl(metadata.tracking_url),
+          shippedAt:
+            typeof metadata.shipped_at === "string"
+              ? metadata.shipped_at.trim().slice(0, 40) || null
+              : null
         },
         now
       );

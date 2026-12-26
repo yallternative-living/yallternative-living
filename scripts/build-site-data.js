@@ -5029,41 +5029,56 @@ function buildSiteData() {
       faqCategories.push(cat);
     }
   });
+  const faqCategoryKeyMap = {
+    "Shipping & Markets": "faq.catShippingMarkets",
+    "Returns & Orders": "faq.catReturnsOrders",
+    "Payments & Gift Cards": "faq.catPaymentsGiftCards",
+    "Products & Ingredients": "faq.catProductsIngredients"
+  };
   const faqFilterPillsHtml = [
-    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true">All</button>'
+    '          <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true" data-i18n="shop.all">All</button>'
   ]
     .concat(
       faqCategories.map(function (cat) {
         const escCat = escapeHtml(cat);
+        const catKey = faqCategoryKeyMap[cat];
+        const i18nAttr = catKey ? ' data-i18n="' + catKey + '"' : "";
         return (
           '          <button type="button" class="filter-pill" data-faq-filter="' +
           escCat +
-          '" aria-pressed="false">' +
+          '" aria-pressed="false"' +
+          i18nAttr +
+          ">" +
           escCat +
           "</button>"
         );
       })
     )
     .join("\n");
+  const faqCountTpl = FAQ.length === 1 ? "tpl.faqShowingOne" : "tpl.faqShowing";
   const faqCountLabel =
     "Showing " + FAQ.length + " of " + FAQ.length + (FAQ.length === 1 ? " question" : " questions");
   const faqFiltersHtml =
     '      <div class="faq-filters" id="faqFilters" hidden>\n' +
     '        <div class="faq-filter-search">\n' +
-    '          <label class="sr-only" for="faqSearchInput">Search frequently asked questions</label>\n' +
-    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." autocomplete="off">\n' +
+    '          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
     "        </div>\n" +
-    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic">\n' +
+    '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">\n' +
     faqFilterPillsHtml +
     "\n        </div>\n" +
-    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true">' +
+    '        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="' +
+    faqCountTpl +
+    '" data-i18n-vars="' +
+    i18nVarsAttr({ visible: FAQ.length, total: FAQ.length }) +
+    '">' +
     faqCountLabel +
     "</p>\n" +
     '        <div class="faq-empty" id="faqEmptyState" hidden>\n' +
-    "          <p>No questions match your filter.</p>\n" +
+    '          <p data-i18n="faq.noMatch">No questions match your filter.</p>\n' +
     '          <div class="faq-empty-actions">\n' +
-    '            <button type="button" class="btn btn-outline" id="faqResetBtn">Show all questions</button>\n' +
-    '            <a class="btn btn-primary" href="contact.html">Contact Us</a>\n' +
+    '            <button type="button" class="btn btn-outline" id="faqResetBtn" data-i18n="faq.showAll">Show all questions</button>\n' +
+    '            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Contact Us</a>\n' +
     "          </div>\n" +
     "        </div>\n" +
     "      </div>";
@@ -6878,6 +6893,12 @@ function buildSiteData() {
   }
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
+  /* welcome.html is the post-signup confirmation page, so omit the redundant
+     #footerSignup newsletter card while keeping the rest of the shared footer
+     in sync with assets/data/footer.html. */
+  const FOOTER_SIGNUP_RE =
+    /\n\s*<!-- NEWSLETTER SIGNUP[\s\S]*?<div class="footer-signup[^"]*" id="footerSignup">[\s\S]*?<\/form>\s*<\/div>\s*\n+/;
+  const FOOTER_BLOCK_NO_SIGNUP = FOOTER_BLOCK.replace(FOOTER_SIGNUP_RE, "\n\n");
   const FOOTER_RE = /<footer class="site-footer">[\s\S]*?<\/footer>/;
 
   TOP_PAGES.forEach(function (page) {
@@ -6957,8 +6978,9 @@ function buildSiteData() {
     // Dynamic Schema.org sameAs injection (see injectSameAs).
     html = injectSameAs(html, getActiveSocialUrls(CONTENT.site && CONTENT.site.social));
 
+    const pageFooter = page === "welcome.html" ? FOOTER_BLOCK_NO_SIGNUP : FOOTER_BLOCK;
     const updated = html.replace(FOOTER_RE, function () {
-      return FOOTER_BLOCK;
+      return pageFooter;
     });
     if (updated !== html) writeFile(page, updated);
   });
@@ -8928,9 +8950,88 @@ function renderRitualSectionHtml(
     return "";
   }
 
-  let totalBundlePrice = typeof product.price === "number" ? product.price : 0;
+  function defaultRitualOption(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return null;
+    }
+    return (
+      p.variants.options.find(function (o) {
+        return o && !o.soldOut;
+      }) || null
+    );
+  }
+
+  function ritualEffectivePrice(p) {
+    const base = typeof p.price === "number" ? p.price : 0;
+    const def = defaultRitualOption(p);
+    const delta = def && Number.isFinite(Number(def.priceDelta)) ? Number(def.priceDelta) : 0;
+    return Math.max(0, base + delta);
+  }
+
+  function renderRitualVariantHtml(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return "";
+    }
+    const vName = p.variants.name || "Option";
+    const selectId = "ritual-variant-" + p.id;
+    let firstSelected = false;
+    const optionsHtml = p.variants.options
+      .map(function (o) {
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
+        const deltaSuffix =
+          delta > 0
+            ? " (+" + formatMoney(delta) + ")"
+            : delta < 0
+              ? " (-" + formatMoney(Math.abs(delta)) + ")"
+              : "";
+        let stateAttrs = "";
+        let soldOutSuffix = "";
+        if (o.soldOut) {
+          stateAttrs = " disabled";
+          soldOutSuffix = " \u2014 sold out";
+        } else if (!firstSelected) {
+          firstSelected = true;
+          stateAttrs = " selected";
+        }
+        return (
+          '              <option value="' +
+          escapeHtml(o.label) +
+          '" data-delta="' +
+          delta +
+          '"' +
+          stateAttrs +
+          ">" +
+          escapeHtml(o.label + deltaSuffix + soldOutSuffix) +
+          "</option>"
+        );
+      })
+      .join("\n");
+
+    return (
+      '          <div class="pdp-ritual-variant-wrap">\n' +
+      '            <label class="pdp-ritual-variant-label" for="' +
+      escapeHtml(selectId) +
+      '">' +
+      escapeHtml(vName) +
+      "</label>\n" +
+      '            <select class="pdp-ritual-variant-select" id="' +
+      escapeHtml(selectId) +
+      '" name="ritual_variant_' +
+      escapeHtml(p.id) +
+      '" data-product-id="' +
+      escapeHtml(p.id) +
+      '">\n' +
+      optionsHtml +
+      "\n" +
+      "            </select>\n" +
+      "          </div>\n"
+    );
+  }
+
+  const mainPrice = ritualEffectivePrice(product);
+  let totalBundlePrice = mainPrice;
   pairedProducts.forEach(function (p) {
-    totalBundlePrice += typeof p.price === "number" ? p.price : 0;
+    totalBundlePrice += ritualEffectivePrice(p);
   });
 
   const formattedTotal = formatMoney(totalBundlePrice);
@@ -8947,26 +9048,17 @@ function renderRitualSectionHtml(
 
   // Main product (checked by default, disabled checkbox)
   itemsHtml +=
-    '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-    escapeHtml(product.id) +
-    '" data-product-id="' +
+    '        <div class="pdp-ritual-item is-checked" data-product-id="' +
     escapeHtml(product.id) +
     '">\n' +
-    '          <input type="checkbox" id="ritual-item-' +
-    escapeHtml(product.id) +
-    '" name="ritual_item_' +
-    escapeHtml(product.id) +
-    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-    escapeHtml(product.name) +
-    ' (Current product)" data-price="' +
-    (typeof product.price === "number" ? product.price.toFixed(2) : "0.00") +
-    '">\n' +
-    '          <div class="pdp-ritual-item-thumb">\n' +
+    '          <div class="pdp-ritual-item-body">\n' +
+    '            <div class="pdp-ritual-item-head">\n' +
+    '              <div class="pdp-ritual-item-thumb">\n' +
     /* 54px thumb over the manifest's 480w variant, not the 1400px original
        (live audit 2026-09-02, H-2 -- the bare <img> here and the sticky-bar
        one were the whole reason every product page fetched a full-size JPEG
        it never displayed). */
-    "            " +
+    "                " +
     pictureFromManifest(String(product.image), manifest, {
       alt: "",
       width: 54,
@@ -8975,39 +9067,43 @@ function renderRitualSectionHtml(
       sizes: "54px"
     }) +
     "\n" +
-    "          </div>\n" +
-    '          <div class="pdp-ritual-item-details">\n' +
-    '            <span class="pdp-ritual-item-tag">This Item</span>\n' +
-    '            <span class="pdp-ritual-item-name">' +
+    "              </div>\n" +
+    '              <input type="checkbox" id="ritual-item-' +
+    escapeHtml(product.id) +
+    '" name="ritual_item_' +
+    escapeHtml(product.id) +
+    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
+    escapeHtml(product.name) +
+    ' (Current product)" data-price="' +
+    mainPrice.toFixed(2) +
+    '">\n' +
+    "            </div>\n" +
+    '            <div class="pdp-ritual-item-details">\n' +
+    '              <span class="pdp-ritual-item-tag">This Item</span>\n' +
+    '              <span class="pdp-ritual-item-name">' +
     escapeHtml(product.name) +
     "</span>\n" +
-    '            <span class="pdp-ritual-item-price">' +
-    formatMoney(product.price) +
+    '              <span class="pdp-ritual-item-price">' +
+    formatMoney(mainPrice) +
     "</span>\n" +
+    "            </div>\n" +
     "          </div>\n" +
-    "        </label>\n";
+    renderRitualVariantHtml(product) +
+    "        </div>\n";
 
   // Paired products
   pairedProducts.forEach(function (paired, idx) {
     const pairedCatLabel = catMap[paired.category] || paired.category || "Pairing";
+    const pairedPrice = ritualEffectivePrice(paired);
     itemsHtml +=
       '        <span class="pdp-ritual-plus" aria-hidden="true">+</span>\n' +
-      '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" data-product-id="' +
+      '        <div class="pdp-ritual-item is-checked" data-product-id="' +
       escapeHtml(paired.id) +
       '">\n' +
-      '          <input type="checkbox" id="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" name="ritual_item_' +
-      escapeHtml(paired.id) +
-      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-      escapeHtml(paired.name) +
-      '" data-price="' +
-      (typeof paired.price === "number" ? paired.price.toFixed(2) : "0.00") +
-      '">\n' +
-      '          <div class="pdp-ritual-item-thumb">\n' +
-      "            " +
+      '          <div class="pdp-ritual-item-body">\n' +
+      '            <div class="pdp-ritual-item-head">\n' +
+      '              <div class="pdp-ritual-item-thumb">\n' +
+      "                " +
       pictureFromManifest(String(paired.image), manifest, {
         alt: "",
         width: 54,
@@ -9016,31 +9112,43 @@ function renderRitualSectionHtml(
         sizes: "54px"
       }) +
       "\n" +
-      "          </div>\n" +
-      '          <div class="pdp-ritual-item-details">\n' +
+      "              </div>\n" +
+      '              <input type="checkbox" id="ritual-item-' +
+      escapeHtml(paired.id) +
+      '" name="ritual_item_' +
+      escapeHtml(paired.id) +
+      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
+      escapeHtml(paired.name) +
+      '" data-price="' +
+      pairedPrice.toFixed(2) +
+      '">\n' +
+      "            </div>\n" +
+      '            <div class="pdp-ritual-item-details">\n' +
       /* "Step 2: Body & Skin" -- the step number varies per product, so this
          needs its own template even though {category} (pairedCatLabel) is
          ALSO an ordinary dictionary phrase and gets translated on its own
          merits: renderTemplate() in translator.js runs every substituted var
          back through the normal phrase lookup, so the category comes back
          translated for free. */
-      '            <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
+      '              <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
       i18nVarsAttr({ n: idx + 2, category: pairedCatLabel }) +
       '">Step ' +
       (idx + 2) +
       ": " +
       escapeHtml(pairedCatLabel) +
       "</span>\n" +
-      '            <a href="' +
+      '              <a href="' +
       escapeHtml(paired.id) +
       '.html" class="pdp-ritual-item-name">' +
       escapeHtml(paired.name) +
       "</a>\n" +
-      '            <span class="pdp-ritual-item-price">' +
-      formatMoney(paired.price) +
+      '              <span class="pdp-ritual-item-price">' +
+      formatMoney(pairedPrice) +
       "</span>\n" +
+      "            </div>\n" +
       "          </div>\n" +
-      "        </label>\n";
+      renderRitualVariantHtml(paired) +
+      "        </div>\n";
   });
 
   const unlocksFreeShipping = totalBundlePrice >= 40;
@@ -9252,7 +9360,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     escapeHtml(p.name) +
     "</p>\n" +
     '          <p class="pdp-sticky-price">' +
-    (p.id === "yallternative-gift-card" ? "$10 &ndash; $500" : formatMoney(p.price)) +
+    (p.id === "yallternative-gift-card" ? "$25" : formatMoney(p.price)) +
     "</p>\n" +
     "        </div>\n" +
     (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantWrapHtml) +
@@ -10038,6 +10146,12 @@ function renderPdpReviewsHtml(p, reviews, options) {
           });
         }
       }
+      const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+      const ownerReplyHtml = r.ownerReply
+        ? '            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
+          escapeHtml(r.ownerReply) +
+          "</p></div>\n"
+        : "";
       return (
         '          <article class="quote-card review-card">\n' +
         '            <div class="review-card-top">\n' +
@@ -10047,7 +10161,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '              <span class="sr-only">Rated ' +
         Number(r.rating) +
         " out of 5</span>\n" +
-        (r.verifiedBuyer
+        (isVerified
           ? '              <span class="badge badge-verified">Verified buyer</span>\n'
           : "") +
         "            </div>\n" +
@@ -10061,6 +10175,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
         (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
         "</footer>\n" +
+        ownerReplyHtml +
         "          </article>"
       );
     })
@@ -10100,6 +10215,72 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ? '        <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>\n'
       : "";
 
+  const distHtml =
+    count && !opts.suppressSummary
+      ? '      <div class="pdp-reviews-distribution" id="pdpReviewsDistribution">' +
+        renderReviewsDistributionHtml(mine) +
+        "</div>\n"
+      : "";
+
+  let controlsHtml = "";
+  if (count) {
+    const starCounts = [0, 0, 0, 0, 0];
+    mine.forEach(function (r) {
+      const v = Math.round(clampRating(r && r.rating, 0));
+      if (v >= 1 && v <= 5) starCounts[v - 1]++;
+    });
+    let chipHtml =
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      count +
+      ")</button>";
+    for (let star = 5; star >= 1; star--) {
+      const sc = starCounts[star - 1];
+      chipHtml +=
+        '<button class="filter-pill" type="button" data-rating="' +
+        star +
+        '" aria-pressed="false"' +
+        (sc === 0 ? ' disabled aria-disabled="true"' : "") +
+        ' aria-label="' +
+        star +
+        " star, " +
+        sc +
+        (sc === 1 ? " review" : " reviews") +
+        '">' +
+        star +
+        "★ (" +
+        sc +
+        ")</button>";
+    }
+    chipHtml +=
+      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+
+    controlsHtml =
+      '      <div class="pdp-reviews-controls">\n' +
+      '        <div class="reviews-toolbar">\n' +
+      '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
+      chipHtml +
+      "</div>\n" +
+      '          <div class="reviews-select-group">\n' +
+      '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
+      '            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
+      '              <option value="newest">Sort: Newest first</option>\n' +
+      '              <option value="highest">Sort: Highest rated</option>\n' +
+      '              <option value="lowest">Sort: Lowest rated</option>\n' +
+      '              <option value="photos">Sort: With photos first</option>\n' +
+      "            </select>\n" +
+      "          </div>\n" +
+      "        </div>\n" +
+      '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
+      count +
+      (count === 1 ? " review" : " reviews") +
+      "</div>\n" +
+      '        <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>\n' +
+      "          <p>No reviews found matching your selected filters.</p>\n" +
+      '          <button type="button" class="btn btn-sm btn-outline" id="pdpReviewsResetBtn">Clear Filters</button>\n' +
+      "        </div>\n" +
+      "      </div>\n";
+  }
+
   return (
     '    <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">\n' +
     '      <div class="section-head">\n' +
@@ -10107,7 +10288,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     summary +
     disclosure +
     "      </div>\n" +
-    (count ? '      <div class="grid grid-3 reviews-list">\n' + cards + "\n      </div>\n" : "") +
+    distHtml +
+    controlsHtml +
+    (count
+      ? '      <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="' +
+        escapeHtml(p.id) +
+        '">\n' +
+        cards +
+        "\n      </div>\n"
+      : "") +
     '      <div class="review-form-wrap">\n' +
     /* data-i18n-tpl points translator.js at tpl.writeReviewOf ("Write a
        review of {product}"); the whole-node text matcher could never match
@@ -10129,15 +10318,15 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '">\n' +
     '          <div class="form-grid">\n' +
     '            <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>\n' +
-    '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" required autocomplete="email" placeholder="you@email.com"></div>\n' +
+    '            <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>\n' +
     "          </div>\n" +
-    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="">Select a rating</option><option value="5">★★★★★ (5: loved it)</option><option value="4">★★★★☆ (4: really good)</option><option value="3">★★★☆☆ (3: it\'s fine)</option><option value="2">★★☆☆☆ (2: not great)</option><option value="1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
+    '          <div class="field"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it\'s fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
     (p.id === "yallternative-gift-card"
       ? "How was sending or redeeming your gift card?"
       : "How did it feel, smell, or hold up?") +
     '"></textarea></div>\n' +
-    '          <div class="field field-wide"><label for="review_photos">Photos <small class="muted">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
+    '          <div class="field field-wide"><label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>\n' +
     '          <button class="btn btn-primary" type="submit">Submit review</button>\n' +
     '          <div class="form-hp" aria-hidden="true" inert>\n' +
     '            <label for="review_website">Leave this field blank</label>\n' +
@@ -11008,6 +11197,12 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    ((c.reviews || []).some(function (r) {
+      return r && r.productId === product.id && Number(r.rating) >= 1;
+    })
+      ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
+      : "") +
+    '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +

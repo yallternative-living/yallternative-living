@@ -661,10 +661,64 @@
       "text": "Run a market, fair, or Pride event and want us at your table?",
       "source": "assets/js/main.js",
       "verify": [
-        "Run a market, fair, or Pride event and want us at ",
-        "your table? <a href="
+        "Run a market, fair, or Pride event and want us at your table?"
       ],
-      "note": "eventInviteOrganizerHTML(), rendered under the upcoming events list"
+      "note": "eventInviteOrganizerHTML(), rendered inside the off-season empty card"
+    },
+    {
+      "key": "events.inviteUs",
+      "text": "Invite us",
+      "source": "assets/js/main.js",
+      "verify": [
+        "data-i18n=\"events.inviteUs\">Invite us<"
+      ],
+      "note": "eventInviteOrganizerHTML() mailto link label"
+    },
+    {
+      "key": "events.marketAlertConsent",
+      "text": "One email the day before each market. Unsubscribe any time.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "One email the day before each market. Unsubscribe any time."
+      ],
+      "note": "MARKET_ALERT_CONSENT consent line in eventEmailCaptureHTML()"
+    },
+    {
+      "key": "events.emptyTitle",
+      "text": "Between Market Seasons",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Between Market Seasons"
+      ],
+      "note": "Off-season .event-empty card heading"
+    },
+    {
+      "key": "events.emptyBody",
+      "text": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "No upcoming pop-ups are on the calendar yet.",
+        "send you a quick note before the next one."
+      ],
+      "note": "Off-season .event-empty card body copy"
+    },
+    {
+      "key": "market.error",
+      "text": "That didn't save. Please try again in a moment.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "market.error"
+      ],
+      "note": "initMarketAlertForm() generic error status message"
+    },
+    {
+      "key": "market.saving",
+      "text": "Saving...",
+      "source": "assets/js/main.js",
+      "verify": [
+        "market.saving"
+      ],
+      "note": "initMarketAlertForm() submit button busy label"
     },
     {
       "key": "events.wantNextMarketDate",
@@ -750,7 +804,7 @@
     {
       "key": "journal.comingSoon",
       "text": "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/journal-engine.js",
       "verify": [
         "Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts."
       ],
@@ -2149,7 +2203,7 @@
     {
       "key": "compare.compare",
       "text": "Compare",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Compare"
       ],
@@ -2158,7 +2212,7 @@
     {
       "key": "compare.comparing",
       "text": "Comparing",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Comparing"
       ],
@@ -2167,7 +2221,7 @@
     {
       "key": "compare.full",
       "text": "3 is the most you can compare. Take one out first.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "3 is the most you can compare. Take one out first."
       ],
@@ -2176,7 +2230,7 @@
     {
       "key": "compare.title",
       "text": "Compare Products",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Compare Products"
       ],
@@ -2185,7 +2239,7 @@
     {
       "key": "compare.feature",
       "text": "Feature",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Feature"
       ],
@@ -2194,7 +2248,7 @@
     {
       "key": "compare.price",
       "text": "Price",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Price"
       ],
@@ -2203,7 +2257,7 @@
     {
       "key": "compare.sizes",
       "text": "Size / Variants",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Size / Variants"
       ],
@@ -2212,7 +2266,7 @@
     {
       "key": "compare.ingredients",
       "text": "Key Botanicals & Ingredients",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Key Botanicals & Ingredients"
       ],
@@ -2221,7 +2275,7 @@
     {
       "key": "compare.seePage",
       "text": "See product page",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "See product page"
       ],
@@ -2230,7 +2284,7 @@
     {
       "key": "compare.action",
       "text": "Action",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "Action"
       ],
@@ -2239,7 +2293,7 @@
     {
       "key": "compare.view",
       "text": "View Product",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-compare.js",
       "verify": [
         "View Product"
       ],
@@ -2379,6 +2433,15 @@
         "orders.placedOn"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.shippedOn",
+      "text": "Shipped {date}",
+      "source": "assets/js/order-fulfillment.js",
+      "verify": [
+        "orders.shippedOn"
+      ],
+      "note": "shared fulfillment stepper carrier card"
     },
     {
       "key": "orders.orderNumber",
@@ -3777,6 +3840,1122 @@
         "tpl.ticketHolders"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.changeAddrCity",
+      "text": "City (required)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "City (required)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrLine1",
+      "text": "Street address (required)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Street address (required)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrLine2",
+      "text": "Apt, suite, or unit (optional)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Apt, suite, or unit (optional)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrName",
+      "text": "Recipient name (optional)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Recipient name (optional)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrState",
+      "text": "State (required)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "State (required)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrStateSelect",
+      "text": "Select state",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Select state"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddrZip",
+      "text": "ZIP code (required)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "ZIP code (required)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddressLegend",
+      "text": "Replacement US shipping address",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Replacement US shipping address"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBadgeAddress",
+      "text": "Address update pending",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Address update pending"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBadgeCancel",
+      "text": "Pending cancellation",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Pending cancellation"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBadgeGeneric",
+      "text": "Change request pending",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Change request pending"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeHoldActive",
+      "text": "Hold active ({ref})",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeHoldActive"
+      ],
+      "note": "orders self-service active hold button"
+    },
+    {
+      "key": "orders.changeHoldActiveAria",
+      "text": "Hold active ({ref}) for order {order}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeHoldActiveAria"
+      ],
+      "note": "orders self-service active hold button aria-label"
+    },
+    {
+      "key": "orders.changeHoldActiveGeneric",
+      "text": "Hold active",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeHoldActiveGeneric"
+      ],
+      "note": "orders self-service active hold button fallback"
+    },
+    {
+      "key": "orders.changeBtn",
+      "text": "Cancel or edit address",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Cancel or edit address"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBtnAria",
+      "text": "Cancel or edit address for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeClose",
+      "text": "Close pre-fulfillment request dialog",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Close pre-fulfillment request dialog"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeDialogTitle",
+      "text": "Cancel order or update shipping address",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Cancel order or update shipping address"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeErrCity",
+      "text": "Please enter a city for your updated shipping address.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please enter a city for your updated shipping address."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeErrState",
+      "text": "Please select a US state.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please select a US state."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeErrStreet",
+      "text": "Please enter a street address for your updated shipping address.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please enter a street address for your updated shipping address."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeErrZip",
+      "text": "Please enter a valid 5-digit US ZIP code (or ZIP+4).",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeFailed",
+      "text": "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeNoSession",
+      "text": "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeNotesLabel",
+      "text": "Notes (optional)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Notes (optional)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeNotesPlaceholder",
+      "text": "Anything helpful for our packing desk (for example, wrong scent or missing apartment number).",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeOptAddress",
+      "text": "Update shipping address",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Update shipping address"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeOptCancel",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Cancel order"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changePolicyNote",
+      "text": "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSavedAddress",
+      "text": "Your address update request is on file.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your address update request is on file."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSavedCancel",
+      "text": "Your cancellation request is on file.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your cancellation request is on file."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSavedEmailed",
+      "text": "We've placed a hold flag on your order and emailed this reference to the address on your order.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We've placed a hold flag on your order and emailed this reference to the address on your order."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSavedNoEmail",
+      "text": "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSubmit",
+      "text": "Submit request",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submit request"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeSubmitting",
+      "text": "Submitting request…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submitting request…"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeTypeLabel",
+      "text": "What do you need before your order ships?",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "What do you need before your order ships?"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimCancel",
+      "text": "Cancel",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Cancel"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimClose",
+      "text": "Close claim dialog",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Close claim dialog"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimDamageRule",
+      "text": "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimDialogTitle",
+      "text": "Request exchange or report damage",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Request exchange or report damage"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimDone",
+      "text": "Done",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Done"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimExchangeRule",
+      "text": "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimFailed",
+      "text": "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimHygieneRule",
+      "text": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? ",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? "
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimItemsLabel",
+      "text": "Select items from this order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Select items from this order"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimNoItems",
+      "text": "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimNoSession",
+      "text": "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimNotesLabel",
+      "text": "Details (optional)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Details (optional)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimNotesPlaceholder",
+      "text": "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOptDamaged",
+      "text": "Item arrived broken or damaged (7-day guarantee)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Item arrived broken or damaged (7-day guarantee)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOptExchange",
+      "text": "Exchange unworn apparel or sealed item (14 days)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Exchange unworn apparel or sealed item (14 days)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOptWrong",
+      "text": "Wrong item received (7-day guarantee)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Wrong item received (7-day guarantee)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOver14Days",
+      "text": "Heads up: this order was placed {days} days ago, which may be past the 14-day delivery window.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimOver14Days"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOver7Days",
+      "text": "Heads up: this order was placed {days} days ago. If it arrived more than 7 days ago, include delivery details in your notes or use Need help?.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimOver7Days"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoBadType",
+      "text": "Photos must be JPEG, PNG, or WebP images.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Photos must be JPEG, PNG, or WebP images."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoEmpty",
+      "text": "One of the selected photos is empty.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "One of the selected photos is empty."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoMaxCount",
+      "text": "You can attach up to {max} photos per claim.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimPhotoMaxCount"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoRequired",
+      "text": "Please attach at least one photo of the item and packaging for damaged or wrong-item claims.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please attach at least one photo of the item and packaging for damaged or wrong-item claims."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoTooLarge",
+      "text": "Each photo must be 4 MB or smaller.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Each photo must be 4 MB or smaller."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoTotalTooLarge",
+      "text": "Total photo size must be 10 MB or smaller.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Total photo size must be 10 MB or smaller."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotosHint",
+      "text": "JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Required for broken or wrong items.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Required for broken or wrong items."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotosLabel",
+      "text": "Photos (up to 3)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Photos (up to 3)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotosOptionalLabel",
+      "text": "Photos (optional, up to 3)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Photos (optional, up to 3)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotosRequiredLabel",
+      "text": "Photos of the item & packaging (required, up to 3)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Photos of the item & packaging (required, up to 3)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimQty",
+      "text": "Qty:",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Qty:"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimQtyAria",
+      "text": "Quantity for {name}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimQtyAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimRemovePhoto",
+      "text": "Remove",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Remove"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResExchange",
+      "text": "Exchange",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Exchange"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResRefund",
+      "text": "Refund",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Refund"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResReplacement",
+      "text": "Replacement",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Replacement"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResolutionLabel",
+      "text": "Preferred resolution",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Preferred resolution"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSavedEmailed",
+      "text": "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSavedLead",
+      "text": "Your claim is on file.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Your claim is on file."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSavedNoEmail",
+      "text": "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSelectItem",
+      "text": "Please select at least one item from this order.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Please select at least one item from this order."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimStatusApproved",
+      "text": "Approved",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Approved"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimStatusResolved",
+      "text": "Resolved",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Resolved"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimStatusReview",
+      "text": "Under review",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Under review"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimStatusSubmitted",
+      "text": "Submitted",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submitted"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSubmit",
+      "text": "Submit claim",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submit claim"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimSubmitting",
+      "text": "Submitting claim…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Submitting claim…"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeDamaged",
+      "text": "Damaged item",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Damaged item"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeExchange",
+      "text": "Exchange",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Exchange"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeLabel",
+      "text": "What happened?",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "What happened?"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeWrong",
+      "text": "Wrong item",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Wrong item"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.requestClaim",
+      "text": "Request exchange or report damage",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Request exchange or report damage"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.requestClaimAria",
+      "text": "Request exchange or report damage for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.requestClaimAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "cart.milestoneFreePocketSalve",
+      "text": "Free Pocket Salve",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.milestoneFreePocketSalve",
+        "Free Pocket Salve"
+      ]
+    },
+    {
+      "key": "cart.milestoneFreeShipping",
+      "text": "Free shipping",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.milestoneFreeShipping",
+        "Free shipping"
+      ]
+    },
+    {
+      "key": "cart.optGift",
+      "text": "Gift",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optGift",
+        "Gift"
+      ]
+    },
+    {
+      "key": "cart.optGiftCard",
+      "text": "Gift card",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optGiftCard",
+        "Gift card"
+      ]
+    },
+    {
+      "key": "cart.optionsSub",
+      "text": "Gift card, promo, gift note, pickup, share",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optionsSub",
+        "Gift card, promo, gift note, pickup, share"
+      ]
+    },
+    {
+      "key": "cart.optionsTitle",
+      "text": "Order options & codes",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optionsTitle",
+        "Order options & codes"
+      ]
+    },
+    {
+      "key": "cart.optPickup",
+      "text": "Pickup",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optPickup",
+        "Pickup"
+      ]
+    },
+    {
+      "key": "cart.optPromo",
+      "text": "Promo",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.optPromo",
+        "Promo"
+      ]
+    },
+    {
+      "key": "reviews.aCustomer",
+      "text": "a customer",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.aCustomer",
+        "a customer"
+      ]
+    },
+    {
+      "key": "reviews.customerPhotos",
+      "text": "Customer photos",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.customerPhotos",
+        "Customer photos"
+      ]
+    },
+    {
+      "key": "reviews.photoEmpty",
+      "text": "One of the selected photos is empty.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoEmpty",
+        "One of the selected photos is empty."
+      ]
+    },
+    {
+      "key": "reviews.photoInvalidType",
+      "text": "Photos must be JPEG, PNG, or WebP images.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoInvalidType",
+        "Photos must be JPEG, PNG, or WebP images."
+      ]
+    },
+    {
+      "key": "reviews.photoTooLarge",
+      "text": "Each photo must be 4 MB or smaller.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoTooLarge",
+        "Each photo must be 4 MB or smaller."
+      ]
+    },
+    {
+      "key": "reviews.photoTotalTooLarge",
+      "text": "Total photo size must be 10 MB or smaller.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "reviews.photoTotalTooLarge",
+        "Total photo size must be 10 MB or smaller."
+      ]
+    },
+    {
+      "key": "tpl.cartMilestoneFreeItem",
+      "text": "Free {item}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartMilestoneFreeItem"
+      ]
+    },
+    {
+      "key": "tpl.cartOptGiftCards",
+      "text": "Gift cards ({count})",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartOptGiftCards"
+      ]
+    },
+    {
+      "key": "tpl.faqShowing",
+      "text": "Showing {visible} of {total} questions",
+      "source": "assets/js/faq-filter.js",
+      "verify": [
+        "tpl.faqShowing"
+      ]
+    },
+    {
+      "key": "tpl.faqShowingOne",
+      "text": "Showing {visible} of {total} question",
+      "source": "assets/js/faq-filter.js",
+      "verify": [
+        "tpl.faqShowingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAlt",
+      "text": "Customer photo by {who}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAlt"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltMulti",
+      "text": "Customer photo by {who} ({index} of {total})",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltMulti"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltProd",
+      "text": "Customer photo by {who} of {product}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltProd"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoAltProdMulti",
+      "text": "Customer photo by {who} of {product} ({index} of {total})",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewPhotoAltProdMulti"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoMaxCount",
+      "text": "You can attach up to {max} photos per review.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.reviewPhotoMaxCount"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingOne",
+      "text": "Showing {count} review",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQuery",
+      "text": "Showing {count} reviews matching \"{query}\"",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQuery"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryOne",
+      "text": "Showing {count} review matching \"{query}\"",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryRating",
+      "text": "Showing {count} reviews matching \"{query}\" ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryRating"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingQueryRatingOne",
+      "text": "Showing {count} review matching \"{query}\" ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingQueryRatingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingRating",
+      "text": "Showing {count} reviews ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingRating"
+      ]
+    },
+    {
+      "key": "tpl.reviewsShowingRatingOne",
+      "text": "Showing {count} review ({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsShowingRatingOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewViewPhoto",
+      "text": "View customer photo: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhoto"
+      ]
+    },
+    {
+      "key": "tpl.reviewViewPhotoMulti",
+      "text": "View customer photo {index} of {total}: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhotoMulti"
+      ]
+    },
+    {
+      "key": "wish.close",
+      "text": "Close saved items",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.close",
+        "Close saved items"
+      ]
+    },
+    {
+      "key": "wish.copyPrompt",
+      "text": "Copy your wishlist share link:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.copyPrompt",
+        "Copy your wishlist share link:"
+      ]
+    },
+    {
+      "key": "wish.linkCopied",
+      "text": "Link Copied to Clipboard!",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.linkCopied",
+        "Link Copied to Clipboard!"
+      ]
+    },
+    {
+      "key": "wish.share",
+      "text": "Share Wishlist",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.share",
+        "Share Wishlist"
+      ]
+    },
+    {
+      "key": "wish.storageNote",
+      "text": "Saved items live in this browser only. Tap \"Add to Cart\" on anything above, then check out securely right here.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.storageNote",
+        "Saved items live in this browser only."
+      ]
+    },
+    {
+      "key": "wish.title",
+      "text": "Saved For Later",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.title",
+        "Saved For Later"
+      ]
+    },
+    {
+      "key": "wish.viewCartCheckout",
+      "text": "View Cart & Checkout",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.viewCartCheckout",
+        "View Cart & Checkout"
+      ]
     }
   ]
 }
