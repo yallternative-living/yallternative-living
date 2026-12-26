@@ -1831,6 +1831,7 @@ assert(
 );
 
 const cmsPublishYml = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+const cmsCompileJs = fs.readFileSync(path.join(ROOT, "scripts/cms-compile.js"), "utf8");
 assert(
   !configYmlText.includes("not iPhone .HEIC") && !configYmlText.includes("export it as JPG first"),
   "No manual .HEIC conversion warnings left in admin/config.yml"
@@ -1839,8 +1840,11 @@ assert(
   cmsPublishYml.includes("assets/data/social-feed.json") &&
     cmsPublishYml.includes("*.webp") &&
     !cmsPublishYml.includes("optimize-images.js --check") &&
-    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 2,
-  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and compile steps"
+    !cmsCompileJs.includes("--check") &&
+    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 1 &&
+    cmsPublishYml.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+    cmsCompileJs.includes('"scripts/optimize-images.js"'),
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and shared compile helper"
 );
 const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
 const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;

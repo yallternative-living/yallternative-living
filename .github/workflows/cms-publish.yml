@@ -719,41 +719,13 @@ jobs:
           MERGED_BRANCHES: ${{ steps.merge-cms.outputs.merged_branches }}
         run: |
           set -euo pipefail
-          # Writes a blank workshop id once (the slug already in use), so a later
-          # rename or new date keeps the ticket count and shared links. Carries
-          # forward published ids and seeds fresh ones for reused past workshops
-          # using the events.json from before the merge (origin/main). Committed
-          # below with the build output.
-          echo "Stamping workshop ids..."
-          PREVIOUS_EVENTS=$(mktemp)
           GATE_LOG=$(mktemp)
-          trap 'rm -f "$PREVIOUS_EVENTS" "$GATE_LOG"' EXIT
-          git show origin/main:assets/data/events.json > "$PREVIOUS_EVENTS"
-          node scripts/stamp-workshop-ids.js --previous "$PREVIOUS_EVENTS"
-          rm -f "$PREVIOUS_EVENTS"
+          trap 'rm -f "$GATE_LOG"' EXIT
 
-          echo "Validating media naming and optimizing new images..."
-          node scripts/optimize-images.js
-
-          echo "Stamping product ids..."
-          node scripts/stamp-product-ids.js
-
-          echo "Stamping catalog config ids..."
-          node scripts/stamp-catalog-config-ids.js
-
-          echo "Rebuilding site data and product pages..."
-          node scripts/build-site-data.js
-
-          # A new journal post or product needs its clean-URL redirect in
-          # netlify.toml and synced _headers; without this, qa-check refuses it.
-          echo "Regenerating security headers and clean-URL redirects..."
-          node scripts/build-security-headers.js
-
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "Adding regenerated data files to commit..."
-            git add -A
-            git commit -m "build(data): compile catalog, pages, and sitemap from batched CMS edits"
-          fi
+          # Compiles the merged CMS batch via the shared post-merge compile helper
+          # (workshop/product/catalog IDs, incremental image optimization, site data,
+          # security headers, and clean-URL redirects) and commits generated outputs.
+          node scripts/cms-compile.js --base-head "$BASE_HEAD"
 
           echo "Running fast smoke gate..."
           set +e
