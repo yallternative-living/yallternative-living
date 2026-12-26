@@ -603,12 +603,20 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      shop 11 (7 colour-contrast nodes behind a pseudo-element or an overlap,
      the 3 glyph buttons, and the breadcrumb link over the hero gradient),
      the product page 10 (it has no breadcrumb over a gradient). */
+  /* Re-measured 2026-12-26 after scoping the upsell right-edge fade to
+     .yl-cart-upsell-track::after (top: 2px; bottom: 6px; ~115px tall on
+     multi-variant rows): its 26x115px (~2995px^2) area now exceeds axe-core's
+     25% pseudoSizeThreshold (1760px^2) for the three 160x44px
+     .yl-cart-upsell-variant <select> elements (previously 26x62px = 1612px^2
+     sat just under 1760px^2), adding them to color-contrast incomplete
+     ("due to a pseudo element"). Both themes use --paper on --ink-2 (~14:1
+     contrast); 0 violations. */
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
-  "products/*.html [dark] {cart drawer open @390}": 10,
-  "products/*.html [light] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 10,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 10,
+  "products/*.html [dark] {cart drawer open @390}": 11,
+  "products/*.html [light] {cart drawer open @390}": 11,
+  "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
+  "products/miracle-balm.html [light] {cart drawer open @390}": 11,
   /* Measured on 390x844 with #wishDrawer open and one saved item: 5 nodes in
      both themes (color-contrast including the new .wish-share-btn / variant
      label, label-content-name-mismatch on the × close glyph, and
