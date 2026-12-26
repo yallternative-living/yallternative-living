@@ -10038,7 +10038,7 @@ dialog.global-search-modal::backdrop {
   flex-wrap: wrap;
   gap: 10px;
 }
-.pdp-variant-group legend {
+.pdp-variant-group legend:not(.sr-only) {
   width: 100%;
   font-size: 0.8rem;
   text-transform: uppercase;

@@ -750,14 +750,52 @@ async function run() {
           "sticky bar sheet opens on trigger click, dismisses on Escape, and restores focus",
           sheetEscapeOk
         );
-        await page.evaluate(() => {
-          const trigger = document.getElementById("pdpStickyVariantTrigger");
-          if (trigger) trigger.click();
-          const open = Array.from(
-            document.querySelectorAll('#pdpStickyVariantSheet input[type="radio"]')
-          ).find((r) => r.value && r.getAttribute("data-sold-out") !== "true");
-          if (open) open.click();
+        await page.click("#pdpStickyVariantTrigger");
+        await sleep(100);
+        const targetLabel = await page.evaluate(() => {
+          const labels = Array.from(
+            document.querySelectorAll("#pdpStickyVariantSheet .pdp-variant-option")
+          );
+          const openLabel = labels.find((lbl) => {
+            const r = lbl.querySelector('input[type="radio"]');
+            return r && r.value && !r.disabled && r.getAttribute("data-sold-out") !== "true";
+          });
+          if (!openLabel) return null;
+          const rect = openLabel.getBoundingClientRect();
+          const radio = openLabel.querySelector('input[type="radio"]');
+          return {
+            value: radio.value,
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+          };
         });
+        check("an enabled sticky variant pill is visible to tap", !!targetLabel);
+        if (targetLabel) {
+          await page.mouse.click(targetLabel.x, targetLabel.y);
+          await sleep(150);
+          const afterTap = await page.evaluate((expectedVal) => {
+            const trigger = document.getElementById("pdpStickyVariantTrigger");
+            const sheet = document.getElementById("pdpStickyVariantSheet");
+            const checked = document.querySelector(
+              '#pdpStickyVariantSheet input[type="radio"]:checked'
+            );
+            return {
+              selected: checked ? checked.value : null,
+              expectedVal,
+              hidden: !!sheet && sheet.hidden,
+              expanded: trigger ? trigger.getAttribute("aria-expanded") : null,
+              focusRestored: !!trigger && document.activeElement === trigger
+            };
+          }, targetLabel.value);
+          check(
+            "tapping a sticky variant label selects it, closes the sheet, and restores focus",
+            afterTap.selected === afterTap.expectedVal &&
+              afterTap.hidden &&
+              afterTap.expanded === "false" &&
+              afterTap.focusRestored,
+            JSON.stringify(afterTap)
+          );
+        }
         await sleep(200);
         await page.evaluate(() =>
           document.querySelector("#pdpStickyBar .pdp-sticky-add-btn").click()
@@ -779,6 +817,269 @@ async function run() {
         );
       }
       await page.browserContext().close();
+    }
+
+    /* ---- 9: promo banner layering, real pointer taps, arrow keys & Spanish overflow ---- */
+    {
+      const mobile390 = {
+        width: 390,
+        height: 844,
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 1
+      };
+      console.log(
+        "\n9. sticky sheet promo layering, pointer taps, arrow keys & Spanish at 390x844"
+      );
+      const page = await openPage(
+        browser,
+        base,
+        "/products/unisex-tshirt.html?promo=WELCOME10",
+        mobile390
+      );
+      await page.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
+      await sleep(600);
+
+      const beforeOpen = await page.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        const banner = document.getElementById("yl-promo-banner");
+        if (!bar || !banner) return null;
+        const barR = bar.getBoundingClientRect();
+        const banR = banner.getBoundingClientRect();
+        const cs = getComputedStyle(banner);
+        return {
+          barVisible: bar.classList.contains("is-visible"),
+          bannerZ: Number(cs.zIndex),
+          barZ: Number(getComputedStyle(bar).zIndex),
+          bannerTop: Math.round(banR.top),
+          bannerBottom: Math.round(banR.bottom),
+          barTop: Math.round(barR.top),
+          aboveBar: banR.bottom <= barR.top + 1
+        };
+      });
+      check(
+        "promo banner sits below sticky bar z-index and above it vertically before sheet opens",
+        !!beforeOpen &&
+          beforeOpen.barVisible &&
+          beforeOpen.bannerZ < beforeOpen.barZ &&
+          beforeOpen.aboveBar,
+        JSON.stringify(beforeOpen)
+      );
+
+      await page.click("#pdpStickyVariantTrigger");
+      await sleep(150);
+
+      const openCheck = await page.evaluate(() => {
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        const banner = document.getElementById("yl-promo-banner");
+        if (!sheet || !banner) return null;
+        const pills = Array.from(sheet.querySelectorAll(".pdp-variant-option"));
+        const hitResults = pills.map((pill) => {
+          const r = pill.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {
+            text: pill.textContent.trim(),
+            insideSheet: !!hit && sheet.contains(hit),
+            hitPromo: !!hit && banner.contains(hit)
+          };
+        });
+        const banCs = getComputedStyle(banner);
+        return {
+          sheetOpen: !sheet.hidden,
+          pillCount: pills.length,
+          allUnblocked:
+            hitResults.length >= 2 && hitResults.every((h) => h.insideSheet && !h.hitPromo),
+          bannerHidden:
+            banCs.opacity === "0" &&
+            banCs.visibility === "hidden" &&
+            banCs.pointerEvents === "none",
+          scrollWidth: sheet.scrollWidth,
+          clientWidth: sheet.clientWidth,
+          hitResults
+        };
+      });
+      check(
+        "opening sticky sheet hides promo banner and every size pill hit-tests inside the sheet",
+        !!openCheck &&
+          openCheck.sheetOpen &&
+          openCheck.allUnblocked &&
+          openCheck.bannerHidden &&
+          openCheck.scrollWidth <= openCheck.clientWidth,
+        JSON.stringify(openCheck)
+      );
+
+      /* Arrow-key navigation moves selection without closing the sheet. */
+      const beforeArrow = await page.evaluate(() => {
+        const checked = document.querySelector(
+          '#pdpStickyVariantSheet input[type="radio"]:checked'
+        );
+        if (checked) checked.focus();
+        return checked ? checked.value : null;
+      });
+      await page.keyboard.press("ArrowRight");
+      await sleep(100);
+      const afterArrow = await page.evaluate(() => {
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        const checked = document.querySelector(
+          '#pdpStickyVariantSheet input[type="radio"]:checked'
+        );
+        return {
+          value: checked ? checked.value : null,
+          sheetStillOpen: !!sheet && !sheet.hidden
+        };
+      });
+      check(
+        "arrow keys change sticky sheet radio selection without closing the sheet",
+        !!beforeArrow &&
+          !!afterArrow.value &&
+          afterArrow.value !== beforeArrow &&
+          afterArrow.sheetStillOpen,
+        JSON.stringify({ beforeArrow, afterArrow })
+      );
+
+      /* Real pointer tap on a different enabled option selects it, closes the sheet,
+         restores focus to the trigger, and restores the promo banner without layout jump. */
+      const pillToTap = await page.evaluate((currentVal) => {
+        const labels = Array.from(
+          document.querySelectorAll("#pdpStickyVariantSheet .pdp-variant-option")
+        );
+        const pick =
+          labels.find((lbl) => {
+            const r = lbl.querySelector('input[type="radio"]');
+            return (
+              r &&
+              !r.disabled &&
+              r.getAttribute("data-sold-out") !== "true" &&
+              r.value !== currentVal
+            );
+          }) ||
+          labels.find((lbl) => {
+            const r = lbl.querySelector('input[type="radio"]');
+            return r && !r.disabled;
+          });
+        if (!pick) return null;
+        const rect = pick.getBoundingClientRect();
+        const radio = pick.querySelector('input[type="radio"]');
+        return {
+          value: radio.value,
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2
+        };
+      }, afterArrow.value);
+      check("an enabled pill is available for pointer tap", !!pillToTap);
+      if (pillToTap) {
+        await page.mouse.click(pillToTap.x, pillToTap.y);
+        await sleep(150);
+        const afterClose = await page.evaluate((expectedVal) => {
+          const trigger = document.getElementById("pdpStickyVariantTrigger");
+          const sheet = document.getElementById("pdpStickyVariantSheet");
+          const banner = document.getElementById("yl-promo-banner");
+          const bar = document.getElementById("pdpStickyBar");
+          const checked = document.querySelector(
+            '#pdpStickyVariantSheet input[type="radio"]:checked'
+          );
+          const banR = banner ? banner.getBoundingClientRect() : null;
+          const barR = bar ? bar.getBoundingClientRect() : null;
+          const banCs = banner ? getComputedStyle(banner) : null;
+          return {
+            selected: checked ? checked.value : null,
+            expectedVal,
+            sheetHidden: !!sheet && sheet.hidden,
+            focusRestored: !!trigger && document.activeElement === trigger,
+            bannerVisible:
+              !!banCs &&
+              banCs.opacity === "1" &&
+              banCs.visibility === "visible" &&
+              banCs.pointerEvents !== "none",
+            bannerTop: banR ? Math.round(banR.top) : null,
+            bannerBottom: banR ? Math.round(banR.bottom) : null,
+            aboveBar: !!banR && !!barR && banR.bottom <= barR.top + 1
+          };
+        }, pillToTap.value);
+        check(
+          "tapping a pill updates selection, closes sheet, restores focus, and restores promo banner without jump",
+          afterClose.selected === afterClose.expectedVal &&
+            afterClose.sheetHidden &&
+            afterClose.focusRestored &&
+            afterClose.bannerVisible &&
+            afterClose.aboveBar &&
+            !!beforeOpen &&
+            Math.abs(afterClose.bannerTop - beforeOpen.bannerTop) <= 1 &&
+            Math.abs(afterClose.bannerBottom - beforeOpen.bannerBottom) <= 1,
+          JSON.stringify({ beforeOpen, afterClose })
+        );
+      }
+      await page.browserContext().close();
+
+      /* Spanish mode (yl-lang=es) at 390x844: 0px internal overflow inside #pdpStickyVariantSheet */
+      const esContext = await browser.createBrowserContext();
+      const esPage = await esContext.newPage();
+      await esPage.setViewport(mobile390);
+      await esPage.setCacheEnabled(false);
+      await esPage.evaluateOnNewDocument(() => {
+        Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+        try {
+          localStorage.setItem("yl-lang", "es");
+        } catch {
+          /* ignore */
+        }
+      });
+      await esPage.setRequestInterception(true);
+      esPage.on("request", (req) => {
+        const url = req.url();
+        if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
+        if (url.startsWith(base + "/api/")) {
+          return void req
+            .respond({ status: 200, contentType: "application/json", body: "{}" })
+            .catch(() => {});
+        }
+        const local = url.startsWith(base) || url.startsWith("data:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+      await esPage.goto(base + "/products/unisex-tshirt.html?promo=WELCOME10", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await esPage.evaluate(() => document.fonts && document.fonts.ready);
+      await sleep(350);
+      await esPage.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
+      await sleep(600);
+      await esPage.click("#pdpStickyVariantTrigger");
+      await sleep(150);
+      const esSheet = await esPage.evaluate(() => {
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        const pills = sheet ? Array.from(sheet.querySelectorAll(".pdp-variant-option")) : [];
+        const sRect = sheet ? sheet.getBoundingClientRect() : null;
+        return {
+          lang:
+            document.documentElement.getAttribute("data-yl-lang") || document.documentElement.lang,
+          sheetOpen: !!sheet && !sheet.hidden,
+          scrollWidth: sheet ? sheet.scrollWidth : null,
+          clientWidth: sheet ? sheet.clientWidth : null,
+          pillCount: pills.length,
+          allInsideBounds:
+            !!sRect &&
+            pills.length >= 2 &&
+            pills.every((p) => {
+              const r = p.getBoundingClientRect();
+              return r.left >= sRect.left - 1 && r.right <= sRect.right + 1;
+            })
+        };
+      });
+      check(
+        "Spanish mode sticky variant sheet has 0px horizontal overflow at 390x844",
+        esSheet.lang === "es" &&
+          esSheet.sheetOpen &&
+          esSheet.scrollWidth <= esSheet.clientWidth &&
+          esSheet.allInsideBounds,
+        JSON.stringify(esSheet)
+      );
+      await esContext.close();
     }
   } finally {
     if (browser) await browser.close();

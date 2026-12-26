@@ -15191,11 +15191,17 @@
         syncVariant(radio, stickyGroup, mainSelect);
       });
       stickyGroup.addEventListener("click", function (e) {
+        if (!(e.detail > 0) || !stickySheet || stickySheet.hidden) return;
         var opt = e.target && e.target.closest ? e.target.closest(".pdp-variant-option") : null;
-        if (!opt || !stickySheet || stickySheet.hidden) return;
-        if (e.detail > 0 && e.target && e.target.type === "radio") {
-          setStickySheetOpen(false, true);
+        if (!opt) return;
+        var radio = opt.querySelector ? opt.querySelector('input[type="radio"]') : null;
+        if (!radio || radio.disabled) return;
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (!radio.checked) {
+          radio.checked = true;
+          syncVariant(radio, stickyGroup, mainSelect);
         }
+        setStickySheetOpen(false, true);
       });
     }
 

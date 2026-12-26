@@ -566,6 +566,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-variant-group {
   margin: 10px 0 0;
   gap: 8px;
+  min-width: 0;
 }
 
 .pdp-sticky-add-btn {
