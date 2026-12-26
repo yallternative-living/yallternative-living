@@ -654,6 +654,13 @@ body {
   line-height: 1.5;
 }
 
+.cms-faq-item a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  cursor: default;
+  pointer-events: none;
+}
+
 .cms-event-card.is-past {
   opacity: 0.78;
 }

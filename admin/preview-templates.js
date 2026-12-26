@@ -1429,9 +1429,125 @@
   // 3. StoreConfigPreview (assets/data/catalog-config.json)
   // =========================================================================
 
+  function renderFaqAnswerInline(rawAnswer, keyPrefix) {
+    var text = safeString(rawAnswer, "");
+    if (!text) return "";
+
+    if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
+      var parsed = sharedMarkdown.parseMarkdown(text);
+      var out = [];
+      var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
+      for (var i = 0; i < limit; i++) {
+        var block = parsed[i];
+        if (!block || typeof block !== "object") continue;
+        if (Array.isArray(block.children)) {
+          if (out.length > 0) out.push(" ");
+          out = out.concat(renderInlineTokensToVdom(block.children, keyPrefix + "-" + i));
+        } else if (Array.isArray(block.items)) {
+          for (var j = 0; j < block.items.length; j++) {
+            if (out.length > 0) out.push(" ");
+            out = out.concat(
+              renderInlineTokensToVdom(block.items[j], keyPrefix + "-" + i + "-" + j)
+            );
+          }
+        }
+      }
+      return out.length > 0 ? out : text;
+    }
+
+    var linkRe = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var nodes = [];
+    var lastIndex = 0;
+    var match;
+    var linkIdx = 0;
+    while ((match = linkRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(text.slice(lastIndex, match.index));
+      }
+      var label = match[1];
+      var safeHref = sanitizeLinkUrl(match[2]);
+      if (safeHref) {
+        nodes.push(
+          h(
+            "a",
+            {
+              key: keyPrefix + "-fb-" + linkIdx,
+              href: safeHref,
+              onClick: preventLinkClick
+            },
+            label
+          )
+        );
+      } else {
+        nodes.push(label);
+      }
+      linkIdx += 1;
+      lastIndex = linkRe.lastIndex;
+    }
+    if (lastIndex < text.length) {
+      nodes.push(text.slice(lastIndex));
+    }
+    return nodes.length > 0 ? nodes : text;
+  }
+
+  function computeBundlePreviewPrice(bundle) {
+    if (!bundle || typeof bundle !== "object") return null;
+
+    var rawPrice = bundle.price;
+    var hasExplicitPrice =
+      rawPrice !== null &&
+      rawPrice !== undefined &&
+      !(typeof rawPrice === "string" && !rawPrice.trim());
+
+    if (hasExplicitPrice) {
+      var explicitNum = Number(rawPrice);
+      if (isFinite(explicitNum) && explicitNum > 0) {
+        return Math.round(explicitNum * 100) / 100;
+      }
+    }
+
+    if (!Array.isArray(bundle.productIds) || bundle.productIds.length === 0) {
+      return null;
+    }
+
+    var baseSum = 0;
+    for (var i = 0; i < bundle.productIds.length; i++) {
+      var prod = resolveProductById(bundle.productIds[i]);
+      if (!prod) return null;
+      var origPrice = Number(prod.originalPrice);
+      var compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
+      if (!isFinite(compPrice) || compPrice <= 0) return null;
+      baseSum += compPrice;
+    }
+
+    var rawDisc = Number(bundle.discountPercent);
+    var discountPercent = isFinite(rawDisc) ? Math.max(0, Math.min(99, rawDisc)) : 0;
+
+    var computed;
+    if (sharedUtils && typeof sharedUtils.bundlePriceFor === "function") {
+      computed = sharedUtils.bundlePriceFor(
+        { price: null, discountPercent: discountPercent },
+        baseSum,
+        0
+      );
+    } else {
+      computed = Math.round(baseSum * (1 - discountPercent / 100) * 100) / 100;
+    }
+
+    return isFinite(computed) && computed > 0 ? computed : null;
+  }
+
   var StoreConfigPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
@@ -1445,8 +1561,17 @@
       var shopName = safeString(shop.name, "Y'allternative Living");
       var shopRating = clampRating(shop.rating);
       var reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
-      var freeShip = Number(shop.freeShippingThreshold);
-      var freeShipLabel = isFinite(freeShip) && freeShip > 0 ? "$" + freeShip.toFixed(0) : "$40";
+      var rawFreeShip = shop.freeShippingThreshold;
+      var isFreeShipBlank =
+        rawFreeShip === null ||
+        rawFreeShip === undefined ||
+        (typeof rawFreeShip === "string" && !rawFreeShip.trim());
+      var parsedFreeShip = isFreeShipBlank ? 40 : Number(rawFreeShip);
+      var freeShipAmount = isFinite(parsedFreeShip) ? Math.max(0, parsedFreeShip) : 40;
+      var freeShipDisabled = freeShipAmount === 0;
+      var freeShipPillText = freeShipDisabled
+        ? "Free Shipping: Off"
+        : "Free Shipping at $" + freeShipAmount.toFixed(0);
 
       var milestones = Array.isArray(shop.shippingMilestones)
         ? shop.shippingMilestones
@@ -1534,7 +1659,11 @@
                   reviewCount +
                   " reviews)"
               ),
-              h("span", { className: "cms-stat-pill" }, "Free Shipping at " + freeShipLabel),
+              h(
+                "span",
+                { className: "cms-stat-pill" + (freeShipDisabled ? " is-muted" : "") },
+                freeShipPillText
+              ),
               customBox
                 ? h(
                     "span",
@@ -1602,15 +1731,36 @@
                     { className: "cms-chip-list" },
                     volumePricing.map(function (v, idx) {
                       var enabled = v.enabled !== false;
+                      var dealName = safeString(v.name, "Multi-Buy");
+                      var dealLabel = safeString(v.label, "");
+                      var catLabel = resolveCategoryLabel(v.category);
+                      var variant = safeString(v.qualifyingVariant, "");
+                      var minQty = parseInt(v.minQuantity, 10);
+                      var minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
+                      var unitPriceNum = Number(v.unitPrice);
+                      var unitPriceStr =
+                        isFinite(unitPriceNum) && unitPriceNum > 0
+                          ? "$" + unitPriceNum.toFixed(2)
+                          : "";
+                      var detailParts = [catLabel];
+                      if (variant) detailParts.push(variant);
+                      if (minQtyStr && unitPriceStr) {
+                        detailParts.push(minQtyStr + " @ " + unitPriceStr + " ea");
+                      } else if (minQtyStr) {
+                        detailParts.push("Min " + minQtyStr);
+                      } else if (unitPriceStr) {
+                        detailParts.push(unitPriceStr + " ea");
+                      }
                       return h(
                         "span",
                         {
                           className: "cms-stat-pill" + (enabled ? "" : " is-muted"),
                           key: idx
                         },
-                        safeString(v.name, "Multi-Buy") +
-                          ": " +
-                          safeString(v.label, "") +
+                        dealName +
+                          (dealLabel ? ": " + dealLabel : "") +
+                          " · " +
+                          detailParts.join(" · ") +
                           (enabled ? "" : " (Paused)")
                       );
                     })
@@ -1669,8 +1819,9 @@
                   "div",
                   { className: "cms-card-grid" },
                   bundles.map(function (b, idx) {
-                    var priceNum = Number(b.price);
-                    var priceStr = isFinite(priceNum) && priceNum >= 0 ? "$" + priceNum.toFixed(2) : "";
+                    var computedPrice = computeBundlePreviewPrice(b);
+                    var priceStr =
+                      computedPrice !== null ? "$" + computedPrice.toFixed(2) : "";
                     var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
                     return h(
                       "div",
@@ -1714,7 +1865,7 @@
                       "details",
                       { className: "cms-faq-item", key: idx },
                       h("summary", null, safeString(item.question, "Untitled Question")),
-                      h("p", null, safeString(item.answer, ""))
+                      h("p", null, renderFaqAnswerInline(item.answer, "faq-" + idx))
                     );
                   })
                 )
