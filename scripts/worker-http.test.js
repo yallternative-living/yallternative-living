@@ -9,6 +9,9 @@
  * Run: node scripts/worker-http.test.js
  */
 
+const nodeCrypto = require("crypto");
+const { makeNamespace } = require("./lib/d1-emulator");
+
 let passed = 0;
 let failed = 0;
 
@@ -27,9 +30,26 @@ function req(headers) {
   return new Request("https://example.test/api/order-status", { method: "POST", headers });
 }
 
+function base64Url(input) {
+  return Buffer.from(input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function signNetlifyJwt(payload, secret, header = { alg: "HS256", typ: "JWT" }) {
+  const h = base64Url(JSON.stringify(header));
+  const p = base64Url(JSON.stringify(payload));
+  const sig = nodeCrypto.createHmac("sha256", secret).update(`${h}.${p}`, "utf8").digest();
+  return `${h}.${p}.${base64Url(sig)}`;
+}
+
 async function runWorkerHttpTests() {
   const {
     clientIp,
+    resolveClientIp,
+    verifyNetlifyProxySignature,
     stripControlChars,
     cleanText,
     bearerToken,
@@ -171,67 +191,311 @@ async function runWorkerHttpTests() {
   );
   eq(bearerToken(req({})), "", "bearerToken returns empty string when header is absent");
 
-  // Through Netlify: Netlify appends the shopper, Cloudflare appends Netlify.
+  const PROXY_SECRET = "test-netlify-proxy-signing-secret-0123456789";
+  const signedEnv = { API_PROXY_SIGNING_SECRET: PROXY_SECRET };
+  const validJwt = signNetlifyJwt(
+    {
+      netlify_id: "site-123",
+      site_url: "https://yallternativeliving.com",
+      context: "production"
+    },
+    PROXY_SECRET
+  );
+
+  eq(resolveClientIp === clientIp, true, "resolveClientIp aliases clientIp");
+
+  // Through authenticated Netlify proxy: Netlify attaches x-nf-sign and appends
+  // the shopper IP; Cloudflare appends Netlify's edge IP.
   eq(
-    clientIp(
-      req({ "X-Forwarded-For": "203.0.113.5, 198.51.100.20", "CF-Connecting-IP": "198.51.100.20" })
+    await clientIp(
+      req({
+        "X-Forwarded-For": "203.0.113.5, 198.51.100.20",
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      signedEnv
     ),
     "203.0.113.5",
-    "the entry before Cloudflare's own append is the client"
+    "authenticated Netlify proxy uses the entry before Cloudflare's own append"
   );
   eq(
-    clientIp(
+    await clientIp(
       req({
         "X-Forwarded-For": "1.2.3.4, 203.0.113.5, 198.51.100.20",
-        "CF-Connecting-IP": "198.51.100.20"
-      })
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      signedEnv
     ),
     "203.0.113.5",
     "a caller-prepended entry is ignored in favour of the hop Netlify added"
   );
   eq(
-    clientIp(
+    await clientIp(
       req({
         "X-Forwarded-For": "   1.2.3.4 ,203.0.113.5 , 198.51.100.20 ",
-        "CF-Connecting-IP": "198.51.100.20"
-      })
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      signedEnv
     ),
     "203.0.113.5",
     "whitespace around entries does not matter"
   );
 
-  // Direct to the Cloudflare route: nothing left after the strip, so the
-  // address Cloudflare itself saw is the key.
-  eq(
-    clientIp(req({ "X-Forwarded-For": "203.0.113.5", "CF-Connecting-IP": "203.0.113.5" })),
-    "203.0.113.5",
-    "direct traffic keys on CF-Connecting-IP"
-  );
-  eq(clientIp(req({ "CF-Connecting-IP": "203.0.113.5" })), "203.0.113.5", "...with no XFF at all");
-
-  // No Cloudflare header (unit tests, local dev): the last XFF entry.
-  eq(clientIp(req({ "X-Forwarded-For": "203.0.113.5" })), "203.0.113.5", "single XFF entry");
-  eq(
-    clientIp(req({ "X-Forwarded-For": "1.2.3.4, 203.0.113.5" })),
-    "203.0.113.5",
-    "last XFF entry without a Cloudflare header"
-  );
-  eq(clientIp(req({})), "unknown", "nothing at all is 'unknown', never empty");
-
-  // Oversized entries cannot be used as a key.
+  // Oversized entries cannot be used as a key even when proxy signature is valid.
   const long = "x".repeat(60);
   eq(
-    clientIp(
-      req({ "X-Forwarded-For": `${long}, 203.0.113.5`, "CF-Connecting-IP": "198.51.100.20" })
+    await clientIp(
+      req({
+        "X-Forwarded-For": `${long}, 203.0.113.5`,
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      signedEnv
     ),
     "203.0.113.5",
     "an over-long entry is skipped"
   );
   eq(
-    clientIp(req({ "X-Forwarded-For": long, "CF-Connecting-IP": "198.51.100.20" })),
+    await clientIp(
+      req({
+        "X-Forwarded-For": long,
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      signedEnv
+    ),
     "198.51.100.20",
     "...and only over-long entries fall back to CF-Connecting-IP"
   );
+
+  // Direct to the Cloudflare route (no x-nf-sign): X-Forwarded-For is ignored
+  // completely and CF-Connecting-IP (or "unknown") wins.
+  eq(
+    await clientIp(
+      req({ "X-Forwarded-For": "203.0.113.5", "CF-Connecting-IP": "203.0.113.5" }),
+      signedEnv
+    ),
+    "203.0.113.5",
+    "direct traffic keys on CF-Connecting-IP"
+  );
+  eq(
+    await clientIp(req({ "CF-Connecting-IP": "203.0.113.5" }), signedEnv),
+    "203.0.113.5",
+    "...with no XFF at all"
+  );
+  eq(
+    await clientIp(
+      req({ "X-Forwarded-For": "198.51.100.77, 203.0.113.5", "CF-Connecting-IP": "203.0.113.5" }),
+      signedEnv
+    ),
+    "203.0.113.5",
+    "unsigned request ignores forged X-Forwarded-For prefix"
+  );
+  eq(
+    await clientIp(req({ "X-Forwarded-For": "203.0.113.5" }), signedEnv),
+    "unknown",
+    "unsigned request without CF-Connecting-IP falls back to 'unknown'"
+  );
+  eq(await clientIp(req({}), signedEnv), "unknown", "nothing at all is 'unknown', never empty");
+
+  // Unset API_PROXY_SIGNING_SECRET fails closed even if x-nf-sign is supplied.
+  eq(
+    await clientIp(
+      req({
+        "X-Forwarded-For": "203.0.113.5, 198.51.100.20",
+        "CF-Connecting-IP": "198.51.100.20",
+        "x-nf-sign": validJwt
+      }),
+      {}
+    ),
+    "198.51.100.20",
+    "unset API_PROXY_SIGNING_SECRET fails closed to CF-Connecting-IP"
+  );
+  eq(
+    await verifyNetlifyProxySignature(req({ "x-nf-sign": validJwt }), {}),
+    false,
+    "verifyNetlifyProxySignature rejects when secret is unset"
+  );
+
+  // Tampered, wrong-secret, or invalid-claim JWTs are rejected and fall back to CF-Connecting-IP.
+  const wrongSecretJwt = signNetlifyJwt({ iss: "netlify" }, "wrong-secret");
+  const tamperedJwt = `${validJwt.slice(0, -1)}${validJwt.endsWith("A") ? "B" : "A"}`;
+  const algNoneJwt = `${base64Url(JSON.stringify({ alg: "none", typ: "JWT" }))}.${base64Url(
+    JSON.stringify({ iss: "netlify" })
+  )}.${base64Url(Buffer.alloc(32))}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiredJwt = signNetlifyJwt({ iss: "netlify", exp: nowSec - 10 }, PROXY_SECRET);
+  const futureNbfJwt = signNetlifyJwt({ iss: "netlify", nbf: nowSec + 300 }, PROXY_SECRET);
+  const badIssJwt = signNetlifyJwt({ iss: "attacker" }, PROXY_SECRET);
+  const validClaimsJwt = signNetlifyJwt(
+    { iss: "netlify", iat: nowSec - 5, nbf: nowSec - 5, exp: nowSec + 300 },
+    PROXY_SECRET
+  );
+
+  for (const [label, badToken] of [
+    ["wrong secret", wrongSecretJwt],
+    ["tampered signature", tamperedJwt],
+    ["alg=none", algNoneJwt],
+    ["expired exp", expiredJwt],
+    ["future nbf", futureNbfJwt],
+    ["wrong iss", badIssJwt],
+    ["malformed token", "not-a-jwt"]
+  ]) {
+    eq(
+      await clientIp(
+        req({
+          "X-Forwarded-For": "198.51.100.99, 203.0.113.5",
+          "CF-Connecting-IP": "203.0.113.5",
+          "x-nf-sign": badToken
+        }),
+        signedEnv
+      ),
+      "203.0.113.5",
+      `${label} x-nf-sign ignores X-Forwarded-For and falls back to CF-Connecting-IP`
+    );
+  }
+  eq(
+    await clientIp(
+      req({
+        "X-Forwarded-For": "198.51.100.99, 203.0.113.5",
+        "CF-Connecting-IP": "203.0.113.5",
+        "x-nf-sign": validClaimsJwt
+      }),
+      signedEnv
+    ),
+    "198.51.100.99",
+    "valid iss/iat/nbf/exp claims on x-nf-sign are accepted"
+  );
+
+  // End-to-end spoofing regression test against POST /gift-card-balance:
+  // 15 unsigned direct workers.dev requests with fixed CF-Connecting-IP and
+  // rotating X-Forwarded-For prefixes must hit HTTP 429 starting at request 11.
+  const worker = (await import("../workers/checkout.js")).default;
+  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
+  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const noCtx = { waitUntil() {} };
+
+  const makeWorkerEnv = () => ({
+    API_PROXY_SIGNING_SECRET: PROXY_SECRET,
+    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
+    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger)
+  });
+
+  {
+    const env = makeWorkerEnv();
+    const statuses = [];
+    for (let i = 1; i <= 15; i++) {
+      const res = await worker.fetch(
+        new Request("https://yallternative-checkout.example.workers.dev/gift-card-balance", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com",
+            "CF-Connecting-IP": "203.0.113.11",
+            "X-Forwarded-For": `198.51.100.${i}, 203.0.113.11`
+          },
+          body: JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC" })
+        }),
+        env,
+        noCtx
+      );
+      statuses.push(res.status);
+    }
+    eq(
+      statuses.slice(0, 10).every((s) => s === 404),
+      true,
+      "first 10 unsigned rotating-XFF requests are answered"
+    );
+    eq(
+      statuses.slice(10),
+      [429, 429, 429, 429, 429],
+      "unsigned rotating-XFF requests hit HTTP 429 starting at request 11"
+    );
+  }
+
+  {
+    const env = makeWorkerEnv();
+    const statuses = [];
+    for (let i = 1; i <= 15; i++) {
+      const res = await worker.fetch(
+        new Request("https://yallternative-checkout.example.workers.dev/gift-card-balance", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com",
+            "CF-Connecting-IP": "203.0.113.12",
+            "X-Forwarded-For": `198.51.100.${i}, 203.0.113.12`,
+            "x-nf-sign": i % 2 === 0 ? tamperedJwt : wrongSecretJwt
+          },
+          body: JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC" })
+        }),
+        env,
+        noCtx
+      );
+      statuses.push(res.status);
+    }
+    eq(
+      statuses.slice(10),
+      [429, 429, 429, 429, 429],
+      "tampered/wrong-secret x-nf-sign requests hit HTTP 429 starting at request 11"
+    );
+  }
+
+  {
+    const env = makeWorkerEnv();
+    const statuses = [];
+    for (let i = 1; i <= 15; i++) {
+      const res = await worker.fetch(
+        new Request("https://yallternative-checkout.example.workers.dev/gift-card-balance", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com",
+            "CF-Connecting-IP": "203.0.113.13",
+            "X-Forwarded-For": `198.51.100.${i}, 203.0.113.13`,
+            "x-nf-sign": validJwt
+          },
+          body: JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC" })
+        }),
+        env,
+        noCtx
+      );
+      statuses.push(res.status);
+    }
+    eq(
+      statuses.every((s) => s === 404),
+      true,
+      "valid x-nf-sign isolates distinct shopper IPs behind Netlify edge"
+    );
+
+    // Same shopper behind valid Netlify proxy still hits 429 on request 11.
+    const sameShopperStatuses = [];
+    for (let i = 1; i <= 11; i++) {
+      const res = await worker.fetch(
+        new Request("https://yallternative-checkout.example.workers.dev/gift-card-balance", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com",
+            "CF-Connecting-IP": "203.0.113.13",
+            "X-Forwarded-For": "198.51.100.200, 203.0.113.13",
+            "x-nf-sign": validJwt
+          },
+          body: JSON.stringify({ code: "YALL-AAAA-BBBB-CCCC" })
+        }),
+        env,
+        noCtx
+      );
+      sameShopperStatuses.push(res.status);
+    }
+    eq(
+      sameShopperStatuses[10],
+      429,
+      "same shopper behind valid x-nf-sign is still rate-limited at request 11"
+    );
+  }
 
   console.log(`\nworker-http.test.js: ${passed} passed, ${failed} failed`);
   if (require.main === module) process.exit(failed ? 1 : 0);

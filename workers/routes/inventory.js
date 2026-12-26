@@ -75,7 +75,7 @@ export async function handleInventory(request, env, origin, ctx) {
   if (!env.STATE_DB) {
     return json({ error: "Live stock is unavailable." }, 503, origin, env);
   }
-  const limit = await checkRateLimit(env, `inventory:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `inventory:${await clientIp(request, env)}`, {
     ...INVENTORY_RATE_LIMIT,
     failOpen: true
   });

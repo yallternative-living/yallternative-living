@@ -1602,7 +1602,7 @@ async function testBalanceRoute() {
       post(
         "/api/gift-card-balance",
         { code: "YALL-RATE-RATE-RATE" },
-        { "X-Forwarded-For": "203.0.113.9" }
+        { "CF-Connecting-IP": "203.0.113.9" }
       ),
       limited,
       noCtx
@@ -1620,7 +1620,7 @@ async function testBalanceRoute() {
     post(
       "/api/gift-card-balance",
       { code: "YALL-RATE-RATE-RATE" },
-      { "X-Forwarded-For": "198.51.100.4" }
+      { "CF-Connecting-IP": "198.51.100.4" }
     ),
     limited,
     noCtx

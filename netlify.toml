@@ -81,6 +81,7 @@
   to = "https://yallternative-checkout.y-allternative-living.workers.dev/:splat"
   status = 200
   force = true
+  signed = "API_PROXY_SIGNING_SECRET"
 
 # The analytics tracker is served and sends through THIS origin. Blockers
 # match hostnames, so a first-party path is what keeps the shop countable.

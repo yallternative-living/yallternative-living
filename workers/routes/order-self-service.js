@@ -57,10 +57,14 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   }
 
   // 3. Per-IP rate limit.
-  const ipLimit = await checkRateLimit(env, `${spec.rateLimitPrefix}:${clientIp(request)}`, {
-    ...spec.ipRateLimit,
-    failOpen: true
-  });
+  const ipLimit = await checkRateLimit(
+    env,
+    `${spec.rateLimitPrefix}:${await clientIp(request, env)}`,
+    {
+      ...spec.ipRateLimit,
+      failOpen: true
+    }
+  );
   if (!ipLimit.success) {
     return json({ error: spec.ipRateLimitMessage }, 429, origin, env);
   }

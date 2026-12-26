@@ -117,7 +117,7 @@ export async function verifyTurnstileToken({ request, env, token, expectedAction
     secret,
     response: rawToken
   });
-  const ip = request ? clientIp(request) : "";
+  const ip = request ? await clientIp(request, env) : "";
   if (ip && ip !== "unknown") {
     params.set("remoteip", ip);
   }

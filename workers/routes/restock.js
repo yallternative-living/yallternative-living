@@ -307,7 +307,7 @@ export async function handleRestock(request, env, origin) {
     return json({ error: "Please enter a valid email address." }, 400, origin, env);
   }
 
-  const limit = await checkRateLimit(env, `restock:${clientIp(request)}`, {
+  const limit = await checkRateLimit(env, `restock:${await clientIp(request, env)}`, {
     ...RESTOCK_RATE_LIMIT,
     failOpen: true
   });
