@@ -866,11 +866,10 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
 
 /**
  * The members of a build-your-own box that are sold in sizes/scents/blends,
- * each with the options a box may hold: only the ones that cost the same as
- * the product's base price, because resolveCustomBoxCents() prices a box from
- * base prices alone. An upgrade (the 8 oz shea, the 24 oz soak) in a box
- * would be billed at the small size's price. cart.js's boxChoiceMembers()
- * holds the identical rule and the two MUST agree.
+ * with all valid catalog options eligible. Each chosen option's catalog
+ * priceDelta is folded into the box subtotal before the box discount in
+ * resolveCustomBoxCents(). cart.js's boxChoiceMembers() holds the identical
+ * rule and the two MUST agree.
  */
 function boxVariantMembers(catalog, productIds) {
   const productMap = productMapOf(catalog);
@@ -883,7 +882,7 @@ function boxVariantMembers(catalog, productIds) {
     const p = productMap.get(id);
     if (!hasVariantOptions(p)) continue;
     const boxable = p.variants.options.filter(
-      (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
+      (o) => o && typeof o.label === "string" && o.label
     );
     members.push({ productId: id, product: p, boxable, open: boxable.filter((o) => !o.soldOut) });
   }
@@ -989,7 +988,8 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
       productId: m.productId,
       productName: m.product.name,
       variantName,
-      label: opt.label
+      label: opt.label,
+      priceDelta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0
     });
   }
   return resolved;
@@ -1518,7 +1518,7 @@ function resolveFreeGiftThresholdCents(catalog) {
 // Any failure throws, which the caller turns into a 400 -- fail closed.
 const CUSTOM_BOX_ID = "custom-box";
 
-function resolveCustomBoxCents(catalog, productIds, live) {
+function resolveCustomBoxCents(catalog, productIds, live, rawChoices) {
   const cfg = (catalog.shop && catalog.shop.customBox) || null;
   if (!cfg) {
     throw new ClientError("Custom boxes are not enabled.", 400, {
@@ -1541,7 +1541,7 @@ function resolveCustomBoxCents(catalog, productIds, live) {
   const eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : null;
   const productMap = productMapOf(catalog);
 
-  let fullPrice = 0;
+  const products = [];
   for (const rawId of productIds) {
     const p = productMap.get(String(rawId));
     if (!p || typeof p.price !== "number") {
@@ -1571,8 +1571,27 @@ function resolveCustomBoxCents(catalog, productIds, live) {
         errorParams: { item: String(rawId) }
       });
     }
-    fullPrice += p.price;
+    products.push(p);
   }
+
+  // Resolve variant choices against the catalog so priceDelta is always
+  // derived server-side and never trusted from client payloads.
+  const choiceMapInput = Array.isArray(rawChoices)
+    ? Object.fromEntries(
+        rawChoices
+          .filter((c) => c && typeof c.productId === "string" && typeof c.label === "string")
+          .map((c) => [c.productId, c.label])
+      )
+    : rawChoices;
+  const resolvedChoices = resolveBoxVariantChoices(catalog, productIds, choiceMapInput);
+  const deltaById = new Map(resolvedChoices.map((c) => [c.productId, Number(c.priceDelta) || 0]));
+
+  let fullPrice = 0;
+  for (const p of products) {
+    const delta = deltaById.get(String(p.id)) || 0;
+    fullPrice += Math.max(0, p.price + delta);
+  }
+  fullPrice = Math.max(0, fullPrice);
 
   const pct = Number.isFinite(cfg.discountPercent) ? cfg.discountPercent : 0;
   // Clamp the discount defensively: a mis-typed 500 in the CMS shouldn't be
@@ -1664,7 +1683,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // which would (correctly) fail to find "custom-box" in the catalog.
     if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      const unitAmount = resolveCustomBoxCents(catalog, ids, availability);
+      const unitAmount = resolveCustomBoxCents(catalog, ids, availability, item.bundleVariants);
       const boxChoices = resolveBoxVariantChoices(catalog, ids, item.bundleVariants);
       // Boxes are capped by their scarcest tracked content, after the
       // lines before this one took their share (allocateStock). Nothing
