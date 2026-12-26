@@ -7633,6 +7633,97 @@ section("JSON-LD: every node with review[] also carries aggregateRating");
   }
 })();
 
+/* ---------- Every Product node in JSON-LD meets Google Rich Results rules ----------
+   Google Search Central requires every @type: "Product" node to include a
+   non-empty name and at least one of offers, review, or aggregateRating.
+   Bare Product stubs on non-product pages (such as reviews.html or journal
+   articles) trigger critical structured data errors. */
+section("JSON-LD: every Product node carries name and offers, review, or aggregateRating");
+(function () {
+  var ldPages = PAGES.concat(generatedPages("products"), generatedPages("journal"));
+  var ldBlockRe = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g;
+  var blockCount = 0;
+  var productNodes = 0;
+  var invalid = [];
+
+  function hasNonEmptyField(val) {
+    if (!val) return false;
+    if (Array.isArray(val)) return val.length > 0;
+    return typeof val === "object" && Object.keys(val).length > 0;
+  }
+
+  function visit(node, where) {
+    if (Array.isArray(node)) {
+      node.forEach(function (child) {
+        visit(child, where);
+      });
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    var type = node["@type"];
+    var isProduct = type === "Product" || (Array.isArray(type) && type.indexOf("Product") !== -1);
+    if (isProduct) {
+      productNodes++;
+      var hasName = typeof node.name === "string" && node.name.trim().length > 0;
+      var hasRequired =
+        hasNonEmptyField(node.offers) ||
+        hasNonEmptyField(node.review) ||
+        hasNonEmptyField(node.aggregateRating);
+      if (!hasName || !hasRequired) {
+        var reasons = [];
+        if (!hasName) reasons.push("missing non-empty name");
+        if (!hasRequired) reasons.push("missing offers, review, or aggregateRating");
+        invalid.push(
+          where + ": Product '" + (node.name || node.url || "?") + "' (" + reasons.join("; ") + ")"
+        );
+      }
+    }
+    Object.keys(node).forEach(function (k) {
+      visit(node[k], where);
+    });
+  }
+
+  ldPages.forEach(function (rel) {
+    var html = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    var m;
+    ldBlockRe.lastIndex = 0;
+    while ((m = ldBlockRe.exec(html))) {
+      blockCount++;
+      try {
+        visit(JSON.parse(m[1]), rel);
+      } catch (e) {
+        fail(rel + ": JSON-LD block does not parse", e.message);
+      }
+    }
+  });
+
+  if (!ldPages.length || !blockCount) {
+    fail(
+      "JSON-LD Product scan",
+      ldPages.length + " pages, " + blockCount + " JSON-LD blocks -- nothing to check"
+    );
+  } else if (PRODUCTS.length && !productNodes) {
+    fail(
+      "JSON-LD Product scan",
+      PRODUCTS.length + " products exist but no @type: Product JSON-LD nodes were found"
+    );
+  } else if (invalid.length) {
+    invalid.forEach(function (msg) {
+      fail("invalid Product JSON-LD", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        productNodes +
+        " Product JSON-LD nodes carry name and offers/review/aggregateRating (" +
+        blockCount +
+        " blocks across " +
+        ldPages.length +
+        " pages)"
+    );
+  }
+})();
+
 /* ---------- Summary ---------- */
 console.log("\n" + "=".repeat(50));
 console.log(passCount + " checks passed, " + failures.length + " failed.");
