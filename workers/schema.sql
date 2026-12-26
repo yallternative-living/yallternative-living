@@ -567,7 +567,26 @@ CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requ
 CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at);
 
 -- ---------------------------------------------------------------------------
--- v16 (2026-12-25): gift_card_deliveries -- scheduled gift card delivery queue
+-- v16 (2026-12-25): email_topic_preferences -- per-topic opt-in / opt-out
+-- state behind the GET/POST /api/unsubscribe preference center
+-- (workers/state/retention.js, workers/routes/retention.js).
+--
+-- Topics: 'lifecycle' (post-purchase, recovery, loyalty, welcome), 'restock'
+-- (back-in-stock alerts), 'market' (local market reminders), and 'birthday'
+-- (birthday club rewards). Hard bounces in `email_suppression` (reason =
+-- 'bounce') always outrank rows here and cannot be re-enabled by topic toggles
+-- or fresh signups.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS email_topic_preferences (
+  email      TEXT NOT NULL,
+  topic      TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')),
+  subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (email, topic)
+);
+
+-- ---------------------------------------------------------------------------
+-- v17 (2026-12-25): gift_card_deliveries -- scheduled gift card delivery queue
 -- and self-serve resend state (workers/state/gift-card-deliveries.js,
 -- workers/routes/gift-card-deliveries.js).
 --

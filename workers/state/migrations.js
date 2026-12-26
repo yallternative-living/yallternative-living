@@ -72,10 +72,14 @@
  * `digital`) to `orders` via additive SCHEMA_ALTERS so /orders.html renders
  * the same mode-aware fulfillment stepper and shipped date across both lookup
  * views without losing existing v14 rows.
- * v16 (2026-12-25) added `gift_card_deliveries` -- scheduled digital gift card
+ * v16 (2026-12-25) added `email_topic_preferences` -- per-topic opt-in /
+ * opt-out state (`lifecycle`, `restock`, `market`, `birthday`) behind the
+ * preference center while preserving `email_suppression` for hard bounces and
+ * global opt-outs.
+ * v17 (2026-12-25) added `gift_card_deliveries` -- scheduled digital gift card
  * delivery queue and self-serve resend tracking (never stores plaintext codes).
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -325,7 +329,15 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`,
-  // v16: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
+  // v16: per-topic email preferences (see workers/schema.sql and workers/state/retention.js)
+  `CREATE TABLE IF NOT EXISTS email_topic_preferences (
+  email      TEXT NOT NULL,
+  topic      TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')),
+  subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (email, topic)
+)`,
+  // v17: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
   `CREATE TABLE IF NOT EXISTS gift_card_deliveries (
   session_id       TEXT NOT NULL,
   unit_key         TEXT NOT NULL,

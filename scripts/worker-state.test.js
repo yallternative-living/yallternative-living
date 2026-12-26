@@ -1276,6 +1276,66 @@ async function testMigrations() {
     },
     "v14-to-v15 migration adds shipped_at and delivery without losing existing order data"
   );
+
+  // v15 -> v16 upgrade: adds email_topic_preferences without disturbing
+  // existing email_suppression rows (unsubscribe or bounce).
+  const v15Db = makeD1(new DatabaseSync(":memory:"));
+  await v15Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v15Db
+    .prepare(
+      `CREATE TABLE email_suppression (
+         email TEXT PRIMARY KEY,
+         reason TEXT,
+         created_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await v15Db
+    .prepare("INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?)")
+    .bind("legacy-unsub@example.com", "unsubscribe", 1750000000000)
+    .run();
+  await v15Db
+    .prepare("INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?)")
+    .bind("legacy-bounce@example.com", "bounce", 1750000000000)
+    .run();
+  await v15Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 15, 1750000000000)")
+    .run();
+
+  resetSchemaMemo();
+  const v16Upgraded = await ensureSchema(v15Db);
+  eq(v16Upgraded, { applied: true, version: SCHEMA_VERSION }, "v15 database upgrades to v16");
+  resetSchemaMemo();
+  const v16Again = await ensureSchema(v15Db);
+  eq(v16Again, { applied: false, version: SCHEMA_VERSION }, "v16 migration is idempotent");
+  const topicTable = await v15Db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_topic_preferences'"
+    )
+    .first();
+  eq(Boolean(topicTable), true, "v16 migration creates the email_topic_preferences table");
+  const gcTable = await v15Db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'")
+    .first();
+  eq(Boolean(gcTable), true, "v17 migration creates the gift_card_deliveries table");
+  const keptUnsub = await v15Db
+    .prepare("SELECT reason FROM email_suppression WHERE email = ?")
+    .bind("legacy-unsub@example.com")
+    .first();
+  const keptBounce = await v15Db
+    .prepare("SELECT reason FROM email_suppression WHERE email = ?")
+    .bind("legacy-bounce@example.com")
+    .first();
+  eq(
+    keptUnsub && keptUnsub.reason,
+    "unsubscribe",
+    "v16 preserves existing unsubscribe suppression rows"
+  );
+  eq(
+    keptBounce && keptBounce.reason,
+    "bounce",
+    "v16 preserves existing hard-bounce suppression rows"
+  );
   await legacyDb
     .prepare(
       "INSERT INTO restock_signups (id, product_id, variant, email, created_at, notified_at) VALUES (?, ?, ?, ?, ?, NULL)"
