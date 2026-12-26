@@ -114,7 +114,9 @@
     },
 
     loyaltyPointsForPrice: (p, q = 1, c = api.getLoyaltyConfig()) =>
-      c.enabled ? Math.floor(Math.floor(posNum(p) * posNum(q)) * (posNum(c.rate) || 1)) : 0,
+      c.enabled
+        ? Math.floor(Math.floor((cents(posNum(p)) * posNum(q)) / 100) * (posNum(c.rate) || 1))
+        : 0,
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
 
@@ -255,15 +257,29 @@
       }
     },
 
-    rememberCheckoutSession(id, st, now) {
+    readCheckoutSessionTokens(ttlMs, now, st) {
+      var out = {},
+        any = false;
+      api.readCheckoutSessions(ttlMs, now, st).forEach((e) => {
+        if (typeof e?.token == "string" && /^[0-9a-f]{64}$/i.test(e.token)) {
+          out[e.id] = e.token;
+          any = true;
+        }
+      });
+      return any ? out : null;
+    },
+
+    rememberCheckoutSession(id, st, now, token) {
       if (!isSessId(id)) return;
       try {
         var s = getStore(st),
-          at = ts(now);
+          at = ts(now),
+          entry = { id, at };
+        if (typeof token == "string" && /^[0-9a-f]{64}$/i.test(token)) entry.token = token;
         s?.setItem?.(
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
-            [...api.readCheckoutSessions(0, at, s).filter((e) => e.id !== id), { id, at }].slice(-3)
+            [...api.readCheckoutSessions(0, at, s).filter((e) => e.id !== id), entry].slice(-3)
           )
         );
       } catch {

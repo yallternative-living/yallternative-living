@@ -510,7 +510,7 @@ html[data-theme="light"] .fulfillment-link {
   min-height: 0;
   flex: 0 1 auto;
   overflow-y: auto;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .cms-banner-stack:not(:has(> :not([hidden]))) {
@@ -520,6 +520,7 @@ html[data-theme="light"] .fulfillment-link {
 .cms-validation-banner {
   pointer-events: auto;
   width: 100%;
+  min-height: 68px;
   max-height: min(60vh, 420px);
   overflow-y: auto;
   box-sizing: border-box;
@@ -1795,8 +1796,14 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     letter-spacing: 0.04em;
   }
 
-  .slip-table th:last-child,
-  .slip-table td:last-child {
+  .slip-table:not(.slip-table--prep) th:last-child,
+  .slip-table:not(.slip-table--prep) td:last-child {
+    text-align: right;
+    width: 72px;
+  }
+
+  .slip-table--prep th:nth-child(4),
+  .slip-table--prep td:nth-child(4) {
     text-align: right;
     width: 72px;
   }

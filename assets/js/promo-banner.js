@@ -438,6 +438,15 @@
     removeBtn.type = "button";
     removeBtn.className = "yl-promo-banner-remove";
     removeBtn.textContent = ctx.tr("cart.remove", null, "Remove");
+    var activeLang =
+      typeof window !== "undefined" &&
+      window.YL_TRANSLATOR &&
+      typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+        ? window.YL_TRANSLATOR.getCurrentLanguage()
+        : "en";
+    if (activeLang && activeLang !== "en") {
+      removeBtn.setAttribute("data-yl-localized", activeLang);
+    }
     removeBtn.setAttribute(
       "aria-label",
       ctx.tr("cart.promoRemove", null, "Remove promo code") + " " + model.code
@@ -479,6 +488,25 @@
     }
     if (watchBannerResize) watchBannerResize([el]);
     syncBannerHeight(el);
+    if (pdpConfirmState.el) {
+      var confirmBtnEl = pdpConfirmState.el.querySelector(".yl-buy-now-promo-confirm");
+      var addBtnEl = pdpConfirmState.el.querySelector(".yl-buy-now-promo-add");
+      if (confirmBtnEl && typeof ctx.tr === "function") {
+        confirmBtnEl.textContent = ctx.tr("cart.continueFullPrice", null, "Continue at full price");
+      }
+      if (addBtnEl && typeof ctx.tr === "function") {
+        addBtnEl.textContent = ctx.tr("shop.addToCart", null, "Add to Cart");
+      }
+      if (pdpConfirmState.lastReason && typeof ctx.promoCopy === "function") {
+        var msgElLive = pdpConfirmState.el.querySelector(".yl-buy-now-promo-msg");
+        if (msgElLive) {
+          msgElLive.textContent = ctx.promoCopy(
+            pdpConfirmState.lastReason,
+            pdpConfirmState.lastData
+          );
+        }
+      }
+    }
     return model;
   }
 
@@ -717,7 +745,13 @@
 
     var cacheKey = source + "|" + code + "|" + item.id + "|" + variant + "|" + qty + "|" + subCents;
     var cached = readPdpCache(cacheKey);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      return Promise.resolve(
+        cached.reason && typeof ctx.promoCopy === "function"
+          ? Object.assign({}, cached, { notice: ctx.promoCopy(cached.reason, cached.rawData) })
+          : cached
+      );
+    }
 
     return ctx
       .checkPromoCode(code, [item])
@@ -742,14 +776,25 @@
             pendingMin(minCents);
             sync(ctx);
           }
-          return writePdpCache(cacheKey, {
+          var minNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: minNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: minNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         if (applied) {
           if (data && data.valid === false) {
@@ -760,14 +805,25 @@
               sync(ctx);
             }
             if (ctx.isFatalPromoReason(reason) || reason === "first_order_only") {
-              return writePdpCache(cacheKey, {
+              var appNotice = ctx.promoCopy(reason, data);
+              writePdpCache(cacheKey, {
                 discountCode: null,
-                notice: ctx.promoCopy(reason, data),
+                notice: appNotice,
                 reason: reason,
+                rawData: data,
                 code: code,
                 source: source,
                 requiresConfirmation: true
               });
+              return {
+                discountCode: null,
+                notice: appNotice,
+                reason: reason,
+                rawData: data,
+                code: code,
+                source: source,
+                requiresConfirmation: true
+              };
             }
           }
           return { discountCode: applied.code, notice: "", requiresConfirmation: false };
@@ -775,30 +831,52 @@
         if (isClearPending(reason, ctx.isFatalPromoReason)) {
           ctx.pendingPromo("");
           sync(ctx);
-          return writePdpCache(cacheKey, {
+          var pendingNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: pendingNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: pendingNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         if (reason === "gift_card_purchase") {
-          return writePdpCache(cacheKey, {
+          var gcNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: gcNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: gcNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         return empty;
       })
       .catch(function () {
-        if (applied) {
-          return { discountCode: applied.code, notice: "", requiresConfirmation: false };
+        if (code) {
+          return { discountCode: code, notice: "", requiresConfirmation: false };
         }
         return empty;
       });
@@ -848,6 +926,9 @@
     var confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
     confirmBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-confirm";
+    if (!opts.confirmLabel) {
+      confirmBtn.setAttribute("data-i18n", "cart.continueFullPrice");
+    }
     confirmBtn.textContent =
       opts.confirmLabel || tr("cart.continueFullPrice", "Continue at full price");
     confirmBtn.addEventListener("click", function () {
@@ -872,6 +953,9 @@
       var addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-add";
+      if (!opts.addLabel) {
+        addBtn.setAttribute("data-i18n", "shop.addToCart");
+      }
       addBtn.textContent = opts.addLabel || tr("shop.addToCart", "Add to Cart");
       addBtn.addEventListener("click", function () {
         clearPdpConfirm(false);
@@ -890,6 +974,8 @@
     parent.appendChild(wrap);
 
     pdpConfirmState.el = wrap;
+    pdpConfirmState.lastReason = (promoRes && promoRes.reason) || "";
+    pdpConfirmState.lastData = (promoRes && promoRes.rawData) || null;
     pdpConfirmState.onInvalidate =
       typeof opts.onInvalidate === "function" ? opts.onInvalidate : null;
     pdpConfirmState.promoSig = promoSigFor(ctx);

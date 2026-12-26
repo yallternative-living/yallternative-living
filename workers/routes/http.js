@@ -96,10 +96,16 @@ export function preflight(origin, env) {
   });
 }
 
-/** Parse a JSON body, turning a malformed one into a shopper-safe 400. */
+import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
+
+/** Parse a JSON body with a stream byte cap, turning malformed JSON into 400 and oversized bodies into 413. */
 export async function readJson(request, message = "Invalid request payload.", details) {
+  const bounded =
+    request instanceof Response
+      ? request
+      : await readBoundedRequest(request, MAX_TEXT_FORM_BYTES, "Request body is too large.");
   try {
-    const body = await request.json();
+    const body = await bounded.json();
     return body && typeof body === "object" ? body : {};
   } catch (e) {
     throw new ClientError(message, 400, details, { cause: e });
