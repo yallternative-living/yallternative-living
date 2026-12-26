@@ -62,18 +62,12 @@
 
     function getCompareIds() {
       try {
-        var raw =
-          typeof sessionStorage !== "undefined"
-            ? sessionStorage.getItem(COMPARE_STORAGE_KEY)
-            : null;
-        if (!raw) return [];
-        var parsed = JSON.parse(raw);
+        var parsed = JSON.parse(sessionStorage.getItem(COMPARE_STORAGE_KEY) || "[]");
         if (!Array.isArray(parsed)) return [];
         var unique = [];
         parsed.forEach(function (id) {
-          if (typeof id === "string" && id.trim() && unique.indexOf(id.trim()) === -1) {
-            unique.push(id.trim());
-          }
+          var s = typeof id === "string" && id.trim();
+          if (s && unique.indexOf(s) === -1) unique.push(s);
         });
         return unique.slice(0, COMPARE_MAX);
       } catch {
@@ -84,10 +78,8 @@
     function saveCompareIds(ids) {
       var clean = Array.isArray(ids) ? ids.slice(0, COMPARE_MAX) : [];
       try {
-        if (typeof sessionStorage !== "undefined") {
-          if (clean.length) sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(clean));
-          else sessionStorage.removeItem(COMPARE_STORAGE_KEY);
-        }
+        if (clean.length) sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(clean));
+        else sessionStorage.removeItem(COMPARE_STORAGE_KEY);
       } catch {
         /* sessionStorage unavailable */
       }
@@ -100,20 +92,23 @@
 
     function toggleCompareId(id) {
       var cleanId = String(id || "").trim();
-      if (!cleanId) return { ids: getCompareIds(), added: false, full: false };
       var ids = getCompareIds();
-      var idx = ids.indexOf(cleanId);
-      if (idx !== -1) {
-        ids.splice(idx, 1);
-        saveCompareIds(ids);
-        return { ids: ids, added: false, full: false };
+      var added = false;
+      var full = false;
+      if (cleanId) {
+        var idx = ids.indexOf(cleanId);
+        if (idx !== -1) {
+          ids.splice(idx, 1);
+          saveCompareIds(ids);
+        } else if (ids.length >= COMPARE_MAX) {
+          full = true;
+        } else {
+          ids.push(cleanId);
+          saveCompareIds(ids);
+          added = true;
+        }
       }
-      if (ids.length >= COMPARE_MAX) {
-        return { ids: ids, added: false, full: true };
-      }
-      ids.push(cleanId);
-      saveCompareIds(ids);
-      return { ids: ids, added: true, full: false };
+      return { ids: ids, added: added, full: full };
     }
 
     function clearCompareIds() {
@@ -143,25 +138,25 @@
           var href = rootAbsLink("products/" + p.id + ".html");
           return (
             '<th scope="col">' +
-            '  <div class="yl-compare-col-head">' +
-            '    <a href="' +
+            '<div class="yl-compare-col-head">' +
+            '<a href="' +
             attrEsc(href) +
             '"><img src="' +
             attrEsc(rootAbsImage(p.image || "")) +
             '" alt="' +
             attrEsc(p.name) +
             '" width="80" height="80" loading="lazy"></a>' +
-            '    <a class="yl-compare-prod-name" href="' +
+            '<a class="yl-compare-prod-name" href="' +
             attrEsc(href) +
             '">' +
             attrEsc(p.name) +
             "</a>" +
-            '    <button type="button" class="btn btn-outline btn-sm yl-compare-remove-btn" data-compare-remove="' +
+            '<button type="button" class="btn btn-outline btn-sm yl-compare-remove-btn" data-compare-remove="' +
             attrEsc(p.id) +
             '" aria-label="Remove ' +
             attrEsc(p.name) +
             ' from comparison">Remove</button>' +
-            "  </div>" +
+            "</div>" +
             "</th>"
           );
         })
@@ -234,19 +229,16 @@
           );
         }) +
         row("Scent Profile", function (p) {
-          if (
-            p.scentProfile &&
-            p.scentProfile.intensity &&
-            p.scentProfile.intensity !== "Unscented"
-          ) {
-            var notes = [p.scentProfile.top, p.scentProfile.heart, p.scentProfile.base]
+          var sp = p.scentProfile;
+          if (sp && sp.intensity && sp.intensity !== "Unscented") {
+            var notes = [sp.top, sp.heart, sp.base]
               .filter(function (n) {
                 return n && n !== "None";
               })
               .join(" · ");
             return (
               "<strong>" +
-              attrEsc(p.scent || p.scentProfile.intensity) +
+              attrEsc(p.scent || sp.intensity) +
               "</strong>" +
               (notes ? '<div class="yl-compare-notes">' + attrEsc(notes) + "</div>" : "")
             );
@@ -271,21 +263,25 @@
           return "See product page";
         }) +
         row("Rating", function (p) {
-          if (p.rating && p.rating.count > 0) {
+          var r = p.rating;
+          if (r && r.count > 0) {
             return (
               '<span class="stars" aria-hidden="true">★</span> ' +
-              Number(p.rating.value).toFixed(1) +
+              Number(r.value).toFixed(1) +
               " (" +
-              p.rating.count +
+              r.count +
               " " +
-              (p.rating.count === 1 ? "review" : "reviews") +
+              (r.count === 1 ? "review" : "reviews") +
               ")"
             );
           }
           return "—";
         }) +
         row("Action", function (p) {
-          var href = rootAbsLink("products/" + p.id + ".html");
+          var link =
+            '<a class="btn btn-outline btn-sm" href="' +
+            attrEsc(rootAbsLink("products/" + p.id + ".html")) +
+            '">';
           if (isBuyable(p)) {
             var av = availOpts(p);
             var vAttrs = av.length
@@ -319,12 +315,11 @@
               '"' +
               vAttrs +
               ">Add to Cart</button>" +
-              '<a class="btn btn-outline btn-sm" href="' +
-              attrEsc(href) +
-              '">View</a></div>'
+              link +
+              "View</a></div>"
             );
           }
-          return '<a class="btn btn-outline btn-sm" href="' + attrEsc(href) + '">View Product</a>';
+          return link + "View Product</a>";
         });
 
       return (
@@ -347,6 +342,7 @@
       var compareSummaryEl = null;
       var compareOpenBtnEl = null;
       var compareModal = null;
+      var compareBodyEl = null;
       var compareModalOpener = null;
 
       function resolveCompareProducts() {
@@ -360,16 +356,24 @@
 
       function syncCompareButtons() {
         var ids = getCompareIds();
+        var pMap = getProductMap();
         qsa(".card-compare-btn").forEach(function (btn) {
           var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
           var active = ids.indexOf(id) !== -1;
+          var lbl = active ? "Comparing" : "Compare";
+          var prod = pMap && id && pMap.get(id);
           btn.classList.toggle("is-comparing", active);
           btn.setAttribute("aria-pressed", active ? "true" : "false");
-          var lbl = active ? "Comparing" : "Compare";
           var span = btn.querySelector("span");
           if (span) span.textContent = lbl;
           var al = btn.getAttribute("aria-label");
-          if (al) btn.setAttribute("aria-label", al.replace(/^Compar\w+/, lbl));
+          if (prod && prod.name) {
+            al = lbl + " " + prod.name;
+          } else if (al) {
+            var s = al.replace(/^Compar\w+\s+/i, "");
+            al = s && s !== al ? lbl + " " + s : lbl;
+          }
+          if (al) btn.setAttribute("aria-label", al);
         });
       }
 
@@ -390,8 +394,8 @@
         compareBar.innerHTML =
           '<span class="yl-compare-bar-summary" role="status" aria-live="polite" aria-atomic="true"></span>' +
           '<div class="yl-compare-bar-actions">' +
-          '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button>' +
-          '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
+          '<button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button>' +
+          '<button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
           "</div>";
         compareSummaryEl = compareBar.querySelector(".yl-compare-bar-summary");
         compareOpenBtnEl = compareBar.querySelector(".yl-compare-open-btn");
@@ -426,7 +430,7 @@
 
       function closeCompareModal() {
         if (!compareModal) return;
-        if (typeof compareModal.close === "function") {
+        if (compareModal.close) {
           if (compareModal.open || compareModal.hasAttribute("open")) compareModal.close();
         } else {
           compareModal.removeAttribute("open");
@@ -443,17 +447,16 @@
         compareModal.setAttribute("closedby", "any");
         compareModal.innerHTML =
           '<div class="yl-compare-modal-inner">' +
-          '  <div class="yl-compare-modal-head">' +
-          '    <h2 id="ylCompareModalTitle">Compare Products</h2>' +
-          '    <button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
-          "  </div>" +
-          '  <div class="yl-compare-modal-body" id="ylCompareModalBody"></div>' +
+          '<div class="yl-compare-modal-head">' +
+          '<h2 id="ylCompareModalTitle">Compare Products</h2>' +
+          '<button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
+          "</div>" +
+          '<div class="yl-compare-modal-body" id="ylCompareModalBody"></div>' +
           "</div>";
         document.body.appendChild(compareModal);
+        compareBodyEl = compareModal.querySelector("#ylCompareModalBody");
 
-        compareModal.addEventListener("close", function () {
-          restoreCompareModalFocus();
-        });
+        compareModal.addEventListener("close", restoreCompareModalFocus);
 
         compareModal.addEventListener("change", function (e) {
           var sel = e.target && e.target.closest(".yl-compare-variant-select");
@@ -461,16 +464,13 @@
           var pid = sel.getAttribute("data-compare-variant-for");
           var val = sel.value;
           var pMap = getProductMap();
-          var p = pMap && pid ? pMap.get(pid) : null;
-          if (p) {
-            qsa("[data-compare-price-for]", compareModal).forEach(function (el) {
-              if (el.getAttribute("data-compare-price-for") === pid)
-                el.innerHTML = cardPriceHTML(p, val);
-            });
-          }
-          qsa(".yl-add-item[data-item-id]", compareModal).forEach(function (btn) {
-            if (btn.getAttribute("data-item-id") === pid)
-              btn.setAttribute("data-item-custom1-value", val);
+          var p = pMap && pid && pMap.get(pid);
+          qsa("[data-compare-price-for],[data-item-id]", compareModal).forEach(function (el) {
+            if (p && el.getAttribute("data-compare-price-for") === pid) {
+              el.innerHTML = cardPriceHTML(p, val);
+            } else if (el.getAttribute("data-item-id") === pid) {
+              el.setAttribute("data-item-custom1-value", val);
+            }
           });
         });
 
@@ -481,27 +481,17 @@
           }
           var removeBtn = e.target.closest("[data-compare-remove]");
           if (removeBtn) {
-            var currentRemoveBtns = Array.from(
-              compareModal.querySelectorAll("[data-compare-remove]")
-            );
-            var removedIdx = currentRemoveBtns.indexOf(removeBtn);
+            var removedIdx = qsa("[data-compare-remove]", compareModal).indexOf(removeBtn);
             toggleCompareId(removeBtn.getAttribute("data-compare-remove"));
             syncCompareUI();
             var remaining = resolveCompareProducts();
             if (remaining.length < 2) {
               closeCompareModal();
             } else {
-              var body = compareModal.querySelector("#ylCompareModalBody");
-              if (body) body.innerHTML = renderCompareTableHtml(remaining);
-              var nextRemoveBtns = compareModal.querySelectorAll("[data-compare-remove]");
-              var nextTarget =
-                nextRemoveBtns.length > 0
-                  ? nextRemoveBtns[
-                      Math.min(removedIdx >= 0 ? removedIdx : 0, nextRemoveBtns.length - 1)
-                    ]
-                  : null;
+              if (compareBodyEl) compareBodyEl.innerHTML = renderCompareTableHtml(remaining);
+              var nextBtns = qsa("[data-compare-remove]", compareModal);
               focusElementFallback([
-                nextTarget,
+                nextBtns[Math.min(removedIdx >= 0 ? removedIdx : 0, nextBtns.length - 1)] || null,
                 compareModal.querySelector(".yl-compare-close-btn")
               ]);
             }
@@ -513,16 +503,12 @@
       function openCompareModal() {
         var products = resolveCompareProducts();
         if (products.length < 2) return;
+        var ae = document.activeElement;
         compareModalOpener =
-          document.activeElement &&
-          document.activeElement !== document.body &&
-          document.activeElement !== document.documentElement
-            ? document.activeElement
-            : null;
+          ae && ae !== document.body && ae !== document.documentElement ? ae : null;
         var modal = ensureCompareModal();
-        var body = modal.querySelector("#ylCompareModalBody");
-        if (body) body.innerHTML = renderCompareTableHtml(products);
-        if (typeof modal.showModal === "function") modal.showModal();
+        if (compareBodyEl) compareBodyEl.innerHTML = renderCompareTableHtml(products);
+        if (modal.showModal) modal.showModal();
         else modal.setAttribute("open", "");
       }
 

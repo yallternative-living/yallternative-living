@@ -781,11 +781,12 @@ function section(title) {
       if (
         !fs.existsSync(path.join(ROOT, "pnpm-lock.yaml")) &&
         !fs.existsSync(path.join(ROOT, "yarn.lock")) &&
-        !fs.existsSync(path.join(ROOT, "bun.lockb"))
+        !fs.existsSync(path.join(ROOT, "bun.lockb")) &&
+        !fs.existsSync(path.join(ROOT, "bun.lock"))
       ) {
         pass("One lockfile invariant maintained (package-lock.json is only lockfile)");
       } else {
-        fail("Extraneous lockfile detected (pnpm-lock.yaml, yarn.lock, or bun.lockb)");
+        fail("Extraneous lockfile detected (pnpm-lock.yaml, yarn.lock, bun.lockb, or bun.lock)");
       }
     } else {
       fail("Missing package-lock.json");

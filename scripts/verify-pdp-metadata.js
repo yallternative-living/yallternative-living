@@ -176,7 +176,12 @@ productsData.products.forEach((entry) => {
       ? product.variants.options.filter((o) => o && o.label)
       : [];
   const isMultiVariant = validVariantOptions.length > 1;
-  const expectedEntityType = isMultiVariant ? "ProductGroup" : "Product";
+  const variantKind = String((product.variants && product.variants.name) || "")
+    .trim()
+    .toLowerCase();
+  const isAggregateOfferMulti = isMultiVariant && variantKind === "amount";
+  const isProductGroup = isMultiVariant && !isAggregateOfferMulti;
+  const expectedEntityType = isProductGroup ? "ProductGroup" : "Product";
   {
     const ldBlocks = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
     let parsedOk = true;
@@ -205,15 +210,26 @@ productsData.products.forEach((entry) => {
        products where it is refused (live audit M4). */
     if (productLd) {
       const FINAL_SALE_CATEGORIES = ["salves", "body", "soaks", "ritual", "potions"];
-      const allOffers = isMultiVariant
+      const allOffers = isProductGroup
         ? (Array.isArray(productLd.hasVariant) ? productLd.hasVariant : []).map(
             (v) => (v && v.offers) || {}
           )
-        : [productLd.offers || {}];
+        : isAggregateOfferMulti
+          ? Array.isArray(productLd.offers && productLd.offers.offers)
+            ? productLd.offers.offers
+            : []
+          : [productLd.offers || {}];
       assert(
         allOffers.length === (isMultiVariant ? validVariantOptions.length : 1),
         `${product.id}: JSON-LD carries expected offer count (${allOffers.length})`
       );
+      if (isAggregateOfferMulti && product.id === "yallternative-gift-card") {
+        assert(
+          !(productLd.offers && productLd.offers.hasMerchantReturnPolicy) &&
+            !(productLd.offers && productLd.offers.shippingDetails),
+          `${product.id}: AggregateOffer omits hasMerchantReturnPolicy and shippingDetails`
+        );
+      }
       allOffers.forEach((offers, idx) => {
         const label = isMultiVariant ? `${product.id} variant #${idx + 1}` : product.id;
         const policy = offers.hasMerchantReturnPolicy;
@@ -364,7 +380,7 @@ productsData.products.forEach((entry) => {
   } catch (e) {
     productLd = null;
   }
-  if (isMultiVariant) {
+  if (isProductGroup) {
     assert(
       !!(productLd && productLd["@type"] === "ProductGroup" && Array.isArray(productLd.hasVariant)),
       `${product.id}: ProductGroup JSON-LD hasVariant block parses`
@@ -435,27 +451,54 @@ productsData.products.forEach((entry) => {
       ldImages.length > 0 && ldImages.every((u) => /^https:\/\//.test(u) && !/\.svg$/i.test(u)),
       `${product.id}: JSON-LD ${expectedEntityType} image(s) are absolute and raster (${ldImages.length})`
     );
-    if (isMultiVariant) {
+    if (isProductGroup) {
       assert(
         ld.productGroupID === product.id,
         `${product.id}: ProductGroup productGroupID matches product.id`
       );
-      const varKind = String((product.variants && product.variants.name) || "").toLowerCase();
-      if (varKind === "size") {
-        assert(
-          Array.isArray(ld.variesBy) && ld.variesBy.includes("https://schema.org/size"),
-          `${product.id}: Size ProductGroup declares variesBy https://schema.org/size`
-        );
-      } else {
-        assert(
-          ld.variesBy === undefined,
-          `${product.id}: non-standard variant kind "${varKind}" omits unsupported variesBy`
-        );
-      }
+      const EXPECTED_VARIES_BY = {
+        size: "https://schema.org/size",
+        color: "https://schema.org/color",
+        material: "https://schema.org/material",
+        pattern: "https://schema.org/pattern",
+        blend: "https://schema.org/material",
+        scent: "https://schema.org/pattern"
+      };
+      const expectedVariesUri = EXPECTED_VARIES_BY[variantKind];
+      assert(
+        Array.isArray(ld.variesBy) &&
+          ld.variesBy.length > 0 &&
+          (!expectedVariesUri || ld.variesBy.includes(expectedVariesUri)),
+        `${product.id}: ProductGroup declares non-empty variesBy (${JSON.stringify(ld.variesBy)})`
+      );
       const variants = Array.isArray(ld.hasVariant) ? ld.hasVariant : [];
       assert(
         variants.length === validVariantOptions.length,
         `${product.id}: ProductGroup hasVariant count matches options (${variants.length} vs ${validVariantOptions.length})`
+      );
+      const variesProps = (Array.isArray(ld.variesBy) ? ld.variesBy : [])
+        .map((uri) => {
+          const m = String(uri || "").match(/\/([^/]+)$/);
+          return m ? m[1] : "";
+        })
+        .filter(Boolean);
+      const seenTuples = new Set();
+      let allVariantPropsUnique = variesProps.length > 0;
+      variants.forEach((v) => {
+        const vals = variesProps.map((prop) =>
+          typeof (v && v[prop]) === "string" ? v[prop].trim() : ""
+        );
+        if (!vals.every(Boolean)) {
+          allVariantPropsUnique = false;
+          return;
+        }
+        const key = vals.join("|").toLowerCase();
+        if (seenTuples.has(key)) allVariantPropsUnique = false;
+        seenTuples.add(key);
+      });
+      assert(
+        allVariantPropsUnique,
+        `${product.id}: every hasVariant entry carries unique non-empty variesBy properties (${variesProps.join(", ")})`
       );
       const buyablePrices = variants
         .filter((v) => v && v.offers && v.offers.availability === "https://schema.org/InStock")
@@ -487,6 +530,39 @@ productsData.products.forEach((entry) => {
         `${product.id}: every hasVariant entry is a valid Product with SKU, ?variant= URL, and priced USD Offer`
       );
       assert(!!ld.url && !!ld.brand, `${product.id}: JSON-LD ProductGroup has url and brand`);
+    } else if (isAggregateOfferMulti) {
+      const offers = ld.offers || {};
+      assert(
+        offers["@type"] === "AggregateOffer",
+        `${product.id}: JSON-LD uses AggregateOffer for Amount variants (got ${offers["@type"]})`
+      );
+      assert(
+        offers.priceCurrency === "USD",
+        `${product.id}: JSON-LD AggregateOffer priceCurrency is USD (got ${offers.priceCurrency})`
+      );
+      assert(
+        String(offers.lowPrice) === expectedLowPrice,
+        `${product.id}: JSON-LD AggregateOffer lowPrice matches cheapest variant (${expectedLowPrice}, got ${offers.lowPrice})`
+      );
+      assert(
+        typeof offers.highPrice === "string" && Number(offers.highPrice) >= Number(offers.lowPrice),
+        `${product.id}: JSON-LD AggregateOffer highPrice is valid (${offers.highPrice})`
+      );
+      assert(
+        offers.offerCount === validVariantOptions.length &&
+          Array.isArray(offers.offers) &&
+          offers.offers.length === validVariantOptions.length,
+        `${product.id}: JSON-LD AggregateOffer carries ${validVariantOptions.length} individual offers`
+      );
+      assert(
+        typeof offers.availability === "string" &&
+          offers.availability.startsWith("https://schema.org/"),
+        `${product.id}: JSON-LD AggregateOffer declares availability (${offers.availability})`
+      );
+      assert(
+        !!ld.url && !!ld.sku && !!ld.brand,
+        `${product.id}: JSON-LD Product has url, sku and brand`
+      );
     } else {
       const offers = ld.offers || {};
       assert(

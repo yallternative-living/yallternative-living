@@ -17,6 +17,11 @@
   function qsa(s) {
     return document.querySelectorAll(s);
   }
+  function compareAscii(a, b) {
+    var la = String(a || "").toLowerCase();
+    var lb = String(b || "").toLowerCase();
+    return la < lb ? -1 : la > lb ? 1 : 0;
+  }
 
   var utils =
     (typeof window !== "undefined" && window.YL_UTILS) ||
@@ -60,12 +65,12 @@
     return false;
   }
 
-  /* First-card-eager applies only when the grid is showing its default,
+  /* First three cards load eagerly when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
-     renderCards(shopGrid, data.products) call with no filter UI at all) --
-     restricting fetchpriority="high" to card 1 prevents cards 2..N from
-     competing with the mobile LCP image. */
-  var EAGER_CARD_COUNT = 1;
+     renderCards(shopGrid, data.products) call with no filter UI at all);
+     fetchpriority="high" stays restricted to card 1 so cards 2..3 do not
+     compete with the primary LCP image. */
+  var EAGER_CARD_COUNT = 3;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -1160,10 +1165,19 @@
         button.textContent = buttonLabel;
       };
 
-      callFetchWithTimeoutJson(form.action, {
+      var emailInput = form.querySelector('input[name="email_address"], input[type="email"]');
+      var payload = {
+        email_address: emailInput ? emailInput.value.trim() : "",
+        footer_website: hp ? hp.value : ""
+      };
+
+      callFetchWithTimeoutJson(form.getAttribute("action") || "/api/newsletter-signup", {
         method: "POST",
-        body: new FormData(form),
-        headers: { Accept: "application/json" }
+        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        }
       })
         .then(function (result) {
           var data = result.data;
@@ -1356,27 +1370,9 @@
     }
   }
 
-  /* ---------- Review form (shop.html, reviews.html, PDPs): first-party AJAX submit ----------
-     Submits to /api/review (workers/routes/contact.js -> Resend -> shop@yallternativeliving.com)
-     so every review is delivered directly from our own domain and sends the reviewer an
-     automatic confirmation (when they give an email). Nothing publishes automatically;
-     Savanna reviews each email and publishes approved ones via /admin. If fetch fails or the
-     Worker reports sent === false (e.g. a tripped honeypot), show an honest mailto fallback
-     instead of claiming success. */
-  var reviewForms = qsa(".review-form");
-  if (window.location.search.indexOf("review-sent=1") !== -1) {
-    reviewForms.forEach(function (form) {
-      var wrap = form.closest(".review-form-wrap");
-      if (wrap) wrap.classList.add("is-submitted");
-    });
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
-    }
-  }
+  /* ---------- Review form (extracted to assets/js/review-form.js) ----------
+     Loaded only on reviews.html and product detail pages before main.js. */
   var MAX_REVIEW_PHOTOS = 3;
-  var MAX_REVIEW_PHOTO_BYTES = 4 * 1024 * 1024;
-  var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
-  var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
   function tr(key, vars, fallbackEn) {
     var t = typeof window !== "undefined" ? window.YL_T : null;
@@ -1390,395 +1386,24 @@
     return typeof out === "string" && out && out !== key ? out : fallbackEn;
   }
 
-  function validateReviewPhotos(files) {
-    var list = files && typeof files.length === "number" ? Array.from(files) : [];
-    if (list.length === 0) return "";
-    if (list.length > MAX_REVIEW_PHOTOS) {
-      return tr(
-        "tpl.reviewPhotoMaxCount",
-        { max: MAX_REVIEW_PHOTOS },
-        "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review."
-      );
+  var reviewForm = (function () {
+    var make = window.YL_REVIEW_FORM;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./review-form.js");
     }
-    var total = 0;
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i];
-      var mime = String((f && f.type) || "")
-        .trim()
-        .toLowerCase();
-      if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-        return tr("reviews.photoInvalidType", null, "Photos must be JPEG, PNG, or WebP images.");
-      }
-      var size = Number(f && f.size) || 0;
-      if (size <= 0) {
-        return tr("reviews.photoEmpty", null, "One of the selected photos is empty.");
-      }
-      if (size > MAX_REVIEW_PHOTO_BYTES) {
-        return tr("reviews.photoTooLarge", null, "Each photo must be 4 MB or smaller.");
-      }
-      total += size;
-      if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-        return tr("reviews.photoTotalTooLarge", null, "Total photo size must be 10 MB or smaller.");
-      }
-    }
-    return "";
-  }
-
-  function formatReviewPhotoSize(bytes) {
-    var n = Number(bytes) || 0;
-    if (n <= 0) return "0 MB";
-    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-    return Math.max(1, Math.round(n / 1024)) + " KB";
-  }
-
-  function mergeReviewPhotos(existingFiles, incomingFiles) {
-    var existing = Array.isArray(existingFiles) ? existingFiles.slice() : [];
-    var incoming =
-      incomingFiles && typeof incomingFiles.length === "number"
-        ? Array.prototype.slice.call(incomingFiles)
-        : [];
-    var total = 0;
-    for (var k = 0; k < existing.length; k++) {
-      total += Number(existing[k] && existing[k].size) || 0;
-    }
-    var added = [];
-    var firstError = "";
-    for (var i = 0; i < incoming.length; i++) {
-      var f = incoming[i];
-      var mime = String((f && f.type) || "")
-        .trim()
-        .toLowerCase();
-      var size = Number(f && f.size) || 0;
-      var err = "";
-      if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-        err = "Photos must be JPEG, PNG, or WebP images.";
-      } else if (size <= 0) {
-        err = "One of the selected photos is empty.";
-      } else if (size > MAX_REVIEW_PHOTO_BYTES) {
-        err = "Each photo must be 4 MB or smaller.";
-      } else if (existing.length >= MAX_REVIEW_PHOTOS) {
-        err = "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
-      } else if (total + size > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-        err = "Total photo size must be 10 MB or smaller.";
-      }
-      if (err) {
-        if (!firstError) firstError = err;
-        continue;
-      }
-      existing.push(f);
-      added.push(f);
-      total += size;
-    }
-    return { files: existing, added: added, error: firstError };
-  }
-
-  function buildReviewFormData(form, managedFiles) {
-    var fd = new FormData(form);
-    if (typeof fd.delete === "function") fd.delete("photos");
-    var list = Array.isArray(managedFiles) ? managedFiles : [];
-    for (var i = 0; i < list.length; i++) {
-      fd.append("photos", list[i]);
-    }
-    return fd;
-  }
-
-  function revokeReviewPhotoUrl(entry) {
-    if (
-      entry &&
-      entry.url &&
-      typeof URL !== "undefined" &&
-      typeof URL.revokeObjectURL === "function"
-    ) {
-      URL.revokeObjectURL(entry.url);
-      entry.url = "";
-    }
-  }
-
-  function setReviewPhotoError(form, photoInput, msg) {
-    var errEl = form.querySelector(".review-photo-error");
-    if (errEl) {
-      errEl.textContent = msg || "";
-      errEl.hidden = !msg;
-    }
-    if (photoInput) {
-      if (msg) photoInput.setAttribute("aria-invalid", "true");
-      else photoInput.removeAttribute("aria-invalid");
-    }
-  }
-
-  var activeReviewPhotoPools = [];
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("pagehide", function () {
-      for (var p = 0; p < activeReviewPhotoPools.length; p++) {
-        var pool = activeReviewPhotoPools[p];
-        for (var q = 0; q < pool.length; q++) {
-          revokeReviewPhotoUrl(pool[q]);
-        }
-      }
+    if (typeof make !== "function") return null;
+    return make({
+      qsa: qsa,
+      tr: tr,
+      focusConfirmation: focusConfirmation,
+      waitForFormTurnstile: waitForFormTurnstile,
+      resetFormTurnstile: resetFormTurnstile,
+      callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+      showFormFallback: showFormFallback,
+      MAX_REVIEW_PHOTOS: MAX_REVIEW_PHOTOS
     });
-  }
-
-  reviewForms.forEach(function (form) {
-    var textarea = form.querySelector('textarea[name="review"]');
-    var charCounter = null;
-    var maxLen = textarea ? Number(textarea.getAttribute("maxlength")) || 0 : 0;
-    function updateCharCount() {
-      if (charCounter && textarea && maxLen > 0) {
-        charCounter.textContent = textarea.value.length + " / " + maxLen;
-      }
-    }
-    if (textarea && maxLen > 0 && textarea.parentNode) {
-      charCounter = document.createElement("div");
-      charCounter.className = "review-char-count";
-      charCounter.setAttribute("aria-live", "off");
-      textarea.parentNode.appendChild(charCounter);
-      updateCharCount();
-      textarea.addEventListener("input", updateCharCount);
-    }
-
-    var photoInput = form.querySelector('input[type="file"][name="photos"]');
-    var selectedPhotos = [];
-    activeReviewPhotoPools.push(selectedPhotos);
-    var statusCountEl = null;
-    var statusSizeEl = null;
-    var trayEl = null;
-    var hintId = photoInput ? photoInput.getAttribute("aria-describedby") || "" : "";
-
-    function clearSelectedPhotos() {
-      for (var i = 0; i < selectedPhotos.length; i++) {
-        revokeReviewPhotoUrl(selectedPhotos[i]);
-      }
-      selectedPhotos.length = 0;
-      if (photoInput) photoInput.value = "";
-      renderPhotoTray();
-    }
-
-    function renderPhotoTray() {
-      if (!trayEl) return;
-      var totalBytes = 0;
-      for (var i = 0; i < selectedPhotos.length; i++) {
-        totalBytes += Number(selectedPhotos[i].file && selectedPhotos[i].file.size) || 0;
-      }
-      if (statusCountEl) {
-        statusCountEl.textContent = selectedPhotos.length + " of " + MAX_REVIEW_PHOTOS + " photos";
-      }
-      if (statusSizeEl) {
-        statusSizeEl.textContent = formatReviewPhotoSize(totalBytes) + " / 10 MB";
-      }
-      while (trayEl.firstChild) trayEl.removeChild(trayEl.firstChild);
-
-      selectedPhotos.forEach(function (entry, idx) {
-        var file = entry.file;
-        var fileName = (file && file.name) || "Photo " + (idx + 1);
-        var sizeLabel = formatReviewPhotoSize(file && file.size);
-
-        var slot = document.createElement("div");
-        slot.className = "review-photo-slot";
-
-        var thumb = document.createElement("div");
-        thumb.className = "review-photo-thumb";
-
-        var img = document.createElement("img");
-        img.className = "review-photo-img";
-        img.alt = fileName;
-        if (entry.url) img.src = entry.url;
-        thumb.appendChild(img);
-
-        var removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.className = "review-photo-remove";
-        removeBtn.setAttribute("aria-label", "Remove " + fileName);
-        var glyph = document.createElement("span");
-        glyph.className = "review-photo-remove-glyph";
-        glyph.setAttribute("aria-hidden", "true");
-        glyph.textContent = "\u00d7";
-        removeBtn.appendChild(glyph);
-        removeBtn.addEventListener("click", function () {
-          var removed = selectedPhotos.splice(idx, 1)[0];
-          revokeReviewPhotoUrl(removed);
-          setReviewPhotoError(form, photoInput, "");
-          renderPhotoTray();
-          var focusTarget =
-            trayEl.querySelectorAll(".review-photo-remove")[idx] ||
-            trayEl.querySelectorAll(".review-photo-remove")[idx - 1] ||
-            trayEl.querySelector(".review-photo-add");
-          if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
-        });
-        thumb.appendChild(removeBtn);
-        slot.appendChild(thumb);
-
-        var meta = document.createElement("span");
-        meta.className = "review-photo-meta";
-        meta.title = fileName + " \u00b7 " + sizeLabel;
-        var nameSpan = document.createElement("span");
-        nameSpan.className = "review-photo-name";
-        nameSpan.textContent = fileName;
-        var sizeSpan = document.createElement("span");
-        sizeSpan.className = "review-photo-size";
-        sizeSpan.textContent = "\u00b7 " + sizeLabel;
-        meta.appendChild(nameSpan);
-        meta.appendChild(sizeSpan);
-        slot.appendChild(meta);
-
-        trayEl.appendChild(slot);
-      });
-
-      if (selectedPhotos.length < MAX_REVIEW_PHOTOS) {
-        var addSlot = document.createElement("div");
-        addSlot.className = "review-photo-slot";
-        var addBtn = document.createElement("button");
-        addBtn.type = "button";
-        addBtn.className = "review-photo-add";
-        if (hintId) addBtn.setAttribute("aria-describedby", hintId);
-        addBtn.innerHTML =
-          '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Add photo</span>';
-        addBtn.addEventListener("click", function () {
-          if (photoInput && typeof photoInput.click === "function") photoInput.click();
-        });
-        addSlot.appendChild(addBtn);
-        trayEl.appendChild(addSlot);
-      }
-    }
-
-    if (photoInput && photoInput.parentNode) {
-      photoInput.classList.add("review-photo-native-input");
-      photoInput.setAttribute("tabindex", "-1");
-
-      var statusRow = document.createElement("div");
-      statusRow.className = "review-photo-status";
-      statusRow.setAttribute("aria-live", "polite");
-      statusCountEl = document.createElement("span");
-      statusSizeEl = document.createElement("span");
-      statusRow.appendChild(statusCountEl);
-      statusRow.appendChild(statusSizeEl);
-
-      trayEl = document.createElement("div");
-      trayEl.className = "review-photo-tray";
-
-      photoInput.parentNode.insertBefore(statusRow, photoInput.nextSibling);
-      photoInput.parentNode.insertBefore(trayEl, statusRow.nextSibling);
-      renderPhotoTray();
-
-      photoInput.addEventListener("change", function () {
-        var existingFiles = selectedPhotos.map(function (entry) {
-          return entry.file;
-        });
-        var merged = mergeReviewPhotos(existingFiles, photoInput.files);
-        for (var i = 0; i < merged.added.length; i++) {
-          var f = merged.added[i];
-          var url =
-            typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
-              ? URL.createObjectURL(f)
-              : "";
-          selectedPhotos.push({ file: f, url: url });
-        }
-        photoInput.value = "";
-        setReviewPhotoError(form, photoInput, merged.error);
-        renderPhotoTray();
-      });
-    }
-
-    form.addEventListener("reset", function () {
-      clearSelectedPhotos();
-      setReviewPhotoError(form, photoInput, "");
-      if (charCounter && maxLen > 0) {
-        charCounter.textContent = "0 / " + maxLen;
-      }
-    });
-
-    form.addEventListener("submit", function (e) {
-      if (form.action.indexOf("YOUR_FORMSPREE_FORM_ID") !== -1) {
-        e.preventDefault();
-        showFormFallback(
-          form,
-          "Review submissions aren't connected yet, so this wasn't sent. Please email your review to ",
-          "shop@yallternativeliving.com"
-        );
-        return;
-      }
-
-      var managedFiles = selectedPhotos.map(function (entry) {
-        return entry.file;
-      });
-      if (photoInput) {
-        var photoErr = validateReviewPhotos(managedFiles);
-        setReviewPhotoError(form, photoInput, photoErr);
-        if (photoErr) {
-          e.preventDefault();
-          var focusEl =
-            (trayEl && trayEl.querySelector(".review-photo-add")) ||
-            (trayEl && trayEl.querySelector(".review-photo-remove")) ||
-            photoInput;
-          if (focusEl && typeof focusEl.focus === "function") focusEl.focus();
-          return;
-        }
-      }
-
-      if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
-      e.preventDefault();
-      var wrap = form.closest(".review-form-wrap");
-      var submitBtn = form.querySelector('button[type="submit"]');
-      var submitLabel = submitBtn ? submitBtn.textContent : "";
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Sending…";
-      }
-      var restoreBtn = function () {
-        if (!submitBtn) return;
-        submitBtn.disabled = false;
-        submitBtn.textContent = submitLabel;
-      };
-      waitForFormTurnstile(form)
-        .then(function () {
-          return callFetchWithTimeoutJson(form.action, {
-            method: "POST",
-            body: buildReviewFormData(form, managedFiles),
-            headers: { Accept: "application/json" }
-          });
-        })
-        .then(function (result) {
-          var body = result.isJson ? result.data : null;
-          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-             merely a 200: a proxy or edge page that answers 200 with
-             HTML used to wipe the form and thank the shopper for a
-             message that went nowhere. */
-          if (result.ok && body && body.sent === true) {
-            var oldFallback = form.querySelector(".form-fallback-note");
-            if (oldFallback) oldFallback.remove();
-            setReviewPhotoError(form, photoInput, "");
-            if (wrap) {
-              wrap.classList.add("is-submitted");
-              if (typeof wrap.scrollIntoView === "function") {
-                wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-              }
-              focusConfirmation(wrap.querySelector(".review-form-confirm"));
-            }
-            clearSelectedPhotos();
-            form.reset();
-            resetFormTurnstile(form);
-            restoreBtn();
-          } else {
-            resetFormTurnstile(form);
-            restoreBtn();
-            showFormFallback(
-              form,
-              (body && body.error) ||
-                "Could not send your review right now. Please email it directly to ",
-              "shop@yallternativeliving.com"
-            );
-          }
-        })
-        .catch(function () {
-          resetFormTurnstile(form);
-          restoreBtn();
-          showFormFallback(
-            form,
-            "Could not send your review right now. Please email it directly to ",
-            "shop@yallternativeliving.com"
-          );
-        });
-    });
-  });
+  })();
+  if (reviewForm) reviewForm.initReviewForms();
 
   /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
   function callFetchWithTimeoutJson(url, options) {
@@ -2386,11 +2011,17 @@
 
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
-    // eager: true is only passed for the first card on an initial,
-    // unfiltered load (see renderCards) so only the LCP candidate gets
-    // fetchpriority="high" and loading="eager".
+    // eager: true is passed for the first three above-the-fold cards on an
+    // initial, unfiltered load (see renderCards); highPriority: true is passed
+    // only for the first card so only the primary LCP candidate gets
+    // fetchpriority="high".
     var firstSlideOpts = opts.eager
-      ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
+      ? {
+          width: 600,
+          height: 510,
+          loading: "eager",
+          fetchpriority: opts.highPriority ? "high" : undefined
+        }
       : { width: 600, height: 510 };
     firstSlideOpts.sizes = CARD_IMAGE_SIZES;
     var extra = Array.isArray(p.images) ? p.images : [];
@@ -4127,6 +3758,9 @@
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
+    if (a11y && typeof a11y.announce === "function") {
+      a11y.announce("", { container: drawer });
+    }
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
     var wishShareBtn = byId("wishShareBtn");
@@ -4213,6 +3847,11 @@
               syncWishShareLabel();
             }, 3000);
             syncWishShareLabel();
+            if (a11y && typeof a11y.announce === "function") {
+              a11y.announce(tr("wish.linkCopied", null, "Wishlist link copied to clipboard"), {
+                container: drawer
+              });
+            }
           },
           function () {
             showShareFallback(url);
@@ -4708,13 +4347,14 @@
 
   /* ---------- Premium 2026 Lightbox Modal ---------- */
   (function initLightbox() {
+    var DEFAULT_LIGHTBOX_LABEL = "Product photo viewer";
     var dialog = document.createElement("dialog");
     dialog.id = "imageLightboxModal";
     dialog.className = "lightbox-modal";
     /* Without a name a screen reader announces this as just "dialog" -- the
        other two dialogs on the page both carry aria-labelledby, this one was
        missed. */
-    dialog.setAttribute("aria-label", "Product photo viewer");
+    dialog.setAttribute("aria-label", DEFAULT_LIGHTBOX_LABEL);
     dialog.setAttribute("closedby", "any");
     dialog.innerHTML =
       '<div class="lightbox-toolbar">' +
@@ -4852,7 +4492,13 @@
       // Update dots
       var dots = dotsContainer.querySelectorAll(".lightbox-dot");
       dots.forEach(function (dot, i) {
-        dot.classList.toggle("active", i === currentIndex);
+        var isActive = i === currentIndex;
+        dot.classList.toggle("active", isActive);
+        if (isActive) {
+          dot.setAttribute("aria-current", "true");
+        } else {
+          dot.removeAttribute("aria-current");
+        }
       });
     }
 
@@ -4946,7 +4592,7 @@
       }
     );
 
-    window.openLightbox = function (images, startSrc, productId, alts) {
+    window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
       currentImages = images || [];
       currentAlts = Array.isArray(alts) ? alts : [];
       currentProduct = null;
@@ -4967,6 +4613,11 @@
       // Nothing to enlarge: opening an empty viewer shows the reader a blank
       // modal they then have to dismiss.
       if (!currentImages.length) return;
+      var resolvedLabel =
+        typeof dialogLabel === "string" && dialogLabel.trim()
+          ? dialogLabel.trim()
+          : DEFAULT_LIGHTBOX_LABEL;
+      dialog.setAttribute("aria-label", resolvedLabel);
       var startIdx = currentImages.indexOf(startSrc);
       if (startIdx === -1) startIdx = 0;
 
@@ -6006,7 +5657,7 @@
       });
     else if (mode === "name-asc")
       arr.sort(function (a, b) {
-        return a.name.localeCompare(b.name);
+        return compareAscii(a.name, b.name);
       });
     else if (mode === "rating-desc") {
       arr.sort(function (a, b) {
@@ -6485,6 +6136,7 @@
     if (!bundlesList) return;
     if (!data.bundles || !data.bundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -6501,11 +6153,25 @@
 
     if (!filteredBundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
     if (bundlesSection) bundlesSection.style.display = "";
+    var bundleSig = filteredBundles
+      .map(function (b) {
+        return b.id;
+      })
+      .join("|");
+    if (
+      bundlesList.getAttribute("data-yl-bundles") === bundleSig &&
+      bundlesList.children &&
+      bundlesList.children.length === filteredBundles.length
+    ) {
+      return;
+    }
     bundlesList.innerHTML = bundlesHTML(filteredBundles, pMap);
+    bundlesList.setAttribute("data-yl-bundles", bundleSig);
     wireReveal(bundlesList);
   }
 
@@ -6517,7 +6183,7 @@
 
      Threshold used to be 3+ reviews, which hid the star row on most of the
      catalog (a 1-2 review product showed nothing at all despite having real
-     Etsy history to draw on -- see docs/research-2026-09-01/research-K-
+     Etsy history to draw on -- see docs/archive/2026-09-01/research/research-K-
      reviews-ugc.md §3/§5: the steep conversion lift is 0->a few reviews,
      not 12->32, so hiding social proof at exactly the volume this shop
      actually has was the wrong call). Now shows from 1 review, with the
@@ -6688,9 +6354,7 @@
         '" aria-pressed="' +
         (comparing ? "true" : "false") +
         '" aria-label="' +
-        (comparing
-          ? "Remove " + attrEsc(p.name) + " from comparison"
-          : "Compare " + attrEsc(p.name)) +
+        (comparing ? "Comparing " + attrEsc(p.name) : "Compare " + attrEsc(p.name)) +
         '">' +
         '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
         "<span>" +
@@ -6729,7 +6393,7 @@
       attrEsc(p.category) +
       '">' +
       '<div class="card-media">' +
-      cardGalleryHTML(p, { eager: !!opts.eager }) +
+      cardGalleryHTML(p, { eager: !!opts.eager, highPriority: !!opts.highPriority }) +
       cardFlagHTML(p) +
       /* aria-label carries the product name in the middle, so it needs the
          tpl mechanism (see translator.js's file header); syncWishButtons()
@@ -6838,7 +6502,10 @@
     }
     container.innerHTML = products
       .map(function (p, i) {
-        return cardHTML(p, { eager: eagerFirst && i < EAGER_CARD_COUNT });
+        return cardHTML(p, {
+          eager: eagerFirst && i < EAGER_CARD_COUNT,
+          highPriority: eagerFirst && i === 0
+        });
       })
       .join("");
     wireReveal(container, eagerFirst);
@@ -6874,10 +6541,7 @@
         var cmp = compareIds.indexOf(p.id) !== -1;
         cBtn.classList.toggle("is-comparing", cmp);
         cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-        cBtn.setAttribute(
-          "aria-label",
-          cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
-        );
+        cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
         var cSpan = cBtn.querySelector("span");
         if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
       }
@@ -6943,7 +6607,9 @@
       }
     }
     var startSrc = btn.getAttribute("data-photo-src") || srcs[0];
-    if (srcs.length) window.openLightbox(srcs, startSrc, null, alts);
+    if (srcs.length) {
+      window.openLightbox(srcs, startSrc, null, alts, "Customer review photo viewer");
+    }
   });
 
   var reviewsEngine = (function () {
@@ -7112,102 +6778,125 @@
           return x.ev;
         });
 
-      function renderPastEventsCarousel() {
-        // Slice to top 3 most recent appearances
-        var displayPast = sortedPast.slice(0, 3);
+      renderPastEventsCarousel(pastEl, sortedPast);
+    }
+  }
 
-        if (displayPast.length) {
+  function renderPastEventsCarousel(pastEl, sortedPast, opts) {
+    // Slice to top 3 most recent appearances
+    var displayPast = sortedPast.slice(0, 3);
+
+    if (displayPast.length) {
+      pastEl.innerHTML =
+        '<div class="events-carousel-inner">' +
+        displayPast
+          .map(function (ev, index) {
+            var cardHtml = eventCardHTML(ev, { past: true })
+              .replace(/^<article\b/, "<div")
+              .replace(/<\/article>$/, "</div>");
+            var slideAttrs =
+              ' role="group" aria-roledescription="slide" aria-label="' +
+              (index + 1) +
+              " of " +
+              displayPast.length +
+              '"';
+            if (index === 0) {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card active"' + slideAttrs
+              );
+            } else {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card"' + slideAttrs
+              );
+            }
+          })
+          .join("") +
+        "</div>" +
+        '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>' +
+        '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
+        '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
+        '<div class="carousel-dots">' +
+        displayPast
+          .map(function (_, i) {
+            return (
+              '<button type="button" class="carousel-dot' +
+              (i === 0 ? " active" : "") +
+              '"' +
+              (i === 0 ? ' aria-current="true"' : "") +
+              ' aria-label="Go to slide ' +
+              (i + 1) +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              i18nVarsAttr({ n: i + 1 }) +
+              ' data-index="' +
+              i +
+              '"></button>'
+            );
+          })
+          .join("") +
+        '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+        "</div>";
+
+      var toggleBtn = null;
+      if (sortedPast.length > 3) {
+        var btnContainer = document.createElement("div");
+        btnContainer.className = "past-events-footer";
+        btnContainer.style.textAlign = "center";
+        btnContainer.style.marginTop = "32px";
+        btnContainer.innerHTML =
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          i18nVarsAttr({ count: sortedPast.length }) +
+          ">See All Past Pop-ups (" +
+          sortedPast.length +
+          ")</button>";
+        pastEl.appendChild(btnContainer);
+
+        toggleBtn = btnContainer.querySelector("#toggleAllPastEvents");
+        toggleBtn.addEventListener("click", function () {
+          if (pastEventsActiveAutoplay) {
+            pastEventsActiveAutoplay.stop();
+            pastEventsActiveAutoplay = null;
+          }
+          pastEl.removeAttribute("aria-roledescription");
+
+          // Destroy carousel layout and replace with full grid
           pastEl.innerHTML =
-            '<div class="events-carousel-inner">' +
-            displayPast
-              .map(function (ev, index) {
-                var cardHtml = eventCardHTML(ev, { past: true });
-                if (index === 0) {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card active"'
-                  );
-                } else {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card"'
-                  );
-                }
+            '<div class="grid grid-3">' +
+            sortedPast
+              .map(function (ev) {
+                return eventCardHTML(ev, { past: true });
               })
               .join("") +
             "</div>" +
-            '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-            '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
-            '<div class="carousel-dots">' +
-            displayPast
-              .map(function (_, i) {
-                return (
-                  '<button type="button" class="carousel-dot' +
-                  (i === 0 ? " active" : "") +
-                  '"' +
-                  (i === 0 ? ' aria-current="true"' : "") +
-                  ' aria-label="Go to slide ' +
-                  (i + 1) +
-                  '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
-                  i18nVarsAttr({ n: i + 1 }) +
-                  ' data-index="' +
-                  i +
-                  '"></button>'
-                );
-              })
-              .join("") +
-            '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+            '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
+            '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
             "</div>";
 
-          if (sortedPast.length > 3) {
-            var btnContainer = document.createElement("div");
-            btnContainer.className = "past-events-footer";
-            btnContainer.style.textAlign = "center";
-            btnContainer.style.marginTop = "32px";
-            btnContainer.innerHTML =
-              '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
-              i18nVarsAttr({ count: sortedPast.length }) +
-              ">See All Past Pop-ups (" +
-              sortedPast.length +
-              ")</button>";
-            pastEl.appendChild(btnContainer);
-
-            btnContainer
-              .querySelector("#toggleAllPastEvents")
-              .addEventListener("click", function () {
-                // Destroy carousel layout and replace with full grid
-                pastEl.innerHTML =
-                  '<div class="grid grid-3">' +
-                  sortedPast
-                    .map(function (ev) {
-                      return eventCardHTML(ev, { past: true });
-                    })
-                    .join("") +
-                  "</div>" +
-                  '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
-                  '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
-                  "</div>";
-
-                // Bind event to go back to carousel
-                pastEl.querySelector("#toggleAllPastEvents").addEventListener("click", function () {
-                  renderPastEventsCarousel();
-                });
-
-                // Wire up scroll reveal for the new grid cards
-                wireReveal(pastEl);
-              });
+          // Bind event to go back to carousel and restore focus to the replacement toggle
+          var showCarouselBtn = pastEl.querySelector("#toggleAllPastEvents");
+          if (showCarouselBtn) {
+            showCarouselBtn.addEventListener("click", function () {
+              renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
+            });
+            if (typeof showCarouselBtn.focus === "function") {
+              showCarouselBtn.focus();
+            }
           }
 
-          setupPastEventsRotation(pastEl);
-        } else {
-          pastEl.innerHTML =
-            '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
-        }
-        markReveal(pastEl);
+          // Wire up scroll reveal for the new grid cards
+          wireReveal(pastEl);
+        });
       }
 
-      renderPastEventsCarousel();
+      setupPastEventsRotation(pastEl);
+      if (opts && opts.restoreFocus && toggleBtn && typeof toggleBtn.focus === "function") {
+        toggleBtn.focus();
+      }
+    } else {
+      pastEl.innerHTML = '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
     }
+    markReveal(pastEl);
   }
 
   function getWrappedIndex(index, length) {
@@ -7280,6 +6969,7 @@
     var cards = container.querySelectorAll(".event-card");
     var dots = container.querySelectorAll(".carousel-dot");
     var pauseBtn = container.querySelector(".carousel-pause");
+    var statusEl = container.querySelector(".carousel-status");
     if (!inner || cards.length <= 1) return;
 
     if (pastEventsActiveAutoplay) {
@@ -7335,15 +7025,29 @@
       }
     }
 
-    function goToIndex(index) {
+    function goToIndex(index, announce) {
       if (!container.querySelector(".events-carousel-inner")) return;
       currentIndex = getWrappedIndex(index, cards.length);
       syncSlideState();
       inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
+      if (announce && statusEl) {
+        var activeCard = cards[currentIndex];
+        var headingEl =
+          activeCard && activeCard.querySelector ? activeCard.querySelector("h3") : null;
+        var title = headingEl && headingEl.textContent ? headingEl.textContent.trim() : "";
+        statusEl.textContent =
+          "Slide " + (currentIndex + 1) + " of " + cards.length + (title ? ": " + title : "");
+      }
     }
 
     function enterCarouselMode() {
       currentIndex = 0;
+      container.setAttribute("aria-roledescription", "carousel");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].setAttribute("role", "group");
+        cards[i].setAttribute("aria-roledescription", "slide");
+        cards[i].setAttribute("aria-label", i + 1 + " of " + cards.length);
+      }
       inner.style.transform = "translateX(0)";
       syncSlideState();
       if (!userPaused) {
@@ -7355,16 +7059,24 @@
 
     function exitCarouselMode() {
       autoplay.stop();
+      container.removeAttribute("aria-roledescription");
       inner.style.transform = "";
       for (var i = 0; i < cards.length; i++) {
         cards[i].classList.remove("active");
         cards[i].removeAttribute("inert");
         cards[i].removeAttribute("aria-hidden");
+        cards[i].removeAttribute("role");
+        cards[i].removeAttribute("aria-roledescription");
+        cards[i].removeAttribute("aria-label");
+      }
+      if (statusEl) {
+        statusEl.textContent = "";
       }
     }
 
     var mql = window.matchMedia("(max-width: 768px)");
     pastEventsMqlHandler = function () {
+      if (!container.querySelector(".events-carousel-inner")) return;
       if (mql.matches) {
         enterCarouselMode();
       } else {
@@ -7406,17 +7118,19 @@
       dots,
       inner,
       function (delta) {
-        goToIndex(currentIndex + delta);
+        goToIndex(currentIndex + delta, true);
         if (!userPaused) autoplay.start();
       },
       function (index) {
-        goToIndex(index);
+        goToIndex(index, true);
         if (!userPaused) autoplay.start();
       }
     );
 
     if (mql.matches) {
       enterCarouselMode();
+    } else {
+      exitCarouselMode();
     }
   }
 
@@ -7809,7 +7523,7 @@
 
   /* location as a schema.org Place/PostalAddress -- never an `organizer`
      (Y'allternative Living is a vendor/exhibitor at these markets, not the
-     host: see docs/research-2026-09-01/research-E-local-discovery.md §3 on
+     host: see docs/archive/2026-09-01/research/research-E-local-discovery.md §3 on
      why marking this shop as `organizer` of a market it doesn't run is
      against Google's own content policy) and never an `offers` block
      (there is no ticket to buy) -- for a MARKET. A workshop is the shop's own
@@ -7834,7 +7548,7 @@
   }
 
   /* One Event JSON-LD object for one upcoming market -- see
-     docs/research-2026-09-01/research-E-local-discovery.md §3/§6 for the
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §3/§6 for the
      eligibility fields and the organizer/offers omissions. endDate is only
      included for a genuine multi-day event (ev.endDate set, same rule the
      CMS field itself documents: "only for multi-day events") -- a
@@ -7967,7 +7681,7 @@
   /* "Invite us to your market" -- a plain mailto line under the upcoming
      events list, for market/Pride organizers browsing the page (a
      different audience than shoppers). See
-     docs/research-2026-09-01/research-E-local-discovery.md §6 checklist
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §6 checklist
      item 8. */
   function eventInviteOrganizerHTML() {
     return (
@@ -9058,9 +8772,10 @@
       var scents = Array.from(seenScents);
       scents.sort(function (a, b) {
         // "Unscented" is a fallback rather than a scent -- keep it last.
+        if (a === b) return 0;
         if (a === "Unscented") return 1;
         if (b === "Unscented") return -1;
-        return a.localeCompare(b);
+        return compareAscii(a, b);
       });
 
       if (siteCfg.enableScentFilter === false || scents.length < 2) {
@@ -9077,6 +8792,7 @@
             .join("");
 
         scentSelect.addEventListener("change", function () {
+          if (scentSelect.value === state.scent) return;
           state.scent = scentSelect.value;
           renderFromUser();
         });
@@ -9087,6 +8803,218 @@
     // render after that was triggered by a deliberate filter/sort click,
     // well after LCP, so it should always load lazily.
     var isFirstRender = true;
+    var cardCache = new Map();
+    var noResultsEl = null;
+
+    function getNoResultsEl() {
+      if (noResultsEl) return noResultsEl;
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        return null;
+      }
+      var wrap = document.createElement("div");
+      wrap.innerHTML =
+        '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--whiskey);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
+        '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
+        '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
+        "</div>";
+      noResultsEl = wrap.firstElementChild;
+      return noResultsEl;
+    }
+
+    function canReconcileGrid(container) {
+      return (
+        !!container &&
+        typeof container.insertBefore === "function" &&
+        typeof container.removeChild === "function" &&
+        typeof document !== "undefined" &&
+        typeof document.createDocumentFragment === "function" &&
+        typeof document.createElement === "function"
+      );
+    }
+
+    function seedCardCacheFromStatic(container, products) {
+      if (!canReconcileGrid(container) || !canHydrateStaticCards(container, products)) {
+        return false;
+      }
+      hydrateStaticCards(container, products);
+      directStaticCards(container).forEach(function (card) {
+        var id = card.getAttribute("data-id");
+        if (id) cardCache.set(id, card);
+      });
+      return true;
+    }
+
+    function getOrCreateCardNode(p, eager) {
+      var cached = cardCache.get(p.id);
+      if (cached) return cached;
+      var tpl = document.createElement("div");
+      tpl.innerHTML = cardHTML(p, { eager: eager });
+      var node = tpl.firstElementChild;
+      if (node) cardCache.set(p.id, node);
+      return node;
+    }
+
+    function clearGridChildren(container) {
+      while (container.firstChild) {
+        container.removeChild(container.firstChild);
+      }
+    }
+
+    function showNoResultsInGrid(container) {
+      if (!canReconcileGrid(container)) {
+        renderCards(container, []);
+        return;
+      }
+      var panel = getNoResultsEl();
+      if (!panel) {
+        renderCards(container, []);
+        return;
+      }
+      if (
+        container.children &&
+        container.children.length === 1 &&
+        container.firstElementChild === panel
+      ) {
+        return;
+      }
+      clearGridChildren(container);
+      container.appendChild(panel);
+    }
+
+    function syncReattachedCardState(cards, pMap) {
+      if (!cards.length) return;
+      var compareIds = getCompareIds();
+      var wishList = getWishlist();
+      var wishIds = new Set();
+      for (var w = 0; w < wishList.length; w++) {
+        var entry = wishList[w];
+        if (typeof entry === "string") wishIds.add(entry.split("::")[0]);
+        else if (entry && entry.id) wishIds.add(entry.id);
+      }
+      var needWishSync = false;
+      for (var i = 0; i < cards.length; i++) {
+        var card = cards[i];
+        var id = card.getAttribute("data-id");
+        var p = pMap && id ? pMap.get(id) : null;
+        if (p) {
+          var cBtn = card.querySelector(".card-compare-btn");
+          if (cBtn) {
+            var cmp = compareIds.indexOf(p.id) !== -1;
+            var wasCmp = cBtn.classList.contains("is-comparing");
+            if (cmp !== wasCmp) {
+              cBtn.classList.toggle("is-comparing", cmp);
+              cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
+              cBtn.setAttribute(
+                "aria-label",
+                cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
+              );
+              var cSpan = cBtn.querySelector("span");
+              if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
+            }
+          }
+        }
+        var wBtn = card.querySelector(".wish-btn[data-id]");
+        if (wBtn) {
+          var hasWish = wishIds.has(id);
+          if (hasWish || wBtn.classList.contains("active")) {
+            var active = isWished(id, getActiveVariantForWishBtn(wBtn));
+            if (active !== wBtn.classList.contains("active")) {
+              needWishSync = true;
+            }
+          }
+        }
+      }
+      if (needWishSync) syncWishButtons();
+    }
+
+    function reconcileShopGrid(container, products, opts) {
+      opts = opts || {};
+      if (!canReconcileGrid(container)) {
+        if (opts.medicalOnly) {
+          container.innerHTML = "";
+        } else {
+          renderCards(container, products, { eagerFirst: opts.eagerFirst });
+        }
+        return;
+      }
+      if (opts.medicalOnly) {
+        clearGridChildren(container);
+        return;
+      }
+      if (!products || !products.length) {
+        showNoResultsInGrid(container);
+        return;
+      }
+      var eagerFirst = opts.eagerFirst === true;
+      var desired = [];
+      var desiredSet = new Set();
+      for (var i = 0; i < products.length; i++) {
+        var node = getOrCreateCardNode(products[i], eagerFirst && i < EAGER_CARD_COUNT);
+        if (node) {
+          desired.push(node);
+          desiredSet.add(node);
+        }
+      }
+      // Remove any non-matching cards, bundle tiles, or empty-state nodes without
+      // destroying cached product card elements held in cardCache.
+      var child = container.firstChild;
+      while (child) {
+        var next = child.nextSibling;
+        if (!desiredSet.has(child)) {
+          container.removeChild(child);
+        }
+        child = next;
+      }
+      var reattached = [];
+      var children = container.children;
+      for (var idx = 0; idx < desired.length; idx++) {
+        var want = desired[idx];
+        var current = children[idx];
+        if (current === want) continue;
+        if (!current) {
+          var tailFrag = document.createDocumentFragment();
+          for (var j = idx; j < desired.length; j++) {
+            var tailNode = desired[j];
+            if (tailNode.parentNode !== container) reattached.push(tailNode);
+            tailFrag.appendChild(tailNode);
+          }
+          container.appendChild(tailFrag);
+          break;
+        }
+        if (want.parentNode !== container) {
+          var batchFrag = document.createDocumentFragment();
+          while (
+            idx < desired.length &&
+            desired[idx] !== current &&
+            desired[idx].parentNode !== container
+          ) {
+            reattached.push(desired[idx]);
+            batchFrag.appendChild(desired[idx]);
+            idx++;
+          }
+          container.insertBefore(batchFrag, current);
+          idx--;
+          continue;
+        }
+        container.insertBefore(want, current);
+      }
+      if (reattached.length) {
+        syncReattachedCardState(reattached, opts.pMap);
+        var needsReveal = false;
+        for (var r = 0; r < reattached.length; r++) {
+          if (
+            reattached[r].classList.contains("reveal") &&
+            !reattached[r].classList.contains("in")
+          ) {
+            needsReveal = true;
+            break;
+          }
+        }
+        if (needsReveal) wireReveal(container, false);
+      }
+    }
 
     // 2-Tier FLIR-Style Semantic & Intent Search Ontology
     var STOPWORDS = new Set([
@@ -9742,6 +9670,10 @@
          catalogue that is never coming. */
       if (grid && grid.classList) grid.classList.toggle("yl-grid-answered", medicalOnly);
 
+      if (isFirstRender) {
+        seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
+      }
+
       if (state.filter === "gift-sets") {
         var filteredBundles = filterBundlesList(
           window.YL_PRODUCTS.bundles,
@@ -9778,8 +9710,9 @@
         } else {
           /* Nothing was drawn here, so the empty grid went on shimmering
              like a page still loading (live audit 2026-12-11). */
-          renderCards(grid, []);
+          showNoResultsInGrid(grid);
         }
+        isFirstRender = false;
         state.lastResultCount = filteredBundles.length;
 
         if (bundlesSection) bundlesSection.style.display = "none";
@@ -9854,29 +9787,11 @@
           sortedProducts = sortProducts(matchedProds, state.sort);
         }
 
-        if (medicalOnly) {
-          /* Zero tiles, and NOT the "No Apothecary Items Found" panel: that
-             panel is the right answer to a search that failed, and this search
-             did not fail. It was answered, by the note directly above the
-             empty grid. matchesQuery() has already returned nothing for every
-             product, so this branch exists for the grid markup, not the list. */
-          grid.innerHTML = "";
-        } else if (
-          isFirstRender &&
-          state.filter === "all" &&
-          state.concern === "all" &&
-          state.scent === "all" &&
-          !state.tags.length &&
-          !state.excl.length &&
-          !state.inStock &&
-          !q &&
-          (!state.sort || state.sort === "featured" || state.sort === "default") &&
-          canHydrateStaticCards(grid, sortedProducts)
-        ) {
-          hydrateStaticCards(grid, sortedProducts);
-        } else {
-          renderCards(grid, sortedProducts, { eagerFirst: isFirstRender });
-        }
+        reconcileShopGrid(grid, sortedProducts, {
+          eagerFirst: isFirstRender,
+          medicalOnly: medicalOnly,
+          pMap: pMap
+        });
         isFirstRender = false;
         state.lastResultCount = sortedProducts.length;
 
@@ -9977,6 +9892,7 @@
 
     function anchorResults() {
       if (!grid || typeof grid.getBoundingClientRect !== "function") return;
+      if (typeof window !== "undefined" && window.scrollY <= 0) return;
       var stack = stickyStackBottom();
       if (grid.getBoundingClientRect().top >= stack) return;
       var chips = byId("shopActiveFilters");
@@ -10040,6 +9956,17 @@
         n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther",
         { count: n }
       );
+      var filterSheet = byId("shopFilterSheet");
+      var sheetOpen = !!(filterSheet && (filterSheet.open || filterSheet.hasAttribute("open")));
+      if (sheetOpen && a11y && typeof a11y.announce === "function") {
+        var announcement = (sheetApplyCount.textContent || "")
+          .trim()
+          .replace(/^\((.*)\)$/, "$1")
+          .trim();
+        if (announcement) {
+          a11y.announce(announcement, { container: filterSheet });
+        }
+      }
     }
 
     /* ---------- Active-filter chips + phone Filter badge ----------
@@ -10168,7 +10095,9 @@
     row.addEventListener("click", function (e) {
       var btn = e.target.closest(".filter-pill");
       if (!btn) return;
-      state.filter = btn.getAttribute("data-filter");
+      var nextFilter = btn.getAttribute("data-filter");
+      if (nextFilter === state.filter) return;
+      state.filter = nextFilter;
       syncBtns(row, "data-filter", [state.filter]);
       renderFromUser();
     });
@@ -10177,7 +10106,9 @@
       concernRow.addEventListener("click", function (e) {
         var btn = e.target.closest(".concern-pill");
         if (!btn) return;
-        state.concern = btn.getAttribute("data-concern");
+        var nextConcern = btn.getAttribute("data-concern");
+        if (nextConcern === state.concern) return;
+        state.concern = nextConcern;
         syncBtns(concernRow, "data-concern", [state.concern]);
         renderFromUser();
       });
@@ -10297,6 +10228,7 @@
 
     if (sortSelect) {
       sortSelect.addEventListener("change", function () {
+        if (sortSelect.value === state.sort) return;
         state.sort = sortSelect.value;
         renderFromUser();
       });
@@ -10643,6 +10575,9 @@
           if (!sheet.open) sheet.showModal();
         } else {
           sheet.setAttribute("open", "");
+        }
+        if (a11y && typeof a11y.announce === "function") {
+          a11y.announce("", { container: sheet });
         }
         isOpen = true;
         noteSheetOpened();
@@ -11377,6 +11312,18 @@
               "    </div>";
           }
 
+          var ugcImgSrc = safeImageSrc(post.image);
+          var ugcMediaHtml = pictureHTML(
+            { image: ugcImgSrc },
+            {
+              alt: altText,
+              width: 400,
+              height: 400,
+              loading: "lazy",
+              sizes: "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px"
+            }
+          );
+
           return (
             /* A <div>, not an <article>: role="listitem" is not a valid role
                override for <article>, so each card announced itself as a
@@ -11384,11 +11331,8 @@
                role="list" feed (axe aria-allowed-role). */
             '<div class="ugc-card reveal" role="listitem">' +
             '  <div class="ugc-card-media">' +
-            '    <img src="' +
-            attrEsc(safeImageSrc(post.image)) +
-            '" alt="' +
-            attrEsc(altText) +
-            '" loading="lazy" decoding="async" width="400" height="400">' +
+            "    " +
+            ugcMediaHtml +
             badgeHtml +
             productTagHtml +
             "  </div>" +
@@ -16134,6 +16078,7 @@
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
       isStripeSessionId: orderStatus.isStripeSessionId,
+      isOrderReceiptId: orderStatus.isOrderReceiptId,
       isLookupEmail: orderStatus.isLookupEmail,
       validateOrderLookup: orderStatus.validateOrderLookup,
       orderStatusPlainWords: orderStatus.orderStatusPlainWords,
@@ -16194,10 +16139,11 @@
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: setupPastEventsRotation,
-      validateReviewPhotos: validateReviewPhotos,
-      formatReviewPhotoSize: formatReviewPhotoSize,
-      mergeReviewPhotos: mergeReviewPhotos,
-      buildReviewFormData: buildReviewFormData,
+      renderPastEventsCarousel: renderPastEventsCarousel,
+      validateReviewPhotos: reviewForm.validateReviewPhotos,
+      formatReviewPhotoSize: reviewForm.formatReviewPhotoSize,
+      mergeReviewPhotos: reviewForm.mergeReviewPhotos,
+      buildReviewFormData: reviewForm.buildReviewFormData,
       renderReviewPhotosHtml: reviewsEngine.renderReviewPhotosHtml,
       pickNotFoundPopular: pickNotFoundPopular,
       renderNotFoundPopular: renderNotFoundPopular,

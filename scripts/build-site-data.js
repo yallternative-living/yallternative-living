@@ -774,7 +774,7 @@ function resolveIngredientsLabel(p) {
    "</script" and treats "<!--" as the start of a comment-like state. So a
    product name, blurb or FAQ answer containing "</script>" -- all of them
    CMS-editable -- closes a JSON-LD block early and everything after it is
-   parsed as markup. That is finding C-4 in docs/AUDIT-2026-09-01.md, and it
+   parsed as markup. That is finding C-4 in docs/archive/2026-09-01/AUDIT-2026-09-01.md, and it
    applied to every JSON-LD block this script emits.
 
    The fix neutralizes those characters INSIDE the JSON source text using
@@ -3110,12 +3110,8 @@ function buildSiteData() {
   // -- the window.YL_SITE_REVIEWS global shop.html loads -- is generated from it
   // below. These are NEVER folded into aggregateRating JSON-LD (reserved for
   // genuine Etsy-verified ratings only).
-  try {
-    const { syncSocialFeed } = require("./sync-social-feed");
-    syncSocialFeed();
-  } catch (e) {
-    /* fallback if missing */
-  }
+  const { syncSocialFeed } = require("./sync-social-feed");
+  syncSocialFeed();
 
   const SITE_REVIEWS = readJson("assets/data/site-reviews.json").reviews || [];
   const SOCIAL_FEED = readJson("assets/data/social-feed.json");
@@ -4583,189 +4579,21 @@ function buildSiteData() {
     }
   });
 
-  /* ---------- 3) shop.html Product/ItemList JSON-LD ---------- */
+  /* ---------- 3) shop.html ItemList JSON-LD ----------
+     Since 2026-09-01 every products/<id>.html page is a real, indexable,
+     self-canonical PDP carrying its own Product or ProductGroup, Offer,
+     AggregateRating, and Review JSON-LD (see renderProductPdpHtml). Per
+     Google Search Central structured data policies, Product/Review markup
+     belongs on single-product pages rather than category listings, and
+     structured data must not mark up content hidden from the visible DOM.
+     shop.html therefore emits a lightweight ordered ItemList of URL-only
+     ListItem entries (position, url, name) pointing at each canonical PDP. */
   const itemListElement = PRODUCTS.map(function (p, i) {
-    // Schema.org's Product.image accepts either a single URL or an array --
-    // include every real photo (hero + any extra gallery shots) when a
-    // product has them, so search engines can surface more than one photo.
-    // Normalize a leading "/" (the CMS public_folder writes "/assets/img/x.jpg",
-    // hand-entered paths are relative "assets/img/x.jpg") so DOMAIN + "/" + img
-    // never produces a double-slash "domain.com//assets/img" URL in the JSON-LD.
-    // rasterImagePath() also swaps the coming-soon SVG for its PNG twin:
-    // schema.org Product images must be raster (audit C, finding H3), and
-    // the PDP's own Product JSON-LD does the same, so the two agree.
-    const allPhotos = [p.image]
-      .concat(Array.isArray(p.images) ? p.images.map(productImageSrc).filter(Boolean) : [])
-      .map(function (img) {
-        return rasterImagePath(img, "product");
-      });
-    const imageField =
-      allPhotos.length > 1
-        ? allPhotos.map(function (img) {
-            return DOMAIN + "/" + img;
-          })
-        : DOMAIN + "/" + allPhotos[0];
-    // Variants that actually change the price (e.g. a bigger size) get an
-    // AggregateOffer with a real low/high range instead of a single Offer --
-    // same-price variants (a size-only or scent-only pick) don't need one.
-    const range = variantPriceRange(p);
-    /* This page is now the ONLY place the catalogue's Product schema lives:
-       products/*.html canonicalise here and are noindex (see
-       renderProductPdpHtml), so the per-item Offer they used to carry --
-       price, availability, condition, seller, return policy and shipping --
-       moved onto these ItemList entries. Availability comes from the real
-       comingSoon/inStock/stock flags via schemaAvailability(), never from the
-       image filename. */
-    const availability = schemaAvailability(p);
-    const FINAL_SALE_CATS = ["salves", "body", "soaks", "ritual", "potions"];
-    const itemReturnPolicy =
-      FINAL_SALE_CATS.indexOf(p.category || "") !== -1
-        ? {
-            "@type": "MerchantReturnPolicy",
-            applicableCountry: "US",
-            returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
-            merchantReturnLink: DOMAIN + "/policies.html"
-          }
-        : {
-            "@type": "MerchantReturnPolicy",
-            applicableCountry: "US",
-            returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-            merchantReturnDays: 14,
-            returnMethod: "https://schema.org/ReturnByMail",
-            returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
-            itemCondition: "https://schema.org/NewCondition",
-            merchantReturnLink: DOMAIN + "/policies.html"
-          };
-    const freeShipFloor = freeShippingDollars(CATALOG.shop);
-    const qualifiesFreeShip =
-      p.id === "yallternative-gift-card" || (freeShipFloor > 0 && range.low >= freeShipFloor);
-    const itemShippingDetails = [
-      {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: qualifiesFreeShip ? "0.00" : "10.00",
-          currency: "USD"
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: "US"
-        },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: {
-            "@type": "QuantitativeValue",
-            minValue: 1,
-            maxValue: 3,
-            unitCode: "DAY"
-          },
-          transitTime: {
-            "@type": "QuantitativeValue",
-            minValue: 2,
-            maxValue: 5,
-            unitCode: "DAY"
-          }
-        }
-      }
-    ];
-    const offerCommon = {
-      priceCurrency: "USD",
-      validFrom: "2026-01-01",
-      priceValidUntil: "2027-12-31",
-      itemCondition: "https://schema.org/NewCondition",
-      availability: availability,
-      url: DOMAIN + "/products/" + p.id + ".html",
-      seller: {
-        "@type": "Organization",
-        "@id": DOMAIN + "/#business",
-        name: "Y'allternative Living",
-        url: DOMAIN + "/",
-        alternateName: [
-          "Yallternative Living",
-          "YallternativeLiving",
-          "Y'allternativeLiving",
-          "Y'allternative Livin'",
-          "Yallternative Livin",
-          "YallternativeLivinCO"
-        ]
-      },
-      hasMerchantReturnPolicy: itemReturnPolicy,
-      shippingDetails: itemShippingDetails
-    };
-    const offers =
-      range.low === range.high
-        ? Object.assign({ "@type": "Offer", price: range.low.toFixed(2) }, offerCommon)
-        : Object.assign(
-            {
-              "@type": "AggregateOffer",
-              lowPrice: range.low.toFixed(2),
-              highPrice: range.high.toFixed(2),
-              offerCount: range.offerCount
-            },
-            offerCommon
-          );
-    if (p.id === "yallternative-gift-card") {
-      delete offers.shippingDetails;
-      delete offers.hasMerchantReturnPolicy;
-    }
-    const productLd = {
-      "@type": "Product",
-      name: p.name,
-      description: p.blurb,
-      image: imageField,
-      url: DOMAIN + "/products/" + p.id + ".html",
-      sku: p.sku || p.id,
-      mpn: p.mpn || p.sku || p.id,
-      category: CATEGORY_LABEL[p.category] || p.category,
-      brand: {
-        "@type": "Brand",
-        "@id": DOMAIN + "/#brand",
-        name: "Y'allternative Living",
-        alternateName: ["Yallternative Living", "YallternativeLiving", "Y'allternativeLiving"]
-      },
-      offers: offers
-    };
-    // Only attach aggregateRating when this SPECIFIC product has its own real
-    // reviews (p.rating from products.json, or product-assigned reviews in
-    // site-reviews.json -- never the shop-wide 4.9/32). Google Search Console
-    // also requires aggregateRating whenever a Product emits review[]; products
-    // with zero reviews of their own get neither field.
-    const itemReviews = SITE_REVIEWS.filter(function (r) {
-      return r && r.productId === p.id;
-    });
-    const itemReviewNodes = generateProductReviewNodes(itemReviews);
-    if (p.rating) {
-      productLd.aggregateRating = {
-        "@type": "AggregateRating",
-        ratingValue: p.rating.value,
-        reviewCount: p.rating.count,
-        bestRating: "5",
-        worstRating: "1"
-      };
-    } else if (itemReviewNodes.length) {
-      const itemReviewAvg =
-        Math.round(
-          (itemReviewNodes.reduce(function (sum, n) {
-            return sum + Number(n.reviewRating.ratingValue);
-          }, 0) /
-            itemReviewNodes.length) *
-            10
-        ) / 10;
-      productLd.aggregateRating = {
-        "@type": "AggregateRating",
-        ratingValue: clampRating(itemReviewAvg, 5),
-        reviewCount: itemReviewNodes.length,
-        bestRating: "5",
-        worstRating: "1"
-      };
-    }
-    if (itemReviewNodes.length) {
-      productLd.review = itemReviewNodes;
-    }
     return {
       "@type": "ListItem",
       position: i + 1,
-      item: productLd
+      url: DOMAIN + "/products/" + p.id + ".html",
+      name: p.name
     };
   });
   const shopJsonLd = {
@@ -5335,8 +5163,12 @@ function buildSiteData() {
             ? '              <p class="event-desc">' + escapeHtml(note) + "</p>\n"
             : "";
           return (
-            '          <article class="card event-card ' +
+            '          <div class="card event-card ' +
             activeClass +
+            '" role="group" aria-roledescription="slide" aria-label="' +
+            (index + 1) +
+            " of " +
+            displayPast.length +
             '">\n' +
             '            <div class="card-body">\n' +
             cardCat +
@@ -5356,11 +5188,11 @@ function buildSiteData() {
             venueAddressHtml +
             cardNote +
             "            </div>\n" +
-            "          </article>"
+            "          </div>"
           );
         })
         .join("\n") +
-      "\n        </div>";
+      '\n        </div>\n        <div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>';
   } else {
     pastEventsHtml =
       '        <p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
@@ -6033,11 +5865,12 @@ function buildSiteData() {
     }
     function cardGalleryStaticHtml(p, idx) {
       const isLcp = idx === 0;
+      const isEager = idx < 3;
       const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
         alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
         width: 600,
         height: 510,
-        loading: isLcp ? "eager" : "lazy",
+        loading: isEager ? "eager" : "lazy",
         fetchpriority: isLcp ? "high" : undefined,
         sizes: CARD_IMAGE_SIZES
       });
@@ -6739,7 +6572,7 @@ function buildSiteData() {
        the noindexed page does not advertise posts it does not show. */
     const reLd = /(<!--YL:journal\.jsonLd-->)[\s\S]*?(<!--\/YL:journal\.jsonLd-->)/;
     if (reLd.test(updated)) {
-      const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN) : null;
+      const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN, PRODUCTS_BY_ID) : null;
       const ldTag = ld
         ? '<script type="application/ld+json">\n' +
           escapeJsonForScript(JSON.stringify(ld, null, 2)) +
@@ -6763,6 +6596,19 @@ function buildSiteData() {
     updated = updated.replace(reList, function (m, p1, p2) {
       return p1 + listHtml + p2;
     });
+
+    const journalPreloadRe =
+      /(<!-- JOURNAL_LCP_PRELOAD:START -->)[\s\S]*?(<!-- JOURNAL_LCP_PRELOAD:END -->)/;
+    if (journalPreloadRe.test(updated)) {
+      const firstPost = journalPublished && Array.isArray(journal.posts) ? journal.posts[0] : null;
+      const preloadTag =
+        firstPost && firstPost.image
+          ? preloadFromManifest(firstPost.image, MANIFEST, JOURNAL_CARD_SIZES).trim()
+          : "";
+      updated = updated.replace(journalPreloadRe, function (m, start, end) {
+        return preloadTag ? start + "\n" + preloadTag + "\n" + end : start + "\n" + end;
+      });
+    }
 
     if (updated !== html) {
       writeFile("journal.html", updated);
@@ -7984,13 +7830,8 @@ function buildSiteData() {
         }
       );
 
-      /* Newsletter endpoint (Kit, from content.json) + first-party Worker
-         endpoints for contact and review forms (/api/contact, /api/review). */
-      updated = setFormAction(
-        updated,
-        "footer-signup-form",
-        newsletterAction(site.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      /* First-party Worker endpoints for newsletter, contact, and review forms. */
+      updated = setFormAction(updated, "footer-signup-form", "/api/newsletter-signup");
       updated = setFormAction(updated, "contact-form", "/api/contact");
       updated = setFormAction(updated, "review-form", "/api/review");
 
@@ -8082,13 +7923,8 @@ function buildSiteData() {
           site: SITE_CONFIG
         }
       );
-      // The shared footer's newsletter form takes its endpoint from the CMS,
-      // exactly as the top-level pages do.
-      html = setFormAction(
-        html,
-        "footer-signup-form",
-        newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      // The shared footer's newsletter form posts to the first-party Worker proxy.
+      html = setFormAction(html, "footer-signup-form", "/api/newsletter-signup");
       writeFile("products/" + product.id + ".html", html);
       // Clean per-product Markdown alternate for AI assistants & answer engines.
       const mdLines = [
@@ -8170,11 +8006,7 @@ function buildSiteData() {
         newer: i > 0 ? posts[i - 1] : null,
         older: i + 1 < posts.length ? posts[i + 1] : null
       });
-      html = setFormAction(
-        html,
-        "footer-signup-form",
-        newsletterAction(SITE_CONFIG.kitFormAction, "YOUR_KIT_FORM_ACTION_URL")
-      );
+      html = setFormAction(html, "footer-signup-form", "/api/newsletter-signup");
       writeFile(journalPostPath(post), html);
       const mdPost = [
         "# " + (post.title || post.id),
@@ -8253,30 +8085,10 @@ function buildSiteData() {
     if (!fs.existsSync(swPath)) return;
     let swContent = fs.readFileSync(swPath, "utf8");
 
-    /* journal.html is precached even with the Journal switched off, which
-       pushed an unlinked, noindexed page into every visitor's cache. Toggle
-       the one line rather than rewriting the array, so flipping the switch
-       back on restores it in the same place. */
-    const journalLine = "  '/journal.html',\n";
+    /* /journal.html is deliberately NOT forced into ASSETS_TO_CACHE: journal
+       pages cache on demand during navigation rather than inflating the
+       install precache. Strip any stray entry if one ever appears. */
     swContent = swContent.replace(/[ \t]*'\/journal\.html',\n/, "");
-    if (SITE_CONFIG.enableJournal) {
-      /* Anchored on '/offline.html' -- the one entry that can never leave the
-         list, since it is what the worker exists to serve. This used to
-         anchor on '/404.html', which was removed from the precache on
-         2026-09-03 (the host serves it with a 404 status); for a while
-         switching the Journal on silently precached nothing (red-team H-1).
-         A build with the Journal on now refuses to continue if the line did
-         not land. */
-      const before = swContent;
-      swContent = swContent.replace(/([ \t]*'\/offline\.html',\n)/, function (m, line) {
-        return line + journalLine;
-      });
-      if (swContent === before) {
-        throw new Error(
-          "sw.js: could not re-insert '/journal.html' into ASSETS_TO_CACHE -- the '/offline.html' anchor is missing"
-        );
-      }
-    }
 
     const listMatch = /const ASSETS_TO_CACHE\s*=\s*\[([\s\S]*?)\];/.exec(swContent);
     const precached = [];
@@ -8380,6 +8192,122 @@ function generateProductReviewNodes(productReviews) {
         node.datePublished = String(r.date).slice(0, 10);
       return node;
     });
+}
+
+const VARIANT_ATTR_MAX_LEN = {
+  size: 100,
+  color: 100,
+  material: 200,
+  pattern: 100
+};
+
+const VARIANT_OVERRIDE_KEYS = ["size", "color", "material", "pattern"];
+
+const VARIANT_DIMENSION_REGISTRY = {
+  size: {
+    mode: "group",
+    feedTag: "size",
+    variesBy: "https://schema.org/size",
+    schemaProp: "size",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.size
+  },
+  color: {
+    mode: "group",
+    feedTag: "color",
+    variesBy: "https://schema.org/color",
+    schemaProp: "color",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.color
+  },
+  material: {
+    mode: "group",
+    feedTag: "material",
+    variesBy: "https://schema.org/material",
+    schemaProp: "material",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.material
+  },
+  pattern: {
+    mode: "group",
+    feedTag: "pattern",
+    variesBy: "https://schema.org/pattern",
+    schemaProp: "pattern",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.pattern
+  },
+  blend: {
+    mode: "group",
+    feedTag: "material",
+    variesBy: "https://schema.org/material",
+    schemaProp: "material",
+    emitProductDetail: true,
+    maxLength: VARIANT_ATTR_MAX_LEN.material
+  },
+  scent: {
+    mode: "group",
+    feedTag: "pattern",
+    variesBy: "https://schema.org/pattern",
+    schemaProp: "pattern",
+    emitProductDetail: true,
+    maxLength: VARIANT_ATTR_MAX_LEN.pattern
+  },
+  amount: {
+    mode: "aggregate-offer",
+    feedTag: null,
+    variesBy: null,
+    schemaProp: null,
+    emitProductDetail: false,
+    maxLength: null
+  }
+};
+
+function truncateFeedAttr(value, maxLen) {
+  const cleaned = String(value || "").trim();
+  if (!cleaned) return "";
+  if (typeof maxLen === "number" && maxLen > 0 && cleaned.length > maxLen) {
+    return cleaned.slice(0, maxLen).trim();
+  }
+  return cleaned;
+}
+
+function resolveVariantDimension(product, isApparel) {
+  const rawName = String((product && product.variants && product.variants.name) || "").trim();
+  const key = rawName.toLowerCase();
+  if (key && Object.prototype.hasOwnProperty.call(VARIANT_DIMENSION_REGISTRY, key)) {
+    return Object.assign({ key: key, rawName: rawName }, VARIANT_DIMENSION_REGISTRY[key]);
+  }
+  if (isApparel) {
+    return Object.assign(
+      { key: "size", rawName: rawName || "Size" },
+      VARIANT_DIMENSION_REGISTRY.size
+    );
+  }
+  return null;
+}
+
+function resolveVariantOptionAttrs(opt, dimension) {
+  const attrs = {
+    size: "",
+    color: "",
+    material: "",
+    pattern: ""
+  };
+  const label = String((opt && opt.label) || "").trim();
+  if (dimension && dimension.feedTag) {
+    const override =
+      opt && typeof opt[dimension.feedTag] === "string" ? opt[dimension.feedTag].trim() : "";
+    attrs[dimension.feedTag] = truncateFeedAttr(
+      override || label,
+      dimension.maxLength || VARIANT_ATTR_MAX_LEN[dimension.feedTag]
+    );
+  }
+  VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+    if (opt && typeof opt[attrKey] === "string" && opt[attrKey].trim()) {
+      attrs[attrKey] = truncateFeedAttr(opt[attrKey], VARIANT_ATTR_MAX_LEN[attrKey]);
+    }
+  });
+  return attrs;
 }
 
 function variantFeedId(sku, label) {
@@ -8544,20 +8472,88 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       : [];
   const isMultiVariant = variantOptions.length > 1;
   const isApparel = catSlug === "apparel" || catSlug === "wear";
-  const variantKind = String((product && product.variants && product.variants.name) || "")
-    .trim()
-    .toLowerCase();
-  const isSizeVariant = variantKind === "size" || isApparel;
+  const dimension = resolveVariantDimension(product, isApparel);
+  const isSizeVariant = Boolean(dimension && dimension.schemaProp === "size");
+  const isAggregateOfferVariant = Boolean(
+    isMultiVariant && dimension && dimension.mode === "aggregate-offer"
+  );
 
   let jsonLd;
-  if (isMultiVariant) {
-    const VARIES_BY_MAP = {
-      size: "https://schema.org/size",
-      color: "https://schema.org/color",
-      material: "https://schema.org/material",
-      pattern: "https://schema.org/pattern"
+  if (isAggregateOfferVariant) {
+    const subOffers = variantOptions.map(function (opt) {
+      const label = String(opt.label).trim();
+      const variantUrl = prodUrl + "?variant=" + encodeURIComponent(label);
+      const unitPrice = Math.max(
+        0,
+        Number((product && product.price) || 0) + (Number(opt.priceDelta) || 0)
+      );
+      const variantAvail = opt.soldOut ? "https://schema.org/OutOfStock" : availability;
+      const offer = {
+        "@type": "Offer",
+        name: prodName + " - " + label,
+        price: unitPrice.toFixed(2),
+        priceCurrency: "USD",
+        validFrom: "2026-01-01",
+        priceValidUntil: "2027-12-31",
+        itemCondition: "https://schema.org/NewCondition",
+        availability: variantAvail,
+        url: variantUrl,
+        seller: seller
+      };
+      // A digital gift card is emailed, never shipped or returned; advertising a
+      // shipping rate and a return window on it was audit finding DI-19.
+      if (prodId !== "yallternative-gift-card") {
+        offer.hasMerchantReturnPolicy = returnPolicy;
+        offer.shippingDetails = buildShippingDetails(unitPrice);
+      }
+      return offer;
+    });
+    const offerPrices = subOffers.map(function (o) {
+      return Number(o.price);
+    });
+    const lowPrice = offerPrices.length ? Math.min.apply(null, offerPrices) : 0;
+    const highPrice = offerPrices.length ? Math.max.apply(null, offerPrices) : lowPrice;
+
+    jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: prodName,
+      description: prodDesc,
+      image: images,
+      url: prodUrl,
+      sku: sku,
+      mpn: mpn,
+      category: catLabel,
+      brand: brand,
+      offers: {
+        "@type": "AggregateOffer",
+        lowPrice: lowPrice.toFixed(2),
+        highPrice: highPrice.toFixed(2),
+        priceCurrency: "USD",
+        offerCount: subOffers.length,
+        availability: availability,
+        url: prodUrl,
+        offers: subOffers
+      }
     };
-    const mappedVariesBy = VARIES_BY_MAP[variantKind];
+  } else if (isMultiVariant) {
+    const variesByList = [];
+    if (dimension && dimension.variesBy) {
+      variesByList.push(dimension.variesBy);
+    }
+
+    const resolvedPerOption = variantOptions.map(function (opt) {
+      const attrs = resolveVariantOptionAttrs(opt, dimension);
+      VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+        if (attrs[attrKey]) {
+          const uri = VARIANT_DIMENSION_REGISTRY[attrKey].variesBy;
+          if (uri && variesByList.indexOf(uri) === -1) {
+            variesByList.push(uri);
+          }
+        }
+      });
+      return { opt: opt, attrs: attrs };
+    });
 
     jsonLd = {
       "@context": "https://schema.org",
@@ -8570,11 +8566,13 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       category: catLabel,
       brand: brand
     };
-    if (mappedVariesBy) {
-      jsonLd.variesBy = [mappedVariesBy];
+    if (variesByList.length > 0) {
+      jsonLd.variesBy = variesByList;
     }
 
-    jsonLd.hasVariant = variantOptions.map(function (opt) {
+    jsonLd.hasVariant = resolvedPerOption.map(function (item) {
+      const opt = item.opt;
+      const attrs = item.attrs;
       const label = String(opt.label).trim();
       const variantSku = variantFeedId(sku, label);
       const variantUrl = prodUrl + "?variant=" + encodeURIComponent(label);
@@ -8613,8 +8611,19 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
         category: catLabel,
         brand: brand
       };
-      if (isSizeVariant) {
-        variantNode.size = label;
+      VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+        if (attrs[attrKey]) {
+          variantNode[attrKey] = attrs[attrKey];
+        }
+      });
+      if (dimension && dimension.emitProductDetail && dimension.rawName) {
+        variantNode.additionalProperty = [
+          {
+            "@type": "PropertyValue",
+            name: dimension.rawName,
+            value: label
+          }
+        ];
       }
       variantNode.offers = variantOffer;
       return variantNode;
@@ -9698,7 +9707,7 @@ function renderPdpGalleryHtml(p, manifest) {
               alt: "",
               width: 120,
               height: 120,
-              loading: "lazy",
+              loading: "eager",
               sizes: "120px"
             }) +
             "</button>"
@@ -9827,7 +9836,7 @@ function renderPdpGiftCardBalanceHtml() {
     '      <section class="pdp-gc-bal gift-card-controls" id="giftCardBalancePanel" aria-labelledby="pdpBalanceHeading">\n' +
     '        <h2 id="pdpBalanceHeading">Check Gift Card Balance</h2>\n' +
     '        <p class="muted">Enter your code to view remaining balance.</p>\n' +
-    '        <form class="field" id="giftCardBalanceForm">\n' +
+    '        <form class="field" id="giftCardBalanceForm" novalidate>\n' +
     '          <label for="giftCardBalanceInput" class="sr-only">Gift card code</label>\n' +
     '          <input type="text" id="giftCardBalanceInput" name="gift_card_code" placeholder="YALL-XXXX-XXXX-XXXX" required autocomplete="off">\n' +
     '          <button type="submit" id="checkBalanceSubmitBtn" class="btn btn-outline">Check Balance</button>\n' +
@@ -9855,9 +9864,9 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '              <div class="custom-amount-row">\n' +
       '                <div class="custom-amount-input-wrap">\n' +
       '                  <span class="currency-prefix">$</span>\n' +
-      '                  <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
+      '                  <input type="number" id="customGiftAmount" name="customGiftAmount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
       "                </div>\n" +
-      '                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>\n' +
+      '                <p class="muted" id="customGiftAmountNote" aria-live="polite" aria-atomic="true">Any whole-dollar amount from $10 to $500.</p>\n' +
       "              </div>\n" +
       "            </div>\n" +
       "          </div>\n" +
@@ -11230,6 +11239,7 @@ function renderProductPdpHtml(
       ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
@@ -11620,7 +11630,7 @@ function renderJournalCardHtml(post, index) {
       '<img src="' +
       escapeHtml(image.src) +
       '" alt="" width="400" height="340"' +
-      (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+      (index === 0 ? ' fetchpriority="high"' : index < 3 ? "" : ' loading="lazy"') +
       ' decoding="async">' +
       "</picture></div>";
   }
@@ -11703,7 +11713,7 @@ function journalOrgNode(dom) {
 /* One BlogPosting node, shared by the Blog on journal.html (its blogPost
    list) and by the post's own page (where it is the top-level entity), so
    the two descriptions of a post are the same description. */
-function journalPostingNode(post, dom) {
+function journalPostingNode(post, dom, productsById) {
   const url = journalPostUrl(post, dom);
   const org = journalOrgNode(dom);
   const text = String(post.content || "");
@@ -11726,18 +11736,27 @@ function journalPostingNode(post, dom) {
   if (post.image) node.image = dom + "/" + String(post.image).replace(/^\/+/, "");
   if (Array.isArray(post.tags) && post.tags.length) node.keywords = post.tags.join(", ");
   if (text) node.wordCount = text.split(/\s+/).filter(Boolean).length;
-  if (post.featuredProductId) {
+  const featuredProduct =
+    post.featuredProductId && productsById && Object.hasOwn(productsById, post.featuredProductId)
+      ? productsById[post.featuredProductId]
+      : null;
+  if (featuredProduct && !featuredProduct.draft) {
+    const featuredSlug = String(featuredProduct.id || post.featuredProductId);
     node.about = {
-      "@type": "Product",
-      url: dom + "/products/" + encodeURIComponent(post.featuredProductId) + ".html"
+      "@type": "WebPage",
+      name: String(featuredProduct.name || featuredSlug),
+      url: dom + "/products/" + encodeURIComponent(featuredSlug) + ".html"
     };
   }
   return node;
 }
 
-function generateJournalPostJsonLd(post, domainUrl) {
+function generateJournalPostJsonLd(post, domainUrl, productsById) {
   const dom = (domainUrl || SITE_ORIGIN).replace(/\/+$/, "");
-  return Object.assign({ "@context": "https://schema.org" }, journalPostingNode(post, dom));
+  return Object.assign(
+    { "@context": "https://schema.org" },
+    journalPostingNode(post, dom, productsById)
+  );
 }
 
 function generateJournalBreadcrumbJsonLd(post, journalData, domainUrl) {
@@ -12017,7 +12036,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     ? (c.categoryLabelMap && c.categoryLabelMap[featured.category]) || featured.category || ""
     : "";
   const featuredHtml = renderJournalFeaturedCardHtml(featured, featuredLabel, manifest);
-  const postJsonLd = generateJournalPostJsonLd(post, dom);
+  const postJsonLd = generateJournalPostJsonLd(post, dom, c.productsById);
   const crumbJsonLd = generateJournalBreadcrumbJsonLd(post, journalData, dom);
   /* escapeJsonForScript: "<", ">" and "&" become \uXXXX escapes, so a post
      title of "<script>" cannot even look like a tag inside the block. */
@@ -12693,100 +12712,28 @@ function renderReviewCardHtmlStatic(r, product) {
 }
 
 /**
- * Structured data graph for reviews.html: WebPage, BreadcrumbList,
- * LocalBusiness with AggregateRating, and all Review entities.
+ * Structured data graph for reviews.html: CollectionPage, BreadcrumbList,
+ * and Organization publisher metadata (without self-serving LocalBusiness
+ * ratings/reviews or bare Product stubs).
  */
 function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
-  const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const rawDomain = typeof reviews === "string" ? reviews : domainUrl;
+  void productsById;
+  const dom = (rawDomain || "https://yallternativeliving.com").replace(/\/+$/, "");
   const pageUrl = dom + "/reviews.html";
-  const map = productsById || {};
-  const validReviews = (Array.isArray(reviews) ? reviews : [])
-    .filter(function (r) {
-      return r && r.text && Number.isFinite(Number(r.rating));
-    })
-    .slice()
-    .sort(function (a, b) {
-      return String(b.date || "").localeCompare(String(a.date || ""));
-    });
-
-  const reviewNodes = validReviews.map(function (r) {
-    const product = r.productId && map[r.productId] ? map[r.productId] : null;
-    const node = {
-      "@type": "Review",
-      author: {
-        "@type": "Person",
-        name:
-          String(r.name || "Verified buyer")
-            .replace(/\s*\((?:etsy|site|website)\)\s*$/i, "")
-            .trim() || "Verified buyer"
-      },
-      reviewBody: String(r.text),
-      reviewRating: {
-        "@type": "Rating",
-        ratingValue: clampRating(Number(r.rating), 5),
-        bestRating: "5",
-        worstRating: "1"
-      },
-      itemReviewed: product
-        ? {
-            "@type": "Product",
-            name: String(product.name || ""),
-            url: dom + "/products/" + product.id + ".html"
-          }
-        : {
-            "@type": "LocalBusiness",
-            "@id": dom + "/#business",
-            name: "Y'allternative Living"
-          }
-    };
-    if (r.date && /^\d{4}-\d{2}-\d{2}/.test(String(r.date))) {
-      node.datePublished = String(r.date).slice(0, 10);
-    }
-    return node;
-  });
-
-  const businessNode = {
-    "@type": "LocalBusiness",
-    "@id": dom + "/#business",
-    name: "Y'allternative Living",
-    url: dom + "/",
-    logo: dom + "/assets/img/logo.png"
-  };
-
-  if (reviewNodes.length) {
-    const sum = reviewNodes.reduce(function (acc, n) {
-      return acc + Number(n.reviewRating.ratingValue);
-    }, 0);
-    const avg = Math.round((sum / reviewNodes.length) * 100) / 100;
-    businessNode.aggregateRating = {
-      "@type": "AggregateRating",
-      ratingValue: clampRating(avg, 5),
-      reviewCount: reviewNodes.length,
-      bestRating: "5",
-      worstRating: "1"
-    };
-    businessNode.review = reviewNodes;
-  }
 
   return {
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": "WebPage",
+        "@type": "CollectionPage",
         "@id": pageUrl + "#webpage",
         url: pageUrl,
         name: "Customer Reviews | Y'allternative Living",
         description:
           "Read verified customer reviews and feedback for small-batch handmade self-care, salves, soaks, and apparel from Y'allternative Living.",
         breadcrumb: { "@id": pageUrl + "#breadcrumb" },
-        mainEntity: { "@id": dom + "/#business" },
-        publisher: {
-          "@type": "Organization",
-          "@id": dom + "/#business",
-          name: "Y'allternative Living",
-          url: dom,
-          logo: dom + "/assets/img/logo.png"
-        }
+        publisher: { "@id": dom + "/#business" }
       },
       {
         "@type": "BreadcrumbList",
@@ -12806,7 +12753,16 @@ function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
           }
         ]
       },
-      businessNode
+      {
+        "@type": "Organization",
+        "@id": dom + "/#business",
+        name: "Y'allternative Living",
+        url: dom + "/",
+        logo: {
+          "@type": "ImageObject",
+          url: dom + "/assets/img/logo.png"
+        }
+      }
     ]
   };
 }
@@ -12817,7 +12773,7 @@ function generateReviewsPageJsonLd(reviews, productsById, domainUrl) {
  * holds). Author and publisher are the shop itself: posts are written in the
  * shop's voice and no post carries a byline field.
  */
-function generateJournalJsonLd(journalData, domainUrl) {
+function generateJournalJsonLd(journalData, domainUrl, productsById) {
   const dom = (domainUrl || "https://yallternativeliving.com").replace(/\/+$/, "");
   const posts = ((journalData && journalData.posts) || []).filter(Boolean);
   const pageUrl = dom + "/journal.html";
@@ -12834,7 +12790,7 @@ function generateJournalJsonLd(journalData, domainUrl) {
     /* Each entry's url/@id is the post's own static page (journalPostingNode
        is what that page carries as its top-level entity too). */
     blogPost: posts.map(function (post) {
-      return journalPostingNode(post, dom);
+      return journalPostingNode(post, dom, productsById);
     })
   };
 }
@@ -13031,15 +12987,13 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
               return o && o.label;
             })
           : [];
-      const variantKind = String((product.variants && product.variants.name) || "")
-        .trim()
-        .toLowerCase();
-      const isSizeVariant = variantKind === "size" || isApparel;
+      const dimension = resolveVariantDimension(product, isApparel);
+      const isSizeVariant = Boolean(dimension && dimension.schemaProp === "size");
 
       // Spec-compliant Google Merchant Center variant modeling:
       // Multi-variant products emit one <item> per variant sharing <g:item_group_id>,
-      // with individual <g:size> (when Size or clothing apparel), exact variant price,
-      // and ?variant= deep-link URL.
+      // with mapped variant attribute tags (size/color/material/pattern) from the shared
+      // VARIANT_DIMENSION_REGISTRY, exact variant price, and ?variant= deep-link URL.
       const entries =
         opts.length > 1
           ? opts.map(function (opt) {
@@ -13049,6 +13003,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 Number(product.price || 0) + (Number(opt.priceDelta) || 0)
               );
               const varAvail = opt.soldOut ? "out_of_stock" : baseAvailability;
+              const attrs = resolveVariantOptionAttrs(opt, dimension);
               return {
                 id: variantFeedId(sku, label),
                 itemGroupId: prodId,
@@ -13057,7 +13012,14 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 link: baseLink + "?variant=" + encodeURIComponent(label),
                 availability: varAvail,
                 price: unitPrice,
-                size: isSizeVariant ? label : ""
+                size: attrs.size,
+                color: attrs.color,
+                material: attrs.material,
+                pattern: attrs.pattern,
+                productDetail:
+                  dimension && dimension.emitProductDetail && dimension.rawName
+                    ? { name: dimension.rawName, value: label }
+                    : null
               };
             })
           : [
@@ -13075,7 +13037,11 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 size:
                   isSizeVariant && opts.length === 1
                     ? String(opts[0].label).trim()
-                    : product.size || ""
+                    : product.size || "",
+                color: "",
+                material: "",
+                pattern: "",
+                productDetail: null
               }
             ];
 
@@ -13091,10 +13057,32 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
           variantTags +=
             "      <g:age_group>adult</g:age_group>\n" +
             "      <g:gender>unisex</g:gender>\n" +
-            "      <g:color>Black</g:color>\n";
+            "      <g:color>" +
+            xmlText(entry.color || "Black") +
+            "</g:color>\n";
+        } else if (entry.color) {
+          variantTags += "      <g:color>" + xmlText(entry.color) + "</g:color>\n";
         }
         if (entry.size) {
           variantTags += "      <g:size>" + xmlText(entry.size) + "</g:size>\n";
+        }
+        if (entry.material) {
+          variantTags += "      <g:material>" + xmlText(entry.material) + "</g:material>\n";
+        }
+        if (entry.pattern) {
+          variantTags += "      <g:pattern>" + xmlText(entry.pattern) + "</g:pattern>\n";
+        }
+        if (entry.productDetail) {
+          variantTags +=
+            "      <g:product_detail>\n" +
+            "        <g:section_name>Variant</g:section_name>\n" +
+            "        <g:attribute_name>" +
+            xmlText(entry.productDetail.name) +
+            "</g:attribute_name>\n" +
+            "        <g:attribute_value>" +
+            xmlText(entry.productDetail.value) +
+            "</g:attribute_value>\n" +
+            "      </g:product_detail>\n";
         }
 
         return (
@@ -13251,6 +13239,9 @@ if (typeof module !== "undefined" && module.exports) {
     JOURNAL_ID_RE: JOURNAL_ID_RE,
     renderSiteHeaderHtml: renderSiteHeaderHtml,
     generateProductJsonLd: generateProductJsonLd,
+    VARIANT_DIMENSION_REGISTRY: VARIANT_DIMENSION_REGISTRY,
+    resolveVariantDimension: resolveVariantDimension,
+    resolveVariantOptionAttrs: resolveVariantOptionAttrs,
     generateProductBreadcrumbJsonLd: generateProductBreadcrumbJsonLd,
     renderFreshnessBadgeHtml: renderFreshnessBadgeHtml,
     renderScentProfileHtml: renderScentProfileHtml,

@@ -1772,6 +1772,166 @@ async function testUpsells(browser, base) {
     );
   }
   await boxed.close();
+
+  /* Scope cart upsell fade to .yl-cart-upsell-track::after so multi-variant
+     and single-variant rows both get a full-height right-edge fade without
+     overlapping .yl-cart-upsell-title or the 4px scrollbar. */
+  const measureUpsellFade = (p) =>
+    p.evaluate(() => {
+      const upsell = document.querySelector("#yl-cart-foot .yl-cart-upsell");
+      const title = upsell && upsell.querySelector(".yl-cart-upsell-title");
+      const track = upsell && upsell.querySelector(".yl-cart-upsell-track");
+      const list = track && track.querySelector(".yl-cart-upsell-list");
+      const wraps = list ? Array.from(list.querySelectorAll(".yl-cart-upsell-wrap")) : [];
+      const variants = list ? list.querySelectorAll(".yl-cart-upsell-variant").length : 0;
+      if (!upsell || !title || !track || !list || !wraps.length) {
+        return {
+          missing: true,
+          hasUpsell: !!upsell,
+          hasTitle: !!title,
+          hasTrack: !!track,
+          hasList: !!list,
+          wrapCount: wraps.length
+        };
+      }
+      const outerAfter = getComputedStyle(upsell, "::after");
+      const trackAfter = getComputedStyle(track, "::after");
+      const trackRect = track.getBoundingClientRect();
+      const titleRect = title.getBoundingClientRect();
+      const wrapRects = wraps.map((w) => w.getBoundingClientRect());
+      const wrapTop = Math.min(...wrapRects.map((r) => r.top));
+      const wrapBottom = Math.max(...wrapRects.map((r) => r.bottom));
+      const wrapHeight = Math.max(...wrapRects.map((r) => r.height));
+      const topPx = parseFloat(trackAfter.top);
+      const bottomPx = parseFloat(trackAfter.bottom);
+      const heightPx = parseFloat(trackAfter.height);
+      const widthPx = parseFloat(trackAfter.width);
+      const fadeTop = trackRect.top + topPx;
+      const fadeBottom = fadeTop + heightPx;
+      const scrollbarHeight = Math.max(0, list.offsetHeight - list.clientHeight);
+      return {
+        missing: false,
+        titleOutsideTrack: !track.contains(title),
+        listInsideTrack: track.contains(list),
+        outerAfterContent: outerAfter.content,
+        afterContent: trackAfter.content,
+        afterPosition: trackAfter.position,
+        afterPointerEvents: trackAfter.pointerEvents,
+        afterBackgroundImage: trackAfter.backgroundImage,
+        wrapCount: wraps.length,
+        variantCount: variants,
+        wrapTop: Math.round(wrapTop * 10) / 10,
+        wrapBottom: Math.round(wrapBottom * 10) / 10,
+        wrapHeight: Math.round(wrapHeight * 10) / 10,
+        titleBottom: Math.round(titleRect.bottom * 10) / 10,
+        trackBottom: Math.round(trackRect.bottom * 10) / 10,
+        fadeTop: Math.round(fadeTop * 10) / 10,
+        fadeBottom: Math.round(fadeBottom * 10) / 10,
+        fadeHeight: Math.round(heightPx * 10) / 10,
+        fadeWidth: Math.round(widthPx * 10) / 10,
+        bottomPx: Math.round(bottomPx * 10) / 10,
+        scrollbarHeight
+      };
+    });
+
+  for (const [w, h] of [
+    [375, 667],
+    [1280, 800]
+  ]) {
+    const vp = `${w}x${h}`;
+    /* Put a single plain item in the cart so multi-variant products are
+       suggested in the upsell row. */
+    const fadePage = await openCatalogueCart(browser, base, w, h, { count: 1, pick: "plain" });
+    await fadePage.evaluate(() => {
+      const track = document.querySelector("#yl-cart-foot .yl-cart-upsell-track");
+      if (track) track.scrollIntoView({ block: "center" });
+    });
+    await sleep(150);
+
+    const multi = await measureUpsellFade(fadePage);
+    check(
+      `${vp}: upsell track wraps list outside title and removes outer ::after`,
+      !multi.missing &&
+        multi.titleOutsideTrack &&
+        multi.listInsideTrack &&
+        multi.outerAfterContent === "none",
+      JSON.stringify(multi)
+    );
+    check(
+      `${vp}: multi-variant upsell row fade spans full wrap height without overlapping title`,
+      !multi.missing &&
+        multi.variantCount > 0 &&
+        multi.wrapHeight > 90 &&
+        multi.afterPosition === "absolute" &&
+        multi.afterPointerEvents === "none" &&
+        multi.afterBackgroundImage.includes("linear-gradient") &&
+        Math.abs(multi.fadeTop - multi.wrapTop) <= 1.5 &&
+        multi.fadeTop >= multi.titleBottom - 0.5 &&
+        multi.fadeHeight >= multi.wrapHeight - 1 &&
+        multi.fadeHeight <= multi.wrapHeight + multi.scrollbarHeight + 1.5 &&
+        multi.fadeBottom <= multi.trackBottom - 5.5,
+      JSON.stringify(multi)
+    );
+
+    /* Verify light theme preserves the fade overlay geometry and gradient. */
+    await fadePage.evaluate(() => {
+      document.documentElement.setAttribute("data-theme", "light");
+    });
+    await sleep(50);
+    const multiLight = await measureUpsellFade(fadePage);
+    check(
+      `${vp}: light theme preserves multi-variant upsell fade geometry`,
+      !multiLight.missing &&
+        multiLight.afterBackgroundImage.includes("linear-gradient") &&
+        multiLight.fadeHeight >= multiLight.wrapHeight - 1 &&
+        multiLight.fadeTop >= multiLight.titleBottom - 0.5,
+      JSON.stringify(multiLight)
+    );
+
+    /* Switch to a single-variant-only upsell row by leaving only plain
+       products in the catalogue and re-rendering the cart. */
+    await fadePage.evaluate(() => {
+      document.documentElement.removeAttribute("data-theme");
+      const plain = window.YL_PRODUCTS.products.filter(
+        (p) =>
+          !(p.variants && p.variants.options && p.variants.options.length > 1) &&
+          p.stock !== 0 &&
+          !p.comingSoon &&
+          p.id !== "yallternative-gift-card"
+      );
+      window.YL_PRODUCTS.products = plain;
+      window.YLCart.clear();
+      const first = plain[0];
+      if (first) {
+        window.YLCart.addItem({
+          id: first.id,
+          name: first.name,
+          price: first.price,
+          image: first.image,
+          qty: 1
+        });
+      }
+      window.YLCart.open();
+    });
+    await sleep(150);
+
+    const single = await measureUpsellFade(fadePage);
+    check(
+      `${vp}: single-variant upsell row fade shrinks to match wrap height without overlapping title`,
+      !single.missing &&
+        single.variantCount === 0 &&
+        single.wrapHeight > 40 &&
+        single.wrapHeight < 90 &&
+        Math.abs(single.fadeTop - single.wrapTop) <= 1.5 &&
+        single.fadeTop >= single.titleBottom - 0.5 &&
+        single.fadeHeight >= single.wrapHeight - 1 &&
+        single.fadeHeight <= single.wrapHeight + single.scrollbarHeight + 1.5 &&
+        single.fadeBottom <= single.trackBottom - 5.5,
+      JSON.stringify(single)
+    );
+
+    await fadePage.close();
+  }
 }
 
 /* F3: the free pocket salve is a line in the order once it is earned. */

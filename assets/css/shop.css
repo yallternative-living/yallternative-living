@@ -629,6 +629,23 @@ body.shop-sheet-open {
   .shop-mobile-btn {
     padding: 0 12px;
   }
+  /* Reserve the single-line count row before initShopFilterSheet() moves
+     #shopCount into #shopMobileCountSlot so #shopGrid never shifts down. */
+  #shopMobileCountSlot {
+    min-height: 22px;
+  }
+  #shopMobileCountSlot:empty {
+    display: flex;
+  }
+}
+/* Isolate layout/style recalculations without collapsing off-screen geometry
+   (content-visibility: auto on variable-height sections causes overlap blind spots in axe). */
+#shopGrid > .card,
+#gift-sets,
+#custom-box-section,
+#apothecary-quiz-section,
+#shopSocialFeed {
+  contain: layout style;
 }
 @media (max-width: 359px) {
   /* 320px: the row must stay on one line; the labels stay (an icon-only

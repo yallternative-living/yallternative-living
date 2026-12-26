@@ -396,7 +396,7 @@ a {
 .policy-prose a:not(.btn),
 .contact-faq a:not(.btn),
 .safety-form-desc a:not(.btn),
-main p:not(.breadcrumb) > a:not([class]),
+main p > a:not([class]),
 .safety-next a,
 .footer-bottom a {
   text-decoration: underline;
@@ -5091,9 +5091,18 @@ section.policy-glance {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   margin-bottom: 18px;
+  & a {
+    color: var(--whiskey);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   & a:hover {
     color: var(--whiskey);
+    text-decoration: underline;
   }
+}
+.page-hero .breadcrumb {
+  font-size: 0.78rem;
 }
 
 /* =============== UTILS =============== */
@@ -8055,6 +8064,9 @@ dialog.restock-alert-modal {
 .breadcrumb-nav {
   margin-bottom: 1.5rem;
 }
+.page-hero .breadcrumb-nav {
+  margin-bottom: 0;
+}
 
 /* The product-page breadcrumb is one line at every width, and each link in it
    is a 44px target. It used to wrap to two lines on a phone (45px of the
@@ -8092,7 +8104,7 @@ dialog.restock-alert-modal {
   text-overflow: ellipsis;
 }
 
-.breadcrumb-nav .breadcrumb {
+:where(.breadcrumb-nav) .breadcrumb {
   font-size: 0.85rem;
   color: var(--paper-dim);
 }
@@ -8100,6 +8112,7 @@ dialog.restock-alert-modal {
 .breadcrumb-nav .breadcrumb a {
   color: var(--whiskey);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .breadcrumb-nav .breadcrumb a:hover {
@@ -8780,6 +8793,7 @@ dialog.global-search-modal {
   width: min(680px, 94vw);
   max-width: 680px;
   max-height: min(85vh, 760px);
+  max-height: min(85dvh, 760px);
   z-index: 1000;
   color: var(--paper);
   box-sizing: border-box;
@@ -9033,6 +9047,7 @@ dialog.global-search-modal::backdrop {
 /* --- Results Listbox & Sections --- */
 .global-search-results-wrapper {
   max-height: min(56vh, 480px);
+  max-height: min(56dvh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -10859,7 +10874,7 @@ html[data-yl-lang="es"] {
    journal/*.html use these self-hosted files). The CSP in _headers and
    netlify.toml still retains https://fonts.googleapis.com in style-src and
    https://fonts.gstatic.com in font-src for /admin and legacy compatibility
-   -- see scripts/build-security-headers.js and docs/AUDIT-2026-09-01.md.
+   -- see scripts/build-security-headers.js and docs/archive/2026-09-01/AUDIT-2026-09-01.md.
 
    Metric-matched fallbacks: the size-adjust / ascent-override /
    descent-override numbers below are measured, not guessed.

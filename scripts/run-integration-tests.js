@@ -104,7 +104,19 @@ if (!suites.length) {
   process.exit(1);
 }
 
-const maxWorkers = Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, 4, suites.length));
+/* Suites that enforce wall-clock SLA budgets (e.g., smoke-test < 3000ms median
+   on CI) measure CPU contention rather than code speed when run concurrently
+   with three headless browser suites on a 4-core runner. Run them serially
+   with maxWorkers: 1 after the parallel pool finishes. */
+const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
+
+const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
+const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
+
+const maxWorkers = Math.max(
+  1,
+  Math.min(os.cpus() ? os.cpus().length : 4, 4, parallelSuites.length || 1)
+);
 if (shard) {
   console.log(
     `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
@@ -113,7 +125,9 @@ if (shard) {
   suites.forEach((f) => console.log(`  - ${f}`));
 }
 console.log(
-  `Running ${suites.length} integration test suites in parallel across ${maxWorkers} workers...\n`
+  `Running ${suites.length} integration test suites (${parallelSuites.length} in parallel across ${maxWorkers} workers` +
+    (serialSuites.length ? `, then ${serialSuites.length} serially` : "") +
+    `)...\n`
 );
 
 /* A suite that every shard runs a slice of is told which slice. */
@@ -122,18 +136,35 @@ function envFor(file) {
   return Object.assign({}, process.env, { A11Y_SHARD: `${shard.index}/${shard.total}` });
 }
 
+const formatHeader = (res) =>
+  `\n==================================================\n` +
+  `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
+  `==================================================`;
+
 (async () => {
-  const { failures } = await runSuitePool({
-    suites,
-    maxWorkers,
-    scriptsDir: SCRIPTS_DIR,
-    cwd: ROOT_DIR,
-    envFor,
-    formatHeader: (res) =>
-      `\n==================================================\n` +
-      `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
-      `==================================================`
-  });
+  const failures = [];
+  if (parallelSuites.length) {
+    const res = await runSuitePool({
+      suites: parallelSuites,
+      maxWorkers,
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      envFor,
+      formatHeader
+    });
+    failures.push(...res.failures);
+  }
+  if (serialSuites.length) {
+    const res = await runSuitePool({
+      suites: serialSuites,
+      maxWorkers: 1,
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      envFor,
+      formatHeader
+    });
+    failures.push(...res.failures);
+  }
 
   console.log("\n" + "=".repeat(50));
   if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
