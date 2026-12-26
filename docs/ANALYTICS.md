@@ -132,13 +132,13 @@ would be counted twice.
 
 ### Page views
 
-**`orders.html` sends nothing of its own.** The order-history page
-(`assets/js/orders.js`) fires no event: not on the link request, not on the
-list, not on Reorder. Its pageview is recorded like any other, and the
-one-time `?token=` it opens with never reaches the tracker twice over, the
-tracker drops the query string before sending (`data-exclude-search`, below),
-and the page removes the token from the address bar before it settles. The
-token itself carries a hash of the address, never the address.
+**`orders.html` deliberately omits the analytics tracker.** The order-history page
+(`assets/js/orders.js`) fires no events and loads neither `porch-light.js` nor
+Umami, so no pageview or performance event is recorded on it. Omitting the
+tracker isolates one-time magic-link `?token=` query parameters from same-origin
+`/porch-light/` `Referer` headers (matching `orders.html`). In addition, the
+page removes the token from the address bar before it settles, and the token
+itself carries a hash of the address, never the address.
 
 One per page load, automatically, plus one **performance** event per page load
 (`data-performance="true"`) carrying Core Web Vitals, LCP, INP, CLS, FCP, TTFB
@@ -190,7 +190,7 @@ Twenty-five from the browser, one from the server.
 | `Gift Card Applied`  |, | A gift card is successfully applied to a cart          |
 | `Promo Code Applied` |, | A promo code checks out against `/api/promo-preview` and is applied to a cart (the code itself is never sent) |
 | `Promo Code Rejected`| `reason`                               | A promo code is refused, by the preview, by a re-check after the cart changed, or by checkout |
-| `Checkout Start`     | `itemCount`, `subtotalCents`, `isPickup` | The checkout POST leaves the browser                 |
+| `Checkout Start`     | Cart: `itemCount`, `subtotalCents`, `isPickup`; Buy Now: `itemCount`, `isBuyNow` (`true`) | The checkout POST leaves the browser (cart drawer or express Buy Now) |
 | `Checkout Failed`    | `reason`                               | The Worker or the network refused the checkout         |
 | `Purchase`           | **none**                               | The funnel's last step, after `/api/order-summary` confirms the order is paid and complete |
 | `Order Paid`         | `revenue`, `currency`                  | **Sent by the Stripe webhook, not the browser.** The money |
@@ -207,18 +207,20 @@ Twenty-five from the browser, one from the server.
 | `Language Changed`   | `language`                             | The translator switches language                       |
 | `Web Vitals`         | `rating`, `bfcache`, `path`, plus available `lcp` (`lcpTtfb`, `lcpLoadDelay`, `lcpRenderDelay`, `lcpEl`), `inp` (`loafScript`), `cls` (`clsEl`), `fcp`, `ttfb` | Once per page load on `pagehide` or `visibilitychange` (`hidden`), sent by `assets/js/telemetry.js` on production hosts only |
 
-`Checkout Failed`'s `reason` is one of a fixed set, `timeout`, `gift-card`,
-`promo-code`, `network`, `no-session-url`, `rejected`, `rate-limited`,
-`server-error`, or `http-<status>`. It is never the server's own error text,
-because that text can quote something the shopper typed.
+`Checkout Failed`'s `reason` is one of a fixed set, `unknown`, `timeout`,
+`gift-card`, `promo-code`, `unavailable`, `network`, `no-session-url`,
+`rejected`, `rate-limited`, `server-error`, or `http-<status>`. It is never the
+server's own error text, because that text can quote something the shopper
+typed.
 
 `Promo Code Rejected`'s `reason` is likewise a closed set the drawer maps the
 Worker's answer onto, `unknown`, `expired`, `minimum_not_met`,
 `not_applicable`, `malformed`, `gift_card` (a gift-card string typed into the
-promo box), `gift_card_conflict` (one discount per order), `disabled` (the CMS
-switch), `rate_limited`, `unavailable`, `cart_invalid`, `rejected` (Stripe
-refused the code at session creation), `network`, or `other`. The code the
-shopper typed is never a property.
+promo box), `gift_card_purchase` (promo codes cannot be applied to carts
+containing a gift card), `disabled` (the CMS switch), `rate_limited`,
+`unavailable`, `cart_invalid`, `rejected` (Stripe refused the code at session
+creation), `network`, or `other`. The code the shopper typed is never a
+property.
 
 **No event carries an email address, a name, an address, a gift message, a gift
 card code, an order reference or a search query.** This is enforced in code, not
@@ -452,8 +454,10 @@ Chrome User-Agent, so a test run would otherwise have posted hundreds of real
 page views into the production dataset. `scripts/analytics.test.js` fails if the
 attribute goes missing.
 
-**Pages that are never counted:** `offline.html` (the no-network fallback) and
-`/admin` (the CMS carries no tracker at all).
+**Pages that are never counted:** `offline.html` (the no-network fallback),
+`orders.html` (deliberately omits the analytics tracker to isolate magic-link
+query parameters from `/porch-light/` `Referer` headers), and `/admin` (the CMS
+carries no tracker at all).
 
 ## 6. If the dashboard goes quiet
 
