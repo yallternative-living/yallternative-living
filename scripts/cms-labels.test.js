@@ -906,8 +906,8 @@ assert.deepStrictEqual(
       'docs/SETUP-GUIDE.md must document "Sign in with GitHub" when auth_methods is [oauth]'
     );
     assert(
-      !/sign in with token/i.test(setupGuide),
-      'docs/SETUP-GUIDE.md must not instruct "Sign in with Token" when auth_methods is [oauth]'
+      !/sign in using access token/i.test(setupGuide) && !/sign in with token/i.test(setupGuide),
+      'docs/SETUP-GUIDE.md must not instruct "Sign In Using Access Token" when auth_methods is [oauth]'
     );
   } else if (
     Array.isArray(authMethods) &&
@@ -920,8 +920,13 @@ assert.deepStrictEqual(
       ["docs/EDITING-GUIDE.md", editingGuide]
     ]) {
       assert(
-        guideText.includes("Sign in with GitHub") && /sign in with token/i.test(guideText),
-        `${guideName} must document both "Sign in with GitHub" and "Sign in with Token" when auth_methods is [oauth, token]`
+        guideText.includes("Sign in with GitHub") &&
+          guideText.includes("Sign In Using Access Token"),
+        `${guideName} must document both "Sign in with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
+      );
+      assert(
+        !/sign in with token/i.test(guideText),
+        `${guideName} must not contain stale label "Sign in with Token"`
       );
       assert(
         !singleOauthButtonRe.test(guideText),
