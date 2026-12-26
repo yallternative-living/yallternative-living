@@ -217,10 +217,10 @@ console.log("✓ CLI execution verified");
     "cms-publish.yml must invoke node scripts/stamp-product-ids.js in both batch QA and final compile steps"
   );
   assert(
-    /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js --check &&\s*\n\s*node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n(?:\s*node scripts\/[a-z0-9-]+\.js &&\s*\n)*\s*node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
+    /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n\s*node scripts\/stamp-workshop-ids\.js --previous "\$prev_events" &&\s*\n\s*node scripts\/stamp-product-ids\.js &&\s*\n(?:\s*node scripts\/[a-z0-9-]+\.js &&\s*\n)*\s*node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
       workflow
     ),
-    "Batch content QA helper must run optimize-images --check, stamp-workshop-ids, stamp-product-ids, stamp-catalog-config-ids, build-site-data, build-security-headers, and qa-check in order"
+    "Batch content QA helper must run optimize-images, stamp-workshop-ids, stamp-product-ids, stamp-catalog-config-ids, build-site-data, build-security-headers, and qa-check in order"
   );
   assert(
     workflow.includes("admitted_branches+=(") &&

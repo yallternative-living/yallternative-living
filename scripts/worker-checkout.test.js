@@ -3532,6 +3532,56 @@ async function runWorkerCheckoutTests() {
       "expired",
       "AC5: refused with expired/exhausted reason from D1 promo_redemptions"
     );
+
+    // Fail closed: if D1 throws while reserving a capped promo, unwind the Stripe
+    // session + ephemeral coupon and return 503 unavailable instead of succeeding.
+    const failingDb = {
+      prepare(sql) {
+        if (/INSERT INTO promo_redemptions/i.test(sql)) {
+          return {
+            bind() {
+              return {
+                async run() {
+                  throw new Error("D1_ERROR: database is locked");
+                }
+              };
+            }
+          };
+        }
+        return db.prepare(sql);
+      },
+      batch(stmts) {
+        return db.batch(stmts);
+      }
+    };
+    const d1ErrRes = await executeCheckout(
+      {
+        items: [{ id: "lavender-soak", qty: 1 }],
+        discount_code: "FAILCLOSED1",
+        gift_card_codes: ["YALL-FAIL-0001-AAAA"]
+      },
+      {
+        env: { STATE_DB: failingDb },
+        promoCodes: {
+          FAILCLOSED1: mockPromo("FAILCLOSED1", { percent: 10, maxRedemptions: 1 })
+        },
+        cards: { "YALL-FAIL-0001-AAAA": 500 }
+      }
+    );
+    eq(d1ErrRes.status, 503, "capped promo fails closed with 503 when D1 reserve throws");
+    eq(
+      d1ErrRes.data.promo && d1ErrRes.data.promo.reason,
+      "unavailable",
+      "capped promo reports unavailable reason when D1 reserve throws"
+    );
+    assert(
+      d1ErrRes.expiredSessions.some((u) => u.includes("cs_test_mock_session/expire")),
+      "Stripe session expired on D1 promo reserve failure"
+    );
+    assert(
+      d1ErrRes.deletedCoupons.some((u) => u.includes("ephemeral_coupon_123")),
+      "ephemeral coupon deleted on D1 promo reserve failure"
+    );
   }
 
   /* ==========================================================================

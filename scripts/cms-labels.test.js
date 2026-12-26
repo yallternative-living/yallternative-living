@@ -458,12 +458,28 @@ assert(
    guide went wrong. */
 const helpHtml = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
 assert(
-  /id="admin-help-link"[^>]*href="help\.html"[^>]*target="_blank"/.test(adminHtml),
-  "the editor links to its help page, in a new tab so an unsaved edit survives"
+  /id="admin-help-link"[^>]*href="help\.html"[^>]*target="_blank"[^>]*rel="noopener"/.test(
+    adminHtml
+  ),
+  "the editor links to its help page, in a new tab with rel=noopener so an unsaved edit survives"
 );
 assert(
-  adminCss.includes('.admin-help-link[data-cms-view="editor"]'),
-  "admin/admin.css must hide the Help link inside entry editors"
+  adminCss.includes('.admin-help-link[data-cms-view="editor"]') &&
+    !/\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*display\s*:\s*none/i.test(adminCss) &&
+    /\.admin-help-link\[data-cms-view="editor"\]\s*\{[^}]*min-height\s*:\s*32px/i.test(adminCss),
+  "admin/admin.css must keep #admin-help-link visible as a compact pill (min-height: 32px) inside entry editors"
+);
+assert(
+  !/\.admin-help-link\[data-cms-view="collection-list"\][^{]*\{[^}]*display\s*:\s*none/i.test(
+    adminCss
+  ),
+  "admin/admin.css must keep #admin-help-link visible on mobile collection lists"
+);
+assert(
+  /@media\s+print\s*\{[\s\S]*?\.admin-help-link[\s\S]*?display\s*:\s*none\s*!important/i.test(
+    adminCss
+  ),
+  "admin/admin.css must keep .admin-help-link hidden in @media print"
 );
 const screenText = (html) =>
   html
@@ -1642,8 +1658,9 @@ assert(
 assert(
   cmsPublishYml.includes("assets/data/social-feed.json") &&
     cmsPublishYml.includes("*.webp") &&
-    cmsPublishYml.includes("optimize-images.js --check"),
-  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run optimize-images.js --check"
+    !cmsPublishYml.includes("optimize-images.js --check") &&
+    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 2,
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and compile steps"
 );
 const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
 const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;
@@ -2235,6 +2252,133 @@ assert.strictEqual(
   "",
   "parsePublishAnnotations must ignore generic exit-code boilerplate when no real annotations exist"
 );
+
+// 8e-2. Post-merge gate annotations (isolated branch, multi-branch fallback, direct gate scripts)
+{
+  const layoutBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed text-layout gate",
+      message:
+        'origin/cms/pages/faq was NOT merged: text-layout gate failed (Page: faq.html - orphaned last lines 4/3 budget (faq.html @375px ("Long heading"))). Other valid CMS branches still publish; fix this entry in /admin and save again.'
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch(es) rejected",
+      message: "Not merged: origin/cms/pages/faq."
+    }
+  ]);
+  assert(
+    layoutBranch.includes('"faq"') &&
+      layoutBranch.includes("text layout check failed") &&
+      layoutBranch.includes("faq.html") &&
+      layoutBranch.includes("Shorten or adjust the wording"),
+    `parsePublishAnnotations must format isolated text-layout failure cleanly, got: ${layoutBranch}`
+  );
+
+  const a11yBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed accessibility gate",
+      message:
+        "origin/cms/products/wild-salve was NOT merged: accessibility gate failed (Page: products/wild-salve.html - 1 accessibility violation(s): image-alt). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    a11yBranch.includes('"wild-salve"') &&
+      a11yBranch.includes("accessibility check failed") &&
+      a11yBranch.includes("image-alt"),
+    `parsePublishAnnotations must format isolated accessibility failure cleanly, got: ${a11yBranch}`
+  );
+
+  const smokeBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed smoke test gate",
+      message:
+        "origin/cms/singletons/content was NOT merged: smoke test gate failed (Page: index.html - broken internal link). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    smokeBranch.includes('"content"') &&
+      smokeBranch.includes("site smoke check failed") &&
+      smokeBranch.includes("broken internal link"),
+    `parsePublishAnnotations must format isolated smoke failure cleanly, got: ${smokeBranch}`
+  );
+
+  const unitBranch = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed unit & QA gate",
+      message:
+        "origin/cms/products/pine-balm was NOT merged: unit & QA gate failed (Page: shop.html - Static QA gate: invalid price). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    unitBranch.includes('"pine-balm"') &&
+      unitBranch.includes("automated QA check failed") &&
+      unitBranch.includes("invalid price"),
+    `parsePublishAnnotations must format isolated unit & QA failure cleanly, got: ${unitBranch}`
+  );
+
+  const multiIsolated = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed text-layout gate",
+      message:
+        "origin/cms/pages/faq was NOT merged: text-layout gate failed (Page: faq.html - orphaned last lines 4/3 budget). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch failed accessibility gate",
+      message:
+        "origin/cms/pages/about was NOT merged: accessibility gate failed (Page: about.html - color-contrast). Other valid CMS branches still publish; fix this entry in /admin and save again."
+    }
+  ]);
+  assert(
+    multiIsolated.includes('"faq"') && multiIsolated.includes("(+ 1 more)"),
+    `parsePublishAnnotations must summarize multiple isolated branch failures, got: ${multiIsolated}`
+  );
+
+  const batchFallback = parsePublishAnnotations([
+    {
+      annotation_level: "failure",
+      title: "CMS batch failed text-layout gate",
+      message:
+        "No branches were published: text-layout gate failed (Page: faq.html - orphaned last lines 5/3 budget). Automatic isolation stopped after reaching the retry budget (4/4 attempts). Branches: origin/cms/pages/faq origin/cms/products/wild-salve."
+    },
+    {
+      annotation_level: "failure",
+      title: "CMS branch(es) rejected",
+      message: "Not merged: origin/cms/pages/faq origin/cms/products/wild-salve."
+    }
+  ]);
+  assert(
+    batchFallback.includes('"faq"') &&
+      batchFallback.includes('"wild-salve"') &&
+      batchFallback.includes("text layout check failed") &&
+      batchFallback.includes("Multiple drafts could not be isolated automatically"),
+    `parsePublishAnnotations must format multi-branch batch fallback cleanly, got: ${batchFallback}`
+  );
+
+  const directGates = [
+    ["Text-layout gate failed", "text layout check failed", "Page: faq.html - clipped text"],
+    ["Accessibility gate failed", "accessibility check failed", "Page: reviews.html - contrast"],
+    ["Smoke test gate failed", "site smoke check failed", "Page: shop.html - missing asset"],
+    ["Unit & QA gate failed", "automated QA check failed", "Page: site-wide - Static QA failed"]
+  ];
+  directGates.forEach(([title, expectedLabel, message]) => {
+    const parsed = parsePublishAnnotations([
+      { annotation_level: "failure", title, message },
+      { annotation_level: "failure", title: "", message: "Process completed with exit code 1." }
+    ]);
+    assert(
+      parsed.includes(expectedLabel) && parsed.includes(message),
+      `parsePublishAnnotations must format direct "${title}" annotation, got: ${parsed}`
+    );
+  });
+}
+
 assert(
   !DEFAULT_FAILED_PUBLISH_MESSAGE.includes("Price difference = 0"),
   "DEFAULT_FAILED_PUBLISH_MESSAGE must not hardcode a Price difference = 0 guess"
@@ -2391,6 +2535,678 @@ assert(
   console.log(
     "✓ Waiting state, preemption, annotation parsing, workflow_run, and journal draft verified"
   );
+
+  // 9. Validation context layering: live baseline + pending cms/* branches + session saves
+  console.log(
+    "--- 9. Testing validation context overlays (session, GitHub cms/* branches, publish invalidation, API fallback) ---"
+  );
+  {
+    const {
+      resolvePreSaveTarget,
+      resolvePendingBranchTarget,
+      loadValidationContext,
+      handlePreSaveValidate,
+      refreshPublishStatus,
+      invalidateValidationContext,
+      syncPendingBranchOverlayFromRefs
+    } = cmsLabels;
+
+    // 9a. Target resolution for reviews singleton & pending branch mapping
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "_singletons", slug: "reviews" } }),
+      "reviews",
+      "resolvePreSaveTarget must recognize _singletons/reviews"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "reviews", slug: "reviews" } }),
+      "reviews",
+      "resolvePreSaveTarget must recognize direct reviews collection"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({}, "#/collections/_singletons/entries/reviews"),
+      "reviews",
+      "resolvePreSaveTarget must recognize reviews from hash"
+    );
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/products/moon-balm"), {
+      kind: "products",
+      slug: "moon-balm",
+      path: "assets/data/products/moon-balm.json"
+    });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/storeConfig"), {
+      kind: "storeConfig",
+      slug: "storeConfig",
+      path: "assets/data/catalog-config.json"
+    });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/reviews"), {
+      kind: "reviews",
+      slug: "reviews",
+      path: "assets/data/site-reviews.json"
+    });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/content"), {
+      kind: "content",
+      slug: "content",
+      path: "assets/data/content.json"
+    });
+    assert.strictEqual(
+      resolvePendingBranchTarget("cms/journal/spring-notes"),
+      null,
+      "journal branches must be ignored"
+    );
+    assert.strictEqual(
+      resolvePendingBranchTarget("cms/_singletons/events"),
+      null,
+      "events branches must be ignored"
+    );
+    assert.strictEqual(
+      resolvePendingBranchTarget("cms/_singletons/quiz"),
+      null,
+      "quiz branches must be ignored"
+    );
+    assert.strictEqual(
+      resolvePendingBranchTarget("cms/_singletons/socialFeed"),
+      null,
+      "socialFeed branches must be ignored"
+    );
+    assert.strictEqual(
+      resolvePendingBranchTarget("cms/products/../evil"),
+      null,
+      "path traversal slugs must be rejected"
+    );
+
+    const encodeB64 = (obj) =>
+      Buffer.from(typeof obj === "string" ? obj : JSON.stringify(obj), "utf8").toString("base64");
+
+    const makeEntryEvent = (collection, slug, data) => ({
+      entry: {
+        get: (k) =>
+          k === "collection" ? collection : k === "slug" ? slug : k === "data" ? data : undefined
+      }
+    });
+
+    const makeLivePayloads = (threshold = 40) => ({
+      "/assets/data/products.json": {
+        products: [
+          {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            price: 18,
+            inStock: true,
+            ingredients: ["Shea Butter", "Lavender Oil"]
+          },
+          {
+            id: "old-balm",
+            name: "Old Balm",
+            category: "salves",
+            price: 14,
+            inStock: true,
+            ingredients: ["Beeswax"]
+          }
+        ]
+      },
+      "/assets/data/catalog-config.json": {
+        shop: { freeShippingThreshold: threshold },
+        categories: [{ id: "salves", name: "Salves" }],
+        concerns: [{ id: "sleep", name: "Sleep" }],
+        bundles: [],
+        productOrder: ["sleep-salve", "old-balm"]
+      },
+      "/assets/data/site-reviews.json": {
+        reviews: [{ productId: "sleep-salve", author: "A", rating: 5, text: "Great" }]
+      },
+      "/assets/data/content.json": {
+        site: {
+          announcement: {
+            text: `Free shipping on orders of $${threshold} or more`
+          }
+        }
+      },
+      "/assets/data/quiz.json": { questions: [] },
+      "/assets/data/journal-refs.json": { posts: [] },
+      "/assets/data/social-feed.json": { posts: [] }
+    });
+
+    const makeBanner = () => ({
+      hidden: true,
+      firstChild: null,
+      textContent: "",
+      removeChild() {},
+      classList: { add() {}, remove() {} }
+    });
+
+    const savedWindow9 = global.window;
+    const savedDocument9 = global.document;
+    const savedFetch9 = global.fetch;
+
+    try {
+      // 9b. In-session overlay: shipping threshold deadlock + new product + 5 coupled references
+      invalidateValidationContext();
+      global.window = undefined;
+      global.document = undefined;
+      const liveData = makeLivePayloads(40);
+      global.fetch = async (url) => {
+        if (Object.prototype.hasOwnProperty.call(liveData, url)) {
+          return { ok: true, status: 200, json: async () => liveData[url] };
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      const banner = makeBanner();
+
+      // Save Store Settings raising threshold $40 -> $50 (succeeds with warning)
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 50 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: []
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+      assert.strictEqual(
+        banner.hidden,
+        false,
+        "Store Settings threshold change should show non-blocking stale-announcement warning"
+      );
+
+      // Save Site Content with mismatched threshold $45 -> must still throw shipping-threshold-mismatch
+      let mismatchErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("_singletons", "content", {
+            site: { announcement: { text: "Free shipping on orders of $45 or more" } }
+          }),
+          { banner, hash: "#/collections/_singletons/entries/content" }
+        );
+      } catch (err) {
+        mismatchErr = err;
+      }
+      assert(
+        mismatchErr &&
+          mismatchErr.validationIssues.some((i) => i.ruleId === "shipping-threshold-mismatch"),
+        "Unmatched announcement threshold ($45 vs $50) must still block save"
+      );
+
+      // Save Site Content with matching threshold $50 -> must succeed cleanly!
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "content", {
+          site: { announcement: { text: "Free shipping on orders of $50 or more" } }
+        }),
+        { banner, hash: "#/collections/_singletons/entries/content" }
+      );
+      assert.strictEqual(
+        banner.hidden,
+        true,
+        "Matching $50 announcement save must succeed cleanly after Store Settings save"
+      );
+
+      // Save new product 'moon-balm'
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "moon-balm", {
+          id: "moon-balm",
+          name: "Moon Balm",
+          category: "salves",
+          price: 16,
+          inStock: true,
+          ingredients: ["Shea Butter", "Chamomile"]
+        }),
+        { banner, hash: "#/collections/products/entries/moon-balm" }
+      );
+
+      // Reference 'moon-balm' in bundle (storeConfig) -> succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 50 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: [
+            {
+              id: "night-set",
+              name: "Night Set",
+              productIds: ["sleep-salve", "moon-balm"],
+              price: 29
+            }
+          ]
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+
+      // Reference nonexistent product in bundle -> still throws blocking error
+      let badBundleErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("_singletons", "storeConfig", {
+            shop: { freeShippingThreshold: 50 },
+            categories: [{ id: "salves", name: "Salves" }],
+            concerns: [{ id: "sleep", name: "Sleep" }],
+            bundles: [
+              {
+                id: "bad-set",
+                name: "Bad Set",
+                productIds: ["sleep-salve", "typo-product"],
+                price: 29
+              }
+            ]
+          }),
+          { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+        );
+      } catch (err) {
+        badBundleErr = err;
+      }
+      assert(badBundleErr, "Bundle referencing nonexistent product ID must still block save");
+
+      // Reference 'moon-balm' in pairsWith -> succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "sleep-salve", {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          ingredients: ["Shea Butter", "Lavender Oil"],
+          pairsWith: ["moon-balm"]
+        }),
+        { banner, hash: "#/collections/products/entries/sleep-salve" }
+      );
+
+      // Reference 'moon-balm' in journal featuredProductId -> succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("journal", "moon-launch", {
+          id: "moon-launch",
+          title: "Moon Balm Launch",
+          featuredProductId: "moon-balm"
+        }),
+        { banner, hash: "#/collections/journal/entries/moon-launch" }
+      );
+
+      // Reference 'moon-balm' in quiz -> succeeds
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "quiz", {
+          questions: [
+            {
+              id: "q1",
+              prompt: "Goal?",
+              options: [{ id: "o1", label: "Calm", products: ["moon-balm"] }]
+            }
+          ]
+        }),
+        { banner, hash: "#/collections/_singletons/entries/quiz" }
+      );
+
+      // Saving 'moon-balm' with rating BEFORE website review exists must block with product-rating-unbacked
+      let unbackedRatingErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "moon-balm", {
+            id: "moon-balm",
+            name: "Moon Balm",
+            category: "salves",
+            price: 16,
+            inStock: true,
+            ingredients: ["Shea Butter", "Chamomile"],
+            rating: { value: 5, count: 1 }
+          }),
+          { banner, hash: "#/collections/products/entries/moon-balm" }
+        );
+      } catch (err) {
+        unbackedRatingErr = err;
+      }
+      assert(
+        unbackedRatingErr &&
+          unbackedRatingErr.validationIssues.some((i) => i.ruleId === "product-rating-unbacked"),
+        "Rating without Etsy URL or site review must block save before reviews singleton is saved"
+      );
+
+      // Save website review for 'moon-balm' in reviews singleton -> updates reviewedProductIds
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "reviews", {
+          reviews: [
+            { productId: "sleep-salve", author: "A", rating: 5, text: "Great" },
+            { productId: "moon-balm", author: "B", rating: 5, text: "Loved it" }
+          ]
+        }),
+        { banner, hash: "#/collections/_singletons/entries/reviews" }
+      );
+
+      // Now save 'moon-balm' with website-backed rating (no Etsy URL) -> succeeds!
+      await handlePreSaveValidate(
+        makeEntryEvent("products", "moon-balm", {
+          id: "moon-balm",
+          name: "Moon Balm",
+          category: "salves",
+          price: 16,
+          inStock: true,
+          ingredients: ["Shea Butter", "Chamomile"],
+          rating: { value: 5, count: 1 }
+        }),
+        { banner, hash: "#/collections/products/entries/moon-balm" }
+      );
+
+      // 9c. Mocked GitHub cms/* branch overlay (reload scenario + SHA cache + ignored branches + malformed/404)
+      invalidateValidationContext();
+      const ghStore = {
+        "sveltia-cms.user": JSON.stringify({ token: "ghp_overlay_test_token" })
+      };
+      global.window = {
+        location: { hostname: "localhost" },
+        navigator: { webdriver: false },
+        __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
+        localStorage: {
+          getItem: (k) => (Object.prototype.hasOwnProperty.call(ghStore, k) ? ghStore[k] : null),
+          setItem: (k, v) => {
+            ghStore[k] = String(v);
+          },
+          removeItem: (k) => {
+            delete ghStore[k];
+          }
+        }
+      };
+
+      const ghContentsCalls = [];
+      let ghRefCalls = 0;
+      let mockRefs = [
+        { ref: "refs/heads/cms/products/moon-balm", object: { sha: "sha-moon-1" } },
+        { ref: "refs/heads/cms/products/old-balm", object: { sha: "sha-del-1" } },
+        { ref: "refs/heads/cms/products/broken-json", object: { sha: "sha-bad-1" } },
+        { ref: "refs/heads/cms/_singletons/storeConfig", object: { sha: "sha-cfg-1" } },
+        { ref: "refs/heads/cms/_singletons/reviews", object: { sha: "sha-rev-1" } },
+        { ref: "refs/heads/cms/journal/new-post", object: { sha: "sha-jrn-1" } },
+        { ref: "refs/heads/cms/_singletons/events", object: { sha: "sha-evt-1" } },
+        { ref: "refs/heads/cms/_singletons/quiz", object: { sha: "sha-quiz-1" } },
+        { ref: "refs/heads/cms/_singletons/socialFeed", object: { sha: "sha-soc-1" } }
+      ];
+      let mockStoreConfigThreshold = 55;
+      let liveThreshold = 40;
+
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(liveThreshold);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          ghRefCalls += 1;
+          return { ok: true, status: 200, json: async () => mockRefs };
+        }
+        if (url.includes("/actions/workflows/")) {
+          return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+        }
+        if (url.includes("/contents/")) {
+          ghContentsCalls.push(url);
+          if (url.includes("assets/data/products/moon-balm.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  id: "moon-balm",
+                  name: "Moon Balm",
+                  category: "salves",
+                  price: 16,
+                  inStock: true,
+                  ingredients: ["Shea Butter"]
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/products/old-balm.json")) {
+            return { ok: false, status: 404, json: async () => ({ message: "Not Found" }) };
+          }
+          if (url.includes("assets/data/products/broken-json.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ encoding: "base64", content: encodeB64("{not valid json") })
+            };
+          }
+          if (url.includes("assets/data/catalog-config.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  shop: { freeShippingThreshold: mockStoreConfigThreshold },
+                  categories: [{ id: "salves", name: "Salves" }],
+                  concerns: [{ id: "sleep", name: "Sleep" }],
+                  bundles: []
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/site-reviews.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  reviews: [{ productId: "moon-balm", author: "C", rating: 5, text: "Nice" }]
+                })
+              })
+            };
+          }
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      // Background publish-status poll must NOT eagerly fetch /contents/ before validation runs
+      global.document = {
+        visibilityState: "visible",
+        getElementById: () => null
+      };
+      publishState.inFlight = false;
+      publishState.mode = "idle";
+      await refreshPublishStatus();
+      assert.strictEqual(ghRefCalls, 1, "refreshPublishStatus should fetch matching-refs once");
+      assert.strictEqual(
+        ghContentsCalls.length,
+        0,
+        "refreshPublishStatus must not eagerly fetch /contents/ before validation is requested"
+      );
+
+      // First loadValidationContext reuses the fresh refs from refreshPublishStatus (0 extra matching-refs calls)
+      const reloadedCtx = await loadValidationContext();
+      assert.strictEqual(
+        ghRefCalls,
+        1,
+        "loadValidationContext should reuse fresh refs from refreshPublishStatus without a duplicate matching-refs call"
+      );
+      assert.strictEqual(reloadedCtx.liveDataUnavailable, false);
+      assert.strictEqual(
+        reloadedCtx.freeShippingThreshold,
+        55,
+        "Pending storeConfig branch must overlay freeShippingThreshold"
+      );
+      assert(
+        reloadedCtx.productsById["moon-balm"],
+        "Pending product branch must be merged into productsById"
+      );
+      assert(
+        !reloadedCtx.productsById["old-balm"],
+        "404 deleted product branch must remove deleted product from effective context"
+      );
+      assert.strictEqual(
+        reloadedCtx.reviewedProductIds["moon-balm"],
+        true,
+        "Pending reviews branch must update reviewedProductIds"
+      );
+      assert.strictEqual(
+        ghContentsCalls.length,
+        5,
+        "Only the 5 validation-relevant branches should fetch /contents/ (journal/events/quiz/socialFeed ignored)"
+      );
+      assert(
+        ghContentsCalls.every(
+          (u) =>
+            !u.includes("journal") &&
+            !u.includes("events") &&
+            !u.includes("quiz") &&
+            !u.includes("social-feed")
+        ),
+        "Ignored cms/* branches must not trigger /contents/ requests"
+      );
+
+      // Companion Site Content save for $55 passes after reload!
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "content", {
+          site: { announcement: { text: "Free shipping on orders of $55 or more" } }
+        }),
+        { banner, hash: "#/collections/_singletons/entries/content" }
+      );
+
+      // Referencing the deleted 'old-balm' product must throw a blocking error
+      let deletedRefErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("products", "sleep-salve", {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            price: 18,
+            inStock: true,
+            ingredients: ["Shea Butter"],
+            pairsWith: ["old-balm"]
+          }),
+          { banner, hash: "#/collections/products/entries/sleep-salve" }
+        );
+      } catch (err) {
+        deletedRefErr = err;
+      }
+      assert(deletedRefErr, "Referencing a product deleted on a pending branch must block save");
+
+      // SHA caching: syncing unchanged refs triggers 0 new /contents/ calls
+      const callsBeforeSameRefs = ghContentsCalls.length;
+      await syncPendingBranchOverlayFromRefs(mockRefs);
+      assert.strictEqual(
+        ghContentsCalls.length,
+        callsBeforeSameRefs,
+        "Unchanged cms/* branch SHAs must not trigger extra /contents/ calls"
+      );
+
+      // Bumping only storeConfig SHA fetches ONLY catalog-config.json (1 call)
+      mockStoreConfigThreshold = 60;
+      mockRefs = mockRefs.map((r) =>
+        r.ref === "refs/heads/cms/_singletons/storeConfig"
+          ? { ref: r.ref, object: { sha: "sha-cfg-2" } }
+          : r
+      );
+      await syncPendingBranchOverlayFromRefs(mockRefs);
+      assert.strictEqual(
+        ghContentsCalls.length,
+        callsBeforeSameRefs + 1,
+        "Updating one branch SHA must fetch only that branch"
+      );
+      const updatedCtx = await loadValidationContext();
+      assert.strictEqual(
+        updatedCtx.freeShippingThreshold,
+        60,
+        "Updated storeConfig SHA must update cached effective validation context"
+      );
+
+      // 9d. Cache invalidation on publish completion (refreshPublishStatus sees summary.count === 0)
+      global.document = {
+        visibilityState: "visible",
+        getElementById: () => null
+      };
+      // Add a stale session save ($75) before publish completes
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 75 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: []
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+      assert.strictEqual((await loadValidationContext()).freeShippingThreshold, 75);
+
+      // Publish completes: live site now has threshold 60 and 0 pending cms/* branches
+      liveThreshold = 60;
+      mockRefs = [];
+      clearPublishTimers();
+      publishState.inFlight = false;
+      publishState.mode = "publishing";
+      publishState.pendingCount = 2;
+      await refreshPublishStatus();
+      assert.strictEqual(publishState.mode, "success");
+
+      // Next validation must reload fresh live JSON ($60) without stale $75 session overlay
+      let staleSessionErr = null;
+      try {
+        await handlePreSaveValidate(
+          makeEntryEvent("_singletons", "content", {
+            site: { announcement: { text: "Free shipping on orders of $75 or more" } }
+          }),
+          { banner, hash: "#/collections/_singletons/entries/content" }
+        );
+      } catch (err) {
+        staleSessionErr = err;
+      }
+      assert(
+        staleSessionErr &&
+          staleSessionErr.validationIssues.some((i) => i.ruleId === "shipping-threshold-mismatch"),
+        "After publish completes, stale session threshold ($75) must be cleared and fresh live threshold ($60) enforced"
+      );
+
+      // Fresh live threshold ($60) passes cleanly
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "content", {
+          site: { announcement: { text: "Free shipping on orders of $60 or more" } }
+        }),
+        { banner, hash: "#/collections/_singletons/entries/content" }
+      );
+
+      // 9e. GitHub API error fallback: falls back to live baseline + session overlay cleanly
+      invalidateValidationContext();
+      liveThreshold = 40;
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          const live = makeLivePayloads(liveThreshold);
+          return { ok: true, status: 200, json: async () => live[url] };
+        }
+        return { ok: false, status: 500, json: async () => ({ message: "GitHub 500" }) };
+      };
+      const fallbackCtx = await loadValidationContext();
+      assert.strictEqual(
+        fallbackCtx.liveDataUnavailable,
+        false,
+        "GitHub API 500 must not mark liveDataUnavailable"
+      );
+      assert.strictEqual(
+        fallbackCtx.freeShippingThreshold,
+        40,
+        "GitHub API 500 must fall back to live baseline"
+      );
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "storeConfig", {
+          shop: { freeShippingThreshold: 50 },
+          categories: [{ id: "salves", name: "Salves" }],
+          concerns: [{ id: "sleep", name: "Sleep" }],
+          bundles: []
+        }),
+        { banner, hash: "#/collections/_singletons/entries/storeConfig" }
+      );
+      await handlePreSaveValidate(
+        makeEntryEvent("_singletons", "content", {
+          site: { announcement: { text: "Free shipping on orders of $50 or more" } }
+        }),
+        { banner, hash: "#/collections/_singletons/entries/content" }
+      );
+    } finally {
+      clearPublishTimers();
+      publishState.mode = "idle";
+      publishState.inFlight = false;
+      invalidateValidationContext();
+      global.window = savedWindow9;
+      global.document = savedDocument9;
+      global.fetch = savedFetch9;
+    }
+
+    console.log(
+      "✓ Validation context overlays (session, GitHub cms/* branches, publish invalidation, API fallback) verified"
+    );
+  }
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");
