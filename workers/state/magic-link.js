@@ -116,9 +116,14 @@ export async function signToken(secret, claims) {
   const ttl = Math.min(Math.max(Number(params.ttlSeconds) || DEFAULT_TTL_SECONDS, 60), ceiling);
   const nowSeconds = Math.floor((params.now || Date.now()) / 1000);
   const email = hasSubject ? undefined : params.email.trim().toLowerCase();
+  const scope =
+    typeof params.scope === "string" && params.scope.trim()
+      ? params.scope.trim().slice(0, 255)
+      : undefined;
   const payload = {
     ...(hasSubject ? { s: params.subject } : { e: email }),
     p: params.purpose,
+    ...(scope ? { sc: scope } : {}),
     iat: nowSeconds,
     exp: nowSeconds + ttl,
     jti: randomId()
@@ -129,7 +134,8 @@ export async function signToken(secret, claims) {
     token: `${body}.${bytesToBase64Url(signature)}`,
     tokenId: payload.jti,
     expiresAt: payload.exp,
-    ...(hasSubject ? { subject: params.subject } : { email })
+    ...(hasSubject ? { subject: params.subject } : { email }),
+    ...(scope ? { scope } : {})
   };
 }
 
@@ -183,6 +189,7 @@ export async function verifyToken(secret, token, options = {}) {
     valid: true,
     ...(hasEmail ? { email: payload.e } : { subject: payload.s }),
     purpose: payload.p,
+    ...(typeof payload.sc === "string" && payload.sc.length > 0 ? { scope: payload.sc } : {}),
     tokenId: payload.jti,
     expiresAt: payload.exp
   };

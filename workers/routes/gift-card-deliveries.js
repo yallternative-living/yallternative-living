@@ -23,6 +23,7 @@ import {
   findGiftCardDelivery,
   getSerializedGiftCardDelivery,
   GIFT_CARD_RESEND_COOLDOWN_MS,
+  hasPendingCancelRequest,
   listDueGiftCardDeliveries,
   markGiftCardDeliverySent,
   MAX_DELIVERY_ATTEMPTS,
@@ -103,16 +104,31 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
     }
 
     if (deliveryOk) {
-      await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now);
+      try {
+        await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now);
+      } catch (err) {
+        console.error(
+          `gift-card-deliveries: failed to mark ${row.sessionId}/${row.unitKey} sent:`,
+          err && err.message
+        );
+      }
       sent += 1;
     } else {
-      const attempt = await recordGiftCardDeliveryAttemptFailure(
-        env.STATE_DB,
-        row.sessionId,
-        row.unitKey,
-        now,
-        MAX_DELIVERY_ATTEMPTS
-      );
+      let attempt = { attempts: row.attempts + 1, failed: false };
+      try {
+        attempt = await recordGiftCardDeliveryAttemptFailure(
+          env.STATE_DB,
+          row.sessionId,
+          row.unitKey,
+          now,
+          MAX_DELIVERY_ATTEMPTS
+        );
+      } catch (err) {
+        console.error(
+          `gift-card-deliveries: failed to record attempt failure for ${row.sessionId}/${row.unitKey}:`,
+          err && err.message
+        );
+      }
       if (attempt.failed) {
         failed += 1;
         alertOwner(env, ctx, {
@@ -157,6 +173,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
       "You've reached the hourly gift card resend limit. Please try again later.",
     badSessionMessage: BAD_SESSION_MESSAGE,
     logPrefix: "gift-card-resend",
+    requireInboxAuth: true,
     parsePayload: async (req) => {
       const fields = await readJson(req);
       return { fields };
@@ -164,7 +181,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
     validateFields: (fields) => {
       const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
       const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
-      if (!sessionId || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) {
+      if (!sessionId || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(sessionId)) {
         throw new ClientError("A valid order reference is required.", 400);
       }
       if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
@@ -182,6 +199,22 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           }
         };
       }
+      if (
+        order.status === "refunded" ||
+        order.status === "disputed" ||
+        order.status === "disputed_lost" ||
+        (await hasPendingCancelRequest(db, validated.sessionId))
+      ) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error:
+                "Gift cards on a refunded, disputed, or cancelling order cannot be sent or resent."
+            }
+          }
+        };
+      }
       const delivery = await findGiftCardDelivery(
         db,
         validated.sessionId,
@@ -193,6 +226,14 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           conflict: {
             status: 404,
             body: { error: "That gift card could not be found on this order." }
+          }
+        };
+      }
+      if (delivery.status === "cancelled") {
+        return {
+          conflict: {
+            status: 409,
+            body: { error: "This gift card delivery has been cancelled." }
           }
         };
       }

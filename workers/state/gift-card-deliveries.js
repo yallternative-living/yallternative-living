@@ -125,12 +125,23 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
   try {
     res = await db
       .prepare(
-        `SELECT session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
-                sender_name, personal_message, deliver_on, deliver_at, status,
-                attempts, sent_at, resend_count, last_resent_at, created_at, updated_at
-           FROM gift_card_deliveries
-          WHERE status = 'scheduled' AND deliver_at <= ?
-          ORDER BY deliver_at ASC, session_id ASC, unit_key ASC
+        `SELECT d.session_id, d.unit_key, d.buyer_email_hash, d.amount_cents, d.recipient_email,
+                d.sender_name, d.personal_message, d.deliver_on, d.deliver_at, d.status,
+                d.attempts, d.sent_at, d.resend_count, d.last_resent_at, d.created_at, d.updated_at
+           FROM gift_card_deliveries d
+          WHERE d.status = 'scheduled' AND d.deliver_at <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM orders o
+               WHERE o.session_id = d.session_id
+                 AND o.status IN ('refunded', 'disputed', 'disputed_lost')
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM order_change_requests r
+               WHERE r.session_id = d.session_id
+                 AND r.request_type = 'cancel_order'
+                 AND r.status = 'pending'
+            )
+          ORDER BY d.deliver_at ASC, d.session_id ASC, d.unit_key ASC
           LIMIT ?`
       )
       .bind(now, cap)
@@ -379,4 +390,55 @@ export async function getSerializedGiftCardDelivery(db, sessionId, unitKey) {
     .bind(text(sessionId, 255).trim(), text(unitKey, 64).trim())
     .first();
   return serializeGiftCardDelivery(row);
+}
+
+/**
+ * Cancels scheduled or failed gift card deliveries for a refunded/disputed order.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId
+ * @param {number} [now]
+ * @returns {Promise<{cancelled: number}>}
+ */
+export async function cancelScheduledGiftCardDeliveries(db, sessionId, now = Date.now()) {
+  if (!db || !sessionId) return { cancelled: 0 };
+  try {
+    const res = await db
+      .prepare(
+        `UPDATE gift_card_deliveries
+            SET status = 'cancelled', updated_at = ?
+          WHERE session_id = ? AND status IN ('scheduled', 'failed')`
+      )
+      .bind(now, text(sessionId, 255).trim())
+      .run();
+    return { cancelled: Number(res && res.meta && res.meta.changes) || 0 };
+  } catch (err) {
+    if (isNoSuchTable(err)) return { cancelled: 0 };
+    throw err;
+  }
+}
+
+/**
+ * Returns true if the order has an open pending `cancel_order` change request.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId
+ * @returns {Promise<boolean>}
+ */
+export async function hasPendingCancelRequest(db, sessionId) {
+  if (!db || !sessionId) return false;
+  try {
+    const row = await db
+      .prepare(
+        `SELECT 1 AS found FROM order_change_requests
+          WHERE session_id = ? AND request_type = 'cancel_order' AND status = 'pending'
+          LIMIT 1`
+      )
+      .bind(text(sessionId, 255).trim())
+      .first();
+    return Boolean(row);
+  } catch (err) {
+    if (isNoSuchTable(err)) return false;
+    throw err;
+  }
 }
