@@ -969,6 +969,82 @@ SINGLETON_CASES.forEach(({ name, Comp, sample, expectText }) => {
   });
 });
 
+runTest(
+  "ReviewsPreview honors non-empty orderRef for Verified Buyer badge without leaking orderRef",
+  () => {
+    const inst = new ReviewsPreview({
+      entry: {
+        data: {
+          reviews: [
+            {
+              name: "OrderRef Only",
+              rating: 5,
+              text: "Matched via order reference.",
+              verifiedBuyer: false,
+              orderRef: "ORD-1042"
+            },
+            {
+              name: "Trimmed OrderRef",
+              rating: 5,
+              text: "Matched with surrounding spaces.",
+              verifiedBuyer: false,
+              orderRef: "  ORD-1043  "
+            },
+            {
+              name: "Whitespace OrderRef",
+              rating: 4,
+              text: "Blank spaces should not verify.",
+              verifiedBuyer: false,
+              orderRef: "   "
+            },
+            {
+              name: "Unverified Reviewer",
+              rating: 4,
+              text: "No orderRef and verifiedBuyer false.",
+              verifiedBuyer: false
+            },
+            {
+              name: "Adversarial Non-String",
+              rating: 5,
+              text: "Non-string orderRef and truthy string verifiedBuyer.",
+              verifiedBuyer: "true",
+              orderRef: 12345
+            },
+            {
+              name: "Legacy Verified",
+              rating: 5,
+              text: "Explicit boolean verifiedBuyer.",
+              verifiedBuyer: true
+            }
+          ]
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+      const cards = findNodesByClass(vdom, "cms-review-card");
+      assert.strictEqual(cards.length, 6, `renders all 6 review cards in ${theme} theme`);
+
+      const fullText = extractText(vdom);
+      assert(!fullText.includes("ORD-1042"), `orderRef never renders as visible text (${theme})`);
+      assert(!fullText.includes("ORD-1043"), `trimmed orderRef never renders (${theme})`);
+
+      const expectVerified = [true, true, false, false, false, true];
+      cards.forEach((card, i) => {
+        const cardText = extractText(card);
+        const hasBadge = cardText.includes("Verified Buyer");
+        assert.strictEqual(
+          hasBadge,
+          expectVerified[i],
+          `card ${i} Verified Buyer state in ${theme} theme`
+        );
+      });
+    });
+  }
+);
+
 // --- SECTION 9: CMS CONFIG COVERAGE & ZERO dangerouslySetInnerHTML ---
 console.log("\n9. CMS Config Coverage & Security Invariants:");
 
