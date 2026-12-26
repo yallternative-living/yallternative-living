@@ -1178,6 +1178,14 @@
         el.inert = true;
         el.setAttribute("aria-hidden", "true");
       }
+      if (toggleBtn && toggleBtn.parentElement && toggleBtn.parentElement !== document.body) {
+        inertNodes.push({
+          el: toggleBtn,
+          hadInert: Boolean(toggleBtn.inert),
+          prevAriaHidden: toggleBtn.getAttribute("aria-hidden")
+        });
+        toggleBtn.inert = true;
+      }
     } else {
       for (var j = 0; j < inertNodes.length; j++) {
         var item = inertNodes[j];
