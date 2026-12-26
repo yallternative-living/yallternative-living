@@ -514,6 +514,132 @@ assert.deepStrictEqual(unknownNames, [], "every name on the help page is one the
   assert(helpHtml.includes(`id="${m[1]}"`), `the help page's #${m[1]} link goes somewhere`);
 });
 
+const helpNameSet = new Set(helpNames);
+for (const requiredHelpLabel of [
+  "Save as draft",
+  "Drafts",
+  "Reply from Savanna",
+  "Customer photos"
+]) {
+  assert(
+    helpNameSet.has(requiredHelpLabel),
+    `admin/help.html must document <b>${requiredHelpLabel}</b>`
+  );
+}
+
+/* Validate CMS navigation paths in docs/EDITING-GUIDE.md against labels from
+   admin/config.yml and admin UI screens, while ignoring external UI paths
+   (e.g. Stripe → ..., Square Dashboard → ...). */
+const editingGuide = fs.readFileSync(path.join(ROOT, "docs/EDITING-GUIDE.md"), "utf8");
+for (const staleString of [
+  "⚙️ Site Settings",
+  "Site settings → Shop",
+  "Live Instagram Feed",
+  "Sign in to the CMS"
+]) {
+  assert(
+    !editingGuide.includes(staleString),
+    `docs/EDITING-GUIDE.md must not contain stale string "${staleString}"`
+  );
+}
+
+const cmsLabelsSource = fs.readFileSync(path.join(ROOT, "admin/cms-labels.js"), "utf8");
+const cmsRoots = new Set(["Orders & Fulfillment"]);
+for (const entry of [...(config.collections || []), ...(config.singletons || [])]) {
+  if (typeof entry.label === "string") cmsRoots.add(screenText(entry.label));
+}
+const cmsRootsLower = new Map([...cmsRoots].map((r) => [r.toLowerCase(), r]));
+const allOnScreenLabels = [...onScreen];
+const isKnownCmsLabel = (label) => {
+  if (
+    onScreen.has(label) ||
+    adminScreens.includes(label) ||
+    cmsLabelsSource.includes(`"${label}"`)
+  ) {
+    return true;
+  }
+  if (label.endsWith("…")) {
+    const prefix = label.slice(0, -1).trim();
+    return prefix.length > 0 && allOnScreenLabels.some((candidate) => candidate.startsWith(prefix));
+  }
+  return false;
+};
+
+const guidePathsChecked = [];
+const unknownGuideSegments = [];
+
+// 1. Check inline bold/parenthesized CMS paths (allowing soft line wraps).
+const rootAlternation = [...cmsRoots]
+  .map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("|");
+const boldGuidePaths = [...editingGuide.matchAll(/\*\*([^*]+?(?:→|->)[^*]+?)\*\*/g)].map((m) =>
+  m[1].replace(/\s+/g, " ").trim()
+);
+for (const rawBold of boldGuidePaths) {
+  const rootMatch = rawBold.match(new RegExp(`(${rootAlternation})\\s*(?:→|->)\\s*(.+)$`, "i"));
+  if (!rootMatch) continue;
+  const segments = [rootMatch[1], ...rootMatch[2].split(/\s*(?:→|->)\s*/)]
+    .map((s) => s.replace(/[):.,]+$/, "").trim())
+    .filter(Boolean);
+  guidePathsChecked.push(segments.join(" → "));
+  const canonicalRoot = cmsRootsLower.get(segments[0].toLowerCase());
+  if (!canonicalRoot || canonicalRoot !== segments[0]) {
+    unknownGuideSegments.push(`${segments[0]} (expected ${canonicalRoot || "known CMS root"})`);
+  }
+  for (const seg of segments.slice(1)) {
+    if (!isKnownCmsLabel(seg)) {
+      unknownGuideSegments.push(`${segments.join(" → ")} -> "${seg}"`);
+    }
+  }
+}
+
+// 2. Check backtick-segmented CMS paths (e.g. Quick Reference & settings tables).
+for (const line of editingGuide.split("\n")) {
+  if (!line.includes("→") && !line.includes("->")) continue;
+  const cells = line.startsWith("|") ? line.split("|").map((c) => c.trim()) : [line];
+  for (const cell of cells) {
+    if (!cell.includes("`") || (!cell.includes("→") && !cell.includes("->"))) continue;
+    const rootTickRe = new RegExp(`\`(${rootAlternation})\`\\s*(?:→|->)`, "gi");
+    let m;
+    while ((m = rootTickRe.exec(cell)) !== null) {
+      // Skip matches that appear mid-chain after an external root (e.g. Stripe → `Products` → ...).
+      const beforeMatch = cell.slice(0, m.index).trimEnd();
+      if (beforeMatch.endsWith("→") || beforeMatch.endsWith("->")) continue;
+      const tail = cell.slice(m.index);
+      const rawSegments = tail.split(/\s*(?:→|->)\s*/);
+      const rootText = m[1].trim();
+      const canonicalRoot = cmsRootsLower.get(rootText.toLowerCase());
+      const parsedLabels = [rootText];
+      if (!canonicalRoot || canonicalRoot !== rootText) {
+        unknownGuideSegments.push(`${rootText} (expected ${canonicalRoot || "known CMS root"})`);
+      }
+      for (const seg of rawSegments.slice(1)) {
+        // Strip parenthetical notes outside backticks (e.g. "(add option with `priceDelta`)")
+        // without stripping parentheses inside label names like `Variants (Sizes / Scents)`.
+        const outsideParen = seg.replace(/\s+\([^`]*`[^`]*`[^)]*\)/g, "");
+        for (const tick of outsideParen.matchAll(/`([^`]+)`/g)) {
+          const label = screenText(tick[1]);
+          parsedLabels.push(label);
+          if (!isKnownCmsLabel(label)) {
+            unknownGuideSegments.push(`${tail.trim()} -> "${label}"`);
+          }
+        }
+      }
+      guidePathsChecked.push(parsedLabels.join(" → "));
+    }
+  }
+}
+
+assert(
+  guidePathsChecked.length >= 15,
+  `docs/EDITING-GUIDE.md path check must validate at least 15 CMS paths (checked ${guidePathsChecked.length})`
+);
+assert.deepStrictEqual(
+  unknownGuideSegments,
+  [],
+  "every CMS navigation path segment in docs/EDITING-GUIDE.md must match an on-screen label"
+);
+
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),
   "admin/admin.css must hide .fulfillment-link inside entry editors"

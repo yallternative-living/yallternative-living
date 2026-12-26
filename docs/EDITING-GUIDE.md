@@ -27,7 +27,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
    - **FAQ**: Update questions and answers on shipping, returns, paying, gift cards, promo codes, ingredients, shelf life, and custom orders.
 2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
-4. **Live Instagram Feed** — Automatically pulls your latest photos and reels from `@yallternativeliving` onto the homepage via Behold (no manual posting required).
+4. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 ### Global Configuration (Sections)
 5. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
@@ -151,19 +151,19 @@ For products available in different sizes (e.g. 1 oz vs 2 oz salve, 4 oz vs 8 oz
      - For a larger size that costs more (e.g. 8 oz Soak for $24.00 when 4 oz base is $14.00): enter `10.00`.
    - **⚠️ Character Trap**: Never use the characters `[`, `]`, or `|` inside option names (e.g. write `2 oz Glass Jar`, **not** `2 oz [Jar]`), as those symbols are used internally by the shopping cart.
 
-#### C. The 5 Inventory & Availability States
+#### C. The 6 Inventory & Availability States
 Manage stock with complete transparency and urgency without artificial hype.
 
 **The count runs itself.** **Stock count** is where you *set* a number; the shop then counts it down on its own as orders are paid (and puts units back when a checkout is abandoned or an order is fully refunded). A product you set to `10` that sells 3 shows "Only 7 left" — and, at 0, "Sold Out" — with no edit from you and no publish. Two things follow from that:
 
 - **Saving a new Stock count resets the live count to that number.** Only retype it when you have actually recounted the shelf; re-saving the product with the *same* number leaves the live count alone.
-- **Site settings → Shop → Show live stock counts** (on by default) is the switch for the shop showing the live number. Off, product cards show the count as it was at the last publish; checkout still uses the live one so it can never sell what has already gone.
+- **Site Settings → Switches & branding → Shop · Show live stock counts** (on by default) is the switch for the shop showing the live number. Off, product cards show the count as it was at the last publish; checkout still uses the live one so it can never sell what has already gone.
 
 **Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
-**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — every size shares one count), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site settings → Shop → Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
+**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — every size shares one count), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
 
 
 | Desired Storefront Experience | What Customers See | How to Configure in `/admin` |
@@ -295,7 +295,7 @@ shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
-| **Accept promo codes in the cart** | `Site Settings` -> `⚙️ Site Settings` -> `Shop · Accept promo codes in the cart` | ON (the default) adds a "Have a code?" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Codes never apply to a gift card purchase, and can't be combined with a gift card. |
+| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds a "Have a code?" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Codes never apply to a gift card purchase, and can't be combined with a gift card. |
 | **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Have a code?"). Keep it short -- it shares a row with the gift card prompt. |
 | **Promo code + gift card notice** | same screen -> `Shop · Promo code + gift card notice` | The sentence shown when someone has a gift card applied and enters a promo code too. Stripe allows **one** discount per order, so the code waits (it is kept, greyed out) until the gift card is removed. |
 
@@ -321,20 +321,15 @@ Things worth knowing:
 
 ### Walkthrough 5b: Marking an order shipped
 
-This is the one thing in the shop that is done in **Stripe**, not in the CMS —
-and it is what sends your customer their tracking number.
+Use **Orders & Fulfillment** — the button at the bottom left of `/admin` — to send your customer their tracking number without logging into Stripe:
 
-1. Open the payment in Stripe (**Payments** → click the order).
-2. Scroll to **Metadata** and click **Edit metadata**.
-3. Add these, then **Save**:
+1. Open **Orders & Fulfillment** and look under **To Ship**.
+2. Paste the carrier's tracking link (`http://` or `https://` — anything else is refused with a message rather than saved).
+3. Click **Mark Shipped** to push the update to Stripe automatically.
 
-| Key | Value |
-|---|---|
-| `fulfillment_status` | `shipped` |
-| `tracking_url` | the carrier's tracking link (starts with `https://`) |
-| `shipped_at` | the date, however you like to write it |
+If it ever tells you that you are signed out, click its **Go to CMS Sign-In** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute.
 
-Saving that does three things. Their order-status page starts saying **Shipped**
+Marking an order shipped does three things. Their order-status page starts saying **Shipped**
 straight away. Then, **within the hour** — the site checks Stripe for newly
 shipped orders once an hour, because Stripe does not announce this kind of edit
 on its own — the customer gets a "your order just left Landrum" email with the
@@ -343,7 +338,7 @@ days after the box does instead of a few days after they paid. So if you mark
 something shipped at 2:05 and the customer has nothing by 2:10, that is normal;
 by 3:10 it should be there.
 
-> **💡 The Easy Way:** Instead of logging into Stripe, use **Orders & Fulfillment**, the button at the bottom left of `/admin`. The dashboard lists every unshipped order; paste your tracking links in and click "Mark Shipped" to push the update to Stripe automatically. If it ever tells you that you are signed out, click its **Sign in to the CMS** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute. A tracking link has to be a real `http://` or `https://` address; anything else is refused with a message rather than saved.
+> **Already in Stripe?** You can also update an order manually in Stripe: open the payment (**Payments** → click the order), scroll to **Metadata**, click **Edit metadata**, and save `fulfillment_status` = `shipped`, `tracking_url` = the carrier's tracking link (starting with `https://`), and `shipped_at` = the date.
 
 **Put the status and the tracking link in the same save.** The email only sends
 once per order — on purpose, so fixing a typo later cannot mail somebody twice —
@@ -356,7 +351,7 @@ shipping window instead of a real one.
 
 #### The two customer-email settings
 
-Both live in **Site Settings → ⚙️ Site Settings**, near the "Emails to me"
+Both live in **Site Settings → Switches & branding**, near the "Emails to me"
 switches:
 
 - **Send a "how to use it" note after delivery** — off stops it completely,
@@ -392,7 +387,7 @@ have orders for that address, a link is on its way". The page shows exactly
 the same words whether or not that email has ever ordered, so nobody can type
 someone else's address into it to find out if they shop here.
 
-**One switch (Site Settings → ⚙️ Site Settings → Shop · Show the Your Orders
+**One switch (Site Settings → Switches & branding → Shop · Show the Your Orders
 page):** off hides the links to it in the footer, on the thank-you page and on
 the order-status page, and the page itself shows an "email us" note instead of
 the form. Orders keep being recorded either way, so switching it back on shows
@@ -441,6 +436,7 @@ Good to know:
 2. Click **Add Review**.
 3. Enter the customer's name, star rating (1–5), review text, and select the product from the dropdown.
 4. Check **Feature on homepage?** to showcase their review in the homepage testimonial carousel.
+5. Optionally write a short on-brand response in **Reply from Savanna** (shown directly under the review) and attach up to 3 approved snapshots under **Customer photos** (shown as clickable thumbnails on the review card).
 
 #### C. Journal / Blog (Journal)
 1. Click **Journal** in the sidebar to see the list of posts. Click a post to edit it, or **New Post** (top right) to write one.
@@ -452,7 +448,7 @@ Good to know:
 
 #### D. Live Instagram Community Feed
 Your Instagram feed is connected directly to your `@yallternativeliving` account via Behold.
-Whenever you post photos or reels on Instagram, they automatically appear on the homepage community grid with zero manual data entry in the CMS! (You can toggle the whole feed on/off under **Site Settings → Switches & branding → UGC Social Feed**).
+Whenever you post photos or reels on Instagram, they automatically appear on the homepage community grid with zero manual data entry in the CMS! (You can toggle the whole feed on/off under **Site Settings → Switches & branding → Site · Show social media feed**).
 
 #### E. Site Settings (Site Settings)
 1. Click **Site Settings**.
@@ -493,7 +489,7 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 
 #### F. Seasonal Hiatus & Shipping Delay Notice
 When traveling between pop-up markets, taking time off for the holidays, or experiencing weather shipping delays, you can display an announcement banner across the site and inside the shopping cart:
-1. Open **Site Settings** (`⚙️ Site Settings`).
+1. Open **Site Settings → Switches & branding**.
 2. Scroll down to **Seasonal Hiatus & Shipping Delay Notice (Turn on/off)**.
 3. Check **Turn on seasonal notice** to make it visible.
 4. Configure where it appears:
@@ -520,7 +516,7 @@ Shoppers on the Shop page can take a 3-step quiz to find their personalized prod
 
 ## 4. Photos & Media
 
-- **Uploading Photos via `/admin`:** Whenever you upload a product photo or gallery image in `/admin`, the build system automatically converts it into modern, blazing-fast responsive formats (AVIF and WebP) during deploy.
+- **Uploading Photos via `/admin`:** Whenever you upload a product photo, extra gallery photo, or customer review photo in `/admin`, you can upload JPG, PNG, WebP, or iPhone `.heic`/`.heif` phone photos directly — `.heic`/`.heif` files are converted automatically in the browser before upload, and the build system generates modern, blazing-fast responsive formats (AVIF and WebP) during deploy.
 - **Local / Direct Image Addition:** If you or Steven add images directly to `assets/img/`, name them cleanly (e.g. `sleep-salve.jpg`, `sleep-salve-alt1.jpg`), then run `npm run optimize-images`.
 
 ---
@@ -528,7 +524,7 @@ Shoppers on the Shop page can take a 3-step quiz to find their personalized prod
 ## 5. The "Edit the File" Way (For Developers & Terminal Work)
 
 If Steven or a developer wants to update the catalog directly in code:
-1. Edit `assets/data/products.json`.
+1. Edit the product file(s) in `assets/data/products/*.json`.
 2. Compile derived files and HTML markers:
    ```bash
    export PATH="/opt/homebrew/bin:$PATH"; npm run build-data
@@ -553,14 +549,14 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | What You Want to Do | Where in `/admin` | Result |
 |---|---|---|
 | **Change product price** | `Products` → Click product → `Price` | Instant price update on card, modal & checkout |
-| **Add size/scent option** | `Products` → `Variants` → Add option with `priceDelta` | Dropdown picker appears on product page |
-| **Mark one size sold out** | `Products` → `Variants` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
+| **Add size/scent option** | `Products` → `Variants (Sizes / Scents)` → `Options` (add option with `priceDelta`) | Dropdown picker appears on product page |
+| **Mark one size sold out** | `Products` → `Variants (Sizes / Scents)` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
 | **Mark whole item sold out** | `Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
 | **Show low stock urgency** | `Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
 | **Restock a sold-out item** | `Orders & Fulfillment` → `Live Inventory` → `+5`, `+10` or type the number → `Save` | The shop shows it at once; nothing to publish |
-| **Hide live counts on the shop** | `Site settings` → `Shop` → untick `Show live stock counts` | Cards show the last-published count; checkout still uses the live one |
-| **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `Products` → `Square SKUs`) | Register sales count the Stock count down; the register shows the site's live count |
-| **Pause the Square sync** | `Site settings` → `Shop` → untick `Sync stock with Square` | Register sales stop counting down and nothing is sent to Square until it's back on |
+| **Hide live counts on the shop** | `Site Settings` → `Switches & branding` → untick `Shop · Show live stock counts` | Cards show the last-published count; checkout still uses the live one |
+| **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `Products` → `Square SKUs (register)`) | Register sales count the Stock count down; the register shows the site's live count |
+| **Pause the Square sync** | `Site Settings` → `Switches & branding` → untick `Shop · Sync stock with Square` | Register sales stop counting down and nothing is sent to Square until it's back on |
 | **Set up 2+ Multi-Buy Deal** | `Shop & Catalog Settings` → `Multi-buy deals` | Customers mixing qualifying items get auto unit discounts |
 | **Run category % off sale** | `Shop & Catalog Settings` → `Category sales` | Sale banner, strikethrough prices & cart discounts |
 | **Create gift bundle** | `Shop & Catalog Settings` → `Gift bundles` → Pick products & set the price | Pre-made set at the price you typed |
@@ -570,15 +566,15 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
-| **Toggle site features** | `Site Settings` → `⚙️ Site Settings` | Turn quiz, rewards, ticker, or pickup on/off |
+| **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
 | **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Have a code?" box and see the discount before checkout |
-| **Turn the cart's code box off** | `Site Settings` → `⚙️ Site Settings` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
+| **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
-| **Turn that email off, or move it** | `Site Settings` → `⚙️ Site Settings` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
-| **Tell a customer it shipped** | Stripe → the payment → `Metadata` | Sends the tracking email and updates their order status page and their Your Orders page (see below) |
+| **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
+| **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their order status page and their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
-| **Hide the Your Orders page** | `Site Settings` → `⚙️ Site Settings` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |
-| **Choose where "something broke" alerts go** | `Site Settings` → `⚙️ Site Settings` → `Emails to me · Where shop alerts go` | Failures behind the scenes are emailed there (blank = the order mailbox), at most one per problem every six hours |
+| **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |
+| **Choose where "something broke" alerts go** | `Site Settings` → `Switches & branding` → `Emails to me · Where shop alerts go` | Failures behind the scenes are emailed there (blank = the order mailbox), at most one per problem every six hours |
 
 ---
 
