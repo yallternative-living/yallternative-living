@@ -1,0 +1,172 @@
+/**
+ * @fileoverview Unit tests for Eastern Time gift card date bounds and cart
+ * recovery helpers (`assets/js/dispatch.js`, `assets/js/cart.js`,
+ * `assets/js/storefront-utils.js`).
+ */
+"use strict";
+
+const assert = require("assert");
+const utils = require("../assets/js/storefront-utils.js");
+const dispatch = require("../assets/js/dispatch.js");
+const cart = require("../assets/js/cart.js");
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ✗ ${name}: ${err.message}`);
+  }
+}
+
+console.log("Gift Card Eastern Time & Cart Recovery Unit Tests\n");
+
+// 10:00 PM PT during EDT (UTC-7 -> 05:00 UTC next day -> 01:00 AM EDT next day)
+const LATE_NIGHT_PT_EDT = Date.UTC(2026, 6, 16, 5, 0, 0); // 2026-07-15 22:00 PT = 2026-07-16 01:00 ET
+// 10:00 PM PT during EST (UTC-8 -> 06:00 UTC next day -> 01:00 AM EST next day)
+const LATE_NIGHT_PT_EST = Date.UTC(2026, 0, 16, 6, 0, 0); // 2026-01-15 22:00 PT = 2026-01-16 01:00 ET
+
+test("todayInEastern returns next calendar day at 10:00 PM PT (EDT)", () => {
+  assert.strictEqual(utils.todayInEastern(LATE_NIGHT_PT_EDT), "2026-07-16");
+});
+
+test("todayInEastern returns next calendar day at 10:00 PM PT (EST)", () => {
+  assert.strictEqual(utils.todayInEastern(LATE_NIGHT_PT_EST), "2026-01-16");
+});
+
+test("giftDeliverBounds computes Eastern min and +365 days max", () => {
+  const bEdt = dispatch.giftDeliverBounds(utils.todayInEastern(LATE_NIGHT_PT_EDT));
+  assert.strictEqual(bEdt.min, "2026-07-16");
+  assert.strictEqual(bEdt.max, "2027-07-16");
+
+  const bEst = dispatch.giftDeliverBounds(utils.todayInEastern(LATE_NIGHT_PT_EST));
+  assert.strictEqual(bEst.min, "2026-01-16");
+  assert.strictEqual(bEst.max, "2027-01-16");
+});
+
+test("giftDeliverError rejects yesterday ET, invalid dates, and >365 days", () => {
+  const min = "2026-07-16";
+  assert.strictEqual(dispatch.giftDeliverError("", min), "");
+  assert.strictEqual(dispatch.giftDeliverError("2026-07-16", min), "");
+  assert.strictEqual(dispatch.giftDeliverError("2027-07-16", min), "");
+  assert.ok(dispatch.giftDeliverError("2026-07-15", min).length > 0, "past ET date should fail");
+  assert.ok(dispatch.giftDeliverError("2027-07-17", min).length > 0, ">365 days should fail");
+  assert.ok(dispatch.giftDeliverError("2026-02-30", min).length > 0, "invalid calendar date fails");
+  assert.ok(dispatch.giftDeliverError("not-a-date", min).length > 0, "malformed date fails");
+});
+
+test("giftDeliverHtml renders accessible date input, Send now button, and alert for past date", () => {
+  const htmlPast = dispatch.giftDeliverHtml(
+    "2026-07-15",
+    "yallternative-gift-card|gc-1",
+    0,
+    "2026-07-16",
+    utils.escapeHtml
+  );
+  assert.ok(htmlPast.includes('class="yl-cart-deliver is-invalid"'));
+  assert.ok(htmlPast.includes('data-cart-action="deliver-date"'));
+  assert.ok(htmlPast.includes('data-cart-action="deliver-now"'));
+  assert.ok(htmlPast.includes('min="2026-07-16"'));
+  assert.ok(htmlPast.includes('max="2027-07-16"'));
+  assert.ok(htmlPast.includes('aria-invalid="true"'));
+  assert.ok(htmlPast.includes('role="alert"'));
+
+  const htmlValid = dispatch.giftDeliverHtml(
+    "2026-07-20",
+    "yallternative-gift-card|gc-1",
+    0,
+    "2026-07-16",
+    utils.escapeHtml
+  );
+  assert.ok(!htmlValid.includes("is-invalid"));
+  assert.ok(!htmlValid.includes('role="alert"'));
+  assert.ok(htmlValid.includes('data-cart-action="deliver-date"'));
+  assert.ok(htmlValid.includes('data-cart-action="deliver-now"'));
+});
+
+test("setGiftDeliverInList updates or clears giftDeliverOn while preserving all other fields", () => {
+  const original = {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    price: 50,
+    qty: 1,
+    variantLabel: "Preset $50",
+    variantDelta: 0,
+    lineId: "gc-line-42",
+    giftRecipientEmail: "friend@example.com",
+    giftSenderName: "Savanna",
+    giftMessage: "Happy birthday!",
+    giftDeliverOn: "2026-07-15"
+  };
+  const key = cart.lineKey(original);
+
+  // Update to a new future date
+  const updatedRes = cart.setGiftDeliverInList([original], key, "2026-08-01");
+  assert.strictEqual(updatedRes.changed, true);
+  assert.strictEqual(updatedRes.item.giftDeliverOn, "2026-08-01");
+  assert.strictEqual(updatedRes.item.lineId, "gc-line-42");
+  assert.strictEqual(updatedRes.item.price, 50);
+  assert.strictEqual(updatedRes.item.giftRecipientEmail, "friend@example.com");
+  assert.strictEqual(updatedRes.item.giftSenderName, "Savanna");
+  assert.strictEqual(updatedRes.item.giftMessage, "Happy birthday!");
+
+  // Payload includes updated date
+  const payloadUpdated = cart.toCheckoutPayload(updatedRes.items);
+  assert.strictEqual(payloadUpdated.items[0].giftDeliverOn, "2026-08-01");
+
+  // Clear date (Send now)
+  const clearedRes = cart.setGiftDeliverInList(updatedRes.items, key, "");
+  assert.strictEqual(clearedRes.changed, true);
+  assert.strictEqual(clearedRes.item.giftDeliverOn, "");
+  assert.strictEqual(clearedRes.item.lineId, "gc-line-42");
+  assert.strictEqual(clearedRes.item.price, 50);
+  assert.strictEqual(clearedRes.item.giftRecipientEmail, "friend@example.com");
+  assert.strictEqual(clearedRes.item.giftSenderName, "Savanna");
+  assert.strictEqual(clearedRes.item.giftMessage, "Happy birthday!");
+
+  // Payload omits giftDeliverOn when cleared
+  const payloadCleared = cart.toCheckoutPayload(clearedRes.items);
+  assert.strictEqual(payloadCleared.items[0].giftDeliverOn, undefined);
+  assert.strictEqual(payloadCleared.items[0].giftRecipientEmail, "friend@example.com");
+  assert.strictEqual(payloadCleared.items[0].giftSenderName, "Savanna");
+  assert.strictEqual(payloadCleared.items[0].giftMessage, "Happy birthday!");
+});
+
+test("invalidGiftDeliver flags past-dated gift cards against Eastern Time and ignores valid/immediate ones", () => {
+  const pastItem = {
+    id: "yallternative-gift-card",
+    lineId: "gc-past",
+    price: 25,
+    qty: 1,
+    giftDeliverOn: "2026-07-15"
+  };
+  const validItem = {
+    id: "yallternative-gift-card",
+    lineId: "gc-valid",
+    price: 25,
+    qty: 1,
+    giftDeliverOn: "2026-07-16"
+  };
+  const immediateItem = {
+    id: "yallternative-gift-card",
+    lineId: "gc-now",
+    price: 25,
+    qty: 1,
+    giftDeliverOn: ""
+  };
+
+  const found = cart.invalidGiftDeliver([validItem, pastItem], LATE_NIGHT_PT_EDT);
+  assert.ok(found, "should detect past gift card at 10:00 PM PT when ET is 2026-07-16");
+  assert.strictEqual(found.key, "yallternative-gift-card|gc-past");
+  assert.ok(found.error.length > 0);
+
+  assert.strictEqual(cart.invalidGiftDeliver([validItem, immediateItem], LATE_NIGHT_PT_EDT), null);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

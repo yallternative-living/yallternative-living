@@ -62,10 +62,10 @@
     },
 
     todayInEastern(now) {
-      var t = ts(now);
-      var u = Date.UTC;
-      var y = +new Date(t).toISOString().slice(0, 4);
-      var d = new Date(u(y, 2, 7)).getUTCDay();
+      var t = ts(now),
+        u = Date.UTC,
+        y = +new Date(t).toISOString().slice(0, 4),
+        d = new Date(u(y, 2, 7)).getUTCDay();
       return new Date(t - (t >= u(y, 2, 14 - d, 7) && t < u(y, 10, 7 - d, 6) ? 4 : 5) * 36e5)
         .toISOString()
         .slice(0, 10);
@@ -74,7 +74,7 @@
     getVolumePricingRules(c) {
       c = c || resolveGlobal("YL_PRODUCTS");
       var r = isArr(c?.volumePricing) ? c.volumePricing : c?.shop?.volumePricing;
-      return isArr(r) ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
+      return isArr(r) ? r.filter((x) => x?.enabled !== false) : DEFAULT_VOLUME_PRICING;
     },
 
     bundlePriceFor: (b, base, d = 0) => (
@@ -102,15 +102,21 @@
     },
 
     getLoyaltyConfig(c) {
-      var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {};
+      var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {},
+        n = "Alt-Point";
       return {
-        name: s.loyaltyPointsName || "Alt-Points",
-        singular: s.loyaltyPointsSingular || "Alt-Point",
-        rate: posNum(+s.loyaltyPointsPerDollar) || 1,
+        name: s.loyaltyPointsName || n + "s",
+        singular: s.loyaltyPointsSingular || n,
+        rate: posNum(s.loyaltyPointsPerDollar) || 1,
         emoji: s.loyaltyBadgeEmoji || "★",
         enabled: s.enableLoyaltyPoints !== false
       };
     },
+
+    loyaltyPointsForPrice: (p, q = 1, c = api.getLoyaltyConfig()) =>
+      c.enabled ? Math.floor(Math.floor(posNum(p) * posNum(q)) * (posNum(c.rate) || 1)) : 0,
+
+    loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
 
     escapeHtml: (s) =>
       str(s).replace(
@@ -119,16 +125,9 @@
           "&" + { "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "#39", "`": "#96" }[c] + ";"
       ),
 
-    safeLinkUrl(url) {
-      var s = url ? str(url).replace(/[\0- \x7f]+/g, "") : "";
-      return s && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(s) ? s : "";
-    },
-
-    instagramPermalink: (url) =>
-      /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(
-        (url = api.safeLinkUrl(url))
-      )
-        ? url
+    safeLinkUrl: (u) =>
+      (u = str(u).replace(/[\0- \x7f]+/g, "")) && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(u)
+        ? u
         : "",
 
     normalizeGiftCardCode(code) {

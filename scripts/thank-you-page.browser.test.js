@@ -598,6 +598,115 @@ async function testPickupDetails(browser, base) {
   }
 }
 
+async function testLoyaltyNetGoods(browser, base) {
+  console.log("\n6. Thank-you Alt-Points match net goods (excluding shipping, tax, and discounts)");
+  // 6a. Subtotal $40, shipping $8, tax $3, discount $10, total $41 -> 30 Alt-Points (not 41)
+  {
+    const { page } = await openPage(browser, base, {
+      respond: () => ({
+        status: 200,
+        body: summary({
+          fulfillment: "ship",
+          amountSubtotalCents: 4000,
+          amountDiscountCents: 1000,
+          amountShippingCents: 800,
+          amountTaxCents: 300,
+          amountTotalCents: 4100
+        })
+      })
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    const loyaltyHidden = await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden);
+    const loyaltyText = await text(page, "#thankYouLoyaltyEarned");
+    check(
+      "shipped+taxed+discounted order ($40 sub - $10 disc + $8 ship + $3 tax = $41) shows 30 Alt-Points",
+      !loyaltyHidden && loyaltyText.includes("30 Alt-Points") && !loyaltyText.includes("41"),
+      loyaltyText
+    );
+    await page.close();
+  }
+
+  // 6b. 100% gift-card order where amountDiscountCents === amountSubtotalCents hides #thankYouLoyaltyRow
+  {
+    const { page } = await openPage(browser, base, {
+      respond: () => ({
+        status: 200,
+        body: summary({
+          fulfillment: "ship",
+          amountSubtotalCents: 4000,
+          amountDiscountCents: 4000,
+          giftCardAppliedCents: 4000,
+          amountTotalCents: 0
+        })
+      })
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    const loyaltyHidden = await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden);
+    check(
+      "100% gift-card order (discount === subtotal) hides #thankYouLoyaltyRow",
+      loyaltyHidden === true,
+      `hidden=${loyaltyHidden}`
+    );
+    await page.close();
+  }
+
+  // 6c. enableLoyaltyPoints: false hides #thankYouLoyaltyRow even on a paid order
+  {
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (url.pathname === "/sw.js" || url.origin !== base) return req.abort();
+      if (url.pathname === "/assets/js/content-data.js") {
+        return req.respond({
+          status: 200,
+          contentType: "application/javascript",
+          body: "window.YL_CONTENT = { site: { enableLoyaltyPoints: false } };"
+        });
+      }
+      if (url.pathname.startsWith("/api/")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            summary({
+              fulfillment: "ship",
+              amountSubtotalCents: 4000,
+              amountDiscountCents: 0,
+              amountTotalCents: 4000
+            })
+          )
+        });
+      }
+      return req.continue();
+    });
+    await page.goto(base + "/thank-you.html?session_id=" + SESSION, { waitUntil: "networkidle0" });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    const loyaltyHidden = await page.$eval("#thankYouLoyaltyRow", (el) => el.hidden);
+    check(
+      "enableLoyaltyPoints: false hides #thankYouLoyaltyRow on paid order",
+      loyaltyHidden === true,
+      `hidden=${loyaltyHidden}`
+    );
+    await page.close();
+    await context.close();
+  }
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -612,6 +721,7 @@ async function testPickupDetails(browser, base) {
     await testBirthday(browser, base);
     await testSpanish(browser, base);
     await testPickupDetails(browser, base);
+    await testLoyaltyNetGoods(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

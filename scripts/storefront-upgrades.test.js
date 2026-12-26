@@ -1414,7 +1414,19 @@ async function run() {
           lastLocation = val;
         }
       });
-      global.fetch = async (_url, opts) => {
+      global.fetch = async (url, opts) => {
+        if (String(url).includes("/api/promo-preview")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              valid: true,
+              code: "WELCOME10",
+              kind: "percent",
+              percentOff: 10
+            })
+          };
+        }
         postedBodies.push(JSON.parse(opts.body));
         return {
           ok: true,

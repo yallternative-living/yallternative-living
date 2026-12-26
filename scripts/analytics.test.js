@@ -745,6 +745,108 @@ if (reasonFn) {
   );
 }
 
+/* ----------------------------------------------------------- 5. docs parity */
+
+const analyticsDoc = read("docs/ANALYTICS.md");
+const buyNowJs = read("assets/js/buy-now.js");
+
+/* Promo Code Rejected reasons in assets/js/cart.js vs docs/ANALYTICS.md. */
+const promoFatalMatch = /var PROMO_FATAL_REASONS\s*=\s*"([^"]+)"\s*\.split\(\s*" "\s*\)/.exec(
+  cartJs
+);
+const promoExtraMatch =
+  /var PROMO_REASONS\s*=\s*PROMO_FATAL_REASONS\.concat\(\s*\[([\s\S]*?)\]\s*\)/.exec(cartJs);
+assert(promoFatalMatch, "PROMO_FATAL_REASONS parsed from assets/js/cart.js");
+assert(promoExtraMatch, "PROMO_REASONS parsed from assets/js/cart.js");
+const promoDocSection = /`Promo Code Rejected`'s `reason`[\s\S]*?\n\n/.exec(analyticsDoc);
+assert(promoDocSection, "docs/ANALYTICS.md documents Promo Code Rejected reasons");
+
+if (promoFatalMatch && promoExtraMatch && promoDocSection) {
+  const promoFatalReasons = promoFatalMatch[1].split(/\s+/).filter(Boolean);
+  const promoExtraReasons = Array.from(
+    promoExtraMatch[1].matchAll(/"([a-z0-9_-]+)"/g),
+    (m) => m[1]
+  );
+  const promoReasons = Array.from(new Set(promoFatalReasons.concat(promoExtraReasons)));
+  assert(
+    promoReasons.length >= 10,
+    `extracted ${promoReasons.length} PROMO_REASONS from assets/js/cart.js`
+  );
+  promoReasons.concat(["other"]).forEach((reason) => {
+    assert(
+      promoDocSection[0].indexOf("`" + reason + "`") !== -1,
+      `docs/ANALYTICS.md documents Promo Code Rejected reason \`${reason}\``
+    );
+  });
+}
+assert(
+  analyticsDoc.indexOf("gift_card_conflict") === -1,
+  "docs/ANALYTICS.md does not mention stale gift_card_conflict reason"
+);
+
+/* Checkout Failed reasons in assets/js/cart.js vs docs/ANALYTICS.md. */
+const checkoutDocSection = /`Checkout Failed`'s `reason`[\s\S]*?\n\n/.exec(analyticsDoc);
+assert(checkoutDocSection, "docs/ANALYTICS.md documents Checkout Failed reasons");
+
+if (reasonFn && checkoutDocSection) {
+  const fnSrc = reasonFn[0];
+  const literalReturns = Array.from(fnSrc.matchAll(/return\s+"([a-z0-9-]+)"/g), (m) => m[1]);
+  const statusMapReasons = Array.from(fnSrc.matchAll(/\b\d{3}\s*:\s*"([a-z0-9-]+)"/g), (m) => m[1]);
+  const staticCheckoutReasons = Array.from(new Set(literalReturns.concat(statusMapReasons)));
+  assert(
+    staticCheckoutReasons.length >= 8,
+    `extracted ${staticCheckoutReasons.length} static checkoutFailureReason values from assets/js/cart.js`
+  );
+  staticCheckoutReasons.forEach((reason) => {
+    assert(
+      checkoutDocSection[0].indexOf("`" + reason + "`") !== -1,
+      `docs/ANALYTICS.md documents Checkout Failed reason \`${reason}\``
+    );
+  });
+  const hasHttpFallback = /"http-"\s*\+\s*status/.test(fnSrc);
+  assert(hasHttpFallback, "checkoutFailureReason has dynamic http-<status> fallback");
+  assert(
+    checkoutDocSection[0].indexOf("`http-<status>`") !== -1,
+    "docs/ANALYTICS.md documents Checkout Failed dynamic `http-<status>` fallback"
+  );
+}
+
+/* Express Buy Now Checkout Start properties in assets/js/buy-now.js vs docs/ANALYTICS.md. */
+assert(
+  /track\(\s*"Checkout Start"\s*,\s*\{[\s\S]*?\bisBuyNow\s*:\s*true/.test(buyNowJs),
+  "assets/js/buy-now.js sends Checkout Start with isBuyNow: true"
+);
+const checkoutStartRow = /^\| `Checkout Start`[^\n]+$/m.exec(analyticsDoc);
+assert(checkoutStartRow, "docs/ANALYTICS.md has a Checkout Start row in the events table");
+if (checkoutStartRow) {
+  ["itemCount", "subtotalCents", "isPickup", "isBuyNow"].forEach((prop) => {
+    assert(
+      checkoutStartRow[0].indexOf("`" + prop + "`") !== -1,
+      `docs/ANALYTICS.md Checkout Start row documents \`${prop}\``
+    );
+  });
+}
+
+/* orders.html tracker exclusion in docs/ANALYTICS.md. */
+assert(
+  analyticsDoc.indexOf("Its pageview is recorded like any other") === -1,
+  "docs/ANALYTICS.md does not falsely claim orders.html records pageviews"
+);
+assert(
+  /`orders\.html`[\s\S]{0,400}omits the analytics tracker/i.test(analyticsDoc),
+  "docs/ANALYTICS.md documents that orders.html omits the analytics tracker"
+);
+const neverCountedSection = /\*\*Pages that are never counted:\*\*[\s\S]*?\n\n/.exec(analyticsDoc);
+assert(neverCountedSection, "docs/ANALYTICS.md lists pages that are never counted");
+if (neverCountedSection) {
+  ["offline.html", "orders.html", "/admin"].forEach((page) => {
+    assert(
+      neverCountedSection[0].indexOf("`" + page + "`") !== -1,
+      `docs/ANALYTICS.md never-counted pages list includes \`${page}\``
+    );
+  });
+}
+
 /* --------------------------------------------------------------- summary */
 
 console.log(`\nanalytics.test.js: ${passed} passed, ${failed} failed`);

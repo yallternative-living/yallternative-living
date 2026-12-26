@@ -57,7 +57,7 @@ import {
   WELCOME_CODE_EMAIL_RATE_LIMIT
 } from "./retention-emails.js";
 import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
-import { emailP, renderEmailShell } from "./email-shell.js";
+import { CANONICAL_HELLO_EMAIL, emailLink, emailP, renderEmailShell } from "./email-shell.js";
 import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
@@ -123,59 +123,407 @@ function unsubscribeHtmlResponse(html, status = 200) {
   });
 }
 
-const PREFERENCE_TOPICS = [
-  {
-    id: "lifecycle",
-    label: "Order follow-ups & loyalty",
-    description: "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
-  },
-  {
-    id: "restock",
-    label: "Back-in-stock alerts",
-    description: "One-time notifications when a sold-out item you asked about returns."
-  },
-  {
-    id: "market",
-    label: "Local market reminders",
-    description: "A day-before heads-up when we'll have a table at an upcoming market."
-  },
-  {
-    id: "birthday",
-    label: "Birthday club rewards",
-    description: "Your annual birthday treat and birthday date confirmations."
-  }
-];
+const UNSUB_TOKEN_SHAPE = /^[a-f0-9]{32}\.[a-f0-9]{32}$/i;
 
-function renderPreferenceForm(action, topicsState) {
-  const rows = PREFERENCE_TOPICS.map((item) => {
-    const checked = topicsState && topicsState[item.id] ? " checked" : "";
-    const inputId = `yl-topic-${item.id}`;
-    return (
-      '<label for="' +
-      inputId +
-      '" class="yl-well" style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:0 0 10px;' +
-      'background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;cursor:pointer;">' +
-      `<input id="${inputId}" type="checkbox" name="topics" value="${item.id}"${checked} ` +
-      'style="margin:3px 0 0;width:18px;height:18px;flex:0 0 18px;accent-color:#7f4a13;cursor:pointer;">' +
-      '<span style="display:block;">' +
-      `<strong class="yl-heading" style="display:block;font-size:14px;line-height:1.35;color:#221a14;">${escapeHtml(item.label)}</strong>` +
-      `<span class="yl-muted" style="display:block;margin-top:2px;font-size:13px;line-height:1.45;color:#5b4d3d;">${escapeHtml(item.description)}</span>` +
-      "</span></label>"
-    );
-  }).join("");
+function normalizePreferenceLang(value) {
+  const raw = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (!raw) return "";
+  if (raw === "es" || raw.startsWith("es-")) return "es";
+  if (raw === "en" || raw.startsWith("en-")) return "en";
+  return "";
+}
+
+function parseAcceptLanguage(header) {
+  const raw = String(header || "").trim();
+  if (!raw) return "en";
+  let bestLang = "";
+  let bestQ = -1;
+  for (const part of raw.split(",")) {
+    const pieces = part.trim().split(";");
+    const lang = normalizePreferenceLang(pieces[0]);
+    if (!lang) continue;
+    let q = 1;
+    for (let i = 1; i < pieces.length; i++) {
+      const m = /^q=([0-9.]+)$/i.exec(pieces[i].trim());
+      if (m) {
+        const parsed = Number(m[1]);
+        if (Number.isFinite(parsed)) q = parsed;
+      }
+    }
+    if (q > bestQ) {
+      bestQ = q;
+      bestLang = lang;
+    }
+  }
+  return bestLang || "en";
+}
+
+function resolvePreferenceLang(request, explicitLang = "") {
+  try {
+    const url = new URL(request.url);
+    const queryLang = normalizePreferenceLang(url.searchParams.get("lang"));
+    if (queryLang) return queryLang;
+  } catch {
+    // Fall back to explicit lang or Accept-Language header if URL parsing fails.
+  }
+  const bodyLang = normalizePreferenceLang(explicitLang);
+  if (bodyLang) return bodyLang;
+  const header = request && request.headers ? request.headers.get("Accept-Language") : "";
+  return parseAcceptLanguage(header);
+}
+
+/**
+ * Returns true when a POST /api/unsubscribe caller expects a styled HTML page
+ * (browser form submission or navigation) rather than a JSON API / RFC 8058
+ * one-click response.
+ */
+export function wantsUnsubscribeHtml(request) {
+  if (!request || !request.headers) return false;
+  const accept = String(request.headers.get("Accept") || "").toLowerCase();
+  if (accept.includes("application/json")) return false;
+  if (accept.includes("text/html")) return true;
+  const dest = String(request.headers.get("Sec-Fetch-Dest") || "").toLowerCase();
+  return dest === "document" || dest === "iframe";
+}
+
+function safeTokenForUrl(token) {
+  const s = String(token || "").trim();
+  return UNSUB_TOKEN_SHAPE.test(s) ? s : "";
+}
+
+function buildPreferenceHref(token, lang) {
+  const params = new URLSearchParams();
+  const safeToken = safeTokenForUrl(token);
+  if (safeToken) params.set("t", safeToken);
+  if (lang === "en" || lang === "es") params.set("lang", lang);
+  const qs = params.toString();
+  return qs ? `/api/unsubscribe?${qs}` : "/api/unsubscribe";
+}
+
+const PREFERENCE_COPY = {
+  en: {
+    topics: [
+      {
+        id: "lifecycle",
+        label: "Order follow-ups & loyalty",
+        description:
+          "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
+      },
+      {
+        id: "restock",
+        label: "Back-in-stock alerts",
+        description: "One-time notifications when a sold-out item you asked about returns."
+      },
+      {
+        id: "market",
+        label: "Local market reminders",
+        description: "A day-before heads-up when we'll have a table at an upcoming market."
+      },
+      {
+        id: "birthday",
+        label: "Birthday club rewards",
+        description: "Your annual birthday treat and birthday date confirmations."
+      }
+    ],
+    formPreheader: "Manage your Y'allternative Living email preferences or unsubscribe.",
+    formHeading: "Email preferences",
+    formIntro:
+      "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices for anything you buy always go through.",
+    topicsLegend: "Email topics",
+    saveButton: "Save preferences",
+    unsubAllButton: "Unsubscribe from all emails",
+    savedPreheader: "Your Y'allternative Living email preferences have been saved.",
+    savedHeading: "Preferences saved",
+    savedIntro: "You're still subscribed to:",
+    savedNotePrefix: "Order receipts and shipping notices for future orders always go through.",
+    changePrefsLink: "Change preferences again",
+    unsubPreheader: "You are unsubscribed from marketing emails.",
+    unsubHeading: "You're off the list",
+    unsubBody:
+      "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally.",
+    changedMindPrefix: "Changed your mind?",
+    updatePrefsLink: "Update your email preferences",
+    bouncedPreheader:
+      "Email delivery to this address is paused because a previous email bounced.",
+    bouncedHeading: "Email delivery is paused",
+    bouncedBadge: "Delivery paused (hard bounce)",
+    bouncedBody:
+      "A previous email to this address bounced, so automated marketing emails are paused and topic settings cannot be changed from this page.",
+    bouncedRecoveryPrefix: "To restore delivery to this address, email us at",
+    bouncedRecoverySuffix: "and we'll get you sorted out.",
+    error400Preheader: "This unsubscribe link is not valid.",
+    error400Heading: "This link isn't valid",
+    error400BodyPrefix: "That unsubscribe link looks incomplete or expired. Email",
+    error400BodySuffix: "and we will take you off every marketing list right away.",
+    error429Preheader: "Too many requests. Please try again in a minute.",
+    error429Heading: "Too many requests",
+    error429BodyPrefix:
+      "You've made several preference requests in a row. Please wait a minute and try again, or email",
+    error429BodySuffix: "and we'll update your preferences for you.",
+    error503Preheader: "Email preferences are temporarily unavailable.",
+    error503Heading: "Temporarily unavailable",
+    error503BodyPrefix:
+      "We could not process that request right now. Please try again shortly, or email",
+    error503BodySuffix: "and we will help right away.",
+    error500Preheader: "Something went wrong while updating email preferences.",
+    error500Heading: "Something went wrong",
+    error500BodyPrefix:
+      "We ran into an unexpected error on our end. Please try again shortly, or email",
+    error500BodySuffix: "and we will take care of it for you.",
+    tryAgainLink: "Try again",
+    backToPrefsLink: "Back to email preferences",
+    startShopping: "Start shopping",
+    backToHome: "Back to home",
+    switchLangLabel: "Español",
+    switchLangTarget: "es"
+  },
+  es: {
+    topics: [
+      {
+        id: "lifecycle",
+        label: "Seguimiento de pedidos y lealtad",
+        description:
+          "Guías de uso, solicitudes de reseñas, recordatorios de reposición, recompensas de lealtad y códigos de bienvenida."
+      },
+      {
+        id: "restock",
+        label: "Alertas de reposición",
+        description:
+          "Avisos únicos cuando vuelve a estar disponible un producto agotado que pediste."
+      },
+      {
+        id: "market",
+        label: "Recordatorios de mercados locales",
+        description: "Un aviso el día anterior cuando tendremos mesa en un próximo mercado."
+      },
+      {
+        id: "birthday",
+        label: "Recompensas del club de cumpleaños",
+        description: "Tu regalo anual de cumpleaños y confirmaciones de fecha de cumpleaños."
+      }
+    ],
+    formPreheader:
+      "Administra tus preferencias de correo de Y'allternative Living o cancela tu suscripción.",
+    formHeading: "Preferencias de correo",
+    formIntro:
+      "Elige qué correos automáticos quieres recibir de Y'allternative Living. Los recibos de pedidos y avisos de envío de tus compras siempre se envían.",
+    topicsLegend: "Temas de correo",
+    saveButton: "Guardar preferencias",
+    unsubAllButton: "Cancelar suscripción a todos los correos",
+    savedPreheader: "Se guardaron tus preferencias de correo de Y'allternative Living.",
+    savedHeading: "Preferencias guardadas",
+    savedIntro: "Sigues suscrito a:",
+    savedNotePrefix:
+      "Los recibos de pedidos y avisos de envío de futuros pedidos siempre se envían.",
+    changePrefsLink: "Cambiar preferencias de nuevo",
+    unsubPreheader: "Cancelaste tu suscripción a los correos promocionales.",
+    unsubHeading: "Ya saliste de la lista",
+    unsubBody:
+      "No recibirás más correos promocionales de Y'allternative Living. Las confirmaciones de pedidos y avisos de envío de futuras compras seguirán llegando normalmente.",
+    changedMindPrefix: "¿Cambiaste de opinión?",
+    updatePrefsLink: "Actualiza tus preferencias de correo",
+    bouncedPreheader:
+      "El envío de correos a esta dirección está en pausa debido a un rebote anterior.",
+    bouncedHeading: "El envío de correos está en pausa",
+    bouncedBadge: "Envío en pausa (rebote permanente)",
+    bouncedBody:
+      "Un correo anterior enviado a esta dirección rebotó, por lo que los correos automáticos están en pausa y no se pueden cambiar los temas desde esta página.",
+    bouncedRecoveryPrefix: "Para restablecer el envío a esta dirección, escríbenos a",
+    bouncedRecoverySuffix: "y con gusto lo resolvemos.",
+    error400Preheader: "Este enlace para cancelar la suscripción no es válido.",
+    error400Heading: "Este enlace no es válido",
+    error400BodyPrefix: "Ese enlace parece incompleto o vencido. Escribe a",
+    error400BodySuffix: "y te quitaremos de todas las listas promocionales de inmediato.",
+    error429Preheader: "Demasiadas solicitudes. Inténtalo de nuevo en un minuto.",
+    error429Heading: "Demasiadas solicitudes",
+    error429BodyPrefix:
+      "Hiciste varias solicitudes seguidas. Espera un minuto e inténtalo de nuevo, o escribe a",
+    error429BodySuffix: "y actualizaremos tus preferencias por ti.",
+    error503Preheader: "Las preferencias de correo no están disponibles temporalmente.",
+    error503Heading: "Temporalmente no disponible",
+    error503BodyPrefix:
+      "No pudimos procesar esa solicitud en este momento. Inténtalo de nuevo pronto o escribe a",
+    error503BodySuffix: "y te ayudaremos de inmediato.",
+    error500Preheader: "Algo salió mal al actualizar tus preferencias de correo.",
+    error500Heading: "Algo salió mal",
+    error500BodyPrefix:
+      "Ocurrió un error inesperado de nuestro lado. Inténtalo de nuevo pronto o escribe a",
+    error500BodySuffix: "y nos encargaremos por ti.",
+    tryAgainLink: "Intentar de nuevo",
+    backToPrefsLink: "Volver a preferencias de correo",
+    startShopping: "Empieza a comprar",
+    backToHome: "Volver al inicio",
+    switchLangLabel: "English",
+    switchLangTarget: "en"
+  }
+};
+
+function preferenceCopy(lang) {
+  return lang === "es" ? PREFERENCE_COPY.es : PREFERENCE_COPY.en;
+}
+
+function renderStorefrontLinks(siteOrigin, lang) {
+  const copy = preferenceCopy(lang);
+  const base = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const shop = `${base}/shop.html`;
+  const home = `${base}/index.html`;
+  return (
+    '<div class="yl-rule" style="margin:22px 0 0;padding-top:16px;border-top:1px solid #e3d8c4;">' +
+    emailP(
+      `${emailLink(shop, copy.startShopping)} &middot; ${emailLink(home, copy.backToHome)}`,
+      { margin: "0" }
+    ) +
+    "</div>"
+  );
+}
+
+function renderPreferencePage({
+  lang = "en",
+  siteOrigin,
+  token = "",
+  preheader,
+  heading,
+  bodyHtml,
+  status = 200
+}) {
+  const copy = preferenceCopy(lang);
+  const toggleHref = buildPreferenceHref(token, copy.switchLangTarget);
+  const footerHtml =
+    "Y&#39;allternative Living &middot; Landrum, SC &middot; " +
+    `<a class="yl-link" href="${escapeHtml(toggleHref)}" lang="${copy.switchLangTarget}" hreflang="${copy.switchLangTarget}" ` +
+    `style="color:#7f4a13;text-decoration:underline;">${escapeHtml(copy.switchLangLabel)}</a>`;
+  return unsubscribeHtmlResponse(
+    renderEmailShell({
+      lang: lang === "es" ? "es" : "en",
+      preheader,
+      heading,
+      bodyHtml: bodyHtml + renderStorefrontLinks(siteOrigin, lang),
+      footerHtml
+    }),
+    status
+  );
+}
+
+function renderBounceNotice(lang) {
+  const copy = preferenceCopy(lang);
+  const supportLink = emailLink(`mailto:${CANONICAL_HELLO_EMAIL}`, CANONICAL_HELLO_EMAIL);
+  return (
+    '<div class="yl-well" style="margin:0 0 18px;padding:16px 18px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
+    `<p class="yl-heading" style="margin:0 0 6px;font-size:14px;line-height:1.4;font-weight:700;color:#221a14;">${escapeHtml(copy.bouncedBadge)}</p>` +
+    `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.6;color:#221a14;">${escapeHtml(copy.bouncedBody)}</p>` +
+    "</div>" +
+    emailP(
+      `${escapeHtml(copy.bouncedRecoveryPrefix)} ${supportLink} ${escapeHtml(copy.bouncedRecoverySuffix)}`,
+      { margin: "0" }
+    )
+  );
+}
+
+/**
+ * Renders a styled, zero-JS HTML error page for GET/POST /api/unsubscribe.
+ * Exported so workers/checkout.js top-level catch blocks return HTML to
+ * browsers on unexpected 500 or ClientError failures instead of raw JSON.
+ */
+export function renderUnsubscribeErrorResponse(request, env, status = 500, opts = {}) {
+  const config = retentionConfig(env || {});
+  const lang = opts.lang || resolvePreferenceLang(request);
+  const copy = preferenceCopy(lang);
+  let token = opts.token || "";
+  if (!token && status !== 400) {
+    try {
+      token = new URL(request.url).searchParams.get("t") || "";
+    } catch {
+      token = "";
+    }
+  }
+  const safeToken = status === 400 ? "" : safeTokenForUrl(token);
+  const supportLink = emailLink(`mailto:${CANONICAL_HELLO_EMAIL}`, CANONICAL_HELLO_EMAIL);
+
+  let preheader;
+  let heading;
+  let bodyPrefix;
+  let bodySuffix;
+  let retryLabel = "";
+
+  if (status === 400) {
+    preheader = copy.error400Preheader;
+    heading = copy.error400Heading;
+    bodyPrefix = copy.error400BodyPrefix;
+    bodySuffix = copy.error400BodySuffix;
+  } else if (status === 429) {
+    preheader = copy.error429Preheader;
+    heading = copy.error429Heading;
+    bodyPrefix = copy.error429BodyPrefix;
+    bodySuffix = copy.error429BodySuffix;
+    retryLabel = copy.backToPrefsLink;
+  } else if (status === 503) {
+    preheader = copy.error503Preheader;
+    heading = copy.error503Heading;
+    bodyPrefix = copy.error503BodyPrefix;
+    bodySuffix = copy.error503BodySuffix;
+    retryLabel = copy.tryAgainLink;
+  } else {
+    preheader = copy.error500Preheader;
+    heading = copy.error500Heading;
+    bodyPrefix = copy.error500BodyPrefix;
+    bodySuffix = copy.error500BodySuffix;
+    retryLabel = copy.tryAgainLink;
+  }
+
+  let bodyHtml = emailP(
+    `${escapeHtml(bodyPrefix)} ${supportLink} ${escapeHtml(bodySuffix)}`,
+    { margin: safeToken && retryLabel ? "0 0 15px" : "0" }
+  );
+  if (safeToken && retryLabel) {
+    const retryHref = buildPreferenceHref(safeToken, lang);
+    bodyHtml += emailP(emailLink(retryHref, retryLabel), { margin: "0" });
+  }
+
+  return renderPreferencePage({
+    lang,
+    siteOrigin: config.siteOrigin,
+    token: safeToken,
+    preheader,
+    heading,
+    bodyHtml,
+    status
+  });
+}
+
+function renderPreferenceForm(action, topicsState, lang = "en") {
+  const copy = preferenceCopy(lang);
+  const rows = copy.topics
+    .map((item) => {
+      const checked = topicsState && topicsState[item.id] ? " checked" : "";
+      const inputId = `yl-topic-${item.id}`;
+      return (
+        '<label for="' +
+        inputId +
+        '" class="yl-well" style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:0 0 10px;' +
+        'background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;cursor:pointer;">' +
+        `<input id="${inputId}" type="checkbox" name="topics" value="${item.id}"${checked} ` +
+        'style="margin:3px 0 0;width:18px;height:18px;flex:0 0 18px;accent-color:#7f4a13;cursor:pointer;">' +
+        '<span style="display:block;">' +
+        `<strong class="yl-heading" style="display:block;font-size:14px;line-height:1.35;color:#221a14;">${escapeHtml(item.label)}</strong>` +
+        `<span class="yl-muted" style="display:block;margin-top:2px;font-size:13px;line-height:1.45;color:#5b4d3d;">${escapeHtml(item.description)}</span>` +
+        "</span></label>"
+      );
+    })
+    .join("");
 
   return (
-    emailP(
-      "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices for anything you buy always go through."
-    ) +
+    emailP(escapeHtml(copy.formIntro)) +
     `<form method="POST" action="${escapeHtml(action)}" style="margin:18px 0 0;">` +
+    `<input type="hidden" name="lang" value="${escapeHtml(lang)}">` +
     '<fieldset style="border:0;margin:0 0 16px;padding:0;">' +
-    '<legend class="yl-muted" style="font-size:12px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#5b4d3d;margin:0 0 10px;padding:0;">Email topics</legend>' +
+    `<legend class="yl-muted" style="font-size:12px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#5b4d3d;margin:0 0 10px;padding:0;">${escapeHtml(copy.topicsLegend)}</legend>` +
     rows +
     "</fieldset>" +
     '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 0;">' +
-    '<button type="submit" name="action" value="save" class="yl-btn" style="display:inline-block;padding:12px 22px;border:none;border-radius:6px;background:#7f4a13;color:#faf5ea;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Save preferences</button>' +
-    '<button type="submit" name="action" value="unsubscribe_all" class="yl-well" style="display:inline-block;padding:11px 18px;border:1px solid #b8a68e;border-radius:6px;background:#faf5ea;color:#221a14;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Unsubscribe from all emails</button>' +
+    `<button type="submit" name="action" value="save" class="yl-btn" style="display:inline-block;padding:12px 22px;border:none;border-radius:6px;background:#7f4a13;color:#faf5ea;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">${escapeHtml(copy.saveButton)}</button>` +
+    `<button type="submit" name="action" value="unsubscribe_all" class="yl-well" style="display:inline-block;padding:11px 18px;border:1px solid #b8a68e;border-radius:6px;background:#faf5ea;color:#221a14;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">${escapeHtml(copy.unsubAllButton)}</button>` +
     "</div>" +
     "</form>"
   );
@@ -187,38 +535,21 @@ function renderPreferenceForm(action, topicsState) {
  * Deliberately does NOT mutate D1 on GET so email link scanners and prefetchers
  * cannot silently unsubscribe shoppers. Instead it validates the signed token,
  * loads saved topic preferences, and renders a JS-free preference center form
- * with per-topic checkboxes, a Save button, and a global unsubscribe button.
+ * with per-topic checkboxes, a Save button, and a global unsubscribe button
+ * (or a read-only bounce notice when the address is hard-bounced).
  */
 export async function handleUnsubscribeGet(request, env) {
   const config = retentionConfig(env);
+  const lang = resolvePreferenceLang(request);
+  const copy = preferenceCopy(lang);
   if (!env.STATE_DB || !config.signingSecret) {
-    return unsubscribeHtmlResponse(
-      renderEmailShell({
-        preheader: "Email preferences are temporarily unavailable.",
-        heading: "Temporarily unavailable",
-        bodyHtml: emailP(
-          "We could not process that link right now. Please email hello@yallternativeliving.com and we will remove you immediately.",
-          { margin: "0" }
-        )
-      }),
-      503
-    );
+    return renderUnsubscribeErrorResponse(request, env, 503, { lang });
   }
   const url = new URL(request.url);
   const token = url.searchParams.get("t") || "";
   const check = await verifyUnsubscribeToken(config.signingSecret, token);
   if (!check.valid) {
-    return unsubscribeHtmlResponse(
-      renderEmailShell({
-        preheader: "This unsubscribe link is not valid.",
-        heading: "This link isn't valid",
-        bodyHtml: emailP(
-          "That unsubscribe link looks incomplete or expired. Email hello@yallternativeliving.com and we will take you off every marketing list right away.",
-          { margin: "0" }
-        )
-      }),
-      400
-    );
+    return renderUnsubscribeErrorResponse(request, env, 400, { lang });
   }
   await ensureSchema(env.STATE_DB);
   const email = await contactForUnsubId(env.STATE_DB, check.unsubId);
@@ -229,23 +560,35 @@ export async function handleUnsubscribeGet(request, env) {
         topics: { lifecycle: true, restock: true, market: true, birthday: true }
       };
 
-  const action = `/api/unsubscribe?t=${encodeURIComponent(token)}`;
-  const bodyHtml = renderPreferenceForm(action, prefs.topics);
-  return unsubscribeHtmlResponse(
-    renderEmailShell({
-      preheader: "Manage your Y'allternative Living email preferences or unsubscribe.",
-      heading: "Email preferences",
-      bodyHtml,
-      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
-    }),
-    200
-  );
+  if (prefs.bounced) {
+    return renderPreferencePage({
+      lang,
+      siteOrigin: config.siteOrigin,
+      token,
+      preheader: copy.bouncedPreheader,
+      heading: copy.bouncedHeading,
+      bodyHtml: renderBounceNotice(lang),
+      status: 200
+    });
+  }
+
+  const action = buildPreferenceHref(token, lang);
+  const bodyHtml = renderPreferenceForm(action, prefs.topics, lang);
+  return renderPreferencePage({
+    lang,
+    siteOrigin: config.siteOrigin,
+    token,
+    preheader: copy.formPreheader,
+    heading: copy.formHeading,
+    bodyHtml,
+    status: 200
+  });
 }
 
 /**
  * Parses a POST /api/unsubscribe body without losing repeated `topics` fields.
  *
- * Returns `{ token, mode: 'unsubscribe_all' | 'save', topics: Record<string, boolean> | null }`.
+ * Returns `{ token, mode: 'unsubscribe_all' | 'save', topics: Record<string, boolean> | null, lang: string }`.
  */
 async function readUnsubscribePost(request, queryToken) {
   const type = String(request.headers.get("Content-Type") || "").toLowerCase();
@@ -262,40 +605,42 @@ async function readUnsubscribePost(request, queryToken) {
     const form = await request.formData();
     const token =
       queryToken || (typeof form.get("token") === "string" ? String(form.get("token")) : "");
+    const lang = typeof form.get("lang") === "string" ? String(form.get("lang")).trim() : "";
     const oneClick = form.get("List-Unsubscribe");
     const action = typeof form.get("action") === "string" ? String(form.get("action")).trim() : "";
     if (oneClick === "One-Click" || action === "unsubscribe_all") {
-      return { token, mode: "unsubscribe_all", topics: null };
+      return { token, mode: "unsubscribe_all", topics: null, lang };
     }
     const rawTopics = form
       .getAll("topics")
       .filter((v) => typeof v === "string")
       .map((v) => v.trim());
     if (action === "save" || rawTopics.length > 0) {
-      return { token, mode: "save", topics: buildTopicsMap(rawTopics) };
+      return { token, mode: "save", topics: buildTopicsMap(rawTopics), lang };
     }
-    return { token, mode: "unsubscribe_all", topics: null };
+    return { token, mode: "unsubscribe_all", topics: null, lang };
   }
 
   if (type.includes("application/json")) {
     const body = await readJson(request);
     const token = queryToken || (typeof body.token === "string" ? body.token : "");
+    const lang = typeof body.lang === "string" ? body.lang.trim() : "";
     const action = typeof body.action === "string" ? body.action.trim() : "";
     if (action === "unsubscribe_all") {
-      return { token, mode: "unsubscribe_all", topics: null };
+      return { token, mode: "unsubscribe_all", topics: null, lang };
     }
     if (body.preferences && typeof body.preferences === "object" && !Array.isArray(body.preferences)) {
       const map = {};
       for (const t of EMAIL_TOPICS) map[t] = Boolean(body.preferences[t]);
-      return { token, mode: "save", topics: map };
+      return { token, mode: "save", topics: map, lang };
     }
     if (Array.isArray(body.topics) || action === "save") {
-      return { token, mode: "save", topics: buildTopicsMap(body.topics || []) };
+      return { token, mode: "save", topics: buildTopicsMap(body.topics || []), lang };
     }
-    return { token, mode: "unsubscribe_all", topics: null };
+    return { token, mode: "unsubscribe_all", topics: null, lang };
   }
 
-  return { token: queryToken, mode: "unsubscribe_all", topics: null };
+  return { token: queryToken, mode: "unsubscribe_all", topics: null, lang: "" };
 }
 
 /**
@@ -314,13 +659,24 @@ async function readUnsubscribePost(request, queryToken) {
  * to unsubscribe from, and saying so would confirm the address is unknown.
  */
 export async function handleUnsubscribe(request, env, origin) {
-  if (!env.STATE_DB) {
-    return stateUnavailable(origin, env, "Unsubscribe is temporarily unavailable.");
-  }
+  const prefersHtml = wantsUnsubscribeHtml(request);
+  let lang = resolvePreferenceLang(request);
   const config = retentionConfig(env);
+
+  const errorResponse = (status, jsonMessage, token = "") => {
+    if (prefersHtml) {
+      return renderUnsubscribeErrorResponse(request, env, status, { lang, token });
+    }
+    if (status === 503) return stateUnavailable(origin, env, jsonMessage);
+    return json({ error: jsonMessage }, status, origin, env);
+  };
+
+  if (!env.STATE_DB) {
+    return errorResponse(503, "Unsubscribe is temporarily unavailable.");
+  }
   if (!config.signingSecret) {
     console.error("unsubscribe: MAGIC_LINK_SECRET is not configured");
-    return stateUnavailable(origin, env, "Unsubscribe is temporarily unavailable.");
+    return errorResponse(503, "Unsubscribe is temporarily unavailable.");
   }
 
   const url = new URL(request.url);
@@ -328,76 +684,113 @@ export async function handleUnsubscribe(request, env, origin) {
   if (queryToken) {
     const preCheck = await verifyUnsubscribeToken(config.signingSecret, queryToken);
     if (!preCheck.valid) {
-      return json({ error: "That unsubscribe link is not valid." }, 400, origin, env);
+      return errorResponse(400, "That unsubscribe link is not valid.");
     }
   }
 
   const parsed = await readUnsubscribePost(request, queryToken);
+  if (parsed.lang) lang = resolvePreferenceLang(request, parsed.lang);
   const token = parsed.token || "";
   const check = await verifyUnsubscribeToken(config.signingSecret, token);
   if (!check.valid) {
-    return json({ error: "That unsubscribe link is not valid." }, 400, origin, env);
+    return errorResponse(400, "That unsubscribe link is not valid.");
   }
 
   if (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT)) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return errorResponse(429, "Too many requests. Please try again in a minute.", token);
   }
 
   await ensureSchema(env.STATE_DB);
   const email = await contactForUnsubId(env.STATE_DB, check.unsubId);
   let savedTopics = { lifecycle: false, restock: false, market: false, birthday: false };
+  let isBounced = false;
+  let wasUpdated = true;
   if (parsed.mode === "save" && parsed.topics) {
     if (email) {
       const updated = await setEmailPreferences(env.STATE_DB, email, parsed.topics);
       savedTopics = updated.topics;
+      isBounced = Boolean(updated.bounced);
+      wasUpdated = Boolean(updated.updated);
     } else {
       savedTopics = parsed.topics;
     }
   } else if (email) {
-    await suppressEmail(env.STATE_DB, email, "unsubscribe");
+    const current = await getEmailPreferences(env.STATE_DB, email);
+    if (current.bounced) {
+      isBounced = true;
+      wasUpdated = false;
+    } else {
+      await suppressEmail(env.STATE_DB, email, "unsubscribe");
+    }
   }
 
   const anySubscribed = EMAIL_TOPICS.some((t) => Boolean(savedTopics[t]));
-  const accept = String(request.headers.get("Accept") || "").toLowerCase();
-  if (accept.includes("text/html") && !accept.includes("application/json")) {
-    const manageHref = `/api/unsubscribe?t=${encodeURIComponent(token)}`;
+  const copy = preferenceCopy(lang);
+  if (prefersHtml) {
+    if (isBounced) {
+      return renderPreferencePage({
+        lang,
+        siteOrigin: config.siteOrigin,
+        token,
+        preheader: copy.bouncedPreheader,
+        heading: copy.bouncedHeading,
+        bodyHtml: renderBounceNotice(lang),
+        status: 200
+      });
+    }
+    const manageHref = buildPreferenceHref(token, lang);
     if (parsed.mode === "save" && anySubscribed) {
-      const enabledLabels = PREFERENCE_TOPICS.filter((t) => savedTopics[t.id]).map((t) => t.label);
+      const enabledLabels = copy.topics
+        .filter((t) => savedTopics[t.id])
+        .map((t) => t.label);
       const listHtml =
         '<ul style="margin:0 0 16px;padding:0 0 0 20px;font-size:14px;line-height:1.6;">' +
         enabledLabels.map((label) => `<li>${escapeHtml(label)}</li>`).join("") +
         "</ul>";
-      return unsubscribeHtmlResponse(
-        renderEmailShell({
-          preheader: "Your Y'allternative Living email preferences have been saved.",
-          heading: "Preferences saved",
-          bodyHtml:
-            emailP("You're still subscribed to:") +
-            listHtml +
-            emailP(
-              `Order receipts and shipping notices for future orders always go through. <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(manageHref)}">Change preferences again</a>.`,
-              { muted: true, margin: "0" }
-            ),
-          footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
-        }),
-        200
-      );
-    }
-    return unsubscribeHtmlResponse(
-      renderEmailShell({
-        preheader: "You are unsubscribed from marketing emails.",
-        heading: "You're off the list",
+      return renderPreferencePage({
+        lang,
+        siteOrigin: config.siteOrigin,
+        token,
+        preheader: copy.savedPreheader,
+        heading: copy.savedHeading,
         bodyHtml:
+          emailP(escapeHtml(copy.savedIntro)) +
+          listHtml +
           emailP(
-            "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally."
-          ) +
-          emailP(
-            `Changed your mind? <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(manageHref)}">Update your email preferences</a>.`,
+            `${escapeHtml(copy.savedNotePrefix)} ${emailLink(manageHref, copy.changePrefsLink)}.`,
             { muted: true, margin: "0" }
           ),
-        footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
-      }),
-      200
+        status: 200
+      });
+    }
+    return renderPreferencePage({
+      lang,
+      siteOrigin: config.siteOrigin,
+      token,
+      preheader: copy.unsubPreheader,
+      heading: copy.unsubHeading,
+      bodyHtml:
+        emailP(escapeHtml(copy.unsubBody)) +
+        emailP(
+          `${escapeHtml(copy.changedMindPrefix)} ${emailLink(manageHref, copy.updatePrefsLink)}.`,
+          { muted: true, margin: "0" }
+        ),
+      status: 200
+    });
+  }
+
+  if (isBounced) {
+    return json(
+      {
+        success: true,
+        bounced: true,
+        updated: false,
+        preferences: savedTopics,
+        message: `Delivery to this address is paused because a previous email bounced. Email ${CANONICAL_HELLO_EMAIL} to restore delivery.`
+      },
+      200,
+      origin,
+      env
     );
   }
 
@@ -405,6 +798,8 @@ export async function handleUnsubscribe(request, env, origin) {
     return json(
       {
         success: true,
+        bounced: false,
+        updated: wasUpdated,
         preferences: savedTopics,
         message: "Your email preferences have been updated."
       },
@@ -417,6 +812,8 @@ export async function handleUnsubscribe(request, env, origin) {
   return json(
     {
       success: true,
+      bounced: false,
+      updated: wasUpdated,
       preferences: savedTopics,
       message: "You're off the list. No more marketing email from us."
     },

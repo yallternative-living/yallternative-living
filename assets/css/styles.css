@@ -4674,6 +4674,10 @@ section {
   border-radius: var(--radius-lg);
   padding: 44px 36px;
 
+  @media (max-width: 640px) {
+    padding: 32px 20px;
+  }
+
   & .glyph {
     font-size: 1.8rem;
     color: var(--whiskey);
@@ -4715,7 +4719,10 @@ section {
   }
   & .events-market-alert-form .btn {
     min-height: 44px;
-    white-space: nowrap;
+    white-space: normal;
+    max-width: 100%;
+    text-align: center;
+    line-height: 1.3;
   }
   & .events-market-alert-consent {
     flex: 1 1 100%;
@@ -8477,8 +8484,13 @@ dialog.restock-alert-modal {
 
 .pdp-price-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.75rem;
+}
+
+.pdp-price-row .alt-points-badge {
+  margin-top: 0;
 }
 
 .pdp-price {
@@ -10038,7 +10050,7 @@ dialog.global-search-modal::backdrop {
   flex-wrap: wrap;
   gap: 10px;
 }
-.pdp-variant-group legend {
+.pdp-variant-group legend:not(.sr-only) {
   width: 100%;
   font-size: 0.8rem;
   text-transform: uppercase;

@@ -3613,16 +3613,29 @@ assert(
         "buildBuyNowPayload never attaches discountCode to gift cards"
       );
 
-      // 14) PDP buyNow validates staged promo: eligible attaches discountCode, under-min omits + notifies
+      // 14) PDP buyNow validates staged promo: under-min pauses with confirmation gate, eligible attaches discountCode
       YLCart.clear();
       sessionMap.clear();
       sessionMap.set("yl_pending_welcome_promo", "BDAY5");
       const checkoutBodies = [];
+      let pdpPreviewCalls = 0;
       global.fetch = (url, opts) => {
         const body = JSON.parse(opts.body);
         if (String(url).includes("/api/promo-preview")) {
+          pdpPreviewCalls++;
           const qty = (body.items && body.items[0] && body.items[0].qty) || 1;
           const is25 = body.items && body.items[0] && body.items[0].id === "item-25";
+          if (body.code === "EXPIRED10") {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                valid: false,
+                reason: "expired",
+                error: "That code has expired."
+              })
+            });
+          }
           if (!is25 && qty < 2) {
             return Promise.resolve({
               ok: true,
@@ -3640,7 +3653,7 @@ assert(
             status: 200,
             json: async () => ({
               valid: true,
-              code: "BDAY5",
+              code: body.code || "BDAY5",
               kind: "amount",
               amountOffCents: 500,
               minimumAmountCents: 2000,
@@ -3655,31 +3668,60 @@ assert(
           json: async () => ({ url: "https://checkout.stripe.com/ok" })
         });
       };
-      // Under-minimum $14 item: omits discountCode, shows inline notice, proceeds without 400
+      // Under-minimum $14 item: pauses checkout, restores button, renders inline notice with confirm + add-to-cart controls
+      const findByClass = (node, cls) => {
+        if (!node) return null;
+        if (node.className && node.className.split(" ").includes(cls)) return node;
+        for (const ch of node.children || []) {
+          const hit = findByClass(ch, cls);
+          if (hit) return hit;
+        }
+        return null;
+      };
       const pdpParent = createMockElement("div");
-      pdpParent.querySelector = (sel) =>
-        pdpParent.children.find(
-          (c) => c.className && c.className.split(" ").includes(sel.replace(/^\./, ""))
-        ) || null;
+      const origAppend = pdpParent.appendChild;
+      pdpParent.appendChild = (ch) => {
+        ch.parentNode = pdpParent;
+        return origAppend(ch);
+      };
+      pdpParent.removeChild = (ch) => {
+        const idx = pdpParent.children.indexOf(ch);
+        if (idx >= 0) pdpParent.children.splice(idx, 1);
+        ch.parentNode = null;
+        return ch;
+      };
+      pdpParent.querySelector = (sel) => findByClass(pdpParent, sel.replace(/^\./, ""));
       const pdpBtn14 = createMockElement("button");
+      pdpBtn14.textContent = "Buy Now";
       pdpBtn14.parentNode = pdpParent;
       pdpBtn14.dataset = { itemId: "item-14", itemName: "Salve 14", itemQuantity: "1" };
       pdpParent.appendChild(pdpBtn14);
       await YLCart.buyNow(pdpBtn14, pdpBtn14);
-      eq(checkoutBodies.length, 1, "under-minimum PDP Buy Now still proceeds to checkout");
-      eq(
-        checkoutBodies[0].discountCode,
-        undefined,
-        "...omitting discountCode so /api/checkout never returns HTTP 400"
-      );
+      eq(checkoutBodies.length, 0, "under-minimum PDP Buy Now pauses before posting checkout");
+      eq(pdpBtn14.disabled, false, "...restores Buy Now button enabled");
+      eq(pdpBtn14.textContent, "Buy Now", "...restores Buy Now button label");
+      const note14 = findByClass(pdpParent, "yl-buy-now-promo-note");
       assert(
-        pdpParent.querySelector(".yl-buy-now-promo-note")?.textContent.includes("$20"),
-        "...and renders an inline status note explaining the $20 minimum"
+        findByClass(note14, "yl-buy-now-promo-msg")?.textContent.includes("$20"),
+        "...renders an inline status note explaining the $20 minimum"
       );
+      const confirm14 = findByClass(note14, "yl-buy-now-promo-confirm");
+      const add14 = findByClass(note14, "yl-buy-now-promo-add");
+      assert(!!confirm14, "...includes a Continue at full price action");
+      assert(!!add14, "...includes an Add to cart recovery action");
       eq(
         sessionMap.get("yl_pending_welcome_promo"),
         "BDAY5",
         "...while keeping BDAY5 staged in sessionStorage"
+      );
+      // Clicking "Continue at full price" submits checkout with discountCode omitted
+      confirm14._fire("click");
+      await flush();
+      eq(checkoutBodies.length, 1, "confirming full price posts to /api/checkout");
+      eq(
+        checkoutBodies[0].discountCode,
+        undefined,
+        "...omitting discountCode so /api/checkout never returns HTTP 400"
       );
 
       // Eligible $25 item: simulate return from hosted checkout (pageshow) then verify discountCode
@@ -3693,6 +3735,110 @@ assert(
         checkoutBodies[0].discountCode,
         "BDAY5",
         "...and attaches the validated staged discountCode"
+      );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+
+      // 15) Applied cart promo with higher minimum ($40) fails locally with 0 /api/promo-preview calls, pauses Buy Now, preserves cart promo
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          { id: "item-14", name: "Salve 14", price: 14 },
+          { id: "item-25", name: "Salve 25", price: 25 }
+        ]
+      };
+      YLCart.clear();
+      sessionMap.clear();
+      YLCart.addItem({ id: "item-25", name: "Salve 25", price: 25, qty: 2 });
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "SAVE40",
+        kind: "percent",
+        percentOff: 20,
+        minimumAmountCents: 4000,
+        estimatedDiscountCents: 1000
+      });
+      await flush();
+      checkoutBodies.length = 0;
+      pdpPreviewCalls = 0;
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      eq(
+        pdpPreviewCalls,
+        0,
+        "applied promo under local minimumAmountCents consumes 0 /api/promo-preview calls"
+      );
+      eq(checkoutBodies.length, 0, "applied promo under minimum pauses Buy Now before checkout");
+      const noteApplied = findByClass(pdpParent, "yl-buy-now-promo-note");
+      assert(
+        findByClass(noteApplied, "yl-buy-now-promo-msg")?.textContent.includes("$40"),
+        "...shows inline $40 minimum notice"
+      );
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "...preserves applied cart promo in cart state"
+      );
+      // Confirm full price -> posts without discountCode and keeps cart promo intact
+      findByClass(noteApplied, "yl-buy-now-promo-confirm")._fire("click");
+      await flush();
+      eq(checkoutBodies.length, 1, "confirmed full-price Buy Now posts to /api/checkout");
+      eq(checkoutBodies[0].discountCode, undefined, "...with discountCode omitted");
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "...and cart promo SAVE40 remains applied in the drawer"
+      );
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+
+      // Add-to-cart recovery action adds item to cart and preserves applied promo
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      const addRecBtn = findByClass(
+        findByClass(pdpParent, "yl-buy-now-promo-note"),
+        "yl-buy-now-promo-add"
+      );
+      assert(!!addRecBtn, "recovery notice exposes Add to cart button");
+      addRecBtn._fire("click");
+      await flush();
+      eq(
+        JSON.parse(mockLocalStorage.getItem("yl_applied_promo"))?.code,
+        "SAVE40",
+        "Add to cart recovery keeps SAVE40 applied"
+      );
+
+      // 16) Expired staged promo pauses Buy Now, clears staged code, and requires confirmation
+      YLCart.clear();
+      sessionMap.clear();
+      sessionMap.set("yl_pending_welcome_promo", "EXPIRED10");
+      checkoutBodies.length = 0;
+      pdpPreviewCalls = 0;
+      await YLCart.buyNow(pdpBtn14, pdpBtn14);
+      eq(checkoutBodies.length, 0, "expired staged promo pauses Buy Now instead of redirecting");
+      eq(sessionMap.get("yl_pending_welcome_promo"), undefined, "...clears expired staged promo");
+      assert(
+        !!findByClass(findByClass(pdpParent, "yl-buy-now-promo-note"), "yl-buy-now-promo-confirm"),
+        "...shows confirmation control for expired staged promo"
+      );
+
+      // 17) Single-item preview results are cached per item, qty, and code
+      YLCart.clear();
+      sessionMap.clear();
+      YLCart.addItem({ id: "item-25", name: "Salve 25", price: 25, qty: 2 });
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "NOMIN10",
+        kind: "percent",
+        percentOff: 10,
+        minimumAmountCents: 0,
+        estimatedDiscountCents: 500
+      });
+      await flush();
+      pdpPreviewCalls = 0;
+      checkoutBodies.length = 0;
+      await YLCart.buyNow(pdpBtn25, pdpBtn25);
+      (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
+      await YLCart.buyNow(pdpBtn25, pdpBtn25);
+      eq(
+        pdpPreviewCalls,
+        1,
+        "repeated Buy Now for same item/qty/code reuses cached preview result"
       );
       (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
 
@@ -3832,6 +3978,108 @@ assert(
       );
       YLCart.close();
       assert(!landmark.hasAttribute("inert"), "...and closes cleanly again");
+
+      /* ---- Shared modal-to-cart handoff contract --------------------------- */
+      {
+        const origQuerySelector = mockDocument.querySelector;
+        let activeDialog = null;
+        mockDocument.querySelector = (sel) => {
+          if (sel === "dialog[open]") {
+            return activeDialog && (activeDialog.open || activeDialog.hasAttribute("open"))
+              ? activeDialog
+              : null;
+          }
+          return origQuerySelector ? origQuerySelector.call(mockDocument, sel) : null;
+        };
+
+        // 1. Blocking modal without opt-out closes synchronously and hands off opener
+        const trigger = focusable(createMockElement("button"));
+        const modal = createMockElement("dialog");
+        modal.open = true;
+        modal.setAttribute("open", "");
+        modal._ylOpener = trigger;
+        const innerBtn = focusable(createMockElement("button"));
+        modal.appendChild(innerBtn);
+        modal.close = () => {
+          modal.open = false;
+          modal.removeAttribute("open");
+        };
+        activeDialog = modal;
+        mockDocument.activeElement = innerBtn;
+
+        const openedFromModal = YLCart.open();
+        eq(openedFromModal, true, "openDrawer returns true after closing a blocking modal dialog");
+        assert(
+          !modal.open && !modal.hasAttribute("open"),
+          "...blocking dialog closed synchronously"
+        );
+        assert(modal._ylCartHandoff === true, "...marks dialog with _ylCartHandoff flag");
+        assert(
+          mockDocument.activeElement === closeBtn,
+          "...moves focus into the cart drawer close button"
+        );
+        assert(landmark.hasAttribute("inert"), "...marks background inert");
+        YLCart.close();
+        assert(
+          mockDocument.activeElement === trigger,
+          "...closing the drawer restores focus to the dismissed modal's page trigger"
+        );
+        assert(!landmark.hasAttribute("inert"), "...and clears inert on close");
+
+        // 2. Opt-out modal (data-yl-keep-open-on-cart) stays open and suppresses drawer
+        const searchModal = createMockElement("dialog");
+        searchModal.open = true;
+        searchModal.setAttribute("open", "");
+        searchModal.setAttribute("data-yl-keep-open-on-cart", "1");
+        const searchBtn = focusable(createMockElement("button"));
+        searchBtn.textContent = "+ Add";
+        searchBtn.closest = (sel) => (sel === "[data-yl-keep-open-on-cart]" ? searchModal : null);
+        searchModal.appendChild(searchBtn);
+        activeDialog = searchModal;
+        mockDocument.activeElement = searchBtn;
+
+        const suppressedOptOut = YLCart.open();
+        eq(
+          suppressedOptOut,
+          false,
+          "openDrawer returns false when dialog opts out via data-yl-keep-open-on-cart"
+        );
+        assert(searchModal.open, "...opt-out dialog remains open");
+        YLCart.addItem({ id: "search-probe", name: "Search Probe", price: 9 });
+        eq(
+          searchBtn.textContent,
+          "+ Add",
+          "...does not clobber button text inside an opt-out dialog managing its own inline state"
+        );
+
+        // 3. Unclosable modal without opt-out suppresses drawer and triggers fallback confirmation
+        const stuckModal = createMockElement("dialog");
+        stuckModal.open = true;
+        stuckModal.setAttribute("open", "");
+        stuckModal.close = () => {
+          /* intentionally refuses to close */
+        };
+        const fallbackBtn = focusable(createMockElement("button"));
+        fallbackBtn.textContent = "Add to Cart";
+        fallbackBtn.closest = () => null;
+        stuckModal.appendChild(fallbackBtn);
+        activeDialog = stuckModal;
+        mockDocument.activeElement = fallbackBtn;
+
+        YLCart.addItem({ id: "fallback-probe", name: "Fallback Probe", price: 11 });
+        eq(
+          fallbackBtn.textContent,
+          "✓ Added",
+          "suppressed add without opt-out shows brief fallback confirmation on trigger button"
+        );
+        assert(
+          fallbackBtn.classList.contains("is-added"),
+          "...and applies is-added class to the trigger button"
+        );
+
+        activeDialog = null;
+        mockDocument.querySelector = origQuerySelector;
+      }
 
       const kids = mockDocument.body.children;
       [landmark, alreadyInert].forEach((el) => kids.splice(kids.indexOf(el), 1));
@@ -4985,6 +5233,72 @@ assert(
         storedWish,
         ["existing-item", "backroad-soak"],
         "Save for later falls back to idempotent yl-wishlist localStorage write when YL_WISHLIST is absent"
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Live bundle availability guard on addItem()
+    // ------------------------------------------------------------------
+    {
+      mockWindow.YL_PRODUCTS = {
+        products: [
+          {
+            id: "salve-ok",
+            name: "Salve OK",
+            price: 20,
+            stock: 5,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz", priceDelta: 0 },
+                { label: "1 oz", priceDelta: -6, soldOut: true }
+              ]
+            }
+          },
+          { id: "soak-out", name: "Soak Out", price: 16, stock: 0 },
+          { id: "balm-ok", name: "Balm OK", price: 14, stock: 4 }
+        ],
+        bundles: [
+          { id: "sold-out-set", name: "Sold Out Set", productIds: ["salve-ok", "soak-out"] },
+          { id: "live-set", name: "Live Set", productIds: ["salve-ok", "balm-ok"] }
+        ]
+      };
+      storage.clear();
+      YLCart.init({ force: true });
+
+      YLCart.addItem({
+        id: "bundle-sold-out-set",
+        name: "Sold Out Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(YLCart.items().length, 0, "addItem blocks bundle-* when a member product has stock === 0");
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "1 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        0,
+        "addItem blocks bundle-* when a selected variant option is soldOut"
+      );
+
+      YLCart.addItem({
+        id: "bundle-live-set",
+        name: "Live Set",
+        price: 30,
+        bundleVariants: { "salve-ok": "2 oz" },
+        qty: 1
+      });
+      eq(
+        YLCart.items().length,
+        1,
+        "addItem permits bundle-* when all members and selected variant options are available"
       );
     }
 

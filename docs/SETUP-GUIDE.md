@@ -44,11 +44,11 @@ Netlify hosts the site for free.
 
 Netlify's old "Git Gateway / OAuth" login is **deprecated** (that's the
 "This feature is deprecated" warning you may have seen, not your fault,
-it just doesn't work anymore). You don't need it. Your `/admin` login is
-handled by a single **Sign in with GitHub** OAuth button backed by the
-site's `cms-auth/` Cloudflare Worker (see **Step 9** below), so you
-don't need to configure anything in Netlify here and can move straight
-on to Step 3.
+it just doesn't work anymore). You don't need it. Your `/admin` login
+supports both **Sign in with GitHub** (OAuth backed by the site's `cms-auth/`
+Cloudflare Worker) and **Sign in with Token** (using a GitHub Personal Access
+Token — see **Step 9** below), so you don't need to configure anything in
+Netlify here and can move straight on to Step 3.
 
 ## Step 3: Payments & Cart (Stripe)
 
@@ -148,7 +148,7 @@ those orders tax correctly.
 **E. Promo codes, made in Stripe, shown in the cart**
 
 A promo code is two things in Stripe: a **coupon** (what it takes off) and a
-**promotion code** (the word shoppers type). The cart's "Have a code?" box
+**promotion code** (the word shoppers type). The cart's "Add promo code" box
 checks the code with Stripe as soon as it is typed and shows the discount and
 the new total before checkout, so nobody discovers on the payment page that a
 code did nothing. Click by click:
@@ -185,16 +185,15 @@ code did nothing. Click by click:
    - **Expiration date** and **limit to a number of uses** for the code
      itself.
 9. **Create**. The code works immediately. Test it: add something to the
-   cart on the live site, click **Have a code?**, type it, and watch the
+   cart on the live site, click **Add promo code**, type it, and watch the
    "Promo code (…)" line and the total change.
 
-Two rules the cart explains to shoppers so you do not have to:
+Three rules the cart handles for shoppers so you do not have to:
 
-- **One discount per order.** Stripe allows a single discount on a checkout,
-  and a gift card uses that slot. A shopper with a gift card applied who
-  enters a promo code sees "Promo codes and gift cards can't be combined" , 
-  the code is kept, greyed out, and comes back if they remove the card. The
-  wording is yours to change in `/admin` → Site Settings.
+- **Promo codes stack with gift cards.** Shoppers can combine a promo code
+  with up to 5 gift cards at checkout. The promo code discounts eligible
+  goods first, and any applied gift cards cover the remaining goods and
+  shipping automatically.
 - **Codes discount goods, not shipping.** Stripe never applies a coupon to
   the shipping rate. For free shipping use the free-shipping threshold.
 - **Codes never discount a gift card.** A shopper buying a gift card sees
@@ -202,7 +201,7 @@ Two rules the cart explains to shoppers so you do not have to:
   for that checkout too. Otherwise a 10% code would sell $25 of store credit
   for $22.50, and the card would still redeem at $25.
 
-To pause the whole thing, `/admin` → **Site Settings** → **⚙️ Site Settings**
+To pause the whole thing, `/admin` → **Site Settings → Switches & branding**
 → untick **Shop · Accept promo codes in the cart**. The box disappears from
 the cart; Stripe's own code field on the payment page keeps working. To
 retire one code, deactivate the promotion code in Stripe (**Products →
@@ -269,7 +268,7 @@ silently never arrives.
    something behind the scenes fails (a payment webhook that keeps erroring,
    sales tax that could not be switched on, an hourly job that died, a
    customer email given up on). They go to the address in your dashboard
-   under **Site Settings → Emails to me → Where shop alerts go**, or to the
+   under **Site Settings → Switches & branding → Emails to me · Where shop alerts go**, or to the
    shop's order mailbox (`ORDER_NOTIFY_EMAIL`, set in Cloudflare) when that
    is blank. One email per problem every six hours at most. If the Resend
    key is missing, the alert is written to the Worker's log instead
@@ -316,7 +315,7 @@ Once the site is live, everything below is yours to edit at
 
 Once you're in:
 
-1. Visit `/admin` → click **Sign in with GitHub**.
+1. Visit `/admin` → click **Sign in with GitHub** (or **Sign in with Token** if you're using an access token).
 2. **Switches & branding** (first thing in the Site Settings section):
    - **Integration codes**, Kit link, live chat IDs, analytics ID (and
      optional legacy Formspree fallback IDs, if ever used).
@@ -377,7 +376,7 @@ product and list them under **Square SKUs**.
   email naming it, fix its SKU, then adjust the Stock count for the ones
   already sold.
 
-**Site settings → Shop → Sync stock with Square** pauses the whole thing if
+**Site Settings → Switches & branding → Shop · Sync stock with Square** pauses the whole thing if
 you ever need to.
 
 ## Complete Handoff Checklist

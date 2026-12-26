@@ -146,7 +146,14 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [], claims: [], changeRequests: [], orderStatus: [] };
+  const seen = {
+    link: [],
+    list: [],
+    claims: [],
+    changeRequests: [],
+    giftCardResends: [],
+    orderStatus: []
+  };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -234,6 +241,25 @@ async function pageWith(browser, base, scenario) {
                   createdAt: 1760000000
                 }
               }
+            };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/gift-card-resend") {
+      seen.giftCardResends.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.giftCardResend === "function"
+          ? scenario.giftCardResend({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.giftCardResend || {
+              status: 200,
+              body: { ok: true, action: "resent" }
             };
       return respond(answer.status, answer.body);
     }
@@ -1917,6 +1943,505 @@ async function main() {
       singlePage.pageErrors.length === 0
     );
     await singlePage.context.close();
+
+    /* ------------------------------------------- 10: gift card eligibility & inline confirm */
+    console.log(
+      "\nScenario 10: gift card eligibility, live cancel refresh & inline send-now confirm"
+    );
+    const GIFT_CARD_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_gc_active_order",
+          placedAt: 1760100000,
+          amountTotalCents: 7500,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          trackingUrl: "",
+          items: [
+            {
+              name: "Digital Gift Card ($50.00)",
+              quantity: 1,
+              unitCents: 5000,
+              productId: "gift-card",
+              variant: "Preset $50",
+              kind: "gift-card",
+              reorderable: false
+            }
+          ],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_active_order",
+              unitKey: "1-1",
+              amountCents: 5000,
+              recipientEmail: "early-bird@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-07-15",
+              deliverAt: 1815656400,
+              status: "scheduled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: true
+            },
+            {
+              sessionId: "cs_gc_active_order",
+              unitKey: "1-2",
+              amountCents: 2500,
+              recipientEmail: "later-friend@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-08-20",
+              deliverAt: 1818766800,
+              status: "scheduled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_gc_cancelled_card",
+          placedAt: 1760050000,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          items: [],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_cancelled_card",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "cancelled-rec@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-07-15",
+              deliverAt: 1815656400,
+              status: "cancelled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "cancelled",
+              requiresConfirmation: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_gc_refunded_order",
+          placedAt: 1760040000,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "refunded",
+          delivery: "digital",
+          items: [],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_refunded_order",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "refunded-rec@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760040000,
+              status: "sent",
+              sentAt: 1760040060,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "order_refunded",
+              requiresConfirmation: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_gc_disputed_order",
+          placedAt: 1760030000,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "disputed",
+          delivery: "digital",
+          items: [],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_disputed_order",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "disputed-rec@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760030000,
+              status: "sent",
+              sentAt: 1760030060,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "order_disputed",
+              requiresConfirmation: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_gc_pending_cancel_order",
+          placedAt: 1760020000,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          items: [],
+          claims: [],
+          changeRequests: [
+            {
+              id: "YL-CR-PEND-1",
+              sessionId: "cs_gc_pending_cancel_order",
+              requestType: "cancel_order",
+              status: "pending",
+              createdAt: 1760020100
+            }
+          ],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_pending_cancel_order",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "pending-rec@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-07-15",
+              deliverAt: 1815656400,
+              status: "scheduled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "pending_cancel",
+              requiresConfirmation: false
+            }
+          ]
+        }
+      ],
+      loyalty: null,
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.gc-eligibility-claim-token.sig"
+    };
+
+    const gcPage = await pageWith(browser, base, {
+      list: { status: 200, body: GIFT_CARD_ORDERS },
+      giftCardResend: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        if (!parsedBody.confirm_early_send) {
+          return {
+            status: 400,
+            body: {
+              error: "Please confirm that you want to send this scheduled gift card early.",
+              code: "confirm_early_send_required"
+            }
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            action: "sent_now",
+            delivery: {
+              sessionId: parsedBody.session_id,
+              unitKey: parsedBody.unit_key,
+              amountCents: 5000,
+              recipientEmail: "early-bird@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-07-15",
+              deliverAt: 1815656400,
+              status: "sent",
+              sentAt: 1760100500,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: false
+            }
+          }
+        };
+      },
+      changeRequest: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: "YL-CR-GC-CANCEL",
+            emailed: true,
+            changeRequest: {
+              id: "YL-CR-GC-CANCEL",
+              sessionId: parsedBody.session_id,
+              requestType: parsedBody.request_type,
+              status: "pending",
+              createdAt: 1760100900
+            }
+          }
+        };
+      }
+    });
+
+    await gcPage.page.goto(`${base}/orders.html?token=v1.gc-elig.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const gcCardsReady = await waitFor(
+      gcPage.page,
+      () => document.querySelectorAll(".orders-card").length === 5
+    );
+    check("five gift-card eligibility order cards rendered", !!gcCardsReady);
+
+    const blockedAudit = await gcPage.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      return cards.map((card) => {
+        const rows = Array.from(card.querySelectorAll(".orders-gift-card-row"));
+        return rows.map((row) => {
+          const badge = row.querySelector(".orders-gift-status");
+          const note = row.querySelector(".orders-gift-block-note");
+          const btn = row.querySelector(".orders-gift-resend-btn");
+          return {
+            unitKey: row.getAttribute("data-unit-key"),
+            badgeText: badge ? badge.textContent.trim() : "",
+            badgeClass: badge ? badge.className : "",
+            noteVisible: !!(note && !note.hidden),
+            noteText: note ? note.textContent.trim() : "",
+            btnVisible: !!(btn && !btn.hidden),
+            btnDisabled: !!(btn && btn.disabled)
+          };
+        });
+      });
+    });
+
+    const cancelledRow = blockedAudit[1][0];
+    check(
+      "cancelled gift card renders Cancelled badge (is-cancelled), explanation, and no active button",
+      cancelledRow.badgeText === "Cancelled" &&
+        /\bis-cancelled\b/.test(cancelledRow.badgeClass) &&
+        cancelledRow.noteVisible &&
+        /cancelled/i.test(cancelledRow.noteText) &&
+        !cancelledRow.btnVisible &&
+        cancelledRow.btnDisabled,
+      JSON.stringify(cancelledRow)
+    );
+
+    const refundedRow = blockedAudit[2][0];
+    check(
+      "refunded order gift card renders Delivery paused badge, explanation, and no active button",
+      refundedRow.badgeText === "Delivery paused" &&
+        /\bis-paused\b/.test(refundedRow.badgeClass) &&
+        refundedRow.noteVisible &&
+        /refunded/i.test(refundedRow.noteText) &&
+        !refundedRow.btnVisible &&
+        refundedRow.btnDisabled,
+      JSON.stringify(refundedRow)
+    );
+
+    const disputedRow = blockedAudit[3][0];
+    check(
+      "disputed order gift card renders Delivery paused badge, explanation, and no active button",
+      disputedRow.badgeText === "Delivery paused" &&
+        disputedRow.noteVisible &&
+        /review/i.test(disputedRow.noteText) &&
+        !disputedRow.btnVisible &&
+        disputedRow.btnDisabled,
+      JSON.stringify(disputedRow)
+    );
+
+    const pendingCancelRow = blockedAudit[4][0];
+    check(
+      "pending cancel_order gift card renders Delivery paused badge, explanation, and no active button",
+      pendingCancelRow.badgeText === "Delivery paused" &&
+        pendingCancelRow.noteVisible &&
+        /cancellation/i.test(pendingCancelRow.noteText) &&
+        !pendingCancelRow.btnVisible &&
+        pendingCancelRow.btnDisabled,
+      JSON.stringify(pendingCancelRow)
+    );
+
+    // Clicking Send now on scheduled card 1-1 opens inline confirmation with zero network requests
+    const sendNowSelector =
+      '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"] .orders-gift-resend-btn';
+    await gcPage.page.click(sendNowSelector);
+    const confirmOpenState = await gcPage.page.evaluate(() => {
+      const row = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"]'
+      );
+      const strip = row.querySelector(".orders-gift-confirm");
+      const text = strip.querySelector(".orders-gift-confirm-text").textContent.trim();
+      const sendBtn = strip.querySelector(".orders-gift-confirm-send");
+      const keepBtn = strip.querySelector(".orders-gift-confirm-keep");
+      return {
+        visible: !strip.hidden,
+        text,
+        sendText: sendBtn.textContent.trim(),
+        keepText: keepBtn.textContent.trim(),
+        sendHeight: sendBtn.getBoundingClientRect().height,
+        keepHeight: keepBtn.getBoundingClientRect().height,
+        focusedKeep: document.activeElement === keepBtn
+      };
+    });
+    check(
+      "clicking Send now opens inline confirmation strip showing email & scheduled date with 44px buttons and zero network requests",
+      confirmOpenState.visible &&
+        confirmOpenState.text.includes("early-bird@example.com") &&
+        /Jul 15, 2027/i.test(confirmOpenState.text) &&
+        confirmOpenState.sendText === "Confirm send now" &&
+        confirmOpenState.keepText === "Keep scheduled" &&
+        confirmOpenState.sendHeight >= 44 &&
+        confirmOpenState.keepHeight >= 44 &&
+        confirmOpenState.focusedKeep &&
+        gcPage.seen.giftCardResends.length === 0,
+      JSON.stringify({ confirmOpenState, resends: gcPage.seen.giftCardResends })
+    );
+
+    // Print CSS hides gift card action buttons and inline confirmation controls
+    await gcPage.page.emulateMediaType("print");
+    const printHidden = await gcPage.page.evaluate(() => {
+      const row = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"]'
+      );
+      const strip = row.querySelector(".orders-gift-confirm");
+      const btn2 = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-2"] .orders-gift-resend-btn'
+      );
+      return {
+        confirmDisplay: window.getComputedStyle(strip).display,
+        btnDisplay: window.getComputedStyle(btn2).display
+      };
+    });
+    await gcPage.page.emulateMediaType("screen");
+    check(
+      "@media print hides both .orders-gift-resend-btn and .orders-gift-confirm",
+      printHidden.confirmDisplay === "none" && printHidden.btnDisplay === "none",
+      JSON.stringify(printHidden)
+    );
+
+    // Clicking Keep scheduled closes prompt with zero network requests and restores focus to Send now
+    await gcPage.page.click(
+      '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"] .orders-gift-confirm-keep'
+    );
+    const afterKeepState = await gcPage.page.evaluate(() => {
+      const row = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"]'
+      );
+      const strip = row.querySelector(".orders-gift-confirm");
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      return {
+        stripHidden: strip.hidden,
+        btnVisible: !btn.hidden,
+        focusedBtn: document.activeElement === btn
+      };
+    });
+    check(
+      "clicking Keep scheduled closes prompt, restores focus to Send now, and sends no request",
+      afterKeepState.stripHidden &&
+        afterKeepState.btnVisible &&
+        afterKeepState.focusedBtn &&
+        gcPage.seen.giftCardResends.length === 0,
+      JSON.stringify(afterKeepState)
+    );
+
+    // Confirming Send now sends confirm_early_send: true and updates badge to Sent
+    await gcPage.page.click(sendNowSelector);
+    await gcPage.page.click(
+      '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"] .orders-gift-confirm-send'
+    );
+    const afterConfirmSend = await waitFor(gcPage.page, () => {
+      const row = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-1"]'
+      );
+      const badge = row.querySelector(".orders-gift-status");
+      if (!badge || !/\bis-sent\b/.test(badge.className)) return null;
+      const feedback = row.querySelector(".orders-gift-feedback");
+      return {
+        badgeText: badge.textContent.trim(),
+        feedbackText: feedback ? feedback.textContent.trim() : "",
+        feedbackRole: feedback ? feedback.getAttribute("role") : "",
+        stripHidden: row.querySelector(".orders-gift-confirm").hidden
+      };
+    });
+    const postedResend =
+      gcPage.seen.giftCardResends.length === 1
+        ? JSON.parse(gcPage.seen.giftCardResends[0].body || "{}")
+        : null;
+    check(
+      "clicking Confirm send now posts confirm_early_send: true, updates badge to Sent, and announces status",
+      !!afterConfirmSend &&
+        afterConfirmSend.stripHidden &&
+        afterConfirmSend.feedbackRole === "status" &&
+        /early-bird@example\.com/.test(afterConfirmSend.feedbackText) &&
+        postedResend &&
+        postedResend.confirm_early_send === true &&
+        postedResend.unit_key === "1-1",
+      JSON.stringify({ afterConfirmSend, postedResend })
+    );
+
+    // Submitting cancel_order on cs_gc_active_order immediately pauses remaining scheduled card 1-2 without reload
+    await gcPage.page.click(".orders-card:first-child .orders-change-btn");
+    await gcPage.page.click("#ordersChangeSubmitBtn");
+    const cancelSuccess = await waitFor(gcPage.page, () => {
+      const box = document.getElementById("ordersChangeSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    const row2AfterCancel = await gcPage.page.evaluate(() => {
+      const row = document.querySelector(
+        '.orders-card:first-child .orders-gift-card-row[data-unit-key="1-2"]'
+      );
+      const badge = row.querySelector(".orders-gift-status");
+      const note = row.querySelector(".orders-gift-block-note");
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      return {
+        badgeText: badge ? badge.textContent.trim() : "",
+        badgeClass: badge ? badge.className : "",
+        noteVisible: !!(note && !note.hidden),
+        noteText: note ? note.textContent.trim() : "",
+        btnVisible: !!(btn && !btn.hidden),
+        btnDisabled: !!(btn && btn.disabled)
+      };
+    });
+    check(
+      "submitting cancel_order immediately updates gift card rows on that order card to Delivery paused with controls disabled",
+      /YL-CR-GC-CANCEL/.test(cancelSuccess || "") &&
+        row2AfterCancel.badgeText === "Delivery paused" &&
+        /\bis-paused\b/.test(row2AfterCancel.badgeClass) &&
+        row2AfterCancel.noteVisible &&
+        /cancellation/i.test(row2AfterCancel.noteText) &&
+        !row2AfterCancel.btnVisible &&
+        row2AfterCancel.btnDisabled,
+      JSON.stringify({ cancelSuccess, row2AfterCancel })
+    );
+    check(
+      "no uncaught page errors during gift card eligibility & confirmation flow",
+      gcPage.pageErrors.length === 0,
+      gcPage.pageErrors.join(" | ")
+    );
+    await gcPage.context.close();
   } finally {
     await browser.close();
     server.close();
