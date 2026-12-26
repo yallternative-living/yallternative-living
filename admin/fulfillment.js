@@ -509,9 +509,9 @@
       '<header class="slip-header">' +
       "<div>" +
       '<h1 class="slip-brand">Y&#039;allternative Living</h1>' +
-      '<p class="slip-tagline">Market-Day Prep &amp; Restock Checklist</p>' +
+      '<p class="slip-subtitle">Market-Day Prep &amp; Restock Checklist</p>' +
       "</div>" +
-      '<div class="slip-doc-label">' +
+      '<div class="slip-badge">' +
       escapeHtml(printedDate) +
       "</div>" +
       "</header>" +
@@ -529,7 +529,7 @@
       "</p>" +
       "</div>" +
       "</div>" +
-      '<table class="slip-table">' +
+      '<table class="slip-table slip-table--prep">' +
       "<thead><tr><th>Product</th><th>Available</th><th>Waitlist</th><th>Pack Qty</th><th>Notes</th></tr></thead>" +
       "<tbody>" +
       rowsHtml +
@@ -687,9 +687,6 @@
   var toggleBtn = document.getElementById("fulfillment-toggle");
   var badgeEl = document.getElementById("fulfillment-badge");
   var summaryEl = document.getElementById("fulfillment-workspace-summary");
-  var moreMenuEl = document.getElementById("fulfillment-more-menu");
-  var moreBtn = document.getElementById("fulfillment-more-btn");
-  var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var refreshBtn = document.getElementById("fulfillment-refresh");
   var closeBtn = document.getElementById("fulfillment-close");
   var liveEl = document.getElementById("fulfillment-status-live");
@@ -701,6 +698,9 @@
   var inventorySortLowBtn = document.getElementById("inventory-sort-low");
   var inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
   var copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
+  var actionsMenuEl = document.getElementById("fulfillment-actions-menu");
+  var moreMenuBtn = document.getElementById("fulfillment-more-btn");
+  var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
   var tabButtons = workspace
@@ -1158,29 +1158,42 @@
     }
   }
 
+  function syncInertBackgroundChildren() {
+    if (!isOpen || !workspace || !document.body) return;
+    var children = document.body.children;
+    for (var i = 0; i < children.length; i++) {
+      var el = children[i];
+      if (
+        el === workspace ||
+        el === packingSlipEl ||
+        el.tagName === "SCRIPT" ||
+        el.tagName === "STYLE"
+      ) {
+        continue;
+      }
+      var alreadyTracked = false;
+      for (var k = 0; k < inertNodes.length; k++) {
+        if (inertNodes[k].el === el) {
+          alreadyTracked = true;
+          break;
+        }
+      }
+      if (alreadyTracked) continue;
+      inertNodes.push({
+        el: el,
+        hadInert: Boolean(el.inert),
+        prevAriaHidden: el.getAttribute("aria-hidden")
+      });
+      el.inert = true;
+      el.setAttribute("aria-hidden", "true");
+    }
+  }
+
   function setBackgroundInert(makeInert) {
     if (!workspace || !document.body) return;
     if (makeInert) {
       inertNodes = [];
-      var children = document.body.children;
-      for (var i = 0; i < children.length; i++) {
-        var el = children[i];
-        if (
-          el === workspace ||
-          el === packingSlipEl ||
-          el.tagName === "SCRIPT" ||
-          el.tagName === "STYLE"
-        ) {
-          continue;
-        }
-        inertNodes.push({
-          el: el,
-          hadInert: Boolean(el.inert),
-          prevAriaHidden: el.getAttribute("aria-hidden")
-        });
-        el.inert = true;
-        el.setAttribute("aria-hidden", "true");
-      }
+      syncInertBackgroundChildren();
     } else {
       for (var j = 0; j < inertNodes.length; j++) {
         var item = inertNodes[j];
@@ -1237,11 +1250,26 @@
     }
   }
 
+  function isHeaderMenuOpen() {
+    return Boolean(actionsMenuEl && actionsMenuEl.classList.contains("is-open"));
+  }
+
+  function setHeaderMenuOpen(open, restoreFocus) {
+    if (!actionsMenuEl || !moreMenuBtn) return;
+    var next = Boolean(open);
+    actionsMenuEl.classList.toggle("is-open", next);
+    moreMenuBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (!next && restoreFocus && isElementVisible(moreMenuBtn)) {
+      moreMenuBtn.focus();
+    }
+  }
+
   function switchTab(nextTab, shouldFocus) {
     if (nextTab !== "unfulfilled" && nextTab !== "all" && nextTab !== "inventory") {
       return;
     }
     if (nextTab === activeTab && !shouldFocus) return;
+    setHeaderMenuOpen(false, false);
     activeTab = nextTab;
     if (filterInput) filterInput.value = "";
     if (filterCountEl) filterCountEl.textContent = "";
@@ -1273,23 +1301,9 @@
     if (closeBtn) closeBtn.focus();
   }
 
-  function isMoreMenuOpen() {
-    return Boolean(moreBtn && moreBtn.getAttribute("aria-expanded") === "true");
-  }
-
-  function setMoreMenuOpen(open, restoreFocus) {
-    if (!moreMenuEl || !moreBtn) return;
-    var next = Boolean(open);
-    moreMenuEl.setAttribute("data-open", next ? "true" : "false");
-    moreBtn.setAttribute("aria-expanded", next ? "true" : "false");
-    if (!next && restoreFocus && typeof moreBtn.focus === "function") {
-      moreBtn.focus();
-    }
-  }
-
   function closeWorkspace() {
     if (!workspace || !isOpen) return;
-    setMoreMenuOpen(false, false);
+    setHeaderMenuOpen(false, false);
     isOpen = false;
     workspace.hidden = true;
     setBackgroundInert(false);
@@ -2011,7 +2025,7 @@
       tr.setAttribute("data-available", String(available));
       tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
-        '<th scope="row" class="inventory-cell-product">' +
+        '<th scope="row" class="inventory-cell inventory-cell--product">' +
         '<span class="inventory-product-name">' +
         escapeHtml(name) +
         "</span>" +
@@ -2019,7 +2033,7 @@
         escapeHtml(productId) +
         "</span>" +
         "</th>" +
-        '<td class="inventory-cell-onhand" data-label="On Hand">' +
+        '<td class="inventory-cell inventory-cell--onhand" data-label="On Hand">' +
         '<form class="inventory-edit-form" novalidate>' +
         '<input type="number" name="onHand" class="inventory-input" min="0" max="10000" step="1" inputmode="numeric" value="' +
         escapeHtml(String(onHand)) +
@@ -2040,22 +2054,22 @@
         escapeHtml(feedbackId) +
         '" class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
         "</td>" +
-        '<td class="inventory-cell-reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
+        '<td class="inventory-cell inventory-cell--reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
         escapeHtml(String(reserved)) +
         "</span></td>" +
-        '<td class="inventory-cell-available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
+        '<td class="inventory-cell inventory-cell--available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
         inventoryBadgeClass(available) +
         '">' +
         escapeHtml(formatInventoryAvailableBadge(available)) +
         "</span></td>" +
-        '<td class="inventory-cell-waitlist" data-label="Waitlist">' +
+        '<td class="inventory-cell inventory-cell--waitlist" data-label="Waitlist">' +
         (restockWaiting > 0
           ? '<span class="inventory-waitlist-badge">' +
             escapeHtml(String(restockWaiting)) +
             " waiting</span>"
           : '<span class="inventory-waitlist-none">—</span>') +
         "</td>" +
-        '<td class="inventory-updated inventory-cell-updated" data-label="Updated">' +
+        '<td class="inventory-cell inventory-cell--updated inventory-updated" data-label="Updated">' +
         escapeHtml(updated) +
         "</td>";
 
@@ -2474,25 +2488,6 @@
 
     wireCloseLinks(workspace);
 
-    if (moreBtn && moreMenuEl) {
-      moreBtn.addEventListener("click", function (event) {
-        if (event && typeof event.stopPropagation === "function") {
-          event.stopPropagation();
-        }
-        setMoreMenuOpen(!isMoreMenuOpen(), false);
-      });
-      if (secondaryActionsEl) {
-        secondaryActionsEl.addEventListener("click", function () {
-          setMoreMenuOpen(false, false);
-        });
-      }
-      document.addEventListener("click", function (event) {
-        if (!isOpen || !isMoreMenuOpen()) return;
-        if (event && event.target && moreMenuEl.contains(event.target)) return;
-        setMoreMenuOpen(false, false);
-      });
-    }
-
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {
         setLiveMessage("");
@@ -2621,14 +2616,38 @@
       });
     }
 
+    if (moreMenuBtn && actionsMenuEl) {
+      moreMenuBtn.addEventListener("click", function (event) {
+        event.stopPropagation();
+        setHeaderMenuOpen(!isHeaderMenuOpen(), false);
+      });
+    }
+
+    if (secondaryActionsEl) {
+      secondaryActionsEl.addEventListener("click", function (event) {
+        if (!event || !event.target || !event.target.closest("button, a")) return;
+        if (isHeaderMenuOpen()) {
+          setHeaderMenuOpen(false, true);
+        }
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      if (!isHeaderMenuOpen()) return;
+      if (actionsMenuEl && !actionsMenuEl.contains(event.target)) {
+        setHeaderMenuOpen(false, false);
+      }
+    });
+
     document.addEventListener("keydown", function (event) {
       if (!isOpen) return;
       if (event.key === "Escape") {
-        event.preventDefault();
-        if (isMoreMenuOpen()) {
-          setMoreMenuOpen(false, true);
+        if (isHeaderMenuOpen()) {
+          event.preventDefault();
+          setHeaderMenuOpen(false, true);
           return;
         }
+        event.preventDefault();
         closeWorkspace();
         return;
       }
@@ -2677,6 +2696,7 @@
 
     var authCheckTimer = null;
     var observer = new MutationObserver(function () {
+      if (isOpen) syncInertBackgroundChildren();
       if (authCheckTimer !== null) return;
       authCheckTimer = setTimeout(function () {
         authCheckTimer = null;

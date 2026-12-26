@@ -934,6 +934,35 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
       style: {},
       children,
       dataset: {},
+      classList: {
+        contains(cls) {
+          return String(el.className || "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .includes(cls);
+        },
+        add(cls) {
+          const parts = String(el.className || "")
+            .split(/\s+/)
+            .filter(Boolean);
+          if (!parts.includes(cls)) {
+            parts.push(cls);
+            el.className = parts.join(" ");
+          }
+        },
+        remove(cls) {
+          el.className = String(el.className || "")
+            .split(/\s+/)
+            .filter((p) => p && p !== cls)
+            .join(" ");
+        },
+        toggle(cls, force) {
+          const shouldAdd = force === undefined ? !this.contains(cls) : Boolean(force);
+          if (shouldAdd) this.add(cls);
+          else this.remove(cls);
+          return shouldAdd;
+        }
+      },
       get innerHTML() {
         return _innerHTML;
       },
@@ -1067,7 +1096,8 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
         this.dispatchEvent({
           type: "click",
           target: this,
-          preventDefault() {}
+          preventDefault() {},
+          stopPropagation() {}
         });
       },
       submit() {
@@ -1143,6 +1173,15 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
               node.parentNode.parentNode.tagName === "TBODY"
             );
           }
+          if (sel === "tbody td") {
+            return (
+              node.tagName === "TD" &&
+              node.parentNode &&
+              node.parentNode.tagName === "TR" &&
+              node.parentNode.parentNode &&
+              node.parentNode.parentNode.tagName === "TBODY"
+            );
+          }
           if (sel === "form") return node.tagName === "FORM";
           if (sel === "tbody") return node.tagName === "TBODY";
           if (sel === 'input[name="onHand"]') {
@@ -1180,7 +1219,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
     "fulfillment-toggle": makeEl("button", "fulfillment-toggle"),
     "fulfillment-badge": makeEl("span", "fulfillment-badge"),
     "fulfillment-workspace-summary": makeEl("p", "fulfillment-workspace-summary"),
-    "fulfillment-more-menu": makeEl("div", "fulfillment-more-menu"),
+    "fulfillment-actions-menu": makeEl("div", "fulfillment-actions-menu"),
     "fulfillment-more-btn": makeEl("button", "fulfillment-more-btn"),
     "fulfillment-secondary-actions": makeEl("div", "fulfillment-secondary-actions"),
     "fulfillment-refresh": makeEl("button", "fulfillment-refresh"),
@@ -1200,10 +1239,9 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   els["fulfillment-workspace"].hidden = true;
   els["packing-slip-sheet"].hidden = true;
   els["fulfillment-close"].setAttribute("data-fulfillment-close", "");
-  els["fulfillment-more-menu"].setAttribute("data-open", "false");
   els["fulfillment-more-btn"].setAttribute("aria-expanded", "false");
-  els["fulfillment-more-menu"].appendChild(els["fulfillment-more-btn"]);
-  els["fulfillment-more-menu"].appendChild(els["fulfillment-secondary-actions"]);
+  els["fulfillment-actions-menu"].appendChild(els["fulfillment-more-btn"]);
+  els["fulfillment-actions-menu"].appendChild(els["fulfillment-secondary-actions"]);
   els["fulfillment-secondary-actions"].appendChild(els["fulfillment-copy-markets"]);
 
   const backdrop = makeEl("div");
@@ -1221,7 +1259,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   tabInventory.setAttribute("data-tab", "inventory");
 
   els["fulfillment-workspace"].appendChild(backdrop);
-  els["fulfillment-workspace"].appendChild(els["fulfillment-more-menu"]);
+  els["fulfillment-workspace"].appendChild(els["fulfillment-actions-menu"]);
   els["fulfillment-workspace"].appendChild(els["fulfillment-close"]);
   els["fulfillment-workspace"].appendChild(tabUnfulfilled);
   els["fulfillment-workspace"].appendChild(tabAll);
@@ -1532,8 +1570,8 @@ async function runSessionRecoveryTests() {
     await flushMicrotasks();
     h.els["fulfillment-more-btn"].click();
     eq(
-      h.els["fulfillment-more-menu"].getAttribute("data-open"),
-      "true",
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      true,
       "clicking More button opens mobile secondary actions menu"
     );
     eq(
@@ -1543,15 +1581,15 @@ async function runSessionRecoveryTests() {
     );
     h.mockDoc.dispatchEvent({ type: "click", target: h.els.app });
     eq(
-      h.els["fulfillment-more-menu"].getAttribute("data-open"),
-      "false",
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      false,
       "clicking outside mobile secondary actions menu closes it"
     );
     h.els["fulfillment-more-btn"].click();
     h.mockDoc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
     eq(
-      h.els["fulfillment-more-menu"].getAttribute("data-open"),
-      "false",
+      h.els["fulfillment-actions-menu"].classList.contains("is-open"),
+      false,
       "Escape closes open mobile secondary actions menu first"
     );
     eq(
@@ -2120,7 +2158,77 @@ async function runSessionRecoveryTests() {
         badges[0].textContent.includes("In stock"),
         "updated .inventory-available-badge includes In stock text label"
       );
+
+      // Mobile card labels on inventory cells
+      const labeledCells = h.els.app.querySelectorAll("tbody td");
+      assert(
+        labeledCells.length >= 5 &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "On Hand") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Reserved") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Available") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Waitlist") &&
+          labeledCells.some((td) => td.getAttribute("data-label") === "Updated"),
+        "inventory table cells include data-label attributes for mobile stacked card layout"
+      );
     }
+
+    // 7d. Mobile fulfillment redesign markup & CSS contract
+    assert(
+      /id="fulfillment-actions-menu"/.test(adminHtml) &&
+        /id="fulfillment-more-btn"/.test(adminHtml) &&
+        /aria-controls="fulfillment-secondary-actions"/.test(adminHtml) &&
+        /id="fulfillment-secondary-actions"/.test(adminHtml),
+      "admin/index.html groups secondary header actions into collapsible mobile menu"
+    );
+
+    const mobileMediaIdx = adminCss.indexOf("@media (max-width: 600px)");
+    const mobileCss = mobileMediaIdx !== -1 ? adminCss.slice(mobileMediaIdx) : "";
+    assert(
+      mobileCss.includes("font-size: 16px") &&
+        mobileCss.includes(".fulfillment-filter-input") &&
+        mobileCss.includes(".fulfillment-form input") &&
+        mobileCss.includes(".fulfillment-form select") &&
+        mobileCss.includes(".inventory-input"),
+      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes below 600px"
+    );
+    assert(
+      mobileCss.includes("min-height: 44px") &&
+        mobileCss.includes("min-width: 44px") &&
+        mobileCss.includes(".fulfillment-btn--ghost") &&
+        mobileCss.includes(".fulfillment-chip") &&
+        mobileCss.includes(".btn-copy-email") &&
+        mobileCss.includes(".btn-print-slip") &&
+        mobileCss.includes(".inventory-step-btn") &&
+        mobileCss.includes(".inventory-save-btn") &&
+        mobileCss.includes(".fulfillment-inline-recovery-btn") &&
+        mobileCss.includes(".btn-retry"),
+      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls below 600px"
+    );
+    assert(
+      mobileCss.includes(".fulfillment-status-chips") &&
+        mobileCss.includes("flex-wrap: nowrap") &&
+        mobileCss.includes("overflow-x: auto") &&
+        mobileCss.includes("tr.inventory-row[hidden]"),
+      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
+    );
+
+    // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class
+    const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+    const headersFile = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+    assert(
+      fulfillmentSrc.includes("syncInertBackgroundChildren") &&
+        /if\s*\(isOpen\)\s*syncInertBackgroundChildren\(\)/.test(fulfillmentSrc),
+      "admin/fulfillment.js re-syncs inert onto late-mounted Sveltia children while open"
+    );
+    assert(
+      fulfillmentSrc.includes('class="slip-table slip-table--prep"') &&
+        adminCss.includes(".slip-table:not(.slip-table--prep)"),
+      "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
+    );
+    assert(
+      headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
+      "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
+    );
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);

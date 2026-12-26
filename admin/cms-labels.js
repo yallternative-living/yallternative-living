@@ -915,6 +915,10 @@
       }
     });
     var publishView = resolvePublishNowViewState(location.hash);
+    var overlayDock = document.querySelector(".cms-overlay-dock");
+    if (overlayDock && overlayDock.getAttribute("data-cms-view") !== publishView) {
+      overlayDock.setAttribute("data-cms-view", publishView);
+    }
     var publishControl = document.getElementById("publish-now-control");
     if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
       publishControl.setAttribute("data-cms-view", publishView);
@@ -923,6 +927,60 @@
     if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
       bannerStack.setAttribute("data-cms-view", publishView);
     }
+  }
+
+  function computeKeyboardOffset(win) {
+    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    if (!targetWin || !targetWin.visualViewport) return 0;
+    var vv = targetWin.visualViewport;
+    var scale = Number(vv.scale);
+    if (Number.isFinite(scale) && scale > 1.05) return 0;
+    var layoutHeight = Number(targetWin.innerHeight);
+    var viewportHeight = Number(vv.height);
+    var offsetTop = Number(vv.offsetTop) || 0;
+    if (!Number.isFinite(layoutHeight) || !Number.isFinite(viewportHeight)) return 0;
+    var inset = Math.round(layoutHeight - viewportHeight - offsetTop);
+    return inset > 0 ? inset : 0;
+  }
+
+  function syncKeyboardOffset(win, doc) {
+    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    var targetDoc = doc || (typeof document !== "undefined" ? document : null);
+    var offset = computeKeyboardOffset(targetWin);
+    if (
+      targetDoc &&
+      targetDoc.documentElement &&
+      targetDoc.documentElement.style &&
+      typeof targetDoc.documentElement.style.setProperty === "function"
+    ) {
+      targetDoc.documentElement.style.setProperty("--cms-keyboard-offset", offset + "px");
+    }
+    return offset;
+  }
+
+  function initKeyboardOffsetListener(win, doc) {
+    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    var targetDoc = doc || (typeof document !== "undefined" ? document : null);
+    syncKeyboardOffset(targetWin, targetDoc);
+    if (
+      !targetWin ||
+      !targetWin.visualViewport ||
+      typeof targetWin.visualViewport.addEventListener !== "function"
+    ) {
+      return null;
+    }
+    var vv = targetWin.visualViewport;
+    var onViewportChange = function () {
+      syncKeyboardOffset(targetWin, targetDoc);
+    };
+    vv.addEventListener("resize", onViewportChange);
+    vv.addEventListener("scroll", onViewportChange);
+    return function cleanup() {
+      if (typeof vv.removeEventListener === "function") {
+        vv.removeEventListener("resize", onViewportChange);
+        vv.removeEventListener("scroll", onViewportChange);
+      }
+    };
   }
 
   /* ========================================================================
@@ -2088,6 +2146,7 @@
 
     syncTrackedEditorState();
 
+    var triggeringSaveAndLeave = false;
     saveAction.addEventListener("click", function () {
       var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
       var currentHash = getCurrentRouteHash();
@@ -2095,7 +2154,12 @@
       var editorSave = findEditorSaveButton();
       if (editorSave && isSaveButtonDirty(editorSave)) {
         armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
-        editorSave.click();
+        triggeringSaveAndLeave = true;
+        try {
+          editorSave.click();
+        } finally {
+          triggeringSaveAndLeave = false;
+        }
       } else {
         clearPendingSaveAndLeave();
         pendingExit = null;
@@ -2132,6 +2196,39 @@
 
     document.addEventListener("input", onEditorActivity, true);
     document.addEventListener("change", onEditorActivity, true);
+    document.addEventListener(
+      "click",
+      function (ev) {
+        if (triggeringSaveAndLeave || !pendingSaveAndLeave) return;
+        var target = ev && ev.target;
+        var btn = target && typeof target.closest === "function" ? target.closest("button") : null;
+        if (!btn || (typeof btn.closest === "function" && btn.closest("#unsaved-guard-dialog"))) {
+          return;
+        }
+        var editorSave = findEditorSaveButton();
+        if (editorSave && (btn === editorSave || editorSave.contains(btn))) {
+          clearPendingSaveAndLeave();
+          pendingExit = null;
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "keydown",
+      function (ev) {
+        if (
+          !triggeringSaveAndLeave &&
+          pendingSaveAndLeave &&
+          ev &&
+          (ev.metaKey || ev.ctrlKey) &&
+          String(ev.key || "").toLowerCase() === "s"
+        ) {
+          clearPendingSaveAndLeave();
+          pendingExit = null;
+        }
+      },
+      true
+    );
 
     function handleHashNavigationGuard(ev) {
       if (ev.type === "hashchange" && suppressNextHashChange) {
@@ -4487,6 +4584,7 @@
     loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
+    initKeyboardOffsetListener();
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
       rename();
       initPublishNow();
@@ -4536,6 +4634,9 @@
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
       syncFulfillmentLink: syncFulfillmentLink,
+      computeKeyboardOffset: computeKeyboardOffset,
+      syncKeyboardOffset: syncKeyboardOffset,
+      initKeyboardOffsetListener: initKeyboardOffsetListener,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,

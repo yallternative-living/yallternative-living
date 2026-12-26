@@ -254,7 +254,7 @@ export async function markGiftCardDeliverySent(db, sessionId, unitKey, now = Dat
           SET status = 'sent',
               sent_at = COALESCE(sent_at, ?),
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ? AND status != 'sent'`
+        WHERE session_id = ? AND unit_key = ? AND status IN ('scheduled', 'failed')`
     )
     .bind(now, now, text(sessionId, 255).trim(), text(unitKey, 64).trim())
     .run();
@@ -413,26 +413,65 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
  * @param {number} [now]
  * @returns {Promise<object|null>}
  */
+/**
+ * Transitions a digital-only order from `processing` to `fulfilled` once every
+ * scheduled gift card on that order has been marked `sent`.
+ */
+export async function fulfillDigitalOrderIfAllGiftCardsSent(db, sessionId, now = Date.now()) {
+  if (!db) return { fulfilled: false };
+  const sid = text(sessionId, 255).trim();
+  if (!sid) return { fulfilled: false };
+  const res = await db
+    .prepare(
+      `UPDATE orders
+          SET status = 'fulfilled', updated_at = ?
+        WHERE session_id = ?
+          AND delivery = 'digital'
+          AND status = 'processing'
+          AND NOT EXISTS (
+            SELECT 1 FROM gift_card_deliveries
+             WHERE session_id = orders.session_id
+               AND status IN ('scheduled', 'failed')
+          )`
+    )
+    .bind(now, sid)
+    .run();
+  return { fulfilled: Boolean(res && res.meta && res.meta.changes > 0) };
+}
+
 export async function recordGiftCardResend(
   db,
   sessionId,
   unitKey,
   now = Date.now(),
-  context = {}
+  context = {},
+  options = {}
 ) {
   if (!db) return null;
   const sid = text(sessionId, 255).trim();
   const ukey = text(unitKey, 64).trim();
-  await db
+  const expectedCount =
+    options && Number.isInteger(options.expectedCount) ? options.expectedCount : null;
+  const cooldownCutoff =
+    options && Number.isFinite(options.cooldownCutoff)
+      ? options.cooldownCutoff
+      : now - GIFT_CARD_RESEND_COOLDOWN_MS;
+  const res = await db
     .prepare(
       `UPDATE gift_card_deliveries
           SET resend_count = resend_count + 1,
               last_resent_at = ?,
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ? AND resend_count < ?`
+        WHERE session_id = ?
+          AND unit_key = ?
+          AND status = 'sent'
+          AND resend_count < ?
+          AND (? IS NULL OR resend_count = ?)
+          AND (last_resent_at IS NULL OR last_resent_at <= ?)`
     )
-    .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS)
+    .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS, expectedCount, expectedCount, cooldownCutoff)
     .run();
+  if (Number((res && res.meta && res.meta.changes) || 0) !== 1) return null;
   const row = await db
     .prepare(
       `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
