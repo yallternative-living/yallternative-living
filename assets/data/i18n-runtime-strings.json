@@ -5289,63 +5289,6 @@
       ]
     },
     {
-      "key": "form.notSubscribed",
-      "text": "That didn't go through, so you haven't been subscribed. Email us and we'll add you:",
-      "source": "assets/js/main.js",
-      "verify": [
-        "That didn't go through, so you haven't been subscribed. Email us and we'll add you:"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "tpl.reviewsShowingQuery",
-      "text": "Showing {count} reviews matching \"{query}\"",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQuery"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryOne",
-      "text": "Showing {count} review matching \"{query}\"",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryOne"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryRating",
-      "text": "Showing {count} reviews matching \"{query}\" ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryRating"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryRatingOne",
-      "text": "Showing {count} review matching \"{query}\" ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryRatingOne"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingRating",
-      "text": "Showing {count} reviews ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingRating"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingRatingOne",
-      "text": "Showing {count} review ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingRatingOne"
-      ]
-    },
-    {
       "key": "wish.sharedWithYou",
       "text": "Shared With You",
       "source": "assets/js/main.js",
@@ -5588,7 +5531,7 @@
     {
       "key": "tpl.promoSaved",
       "text": "Promo code {code} saved — applies when you add an item.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoSaved"
       ]
@@ -5596,7 +5539,7 @@
     {
       "key": "tpl.promoAppliedSimple",
       "text": "Promo code {code} applied.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoAppliedSimple"
       ]

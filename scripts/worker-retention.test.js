@@ -5102,6 +5102,36 @@ async function testRedTeamSuppressionAndLoyalty() {
     120,
     "lifecycle-suppressed user retains full Alt-Points balance"
   );
+
+  // mintAndSendWelcomeCode stops before calling Stripe for a suppressed address
+  let promoFetchCalls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/v1/promotion_codes")) promoFetchCalls++;
+    throw new Error(`unexpected fetch in suppressed welcome test: ${url}`);
+  };
+  try {
+    await retention.suppressEmail(env.STATE_DB, "bounced-welcome@example.com", "bounce", now);
+    const welcomeRes = await emails.mintAndSendWelcomeCode(
+      { ...env, STRIPE_SECRET_KEY: "sk_test_dummy", RESEND_API_KEY: "re_test_dummy" },
+      "bounced-welcome@example.com",
+      "bounced-welcome@example.com",
+      {
+        welcomeCouponId: "coupon_welcome_test",
+        signingSecret: "secret_test_signing_key_1234567890",
+        siteOrigin: "https://yallternativeliving.com"
+      },
+      { now, skipRateLimit: true }
+    );
+    eq(
+      welcomeRes,
+      { ok: true, sent: false, skipped: "suppressed" },
+      "mintAndSendWelcomeCode returns suppressed without minting a code"
+    );
+    eq(promoFetchCalls, 0, "no Stripe /v1/promotion_codes request for suppressed address");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 }
 
 (async () => {

@@ -1200,6 +1200,12 @@ export async function mintAndSendWelcomeCode(env, email, canonical, config, opts
     if (!perAddress.success) return { ok: true, sent: false, skipped: "rate_limited" };
   }
 
+  // Stop before minting a Stripe Promotion Code if the address cannot receive
+  // lifecycle mail (unsubscribed, bounced, or manual lock).
+  if (await isSuppressed(env.STATE_DB, email, "lifecycle")) {
+    return { ok: true, sent: false, skipped: "suppressed" };
+  }
+
   let stored = await getWelcomeCode(env.STATE_DB, canonical);
   if (!stored) {
     // First order only, in the Worker's own records: Stripe's restriction

@@ -63,7 +63,7 @@ The handlers live in `workers/routes/`; the state modules they sit on live in
 `workers/state/`, and `workers/state/migrations.js` applies `workers/schema.sql`
 automatically on first request (see
 [`workers/state/README.md`](./state/README.md) for the authoritative module
-inventory, current schema version, and D1 table count).
+inventory and per-module storage contracts).
 [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
 the way it does and what it costs on the free plan.
 
@@ -571,6 +571,7 @@ and the codes are what customers actually type.
 | `ORDER_NOTIFY_EMAIL`              | `"orders@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then route default | Shop mailbox receiving per-order fulfillment copies, printable gift-note links, self-service change requests, low-stock alerts, and the daily order digest.                                                     |
 | `RESTOCK_NOTIFY_EMAIL`            | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                           | Where `POST /api/restock` signup alerts go; also the secondary fallback for order, review, safety, and operational alert emails.                                                                                |
 | `CONTACT_NOTIFY_EMAIL`            | `"hello@yallternativeliving.com"` (set in `workers/wrangler.toml`)                                                          | Where `POST /api/contact` inquiries are emailed (`workers/routes/contact.js`).                                                                                                                                  |
+| `WHOLESALE_NOTIFY_EMAIL`          | _(optional; falls back to `CONTACT_NOTIFY_EMAIL`)_                                                                          | Where `POST /api/contact` wholesale and custom bulk order inquiries are routed (`workers/routes/contact.js`).                                                                                                    |
 | `REVIEW_NOTIFY_EMAIL`             | `"shop@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `shop@yallternativeliving.com` | Where `POST /api/review` submissions are emailed (`workers/routes/contact.js`).                                                                                                                                 |
 | `SAFETY_REPORT_EMAIL`             | `"safety@yallternativeliving.com"` (set in `workers/wrangler.toml`); falls back to `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com` | Where MoCRA adverse-event reports (`POST /api/safety-report`) and monthly reaction exports are emailed.                                                                                                         |
 | `ALERT_NOTIFY_EMAIL`              | unset; falls back to CMS alert email, then `ORDER_NOTIFY_EMAIL`, then `RESTOCK_NOTIFY_EMAIL`, then `hello@yallternativeliving.com` | Optional dedicated recipient for operational/webhook alerts (`workers/routes/alerts.js`).                                                                                                                       |
@@ -651,17 +652,30 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order: the daily-gated maintenance sweeps
-(`webhook_events` at its 30-day default, expired `burned_tokens`, and 90-day
-sweeps for `analytics_sends`, known admin tokens, `order_emails`, `email_queue`,
-and `square_sales`), the hourly `inventory_holds` sweep, Square POS
-reconciliation, the ship-notice sweep, the birthday club, restock alerts,
-low-stock check, order digest, market reminders, monthly reaction export,
-scheduled gift cards (`runScheduledGiftCardDeliveries` in
-`workers/routes/gift-card-deliveries.js`, delivering due digital gift cards
-directly via Resend independent of marketing suppression), and the email-queue
-drain (see `steps` in `workers/checkout.js`). Hourly rather than daily because
-the abandoned-checkout recovery mail, scheduled gift card dispatches, and stale
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (7
+daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
+
+- `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
+- `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
+- `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
+- `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
+- `order-email sweep` — daily-gated 90-day sweep of `order_emails`
+- `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
+- `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
+- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents)
+- `square sync` — hourly Square POS catalogue and inventory reconciliation
+- `ship-notice sweep` — hourly check for newly shipped PaymentIntents
+- `birthday club` — daily (9am `America/New_York`) birthday code minting
+- `restock alerts` — hourly back-in-stock notifications for `restock_signups`
+- `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
+- `order digest` — daily owner pick-list digest
+- `market reminders` — daily day-before local market reminders
+- `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
+- `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
+- `email queue drain` — hourly marketing email queue drain
+
+Hourly rather than daily because the abandoned-checkout recovery mail, scheduled
+gift card dispatches, and stale
 inventory-hold releases want to run within the hour and because an hourly job
 retries itself; the birthday job is gated to 9am America/New_York and is
 idempotent per member per year, so 24 ticks a day still send exactly one

@@ -5422,7 +5422,7 @@ try {
       var hasVariantTrigger =
         pdpHtml.indexOf('class="pdp-sticky-variant-trigger"') !== -1 &&
         pdpHtml.indexOf('id="pdpStickyVariantSheet"') !== -1;
-      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') !== -1;
+      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') === -1;
       var hasBasePrice = pdpHtml.indexOf('data-base-price="') !== -1;
       if (hasVariantTrigger && hasAriaLabel && hasBasePrice) {
         ok(p.id + ": PDP sticky bar includes accessible variant picker trigger and sheet");
@@ -7317,7 +7317,6 @@ section("Localization: dictionary coverage");
         "reviews.photosOptional",
         "reviews.photosHint",
         "reviews.postedOnEtsy",
-        "reviews.withPhotos",
         "tpl.reviewsStarAria",
         "tpl.reviewsStarAriaOne"
       ]

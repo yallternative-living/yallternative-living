@@ -729,7 +729,7 @@ async function run() {
           makeReq({
             action: "create",
             items: [{ id: sampleProduct.id, qty: 1 }],
-            shippingAddress: { country: "US", state: "TX", postal_code: "00000" }
+            shippingAddress: { country: "US", state: "TX", postal_code: "78701" }
           }),
           taxOnEnv,
           { waitUntil() {} }
@@ -745,7 +745,7 @@ async function run() {
           makeReq({
             action: "quote",
             items: [{ id: sampleProduct.id, qty: 1 }],
-            shippingAddress: { country: "US", state: "TX", postal_code: "00000" }
+            shippingAddress: { country: "US", state: "TX", postal_code: "78701" }
           }),
           taxOnEnv,
           { waitUntil() {} }
@@ -3552,7 +3552,6 @@ async function run() {
       }
     }
   );
-
 
   await checkAsync(
     "PDP Express Checkout validates staged promo via resolvePdpPromo (attaches when eligible, omits + notices when under minimum)",

@@ -216,6 +216,7 @@ import { checkRateLimit } from "./state/rate-limit.js";
 import {
   STRIPE_API_VERSION,
   cancelPaymentIntent,
+  stripeGet,
   deleteCoupon,
   expireSession,
   stripePost,
@@ -2260,6 +2261,60 @@ async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
   return after && after.issued ? after.balanceCents : availableCents;
 }
 
+/**
+ * Releases unpaid prior checkout sessions/PaymentIntents started by this same
+ * browser BEFORE `availabilityForCheckout` runs so a declined wallet retry
+ * never self-locks last-in-stock items or single-use promo codes.
+ */
+async function reclaimPriorBrowserSessions(env, ownSessionIds) {
+  if (!ownSessionIds || ownSessionIds.size === 0 || !env || !env.STRIPE_SECRET_KEY) return;
+  for (const id of ownSessionIds) {
+    try {
+      const isPi = id.startsWith("pi_");
+      const obj = await stripeGet(
+        env,
+        isPi
+          ? `/payment_intents/${encodeURIComponent(id)}`
+          : `/checkout/sessions/${encodeURIComponent(id)}`
+      );
+      if (!obj || typeof obj !== "object") continue;
+      const canCancel = isPi
+        ? obj.metadata &&
+          obj.metadata.yl_checkout_flow === "express" &&
+          (obj.status === "requires_payment_method" ||
+            obj.status === "requires_confirmation" ||
+            obj.status === "requires_action")
+        : obj.status === "open" && obj.payment_status === "unpaid";
+      if (!canCancel) continue;
+      const stopped = isPi ? await cancelPaymentIntent(env, id) : await expireSession(env, id);
+      if (!stopped) continue;
+      if (env.STATE_DB) {
+        await releaseInventoryForSession({ id }, env, "superseded").catch(() => {});
+        await releasePromoRedemption(env.STATE_DB, id).catch(() => {});
+      }
+      if (env.GIFT_CARD_LEDGER && obj.metadata) {
+        const codes = new Set();
+        if (obj.metadata.gift_card_redeemed_code) codes.add(obj.metadata.gift_card_redeemed_code);
+        if (typeof obj.metadata.gift_card_redemptions === "string") {
+          try {
+            const arr = JSON.parse(obj.metadata.gift_card_redemptions);
+            if (Array.isArray(arr)) arr.forEach((r) => r && r.c && codes.add(String(r.c)));
+          } catch {
+            /* ignore malformed metadata */
+          }
+        }
+        for (const code of codes) {
+          await giftCardLedger(env, code)
+            .release({ sessionId: id, reason: "superseded" })
+            .catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.warn(`checkout: reclaimPriorBrowserSessions skipped ${id}:`, err && err.message);
+    }
+  }
+}
+
 async function handleCheckout(request, env, ctx, origin) {
   {
     // `failOpen` covers a missing backend; a backend that THROWS (a Durable
@@ -2396,6 +2451,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // The count is the inventory ledger's live one where it has it
       // (routes/inventory.js; null when the ledger cannot answer, and then
       // the catalog's own `stock` caps exactly as it did before the ledger).
+      await reclaimPriorBrowserSessions(env, priorSessionIds(body));
       const availability = await availabilityForCheckout(env, catalog);
       const allocation = allocateStock(items, catalog, availability);
       // Products fall back to their static `stock` when the ledger cannot
@@ -3197,7 +3253,6 @@ async function handleCheckout(request, env, ctx, origin) {
             reservedCards.push(card);
           }
         } catch (err) {
-          if (!(err instanceof LedgerError)) throw err;
           for (const prev of reservedCards) {
             try {
               await giftCardLedger(env, prev.code).release({
@@ -3271,6 +3326,7 @@ async function handleCheckout(request, env, ctx, origin) {
               }
             });
           }
+          if (!(err instanceof LedgerError)) throw err;
           console.warn(
             `Gift card ${maskGiftCardCode(appliedGiftCardCode)} could not be held for ${session.id}: ${err.code}`
           );
@@ -3498,24 +3554,30 @@ function buildExpressDisplayLineItems(lineItems, discountCents, giftCardDiscount
 }
 
 /**
- * Compact JSON summary of express line items stored in PaymentIntent metadata
- * (Stripe metadata values cap at 500 chars) so stripe-webhook.js can persist
- * order history and send itemized confirmation emails without a Checkout Session.
+ * Compact JSON summary of express line items chunked across up to 5 Stripe
+ * metadata keys (`yl_items`, `yl_items_1`..`yl_items_4`, <=490 chars each) so
+ * paid variant sizes/blends and gift-card kinds are never stripped or dropped.
  */
-function serializeExpressItems(lineItems) {
+function serializeExpressItemsChunks(lineItems) {
   const compact = lineItems.map((li) => ({
     id: li.productId || "",
-    n: truncate(li.name || "", 60),
+    n: truncate(li.name || "", 44),
     q: li.qty,
     a: li.unitAmount,
     v: li.variant ? truncate(li.variant, 40) : "",
     k: li.kind || "product"
   }));
-  let raw = JSON.stringify(compact);
-  if (raw.length <= 490) return raw;
-  const slim = compact.map((c) => ({ id: c.id, n: truncate(c.n, 28), q: c.q, a: c.a }));
-  raw = JSON.stringify(slim);
-  return raw.length <= 490 ? raw : "";
+  const raw = JSON.stringify(compact);
+  const chunks = [];
+  for (let i = 0; i < raw.length; i += 490) {
+    chunks.push(raw.slice(i, i + 490));
+  }
+  if (chunks.length > 5) return null;
+  const out = {};
+  chunks.forEach((chunk, idx) => {
+    out[idx === 0 ? "yl_items" : `yl_items_${idx}`] = chunk;
+  });
+  return out;
 }
 
 /**
@@ -3604,6 +3666,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       if (cleanDiscount) metadata.discount_code = truncate(cleanDiscount, 100);
     }
 
+    if (action === "create") {
+      await reclaimPriorBrowserSessions(env, priorSessionIds(body));
+    }
     const availability = await availabilityForCheckout(env, catalog);
     const allocation = allocateStock(items, catalog, availability);
     if (uncountedTickets(allocation, availability).length) {
@@ -3618,6 +3683,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       metadata,
       availability
     );
+    if (body.exactQuantities === true) assertQuantitiesMet(items, allocation, lineItems);
 
     const uniqueRetentionIds = Array.from(new Set(retentionProductIds));
     const uniqueRetentionCategories = Array.from(new Set(retentionCategories));
@@ -3873,7 +3939,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         runningAvailable += availableCents;
       }
 
-      const totalGcAppliedCents = Math.min(maxCoverableCents, runningAvailable);
+      let totalGcAppliedCents = Math.min(maxCoverableCents, runningAvailable);
+      const dueAfterCardsCents = maxCoverableCents - totalGcAppliedCents;
+      if (dueAfterCardsCents > 0 && dueAfterCardsCents < STRIPE_MIN_CHARGE_CENTS) {
+        totalGcAppliedCents = Math.max(0, maxCoverableCents - STRIPE_MIN_CHARGE_CENTS);
+      }
       appliedGiftCardDiscountCents = totalGcAppliedCents;
       gcGoodsAppliedCents = Math.min(remainingGoodsCents, totalGcAppliedCents);
       gcShippingAppliedCents = totalGcAppliedCents - gcGoodsAppliedCents;
@@ -4051,8 +4121,14 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       }
     }
     if (taxCalculationId) metadata.yl_tax_calculation_id = truncate(taxCalculationId, 120);
-    const serializedItems = serializeExpressItems(lineItems);
-    if (serializedItems) metadata.yl_items = serializedItems;
+    const serializedItemChunks = serializeExpressItemsChunks(lineItems);
+    if (!serializedItemChunks) {
+      throw new ClientError(
+        "This cart has too many items for Express Checkout. Please use standard Checkout.",
+        400
+      );
+    }
+    Object.assign(metadata, serializedItemChunks);
 
     if (Object.keys(metadata).length > MAX_METADATA_KEYS) {
       throw new ClientError(
@@ -4160,7 +4236,6 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           reservedCards.push(card);
         }
       } catch (err) {
-        if (!(err instanceof LedgerError)) throw err;
         for (const prev of reservedCards) {
           await giftCardLedger(env, prev.code)
             .release({ sessionId: pi.id, reason: "checkout_unwind" })
@@ -4171,6 +4246,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         }
         await cancelPaymentIntent(env, pi.id).catch(() => {});
         await releaseInventoryForSession({ id: pi.id }, env, "gift-card-unwind").catch(() => {});
+        if (!(err instanceof LedgerError)) throw err;
         const conflictMsg =
           orderedToReserve.length === 1
             ? "That gift card balance changed; please re-apply it."

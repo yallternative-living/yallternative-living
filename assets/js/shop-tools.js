@@ -12,27 +12,27 @@
     on = (el, ev, fn, cap) => el.addEventListener(ev, fn, cap),
     isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
     prodImg = (p) => p?.image || (p?.images && imgItemSrc(p.images[0])) || "",
-    discPrice = (sum, pct) => Math.round(sum * (1 - (Number(pct) || 0) / 100) * 100) / 100,
+    discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
     CHECK_SVG =
       '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
     optStr = (opts) =>
       opts
         .filter((o) => o && !o.soldOut)
         .map((o) => {
-          var d = Number(o.priceDelta) || 0;
+          var d = +o.priceDelta || 0;
           return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
         })
         .join("|");
 
-  var imgItemSrc = (item) => (typeof item === "string" ? item : item?.photo || "").trim();
+  var imgItemSrc = (it) => (typeof it === "string" ? it : it?.photo || "").trim();
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
     var opt = isArr(opts) ? opts.find((o) => o && !o.soldOut && o.label === label) : null;
-    return typeof opt?.priceDelta === "number" ? opt.priceDelta : 0;
+    return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
   };
 
-  function shopTools({
+  var shopTools = ({
     attrEsc,
     cssAttrEsc,
     i18nVarsAttr,
@@ -47,7 +47,7 @@
     getLoyaltyConfig,
     quizParamName,
     onStockChange
-  }) {
+  }) => {
     var initCustomBox = () => {
       var section = byId("custom-box-section");
       var card = byId("customBoxCard");
@@ -71,9 +71,7 @@
          eligible; its priceDelta is folded into the box subtotal before the
          box discount, matching cart.js and workers/checkout.js. */
       var boxOptions = (p) =>
-          (isArr(p?.variants?.options) ? p.variants.options : []).filter(
-            (o) => typeof o?.label == "string" && o.label
-          ),
+          (p?.variants?.options || []).filter((o) => o?.label && typeof o.label == "string"),
         boxOpenOptions = (p) => boxOptions(p).filter((o) => !o.soldOut),
         hasVariants = (p) => !!(isArr(p?.variants?.options) && p.variants.options.length),
         eligibleNow = () =>
@@ -103,7 +101,7 @@
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
 
       var formatDelta = (d) => {
-        var n = Number(d) || 0;
+        var n = +d || 0;
         return n
           ? " (" + (n > 0 ? "+" : "-") + formatMoney(Math.abs(n)).replace(/\.00$/, "") + ")"
           : "";
@@ -117,8 +115,7 @@
               sum +
               Math.max(
                 0,
-                (Number(p.price) || 0) +
-                  optionDelta(p, open.length === 1 ? open[0].label : choices[id])
+                (+p.price || 0) + optionDelta(p, open.length === 1 ? open[0].label : choices[id])
               )
             );
           }, 0),
@@ -377,14 +374,11 @@
           var pid = ga(pick, "data-product-id");
           choices[pid] = pick.value;
           var grp = pick.closest(".custom-box-choice-group");
-          if (grp) grp.classList.remove("is-missing");
+          grp?.classList.remove("is-missing");
           var summary = qs(card, ".custom-box-summary");
-          if (summary) summary.innerHTML = summaryHTML();
+          summary && (summary.innerHTML = summaryHTML());
           var pickErr = qs(card, ".custom-box-choice-error");
-          if (pickErr && !missingChoice()) {
-            pickErr.textContent = "";
-            pickErr.hidden = true;
-          }
+          pickErr && !missingChoice() && ((pickErr.textContent = ""), (pickErr.hidden = true));
           return;
         }
         var cb = e.target.closest('input[type="checkbox"]');
@@ -397,13 +391,13 @@
         render();
         // Re-rendering blows away focus; put it back on the control just used.
         var again = qs(card, 'input[value="' + cssAttrEsc(id) + '"]');
-        if (again) again.focus({ preventScroll: true });
+        again?.focus({ preventScroll: true });
       });
 
       on(card, "click", (e) => {
         if (!e.target.closest("#customBoxAdd")) return;
         if (chosen.length < minItems || chosen.length > maxItems) return;
-        if (!window.YLCart || typeof window.YLCart.addCustomBox !== "function") return;
+        if (!window.YLCart?.addCustomBox) return;
         var waiting = missingChoice();
         if (waiting) {
           /* Refuse and say which pick is outstanding, as Add Set does. */
@@ -425,9 +419,9 @@
             err.hidden = false;
           }
           var target = err || grp;
-          if (target && target.scrollIntoView) target.scrollIntoView({ block: "end" });
+          target?.scrollIntoView?.({ block: "end" });
           var firstRadio = grp && qs(grp, 'input[type="radio"]:not(:disabled)');
-          if (firstRadio) firstRadio.focus({ preventScroll: true });
+          firstRadio?.focus({ preventScroll: true });
           return;
         }
         var added = window.YLCart.addCustomBox({
@@ -579,7 +573,7 @@
           : ["quiz-vibe", "quiz-need", "quiz-intent"];
 
       var quizStepEls = () => {
-        return Array.from(quizSection.querySelectorAll(".quiz-step"));
+        return [...qsa(quizSection, ".quiz-step")];
       };
 
       /* The answer given to question `idx`, or null. No answer ships checked,
@@ -808,7 +802,7 @@
         var hasPriceSpread = v.options.some((o) => (Number(o?.priceDelta) || 0) !== 0);
         var pills = v.options
           .map((o, i) => {
-            var delta = Number(o.priceDelta) || 0;
+            var delta = +o.priceDelta || 0;
             var id = "quizRecVariant" + i;
             return (
               '<label class="pdp-variant-option' +
@@ -969,11 +963,11 @@
         };
 
         var getRecPrice = (it) =>
-          typeof it.price === "number"
+          typeof it.price == "number"
             ? it.price
-            : typeof it.bundlePrice === "number"
+            : typeof it.bundlePrice == "number"
               ? it.bundlePrice
-              : typeof it.regularPrice === "number"
+              : typeof it.regularPrice == "number"
                 ? it.regularPrice
                 : isArr(it.productIds)
                   ? bundlePriceFor(
@@ -1015,7 +1009,7 @@
           var isGiftCardMatch = isCardItem(match);
           var bundleVariantMembers =
             match.isBundle && isArr(match.productIds)
-              ? match.productIds.filter((pid) => pMap.get(pid)?.variants?.options?.length > 1)
+              ? match.productIds.filter((pid) => pMap.get(pid)?.variants?.options?.length > 0)
               : [];
           var needsChoice = !isGiftCardMatch && quizNeedsChoice(match);
           var addAttrs =
@@ -1030,7 +1024,7 @@
             '" data-item-description="' +
             attrEsc(match.blurb || "") +
             '"' +
-            (typeof match.stock === "number" && match.stock > 0
+            (typeof match.stock == "number" && match.stock > 0
               ? ' data-item-max-quantity="' + match.stock + '"'
               : "");
           var recCtaHtml = isGiftCardMatch
@@ -1127,14 +1121,14 @@
              it recommended is the whole point -- it says which answers the quiz
              is really steering people toward. The answers themselves are not
              reported. */
-          if (typeof window.plausible === "function") {
+          if (window.plausible) {
             window.plausible("Quiz Completed", {
               props: { result: match?.id || "unknown" }
             });
           }
 
           var retakeBtn = byId("quizRetakeBtn");
-          if (retakeBtn) on(retakeBtn, "click", resetQuiz);
+          retakeBtn && on(retakeBtn, "click", resetQuiz);
         }
       };
 
@@ -1148,14 +1142,14 @@
     };
 
     return {
-      initCustomBox: initCustomBox,
-      rankQuizItems: rankQuizItems,
-      initApothecaryQuiz: initApothecaryQuiz
+      initCustomBox,
+      rankQuizItems,
+      initApothecaryQuiz
     };
-  }
+  };
 
   /* Reads a shared cart link (?cart=) for cart.js, which owns the helpers. */
-  function sharedCart({
+  var sharedCart = ({
     GIFT_CARD_ID,
     normalizeBundleVariants,
     bundleVariantMembersFor,
@@ -1163,8 +1157,8 @@
     clampQty,
     isUnavailableProduct,
     resolveBoxChoices
-  }) {
-    function parsePairs(str, strict) {
+  }) => {
+    var parsePairs = (str, strict) => {
       var ids = [];
       var picked = {};
       if (str.charAt(0) !== "~") return strict ? null : { ids, picked };
@@ -1186,10 +1180,10 @@
         if (pid && label) picked[pid] = label;
       }
       return { ids, picked };
-    }
+    };
 
     /* Parse a compact shared cart query parameter string and validate against catalog. */
-    function parseSharedCartParam(cartStr, catalog) {
+    var parseSharedCartParam = (cartStr, catalog) => {
       if (!cartStr || typeof cartStr !== "string") return [];
       var cat = catalog;
       var pMap = new Map();
@@ -1308,12 +1302,12 @@
       items.lostDetails = lostDetails;
       items.lost = lostDetails.length;
       return items;
-    }
+    };
 
     /* A build-your-own box: "~id=Scent|id=" in the order it was packed, held
        to the rules the builder and the Worker keep. Null if it cannot be
        rebuilt exactly. */
-    function sharedBox(field, rawQty, cat) {
+    var sharedBox = (field, rawQty, cat) => {
       var cfg = cat.shop && cat.shop.customBox;
       var parsed = cfg && parsePairs(field, true);
       if (!parsed) return null;
@@ -1329,7 +1323,7 @@
         var p = cat.products.find((x) => x?.id === id);
         if (!p || id === GIFT_CARD_ID || isUnavailableProduct(p)) return null;
         if (cats.length && !cats.includes(p.category)) return null;
-        sum += Math.max(0, (Number(p.price) || 0) + optionDelta(p, pickedChoices[String(id)]));
+        sum += Math.max(0, (+p.price || 0) + optionDelta(p, pickedChoices[String(id)]));
         return p;
       });
       if (members.includes(null)) return null;
@@ -1345,9 +1339,9 @@
       };
       if (choices.choices) line.bundleVariants = choices.choices;
       return line;
-    }
+    };
     return parseSharedCartParam;
-  }
+  };
 
   root.YL_SHOP_TOOLS = shopTools;
   root.YL_SHARED_CART = sharedCart;

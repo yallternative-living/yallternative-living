@@ -11,7 +11,7 @@
 **Status: live in production.** The bindings are live in `workers/wrangler.toml`
 (D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
 hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
-and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema (`SCHEMA_VERSION = 18`, 26 tables) in
+and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema in
 `workers/schema.sql` is applied automatically by `workers/state/migrations.js`
 (see [`workers/state/README.md`](../workers/state/README.md) for the current
 schema version, table count, and module inventory). Gift cards, the Stripe and
@@ -566,15 +566,13 @@ architecture context:
   `yallternative-state` (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
   region `WNAM`), with `workers/schema.sql` applied automatically at first
   request by `workers/state/migrations.js` (see
-  [`workers/state/README.md`](../workers/state/README.md) for the current
-  schema version and table inventory).
+  [`workers/state/README.md`](../workers/state/README.md) for the authoritative
+  schema version, table inventory, and per-module storage contracts).
 - **Stripe → Developers → Webhooks.** Point the endpoint at
-  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to all five
-  events: `checkout.session.completed`,
-  `checkout.session.async_payment_succeeded`,
-  `checkout.session.async_payment_failed`, `checkout.session.expired`, and
-  `charge.refunded` (see `workers/README.md` step 4 for each event's role and
-  why the Netlify proxy must pass the raw body unchanged).
+  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to the
+  active Stripe events listed in `workers/README.md` step 4
+  (`checkout.session.*`, `charge.refunded`, `payment_intent.*`, and
+  `charge.dispute.*`).
 - **Cloudflare → the Worker → Settings → Bindings.** Confirm `GIFT_CARD_LEDGER`,
   `RATE_LIMIT_COUNTER` and `STATE_DB` appear on the deployed Worker.
 - **Cloudflare → Workers & Pages → the Worker → Settings → Domains & Routes.**

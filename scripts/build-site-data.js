@@ -9372,7 +9372,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       price +
       '" data-variant-name="' +
       escapeHtml(vName) +
-      '" aria-label="Select variant">\n' +
+      '">\n' +
       '            <span class="pdp-sticky-variant-trigger-text">' +
       escapeHtml(vName) +
       ': <strong class="pdp-sticky-variant-value">' +
@@ -9978,6 +9978,12 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
       '            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
       "          </div>\n" +
+      '          <div class="field">\n' +
+      '            <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
+      '            <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">\n' +
+      '            <p class="muted" id="giftDeliverOnNote" style="font-size: 0.8rem; margin: 6px 0 0;">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>\n' +
+      '            <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>\n' +
+      "          </div>\n" +
       "        </div>\n" +
       '        <div class="pdp-actions gift-card-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-add-item"\n' +
@@ -9999,12 +10005,15 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            data-item-custom3-value=""\n' +
       '            data-item-custom4-name="Message"\n' +
       '            data-item-custom4-required="false"\n' +
-      '            data-item-custom4-value="">\n' +
+      '            data-item-custom4-value=""\n' +
+      '            data-item-custom5-name="Send On"\n' +
+      '            data-item-custom5-required="false"\n' +
+      '            data-item-custom5-value="">\n' +
       '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
       '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
       "          </button>\n" +
       "        </div>\n" +
-      '        <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>\n'
+      '        <p class="pdp-express muted">Delivered by email within minutes of checkout, or scheduled for a future date at 9:00 AM ET. Never expires.</p>\n'
     );
   }
   const pdpCompareBtn =

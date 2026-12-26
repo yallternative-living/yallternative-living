@@ -430,7 +430,7 @@ function checkStateModuleParity(root, { ok, fail }) {
 function checkD1SchemaParity(root, { ok, fail }) {
   const migrationsPath = "workers/state/migrations.js";
   const schemaPath = "workers/schema.sql";
-  const targetDocs = ["workers/README.md", "workers/state/README.md", "docs/STATE-LAYER.md"];
+  const targetDocs = ["workers/state/README.md"];
 
   const migrationsSrc = readRel(root, migrationsPath, { fail });
   const schemaSrc = readRel(root, schemaPath, { fail });

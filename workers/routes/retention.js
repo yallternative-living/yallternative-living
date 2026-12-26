@@ -58,6 +58,7 @@ import {
 } from "./retention-emails.js";
 import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
 import { emailP, renderEmailShell } from "./email-shell.js";
+import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
 export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
@@ -71,15 +72,25 @@ export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
  *
  * @returns {Promise<{data: object, isForm: boolean}>}
  */
-async function readBody(request) {
+function isFormContentType(request) {
   const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-  if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
-    const form = await request.formData();
+  return type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data");
+}
+
+async function readBody(request) {
+  const isForm = isFormContentType(request);
+  const bounded = await readBoundedRequest(
+    request,
+    MAX_TEXT_FORM_BYTES,
+    "Request body is too large."
+  );
+  if (isForm) {
+    const form = await bounded.formData();
     const data = {};
     for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
     return { data, isForm: true };
   }
-  return { data: await readJson(request), isForm: false };
+  return { data: await readJson(bounded), isForm: false };
 }
 
 async function limited(request, env, key, limit) {
@@ -585,8 +596,9 @@ function newsletterPage(ok, message, status, siteOrigin) {
  * response.
  */
 export async function handleNewsletterSignup(request, env, origin) {
-  const { data, isForm } = await readBody(request);
   const config = retentionConfig(env);
+  let data;
+  let isForm = isFormContentType(request);
 
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
@@ -598,6 +610,13 @@ export async function handleNewsletterSignup(request, env, origin) {
         : (payload && payload.error) || "That didn't go through. Please try again.";
     return newsletterPage(ok, message, status, config.siteOrigin);
   };
+
+  try {
+    ({ data, isForm } = await readBody(request));
+  } catch (err) {
+    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
+    throw err;
+  }
 
   if (typeof data.footer_website === "string" && data.footer_website.trim()) {
     return done({ error: "Submission rejected." }, 400);
@@ -730,7 +749,20 @@ export async function handleKitWebhook(request, env, origin) {
     return json({ error: "Not found" }, 404, origin, env);
   }
 
-  const rawBody = await request.text();
+  let rawBody;
+  try {
+    const bounded = await readBoundedRequest(
+      request,
+      MAX_TEXT_FORM_BYTES,
+      "Request body is too large."
+    );
+    rawBody = await bounded.text();
+  } catch (err) {
+    if (err instanceof ClientError) {
+      return json({ error: err.message }, err.status || 413, origin, env);
+    }
+    throw err;
+  }
   if (!(await verifyKitWebhookAuth(request, rawBody, secret))) {
     return json({ error: "Invalid webhook signature." }, 401, origin, env);
   }
@@ -853,8 +885,9 @@ function birthdayPage(ok, message, status, siteOrigin) {
  * JavaScript off; a form post gets a small HTML page back (birthdayPage).
  */
 export async function handleBirthdayClub(request, env, origin) {
-  const { data, isForm } = await readBody(request);
   const config = retentionConfig(env);
+  let data;
+  let isForm = isFormContentType(request);
 
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
@@ -866,6 +899,13 @@ export async function handleBirthdayClub(request, env, origin) {
         : (payload && payload.error) || "That didn't save. Please try again.";
     return birthdayPage(ok, message, status, config.siteOrigin);
   };
+
+  try {
+    ({ data, isForm } = await readBody(request));
+  } catch (err) {
+    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
+    throw err;
+  }
 
   // Same silent honeypot the restock route uses: a bot that can tell it was
   // caught is a bot that stops filling the field in.

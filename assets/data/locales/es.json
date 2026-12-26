@@ -902,7 +902,7 @@
     "gift.configureCard": "Configurar tarjeta",
     "gift.custom": "Personalizado",
     "gift.customAmountRange": "Monto personalizado ($10 - $500)",
-    "gift.deliveredByEmail": "Se entrega por correo electrónico a los pocos minutos del pago. Nunca vence.",
+    "gift.deliveredByEmail": "Se entrega por correo electrónico a los pocos minutos del pago o se programa para una fecha futura a las 9:00 a. m. ET. Nunca vence.",
     "gift.digitalDeliveryExpiration": "Entrega digital y vencimiento",
     "gift.digitalGiftCards": "Tarjetas de regalo digitales",
     "gift.enterCodePrefix": "Ingresa el código del correo de tu regalo (",
@@ -1494,7 +1494,6 @@
     "shop.salvesBalms": "Ungüentos y bálsamos",
     "shop.searchPlaceholder": "Buscar",
     "shop.searchProducts": "Buscar productos",
-    "shop.selectVariant": "Selecciona una variante",
     "shop.sensitiveSafe": "Apto para piel sensible",
     "shop.shippingReturnsNote": "Se envía desde Landrum, SC (por ahora solo a EE. UU.). Los ungüentos, exfoliantes y sales de baño abiertos son venta final por motivos de higiene. La ropa sin usar y los artículos sellados se pueden cambiar. ¿Algo llegó mal o dañado?",
     "shop.sizes": "Tamaños",
@@ -1827,7 +1826,6 @@
     "gift.remainingZero": "Este código de regalo tiene un saldo restante de $0.",
     "gift.badFormat": "Ese código no parece correcto. Debe tener el formato YALL-XXXX-XXXX-XXXX (los guiones son opcionales).",
     "gift.notFound": "No encontramos una tarjeta de regalo con ese código. Revisa el código en tu correo de regalo e inténtalo de nuevo.",
-    "gift.networkError": "Error de red al consultar el saldo. Inténtalo de nuevo.",
-    "welcome.invalidLink": "Ese enlace de bienvenida ya no es válido. Ingresa tu correo electrónico abajo."
+    "gift.networkError": "Error de red al consultar el saldo. Inténtalo de nuevo."
   }
 }

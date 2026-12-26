@@ -902,7 +902,7 @@
     "gift.configureCard": "Configure Card",
     "gift.custom": "Custom",
     "gift.customAmountRange": "Custom Amount ($10 - $500)",
-    "gift.deliveredByEmail": "Delivered by email within minutes of checkout. Never expires.",
+    "gift.deliveredByEmail": "Delivered by email within minutes of checkout, or scheduled for a future date at 9:00 AM ET. Never expires.",
     "gift.digitalDeliveryExpiration": "Digital Delivery & Expiration",
     "gift.digitalGiftCards": "Digital Gift Cards",
     "gift.enterCodePrefix": "Enter the code from your gift email (",
@@ -1494,7 +1494,6 @@
     "shop.salvesBalms": "Salves & Balms",
     "shop.searchPlaceholder": "Search",
     "shop.searchProducts": "Search products",
-    "shop.selectVariant": "Select variant",
     "shop.sensitiveSafe": "Sensitive Safe",
     "shop.shippingReturnsNote": "Ships from Landrum, SC (US only for now). Opened salves, scrubs, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged. Anything arrive wrong or damaged?",
     "shop.sizes": "Sizes",
@@ -1827,7 +1826,6 @@
     "gift.remainingZero": "This gift code has a remaining balance of $0.",
     "gift.badFormat": "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional).",
     "gift.notFound": "We couldn't find a gift card with that code. Check the code in your gift email and try again.",
-    "gift.networkError": "Network error checking balance. Please try again.",
-    "welcome.invalidLink": "That welcome link is not valid any more. Enter your email below."
+    "gift.networkError": "Network error checking balance. Please try again."
   }
 }

@@ -250,8 +250,8 @@ function makeFakeElement(id) {
   );
   eq(
     pendingTokenRun.els.welcomeCodeStatus.textContent,
-    esPhrases["welcome.gettingIt"],
-    "welcome.js claimWithToken loading state uses Spanish welcome.gettingIt"
+    esPhrases["welcome.loadingCode"],
+    "welcome.js claimWithToken loading state uses Spanish welcome.loadingCode"
   );
   resolvePending({ ok: false, status: 429, json: () => Promise.resolve({}) });
   await new Promise((r) => setImmediate(r));
@@ -279,14 +279,14 @@ function makeFakeElement(id) {
   await new Promise((r) => setImmediate(r));
   eq(
     netErrTokenRun.els.welcomeCodeStatus.textContent,
-    enPhrases["welcome.down"],
+    enPhrases["welcome.tokenDown"],
     "welcome.js claimWithToken network error starts in English"
   );
   netErrTokenRun.win.YL_T = makeEsTranslator();
   netErrTokenRun.doc.dispatch("yl-language-changed");
   eq(
     netErrTokenRun.els.welcomeCodeStatus.textContent,
-    esPhrases["welcome.down"],
+    esPhrases["welcome.tokenDown"],
     "welcome.js claimWithToken network error updates to Spanish on yl-language-changed"
   );
 
@@ -397,6 +397,7 @@ function makeFakeElement(id) {
   // ---------------------------------------------------------------------------
   const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+  const promoBannerSrc = fs.readFileSync(path.join(ROOT, "assets/js/promo-banner.js"), "utf8");
   const shopToolsSrc = fs.readFileSync(path.join(ROOT, "assets/js/shop-tools.js"), "utf8");
 
   assert(
@@ -411,9 +412,9 @@ function makeFakeElement(id) {
   );
   assert(
     cartSrc.includes('"tpl.sharedCartLoadedOne"') &&
-      cartSrc.includes('"tpl.promoSaved"') &&
-      cartSrc.includes('"tpl.promoAppliedSimple"'),
-    "cart.js routes shared-cart and promo notices through tr()"
+      promoBannerSrc.includes('"tpl.promoSaved"') &&
+      promoBannerSrc.includes('"tpl.promoAppliedSimple"'),
+    "cart.js and promo-banner.js route shared-cart and promo notices through tr()"
   );
   assert(
     shopToolsSrc.includes("i18nVarsAttr({ picks: selectedLabels })"),

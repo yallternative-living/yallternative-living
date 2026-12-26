@@ -248,12 +248,14 @@ await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 
 Applies `workers/schema.sql` (`SCHEMA_VERSION = 18`, 26 tables, transcribed into
 `SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
-files at runtime). Guarded twice: a `schema_version` row and an isolate-level
-memo, so the steady state is zero queries. Every statement is
-`CREATE … IF NOT EXISTS`. `scripts/worker-state.test.js` fails if `schema.sql`
-and `SCHEMA_STATEMENTS` ever declare different tables or indexes, or if this
-README falls out of sync with `SCHEMA_VERSION`, `workers/schema.sql`, or
-`workers/state/`.
+files at runtime). This includes the two route-owned D1 tables (`adverse_events`
+from `workers/routes/safety-report.js` and `market_alert_subscribers` from
+`workers/routes/market-alerts.js`) alongside the state-module tables above.
+Guarded twice: a `schema_version` row and an isolate-level memo, so the steady
+state is zero queries. Every statement is `CREATE … IF NOT EXISTS`.
+`scripts/worker-state.test.js` fails if `schema.sql` and `SCHEMA_STATEMENTS`
+ever declare different tables or indexes, or if this README falls out of sync
+with `SCHEMA_VERSION`, `workers/schema.sql`, or `workers/state/`.
 
 ---
 

@@ -830,6 +830,23 @@
           "Enter a page path or URL (e.g. events.html), or leave the field blank."
         )
       );
+    } else if (
+      typeof seasonalNotice.link === "string" &&
+      seasonalNotice.link.trim() &&
+      /^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(
+        seasonalNotice.link.replace(/[\0- \x7f]+/g, "")
+      )
+    ) {
+      issues.push(
+        makeIssue(
+          "seasonal-notice-link-scheme",
+          "error",
+          "Notice link (optional)",
+          "site.seasonalNotice.link",
+          "site.seasonalNotice.link uses an unsafe URL scheme.",
+          "Use a relative page path (e.g. events.html) or an https:// URL."
+        )
+      );
     }
     return issues;
   }

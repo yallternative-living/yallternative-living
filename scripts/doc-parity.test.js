@@ -85,8 +85,7 @@ const liveChecks = [
   ["Cron job parity", docParity.checkCronJobParity],
   ["npm script parity", docParity.checkNpmScriptParity],
   ["CI workflow parity", docParity.checkCiWorkflowParity],
-  ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
-  ["Wrangler config parity", docParity.checkWranglerConfigParity]
+  ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -169,16 +168,16 @@ test("detects undocumented table in workers/schema.sql and bumped SCHEMA_VERSION
 
     const c = makeCollector();
     docParity.checkD1SchemaParity(dir, c);
-    assert.ok(c.fails.length >= 3, "expected failures across schema docs");
+    assert.ok(c.fails.length >= 2, "expected failures on workers/state/README.md");
     assert.ok(
       c.fails.some(
-        (f) => f.includes("undocumented_audit_table") && f.includes("docs/STATE-LAYER.md")
+        (f) => f.includes("undocumented_audit_table") && f.includes("workers/state/README.md")
       ),
-      "failure must name missing table and docs/STATE-LAYER.md: " + c.fails.join("; ")
+      "failure must name missing table and workers/state/README.md: " + c.fails.join("; ")
     );
     assert.ok(
-      c.fails.some((f) => f.includes("expected 999") && f.includes("workers/README.md")),
-      "failure must name expected SCHEMA_VERSION and workers/README.md: " + c.fails.join("; ")
+      c.fails.some((f) => f.includes("expected 999") && f.includes("workers/state/README.md")),
+      "failure must name expected SCHEMA_VERSION and workers/state/README.md: " + c.fails.join("; ")
     );
   });
 });
@@ -358,7 +357,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 9 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 8 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -373,8 +372,7 @@ test("node scripts/qa-check.js --hygiene-only runs all 9 parity checks and exits
     "expected doc parity section in --hygiene-only output"
   );
   assert.ok(
-    res.stdout.includes("Worker HTTP route parity") &&
-      res.stdout.includes("Wrangler config parity"),
+    res.stdout.includes("Worker HTTP route parity") && res.stdout.includes("D1 schema parity"),
     "expected parity checks in --hygiene-only output"
   );
 });

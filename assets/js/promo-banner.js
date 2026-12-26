@@ -297,7 +297,11 @@
       ctx.showNotice(
         buying
           ? ctx.promoGiftCardPurchaseNotice()
-          : "Promo code " + code + " saved — applies when you add an item."
+          : ctx.tr(
+              "tpl.promoSaved",
+              { code: code },
+              "Promo code " + code + " saved — applies when you add an item."
+            )
       );
       return Promise.resolve(false);
     }
@@ -312,10 +316,17 @@
         if (ctx.applyPromoCode(data)) {
           var off = ctx.promoDiscountFor(s.appliedPromo, ctx.subtotal(s.items));
           ctx.showNotice(
-            "Promo code " +
-              s.appliedPromo.code +
-              " applied" +
-              (off > 0 ? " (" + formatMoney(off) + " off)." : ".")
+            off > 0
+              ? ctx.tr(
+                  "tpl.promoApplied",
+                  { code: s.appliedPromo.code, amount: formatMoney(off) },
+                  "Promo code " + s.appliedPromo.code + " applied (" + formatMoney(off) + " off)"
+                )
+              : ctx.tr(
+                  "tpl.promoAppliedSimple",
+                  { code: s.appliedPromo.code },
+                  "Promo code " + s.appliedPromo.code + " applied."
+                )
           );
           return true;
         }

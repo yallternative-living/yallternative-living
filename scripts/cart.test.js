@@ -2452,7 +2452,7 @@ assert(
       "Seasonal notice renders configured text"
     );
     assert(
-      seasonalEl.innerHTML.includes('href="events.html"'),
+      seasonalEl.innerHTML.includes('href="/events.html"'),
       "Seasonal notice renders link when provided"
     );
     assert(

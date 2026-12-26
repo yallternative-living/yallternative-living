@@ -1,4 +1,5 @@
 {
+  "note": "sha1-10 of each English value at the moment all five translations were authored against it. scripts/build-site-data.js fails the build when an English value drifts away from its recorded digest, so a copy edit can never leave five stale translations behind reporting green. Regenerate with: node scripts/extract-i18n-strings.js --record-basis",
   "basis": {
     "announcement.region": "1a7aca35de",
     "announcement.regionPlural": "38aa988189",
@@ -904,7 +905,7 @@
     "gift.configureCard": "ee1633aeb3",
     "gift.custom": "081ae3fdc4",
     "gift.customAmountRange": "3f0548ce62",
-    "gift.deliveredByEmail": "eb8dbd0aac",
+    "gift.deliveredByEmail": "1ea46124b7",
     "gift.digitalDeliveryExpiration": "667daff3e6",
     "gift.digitalGiftCards": "98be1f03d1",
     "gift.enterCode": "ac43f4bdd5",
@@ -1515,7 +1516,6 @@
     "shop.salvesBalms": "22c66f96da",
     "shop.searchPlaceholder": "bce0641417",
     "shop.searchProducts": "4412bfe59c",
-    "shop.selectVariant": "3785e871dc",
     "shop.sensitiveSafe": "549edd38e1",
     "shop.shippingReturnsNote": "ea15912838",
     "shop.sizes": "96de489fe3",
@@ -1823,6 +1823,5 @@
     "wish.storageNote": "d67bb3c9ff",
     "wish.title": "86b1d5bd0a",
     "wish.viewCartCheckout": "3cc8c1d0e9"
-  },
-  "note": "sha1-10 of each English value at the moment all five translations were authored against it. scripts/build-site-data.js fails the build when an English value drifts away from its recorded digest, so a copy edit can never leave five stale translations behind reporting green. Regenerate with: node scripts/extract-i18n-strings.js --record-basis"
+  }
 }
