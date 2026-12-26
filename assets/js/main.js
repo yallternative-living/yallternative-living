@@ -2088,14 +2088,19 @@
      can legitimately be: instagram.com. Anything else is dropped. */
 
   /**
-   * Accepts a permalink only when it is an https Instagram URL.
+   * Accepts a permalink only when it is an https Instagram post/reel/tv URL.
+   * Rejects profile-root URLs (e.g. https://www.instagram.com/yallternativeliving).
    * @param {?string} url Candidate permalink from the feed.
-   * @return {string} The URL, or empty string when it is not on instagram.com.
+   * @return {string} The URL, or empty string when it is not an individual Instagram post URL.
    */
   function instagramPermalink(url) {
     var cleaned = safeLinkUrl(url);
     if (!cleaned) return "";
-    return /^https:\/\/(?:www\.)?instagram\.com\//i.test(cleaned) ? cleaned : "";
+    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
+      cleaned
+    )
+      ? cleaned
+      : "";
   }
 
   /* ---------- shared: only allow an image path into src= ----------
@@ -11180,23 +11185,42 @@
               attrEsc(post.productName) +
               "</a>";
           }
-          var postLink = safeUrl(post.url);
+          var postLink = instagramPermalink(post.url);
           var postHandle = post.handle || "@yallternativeliving";
-          var linkHtml = postLink
-            ? '<a href="' +
+          var linkHtml = "";
+          if (postLink) {
+            linkHtml =
+              '<a href="' +
               attrEsc(postLink) +
               '" target="_blank" rel="noopener noreferrer" class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span><span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="' +
               i18nVarsAttr({ handle: postHandle }) +
               '"> by ' +
               attrEsc(postHandle) +
-              " (opens in new tab)</span></a>"
-            : "";
+              " (opens in new tab)</span></a>";
+          } else if (post.productId && post.productName) {
+            linkHtml =
+              '<a href="shop.html#' +
+              attrEsc(post.productId) +
+              '" class="ugc-product-link">Shop ' +
+              attrEsc(post.productName) +
+              ' <span aria-hidden="true">&#8594;</span></a>';
+          }
 
-          var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
-          var badgeLabel = isReel ? "Reel" : post.badge || "Instagram";
-          var badgeIcon = isReel
-            ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
-            : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
+          var badgeHtml = "";
+          if (postLink) {
+            var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
+            var badgeLabel = isReel ? "Reel" : post.badge || "Instagram";
+            var badgeIcon = isReel
+              ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
+              : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
+            badgeHtml =
+              '    <div class="ugc-media-badge">' +
+              badgeIcon +
+              "      <span>" +
+              attrEsc(badgeLabel) +
+              "</span>" +
+              "    </div>";
+          }
 
           return (
             /* A <div>, not an <article>: role="listitem" is not a valid role
@@ -11210,12 +11234,7 @@
             '" alt="' +
             attrEsc(altText) +
             '" loading="lazy" decoding="async" width="400" height="400">' +
-            '    <div class="ugc-media-badge">' +
-            badgeIcon +
-            "      <span>" +
-            attrEsc(badgeLabel) +
-            "</span>" +
-            "    </div>" +
+            badgeHtml +
             productTagHtml +
             "  </div>" +
             '  <div class="ugc-card-body">' +
@@ -16670,6 +16689,7 @@
       initPdpRitualSection: initPdpRitualSection,
       initPdpStickyBar: initPdpStickyBar,
       announcementBar: announcementBar,
+      instagramPermalink: instagramPermalink,
       shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
       renderUgcFeed: renderUgcFeed,
       initApothecaryQuiz: shopTools.initApothecaryQuiz,

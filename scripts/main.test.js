@@ -5091,6 +5091,124 @@ eq(
     "renderUgcFeed: .ugc-post-link includes translated sr-only context with handle and new-tab notice"
   );
 
+  // 5b. Permalink gating: only individual /p/, /reel/, and /tv/ Instagram
+  //     permalinks earn a View Post link and Instagram/Reel badge. Profile-root
+  //     URLs and empty URLs omit both and render a Shop <product> footer link
+  //     when product metadata is present (or no footer link when absent).
+  eq(
+    main.instagramPermalink("https://www.instagram.com/yallternativeliving"),
+    "",
+    "instagramPermalink: rejects Instagram profile root URL"
+  );
+  eq(
+    main.instagramPermalink("https://instagram.com/yallternativeliving/"),
+    "",
+    "instagramPermalink: rejects trailing-slash profile root URL"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/p/"),
+    "",
+    "instagramPermalink: rejects /p/ without a shortcode"
+  );
+  eq(
+    main.instagramPermalink("http://www.instagram.com/p/abc123"),
+    "",
+    "instagramPermalink: rejects non-https Instagram post URL"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/p/DF12345/"),
+    "https://www.instagram.com/p/DF12345/",
+    "instagramPermalink: accepts https /p/ post permalink"
+  );
+  eq(
+    main.instagramPermalink("https://instagram.com/reel/DF99999?igsh=abc"),
+    "https://instagram.com/reel/DF99999?igsh=abc",
+    "instagramPermalink: accepts https /reel/ post permalink with query"
+  );
+  eq(
+    main.instagramPermalink("https://www.instagram.com/tv/XYZ_12-3/"),
+    "https://www.instagram.com/tv/XYZ_12-3/",
+    "instagramPermalink: accepts https /tv/ post permalink"
+  );
+
+  const prevContent = window.YL_CONTENT;
+  const prevSocialFeed = window.YL_SOCIAL_FEED;
+  const gateGrid = createMockElement("div");
+  const gateSection = createMockElement("section");
+  gateSection.style = { display: "none" };
+  window.YL_CONTENT = { site: { enableSocialFeed: true, instagramFeedId: "" } };
+  window.YL_SOCIAL_FEED = {
+    posts: [
+      {
+        id: "profile-root-with-product",
+        image: "assets/img/shea-butter.jpg",
+        caption: "Spotlight with profile root URL",
+        handle: "@yallternativeliving",
+        productId: "shea-butter",
+        productName: "Lavender Shea Body Butter",
+        url: "https://www.instagram.com/yallternativeliving"
+      },
+      {
+        id: "empty-url-no-product",
+        image: "assets/img/backroad-soak.jpg",
+        caption: "Plain spotlight without product metadata",
+        handle: "@yallternativeliving",
+        url: ""
+      },
+      {
+        id: "real-post-permalink",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Real Instagram post",
+        handle: "@yallternativeliving",
+        url: "https://www.instagram.com/p/RealPost123/"
+      },
+      {
+        id: "real-reel-permalink",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Real Instagram reel",
+        handle: "@yallternativeliving",
+        isReel: true,
+        url: "https://instagram.com/reel/RealReel456/"
+      }
+    ]
+  };
+  main.renderUgcFeed(gateGrid, gateSection);
+  window.YL_CONTENT = prevContent;
+  window.YL_SOCIAL_FEED = prevSocialFeed;
+
+  eq(
+    gateGrid.innerHTML.split('class="ugc-post-link"').length - 1,
+    2,
+    "renderUgcFeed: only real /p/ and /reel/ permalinks render .ugc-post-link"
+  );
+  eq(
+    gateGrid.innerHTML.split('class="ugc-media-badge"').length - 1,
+    2,
+    "renderUgcFeed: only real /p/ and /reel/ permalinks render .ugc-media-badge"
+  );
+  eq(
+    gateGrid.innerHTML.includes("https://www.instagram.com/yallternativeliving"),
+    false,
+    "renderUgcFeed: profile-root URL is never emitted as a card link"
+  );
+  eq(
+    gateGrid.innerHTML.split('class="ugc-product-link"').length - 1,
+    1,
+    "renderUgcFeed: static card with product metadata renders one .ugc-product-link"
+  );
+  eq(
+    gateGrid.innerHTML.includes(
+      '<a href="shop.html#shea-butter" class="ugc-product-link">Shop Lavender Shea Body Butter <span aria-hidden="true">&#8594;</span></a>'
+    ),
+    true,
+    "renderUgcFeed: static spotlight footer link points to shop.html#<productId>"
+  );
+  eq(
+    gateGrid.innerHTML.includes("Plain spotlight without product metadata</p>  </div>"),
+    true,
+    "renderUgcFeed: static card without URL or product metadata renders cleanly with no empty footer link"
+  );
+
   // 6. Behold fetch guard: skip live requests on non-production hosts and
   //    under automated browsers (webdriver) so local previews, CI, and audits
   //    render the static fallback without consuming Behold monthly view quota.

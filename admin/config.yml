@@ -3357,4 +3357,12 @@ singletons:
             search_fields: ["name"]
             hint: "Optional product linked from this post."
           - { name: productName, label: "Product display name", widget: string, required: false, hint: "Text shown on the tag badge." }
-          - { name: url, label: "Instagram post link", widget: string, type: url, required: false, default: "https://www.instagram.com/yallternativeliving" }
+          - {
+              name: url,
+              label: "Instagram post link",
+              widget: string,
+              type: url,
+              required: false,
+              default: "",
+              hint: "Optional link to an individual Instagram /p/ or /reel/ post. Leave blank for product spotlights."
+            }
