@@ -1,40 +1,67 @@
 # Cloudflare Workers (checkout + CMS login + forms)
 
+> **Ownership boundary:** This file is the single source of truth for the
+> Worker's **HTTP route table, environment variables, secrets, and deployment
+> checklist**. For the 23 `workers/state/` module contracts see
+> [`workers/state/README.md`](./state/README.md); for system architecture,
+> design trade-offs, and free-plan budgets see
+> [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
+
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-the full suite of backend endpoints (including the four that originally migrated from
-Netlify Functions) now live behind the same router:
+all **32 active backend endpoints** (`/checkout` plus the 31 entries in `ROUTES`
+in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
+live behind the same router:
 
-| Route                         | What it does                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------- |
-| `POST /api/checkout`          | creates a Stripe Checkout Session; applies a gift card if one is sent               |
-| `POST /api/gift-card-balance` | `{code}` -> the balance on the ledger, rate-limited 10/min per IP                   |
-| `POST /api/promo-preview`     | `{code, items}` -> does this Stripe promotion code work, and for how much (5/min; never on a cart holding a gift card) |
-| `POST /api/stripe-webhook`    | Stripe events: issues cards, commits/releases holds, restores refunds               |
-| `POST /api/order-status`      | `{sessionId, email}` -> a real order, rate-limited 5/min per IP                     |
-| `POST /api/restock`           | `{email, product}` -> emails the shop                                               |
-| `POST /api/safety-report`     | a reaction report (MoCRA) -> a three-year D1 row + two emails                       |
-| `GET /api/gift-note`          | the owner's printable 4x6 gift note for an order (signed link from the order email) |
-| `POST /api/order-summary`     | `{sessionId}` -> the settled totals for the thank-you page                          |
-| `POST /api/unsubscribe`       | `?t=<token>` -> opts an address out of every marketing send                         |
-| `POST /api/welcome-code`      | `{email}` -> EMAILS a single-use Stripe Promotion Code to a new subscriber; the code is never in the response |
-| `POST /api/birthday-club`     | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
+| Route                                 | What it does                                                                        |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `POST /api/checkout`                  | creates a Stripe Checkout Session; validates prices server-side, reserves stock, and applies gift cards / promo codes |
+| `POST /api/express-checkout`          | server-authoritative backend for Stripe Express Checkout Element (`action: "quote"` or `"create"` PaymentIntent with stock/gift-card holds) |
+| `POST /api/gift-card-balance`         | `{code}` -> the balance on the ledger, rate-limited 10/min per IP                   |
+| `POST /api/promo-preview`             | `{code, items}` -> does this Stripe promotion code work, and for how much (5/min; supports stacking with gift cards) |
+| `POST /api/stripe-webhook`            | Stripe events: issues cards, commits/releases holds, restores refunds, credits points, books Umami revenue |
+| `POST /api/square-webhook`            | Square POS events (`payment.updated`, `order.updated`, `refund.updated`): syncs market sales and full refunds with the D1 inventory ledger |
+| `POST /api/order-status`              | `{sessionId, email}` -> a real order, rate-limited 5/min per IP                     |
+| `POST /api/order-summary`             | `{sessionId}` -> the settled totals for the thank-you page                          |
+| `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
+| `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
+| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
+| `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
+| `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
+| `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
+| `POST /api/market-alerts`             | `{email}` (JSON or form post) -> stores a market-date reminder subscriber with consent text in D1 |
+| `GET/POST /api/unsubscribe`           | `?t=<token>` -> opts an address out of every marketing send (GET renders a confirmation button, POST applies; RFC 8058 one-click) |
+| `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code to a new subscriber; the code is never in the response |
+| `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
-| `POST /api/loyalty-balance`   | `{email, token}` -> Alt-Points balance; the token is REQUIRED                       |
-| `POST /api/orders/request-link` | `{email}` -> emails a one-time order-history link; the SAME 200 for every address  |
-| `GET /api/orders?token=`      | the orders behind that link (newest 25) + points balance; burns the token           |
-| `GET /api/unfulfilled-orders` | the owner's dashboard: every `processing` order; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub: the token must be able to write the shop repo itself (a classic token scoped `public_repo`/`repo`, or a fine-grained token with Contents write) and its account must have push access; 30 GitHub checks/min shared across all callers (cached verdicts and malformed tokens are not counted), fails open |
-| `POST /api/fulfill-order`     | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
+| `POST /api/loyalty-balance`           | `{email, token}` -> Alt-Points balance; the signed token is REQUIRED                |
+| `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
+| `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
+| `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
+| `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
+| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
+| `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
+| `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
+| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
+| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |
+| `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
+| `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
+| `GET /api/merchant-feed.xml`          | Google Merchant Center RSS 2.0 product feed with per-variant items and live D1 availability |
 
-Everything else 404s as JSON. Every response is `Cache-Control: no-store`, and
-CORS is the apex + www allowlist with `Vary: Origin`. Snipcart is fully removed
-(see `docs/STRIPE-MIGRATION.md`), this Worker is what replaced it, and it needs
-to actually be deployed (with real Stripe keys) before checkout works.
+Everything else 404s as JSON. JSON API responses are `Cache-Control: no-store`
+(public feeds `/api/catalog.json` and `/api/merchant-feed.xml` send public cache
+headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
+`GET /api/birthday-club/confirm` render HTML), and CORS is the apex + www
+allowlist with `Vary: Origin`. Snipcart is fully removed (see
+`docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
-The handlers live in `workers/routes/`; the state they sit on, the gift-card
-ledger, the exactly-once webhook claim, the rate-limit counters, lives in
-`workers/state/`. `docs/STATE-LAYER.md` explains why that layer looks the way it
-does and what it costs on the free plan.
+The handlers live in `workers/routes/`; the 23 state modules they sit on live in
+`workers/state/` (see [`workers/state/README.md`](./state/README.md)). The D1
+database runs `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`
+(v15 added `shipped_at` and `delivery` columns to `orders` via additive
+`SCHEMA_ALTERS` on top of the 24 tables through v14; see
+`workers/state/migrations.js`). [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md)
+explains why that layer looks the way it does and what it costs on the free plan.
 
 **`netlify/functions/` no longer exists.** Its four handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
@@ -53,13 +80,15 @@ from Netlify. It's its own separate Worker in the top-level `cms-auth/` folder
 (see the section below). Optional to deploy: Savanna can also log in immediately
 with a token ("Sign in with Token") and set this up later.
 
-`submit-form.js` is still **optional**, the contact/review forms currently post
-to Formspree directly, and this Worker is only worth deploying if you want that
-mail coming from your own domain or you outgrow Formspree's free tier.
+`submit-form.js` is an **optional standalone Worker** kept for isolated form
+deployments. Production contact and review forms already post first-party to
+`POST /api/contact` and `POST /api/review` on `workers/checkout.js` (via
+`workers/routes/contact.js` and Resend), so `submit-form.js` does not need to be
+deployed for the live storefront.
 
-Both started as corrected versions of the drafts from `sota_research_2026.md`,
-which had real security bugs (wildcard CORS, unescaped email HTML, no quantity
-caps, no server-side price validation). See the header comment in each file.
+Both `checkout.js` and `submit-form.js` enforce strict origin allowlists, HTML
+escaping, quantity caps, and server-side price validation (see the header
+comment in each file).
 
 **One Stripe API version, one file.** It used to be one value copied into four
 files that read and wrote the same Stripe objects, so bumping it in one and not
@@ -180,7 +209,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers five paths now.
+   `/api/checkout`: the Worker answers all 32 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -337,10 +366,9 @@ Secret (never committed).
      ```
      Without it the limiter fails open (the form still works, unthrottled).
 4. On the form: add the Turnstile widget and POST the form data to the Worker
-   route. The live forms' Formspree field names (`_replyto`, `_gotcha`) are
-   accepted as they are, so only each form's `action` changes. The `/api/*`
-   proxy in `netlify.toml` goes to the checkout Worker, so either give this
-   Worker its own rule ahead of it (generated by
+   route. Legacy `_replyto` and `_gotcha` field names are accepted alongside
+   first-party fields. The `/api/*` proxy in `netlify.toml` goes to the checkout
+   Worker, so either give this Worker its own rule ahead of it (generated by
    `scripts/build-security-headers.js`) or allow its URL in the CSP
    `form-action` and `connect-src`.
 
@@ -356,27 +384,34 @@ costs two Resend sends. Rate limits, through `checkRateLimit`: 5 per 10 minutes
 per client IP, 3 per hour per recipient address (keyed by hash).
 `scripts/worker-submit-form.test.js` covers all of it.
 
-If you keep Formspree, you can ignore this file, it's only worth switching if
-you want form mail coming from your own domain, or you outgrow Formspree's free
-submission cap.
+Because production contact and review forms already run first-party on
+`checkout.js` (`POST /api/contact` and `POST /api/review`), you can ignore this
+standalone Worker unless you intentionally want form mail isolated on a separate
+Worker.
 
-## Turning the state layer on (do this in order)
+## State layer provisioning and configuration
 
-The Worker deploys from `workers/wrangler.toml` on every push to `main`
-(Workers Builds). That file now declares a D1 database whose `database_id` is a
-**placeholder**, so **`wrangler deploy` fails until step 1 is done**, which
-would mean the next urgent checkout fix silently never ships. Do step 1 before
-the next push.
+The production state layer is **live** in `workers/wrangler.toml`:
+`STATE_DB` is bound to `yallternative-state`
+(`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
+Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
+`workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
+applies `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`.
 
-### 1. Create the D1 database and paste its id
+### 1. D1 database (`STATE_DB`)
+
+Production already points at the live database above. If you ever recreate the
+database or stand up a new environment, run:
 
 ```bash
 npx wrangler d1 create yallternative-state
 # -> prints database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 ```
 
-Paste that id over `REPLACE_ME_WITH_THE_ID_FROM_WRANGLER_D1_CREATE` in
-`workers/wrangler.toml`, then load the schema:
+Update `database_id` under `[[d1_databases]]` in `workers/wrangler.toml` in the
+same commit (Workers Builds runs `wrangler deploy` on every push to `main`, and
+a non-existent `database_id` fails deployment), then optionally pre-load the
+schema:
 
 ```bash
 npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
@@ -523,8 +558,8 @@ and the codes are what customers actually type.
 
 | Var                         | Default                                                                      | What it does                                                                                                                                                                                              |
 | --------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STRIPE_WELCOME_COUPON_ID`  | unset                                                                        | Unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                              |
-| `STRIPE_BIRTHDAY_COUPON_ID` | unset                                                                        | Unset -> the birthday cron logs and mints nothing.                                                                                                                                                        |
+| `STRIPE_WELCOME_COUPON_ID`  | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                      |
+| `STRIPE_BIRTHDAY_COUPON_ID` | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                |
 | `STRIPE_LOYALTY_COUPON_ID`  | falls back to the birthday coupon                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                         |
 | `LOYALTY_REDEEM_THRESHOLD`  | `100`                                                                        | Points that trigger an automatic payout.                                                                                                                                                                  |
 | `LOYALTY_REWARD_CENTS`      | `500`                                                                        | What a payout is worth. Must match the coupon's own amount.                                                                                                                                               |
@@ -579,12 +614,17 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order: the webhook-claim sweep, the burned-token sweep,
-the email-queue sweep, the birthday club and the email-queue drain. Hourly
-rather than daily because the abandoned-checkout recovery mail wants to go out
-within the hour and because an hourly job retries itself; the birthday job is
-gated to 9am America/New_York and is idempotent per member per year, so 24 ticks
-a day still send exactly one birthday code.
+One hourly tick runs, in order: the daily-gated 90-day retention sweeps
+(`webhook_events`, `burned_tokens`, `analytics_sends`, known admin tokens,
+`order_emails`, `email_queue`, `square_sales`), the hourly `inventory_holds`
+sweep, Square POS reconciliation, the ship-notice sweep, the birthday club,
+restock alerts, low-stock check, order digest, market reminders, monthly
+reaction export, and the email-queue drain (see `steps` in `workers/checkout.js`).
+Hourly rather than daily because the abandoned-checkout recovery mail and stale
+inventory-hold releases want to run within the hour and because an hourly job
+retries itself; the birthday job is gated to 9am America/New_York and is
+idempotent per member per year, so 24 ticks a day still send exactly one
+birthday code.
 
 **Stripe webhook events.** The endpoint must be subscribed to
 `checkout.session.expired` as well as `checkout.session.completed`, that is
@@ -1045,10 +1085,11 @@ optional except the first:
 | `tracking_url`       | the carrier's tracking link, `https://…`  |
 | `shipped_at`         | free text, shown on the order-status page |
 
-Saving that does three things: order-status.html starts reading "Shipped" with
-a Track button (`state/stripe-orders.js`), the customer gets the ship notice
-(`routes/ship-notice.js`), and the post-purchase sequence is re-anchored on the
-real dispatch date instead of the assumed one (`routes/retention-emails.js`).
+Saving that does three things: `orders.html` (and `/api/order-status`) starts
+reading "Shipped" with a Track button (`state/stripe-orders.js`), the customer
+gets the ship notice (`routes/ship-notice.js`), and the post-purchase sequence
+is re-anchored on the real dispatch date instead of the assumed one
+(`routes/retention-emails.js`).
 
 Set the status and the tracking link in the SAME save if you can. Only the
 first save sends, the notice is recorded per order in `order_emails` so a
