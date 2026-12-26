@@ -22,8 +22,11 @@
 import { easternToday, ticketEntriesOf } from "./tickets.js";
 import { fetchCachedSiteResponse, responseServedAt } from "./site-fetch.js";
 
-/** Used when content.json is unreachable or has no value. Matches cart.js. */
+/** Used when content.json is unreachable or has no value. Matches storefront-utils.js. */
 export const DEFAULT_POINTS_PER_DOLLAR = 1;
+export const DEFAULT_LOYALTY_POINTS_NAME = "Alt-Points";
+export const DEFAULT_LOYALTY_POINTS_SINGULAR = "Alt-Point";
+export const DEFAULT_LOYALTY_BADGE_EMOJI = "★";
 
 export async function loadSiteJson(env, ctx, pathname) {
   const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
@@ -188,6 +191,69 @@ export async function loadSiteSettings(env, ctx) {
 }
 
 /**
+ * Normalizes CMS loyalty settings into a consistent contract matching
+ * `getLoyaltyConfig()` in `assets/js/storefront-utils.js`.
+ *
+ * Accepts either a raw `site` object from `content.json` (`enableLoyaltyPoints`,
+ * `loyaltyPointsName`, `loyaltyPointsSingular`, `loyaltyPointsPerDollar`,
+ * `loyaltyBadgeEmoji`) or an already-normalized config object.
+ *
+ * @param {object} [site]
+ * @returns {{enabled: boolean, name: string, singular: string, rate: number, emoji: string}}
+ */
+function cleanLoyaltyLabel(raw) {
+  if (typeof raw !== "string") return "";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : raw[i];
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+export function normalizeLoyaltyConfig(site) {
+  const s = site && typeof site === "object" ? site : {};
+  const rawName =
+    typeof s.loyaltyPointsName === "string"
+      ? s.loyaltyPointsName
+      : typeof s.name === "string"
+        ? s.name
+        : "";
+  const rawSingular =
+    typeof s.loyaltyPointsSingular === "string"
+      ? s.loyaltyPointsSingular
+      : typeof s.singular === "string"
+        ? s.singular
+        : "";
+  const rawEmoji =
+    typeof s.loyaltyBadgeEmoji === "string"
+      ? s.loyaltyBadgeEmoji
+      : typeof s.emoji === "string"
+        ? s.emoji
+        : "";
+  const rawRate = s.loyaltyPointsPerDollar !== undefined ? s.loyaltyPointsPerDollar : s.rate;
+  const parsedRate = Number(rawRate);
+  const rawEnabled = s.enableLoyaltyPoints !== undefined ? s.enableLoyaltyPoints : s.enabled;
+
+  return {
+    enabled: rawEnabled !== false,
+    name: cleanLoyaltyLabel(rawName) || DEFAULT_LOYALTY_POINTS_NAME,
+    singular: cleanLoyaltyLabel(rawSingular) || DEFAULT_LOYALTY_POINTS_SINGULAR,
+    rate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : DEFAULT_POINTS_PER_DOLLAR,
+    emoji: cleanLoyaltyLabel(rawEmoji) || DEFAULT_LOYALTY_BADGE_EMOJI
+  };
+}
+
+/**
+ * Loads and normalizes the loyalty configuration from `content.json`.
+ *
+ * @returns {Promise<{enabled: boolean, name: string, singular: string, rate: number, emoji: string}>}
+ */
+export async function loadLoyaltyConfig(env, ctx) {
+  return normalizeLoyaltyConfig(await loadSiteSettings(env, ctx));
+}
+
+/**
  * Points awarded per whole dollar spent. Reads `site.loyaltyPointsPerDollar`
  * (the CMS field at admin/config.yml, the same one the product-card badge and
  * the cart drawer read) and falls back to 1.
@@ -196,9 +262,8 @@ export async function loadSiteSettings(env, ctx) {
  * nothing", matching how assets/js/cart.js reads the same field.
  */
 export async function loadPointsPerDollar(env, ctx) {
-  const site = await loadSiteSettings(env, ctx);
-  const rate = Number(site.loyaltyPointsPerDollar);
-  return Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_POINTS_PER_DOLLAR;
+  const loyalty = await loadLoyaltyConfig(env, ctx);
+  return loyalty.rate;
 }
 
 /**

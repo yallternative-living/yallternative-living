@@ -51,8 +51,9 @@
  * ids are assigned by the build (ensureEventId) where a "-2" suffix is
  * allowed. A market's id is only ever rewritten to undo a duplicate.
  *
- * It also fills blank or copied ids on gift sets, categories, vibes and
- * reviews (stampListIds).
+ * It also fills blank or copied ids on reviews (stampListIds). Store Settings
+ * lists in assets/data/catalog-config.json are owned by
+ * scripts/stamp-catalog-config-ids.js.
  *
  * Run: node scripts/stamp-workshop-ids.js [--previous <events.json before the merge>]
  *      (exit 0, printing what it wrote; exit 1 on an ambiguous match)
@@ -63,7 +64,6 @@ const path = require("path");
 const { slugify, generateUniqueId } = require("./build-site-data.js");
 
 const EVENTS_PATH = path.join(__dirname, "../assets/data/events.json");
-const CATALOG_CONFIG_PATH = path.join(__dirname, "../assets/data/catalog-config.json");
 const REVIEWS_PATH = path.join(__dirname, "../assets/data/site-reviews.json");
 
 /** Today in America/New_York, YYYY-MM-DD -- the calendar's own day. */
@@ -400,26 +400,18 @@ function stampListIds(groups) {
   return written;
 }
 
-/** Runs stampListIds over the files the editor saves. */
+/** Runs stampListIds over site-reviews.json (catalog-config.json is owned by stamp-catalog-config-ids.js). */
 function stampCatalogFiles() {
   const written = [];
-  [
-    [
-      CATALOG_CONFIG_PATH,
-      (doc) => [
-        { list: doc.bundles, nameKey: "name", prefix: "bundle" },
-        { list: doc.categories, nameKey: "label", prefix: "category" },
-        { list: doc.concerns, nameKey: "name", prefix: "concern" }
-      ]
-    ],
-    [REVIEWS_PATH, (doc) => [{ list: doc.reviews, nameKey: "name", prefix: "review" }]]
-  ].forEach(([file, groupsOf]) => {
-    const doc = JSON.parse(fs.readFileSync(file, "utf8"));
-    const ids = stampListIds(groupsOf(doc));
-    if (!ids.length) return;
-    fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", "utf8");
-    written.push(...ids);
-  });
+  [[REVIEWS_PATH, (doc) => [{ list: doc.reviews, nameKey: "name", prefix: "review" }]]].forEach(
+    ([file, groupsOf]) => {
+      const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+      const ids = stampListIds(groupsOf(doc));
+      if (!ids.length) return;
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", "utf8");
+      written.push(...ids);
+    }
+  );
   return written;
 }
 

@@ -28,6 +28,7 @@ var { execSync } = require("child_process");
    NO Umami host is allow-listed precisely because these paths exist. */
 var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
+var { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
 var docParity = require("./lib/doc-parity.js");
@@ -612,21 +613,32 @@ else {
   }
 
   var imgSourceDir = path.join(ROOT, "assets/img");
-  var strayGeneratedInImg = fs.readdirSync(imgSourceDir).filter(function (f) {
-    if (/\.avif$/i.test(f)) return true;
-    if (/-(?:480|800|48|96|144|192)\.webp$/i.test(f)) return true;
-    if (/-(?:jpg|jpeg|png)(?:-(?:480|800|48|96|144|192))?\.webp$/i.test(f)) return true;
-    return false;
+  var imgSourceEntries = fs.readdirSync(imgSourceDir).filter(function (f) {
+    try {
+      return !fs.statSync(path.join(imgSourceDir, f)).isDirectory();
+    } catch (e) {
+      return true;
+    }
   });
-  if (!strayGeneratedInImg.length) {
-    ok("assets/img/ contains no generated .avif or width-variant .webp files");
-  } else {
-    strayGeneratedInImg.forEach(function (f) {
-      fail(
-        "generated variant inside assets/img/",
-        f + " (move/regenerate variants into assets/img-optimized/)"
+  var optimizeImages = require("./optimize-images.js");
+  var strayGeneratedInImg = [];
+  var strayCheckFailed = false;
+  try {
+    strayGeneratedInImg = optimizeImages.findStrayFilesInImgDir(imgSourceEntries, manifest);
+  } catch (err) {
+    strayCheckFailed = true;
+    fail("assets/img/ source classification", err.message);
+  }
+  if (!strayCheckFailed) {
+    if (!strayGeneratedInImg.length) {
+      ok(
+        "assets/img/ contains no stray .avif or unregistered .webp files (all .webp sources registered in manifest)"
       );
-    });
+    } else {
+      strayGeneratedInImg.forEach(function (item) {
+        fail("generated variant inside assets/img/", item.file + " (" + item.reason + ")");
+      });
+    }
   }
 
   var misplacedVariants = [];
@@ -2299,7 +2311,7 @@ section("Site FAQ (single source, no duplication)");
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -2329,20 +2341,22 @@ section("Site FAQ (single source, no duplication)");
     }
   }
 
-  // Visible prose freshness: pull every <h2>question</h2><p>answer</p>
-  // pair out of the FAQ:START/FAQ:END markers and compare to FAQ.
+  // Visible prose freshness: pull every <div class="reveal" id="faq-N">
+  // block out of the FAQ:START/FAQ:END markers and compare to FAQ.
   var markerMatch = faqHtml.match(/<!-- FAQ:START[\s\S]*?-->\n([\s\S]*?)\n\s*<!-- FAQ:END -->/);
   if (!markerMatch) {
     fail("faq.html FAQ:START/FAQ:END markers", "not found -- run npm run build-data");
   } else {
-    var itemRe = /<h2>([\s\S]*?)<\/h2>\s*<p>([\s\S]*?)<\/p>/g;
+    var itemRe =
+      /<div class="reveal" id="faq-\d+"[^>]*>\s*<h2>([\s\S]*?)<\/h2>\s*([\s\S]*?)\s*<\/div>/g;
     var m,
       visibleItems = [];
     while ((m = itemRe.exec(markerMatch[1]))) visibleItems.push({ q: m[1].trim(), a: m[2].trim() });
     var expectedItems = FAQ.map(function (item) {
-      var escAnswer = escapeHtml(item.answer);
-      var renderedAnswer = escAnswer.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-      return { q: escapeHtml(item.question), a: renderedAnswer };
+      return {
+        q: escapeHtml(item.question),
+        a: renderMarkdown(item.answer, { headingLevel: 3 })
+      };
     });
     if (JSON.stringify(visibleItems) === JSON.stringify(expectedItems)) {
       ok("faq.html visible FAQ prose matches products-data.js's faq array");
@@ -2721,13 +2735,29 @@ if (!fs.existsSync(configYmlPath)) {
       );
     }
 
-    var rasterTransform =
+    var mediaLibraryConfig =
       parsed &&
       parsed.media_libraries &&
       parsed.media_libraries.default &&
-      parsed.media_libraries.default.config &&
-      parsed.media_libraries.default.config.transformations &&
-      parsed.media_libraries.default.config.transformations.raster_image;
+      parsed.media_libraries.default.config;
+    var libraryAccept = mediaLibraryConfig && mediaLibraryConfig.accept;
+    if (libraryAccept === EXPECTED_ACCEPT) {
+      ok("CMS media_libraries.default.config enforces accept: " + EXPECTED_ACCEPT);
+    } else {
+      fail(
+        "admin/config.yml media_libraries",
+        'missing or mismatched accept under media_libraries.default.config (expected "' +
+          EXPECTED_ACCEPT +
+          '", got ' +
+          JSON.stringify(libraryAccept) +
+          ")"
+      );
+    }
+
+    var rasterTransform =
+      mediaLibraryConfig &&
+      mediaLibraryConfig.transformations &&
+      mediaLibraryConfig.transformations.raster_image;
     if (rasterTransform && rasterTransform.format === "webp") {
       ok(
         "CMS media_libraries enables browser-side raster_image -> webp conversion (HEIC/HEIF support)"
@@ -5290,12 +5320,7 @@ section("Square SKUs (register) each map to exactly one product");
   var squareEntries = []
     .concat(Array.isArray(squareCatalog.products) ? squareCatalog.products : [])
     .concat(Array.isArray(squareCatalog.bundles) ? squareCatalog.bundles : []);
-  var normSku = function (v) {
-    return String(v == null ? "" : v)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ");
-  };
+  var normSku = cmsRules.normalizeSquareSku;
   var idsNorm = {};
   squareEntries.forEach(function (e) {
     if (e && typeof e.id === "string") idsNorm[normSku(e.id)] = e.id;

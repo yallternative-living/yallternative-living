@@ -876,18 +876,46 @@ assert(
    ========================================================== */
 {
   const internals = require("../assets/js/cart.js");
-  const { resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  const { resolveFreeGift, resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
   eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
   eq(
     typeof resolveFreeGiftThresholdCents,
     "function",
     "the Worker exports its free gift threshold to compare against"
   );
+  eq(typeof resolveFreeGift, "function", "the Worker exports resolveFreeGift");
 
   const SHOPS = [
-    ["no shop settings at all", undefined],
+    ["no shop settings at all (legacy fallback)", undefined],
     [
-      "the shipped milestones",
+      "dedicated freeGift default",
+      {
+        freeGift: { threshold: 60, name: "Free Handcrafted Pocket Salve" },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "dedicated freeGift renamed & raised threshold",
+      {
+        freeGift: { threshold: 75, name: "Free Lavender Lip Balm" },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 50, reward: "Free Unrelated Milestone", icon: "gift" }
+        ]
+      }
+    ],
+    [
+      "dedicated freeGift without Free prefix",
+      {
+        freeGift: { threshold: 55, name: "Lavender Lip Balm" },
+        shippingMilestones: []
+      }
+    ],
+    [
+      "legacy shipped milestones (no freeGift field)",
       {
         shippingMilestones: [
           { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
@@ -896,7 +924,7 @@ assert(
       }
     ],
     [
-      "a raised gift milestone",
+      "legacy raised gift milestone",
       {
         shippingMilestones: [
           { threshold: 50, reward: "Free Tracked Shipping", icon: "truck" },
@@ -905,17 +933,18 @@ assert(
       }
     ],
     [
-      "a gift milestone named only by its reward",
+      "legacy gift milestone named only by its reward",
       { shippingMilestones: [{ threshold: 45.5, reward: "A little gift from us" }] }
     ],
     [
-      "a malformed gift milestone",
+      "legacy malformed gift milestone",
       { shippingMilestones: [{ threshold: "soon", reward: "Free Pocket Salve", icon: "gift" }] }
     ]
   ];
   SHOPS.forEach(([label, shop]) => {
     mockWindow.YL_PRODUCTS = shop ? { products: [], shop } : null;
     const cents = resolveFreeGiftThresholdCents(shop ? { shop } : null);
+    const workerGift = resolveFreeGift(shop ? { shop } : null);
     const dollars = cents / 100;
     eq(
       internals.freeGiftFor(dollars - 0.01),
@@ -928,11 +957,44 @@ assert(
       dollars,
       `free gift, ${label}: exactly the Worker's $${dollars} earns it`
     );
+    eq(
+      earned && earned.name,
+      workerGift && workerGift.name,
+      `free gift, ${label}: cart drawer gift name matches Worker (${earned && earned.name})`
+    );
     assert(
       earned && /^Free /.test(earned.name) && !/^Free Free/.test(earned.name),
       `free gift, ${label}: the line is named "Free ..." once (${earned && earned.name})`
     );
   });
+
+  /* Dedicated freeGift disabled (threshold: 0): never falls back to $60 or milestones. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 0, name: "Free Handcrafted Pocket Salve" },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 50, reward: "Mystery Gift Perk", icon: "gift" }
+      ]
+    }
+  };
+  eq(
+    resolveFreeGiftThresholdCents({ shop: mockWindow.YL_PRODUCTS.shop }),
+    0,
+    "disabled freeGift: Worker resolves threshold to 0"
+  );
+  eq(
+    resolveFreeGift({ shop: mockWindow.YL_PRODUCTS.shop }),
+    null,
+    "disabled freeGift: Worker resolveFreeGift returns null"
+  );
+  eq(
+    internals.freeGiftFor(150),
+    null,
+    "disabled freeGift: cart freeGiftFor returns null even at $150 with gift-icon milestone"
+  );
 
   /* In the drawer: a line of its own once earned, never before, never for
      a cart with nothing to ship, and never one of the shopper's lines. */
@@ -964,6 +1026,47 @@ assert(
     eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
   }
   eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+
+  /* Drawer with freeGift disabled hides gift line even above $60. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 0, name: "Free Handcrafted Pocket Salve" },
+      shippingMilestones: [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }]
+    }
+  };
+  const disabledHtml = giftCart([
+    { id: "physical-item", qty: 3, price: 30, name: "Physical Item" }
+  ]);
+  assert(
+    !disabledHtml.includes("yl-cart-gift-line"),
+    "drawer hides free gift line when shop.freeGift.threshold is 0"
+  );
+
+  /* Drawer with renamed freeGift renders the configured name at the new threshold. */
+  mockWindow.YL_PRODUCTS = {
+    products: [],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: { threshold: 75, name: "Free Lavender Lip Balm" },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 75, reward: "Free Lavender Lip Balm", icon: "gift" }
+      ]
+    }
+  };
+  const underRenamed = giftCart([
+    { id: "physical-item", qty: 1, price: 70, name: "Physical Item" }
+  ]);
+  assert(!underRenamed.includes("yl-cart-gift-line"), "renamed freeGift not shown below $75");
+  const overRenamed = giftCart([{ id: "physical-item", qty: 1, price: 75, name: "Physical Item" }]);
+  assert(
+    overRenamed.includes("yl-cart-gift-line") && overRenamed.includes("Free Lavender Lip Balm"),
+    "renamed freeGift renders 'Free Lavender Lip Balm' at $75"
+  );
+
+  mockWindow.YL_PRODUCTS = null;
   const cardsOnly = giftCart([
     {
       id: "yallternative-gift-card",

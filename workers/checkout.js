@@ -1489,29 +1489,74 @@ function validateGiftRecipientEmail(raw) {
   return clean;
 }
 
-// The cart drawer's milestone meter promises a free pocket salve once the
-// physical subtotal clears the top shipping milestone. Read the number from
-// the same CMS-editable list the meter renders from (products.json
-// shop.shippingMilestones) so raising it in /admin moves the promise and what
-// Stripe puts on the order together; fall back to the $60 the copy has always
-// quoted when the field is missing or malformed.
+// Automatic free gift resolution. Reads the dedicated CMS-editable
+// `shop.freeGift` object ({ threshold, name }) so editors can disable (0),
+// rename, or change the threshold without icon/keyword guessing. Only falls
+// back to the legacy `shop.shippingMilestones` scan and $60 pocket salve
+// default when `shop.freeGift` is completely absent from an older products.json.
 const DEFAULT_FREE_GIFT_THRESHOLD_CENTS = 6000; // $60.00
+const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
 const FREE_GIFT_LINE_NAME = "Free Handcrafted Pocket Salve (gift)";
 
-function resolveFreeGiftThresholdCents(catalog) {
-  const milestones =
-    catalog && catalog.shop && Array.isArray(catalog.shop.shippingMilestones)
-      ? catalog.shop.shippingMilestones
-      : [];
+function normalizeFreeGiftName(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
+  return /^free /i.test(trimmed) ? trimmed : `Free ${trimmed}`;
+}
+
+function formatFreeGiftLineName(name) {
+  const normalized = normalizeFreeGiftName(name);
+  return /\(gift\)\s*$/i.test(normalized) ? normalized : `${normalized} (gift)`;
+}
+
+function resolveFreeGift(catalog) {
+  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
+  const fg = shop ? shop.freeGift : undefined;
+  if (fg === false) return null;
+  if (fg && typeof fg === "object") {
+    if (fg.enabled === false) return null;
+    const raw = fg.threshold;
+    let thresholdCents;
+    if (raw === null || raw === undefined || raw === "") {
+      thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+    } else {
+      const dollars = Number(raw);
+      if (!Number.isFinite(dollars)) {
+        thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+      } else if (dollars <= 0) {
+        return null;
+      } else {
+        thresholdCents = Math.round(dollars * 100);
+      }
+    }
+    const name = normalizeFreeGiftName(fg.name);
+    return { thresholdCents, name, lineName: formatFreeGiftLineName(name) };
+  }
+  const milestones = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
   for (const m of milestones) {
     if (!m) continue;
-    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(String(m.reward || ""));
+    const reward = String(m.reward || "").trim();
+    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(reward);
     const dollars = Number(m.threshold);
     if (isGiftMilestone && Number.isFinite(dollars) && dollars > 0) {
-      return Math.round(dollars * 100);
+      const name = normalizeFreeGiftName(reward);
+      return {
+        thresholdCents: Math.round(dollars * 100),
+        name,
+        lineName: formatFreeGiftLineName(name)
+      };
     }
   }
-  return DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
+  return {
+    thresholdCents: DEFAULT_FREE_GIFT_THRESHOLD_CENTS,
+    name: DEFAULT_FREE_GIFT_NAME,
+    lineName: FREE_GIFT_LINE_NAME
+  };
+}
+
+function resolveFreeGiftThresholdCents(catalog) {
+  const gift = resolveFreeGift(catalog);
+  return gift ? gift.thresholdCents : 0;
 }
 
 // Build-your-own box. The shopper picks their own mix, so unlike a bundle
@@ -2521,10 +2566,11 @@ async function handleCheckout(request, env, ctx, origin) {
       // shopper saw and nobody downstream did. A $0 line item makes it part
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
-      if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+      const freeGift = resolveFreeGift(catalog);
+      if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
         metadata.free_gift = "true";
         lineItems.push({
-          name: FREE_GIFT_LINE_NAME,
+          name: freeGift.lineName,
           image: null,
           description: null,
           unitAmount: 0,
@@ -3732,10 +3778,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const shippingCents =
       hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
-    if (physicalSubtotalCents >= resolveFreeGiftThresholdCents(catalog)) {
+    const freeGift = resolveFreeGift(catalog);
+    if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
       metadata.free_gift = "true";
       lineItems.push({
-        name: FREE_GIFT_LINE_NAME,
+        name: freeGift.lineName,
         image: null,
         description: null,
         unitAmount: 0,
@@ -4839,6 +4886,7 @@ export {
   findVariantOption,
   hasVariantOptions,
   validateGiftRecipientEmail,
+  resolveFreeGift,
   resolveFreeGiftThresholdCents,
   FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,

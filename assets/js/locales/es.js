@@ -1179,7 +1179,7 @@
     "orders.pickedUp": "Recogido",
     "orders.pickupProcessing": "Pagado, recogida en mercado",
     "orders.placedOn": "Realizado el {date}",
-    "orders.points": "Saldo de Alt-Points: {points}",
+    "orders.points": "Saldo de {name}: {points}",
     "orders.pointsReady": "Tu próximo código de recompensa va en camino o ya está en tu correo.",
     "orders.pointsToGo": "{points} más y un código de {reward} llegará solo a tu correo.",
     "orders.printReceipt": "Imprimir recibo",

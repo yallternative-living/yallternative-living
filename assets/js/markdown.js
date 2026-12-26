@@ -281,9 +281,44 @@
     return html;
   }
 
+  function inlineTokensToPlainText(tokens) {
+    var text = "";
+    if (!Array.isArray(tokens)) return text;
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (!tok || typeof tok !== "object") continue;
+      if (tok.type === "text") {
+        text += String(tok.text || "");
+      } else if (tok.children) {
+        text += inlineTokensToPlainText(tok.children);
+      }
+    }
+    return text;
+  }
+
+  function markdownToPlainText(text) {
+    if (text == null) return "";
+    var blocks = parseMarkdown(text);
+    var parts = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.type === "p" || b.type === "h") {
+        var blockText = inlineTokensToPlainText(b.children).replace(/\s+/g, " ").trim();
+        if (blockText) parts.push(blockText);
+      } else if (b.type === "ul" || b.type === "ol") {
+        for (var j = 0; j < b.items.length; j++) {
+          var itemText = inlineTokensToPlainText(b.items[j]).replace(/\s+/g, " ").trim();
+          if (itemText) parts.push(itemText);
+        }
+      }
+    }
+    return parts.join(" ");
+  }
+
   return {
     parseMarkdown: parseMarkdown,
     renderMarkdown: renderMarkdown,
+    markdownToPlainText: markdownToPlainText,
     escapeHtml: escapeHtml,
     safeLinkUrl: safeLinkUrl
   };
