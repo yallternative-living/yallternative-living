@@ -2144,6 +2144,7 @@ assert(
 
 const faqField = byName(storeFields, "faq");
 const faqAnswerField = byName(faqField && faqField.fields, "answer");
+const expectedFaqButtons = ["bold", "italic", "link", "bulleted-list", "numbered-list"];
 assert(
   faqAnswerField &&
     faqAnswerField.widget === "markdown" &&
@@ -2151,11 +2152,10 @@ assert(
     faqAnswerField.modes.length === 1 &&
     faqAnswerField.modes[0] === "rich_text" &&
     Array.isArray(faqAnswerField.buttons) &&
-    faqAnswerField.buttons.length === 1 &&
-    faqAnswerField.buttons[0] === "link" &&
+    JSON.stringify(faqAnswerField.buttons) === JSON.stringify(expectedFaqButtons) &&
     Array.isArray(faqAnswerField.editor_components) &&
     faqAnswerField.editor_components.length === 0,
-  "storeConfig.faq.*.answer must be a link-only rich_text markdown widget"
+  "storeConfig.faq.*.answer must be a rich_text markdown widget exposing bold, italic, link, bulleted-list, and numbered-list"
 );
 
 const productOrderField = byName(storeFields, "productOrder");

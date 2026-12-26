@@ -1592,31 +1592,74 @@ const longMeta = buildScript.truncateForMeta("word ".repeat(60), 155);
 assert(longMeta.length <= 155, "truncateForMeta respects the 155-character limit");
 assert(/word\u2026$/.test(longMeta), "truncateForMeta cuts at a word boundary");
 
-/* ---------- FAQ markdown links ---------- */
+/* ---------- FAQ markdown rendering, JSON-LD & search plain text ---------- */
 eq(
   buildScript.renderFaqAnswerHtml("See the [events page](events.html) for dates."),
-  'See the <a href="events.html">events page</a> for dates.',
-  "FAQ markdown keeps a legitimate relative link"
+  '<p>See the <a href="events.html">events page</a> for dates.</p>',
+  "FAQ markdown keeps a legitimate relative link inside a paragraph block"
 );
 eq(
   buildScript.renderFaqAnswerHtml("Click [here](javascript:alert%281%29) now."),
-  "Click here now.",
+  "<p>Click here now.</p>",
   "FAQ markdown drops a javascript: link and keeps the text"
 );
 eq(
   buildScript.renderFaqAnswerHtml("[x](data:text/html;base64,PHNjcmlwdD4=)"),
-  "x",
+  "<p>x</p>",
   "FAQ markdown drops a data: link"
 );
 eq(
   buildScript.renderFaqAnswerHtml("[y](JaVaScRiPt:alert%281%29)"),
-  "y",
+  "<p>y</p>",
   "FAQ markdown scheme check is case-insensitive"
 );
 assert(
   buildScript.renderFaqAnswerHtml("<img src=x onerror=alert(1)>").indexOf("<img") === -1,
   "FAQ answers are HTML-escaped before the markdown pass"
 );
+(function faqMarkdownBlocksAndPlainText() {
+  const richFaq = [
+    "Intro with **bold** and _italic_ plus [Your Orders](orders.html).",
+    "",
+    "- First **bullet** item",
+    "- Second _bullet_ item",
+    "",
+    "1. Step one",
+    "2. Step two",
+    "",
+    "## Subheading",
+    "### Deeper heading",
+    "",
+    "Final paragraph with [bad link](javascript:alert(1))."
+  ].join("\n");
+  const rendered = buildScript.renderFaqAnswerHtml(richFaq);
+  eq(
+    rendered,
+    '<p>Intro with <strong>bold</strong> and <em>italic</em> plus <a href="orders.html">Your Orders</a>.</p>' +
+      "<ul><li>First <strong>bullet</strong> item</li><li>Second <em>bullet</em> item</li></ul>" +
+      "<ol><li>Step one</li><li>Step two</li></ol>" +
+      "<h3>Subheading</h3><h4>Deeper heading</h4>" +
+      "<p>Final paragraph with bad link.</p>",
+    "renderFaqAnswerHtml renders paragraphs, emphasis, lists, nested h3/h4 headings, and safe links"
+  );
+  assert(
+    !/<p>\s*<(?:p|ul|ol|h[1-6]|hr)\b/.test(rendered),
+    "renderFaqAnswerHtml never nests block elements inside <p>"
+  );
+  const plain = buildScript.markdownToPlainText(richFaq);
+  eq(
+    plain,
+    "Intro with bold and italic plus Your Orders. First bullet item Second bullet item Step one Step two Subheading Deeper heading Final paragraph with bad link.",
+    "markdownToPlainText strips Markdown formatting and link URLs for JSON-LD and search"
+  );
+  assert(
+    !plain.includes("**") &&
+      !plain.includes("_italic_") &&
+      !plain.includes("orders.html") &&
+      !plain.includes("javascript:"),
+    "FAQ plain text leaks zero Markdown markers or link URLs"
+  );
+})();
 
 /* ---------- feed.xml determinism + XML legality ---------- */
 eq(

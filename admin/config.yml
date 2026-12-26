@@ -1260,9 +1260,9 @@ singletons:
             label: Answer
             widget: markdown
             modes: [rich_text]
-            buttons: [link]
+            buttons: [bold, italic, link, bulleted-list, numbered-list]
             editor_components: []
-            hint: "Plain-English answer shown when the question is expanded. Highlight words and click the link button in the toolbar to link to another page (e.g. events.html or orders.html)."
+            hint: "Plain-English answer shown when the question is expanded. Use the toolbar for bold, italic, lists, and links to other pages (e.g. events.html or orders.html). Leave a blank line between paragraphs."
 
       - name: concerns
         label: "Vibe filters"
