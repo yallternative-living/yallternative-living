@@ -60,12 +60,12 @@
     return false;
   }
 
-  /* First-card-eager applies only when the grid is showing its default,
+  /* First three cards load eagerly when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
-     renderCards(shopGrid, data.products) call with no filter UI at all) --
-     restricting fetchpriority="high" to card 1 prevents cards 2..N from
-     competing with the mobile LCP image. */
-  var EAGER_CARD_COUNT = 1;
+     renderCards(shopGrid, data.products) call with no filter UI at all);
+     fetchpriority="high" stays restricted to card 1 so cards 2..3 do not
+     compete with the primary LCP image. */
+  var EAGER_CARD_COUNT = 3;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -2386,11 +2386,17 @@
 
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
-    // eager: true is only passed for the first card on an initial,
-    // unfiltered load (see renderCards) so only the LCP candidate gets
-    // fetchpriority="high" and loading="eager".
+    // eager: true is passed for the first three above-the-fold cards on an
+    // initial, unfiltered load (see renderCards); highPriority: true is passed
+    // only for the first card so only the primary LCP candidate gets
+    // fetchpriority="high".
     var firstSlideOpts = opts.eager
-      ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
+      ? {
+          width: 600,
+          height: 510,
+          loading: "eager",
+          fetchpriority: opts.highPriority ? "high" : undefined
+        }
       : { width: 600, height: 510 };
     firstSlideOpts.sizes = CARD_IMAGE_SIZES;
     var extra = Array.isArray(p.images) ? p.images : [];
@@ -6729,7 +6735,7 @@
       attrEsc(p.category) +
       '">' +
       '<div class="card-media">' +
-      cardGalleryHTML(p, { eager: !!opts.eager }) +
+      cardGalleryHTML(p, { eager: !!opts.eager, highPriority: !!opts.highPriority }) +
       cardFlagHTML(p) +
       /* aria-label carries the product name in the middle, so it needs the
          tpl mechanism (see translator.js's file header); syncWishButtons()
@@ -6838,7 +6844,10 @@
     }
     container.innerHTML = products
       .map(function (p, i) {
-        return cardHTML(p, { eager: eagerFirst && i < EAGER_CARD_COUNT });
+        return cardHTML(p, {
+          eager: eagerFirst && i < EAGER_CARD_COUNT,
+          highPriority: eagerFirst && i === 0
+        });
       })
       .join("");
     wireReveal(container, eagerFirst);
@@ -11377,6 +11386,18 @@
               "    </div>";
           }
 
+          var ugcImgSrc = safeImageSrc(post.image);
+          var ugcMediaHtml = pictureHTML(
+            { image: ugcImgSrc },
+            {
+              alt: altText,
+              width: 400,
+              height: 400,
+              loading: "lazy",
+              sizes: "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px"
+            }
+          );
+
           return (
             /* A <div>, not an <article>: role="listitem" is not a valid role
                override for <article>, so each card announced itself as a
@@ -11384,11 +11405,8 @@
                role="list" feed (axe aria-allowed-role). */
             '<div class="ugc-card reveal" role="listitem">' +
             '  <div class="ugc-card-media">' +
-            '    <img src="' +
-            attrEsc(safeImageSrc(post.image)) +
-            '" alt="' +
-            attrEsc(altText) +
-            '" loading="lazy" decoding="async" width="400" height="400">' +
+            "    " +
+            ugcMediaHtml +
             badgeHtml +
             productTagHtml +
             "  </div>" +
