@@ -347,15 +347,17 @@
               <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>
             </div>
           </div>
-          <div class="field">
-            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>
-            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>
-          </div>
-          <div class="field">
-            <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>
-            <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">
-            <p class="muted" id="giftDeliverOnNote" style="font-size: 0.8rem; margin: 6px 0 0;">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>
-            <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>
+          <div class="gift-fields-grid gift-optional-grid">
+            <div class="field">
+              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>
+              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>
+            </div>
+            <div class="field">
+              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>
+              <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">
+              <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>
+            </div>
+            <p class="muted" id="giftDeliverOnNote">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>
           </div>
         </div>
         <div class="pdp-actions gift-card-actions">

@@ -8259,6 +8259,24 @@ dialog.restock-alert-modal {
   background: var(--ink);
   min-height: 44px;
 }
+.pdp-gc {
+  gap: 12px;
+}
+.pdp-gc textarea {
+  height: 44px;
+  padding: 10px 14px;
+}
+.pdp-gc .gift-optional-grid {
+  gap: 6px 14px;
+}
+.pdp-gc .gift-optional-grid > #giftDeliverOnNote {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  margin: 0;
+}
+.pdp-layout-gc .gift-card-actions {
+  margin-top: 2px;
+}
 .pdp-layout-gc h2 {
   font-size: 1.25rem;
   margin: 0;

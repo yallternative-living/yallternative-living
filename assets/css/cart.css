@@ -65,10 +65,12 @@
        `visibility: hidden` takes it out; the transition above holds it visible
        for the length of the slide, so the close animation still plays. */
   visibility: hidden;
+  pointer-events: none;
 }
 .yl-cart-drawer:popover-open {
   translate: 0 0;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* `visibility` is deliberately ABSENT from this transition list, and that
@@ -120,6 +122,7 @@
   translate: 0 0;
   z-index: 9999;
   visibility: visible;
+  pointer-events: auto;
   box-shadow: -8px 0 40px rgba(0, 0, 0, 0.5);
 
   /* Same omission, same reason, for the no-Popover-API path. */

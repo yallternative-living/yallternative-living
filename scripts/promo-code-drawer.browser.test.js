@@ -1017,7 +1017,15 @@ async function run() {
       // Close drawer to return to storefront, then Dismiss hides banner without clearing code
       await page.evaluate(() => window.YLCart.close());
       await page.waitForFunction(
-        () => document.getElementById("yl-cart-drawer")?.getAttribute("data-open") !== "true",
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return (
+            !d ||
+            (!d.matches?.(":popover-open") &&
+              d.getAttribute("data-open") !== "true" &&
+              getComputedStyle(d).visibility === "hidden")
+          );
+        },
         { timeout: 3000 }
       );
       await page.click("#yl-promo-banner .yl-promo-banner-dismiss");

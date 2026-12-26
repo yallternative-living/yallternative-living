@@ -9974,15 +9974,17 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '              <p class="field-error pdp-gift-field-error" id="giftSenderNameError" role="alert" hidden></p>\n' +
       "            </div>\n" +
       "          </div>\n" +
-      '          <div class="field">\n' +
-      '            <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '            <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
-      "          </div>\n" +
-      '          <div class="field">\n' +
-      '            <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
-      '            <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">\n' +
-      '            <p class="muted" id="giftDeliverOnNote" style="font-size: 0.8rem; margin: 6px 0 0;">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>\n' +
-      '            <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>\n' +
+      '          <div class="gift-fields-grid gift-optional-grid">\n' +
+      '            <div class="field">\n' +
+      '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      "            </div>\n" +
+      '            <div class="field">\n' +
+      '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
+      '              <input type="date" id="giftDeliverOn" name="deliver_on" aria-label="Send on" autocomplete="off" aria-describedby="giftDeliverOnNote giftDeliverOnError">\n' +
+      '              <p class="field-error pdp-gift-field-error" id="giftDeliverOnError" role="alert" hidden></p>\n' +
+      "            </div>\n" +
+      '            <p class="muted" id="giftDeliverOnNote">Leave blank to send right away, or pick a future date up to 365 days ahead (9:00 AM ET).</p>\n' +
       "          </div>\n" +
       "        </div>\n" +
       '        <div class="pdp-actions gift-card-actions">\n' +
