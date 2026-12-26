@@ -590,6 +590,14 @@ async function run() {
       [],
       "a second run writes nothing"
     );
+    const workshopScriptSource = fs.readFileSync(
+      path.join(__dirname, "stamp-workshop-ids.js"),
+      "utf8"
+    );
+    assert(
+      !workshopScriptSource.includes("CATALOG_CONFIG_PATH"),
+      "stamp-workshop-ids.js must not own catalog-config.json (owned by stamp-catalog-config-ids.js)"
+    );
   }
 
   console.log(`\nstamp-workshop-ids.test.js: ${passed} passed, ${failed} failed`);

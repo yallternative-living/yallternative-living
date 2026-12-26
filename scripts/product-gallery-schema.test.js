@@ -336,6 +336,237 @@ runWithDomMocks(function () {
     "custom box slot render never serializes an object into HTML"
   );
 
+  // Variant row price syncing: positive/negative priceDelta, checkbox re-renders, uncheck reset, single-open-option
+  const variantProducts = [
+    {
+      id: "soak-plus",
+      name: "Lavender Soak",
+      category: "soaks",
+      price: 12,
+      inStock: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "12 oz", priceDelta: 0 },
+          { label: "24 oz", priceDelta: 8 }
+        ]
+      }
+    },
+    {
+      id: "salve-minus",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 20,
+      inStock: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "2 oz", priceDelta: 0 },
+          { label: "1 oz", priceDelta: -6 }
+        ]
+      }
+    },
+    {
+      id: "single-open",
+      name: "Single Open Balm",
+      category: "salves",
+      price: 16,
+      inStock: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "Small", priceDelta: 0, soldOut: true },
+          { label: "Large", priceDelta: 4, soldOut: false }
+        ]
+      }
+    },
+    {
+      id: "plain-item",
+      name: "Plain Scrub",
+      category: "body",
+      price: 10,
+      inStock: true
+    }
+  ];
+
+  const vSection = makeElement("custom-box-section");
+  const vCard = makeElement("customBoxCard");
+  const vSummary = { innerHTML: "" };
+  const vBadges = {
+    "soak-plus": { textContent: "$12.00" },
+    "salve-minus": { textContent: "$20.00" }
+  };
+  vCard.querySelector = function (sel) {
+    if (sel === ".custom-box-summary") return vSummary;
+    const m = sel.match(/^\.custom-box-option-price\[data-product-id="([^"]+)"\]$/);
+    if (m) return vBadges[m[1]] || null;
+    return null;
+  };
+  const vEls = {
+    "custom-box-section": vSection,
+    customBoxCard: vCard
+  };
+
+  global.window = {
+    YL_CONTENT: { site: { enableCustomBoxBuilder: true } },
+    YL_PRODUCTS: {
+      products: variantProducts,
+      bundles: [],
+      shop: { customBox: { minItems: 3, maxItems: 5, discountPercent: 15 } }
+    },
+    YL_I18N: null,
+    location: { search: "" }
+  };
+  global.document = {
+    getElementById: function (id) {
+      return vEls[id] || null;
+    }
+  };
+
+  const vTools = shopToolsFactory({
+    attrEsc: function (s) {
+      return String(s == null ? "" : s);
+    },
+    cssAttrEsc: function (s) {
+      return String(s == null ? "" : s);
+    },
+    i18nVarsAttr: function () {
+      return "";
+    },
+    formatMoney: function (n) {
+      return "$" + Number(n || 0).toFixed(2);
+    },
+    pictureHTML: function () {
+      return "";
+    },
+    wireReveal: function () {},
+    rootAbsLink: function (p) {
+      return "/" + p;
+    },
+    pricePrefixFrom: function () {
+      return "";
+    },
+    priceFromHTML: function (n) {
+      return "$" + Number(n || 0).toFixed(2);
+    },
+    getProductMap: function () {
+      return new Map(
+        variantProducts.map(function (p) {
+          return [p.id, p];
+        })
+      );
+    },
+    bundlePriceFor: function () {
+      return 0;
+    },
+    getLoyaltyConfig: function () {
+      return { enabled: false };
+    },
+    quizParamName: function (q, i) {
+      return (q && q.id) || "q" + i;
+    },
+    onStockChange: function () {}
+  });
+
+  vTools.initCustomBox();
+
+  assert(
+    vCard.innerHTML.includes(
+      '<span class="custom-box-option-price" data-product-id="soak-plus">$12.00</span>'
+    ),
+    "custom box initial render shows base price with data-product-id for multi-option product"
+  );
+  assert(
+    vCard.innerHTML.includes(
+      '<span class="custom-box-option-price" data-product-id="single-open">$20.00</span>'
+    ),
+    "custom box initial render applies sole open option priceDelta for single-open-option product"
+  );
+
+  function triggerBoxCheckbox(id, checked) {
+    const cb = { value: id, checked: checked };
+    vCard.trigger("change", {
+      target: {
+        closest: function (sel) {
+          return sel === 'input[type="checkbox"]' ? cb : null;
+        }
+      }
+    });
+  }
+
+  function triggerBoxRadio(pid, value) {
+    const radio = {
+      checked: true,
+      value: value,
+      getAttribute: function (attr) {
+        return attr === "data-product-id" ? pid : null;
+      },
+      closest: function () {
+        return null;
+      }
+    };
+    vCard.trigger("change", {
+      target: {
+        closest: function (sel) {
+          return sel === ".custom-box-choice-radio" ? radio : null;
+        }
+      }
+    });
+  }
+
+  triggerBoxCheckbox("soak-plus", true);
+  triggerBoxCheckbox("salve-minus", true);
+  const htmlBeforeRadio = vCard.innerHTML;
+
+  // Positive priceDelta (+$8) updates row badge and summary in place without re-rendering
+  triggerBoxRadio("soak-plus", "24 oz");
+  eq(
+    vBadges["soak-plus"].textContent,
+    "$20.00",
+    "custom box radio change updates row badge in place for positive priceDelta"
+  );
+  eq(vCard.innerHTML, htmlBeforeRadio, "custom box radio change does not re-render card HTML");
+  assert(
+    vSummary.innerHTML.includes("$40.00"),
+    "custom box radio change updates summary subtotal for positive priceDelta"
+  );
+
+  // Negative priceDelta (-$6) updates row badge and summary in place
+  triggerBoxRadio("salve-minus", "1 oz");
+  eq(
+    vBadges["salve-minus"].textContent,
+    "$14.00",
+    "custom box radio change updates row badge in place for negative priceDelta"
+  );
+  assert(
+    vSummary.innerHTML.includes("$34.00"),
+    "custom box radio change updates summary subtotal for negative priceDelta"
+  );
+
+  // Checking another product triggers render() while preserving chosen variant row prices
+  triggerBoxCheckbox("plain-item", true);
+  assert(
+    vCard.innerHTML.includes(
+      '<span class="custom-box-option-price" data-product-id="soak-plus">$20.00</span>'
+    ) &&
+      vCard.innerHTML.includes(
+        '<span class="custom-box-option-price" data-product-id="salve-minus">$14.00</span>'
+      ),
+    "custom box checkbox re-render preserves chosen variant row prices"
+  );
+
+  // Unchecking a product resets its row badge to base price while preserving other choices
+  triggerBoxCheckbox("salve-minus", false);
+  assert(
+    vCard.innerHTML.includes(
+      '<span class="custom-box-option-price" data-product-id="salve-minus">$20.00</span>'
+    ) &&
+      vCard.innerHTML.includes(
+        '<span class="custom-box-option-price" data-product-id="soak-plus">$20.00</span>'
+      ),
+    "custom box uncheck resets unchecked product row badge to base price"
+  );
+
   // Quiz result image resolution with { photo, alt } when product.image is absent
   const quizCases = [
     {

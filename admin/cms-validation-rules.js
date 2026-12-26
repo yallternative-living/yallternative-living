@@ -33,6 +33,18 @@
         })()
       : null);
 
+  var searchQueryPolicy =
+    (root && root.SearchQueryPolicy) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("./search-query-policy.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
       return sharedUtils.instagramPermalink(url);
@@ -48,6 +60,7 @@
   var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
   var FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
+  var GIFT_CARD_OPTION_LABEL_RE = /^Preset \$\d+(?:\.\d{1,2})?$/;
   var ETSY_LISTING_RE = /\/listing\/(\d+)(?:\/|$)/;
 
   /* Words refused anywhere in search.extraSynonyms because they read as a
@@ -68,7 +81,9 @@
 
   var BUNDLE_DISCOUNT_MIN_PCT = 5;
   var BUNDLE_DISCOUNT_MAX_PCT = 20;
+  var SERP_TITLE_MAX = 60;
   var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+  var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
   var VEGAN_BEESWAX_RE = /\bbeeswax\b|\bcera\s+alba\b/i;
   var VEGAN_LANOLIN_RE = /\blanolin\b/i;
@@ -134,6 +149,13 @@
       .toLowerCase()
       .replace(/[^a-z0-9\s_]/g, "")
       .replace(/\s+/g, "_");
+  }
+
+  function normalizeSquareSku(value) {
+    return String(value == null ? "" : value)
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
   }
 
   /**
@@ -235,6 +257,8 @@
     var seenLabels = {};
     var hasZeroDelta = false;
     var countedOptions = [];
+    var productId = typeof product.id === "string" ? product.id.trim() : "";
+    var isGiftCard = productId === "yallternative-gift-card" || product.category === "gift-cards";
 
     for (var i = 0; i < v.options.length; i++) {
       var o = v.options[i] || {};
@@ -298,6 +322,21 @@
               )
             );
           }
+        }
+
+        if (isGiftCard && !GIFT_CARD_OPTION_LABEL_RE.test(optLabel)) {
+          issues.push(
+            makeIssue(
+              "variant-label-gift-card-preset",
+              "error",
+              'Option name ("' + optLabel + '")',
+              optPath + ".label",
+              'Gift card option name "' +
+                optLabel +
+                '" must start with "Preset $" followed by a dollar amount.',
+              'Rename the option to "Preset $" followed by the dollar amount (for example, "Preset $25" or "Preset $50").'
+            )
+          );
         }
       }
 
@@ -1010,7 +1049,7 @@
             "error",
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
-            "Volume pricing rule #" + idx + ": missing or invalid id.",
+            "Volume pricing rule #" + (idx + 1) + ": missing or invalid id.",
             "Fill in the Deal name and save again — Deal ID is generated automatically from the Deal name."
           )
         );
@@ -1021,7 +1060,7 @@
             "error",
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
-            "Volume pricing rule #" + idx + ": duplicate id '" + r.id + "'.",
+            "Volume pricing rule #" + (idx + 1) + ": duplicate id '" + r.id + "'.",
             "Give each multi-buy deal a unique Deal ID."
           )
         );
@@ -1036,7 +1075,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal name",
             pathPrefix + ".name",
-            "Volume pricing rule '" + (r.id || idx) + "': missing or empty name.",
+            "Volume pricing rule '" + tag + "': missing or empty name.",
             "Enter a descriptive name for this multi-buy deal."
           )
         );
@@ -1049,7 +1088,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Category",
             pathPrefix + ".category",
-            "Volume pricing rule '" + (r.id || idx) + "': invalid category '" + r.category + "'.",
+            "Volume pricing rule '" + tag + "': invalid category '" + r.category + "'.",
             "Select a valid product category."
           )
         );
@@ -1062,7 +1101,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Minimum quantity",
             pathPrefix + ".minQuantity",
-            "Volume pricing rule '" + (r.id || idx) + "': minQuantity must be a number >= 2.",
+            "Volume pricing rule '" + tag + "': minQuantity must be a number >= 2.",
             "Set Minimum quantity to 2 or more."
           )
         );
@@ -1075,7 +1114,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Discounted unit price",
             pathPrefix + ".unitPrice",
-            "Volume pricing rule '" + (r.id || idx) + "': unitPrice must be a positive number.",
+            "Volume pricing rule '" + tag + "': unitPrice must be a positive number.",
             "Enter a positive discounted unit price above $0."
           )
         );
@@ -1088,7 +1127,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal badge wording",
             pathPrefix + ".label",
-            "Volume pricing rule '" + (r.id || idx) + "': label must be a non-empty string.",
+            "Volume pricing rule '" + tag + "': label must be a non-empty string.",
             'Enter badge wording such as "2+ for $15 each".'
           )
         );
@@ -1101,7 +1140,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal enabled",
             pathPrefix + ".enabled",
-            "Volume pricing rule '" + (r.id || idx) + "': enabled must be a boolean if specified.",
+            "Volume pricing rule '" + tag + "': enabled must be a boolean if specified.",
             "Use the Deal enabled toggle switch."
           )
         );
@@ -1117,7 +1156,7 @@
               "Multi-buy deal (" + tag + ") -> Qualifying variant",
               pathPrefix + ".qualifyingVariant",
               "Volume pricing rule '" +
-                (r.id || idx) +
+                tag +
                 "': qualifyingVariant cannot contain [, ], or |.",
               "Remove [, ], and | from Qualifying variant."
             )
@@ -1133,7 +1172,7 @@
                 "Multi-buy deal (" + tag + ") -> Qualifying variant",
                 pathPrefix + ".qualifyingVariant",
                 "Volume pricing rule '" +
-                  (r.id || idx) +
+                  tag +
                   '\': qualifyingVariant must use the "N oz" form (' +
                   JSON.stringify(r.qualifyingVariant) +
                   ").",
@@ -1211,7 +1250,9 @@
   }
 
   /**
-   * Rule 9: Banned treatment terms in search.extraSynonyms.
+   * Rule 9: Restricted medical/pest router terms and substantiation claims in
+   * search.extraSynonyms (shared with scripts/lib/search-enrichment-rules.js
+   * via admin/search-query-policy.js).
    */
   function validateSearchExtraSynonyms(extra) {
     var issues = [];
@@ -1228,6 +1269,30 @@
         )
       );
       return issues;
+    }
+
+    var medicalTerms =
+      searchQueryPolicy && Array.isArray(searchQueryPolicy.MEDICAL_QUERY_TERMS)
+        ? searchQueryPolicy.MEDICAL_QUERY_TERMS
+        : null;
+    var substantiationTerms =
+      searchQueryPolicy && Array.isArray(searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS)
+        ? searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS
+        : null;
+    var matchBest =
+      searchQueryPolicy && typeof searchQueryPolicy.bestHit === "function"
+        ? searchQueryPolicy.bestHit
+        : searchQueryPolicy && typeof searchQueryPolicy.firstHit === "function"
+          ? searchQueryPolicy.firstHit
+          : null;
+
+    function findPolicyHit(texts, list) {
+      if (!matchBest || !list) return null;
+      for (var tIdx = 0; tIdx < texts.length; tIdx++) {
+        var hit = matchBest(texts[tIdx], list);
+        if (hit) return hit;
+      }
+      return null;
     }
 
     for (var i = 0; i < extra.length; i++) {
@@ -1284,31 +1349,98 @@
         continue;
       }
 
-      var phrases = [key.replace(/_/g, " ")].concat(terms);
-      for (var pIdx = 0; pIdx < phrases.length; pIdx++) {
-        var phrase = phrases[pIdx];
-        var words = phrase.split(/\s+/);
-        for (var wIdx = 0; wIdx < words.length; wIdx++) {
-          var word = words[wIdx];
-          if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
+      var rawKeyDisplay = entry.key.trim();
+      var rawKeyText = rawKeyDisplay.replace(/_/g, " ");
+      var normKeyText = key.replace(/_/g, " ");
+      var keyTexts = rawKeyText === normKeyText ? [rawKeyText] : [rawKeyText, normKeyText];
+
+      var subjects = [
+        {
+          display: rawKeyDisplay,
+          texts: keyTexts,
+          fieldLabel: 'Extra search words ("' + key + '") -> Key word',
+          fieldPath: pathPrefix + ".key"
+        }
+      ];
+      for (var termIdx = 0; termIdx < terms.length; termIdx++) {
+        subjects.push({
+          display: terms[termIdx],
+          texts: [terms[termIdx]],
+          fieldLabel: 'Extra search words ("' + key + '") -> Words customers type',
+          fieldPath: pathPrefix + ".terms." + termIdx
+        });
+      }
+
+      for (var sIdx = 0; sIdx < subjects.length; sIdx++) {
+        var subject = subjects[sIdx];
+        if (medicalTerms && substantiationTerms && matchBest) {
+          var medHit = findPolicyHit(subject.texts, medicalTerms);
+          if (medHit) {
             issues.push(
               makeIssue(
                 "search-synonyms-banned-term",
                 "error",
-                'Extra search words ("' + key + '")',
-                pathPrefix,
-                'search.extraSynonyms: "' +
-                  phrase +
-                  '" (' +
+                subject.fieldLabel,
+                subject.fieldPath,
+                'Extra search words ("' +
                   key +
-                  ") reads as a treatment claim and is refused.",
+                  '"): "' +
+                  subject.display +
+                  '" contains "' +
+                  medHit.term +
+                  '", which is a restricted medical, condition, or pest router term and cannot map to a product.',
                 'Remove "' +
-                  word +
-                  '" (banned treatment terms: ' +
-                  SEARCH_SYNONYM_BANNED.join(", ") +
-                  ")."
+                  medHit.term +
+                  '" and use everyday lay sensory words instead (for example: "dry skin", "itchy skin", "rough hands", "sore feet", "can\'t sleep", or "porch nights").'
               )
             );
+          }
+
+          var subHit = findPolicyHit(subject.texts, substantiationTerms);
+          if (subHit) {
+            issues.push(
+              makeIssue(
+                "search-synonyms-banned-term",
+                "error",
+                subject.fieldLabel,
+                subject.fieldPath,
+                'Extra search words ("' +
+                  key +
+                  '"): "' +
+                  subject.display +
+                  '" contains "' +
+                  subHit.term +
+                  '", which is a restricted substantiation claim and cannot be used in Extra search words.',
+                'Remove "' +
+                  subHit.term +
+                  '" and use everyday lay sensory words instead (for example: "dry skin", "sensitive skin", "herbal soak", or "tub tea").'
+              )
+            );
+          }
+        } else {
+          var words = subject.texts[0].toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+          for (var wIdx = 0; wIdx < words.length; wIdx++) {
+            var word = words[wIdx];
+            if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
+              issues.push(
+                makeIssue(
+                  "search-synonyms-banned-term",
+                  "error",
+                  subject.fieldLabel,
+                  subject.fieldPath,
+                  'search.extraSynonyms: "' +
+                    subject.display +
+                    '" (' +
+                    key +
+                    ") reads as a treatment claim and is refused.",
+                  'Remove "' +
+                    word +
+                    '" (banned treatment terms: ' +
+                    SEARCH_SYNONYM_BANNED.join(", ") +
+                    ")."
+                )
+              );
+            }
           }
         }
       }
@@ -1609,11 +1741,99 @@
   }
 
   /**
-   * Rule 12b: Journal post featuredProductId referential integrity.
+   * Shared SERP <title> length check (max 60 characters).
+   * - Emits an error when seoTitle exceeds SERP_TITLE_MAX.
+   * - Emits a warning when seoTitle is blank (or absent) and the primary title
+   *   exceeds SERP_TITLE_MAX, because the build will truncate it at 60 characters.
+   */
+  function validateSerpTitle(opts) {
+    var issues = [];
+    if (!opts || typeof opts !== "object") return issues;
+    var primaryRaw = opts.primaryTitle;
+    var seoRaw = opts.seoTitle;
+    var hasSeoTitleField = Boolean(opts.hasSeoTitleField);
+    var primary =
+      primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
+    var seo = seoRaw == null ? "" : String(seoRaw).replace(/\s+/g, " ").trim();
+
+    if (hasSeoTitleField && seo) {
+      if (seo.length > SERP_TITLE_MAX) {
+        issues.push(
+          makeIssue(
+            opts.seoRuleId || "seo-title-too-long",
+            "error",
+            opts.seoField || "Google / tab title (optional)",
+            opts.seoFieldPath || "seoTitle",
+            (opts.seoField || "Google / tab title (optional)") +
+              " is " +
+              seo.length +
+              " characters (maximum " +
+              SERP_TITLE_MAX +
+              " for Google search results and browser tabs).",
+            "Shorten Google / tab title (optional) to " +
+              SERP_TITLE_MAX +
+              " characters or fewer."
+          )
+        );
+      }
+      return issues;
+    }
+
+    if (primary.length > SERP_TITLE_MAX) {
+      var fixText = hasSeoTitleField
+        ? "Shorten " +
+          (opts.primaryField || "the title") +
+          " to " +
+          SERP_TITLE_MAX +
+          " characters or fewer, or enter a distinct custom Google / tab title (optional) under " +
+          SERP_TITLE_MAX +
+          " characters so Google results don't truncate or collide with another page."
+        : "Shorten " +
+          (opts.primaryField || "the title") +
+          " to " +
+          SERP_TITLE_MAX +
+          " characters or fewer so Google search results and browser tabs don't truncate it.";
+      issues.push(
+        makeIssue(
+          opts.primaryRuleId || "title-serp-length",
+          "warning",
+          opts.primaryField || "Title",
+          opts.primaryFieldPath || "title",
+          (opts.primaryField || "Title") +
+            " is " +
+            primary.length +
+            " characters (over the " +
+            SERP_TITLE_MAX +
+            "-character Google search title limit); the build will truncate the page <title> to " +
+            SERP_TITLE_MAX +
+            " characters.",
+          fixText
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 12b: Journal post featuredProductId referential integrity and SERP title length.
    */
   function validateJournalPost(post, context) {
     var issues = [];
     if (!post || typeof post !== "object") return issues;
+    issues = issues.concat(
+      validateSerpTitle({
+        primaryTitle: post.title,
+        seoTitle: post.seoTitle,
+        hasSeoTitleField: true,
+        primaryField: "Title",
+        primaryFieldPath: "title",
+        seoField: "Google / tab title (optional)",
+        seoFieldPath: "seoTitle",
+        primaryRuleId: "journal-title-serp-length",
+        seoRuleId: "journal-seo-title-too-long"
+      })
+    );
     var ctx = context || {};
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
       var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
@@ -2593,6 +2813,160 @@
   }
 
   /**
+   * Square SKU validation: mirrors scripts/qa-check.js so blank/non-string
+   * entries, non-array lists, ID/prefix collisions, and cross-product or
+   * bundle duplicates are blocked before publish.
+   */
+  function validateProductSquareSkus(product, context) {
+    var issues = [];
+    if (!product || typeof product !== "object" || product.squareSkus === undefined) {
+      return issues;
+    }
+
+    if (!Array.isArray(product.squareSkus)) {
+      issues.push(
+        makeIssue(
+          "square-skus-array",
+          "error",
+          "Square SKUs (register)",
+          "squareSkus",
+          "Square SKUs must be a list of text entries.",
+          "Add one SKU per row in the Square SKUs list, or clear the list."
+        )
+      );
+      return issues;
+    }
+
+    if (!product.squareSkus.length) {
+      return issues;
+    }
+
+    var ctx = context || {};
+    var selfId = typeof product.id === "string" ? product.id.trim() : "";
+    var selfIdNorm = selfId ? normalizeSquareSku(selfId) : "";
+    var otherIdsNorm = {};
+    var otherAliasOwner = {};
+
+    function registerCatalogEntry(entry, fallbackId) {
+      if (!entry || typeof entry !== "object" || entry.draft === true) return;
+      var entryId =
+        typeof entry.id === "string" && entry.id.trim()
+          ? entry.id.trim()
+          : typeof fallbackId === "string" && fallbackId.trim()
+            ? fallbackId.trim()
+            : "";
+      if (!entryId) return;
+      var entryIdNorm = normalizeSquareSku(entryId);
+      if (selfIdNorm && entryIdNorm === selfIdNorm) return;
+      if (!otherIdsNorm[entryIdNorm]) {
+        otherIdsNorm[entryIdNorm] = entryId;
+      }
+      if (Array.isArray(entry.squareSkus)) {
+        for (var j = 0; j < entry.squareSkus.length; j++) {
+          var otherRaw = entry.squareSkus[j];
+          if (typeof otherRaw !== "string" || !otherRaw.trim()) continue;
+          var otherSku = normalizeSquareSku(otherRaw);
+          if (!otherAliasOwner[otherSku]) {
+            otherAliasOwner[otherSku] = entryId;
+          }
+        }
+      }
+    }
+
+    if (!ctx.liveDataUnavailable) {
+      if (Array.isArray(ctx.products)) {
+        for (var pIdx = 0; pIdx < ctx.products.length; pIdx++) {
+          registerCatalogEntry(ctx.products[pIdx]);
+        }
+      }
+      if (ctx.productsById && typeof ctx.productsById === "object") {
+        var productKeys = Object.keys(ctx.productsById);
+        for (var pk = 0; pk < productKeys.length; pk++) {
+          registerCatalogEntry(ctx.productsById[productKeys[pk]], productKeys[pk]);
+        }
+      }
+      if (Array.isArray(ctx.bundles)) {
+        for (var bIdx = 0; bIdx < ctx.bundles.length; bIdx++) {
+          registerCatalogEntry(ctx.bundles[bIdx]);
+        }
+      }
+      if (ctx.bundlesById && typeof ctx.bundlesById === "object") {
+        var bundleKeys = Object.keys(ctx.bundlesById);
+        for (var bk = 0; bk < bundleKeys.length; bk++) {
+          registerCatalogEntry(ctx.bundlesById[bundleKeys[bk]], bundleKeys[bk]);
+        }
+      }
+    }
+
+    for (var i = 0; i < product.squareSkus.length; i++) {
+      var raw = product.squareSkus[i];
+      if (typeof raw !== "string" || !raw.trim()) {
+        issues.push(
+          makeIssue(
+            "square-sku-blank",
+            "error",
+            "Square SKUs (register) (#" + (i + 1) + ")",
+            "squareSkus." + i,
+            "Square SKU #" + (i + 1) + " is blank or not text.",
+            "Enter a non-empty Square SKU or remove the blank entry."
+          )
+        );
+        continue;
+      }
+
+      if (ctx.liveDataUnavailable) continue;
+
+      var sku = normalizeSquareSku(raw);
+      var head = sku.split(/[/:|\s]/)[0];
+
+      if (otherIdsNorm[sku]) {
+        issues.push(
+          makeIssue(
+            "square-sku-matches-id",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' +
+              raw +
+              '" matches another product or bundle ID (' +
+              otherIdsNorm[sku] +
+              ").",
+            "Use a SKU that does not match another product or bundle ID."
+          )
+        );
+      } else if (head && head !== sku && otherIdsNorm[head]) {
+        issues.push(
+          makeIssue(
+            "square-sku-prefix-collision",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' +
+              raw +
+              '" starts with another product or bundle ID (' +
+              otherIdsNorm[head] +
+              ").",
+            "Use a SKU that does not start with another product or bundle ID before /, :, |, or whitespace."
+          )
+        );
+      } else if (otherAliasOwner[sku]) {
+        issues.push(
+          makeIssue(
+            "square-sku-duplicate",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' + raw + '" is already listed on ' + otherAliasOwner[sku] + ".",
+            "Remove the duplicate SKU from one item or use a unique SKU."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Validates a single product entry, including cross-checking any bundles that
    * include this product (so lowering a product's price below a bundle price is
    * caught immediately at save time) and checking draft-mode protections and
@@ -2603,6 +2977,7 @@
     var issues = []
       .concat(validateProductPrice(product))
       .concat(validateProductVariants(product))
+      .concat(validateProductSquareSkus(product, ctx))
       .concat(validateProductSale(product))
       .concat(validateProductRating(product, ctx))
       .concat(validatePairsWithProduct(product, ctx))
@@ -2610,7 +2985,22 @@
       .concat(validateProductIngredients(product))
       .concat(validateProductVeganConflict(product))
       .concat(validateProductComplianceCopy(product))
-      .concat(validateProductDraftReferences(product, ctx));
+      .concat(validateProductDraftReferences(product, ctx))
+      .concat(
+        product && typeof product === "object"
+          ? validateSerpTitle({
+              primaryTitle: product.name,
+              seoTitle: product.seoTitle,
+              hasSeoTitleField: true,
+              primaryField: "Product name",
+              primaryFieldPath: "name",
+              seoField: "Google / tab title (optional)",
+              seoFieldPath: "seoTitle",
+              primaryRuleId: "product-title-serp-length",
+              seoRuleId: "product-seo-title-too-long"
+            })
+          : []
+      );
 
     // Check bundles containing this product with its updated price (only when live)
     if (
@@ -2688,6 +3078,18 @@
       if (site.announcement) {
         issues = issues.concat(validateAnnouncementCopy(site.announcement, context));
       }
+    }
+    var journal = contentData.journal;
+    if (journal && typeof journal === "object") {
+      issues = issues.concat(
+        validateSerpTitle({
+          primaryTitle: journal.title,
+          hasSeoTitleField: false,
+          primaryField: "Journal page -> Page title",
+          primaryFieldPath: "journal.title",
+          primaryRuleId: "content-journal-title-serp-length"
+        })
+      );
     }
     return issues;
   }
@@ -2876,6 +3278,224 @@
   }
 
   /**
+   * Validates a single CMS image path string against the shared media contract:
+   * - Must live directly inside /assets/img/ (accepts both "/assets/img/<file>"
+   *   and "assets/img/<file>"; rejects external URLs, subfolders, traversal,
+   *   and non-printable characters).
+   * - Must end with a lowercase .jpg, .jpeg, .png, or .webp extension.
+   * - Blank/omitted values are ignored here (required fields are enforced by
+   *   the CMS widget schema).
+   */
+  function validateImagePath(value, fieldLabel, fieldPath) {
+    if (isBlankValue(value)) return [];
+    var label = fieldLabel || "Photo";
+    var fPath = fieldPath || "image";
+    if (typeof value !== "string") {
+      return [
+        makeIssue(
+          "media-image-path",
+          "error",
+          label,
+          fPath,
+          label +
+            " must be a photo stored directly in the Photos & Media folder (/assets/img/), not a subfolder or external link.",
+          "Choose or upload a JPG, PNG, or WebP photo using the photo picker."
+        )
+      ];
+    }
+
+    var trimmed = value.trim();
+    if (!trimmed) return [];
+
+    var rel = trimmed.charAt(0) === "/" ? trimmed.slice(1) : trimmed;
+    var hasValidPrefix = trimmed.indexOf("//") !== 0 && rel.indexOf("assets/img/") === 0;
+    var filename = hasValidPrefix ? rel.slice("assets/img/".length) : "";
+    var hasUnsafeChars =
+      !filename ||
+      filename === "." ||
+      filename === ".." ||
+      filename.indexOf("/") !== -1 ||
+      filename.indexOf("\\") !== -1 ||
+      filename.indexOf("?") !== -1 ||
+      filename.indexOf("#") !== -1 ||
+      /[^\x20-\x7e]/.test(filename);
+
+    if (!hasValidPrefix || hasUnsafeChars) {
+      return [
+        makeIssue(
+          "media-image-path",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") must be a photo stored directly in the Photos & Media folder (/assets/img/), not a subfolder or external link.',
+          "Choose or upload a JPG, PNG, or WebP photo using the photo picker."
+        )
+      ];
+    }
+
+    var dotIdx = filename.lastIndexOf(".");
+    var ext = dotIdx > 0 ? filename.slice(dotIdx) : "";
+    if (/^\.(heic|heif)$/i.test(ext)) {
+      return [
+        makeIssue(
+          "media-image-heic",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") is still in Apple HEIC/HEIF format, which cannot be published directly.',
+          "Re-upload the photo through the photo picker so it converts automatically, or save it as a JPG or PNG on your device and upload it again."
+        )
+      ];
+    }
+    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext) !== -1) {
+      return [];
+    }
+    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext.toLowerCase()) !== -1) {
+      return [
+        makeIssue(
+          "media-image-extension-case",
+          "error",
+          label,
+          fPath,
+          label +
+            ' ("' +
+            trimmed +
+            '") has an uppercase file extension. Photo filenames must end in lowercase .jpg, .jpeg, .png, or .webp.',
+          "Re-upload the photo through Photos & Media (which tidies the filename automatically) or rename the extension to lowercase."
+        )
+      ];
+    }
+
+    return [
+      makeIssue(
+        "media-image-extension",
+        "error",
+        label,
+        fPath,
+        label +
+          ' ("' +
+          trimmed +
+          '") uses an unsupported file type. Only JPG, JPEG, PNG, and WebP photos can be published.',
+        "Replace it with a .jpg, .jpeg, .png, or .webp photo from Photos & Media."
+      )
+    ];
+  }
+
+  /**
+   * Validates all image fields on a CMS entry before Save so unsupported file
+   * types (.gif, .svg, .avif, unconverted .heic/.heif, non-images) and paths
+   * outside /assets/img/ are blocked immediately in /admin.
+   */
+  function validateEntryImages(target, data) {
+    var issues = [];
+    if (!data || typeof data !== "object") return issues;
+
+    function pushImage(val, label, fieldPath) {
+      var found = validateImagePath(val, label, fieldPath);
+      for (var k = 0; k < found.length; k++) {
+        issues.push(found[k]);
+      }
+    }
+
+    if (target === "products" || target === "product") {
+      pushImage(data.image, "Main photo", "image");
+      if (Array.isArray(data.images)) {
+        for (var pIdx = 0; pIdx < data.images.length; pIdx++) {
+          var gItem = data.images[pIdx];
+          if (gItem && typeof gItem === "object") {
+            pushImage(gItem.photo, "Gallery photo #" + (pIdx + 1), "images." + pIdx + ".photo");
+          } else if (typeof gItem === "string") {
+            pushImage(gItem, "Gallery photo #" + (pIdx + 1), "images." + pIdx);
+          }
+        }
+      }
+    } else if (target === "journal") {
+      pushImage(data.image, "Featured photo", "image");
+    } else if (target === "events") {
+      if (Array.isArray(data.upcoming)) {
+        for (var uIdx = 0; uIdx < data.upcoming.length; uIdx++) {
+          var ev = data.upcoming[uIdx];
+          if (!ev || typeof ev !== "object") continue;
+          var evLabel = ev.title || ev.name || "Event #" + (uIdx + 1);
+          pushImage(ev.image, 'Event "' + evLabel + '" -> Event image', "upcoming." + uIdx + ".image");
+        }
+      }
+      if (Array.isArray(data.workshops)) {
+        for (var wIdx = 0; wIdx < data.workshops.length; wIdx++) {
+          var ws = data.workshops[wIdx];
+          if (!ws || typeof ws !== "object") continue;
+          var wsLabel = ws.title || ws.name || "Workshop #" + (wIdx + 1);
+          pushImage(
+            ws.image,
+            'Workshop "' + wsLabel + '" -> Ticket image',
+            "workshops." + wIdx + ".image"
+          );
+        }
+      }
+    } else if (target === "reviews") {
+      var revList = Array.isArray(data)
+        ? data
+        : Array.isArray(data.reviews)
+          ? data.reviews
+          : [];
+      for (var rIdx = 0; rIdx < revList.length; rIdx++) {
+        var rev = revList[rIdx];
+        if (!rev || typeof rev !== "object" || !Array.isArray(rev.photos)) continue;
+        var revLabel = rev.name || rev.id || "#" + (rIdx + 1);
+        for (var rpIdx = 0; rpIdx < rev.photos.length; rpIdx++) {
+          var rp = rev.photos[rpIdx];
+          var rpVal = rp && typeof rp === "object" ? rp.photo : rp;
+          pushImage(
+            rpVal,
+            'Review "' + revLabel + '" -> Photo #' + (rpIdx + 1),
+            "reviews." + rIdx + ".photos." + rpIdx + ".photo"
+          );
+        }
+      }
+    } else if (target === "content") {
+      if (data.site && typeof data.site === "object") {
+        pushImage(data.site.logoDesktop, "Desktop logo", "site.logoDesktop");
+        pushImage(data.site.logoMobile, "Mobile logo", "site.logoMobile");
+        pushImage(data.site.ogImage, "Link preview image", "site.ogImage");
+      }
+      if (data.home && typeof data.home === "object") {
+        pushImage(data.home.heroImage, "Hero photo", "home.heroImage");
+        pushImage(data.home.featureImage, "Story photo", "home.featureImage");
+      }
+      if (data.about && typeof data.about === "object") {
+        pushImage(data.about.bioImage, "Main bio photo", "about.bioImage");
+        pushImage(data.about.secondaryImage, "Second photo", "about.secondaryImage");
+      }
+      if (data.shop && typeof data.shop === "object") {
+        pushImage(data.shop.giftCardImage, "Gift card banner photo", "shop.giftCardImage");
+      }
+      if (data.contact && typeof data.contact === "object") {
+        pushImage(data.contact.image, "Contact photo", "contact.image");
+      }
+    } else if (target === "socialFeed") {
+      var postList = Array.isArray(data)
+        ? data
+        : Array.isArray(data.posts)
+          ? data.posts
+          : [];
+      for (var sIdx = 0; sIdx < postList.length; sIdx++) {
+        var sp = postList[sIdx];
+        if (!sp || typeof sp !== "object") continue;
+        var spLabel = sp.id || sp.productName || "Social post #" + (sIdx + 1);
+        pushImage(sp.image, 'Social post "' + spLabel + '" -> Photo', "posts." + sIdx + ".image");
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
    * @param {Object} data - Plain JS entry data object
@@ -2901,6 +3521,8 @@
       issues = validateSocialFeed(data, context);
     }
 
+    issues = issues.concat(validateEntryImages(target, data));
+
     var errors = issues.filter(function (item) {
       return item.severity === "error";
     });
@@ -2919,16 +3541,21 @@
     ISO_DAY_RE: ISO_DAY_RE,
     OZ_LABEL_RE: OZ_LABEL_RE,
     FORBIDDEN_VARIANT_CHARS_RE: FORBIDDEN_VARIANT_CHARS_RE,
+    GIFT_CARD_OPTION_LABEL_RE: GIFT_CARD_OPTION_LABEL_RE,
     SEARCH_SYNONYM_BANNED: SEARCH_SYNONYM_BANNED,
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
+    SERP_TITLE_MAX: SERP_TITLE_MAX,
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
+    ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
+    normalizeSquareSku: normalizeSquareSku,
     bundlePricing: bundlePricing,
     validateProductPrice: validateProductPrice,
     validateProductVariants: validateProductVariants,
+    validateProductSquareSkus: validateProductSquareSkus,
     validateProductSale: validateProductSale,
     validateProductRating: validateProductRating,
     validatePairsWithProduct: validatePairsWithProduct,
@@ -2951,10 +3578,13 @@
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
+    validateSerpTitle: validateSerpTitle,
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
     validateReviews: validateReviews,
+    validateImagePath: validateImagePath,
+    validateEntryImages: validateEntryImages,
     validateEntry: validateEntry
   };
 

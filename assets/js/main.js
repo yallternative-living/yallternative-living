@@ -63,6 +63,8 @@
     function () {
       return null;
     };
+  var resolveVariantSalePricing = cardUtils.resolveVariantSalePricing;
+  var matchVolumeRule = cardUtils.getMatchingVolumeRule;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -2443,74 +2445,14 @@
      is a common, reasonable urgency-signal convention (roughly the point a
      shopper should worry it might sell out before they act), not a magic
      number tied to real analytics. */
-  function normalizeVariantLabel(label) {
-    return String(label == null ? "" : label)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "");
-  }
 
-  /* Deliberately in step with itemMatchesRule() in assets/js/cart.js, which is
-     itself byte-identical to the copy in workers/checkout.js. The badge's own
-     version used to be looser -- no text match, no miracle-balm/sleep-salve
-     cases, no price comparison -- so a variantless salve, or one priced under
-     the tier, was badged "2+ for $14.99 ea" on the card while the cart and
-     Stripe both refused to honour it.
-
-     `selectedVariantLabel` is the option the shopper currently has chosen. The
-     cart matches an item's own variantLabel, so the card must too: with 1oz
-     selected, a 2oz-only tier does not apply and the badge must go. Omit it to
-     ask the looser "could any option qualify" question the initial render
-     needs. */
-  function productQualifiesForVolumeRule(p, rule, selectedVariantLabel) {
-    var normQ = normalizeVariantLabel(rule.qualifyingVariant);
-    var id = String(p.id || "");
-    if (id === "miracle-balm") return false;
-    if (id === "sleep-salve") return true;
-
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    if (options.length > 0) {
-      if (selectedVariantLabel !== undefined && selectedVariantLabel !== null) {
-        return normalizeVariantLabel(selectedVariantLabel) === normQ;
-      }
-      return options.some(function (opt) {
-        return normalizeVariantLabel(opt.label) === normQ;
-      });
-    }
-
-    /* No variants at all: cart.js falls back to a text match on the product's
-       own copy, so a salve with "2oz" in its name or blurb qualifies. */
-    var text = (
-      String(p.name || "") +
-      " " +
-      String(p.blurb || "") +
-      " " +
-      String(p.description || "")
-    )
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    return text.includes(normQ);
-  }
-
+  /* Volume-rule matching lives in assets/js/product-card-utils.js so the
+     storefront, static build, and Sveltia CMS preview stay in step with
+     itemMatchesRule() in assets/js/cart.js / workers/checkout.js. */
   function getMatchingVolumeRule(p, selectedVariantLabel) {
-    if (!p || !p.category) return null;
-    var rules = getVolumePricingRules();
-    for (var i = 0; i < rules.length; i++) {
-      var r = rules[i];
-      if (r.category !== p.category) continue;
-      /* A tier that is not cheaper than the product is not a deal: the Worker
-         charges min(base, unitPrice), so a salve at or under the tier price
-         pays the same either way and the badge would advertise a discount
-         nobody receives. */
-      if (typeof p.price === "number" && isFinite(Number(r.unitPrice))) {
-        if (Number(r.unitPrice) >= p.price) continue;
-      }
-      if (r.qualifyingVariant && !productQualifiesForVolumeRule(p, r, selectedVariantLabel)) {
-        continue;
-      }
-      return r;
-    }
-    return null;
+    return matchVolumeRule
+      ? matchVolumeRule(p, getVolumePricingRules(), selectedVariantLabel)
+      : null;
   }
 
   var LOW_STOCK_THRESHOLD = 5;
@@ -3142,10 +3084,20 @@
   function cardPriceHTML(p, variantLabel) {
     var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
     if (!opt) return priceHTML(p);
-    var delta = Number(opt.priceDelta) || 0;
-    var html = '<span class="price">' + formatMoney(p.price + delta);
-    if (!delta && p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-      html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
+    var vp = resolveVariantSalePricing
+      ? resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale)
+      : {
+          price: p.price + (Number(opt.priceDelta) || 0),
+          showStrike:
+            !(Number(opt.priceDelta) || 0) &&
+            !!p.sale &&
+            typeof p.originalPrice === "number" &&
+            p.originalPrice > p.price,
+          originalPrice: p.originalPrice
+        };
+    var html = '<span class="price">' + formatMoney(vp.price);
+    if (vp.showStrike) {
+      html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
     }
     return html + "</span>";
   }

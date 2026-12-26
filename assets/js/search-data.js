@@ -2280,7 +2280,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-2",
       "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit [Your Orders](orders.html) to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open [Your Orders](orders.html) from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away.",
+      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit Your Orders to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open Your Orders from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-2"
@@ -2288,7 +2288,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-3",
       "question": "Can I pick up my order at a market instead?",
-      "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose one of our upcoming markets. Shipping drops to nothing, we skip the address form, and your order will be waiting at the booth. The list comes straight from our [events page](events.html), so if a market isn't on it yet, we can't do pickup there.",
+      "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose one of our upcoming markets. Shipping drops to nothing, we skip the address form, and your order will be waiting at the booth. The list comes straight from our events page, so if a market isn't on it yet, we can't do pickup there.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-3"
@@ -2296,7 +2296,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-4",
       "question": "How do Alt-Points rewards work?",
-      "answer": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on [Your Orders](orders.html) with a one-time email link.",
+      "answer": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on Your Orders with a one-time email link.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-4"
@@ -2304,7 +2304,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-5",
       "question": "Where can I meet you in person?",
-      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out our [events page](events.html) or follow our socials so you know exactly where and when we'll be set up next.",
+      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out our events page or follow our socials so you know exactly where and when we'll be set up next.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-5"
@@ -2312,7 +2312,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-6",
       "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on [Your Orders](orders.html) to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on [Your Orders](orders.html) (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html).",
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on Your Orders to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our shipping & returns page.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-6"
@@ -2344,7 +2344,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-10",
       "question": "How do I send someone a gift card?",
-      "answer": "Pick any whole-dollar amount from $10 to $500 on the [shop page](shop.html#gift-cards), add their email, your name and a note if you like, then check out like normal. Once the payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and they don't expire.",
+      "answer": "Pick any whole-dollar amount from $10 to $500 on the shop page, add their email, your name and a note if you like, then check out like normal. Once the payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and they don't expire.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-10"
@@ -2352,7 +2352,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-11",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Add gift card\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
+      "answer": "In your cart, tap \"Add gift card\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the shop page. A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-11"
@@ -2384,7 +2384,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-15",
       "question": "Something didn't agree with my skin. What do I do?",
-      "answer": "Stop using it, and tell us on the [Report a Reaction](safety.html) page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
+      "answer": "Stop using it, and tell us on the Report a Reaction page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-15"
@@ -2408,7 +2408,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-18",
       "question": "How do gift sets and the Build-Your-Own Box work?",
-      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the [shop page](shop.html): pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
+      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the shop page: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-18"
@@ -2424,7 +2424,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-20",
       "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the [reviews page](reviews.html) or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private.",
+      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the reviews page or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-20"
@@ -2440,7 +2440,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-22",
       "question": "How do I find the right thing for me?",
-      "answer": "A few ways. On the [shop page](shop.html), take the three-question quiz and it'll hand you a match. Or use the filters: by category, by what you're after (the concern buttons), or by scent. The search box in the header looks through products, the journal, events and this FAQ.",
+      "answer": "A few ways. On the shop page, take the three-question quiz and it'll hand you a match. Or use the filters: by category, by what you're after (the concern buttons), or by scent. The search box in the header looks through products, the journal, events and this FAQ.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-22"
@@ -2456,7 +2456,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-24",
       "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with our [wholesale & custom order form](contact.html?topic=wholesale) or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps us put a quote together faster. We usually write back within two business days.",
+      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with our wholesale & custom order form or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps us put a quote together faster. We usually write back within two business days.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-24"

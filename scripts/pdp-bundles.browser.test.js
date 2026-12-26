@@ -224,11 +224,15 @@ async function newPage(browser, base, inventoryBody = "{}") {
         const choiceValues = choiceGroup
           ? Array.from(choiceGroup.querySelectorAll(".custom-box-choice-radio")).map((r) => r.value)
           : [];
+        const priceBadge = document.querySelector(
+          '#customBoxCard .custom-box-option-price[data-product-id="frankincense-salve"]'
+        );
         return {
           url: window.location.href,
           visible: Boolean(sec && !sec.hidden),
           checked: Boolean(cb && cb.checked),
-          choiceValues
+          choiceValues,
+          initialPrice: priceBadge ? priceBadge.textContent.trim() : ""
         };
       });
       check(
@@ -236,8 +240,43 @@ async function newPage(browser, base, inventoryBody = "{}") {
         boxRes.url.includes("shop.html?box=frankincense-salve#custom-box-section") &&
           boxRes.visible &&
           boxRes.checked &&
-          boxRes.choiceValues.includes("2 oz"),
+          boxRes.choiceValues.includes("2 oz") &&
+          boxRes.initialPrice === "$20",
         JSON.stringify(boxRes)
+      );
+
+      /* Select 1 oz variant (-$6) and verify row price badge updates in place without losing focus */
+      const oneOzLabelSel =
+        '#customBoxCard label.pdp-variant-option:has(.custom-box-choice-radio[data-product-id="frankincense-salve"][value="1 oz"])';
+      await page.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        if (el) el.scrollIntoView({ block: "center" });
+      }, oneOzLabelSel);
+      await sleep(100);
+      await page.click(oneOzLabelSel);
+      await sleep(100);
+      const variantRowRes = await page.evaluate(() => {
+        const badge = document.querySelector(
+          '#customBoxCard .custom-box-option-price[data-product-id="frankincense-salve"]'
+        );
+        const radio = document.querySelector(
+          '#customBoxCard .custom-box-choice-radio[data-product-id="frankincense-salve"][value="1 oz"]'
+        );
+        const summary = document.querySelector("#customBoxCard .custom-box-summary");
+        return {
+          updatedPrice: badge ? badge.textContent.trim() : "",
+          summaryText: summary ? summary.textContent.trim() : "",
+          radioChecked: Boolean(radio && radio.checked),
+          focusStayedOnRadio: Boolean(radio && document.activeElement === radio)
+        };
+      });
+      check(
+        "Selecting 1 oz for frankincense-salve updates row badge from $20 to $14 and keeps focus on the radio input",
+        variantRowRes.updatedPrice === "$14" &&
+          variantRowRes.summaryText.includes("$14") &&
+          variantRowRes.radioChecked &&
+          variantRowRes.focusStayedOnRadio,
+        JSON.stringify(variantRowRes)
       );
 
       await ctx.close();

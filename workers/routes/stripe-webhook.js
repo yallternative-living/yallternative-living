@@ -91,7 +91,7 @@ import { deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
-import { loadEvents, loadSiteSettings } from "../state/site-data.js";
+import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -953,6 +953,9 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const isGift = metadata.is_gift_order === "true" || notes.length > 0;
   const buyerName = oneLine(session && session.customer_details && session.customer_details.name);
   const loyaltyPoints = Math.max(0, Math.floor(Number(opts.loyaltyPoints) || 0));
+  const loyalty = normalizeLoyaltyConfig(opts.loyalty || opts.site);
+  const showLoyalty = loyalty.enabled && loyaltyPoints > 0;
+  const loyaltyUnit = loyaltyPoints === 1 ? loyalty.singular : loyalty.name;
   const totalDisplay = Number.isFinite(totalCents) ? dollars(totalCents) : "";
 
   const sessionId = String((session && session.id) || "");
@@ -1070,9 +1073,9 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   }
   textParts.push(fulfillmentText, "");
 
-  if (loyaltyPoints > 0) {
+  if (showLoyalty) {
     textParts.push(
-      `Alt-Points earned: +${loyaltyPoints} ${loyaltyPoints === 1 ? "point" : "points"} credited to your email.`,
+      `${loyalty.name} earned: +${loyaltyPoints} ${loyaltyUnit} credited to your email.`,
       ""
     );
   }
@@ -1121,12 +1124,11 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       "</table>"
     : "";
 
-  const htmlLoyalty =
-    loyaltyPoints > 0
-      ? emailP(
-          `<strong>Alt-Points earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${loyaltyPoints === 1 ? "point" : "points"}</strong> on this order.`
-        )
-      : "";
+  const htmlLoyalty = showLoyalty
+    ? emailP(
+        `<strong>${escapeHtml(loyalty.name)} earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${escapeHtml(loyaltyUnit)}</strong> on this order.`
+      )
+    : "";
 
   const htmlGift = isGift
     ? emailP(
@@ -1192,8 +1194,11 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
         console.warn("Non-fatal: failed to load events for pickup email:", err && err.message);
       }
     }
+    const loyalty = normalizeLoyaltyConfig(site);
     const body = buyerOrderConfirmationEmail(session, items, {
       ...(opts || {}),
+      loyalty,
+      loyaltyPoints: loyalty.enabled ? opts && opts.loyaltyPoints : 0,
       pickupEvent,
       intro: automations.orderConfirmationIntro,
       truncated,

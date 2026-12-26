@@ -750,6 +750,102 @@ async function testTemplates() {
   );
   assert(reward.text.includes("100 Alt-Points"), "it says what was spent");
 
+  // Shared loyalty config normalization + custom/disabled/XSS retention email copy
+  const siteDataMod = await import("../workers/state/site-data.js");
+  const defaultCfg = siteDataMod.normalizeLoyaltyConfig({});
+  eq(defaultCfg.enabled, true, "site-data normalizeLoyaltyConfig defaults enabled to true");
+  eq(defaultCfg.name, "Alt-Points", "site-data normalizeLoyaltyConfig defaults name");
+  eq(defaultCfg.singular, "Alt-Point", "site-data normalizeLoyaltyConfig defaults singular");
+  eq(defaultCfg.rate, 1, "site-data normalizeLoyaltyConfig defaults rate to 1");
+  const blankCfg = siteDataMod.normalizeLoyaltyConfig({
+    enableLoyaltyPoints: false,
+    loyaltyPointsName: "   ",
+    loyaltyPointsSingular: "",
+    loyaltyPointsPerDollar: -2
+  });
+  eq(
+    blankCfg.enabled,
+    false,
+    "site-data normalizeLoyaltyConfig respects enableLoyaltyPoints: false"
+  );
+  eq(blankCfg.name, "Alt-Points", "blank loyaltyPointsName falls back to Alt-Points");
+  eq(blankCfg.singular, "Alt-Point", "blank loyaltyPointsSingular falls back to Alt-Point");
+  eq(blankCfg.rate, 1, "negative loyaltyPointsPerDollar falls back to 1");
+
+  const customLoyalty = {
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 2
+  };
+  const customUsage = mod.usageGuideEmail(
+    [{ id: "sleep-salve", name: "Sleep Salve", usageGuide: mockCatalog.products[0].usageGuide }],
+    SITE,
+    `${SITE}/thank-you.html#points=tok`,
+    "",
+    customLoyalty
+  );
+  assert(
+    customUsage.html.includes("Curious what your Porch Points are up to?") &&
+      customUsage.text.includes("Check your Porch Points balance:") &&
+      !customUsage.html.includes("Alt-Points") &&
+      !customUsage.text.includes("Alt-Points"),
+    "usageGuideEmail interpolates custom loyalty points name in HTML and text"
+  );
+
+  const disabledUsage = mod.usageGuideEmail(
+    [{ id: "sleep-salve", name: "Sleep Salve", usageGuide: mockCatalog.products[0].usageGuide }],
+    SITE,
+    `${SITE}/thank-you.html#points=tok`,
+    "",
+    { enableLoyaltyPoints: false, loyaltyPointsName: "Porch Points" }
+  );
+  assert(
+    !disabledUsage.html.includes("Check your balance") && !disabledUsage.text.includes("balance:"),
+    "usageGuideEmail omits points balance link when enableLoyaltyPoints is false"
+  );
+
+  const customReward = mod.loyaltyRewardEmail(
+    "LOYAL2",
+    500,
+    100,
+    SITE,
+    `${SITE}/thank-you.html#points=tok2`,
+    customLoyalty
+  );
+  assert(
+    customReward.subject === "Your Porch Points just turned into $5.00 off" &&
+      customReward.html.includes("Your 100 Porch Points turned into $5.00 off.") &&
+      customReward.html.includes("100 Porch Points cashed in.") &&
+      customReward.html.includes("Curious what your Porch Points are up to?") &&
+      customReward.text.includes("100 Porch Points cashed in.") &&
+      customReward.text.includes("Check your Porch Points balance:") &&
+      !customReward.html.includes("Alt-Points") &&
+      !customReward.text.includes("Alt-Points"),
+    "loyaltyRewardEmail interpolates custom points name in subject, preheader, HTML, and text"
+  );
+
+  const singularReward = mod.loyaltyRewardEmail("LOYAL3", 500, 1, SITE, "", customLoyalty);
+  assert(
+    singularReward.html.includes("1 Porch Point cashed in.") &&
+      singularReward.text.includes("1 Porch Point cashed in."),
+    "loyaltyRewardEmail uses singular points name when pointsSpent is 1"
+  );
+
+  const xssReward = mod.loyaltyRewardEmail(
+    "LOYAL4",
+    500,
+    100,
+    SITE,
+    `${SITE}/thank-you.html#points=tok4`,
+    { loyaltyPointsName: '<img src=x onerror="alert(1)"> & Points' }
+  );
+  assert(
+    !xssReward.html.includes("<img src=x") &&
+      xssReward.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Points"),
+    "loyaltyRewardEmail escapes custom points name in HTML body, preheader, and pointsLine"
+  );
+
   const recovery = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_1");
   assert(
     recovery.html.includes("recover_1"),
