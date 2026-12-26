@@ -303,7 +303,29 @@
     return GITHUB_API_DEFAULT;
   }
 
+  var cachedAdminSession = null;
+
+  function getAdminSession() {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    if (cachedAdminSession) return cachedAdminSession;
+    if (typeof require === "function") {
+      try {
+        cachedAdminSession = require("./admin-session.js");
+        return cachedAdminSession;
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   function readSveltiaToken(storage) {
+    var session = getAdminSession();
+    if (session && typeof session.readSveltiaToken === "function") {
+      return session.readSveltiaToken(storage);
+    }
     var store = storage;
     if (!store) {
       try {
@@ -935,23 +957,30 @@
   }
 
   function clearStaleSveltiaSession(storage) {
+    var session = getAdminSession();
+    if (session && typeof session.clearStaleSveltiaSession === "function") {
+      return session.clearStaleSveltiaSession(storage);
+    }
     var store = storage;
     if (!store) {
       try {
         store = typeof window !== "undefined" ? window.localStorage : null;
       } catch (e) {
-        return;
+        return false;
       }
     }
-    if (!store || typeof store.removeItem !== "function") return;
+    if (!store || typeof store.removeItem !== "function") return false;
     try {
       store.removeItem(USER_STORAGE_KEY);
+      return true;
     } catch (e) {
       /* Storage unavailable */
+      return false;
     }
   }
 
-  function enterExpiredSessionMode(token) {
+  function enterExpiredSessionMode(token, options) {
+    var opts = options || {};
     clearPublishTimers();
     publishState.mode = "expired";
     publishState.expiredToken = token || "";
@@ -959,9 +988,24 @@
     publishState.statusMessage = EXPIRED_SESSION_MESSAGE;
     publishState.statusTone = "error";
     renderPublishControl();
+    if (!opts.fromEvent) {
+      var session = getAdminSession();
+      if (session && typeof session.notifySessionExpired === "function") {
+        session.notifySessionExpired({
+          source: "cms-labels",
+          status: 401,
+          token: token || ""
+        });
+      }
+    }
   }
 
   function handleExpiredSessionSignIn() {
+    var session = getAdminSession();
+    if (session && typeof session.resetSessionAndReload === "function") {
+      session.resetSessionAndReload({ beforeReload: clearPublishTimers });
+      return;
+    }
     clearPublishTimers();
     clearStaleSveltiaSession();
     if (typeof window === "undefined" || !window.location) return;
@@ -1594,6 +1638,14 @@
         refreshPublishStatus();
       }
     });
+    var session = getAdminSession();
+    if (session && typeof session.onSessionExpired === "function") {
+      session.onSessionExpired(function (ev) {
+        var detail = ev && ev.detail ? ev.detail : {};
+        if (detail.source === "cms-labels") return;
+        enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
+      });
+    }
     window.addEventListener("hashchange", function () {
       var view = resolvePublishNowViewState(location.hash);
       if (view !== "editor") {
@@ -3641,6 +3693,9 @@
       renderPublishControl: renderPublishControl,
       refreshPublishStatus: refreshPublishStatus,
       handleExpiredSessionSignIn: handleExpiredSessionSignIn,
+      enterExpiredSessionMode: enterExpiredSessionMode,
+      clearStaleSveltiaSession: clearStaleSveltiaSession,
+      initPublishNow: initPublishNow,
       clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
