@@ -44,7 +44,7 @@ To start taking payments, sending newsletters, or moderating reviews directly on
 4. [ ] Contact Form, Customer Reviews & Restock Alerts (First-party Cloudflare Worker + Resend): Handled directly by the checkout Worker (`POST /api/contact`, `POST /api/review`, and `POST /api/restock`) and delivered through Resend, no third-party Formspree account required. (Details in [Section 16](#16-on-site-review-submissions-explained) and `workers/README.md`).
 5. [ ] Gift Card Emails (Resend): Required for the built-in gift-card system (item 2's checkout Worker uses it) to actually email a redeemable code once someone buys one, not optional. (Setup steps in `workers/README.md`.)
 6. [ ] Customer Live Chat (Tawk.to - Optional): Adds a small chat bubble to the bottom of the pages so customers can ask you questions. (Setup steps in [Section 19](#19-live-chat-explained)).
-7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel at `https://yallternativeliving.com/admin` using the single-button **Sign in with GitHub** OAuth flow (backed by the `cms-auth/` Cloudflare Worker; `admin/config.yml` locks `/admin` to `auth_methods: [oauth]`). **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
+7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel at `https://yallternativeliving.com/admin` using either **Sign in with GitHub** (backed by the `cms-auth/` Cloudflare Worker) or **Sign in with Token** (`auth_methods: [oauth, token]` in `admin/config.yml`). **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
 
 ### 3. Website Domain (`yallternativeliving.com`)
 
@@ -1412,20 +1412,21 @@ current docs at that time.
 **What you (Savanna/Steven) still need to do:**
 
 1. GitHub Repository Access: The repository currently lives under Steven's personal GitHub account, and Savanna now has access as a collaborator. If you ever choose to transfer the repository directly to Savanna's own GitHub account in the future (GitHub → repo → Settings → "Transfer ownership"), make sure to update `admin/config.yml`'s `backend.repo` to the new `owner/repo-name` and commit the change (otherwise Sveltia CMS won't be able to save edits, and `npm test` will flag the mismatch).
-2. **Authentication (locked to GitHub OAuth via `cms-auth/`).** **Do NOT
-   use Netlify's old "Git Gateway / OAuth", Netlify deprecated it** (that
-   is the exact dead end the earlier version of this doc sent people to;
+2. **Authentication (GitHub OAuth via `cms-auth/` or Personal Access Token).**
+   **Do NOT use Netlify's old "Git Gateway / OAuth", Netlify deprecated it**
+   (that is the exact dead end the earlier version of this doc sent people to;
    the CMS login kept landing on Netlify's "This feature is deprecated"
    warning). Sveltia does not need Netlify for login at all.
 
-   `admin/config.yml` locks `/admin` to `auth_methods: [oauth]`, so the
-   login screen shows only the single **Sign in with GitHub** button
-   backed by the `cms-auth/` Cloudflare Worker. Personal access token
-   sign-in ("Sign in with Token") is **unavailable under the live
-   configuration** — it is intentionally disabled so store owners never
-   have to create, paste, or rotate GitHub tokens.
+   `admin/config.yml` enables `auth_methods: [oauth, token]`, so `/admin`
+   offers both **Option A — "Sign in with GitHub"** (1-click OAuth via the
+   `cms-auth/` Cloudflare Worker) and **Option B — "Sign in with Token"**
+   (a fine-grained GitHub Personal Access Token scoped to
+   `yallternative-living/yallternative-living` with **Contents: Read and
+   write** and **Pull requests: Read and write** — instant fallback while
+   OAuth is being finished or on any device).
 
-   - **Live auth setup: Self-hosted GitHub OAuth on Cloudflare Workers
+   - **Option A: Self-hosted GitHub OAuth on Cloudflare Workers
      ("Sign in with GitHub").** This is the modern replacement for the
      deprecated Netlify path, and it reuses the Cloudflare Workers setup
      this site already runs for checkout. The login Worker lives in the

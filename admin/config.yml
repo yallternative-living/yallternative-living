@@ -82,10 +82,9 @@ backend:
   # doesn't exist anymore, which would make every /admin login fail).
   repo: yallternative-living/yallternative-living
   branch: main
-  # 1-click GitHub OAuth sign-in via the Cloudflare OAuth worker in cms-auth/.
-  # Restricting auth_methods to [oauth] keeps the login screen to a single
-  # foolproof "Sign In with GitHub" button (no manual PAT button to trip over).
-  auth_methods: [oauth]
+  # Allow both 1-click GitHub OAuth sign-in (via cms-auth/) and Personal Access
+  # Token sign-in ("Sign In with Token") so /admin always has a fallback login path.
+  auth_methods: [oauth, token]
   # base_url = the "Sign in with GitHub" login service for /admin.
   # Deployed on Cloudflare Workers (cms-auth/ directory).
   base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev
