@@ -10,6 +10,8 @@
  *   5. Restock Alert form submit moves focus to #restockDoneBtn instead of document.body.
  *   6. Reviews empty-state reset moves focus to #reviewSearchInput instead of document.body.
  *   7. Bare `/` does not hijack focus into #globalSearchInput, while Ctrl+K / Cmd+K toggles search.
+ *   8. Review photo upload errors link #review_photos_error in aria-describedby and clear cleanly.
+ *   9. Lightbox exposes aria-current="true" on active .lightbox-dot and sets review vs product dialog aria-label.
  */
 
 const path = require("path");
@@ -35,7 +37,11 @@ async function run() {
   await listenLoopback(server, 0);
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}`;
-  const browser = await chromium.launch({ headless: true });
+  const launchOpts = { headless: true };
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  const browser = await chromium.launch(launchOpts);
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -376,6 +382,406 @@ async function run() {
       "Activating #reviewsResetBtn moves focus to #reviewSearchInput instead of document.body",
       !reviewsFocus.isBody && reviewsFocus.activeId === "reviewSearchInput",
       JSON.stringify(reviewsFocus)
+    );
+
+    /* 7. Review photo upload error aria-describedby linking (WCAG 3.3.1 & 1.3.1) */
+    console.log("\n[7] Review photo upload error aria-describedby linking (WCAG 3.3.1 & 1.3.1)");
+    const initialPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        exists: !!(input && err),
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null
+      };
+    });
+    check(
+      "#review_photos starts with aria-describedby='review_photos_hint' and hidden error",
+      initialPhotoAria.exists &&
+        initialPhotoAria.describedBy === "review_photos_hint" &&
+        initialPhotoAria.invalid === null &&
+        initialPhotoAria.errHidden === true,
+      JSON.stringify(initialPhotoAria)
+    );
+
+    await page.setInputFiles("#review_photos", {
+      name: "invalid-notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("not an image")
+    });
+    const invalidPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null,
+        errText: err ? err.textContent.trim() : ""
+      };
+    });
+    check(
+      "Invalid photo upload links #review_photos_error in aria-describedby and sets aria-invalid='true'",
+      invalidPhotoAria.invalid === "true" &&
+        invalidPhotoAria.describedBy === "review_photos_hint review_photos_error" &&
+        invalidPhotoAria.errHidden === false &&
+        invalidPhotoAria.errText.length > 0,
+      JSON.stringify(invalidPhotoAria)
+    );
+
+    await page.setInputFiles("#review_photos", {
+      name: "still-invalid.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("still not an image")
+    });
+    const repeatedInvalidDescribedBy = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      return input ? input.getAttribute("aria-describedby") : null;
+    });
+    check(
+      "Repeated invalid uploads do not duplicate review_photos_error in aria-describedby",
+      repeatedInvalidDescribedBy === "review_photos_hint review_photos_error",
+      JSON.stringify(repeatedInvalidDescribedBy)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.locator("#review_photos").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "/tmp/a11y-review-photo-error.png" });
+    }
+
+    const validPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64"
+    );
+    await page.setInputFiles("#review_photos", {
+      name: "valid-photo.png",
+      mimeType: "image/png",
+      buffer: validPng
+    });
+    const validPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null
+      };
+    });
+    check(
+      "Valid photo upload removes review_photos_error from aria-describedby and preserves review_photos_hint",
+      validPhotoAria.invalid === null &&
+        validPhotoAria.describedBy === "review_photos_hint" &&
+        validPhotoAria.errHidden === true,
+      JSON.stringify(validPhotoAria)
+    );
+
+    /* 8. Lightbox aria-current on .lightbox-dot and dialog aria-label (WCAG 4.1.2, 1.3.1 & 2.4.6) */
+    console.log(
+      "\n[8] Lightbox aria-current on .lightbox-dot and dialog aria-label (WCAG 4.1.2, 1.3.1 & 2.4.6)"
+    );
+    await page.evaluate(() => {
+      const wrap = document.createElement("div");
+      wrap.id = "testReviewPhotosFixture";
+      wrap.className = "review-photos";
+      wrap.innerHTML =
+        '<button type="button" class="review-photo-btn" data-photo-src="assets/img/backroad-soak.jpg" aria-label="View review photo 1"><img src="assets/img/backroad-soak.jpg" alt="Customer review photo 1"></button>' +
+        '<button type="button" class="review-photo-btn" data-photo-src="assets/img/backroad-soak-alt1.jpg" aria-label="View review photo 2"><img src="assets/img/backroad-soak-alt1.jpg" alt="Customer review photo 2"></button>';
+      document.body.appendChild(wrap);
+    });
+
+    await page.click("#testReviewPhotosFixture .review-photo-btn");
+    await page.waitForSelector("#imageLightboxModal[open]");
+
+    const reviewLightboxState = await page.evaluate(() => {
+      const dialog = document.getElementById("imageLightboxModal");
+      const dots = Array.from(document.querySelectorAll("#lightboxDots .lightbox-dot")).map(
+        (d) => ({
+          active: d.classList.contains("active"),
+          ariaCurrent: d.getAttribute("aria-current"),
+          ariaLabel: d.getAttribute("aria-label")
+        })
+      );
+      return {
+        dialogLabel: dialog ? dialog.getAttribute("aria-label") : null,
+        dots
+      };
+    });
+    check(
+      "Review photo gallery sets #imageLightboxModal aria-label to 'Customer review photo viewer'",
+      reviewLightboxState.dialogLabel === "Customer review photo viewer",
+      JSON.stringify(reviewLightboxState)
+    );
+    check(
+      "Active .lightbox-dot exposes aria-current='true' while inactive dot omits aria-current",
+      reviewLightboxState.dots.length === 2 &&
+        reviewLightboxState.dots[0].active === true &&
+        reviewLightboxState.dots[0].ariaCurrent === "true" &&
+        reviewLightboxState.dots[0].ariaLabel === "Go to image 1" &&
+        reviewLightboxState.dots[1].active === false &&
+        reviewLightboxState.dots[1].ariaCurrent === null &&
+        reviewLightboxState.dots[1].ariaLabel === "Go to image 2",
+      JSON.stringify(reviewLightboxState.dots)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-review-lightbox.png" });
+    }
+
+    await page.click("#lightboxDots .lightbox-dot:nth-child(2)");
+    const afterDotSwitch = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("#lightboxDots .lightbox-dot")).map((d) => ({
+        active: d.classList.contains("active"),
+        ariaCurrent: d.getAttribute("aria-current")
+      }))
+    );
+    check(
+      "Selecting second .lightbox-dot moves aria-current='true' to the newly active dot",
+      afterDotSwitch.length === 2 &&
+        afterDotSwitch[0].active === false &&
+        afterDotSwitch[0].ariaCurrent === null &&
+        afterDotSwitch[1].active === true &&
+        afterDotSwitch[1].ariaCurrent === "true",
+      JSON.stringify(afterDotSwitch)
+    );
+
+    await page.click("#imageLightboxModal .lightbox-close");
+    await page.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
+
+    await page.evaluate(() => {
+      window.openLightbox(
+        ["assets/img/backroad-soak.jpg", "assets/img/backroad-soak-alt1.jpg"],
+        "assets/img/backroad-soak.jpg",
+        "backroad-soak"
+      );
+    });
+    await page.waitForSelector("#imageLightboxModal[open]");
+    const productLightboxState = await page.evaluate(() => {
+      const dialog = document.getElementById("imageLightboxModal");
+      const firstDot = document.querySelector("#lightboxDots .lightbox-dot");
+      return {
+        dialogLabel: dialog ? dialog.getAttribute("aria-label") : null,
+        firstDotCurrent: firstDot ? firstDot.getAttribute("aria-current") : null
+      };
+    });
+    check(
+      "Opening a product gallery after a review gallery resets aria-label to 'Product photo viewer'",
+      productLightboxState.dialogLabel === "Product photo viewer" &&
+        productLightboxState.firstDotCurrent === "true",
+      JSON.stringify(productLightboxState)
+    );
+    await page.click("#imageLightboxModal .lightbox-close");
+
+    /* 7. Overlay-aware live announcements in #shopFilterSheet and #wishDrawer (WCAG 4.1.3) */
+    console.log("\n[7] Overlay-aware live regions in #shopFilterSheet & #wishDrawer (WCAG 4.1.3)");
+    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => !!window.YL_A11y && !!window.YL_WISHLIST);
+
+    // 7a. Opening #shopFilterSheet via showModal() mounts a non-inert role="status" inside the dialog
+    await page.evaluate(() => {
+      const btn = document.getElementById("shopFilterOpenBtn");
+      if (btn) btn.click();
+    });
+    await page.waitForSelector("#shopFilterSheet[open]");
+
+    const sheetMounted = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      const status = sheet
+        ? sheet.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const applyBtn = document.getElementById("shopSheetApplyBtn");
+      return {
+        isModal: !!(sheet && sheet.matches(":modal")),
+        hasStatus: !!status,
+        live: status ? status.getAttribute("aria-live") : null,
+        atomic: status ? status.getAttribute("aria-atomic") : null,
+        srOnly: !!(status && status.classList.contains("sr-only")),
+        nonInert: !!(status && !status.closest("[inert]")),
+        outsideApplyBtn: !!(status && applyBtn && !applyBtn.contains(status))
+      };
+    });
+    check(
+      "Opening #shopFilterSheet mounts a non-inert sr-only role=status region inside the modal dialog",
+      sheetMounted.isModal &&
+        sheetMounted.hasStatus &&
+        sheetMounted.live === "polite" &&
+        sheetMounted.atomic === "true" &&
+        sheetMounted.srOnly &&
+        sheetMounted.nonInert &&
+        sheetMounted.outsideApplyBtn,
+      JSON.stringify(sheetMounted)
+    );
+
+    // 7b. Toggling a filter inside #shopFilterSheet announces result count without moving focus
+    const filterPill = page.locator('#shopFilterSheet [data-exclude-allergen="tree-nuts"]');
+    await filterPill.focus();
+    await filterPill.click();
+    await page.waitForTimeout(80);
+
+    const afterSheetFilter = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      const status = sheet
+        ? sheet.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const applyCount = document.getElementById("shopSheetApplyCount");
+      const active = document.activeElement;
+      return {
+        statusText: status ? status.textContent.trim() : "",
+        applyCountText: applyCount ? applyCount.textContent.trim() : "",
+        focusStayedOnPill: !!(
+          active && active.getAttribute("data-exclude-allergen") === "tree-nuts"
+        )
+      };
+    });
+    check(
+      "Toggling a filter inside #shopFilterSheet updates in-dialog status region without moving focus",
+      afterSheetFilter.statusText.length > 0 &&
+        afterSheetFilter.applyCountText.includes(afterSheetFilter.statusText) &&
+        afterSheetFilter.focusStayedOnPill,
+      JSON.stringify(afterSheetFilter)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-shop-filter-sheet.png" });
+    }
+
+    // 7c. Closing #shopFilterSheet and changing a filter on the main page does not write to dialog status
+    await page.click("#shopFilterSheetClose");
+    await page.waitForFunction(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      return sheet && !sheet.open;
+    });
+    const closedStatusBefore = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+      );
+      if (status) status.textContent = "__sentinel__";
+      return status ? status.textContent : "";
+    });
+    await page.click('#filterRow [data-filter="salves"]');
+    await page.waitForTimeout(80);
+    const afterClosedFilter = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const shopCount = document.getElementById("shopCount");
+      return {
+        dialogStatusText: status ? status.textContent : "",
+        shopCountText: shopCount ? shopCount.textContent.trim() : ""
+      };
+    });
+    check(
+      "Changing filters when #shopFilterSheet is closed updates #shopCount and does not write to dialog status",
+      closedStatusBefore === "__sentinel__" &&
+        afterClosedFilter.dialogStatusText === "__sentinel__" &&
+        afterClosedFilter.shopCountText.length > 0,
+      JSON.stringify(afterClosedFilter)
+    );
+
+    // 7d. Opening #wishDrawer mounts a non-inert role="status" inside #wishDrawer
+    await page.evaluate(() => {
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: () => Promise.resolve() }
+        });
+      } catch {
+        navigator.clipboard.writeText = () => Promise.resolve();
+      }
+      window.YL_WISHLIST.add("sleep-salve", "2 oz");
+      const toggle = document.getElementById("wishToggle");
+      if (toggle) toggle.click();
+    });
+    await page.waitForSelector("#wishDrawer.open");
+
+    const wishMounted = await page.evaluate(() => {
+      const drawer = document.getElementById("wishDrawer");
+      const status = drawer
+        ? drawer.querySelector('[data-yl-live-announcer="polite"][role="status"]')
+        : null;
+      const shareBtn = document.getElementById("wishShareBtn");
+      return {
+        hasStatus: !!status,
+        live: status ? status.getAttribute("aria-live") : null,
+        atomic: status ? status.getAttribute("aria-atomic") : null,
+        srOnly: !!(status && status.classList.contains("sr-only")),
+        nonInert: !!(status && !status.closest("[inert]")),
+        outsideShareBtn: !!(status && shareBtn && !shareBtn.contains(status))
+      };
+    });
+    check(
+      "Opening #wishDrawer mounts a non-inert sr-only role=status region inside #wishDrawer",
+      wishMounted.hasStatus &&
+        wishMounted.live === "polite" &&
+        wishMounted.atomic === "true" &&
+        wishMounted.srOnly &&
+        wishMounted.nonInert &&
+        wishMounted.outsideShareBtn,
+      JSON.stringify(wishMounted)
+    );
+
+    // 7e. Activating #wishShareBtn announces copy confirmation on first and consecutive clicks without moving focus
+    await page.focus("#wishShareBtn");
+    await page.click("#wishShareBtn");
+    await page.waitForTimeout(80);
+    const firstCopy = await page.evaluate(() => {
+      const status = document.querySelector(
+        '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const btn = document.getElementById("wishShareBtn");
+      return {
+        statusText: status ? status.textContent.trim() : "",
+        btnText: btn ? btn.textContent.trim() : "",
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "Activating #wishShareBtn updates in-drawer status region and keeps focus on #wishShareBtn",
+      firstCopy.statusText.length > 0 &&
+        firstCopy.btnText.includes("Copied") &&
+        firstCopy.activeId === "wishShareBtn",
+      JSON.stringify(firstCopy)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-wish-drawer-copied.png" });
+    }
+
+    // Consecutive click: observe clear + async rewrite via MutationObserver
+    const repeatCopy = await page.evaluate(async () => {
+      const status = document.querySelector(
+        '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+      );
+      const transitions = [];
+      const observer = new MutationObserver(() => {
+        transitions.push(status.textContent.trim());
+      });
+      observer.observe(status, { childList: true, characterData: true, subtree: true });
+      document.getElementById("wishShareBtn").click();
+      await new Promise((r) => setTimeout(r, 120));
+      observer.disconnect();
+      return {
+        transitions,
+        finalText: status.textContent.trim(),
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "Consecutive #wishShareBtn click clears and re-writes in-drawer status region without moving focus",
+      repeatCopy.transitions.includes("") &&
+        repeatCopy.finalText.length > 0 &&
+        repeatCopy.activeId === "wishShareBtn",
+      JSON.stringify(repeatCopy)
+    );
+
+    // Visual label still resets after 3 seconds
+    await page.waitForTimeout(3150);
+    const wishReset = await page.evaluate(() => {
+      const btn = document.getElementById("wishShareBtn");
+      return {
+        btnText: btn ? btn.textContent.trim() : "",
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "#wishShareBtn preserves 3-second visual label reset and retains focus",
+      wishReset.btnText.includes("Share Wishlist") && wishReset.activeId === "wishShareBtn",
+      JSON.stringify(wishReset)
     );
   } finally {
     await browser.close();

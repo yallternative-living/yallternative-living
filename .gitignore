@@ -15,6 +15,12 @@ node_modules
 # Deploy-tool local state
 .vercel/
 .netlify/
+.wrangler/
+
+# Test and coverage outputs
+playwright-report/
+test-results/
+coverage/
 
 # Claude Code harness state: worktrees, transcripts and a second package-lock.
 # Everything directly under .claude/ is local state and stays out -- except
@@ -37,19 +43,17 @@ node_modules
 .Jules/
 *.log
 
-# Stray editor/filesystem lock artifacts -- harmless leftovers, not real
-# source files, sandbox permissions prevented deleting them outright.
-check_tmp.js
-assets/data/.fuse_hidden*
-assets/data/shop_jsonld.tmp.json
+# Temporary, scratch, patch, and backup files
 *.tmp
 tmp/
-# Local render probes and screenshots. Netlify publishes the repository root
-# and there is no 404 rule for /scratch/*, so this must never be committed.
+*.diff
+*.patch
+*.bak
+# Local render probes and screenshots. Netlify publishes dist/ per netlify.toml,
+# and scratch/ is strictly local and must never be committed.
 scratch/
 
 # Local reports
-audit_report.md
 scripts/etsy-sync-report.md
 *audit-report.md
 *audit_report.md

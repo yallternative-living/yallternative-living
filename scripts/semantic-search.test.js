@@ -337,7 +337,7 @@ check("A nonsense query returns nothing rather than the whole catalogue", () => 
 // assets/js/main.js at session start). So rather than re-implementing the
 // engine here -- the exact anti-pattern that let a fake copy of the OTHER
 // search suite stay green for months while the shipped code went untested
-// (H-19, docs/AUDIT-2026-09-01.md) -- this slices the REAL source text for
+// (H-19, docs/archive/2026-09-01/AUDIT-2026-09-01.md) -- this slices the REAL source text for
 // that block straight out of main.js and evaluates it. Edit SYNONYM_GROUPS,
 // CATEGORY_TERMS, expandQuery() or matchesQuery() in main.js and this
 // harness picks the change up on the next run; it cannot go stale the way a

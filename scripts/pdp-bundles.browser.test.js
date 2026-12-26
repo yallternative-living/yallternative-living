@@ -6,7 +6,6 @@
  * Run: PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/pdp-bundles.browser.test.js
  */
 
-/* global document, window */
 "use strict";
 
 const path = require("path");

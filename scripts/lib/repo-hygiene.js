@@ -1,0 +1,522 @@
+"use strict";
+
+/**
+ * @fileoverview Pure-Node repository hygiene checks shared by scripts/qa-check.js
+ * (both full runs and `--hygiene-only` CI runs).
+ *
+ * Uses only Node built-in modules and the `git` CLI so CI can execute
+ * `node scripts/qa-check.js --hygiene-only` without `npm ci` or third-party
+ * dependencies.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
+
+const RIVAL_LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"];
+
+const FORBIDDEN_TRACKED_PATTERNS = [
+  {
+    name: ".wrangler/",
+    re: /(?:^|\/)\.wrangler(?:\/|$)/,
+    remediation: "remove from git index (`git rm --cached`) and keep `.wrangler/` in .gitignore"
+  },
+  {
+    name: "*.tmp",
+    re: /\.tmp$/i,
+    remediation: "remove temporary file from git index (`git rm --cached`)"
+  },
+  {
+    name: "*.log",
+    re: /\.log$/i,
+    remediation: "remove log file from git index (`git rm --cached`)"
+  },
+  {
+    name: ".DS_Store",
+    re: /(?:^|\/)\.DS_Store$/,
+    remediation: "remove macOS Finder metadata from git index (`git rm --cached`)"
+  }
+];
+
+const IMAGE_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".avif",
+  ".gif",
+  ".ico",
+  ".svg"
+]);
+
+const DEFAULT_MAX_BLOB_BYTES = 512 * 1024; // 512 KiB
+const DEFAULT_ALLOWLIST_MAX_BYTES = 1024 * 1024; // 1 MiB ceiling for allowlisted source files
+
+const DEFAULT_BLOB_SIZE_ALLOWLIST = new Set(["assets/js/main.js", "scripts/build-site-data.js"]);
+
+const CORE_DOCS = [
+  "docs/DEVELOPMENT.md",
+  "docs/EDITING-GUIDE.md",
+  "docs/SELF-HOSTING-FONTS.md",
+  "docs/STRIPE-MIGRATION.md"
+];
+
+/**
+ * Lists all git-tracked file paths (POSIX `/`-separated) in `root`.
+ * Uses `git ls-files -z` so spaces and special characters are handled safely
+ * and staged-but-uncommitted additions are caught before commit.
+ *
+ * @param {string} root
+ * @returns {string[]}
+ */
+function listTrackedFiles(root) {
+  const raw = execFileSync("git", ["ls-files", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024
+  });
+  return raw
+    .split("\0")
+    .filter(Boolean)
+    .map((p) => p.replace(/\\/g, "/"));
+}
+
+/**
+ * Checks rival lockfiles (including `bun.lock`) and package.json/package-lock.json parity.
+ */
+function runLockfileHygiene(root, { ok, fail }) {
+  try {
+    const rivalLockfiles = RIVAL_LOCKFILES.filter((f) => fs.existsSync(path.join(root, f)));
+    const lockPath = path.join(root, "package-lock.json");
+    if (!fs.existsSync(lockPath)) {
+      fail(
+        "package-lock.json exists",
+        "npm is this project's package manager (see .github/workflows)"
+      );
+      return;
+    }
+
+    if (rivalLockfiles.length) {
+      fail(
+        "package-lock.json is the only lockfile",
+        "also found " +
+          rivalLockfiles.join(", ") +
+          " -- a deploy host will install from that one instead"
+      );
+    } else {
+      ok("package-lock.json is the only lockfile");
+    }
+
+    const pkgPath = path.join(root, "package.json");
+    if (!fs.existsSync(pkgPath)) {
+      fail("package.json exists", "missing package.json");
+      return;
+    }
+
+    const pkgJson = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    const lockJson = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    const declared = Object.assign({}, pkgJson.dependencies, pkgJson.devDependencies);
+    // The lockfile mirrors package.json's own dependency block under the ""
+    // (root) importer. Comparing the two catches a hand-edited package.json
+    // that nobody re-ran `npm install` after.
+    const lockRoot = (lockJson.packages && lockJson.packages[""]) || {};
+    const lockDeclared = Object.assign({}, lockRoot.dependencies, lockRoot.devDependencies);
+    const drift = [];
+    Object.keys(declared).forEach((name) => {
+      if (lockDeclared[name] !== declared[name]) {
+        drift.push(
+          name +
+            " (package.json " +
+            declared[name] +
+            ", lock " +
+            (lockDeclared[name] || "absent") +
+            ")"
+        );
+      }
+    });
+    Object.keys(lockDeclared).forEach((name) => {
+      if (!(name in declared)) drift.push(name + " (in lock, removed from package.json)");
+    });
+    if (drift.length) {
+      fail("package-lock.json matches package.json", drift.join("; ") + " -- run `npm install`");
+    } else {
+      ok("package-lock.json matches package.json's declared dependencies");
+    }
+  } catch (e) {
+    fail("lockfile hygiene", e.message);
+  }
+}
+
+/**
+ * Scans git-tracked paths and fails on forbidden patterns (.wrangler/, *.tmp, *.log, .DS_Store).
+ */
+function runTrackedArtifactHygiene(root, { ok, fail }) {
+  try {
+    const tracked = listTrackedFiles(root);
+    if (!tracked.length) {
+      fail("tracked-artifact scan", "git ls-files returned 0 tracked files -- nothing to check");
+      return;
+    }
+
+    const violations = [];
+    tracked.forEach((rel) => {
+      for (let i = 0; i < FORBIDDEN_TRACKED_PATTERNS.length; i++) {
+        const rule = FORBIDDEN_TRACKED_PATTERNS[i];
+        if (rule.re.test(rel)) {
+          violations.push({ rel, rule });
+          break;
+        }
+      }
+    });
+
+    if (violations.length) {
+      violations.forEach(({ rel, rule }) => {
+        fail(
+          "forbidden tracked artifact: " + rel,
+          "matched " + rule.name + " -- " + rule.remediation
+        );
+      });
+    } else {
+      ok(
+        "tracked-artifact hygiene: 0 forbidden paths across " +
+          tracked.length +
+          " git-tracked files"
+      );
+    }
+  } catch (e) {
+    fail("tracked-artifact hygiene", e.message);
+  }
+}
+
+/**
+ * Enforces a configurable byte cap on tracked non-image blobs.
+ */
+function runGitBlobSizeGate(root, { ok, fail, maxBlobBytes, allowlist, allowlistMaxBytes } = {}) {
+  try {
+    const cap =
+      typeof maxBlobBytes === "number" && Number.isFinite(maxBlobBytes) && maxBlobBytes > 0
+        ? maxBlobBytes
+        : DEFAULT_MAX_BLOB_BYTES;
+    const allow = allowlist instanceof Set ? allowlist : DEFAULT_BLOB_SIZE_ALLOWLIST;
+    const allowCap =
+      typeof allowlistMaxBytes === "number" &&
+      Number.isFinite(allowlistMaxBytes) &&
+      allowlistMaxBytes > 0
+        ? allowlistMaxBytes
+        : Math.max(cap, DEFAULT_ALLOWLIST_MAX_BYTES);
+
+    const tracked = listTrackedFiles(root);
+    if (!tracked.length) {
+      fail("git blob-size gate", "git ls-files returned 0 tracked files -- nothing to check");
+      return;
+    }
+
+    let checkedCount = 0;
+    const oversized = [];
+
+    tracked.forEach((rel) => {
+      const ext = path.extname(rel).toLowerCase();
+      if (IMAGE_EXTENSIONS.has(ext)) return;
+
+      const abs = path.join(root, rel);
+      let size;
+      if (fs.existsSync(abs)) {
+        const stat = fs.lstatSync(abs);
+        if (!stat.isFile()) return;
+        size = stat.size;
+      } else {
+        // File tracked in index but removed from working tree; read staged blob size.
+        try {
+          const out = execFileSync("git", ["cat-file", "-s", ":" + rel], {
+            cwd: root,
+            encoding: "utf8"
+          }).trim();
+          size = Number(out);
+        } catch {
+          return;
+        }
+      }
+
+      checkedCount++;
+      const limit = allow.has(rel) ? allowCap : cap;
+      if (size > limit) {
+        oversized.push({ rel, size, limit });
+      }
+    });
+
+    if (!checkedCount) {
+      fail("git blob-size gate", "0 non-image tracked files checked");
+      return;
+    }
+
+    if (oversized.length) {
+      oversized.forEach(({ rel, size, limit }) => {
+        fail(
+          "oversized tracked blob: " + rel,
+          size +
+            " bytes exceeds " +
+            limit +
+            " byte cap -- split, compress, or remove from git history"
+        );
+      });
+    } else {
+      ok(
+        "git blob-size gate: all " +
+          checkedCount +
+          " tracked non-image blobs are within the " +
+          cap +
+          " byte cap"
+      );
+    }
+  } catch (e) {
+    fail("git blob-size gate", e.message);
+  }
+}
+
+/**
+ * Strips fenced code blocks (``` or ~~~) from Markdown text while keeping line
+ * structure predictable.
+ */
+function stripFencedCodeBlocks(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (!inFence) {
+      if (fenceMatch) {
+        inFence = true;
+        fenceChar = fenceMatch[1][0];
+        fenceLen = fenceMatch[1].length;
+        continue;
+      }
+      out.push(line);
+    } else {
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === fenceChar &&
+        fenceMatch[1].length >= fenceLen &&
+        /^\s*(?:`{3,}|~{3,})\s*$/.test(line)
+      ) {
+        inFence = false;
+      }
+    }
+  }
+  return out.join("\n");
+}
+
+/**
+ * GitHub-compatible heading slugifier.
+ * Keeps consecutive spaces as consecutive hyphens (e.g. "SEO & AI" -> "seo--ai").
+ */
+function slugifyHeading(rawHeading) {
+  return rawHeading
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[`*_~]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N} -]/gu, "")
+    .replace(/ /g, "-");
+}
+
+/**
+ * Extracts all valid anchor IDs from a Markdown file (ATX headings + explicit HTML id/name).
+ *
+ * @param {string} absPath
+ * @returns {Set<string>}
+ */
+function extractMarkdownAnchors(absPath) {
+  const raw = fs.readFileSync(absPath, "utf8");
+  const stripped = stripFencedCodeBlocks(raw);
+  const anchors = new Set();
+  const counts = Object.create(null);
+
+  stripped.split(/\r?\n/).forEach((line) => {
+    const headingMatch = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (headingMatch) {
+      const base = slugifyHeading(headingMatch[1]);
+      if (base) {
+        const seen = counts[base] || 0;
+        counts[base] = seen + 1;
+        anchors.add(seen === 0 ? base : base + "-" + seen);
+      }
+    }
+  });
+
+  // Also recognize explicit HTML anchors like <a id="..."> or <a name="...">
+  const htmlAnchorRe = /\b(?:id|name)\s*=\s*["']([^"']+)["']/gi;
+  let hm;
+  while ((hm = htmlAnchorRe.exec(stripped))) {
+    anchors.add(hm[1].trim().toLowerCase());
+  }
+
+  return anchors;
+}
+
+/**
+ * Validates all active tracked Markdown documentation files:
+ *   - non-empty (> 100 chars) with an H1 heading
+ *   - all relative file paths and `#anchor` links resolve cleanly
+ */
+function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {}) {
+  try {
+    const tracked = listTrackedFiles(root);
+    const activeDocs = tracked.filter((rel) => {
+      if (!/\.md$/i.test(rel)) return false;
+      // Exclude vendored Claude skill bundles under .claude/
+      if (rel.startsWith(".claude/")) return false;
+      return true;
+    });
+
+    if (!activeDocs.length) {
+      fail("active Markdown docs", "no tracked *.md files found -- nothing to check");
+      return;
+    }
+
+    if (requireCoreDocs) {
+      CORE_DOCS.forEach((coreDoc) => {
+        if (!fs.existsSync(path.join(root, coreDoc))) {
+          fail(coreDoc, "missing core documentation file");
+        }
+      });
+    }
+
+    const anchorCache = new Map();
+    function getAnchors(absPath) {
+      if (!anchorCache.has(absPath)) {
+        anchorCache.set(absPath, extractMarkdownAnchors(absPath));
+      }
+      return anchorCache.get(absPath);
+    }
+
+    const linkRe = /!?\[[^\]]*\]\(([^)]+)\)/g;
+    let checkedLinks = 0;
+    let docFailures = 0;
+    let linkFailures = 0;
+
+    activeDocs.forEach((rel) => {
+      const full = path.join(root, rel);
+      if (!fs.existsSync(full)) {
+        docFailures++;
+        fail(rel, "missing file on disk");
+        return;
+      }
+      const text = fs.readFileSync(full, "utf8");
+      if (!(text.trim().length > 100 && /^#\s+/m.test(text))) {
+        docFailures++;
+        fail(rel, "file empty (<= 100 chars) or missing top-level H1 header");
+      }
+
+      // Strip fenced code blocks and inline code spans before scanning links
+      const withoutCode = stripFencedCodeBlocks(text).replace(/`[^`\n]*`/g, "");
+      let match;
+      linkRe.lastIndex = 0;
+      while ((match = linkRe.exec(withoutCode))) {
+        let rawTarget = match[1].trim();
+        if (!rawTarget) continue;
+        // Skip external URLs and non-file schemes
+        if (/^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(rawTarget)) continue;
+
+        // Strip optional link title (e.g. `./foo.md "Title"`) and angle brackets
+        if (rawTarget.startsWith("<")) {
+          const endAngle = rawTarget.indexOf(">");
+          rawTarget = endAngle !== -1 ? rawTarget.slice(1, endAngle) : rawTarget.slice(1);
+        } else {
+          rawTarget = rawTarget.split(/\s+/)[0];
+        }
+        if (!rawTarget) continue;
+
+        const hashIdx = rawTarget.indexOf("#");
+        const rawFilePart = hashIdx === -1 ? rawTarget : rawTarget.slice(0, hashIdx);
+        const rawAnchor = hashIdx === -1 ? "" : rawTarget.slice(hashIdx + 1);
+        const cleanFilePart = rawFilePart.split("?")[0];
+
+        let decodedFilePart = cleanFilePart;
+        try {
+          decodedFilePart = decodeURIComponent(cleanFilePart);
+        } catch {
+          // Keep raw if malformed percent-encoding
+        }
+
+        let resolved;
+        if (!decodedFilePart) {
+          resolved = full;
+        } else if (decodedFilePart.startsWith("/")) {
+          resolved = path.resolve(root, decodedFilePart.slice(1));
+        } else {
+          resolved = path.resolve(path.dirname(full), decodedFilePart);
+        }
+
+        checkedLinks++;
+        if (!fs.existsSync(resolved)) {
+          linkFailures++;
+          fail(
+            rel + ": broken relative link",
+            rawTarget + " (resolved to missing " + path.relative(root, resolved) + ")"
+          );
+          continue;
+        }
+
+        if (rawAnchor && /\.md$/i.test(resolved) && fs.statSync(resolved).isFile()) {
+          let decodedAnchor = rawAnchor;
+          try {
+            decodedAnchor = decodeURIComponent(rawAnchor);
+          } catch {
+            // Keep raw
+          }
+          const anchors = getAnchors(resolved);
+          if (!anchors.has(decodedAnchor.toLowerCase())) {
+            linkFailures++;
+            fail(
+              rel + ": broken heading anchor",
+              rawTarget +
+                " (no matching heading #" +
+                decodedAnchor +
+                " in " +
+                path.relative(root, resolved) +
+                ")"
+            );
+          }
+        }
+      }
+    });
+
+    if (docFailures === 0) {
+      ok("all " + activeDocs.length + " active Markdown docs are non-empty with H1 headings");
+    }
+    if (linkFailures === 0) {
+      ok(
+        "all " +
+          checkedLinks +
+          " relative Markdown link(s) and heading anchor(s) across " +
+          activeDocs.length +
+          " active docs resolve cleanly"
+      );
+    }
+  } catch (e) {
+    fail("Markdown documentation integrity", e.message);
+  }
+}
+
+module.exports = {
+  RIVAL_LOCKFILES,
+  FORBIDDEN_TRACKED_PATTERNS,
+  IMAGE_EXTENSIONS,
+  DEFAULT_MAX_BLOB_BYTES,
+  DEFAULT_ALLOWLIST_MAX_BYTES,
+  DEFAULT_BLOB_SIZE_ALLOWLIST,
+  CORE_DOCS,
+  listTrackedFiles,
+  slugifyHeading,
+  extractMarkdownAnchors,
+  runLockfileHygiene,
+  runTrackedArtifactHygiene,
+  runGitBlobSizeGate,
+  runMarkdownDocIntegrity
+};

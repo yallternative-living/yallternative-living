@@ -487,6 +487,8 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
 
   const first = buildSiteDataModule.renderJournalCardHtml(posts[0], 0);
   const second = buildSiteDataModule.renderJournalCardHtml(posts[0], 1);
+  const third = buildSiteDataModule.renderJournalCardHtml(posts[0], 2);
+  const fourth = buildSiteDataModule.renderJournalCardHtml(posts[0], 3);
   assert(posts[0].cardImage && posts[0].cardImage.avif, "the first post's image has AVIF variants");
   assert(
     /<source type="image\/avif" srcset="[^"]*-480\.avif 480w/.test(first),
@@ -494,9 +496,17 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
   );
   assert(
     first.includes('fetchpriority="high"') && !first.includes('loading="lazy"'),
-    "the first card's image is eager"
+    "the first card's image is eager with fetchpriority=high"
   );
-  assert(second.includes('loading="lazy"'), "later cards' images are lazy");
+  assert(
+    !second.includes('loading="lazy"') && !second.includes('fetchpriority="high"'),
+    "the second card's image is eager without fetchpriority=high"
+  );
+  assert(
+    !third.includes('loading="lazy"') && !third.includes('fetchpriority="high"'),
+    "the third card's image is eager without fetchpriority=high"
+  );
+  assert(fourth.includes('loading="lazy"'), "cards at index >= 3 are lazy");
   assert(
     (first.match(/<a /g) || []).length === 2 &&
       first.includes('<h3><a class="journal-card-link" href="/journal/' + posts[0].id + '.html">'),
@@ -516,6 +526,23 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
     buildSiteDataModule.renderJournalListHtml(liveJournal.posts.map(withCardImage), published),
     "journal.html's static list is the build's list for the current posts (run npm run build-data)"
   );
+  if (published && liveJournal.posts.length && liveJournal.posts[0].image) {
+    const firstCardImg = withCardImage(liveJournal.posts[0]).cardImage;
+    const preloadBlock =
+      /<!-- JOURNAL_LCP_PRELOAD:START -->([\s\S]*?)<!-- JOURNAL_LCP_PRELOAD:END -->/.exec(
+        journalHtml
+      );
+    assert(!!preloadBlock, "journal.html carries the JOURNAL_LCP_PRELOAD markers");
+    const preloadHtml = preloadBlock ? preloadBlock[1] : "";
+    assert(
+      preloadHtml.includes('rel="preload"') &&
+        preloadHtml.includes('as="image"') &&
+        preloadHtml.includes('type="image/avif"') &&
+        preloadHtml.includes('fetchpriority="high"') &&
+        (!firstCardImg || !firstCardImg.avif || preloadHtml.includes(firstCardImg.avif)),
+      "journal.html preloads the first journal card AVIF image with fetchpriority=high"
+    );
+  }
 }
 
 console.log("\n==================================================");
