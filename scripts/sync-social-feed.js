@@ -5,7 +5,7 @@
  */
 const fs = require("fs");
 const path = require("path");
-const { instagramPermalink } = require("../assets/js/storefront-utils.js");
+const { instagramPermalink } = require("../assets/js/product-card-utils.js");
 
 const INSTAGRAM_HOST_RE = /^https?:\/\/(?:www\.)?instagram\.com\//i;
 

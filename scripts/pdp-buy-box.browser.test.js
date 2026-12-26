@@ -780,6 +780,84 @@ async function run() {
       }
       await page.browserContext().close();
     }
+
+    /* ---- 8: PDP Alt-Points badge updates on variant and quantity changes ---- */
+    console.log("\n8. PDP Alt-Points earn badge inside .pdp-price-row");
+    {
+      const page = await openPage(browser, base, "/products/backroad-soak.html", DESKTOP);
+      const initial = await page.evaluate(() => {
+        const badge = document.querySelector(".pdp-price-row .alt-points-badge");
+        const pts = badge ? badge.querySelector(".pts-val") : null;
+        const priceEl = document.querySelector(".pdp-price-row .pdp-price-value");
+        const radios = [...document.querySelectorAll(".pdp-variant-group input[type='radio']")];
+        return {
+          hasBadge: !!badge,
+          pts: pts ? Number(pts.textContent.trim()) : null,
+          price: priceEl ? Number(priceEl.textContent.trim()) : null,
+          radios: radios.map((r) => ({
+            value: r.value,
+            checked: r.checked,
+            delta: Number(r.getAttribute("data-delta") || 0),
+            disabled: r.disabled
+          }))
+        };
+      });
+      check(
+        "backroad-soak PDP renders .alt-points-badge inside .pdp-price-row with default variant earn count",
+        initial.hasBadge && initial.price > 0 && initial.pts === Math.floor(initial.price),
+        JSON.stringify(initial)
+      );
+
+      // Select a higher-priced variant
+      const higherIdx = initial.radios.findIndex((r) => !r.checked && !r.disabled && r.delta > 0);
+      if (higherIdx >= 0) {
+        await page.evaluate((idx) => {
+          const r = document.querySelectorAll(".pdp-variant-group input[type='radio']")[idx];
+          if (r) r.click();
+        }, higherIdx);
+        await sleep(150);
+        const afterVariant = await page.evaluate(() => {
+          const pts = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+          const priceEl = document.querySelector(".pdp-price-row .pdp-price-value");
+          return {
+            pts: pts ? Number(pts.textContent.trim()) : null,
+            price: priceEl ? Number(priceEl.textContent.trim()) : null
+          };
+        });
+        check(
+          "selecting a higher-priced variant updates .alt-points-badge immediately",
+          afterVariant.price > initial.price && afterVariant.pts === Math.floor(afterVariant.price),
+          JSON.stringify(afterVariant)
+        );
+
+        // Increase #pdpQty via stepper button (+1 -> qty 2)
+        await page.evaluate(() => {
+          const inc = document.querySelector('.pdp-qty-btn[data-qty-step="1"]');
+          if (inc) inc.click();
+        });
+        await sleep(150);
+        const afterQty = await page.evaluate(() => {
+          const pts = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+          const qty = document.getElementById("pdpQty");
+          return {
+            pts: pts ? Number(pts.textContent.trim()) : null,
+            qty: qty ? Number(qty.value) : null
+          };
+        });
+        check(
+          "increasing #pdpQty updates .alt-points-badge to Math.floor(unitPrice * qty)",
+          afterQty.qty === 2 && afterQty.pts === Math.floor(afterVariant.price * 2),
+          JSON.stringify(afterQty)
+        );
+      } else {
+        check(
+          "backroad-soak has a higher-priced variant to select",
+          false,
+          JSON.stringify(initial)
+        );
+      }
+      await page.browserContext().close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

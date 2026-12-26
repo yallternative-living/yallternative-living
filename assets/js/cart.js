@@ -21,6 +21,7 @@
     todayInEastern: todayInEasternCart,
     bundleMembersAvailable,
     getLoyaltyConfig,
+    loyaltyPointsForCents,
     getProductMap: getCartProductMap,
     escapeHtml,
     safeLinkUrl
@@ -2797,7 +2798,7 @@
           : 0;
       var gcGoodsOff = Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
       var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
-      var earnedPts = Math.floor(Math.floor(netGoods) * loyalty.rate);
+      var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
       if (earnedPts > 0) {
         var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
         loyaltyHTML =

@@ -11039,6 +11039,23 @@ function renderProductPdpHtml(
     product.id === "yallternative-gift-card"
       ? '<span id="giftCardAmountDisplay" aria-live="polite">$<span class="pdp-price-value">25</span></span>'
       : '$<span class="pdp-price-value">' + formatMoney(selectedPrice).slice(1) + "</span>";
+  const siteCfg = c.site || {};
+  const loyaltyCfg = {
+    name: siteCfg.loyaltyPointsName || "Alt-Points",
+    rate: Number(siteCfg.loyaltyPointsPerDollar) > 0 ? Number(siteCfg.loyaltyPointsPerDollar) : 1,
+    emoji: siteCfg.loyaltyBadgeEmoji || "★",
+    enabled: siteCfg.enableLoyaltyPoints !== false
+  };
+  const pdpBadgePrice = product.id === "yallternative-gift-card" ? 25 : selectedPrice;
+  const pdpPointsBadgeHtml = loyaltyCfg.enabled
+    ? '          <span class="alt-points-badge">' +
+      escapeHtml(loyaltyCfg.emoji) +
+      ' Earn <span class="pts-val">' +
+      Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate) +
+      "</span> " +
+      escapeHtml(loyaltyCfg.name) +
+      "</span>\n"
+    : "";
   const volumeDealHtml = renderPdpVolumeDealHtml(product, c.volumePricing);
 
   const pdpAvailability = schemaAvailability(product);
@@ -11299,6 +11316,7 @@ function renderProductPdpHtml(
     (product.originalPrice
       ? '          <span class="original-price">' + formatMoney(product.originalPrice) + "</span>\n"
       : "") +
+    pdpPointsBadgeHtml +
     "        </div>\n" +
     volumeDealHtml +
     stockBadge +
