@@ -305,12 +305,14 @@ Once the site is live, everything below is yours to edit at
 
 **Logging in (Netlify is NOT involved):**
 
-- Visit `yallternativeliving.com/admin/` and click **Sign in with GitHub**.
-  Login uses the site's one-click GitHub OAuth flow backed by the
-  `cms-auth/` Cloudflare Worker (configured with `auth_methods: [oauth]`
-  in `admin/config.yml`, see **DEVELOPMENT.md Section 20**). Authorize
-  GitHub when prompted, and your browser will remember you after that —
-  there is no manual token to create or paste.
+- Visit `yallternativeliving.com/admin/` and choose either:
+  - **Sign in with GitHub** (one-click GitHub OAuth flow backed by the
+    `cms-auth/` Cloudflare Worker), **or**
+  - **Sign in with Token** (paste a fine-grained GitHub Personal Access Token
+    scoped to `yallternative-living/yallternative-living` with **Contents: Read
+    and write** and **Pull requests: Read and write**).
+  `admin/config.yml` sets `auth_methods: [oauth, token]` (see **DEVELOPMENT.md
+  Section 20**). Your browser remembers you after signing in.
 
 Once you're in:
 

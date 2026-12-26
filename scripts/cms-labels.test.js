@@ -419,8 +419,8 @@ assert.strictEqual(
 );
 assert.deepStrictEqual(
   config.backend && config.backend.auth_methods,
-  ["oauth"],
-  "backend.auth_methods must be [oauth] for single-button GitHub sign-in"
+  ["oauth", "token"],
+  "backend.auth_methods must be [oauth, token] so /admin offers both GitHub OAuth and token sign-in"
 );
 assert.deepStrictEqual(
   config.media_libraries &&
@@ -826,6 +826,15 @@ assert.deepStrictEqual(
     assert(
       !/sign in with token/i.test(setupGuide),
       'docs/SETUP-GUIDE.md must not instruct "Sign in with Token" when auth_methods is [oauth]'
+    );
+  } else if (
+    Array.isArray(authMethods) &&
+    authMethods.includes("oauth") &&
+    authMethods.includes("token")
+  ) {
+    assert(
+      setupGuide.includes("Sign in with GitHub") && /sign in with token/i.test(setupGuide),
+      'docs/SETUP-GUIDE.md must document both "Sign in with GitHub" and "Sign in with Token" when auth_methods is [oauth, token]'
     );
   }
   assert(

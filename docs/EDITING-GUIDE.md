@@ -39,7 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Go to `yallternativeliving.com/admin` and press **Sign in with GitHub**. The browser remembers you after that.
+Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign in with Token** if you're using an access token). The browser remembers you after that.
 
 ---
 
