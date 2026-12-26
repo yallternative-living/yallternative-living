@@ -1601,21 +1601,27 @@ async function main() {
       JSON.stringify({ singleChangeDone, calls: singlePage.seen.changeRequests })
     );
 
-    // Close modal via Done and verify focus returns to Cancel or edit address button
+    // Close modal via Done and verify hold button is disabled and focus moves to badges/card (not body)
     await singlePage.page.click("#ordersChangeSuccess button");
     const afterCloseState = await singlePage.page.evaluate(() => {
       const badge = document.querySelector("#orderTimelineContainer .orders-change-badge");
+      const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
+      const card = document.querySelector("#orderTimelineContainer .order-status-result");
       const active = document.activeElement;
       return {
         badgeText: badge ? badge.textContent.trim() : "",
-        focusReturned: !!(active && active.classList.contains("orders-change-btn"))
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : "",
+        focusInCard: !!(active && active !== document.body && card && card.contains(active))
       };
     });
     check(
-      "single-order card updates .orders-claim-badges in place and returns keyboard focus to Cancel or edit address",
+      "single-order card updates .orders-claim-badges in place, disables hold button, and moves keyboard focus inside card",
       /YL-CR-ABCD-1234/.test(afterCloseState.badgeText) &&
         /Address update pending/i.test(afterCloseState.badgeText) &&
-        afterCloseState.focusReturned === true,
+        afterCloseState.btnDisabled === true &&
+        /YL-CR-ABCD-1234/.test(afterCloseState.btnText) &&
+        afterCloseState.focusInCard === true,
       JSON.stringify(afterCloseState)
     );
 

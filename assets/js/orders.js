@@ -154,25 +154,32 @@
         typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
       ) {
         var live = window.YL_TRANSLATOR.getCurrentLanguage();
-        if (typeof live === "string" && live) return live.toLowerCase() === "es";
+        if (typeof live === "string" && live.toLowerCase() === "es") return true;
       }
     } catch (e) {
       void e;
     }
+    var stored = null;
     try {
-      if (typeof window !== "undefined" && window.location && window.location.search) {
+      stored = localStorage.getItem("yl-lang");
+      if (stored === "es") return true;
+    } catch (e) {
+      void e;
+    }
+    try {
+      if (
+        stored !== "en" &&
+        typeof window !== "undefined" &&
+        window.location &&
+        window.location.search
+      ) {
         var fromUrl = new URLSearchParams(window.location.search).get("lang");
-        if (fromUrl) return fromUrl.toLowerCase() === "es";
+        if (fromUrl && fromUrl.toLowerCase() === "es") return true;
       }
     } catch (e) {
       void e;
     }
-    try {
-      return localStorage.getItem("yl-lang") === "es";
-    } catch (e) {
-      void e;
-      return false;
-    }
+    return false;
   }
 
   /**
@@ -2168,7 +2175,11 @@
       order: order,
       badgesWrap: badgesWrap,
       triggerBtn: triggerBtn,
-      card: card || (triggerBtn && triggerBtn.closest ? triggerBtn.closest(".orders-card") : null)
+      card:
+        card ||
+        (triggerBtn && triggerBtn.closest
+          ? triggerBtn.closest(".orders-card, .order-status-result")
+          : null)
     };
 
     var ref = shortOrderRef(order.sessionId);
@@ -2228,7 +2239,7 @@
     if (!fallback || fallback.hidden) {
       fallback =
         activeChangeState.card ||
-        (trigger && trigger.closest ? trigger.closest(".orders-card") : null);
+        (trigger && trigger.closest ? trigger.closest(".orders-card, .order-status-result") : null);
     }
     if (fallback && typeof fallback.focus === "function") {
       if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");

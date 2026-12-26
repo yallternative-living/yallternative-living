@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v5522a8feaf0d";
+const CACHE_NAME = "yallternative-cache-vb03dc4473c2a";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -64,6 +64,8 @@ const ASSETS_TO_CACHE = [
   '/assets/js/express-checkout.js',
   '/assets/js/faq-filter.js',
   '/assets/js/reviews-engine.js',
+  '/assets/js/journal-engine.js',
+  '/assets/js/product-compare.js',
   '/assets/js/workshop-utils.js',
   '/assets/js/thank-you.js',
   '/assets/js/orders.js',

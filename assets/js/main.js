@@ -4152,8 +4152,9 @@
       if (!wishShareFallback || !wishShareInput) return;
       wishShareInput.value = url;
       wishShareFallback.hidden = false;
-      if (wishShareStatus)
-        wishShareStatus.textContent = "Copy the link below to share your wishlist.";
+      if (wishShareStatus) {
+        wishShareStatus.textContent = tr("wish.copyPrompt", null, "Copy your wishlist share link:");
+      }
       selectShareInput();
     };
     function syncWishShareLabel() {
@@ -11486,494 +11487,24 @@
   renderUgcFeed(socialFeedGrid, homeSocialFeedSection);
   renderUgcFeed(shopSocialFeedGrid, shopSocialFeedSection);
 
-  /* ---------- Journal Helpers & Component Renderers ---------- */
-  function getReadingTime(post) {
-    if (!post) return "1 min read";
-    if (post.readingTime) return post.readingTime;
-    var text = (post.content || "") + " " + (post.excerpt || "");
-    var words = text
-      .replace(/<[^>]*>/g, "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean).length;
-    var mins = Math.max(1, Math.ceil(words / 200));
-    return mins + " min read";
-  }
-
-  /* "2026-07-15" -> "July 15, 2026", the form the static journal/<slug>.html
-     pages print; the in-page list showed the raw ISO string (2026-12 audit).
-     UTC, because a bare date parses as UTC midnight and a US-local format
-     would print the day before. Anything unparseable passes through. */
-  function formatPostDate(iso) {
-    var d = new Date(String(iso || "") + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
-    if (isNaN(d.getTime())) return String(iso || "");
-    return d.toLocaleDateString("en-US", {
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC"
+  /* ---------- Journal Engine (extracted to assets/js/journal-engine.js) ---------- */
+  var journalEngine = (function () {
+    var make = typeof window !== "undefined" ? window.YL_JOURNAL_ENGINE : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./journal-engine.js");
+    }
+    if (typeof make !== "function") return {};
+    return make({
+      byId: byId,
+      attrEsc: attrEsc,
+      rootAbsImage: rootAbsImage,
+      formatMoney: formatMoney,
+      renderMarkdown: renderMarkdown,
+      wireReveal: wireReveal,
+      enableJournal: enableJournal
     });
-  }
-
-  function renderClockIconSvg() {
-    return '<svg class="journal-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
-  }
-
-  function renderJournalTagsHtml(tags) {
-    if (!Array.isArray(tags) || !tags.length) return "";
-    return (
-      /* role="group": aria-label is prohibited on the generic role a bare
-         <div> gets, so this label was being dropped by most screen readers
-         (audit C, finding M7). These are real buttons, so a group is the
-         right wrapper. */
-      '<div class="journal-tags" role="group" aria-label="Article topics">' +
-      tags
-        .map(function (t) {
-          return (
-            '<button type="button" class="journal-tag journal-tag-pill" data-tag="' +
-            attrEsc(t) +
-            '">' +
-            attrEsc(t) +
-            "</button>"
-          );
-        })
-        .join("") +
-      "</div>"
-    );
-  }
-
-  /* ---------- journal.html card grid ----------
-     The SAME template as renderJournalCardHtml / renderJournalListHtml in
-     scripts/build-site-data.js, which writes the list into journal.html at
-     build time. The two must return the same string for the same post:
-     scripts/journal-engine.test.js compares them for every post, so change
-     both or `npm test` fails. post.cardImage is resolved by the build from
-     the image manifest and shipped in journal-data.js. */
-  var JOURNAL_CARD_SIZES = "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px";
-
-  function renderJournalCardHtml(post, index) {
-    var url = "/journal/" + encodeURIComponent(post.id) + ".html";
-    var image = post.cardImage || (post.image ? { src: rootAbsImage(post.image) } : null);
-    var media = "";
-    if (image && image.src) {
-      var sizesAttr = ' sizes="' + JOURNAL_CARD_SIZES + '"';
-      media =
-        '<div class="card-media"><picture>' +
-        (image.avif
-          ? '<source type="image/avif" srcset="' + attrEsc(image.avif) + '"' + sizesAttr + ">"
-          : "") +
-        (image.webp
-          ? '<source type="image/webp" srcset="' + attrEsc(image.webp) + '"' + sizesAttr + ">"
-          : "") +
-        '<img src="' +
-        attrEsc(image.src) +
-        '" alt="" width="400" height="340"' +
-        (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
-        ' decoding="async">' +
-        "</picture></div>";
-    }
-    return (
-      '<article class="card journal-card reveal">' +
-      media +
-      '<div class="card-body">' +
-      '<div class="journal-card-meta">' +
-      '<span class="card-cat">Published ' +
-      attrEsc(formatPostDate(post.date)) +
-      "</span>" +
-      '<span class="journal-reading-time">' +
-      renderClockIconSvg() +
-      " " +
-      attrEsc(post.readingTime || post.readTime || getReadingTime(post)) +
-      "</span>" +
-      "</div>" +
-      '<h3><a class="journal-card-link" href="' +
-      attrEsc(url) +
-      '">' +
-      attrEsc(post.title) +
-      "</a></h3>" +
-      renderJournalTagsHtml(post.tags) +
-      "<p>" +
-      attrEsc(post.excerpt) +
-      "</p>" +
-      '<div class="card-foot">' +
-      '<div class="card-foot-row">' +
-      '<a href="' +
-      attrEsc(url) +
-      '" class="btn btn-outline btn-sm" tabindex="-1" aria-hidden="true">Read Post →</a>' +
-      "</div>" +
-      "</div>" +
-      "</div>" +
-      "</article>"
-    );
-  }
-
-  function renderJournalListHtml(posts, published) {
-    var list = (published && Array.isArray(posts) && posts) || [];
-    if (!list.length) {
-      return (
-        '<div class="section-head reveal">' +
-        "  <h2>Journal Coming Soon</h2>" +
-        "  <p>Savanna is stirring up some stories. Check back soon for herbal folklore, batch updates, and behind-the-scenes thoughts.</p>" +
-        "</div>"
-      );
-    }
-    return (
-      '<h2 class="sr-only">Latest Articles</h2>' +
-      '<div class="grid grid-3 stagger">' +
-      list.map(renderJournalCardHtml).join("") +
-      "</div>"
-    );
-  }
-
-  function findFeaturedProduct(productId) {
-    if (!productId) return null;
-    var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-    if (!products.length) return null;
-
-    var direct = products.find(function (p) {
-      return p.id === productId;
-    });
-    if (direct) return direct;
-
-    var aliases = {
-      "magnesium-body-butter": "sleep-salve",
-      "pine-tar-salve": "frankincense-salve",
-      "magnesium-salve": "sleep-salve",
-      "lavender-butter": "shea-butter"
-    };
-    if (aliases[productId]) {
-      var mapped = products.find(function (p) {
-        return p.id === aliases[productId];
-      });
-      if (mapped) return mapped;
-    }
-
-    return (
-      products.find(function (p) {
-        return (
-          p.id.indexOf(productId) !== -1 ||
-          productId.indexOf(p.id) !== -1 ||
-          (p.name &&
-            p.name.toLowerCase().indexOf(productId.toLowerCase().replace(/-/g, " ")) !== -1)
-        );
-      }) || null
-    );
-  }
-
-  function renderFeaturedProductCardHtml(productId) {
-    var featProd = findFeaturedProduct(productId);
-    if (!featProd) return "";
-
-    var priceFormatted = formatMoney(featProd.price);
-    /* cart.js parses data-item-price: keep the machine value at two decimals. */
-    var priceAttr =
-      typeof featProd.price === "number"
-        ? featProd.price.toFixed(2)
-        : String(featProd.price || "0.00");
-    var scentBadgeHtml = featProd.scent
-      ? '<span class="journal-featured-scent">' + attrEsc(featProd.scent) + "</span>"
-      : "";
-    var categoryBadgeHtml = featProd.category
-      ? '<span class="journal-featured-cat">' + attrEsc(featProd.category) + "</span>"
-      : "";
-
-    return (
-      '<aside class="journal-featured-card reveal" aria-labelledby="journalFeaturedHeading">' +
-      '  <div class="journal-featured-inner">' +
-      '    <div class="journal-featured-header">' +
-      '      <span class="journal-featured-pill">Featured in this Article</span>' +
-      '      <h4 id="journalFeaturedHeading">Small-Batch Botanical Care</h4>' +
-      "    </div>" +
-      '    <div class="journal-featured-body">' +
-      '      <img class="journal-featured-thumb" src="' +
-      attrEsc(featProd.image) +
-      '" alt="' +
-      attrEsc(featProd.name) +
-      '" width="100" height="100" loading="lazy">' +
-      '      <div class="journal-featured-details">' +
-      '        <div class="journal-featured-badges">' +
-      categoryBadgeHtml +
-      scentBadgeHtml +
-      "        </div>" +
-      '        <h5 class="journal-featured-title"><a href="/products/' +
-      attrEsc(featProd.id) +
-      '.html">' +
-      attrEsc(featProd.name) +
-      "</a></h5>" +
-      '        <p class="journal-featured-blurb">' +
-      attrEsc(featProd.blurb || featProd.description || "") +
-      "</p>" +
-      '        <div class="journal-featured-action">' +
-      '          <span class="journal-featured-price">' +
-      priceFormatted +
-      "</span>" +
-      (function () {
-        if (featProd.id === "yallternative-gift-card") {
-          return '<a href="/shop.html#gift-cards" class="btn btn-sm btn-outline">Configure Card</a>';
-        }
-        if (featProd.comingSoon || featProd.inStock === false || featProd.stock === 0) {
-          return (
-            '<a href="/products/' +
-            attrEsc(featProd.id) +
-            '.html" class="btn btn-sm btn-outline">Notify me</a>'
-          );
-        }
-        var varAttrs = "";
-        if (
-          featProd.variants &&
-          Array.isArray(featProd.variants.options) &&
-          featProd.variants.options.length
-        ) {
-          var openOpt = featProd.variants.options.find(function (o) {
-            return o && !o.soldOut;
-          });
-          if (openOpt) {
-            var optStr = featProd.variants.options
-              .map(function (o) {
-                var d = Number(o.priceDelta) || 0;
-                return o.label + (d !== 0 ? "[" + (d > 0 ? "+" : "") + d.toFixed(2) + "]" : "");
-              })
-              .join("|");
-            varAttrs =
-              ' data-item-custom1-name="' +
-              attrEsc(featProd.variants.name || "Option") +
-              '" data-item-custom1-options="' +
-              attrEsc(optStr) +
-              '" data-item-custom1-value="' +
-              attrEsc(openOpt.label) +
-              '"';
-          }
-        }
-        var maxAttr =
-          typeof featProd.stock === "number" && featProd.stock > 0
-            ? ' data-item-max-quantity="' + featProd.stock + '"'
-            : "";
-        return (
-          '          <button type="button" class="btn btn-sm btn-primary yl-add-item" ' +
-          '            data-item-id="' +
-          attrEsc(featProd.id) +
-          '" ' +
-          '            data-item-name="' +
-          attrEsc(featProd.name) +
-          '" ' +
-          '            data-item-price="' +
-          priceAttr +
-          '" ' +
-          '            data-item-image="' +
-          attrEsc(featProd.image) +
-          '" ' +
-          '            data-item-categories="' +
-          attrEsc(featProd.category || "") +
-          '"' +
-          varAttrs +
-          maxAttr +
-          ">" +
-          '            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> ' +
-          "            + Add to Cart" +
-          "          </button>"
-        );
-      })() +
-      "        </div>" +
-      "      </div>" +
-      "    </div>" +
-      "  </div>" +
-      "</aside>"
-    );
-  }
-
-  // 3. Render Journal (Blog) Page
-  var journalApp = byId("journalApp");
-  if (journalApp && window.YL_JOURNAL) {
-    var journalPosts = window.YL_JOURNAL.posts || [];
-    var currentJournalTagFilter = null;
-    var journalListRendered = false;
-
-    function renderJournalList() {
-      /* Switched off, or on with nothing written yet: both get the same
-         "coming soon" notice. The page is kept out of the nav, out of
-         sitemap.xml and out of llms.txt while the flag is off and carries a
-         noindex tag, so the only way to see this is to already know the URL. */
-      if (!enableJournal || journalPosts.length === 0) {
-        journalListRendered = true;
-        journalApp.innerHTML = renderJournalListHtml([], false);
-        wireReveal(journalApp);
-        return;
-      }
-
-      var filteredPosts = currentJournalTagFilter
-        ? journalPosts.filter(function (p) {
-            return Array.isArray(p.tags) && p.tags.indexOf(currentJournalTagFilter) !== -1;
-          })
-        : journalPosts;
-
-      var filterBannerHtml = currentJournalTagFilter
-        ? '<div class="journal-filter-banner reveal">' +
-          "  <span>Showing articles tagged with: <strong>" +
-          attrEsc(currentJournalTagFilter) +
-          "</strong></span>" +
-          '  <button type="button" class="btn btn-xs btn-outline" id="journalClearFilter">Clear Filter ✕</button>' +
-          "</div>"
-        : "";
-
-      /* The build already wrote this exact list into the page (see
-         renderJournalListHtml in scripts/build-site-data.js). With no filter
-         on, adopt it: replacing it would re-request the images and is how
-         the footer used to jump. Anything else -- a filter, a list this
-         script has already replaced, the "coming soon" notice still in the
-         page -- is rendered here from the same template. */
-      var staticCards = journalApp.querySelectorAll("article.journal-card");
-      var adoptStatic =
-        !currentJournalTagFilter &&
-        !journalListRendered &&
-        staticCards.length === journalPosts.length;
-      journalListRendered = true;
-      if (!adoptStatic) {
-        /* A topic nobody has written under yet (a hand-typed #tag=) keeps
-           the banner and its Clear button over an empty grid, not the
-           "coming soon" notice an empty Journal gets. */
-        journalApp.innerHTML =
-          filterBannerHtml +
-          (filteredPosts.length
-            ? renderJournalListHtml(filteredPosts, true)
-            : '<h2 class="sr-only">Latest Articles</h2><div class="grid grid-3 stagger"></div>');
-      }
-
-      journalApp.querySelectorAll(".journal-tag").forEach(function (btn) {
-        btn.addEventListener("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          var tag = btn.getAttribute("data-tag");
-          currentJournalTagFilter = currentJournalTagFilter === tag ? null : tag;
-          renderJournalList();
-        });
-      });
-
-      var clearBtn = byId("journalClearFilter");
-      if (clearBtn) {
-        clearBtn.addEventListener("click", function () {
-          currentJournalTagFilter = null;
-          renderJournalList();
-        });
-      }
-
-      wireReveal(journalApp);
-    }
-
-    function renderJournalDetail(postId) {
-      var post = journalPosts.find(function (p) {
-        return p.id === postId;
-      });
-      if (!post) {
-        renderJournalList();
-        return;
-      }
-
-      // Markdown-aware and escape-first (see renderMarkdown above). A post
-      // written as plain blank-line-separated text -- which is every post
-      // published before the CMS grew a formatting toolbar -- still renders
-      // as exactly the same <p> blocks it always did.
-      var body = renderMarkdown(post.content);
-      var readTime = getReadingTime(post);
-      var tagsHtml = renderJournalTagsHtml(post.tags);
-      var featuredCardHtml = post.featuredProductId
-        ? renderFeaturedProductCardHtml(post.featuredProductId)
-        : "";
-
-      journalApp.innerHTML =
-        '<div class="journal-detail">' +
-        '  <div class="back-link reveal" id="journalBackBtn">← Back to Journal</div>' +
-        '  <h2 class="reveal">' +
-        attrEsc(post.title) +
-        "</h2>" +
-        '  <div class="meta reveal">' +
-        '    <span class="journal-detail-date">Published on ' +
-        attrEsc(formatPostDate(post.date)) +
-        "</span>" +
-        '    <span class="journal-meta-sep">·</span>' +
-        '    <span class="journal-reading-time">' +
-        renderClockIconSvg() +
-        " " +
-        attrEsc(readTime) +
-        "</span>" +
-        "  </div>" +
-        (tagsHtml ? '  <div class="journal-detail-tags reveal">' + tagsHtml + "</div>" : "") +
-        (post.image
-          ? '  <img class="reveal" src="' +
-            attrEsc(post.image) +
-            '" alt="' +
-            attrEsc(post.title) +
-            '">'
-          : "") +
-        '  <div class="content reveal">' +
-        body +
-        "</div>" +
-        featuredCardHtml +
-        "</div>";
-
-      byId("journalBackBtn").addEventListener("click", function () {
-        window.location.hash = "";
-      });
-
-      journalApp.querySelectorAll(".journal-tag").forEach(function (btn) {
-        btn.addEventListener("click", function (e) {
-          e.preventDefault();
-          var tag = btn.getAttribute("data-tag");
-          currentJournalTagFilter = tag;
-          window.location.hash = "";
-        });
-      });
-
-      wireReveal(journalApp);
-    }
-
-    /* Every published post has its own static page at /journal/<slug>.html
-       (built by scripts/build-site-data.js), which is what the cards, the
-       feed, the sitemap and the JSON-LD all link to. The old in-page
-       `#post-<slug>` address is kept alive for anyone who bookmarked or
-       shared one: a hash naming a published post is replaced with the
-       page's real URL (replace, not assign, so Back does not bounce through
-       the fragment). Only a hash for a post that has no page -- a typo, or a
-       post that no longer exists -- is rendered here, and that path shows
-       the list. `#tag=<topic>` is the address the static pages' topic pills
-       link to; it opens the list already filtered. */
-    function decodeHashPart(part) {
-      // A malformed escape ("%E0") throws; treat it as the literal text.
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    }
-
-    function staticPostUrl(postId) {
-      var post = journalPosts.find(function (p) {
-        return p.id === postId;
-      });
-      return post && enableJournal ? "/journal/" + encodeURIComponent(post.id) + ".html" : "";
-    }
-
-    function routeJournal() {
-      var hash = window.location.hash || "";
-      if (hash.indexOf("#post-") === 0) {
-        var postId = decodeHashPart(hash.replace("#post-", ""));
-        var target = staticPostUrl(postId);
-        if (target) {
-          window.location.replace(target);
-          return;
-        }
-        renderJournalDetail(postId);
-      } else if (hash.indexOf("#tag=") === 0) {
-        var tag = decodeHashPart(hash.slice("#tag=".length));
-        currentJournalTagFilter = tag || null;
-        renderJournalList();
-      } else {
-        renderJournalList();
-      }
-    }
-
-    window.addEventListener("hashchange", routeJournal);
-    routeJournal();
-  }
+  })();
+  if (journalEngine.initJournalEngine) journalEngine.initJournalEngine();
 
   /* ---------- Speculation Rules (instant navigations) ----------
      Browser-level speculative prerender/prefetch based on user intent.
@@ -16101,405 +15632,32 @@
     return false;
   }
 
-  /* ---------- Product Comparison Tray & Modal (Shop & PDP) ---------- */
-  var COMPARE_STORAGE_KEY = "yl-compare";
-  var COMPARE_MAX = 3;
-
-  function getCompareIds() {
-    try {
-      var raw =
-        typeof sessionStorage !== "undefined" ? sessionStorage.getItem(COMPARE_STORAGE_KEY) : null;
-      if (!raw) return [];
-      var parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      var unique = [];
-      parsed.forEach(function (id) {
-        if (typeof id === "string" && id.trim() && unique.indexOf(id.trim()) === -1) {
-          unique.push(id.trim());
-        }
-      });
-      return unique.slice(0, COMPARE_MAX);
-    } catch {
-      return [];
+  /* ---------- Product Comparison Tray & Modal (extracted to assets/js/product-compare.js) ---------- */
+  var productCompare = (function () {
+    var make = typeof window !== "undefined" ? window.YL_PRODUCT_COMPARE : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./product-compare.js");
     }
-  }
-
-  function saveCompareIds(ids) {
-    var clean = Array.isArray(ids) ? ids.slice(0, COMPARE_MAX) : [];
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        if (clean.length) sessionStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(clean));
-        else sessionStorage.removeItem(COMPARE_STORAGE_KEY);
-      }
-    } catch {
-      /* sessionStorage unavailable */
-    }
-    return clean;
-  }
-
-  function isInCompare(id) {
-    return getCompareIds().indexOf(id) !== -1;
-  }
-
-  function toggleCompareId(id) {
-    var cleanId = String(id || "").trim();
-    if (!cleanId) return { ids: getCompareIds(), added: false, full: false };
-    var ids = getCompareIds();
-    var idx = ids.indexOf(cleanId);
-    if (idx !== -1) {
-      ids.splice(idx, 1);
-      saveCompareIds(ids);
-      return { ids: ids, added: false, full: false };
-    }
-    if (ids.length >= COMPARE_MAX) {
-      return { ids: ids, added: false, full: true };
-    }
-    ids.push(cleanId);
-    saveCompareIds(ids);
-    return { ids: ids, added: true, full: false };
-  }
-
-  function clearCompareIds() {
-    saveCompareIds([]);
-  }
-
-  function renderCompareTableHtml(products) {
-    var list = (Array.isArray(products) ? products : []).filter(Boolean).slice(0, COMPARE_MAX);
-    if (!list.length) return "<p>Select at least 2 products to compare.</p>";
-
-    function row(label, cellFn) {
-      return (
-        '<tr><th scope="row">' +
-        attrEsc(label) +
-        "</th>" +
-        list
-          .map(function (p) {
-            return "<td>" + cellFn(p) + "</td>";
-          })
-          .join("") +
-        "</tr>"
-      );
-    }
-
-    var headerCols = list
-      .map(function (p) {
-        var href = rootAbsLink("products/" + p.id + ".html");
-        return (
-          '<th scope="col">' +
-          '  <div class="yl-compare-col-head">' +
-          '    <a href="' +
-          attrEsc(href) +
-          '"><img src="' +
-          attrEsc(rootAbsImage(p.image || "")) +
-          '" alt="' +
-          attrEsc(p.name) +
-          '" width="80" height="80" loading="lazy"></a>' +
-          '    <a class="yl-compare-prod-name" href="' +
-          attrEsc(href) +
-          '">' +
-          attrEsc(p.name) +
-          "</a>" +
-          '    <button type="button" class="btn btn-outline btn-sm yl-compare-remove-btn" data-compare-remove="' +
-          attrEsc(p.id) +
-          '" aria-label="Remove ' +
-          attrEsc(p.name) +
-          ' from comparison">Remove</button>' +
-          "  </div>" +
-          "</th>"
-        );
-      })
-      .join("");
-
-    var bodyRows =
-      row("Price", function (p) {
-        return priceHTML(p);
-      }) +
-      row("Size / Variants", function (p) {
-        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
-          return attrEsc(
-            p.variants.options
-              .map(function (o) {
-                return o.label + (o.soldOut ? " (Sold out)" : "");
-              })
-              .join(", ")
-          );
-        }
-        return "Standard";
-      }) +
-      row("Scent Profile", function (p) {
-        if (
-          p.scentProfile &&
-          p.scentProfile.intensity &&
-          p.scentProfile.intensity !== "Unscented"
-        ) {
-          var notes = [p.scentProfile.top, p.scentProfile.heart, p.scentProfile.base]
-            .filter(function (n) {
-              return n && n !== "None";
-            })
-            .join(" · ");
-          return (
-            "<strong>" +
-            attrEsc(p.scent || p.scentProfile.intensity) +
-            "</strong>" +
-            (notes ? '<div class="yl-compare-notes">' + attrEsc(notes) + "</div>" : "")
-          );
-        }
-        return attrEsc(p.scent || "Unscented / N/A");
-      }) +
-      row("Key Botanicals & Ingredients", function (p) {
-        if (Array.isArray(p.ingredients) && p.ingredients.length) {
-          return attrEsc(p.ingredients.slice(0, 6).join(", "));
-        }
-        return "See product page";
-      }) +
-      row("Rating", function (p) {
-        if (p.rating && p.rating.count > 0) {
-          return (
-            '<span class="stars" aria-hidden="true">★</span> ' +
-            Number(p.rating.value).toFixed(1) +
-            " (" +
-            p.rating.count +
-            " " +
-            (p.rating.count === 1 ? "review" : "reviews") +
-            ")"
-          );
-        }
-        return "—";
-      }) +
-      row("Action", function (p) {
-        var href = rootAbsLink("products/" + p.id + ".html");
-        var hasVariants =
-          p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0;
-        var buyable = !p.comingSoon && p.inStock !== false && p.stock !== 0;
-        if (buyable && !hasVariants && p.id !== "yallternative-gift-card") {
-          return (
-            '<div class="yl-compare-actions">' +
-            '<button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
-            attrEsc(p.id) +
-            '" data-item-name="' +
-            attrEsc(p.name) +
-            '" data-item-price="' +
-            (Number(p.price) || 0).toFixed(2) +
-            '" data-item-image="' +
-            attrEsc(rootAbsImage(p.image || "")) +
-            '" data-item-categories="' +
-            attrEsc(p.category || "") +
-            '">Add to Cart</button>' +
-            '<a class="btn btn-outline btn-sm" href="' +
-            attrEsc(href) +
-            '">View</a></div>'
-          );
-        }
-        return '<a class="btn btn-outline btn-sm" href="' + attrEsc(href) + '">View Product</a>';
-      });
-
-    return (
-      '<div class="yl-compare-table-wrap">' +
-      '<table class="yl-compare-table">' +
-      '<thead><tr><th scope="col"><span class="sr-only">Feature</span></th>' +
-      headerCols +
-      "</tr></thead>" +
-      "<tbody>" +
-      bodyRows +
-      "</tbody>" +
-      "</table>" +
-      "</div>"
-    );
-  }
-
-  function initProductCompare() {
-    if (typeof document === "undefined" || !document.body) return;
-    var compareBar = null;
-    var compareSummaryEl = null;
-    var compareOpenBtnEl = null;
-    var compareModal = null;
-    var compareModalOpener = null;
-
-    function resolveCompareProducts() {
-      var pMap = getProductMap();
-      return getCompareIds()
-        .map(function (id) {
-          return pMap ? pMap.get(id) : null;
-        })
-        .filter(Boolean);
-    }
-
-    function syncCompareButtons() {
-      var ids = getCompareIds();
-      qsa(".card-compare-btn").forEach(function (btn) {
-        var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
-        var active = ids.indexOf(id) !== -1;
-        btn.classList.toggle("is-comparing", active);
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-        var span = btn.querySelector("span");
-        if (span) span.textContent = active ? "Comparing" : "Compare";
-      });
-    }
-
-    function updateCompareLiveText(text) {
-      if (!compareSummaryEl) return;
-      if (a11y && a11y.updateLiveRegion) a11y.updateLiveRegion(compareSummaryEl, text);
-      else if (compareSummaryEl.textContent !== text) compareSummaryEl.textContent = text;
-    }
-
-    function ensureCompareBar() {
-      if (compareBar) return compareBar;
-      compareBar = document.createElement("div");
-      compareBar.className = "yl-compare-bar";
-      compareBar.id = "ylCompareBar";
-      compareBar.setAttribute("role", "region");
-      compareBar.setAttribute("aria-label", "Product comparison tray");
-      compareBar.hidden = true;
-      compareBar.innerHTML =
-        '<span class="yl-compare-bar-summary" role="status" aria-live="polite" aria-atomic="true"></span>' +
-        '<div class="yl-compare-bar-actions">' +
-        '  <button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button>' +
-        '  <button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button>' +
-        "</div>";
-      compareSummaryEl = compareBar.querySelector(".yl-compare-bar-summary");
-      compareOpenBtnEl = compareBar.querySelector(".yl-compare-open-btn");
-      document.body.appendChild(compareBar);
-
-      compareBar.addEventListener("click", function (e) {
-        if (e.target.closest(".yl-compare-open-btn")) {
-          openCompareModal();
-          return;
-        }
-        if (e.target.closest(".yl-compare-clear-btn")) {
-          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
-          clearCompareIds();
-          syncCompareUI();
-          if (wasInBar) focusElementFallback(".card-compare-btn");
-        }
-      });
-      return compareBar;
-    }
-
-    function restoreCompareModalFocus() {
-      var opener = compareModalOpener;
-      compareModalOpener = null;
-      if (a11y && a11y.restoreFocus) {
-        a11y.restoreFocus(opener, { fallback: [".yl-compare-open-btn", ".card-compare-btn"] });
-      } else {
-        focusElementFallback([opener, ".yl-compare-open-btn", ".card-compare-btn"]);
-      }
-    }
-
-    function closeCompareModal() {
-      if (!compareModal) return;
-      if (typeof compareModal.close === "function") {
-        if (compareModal.open || compareModal.hasAttribute("open")) compareModal.close();
-      } else {
-        compareModal.removeAttribute("open");
-      }
-      restoreCompareModalFocus();
-    }
-
-    function ensureCompareModal() {
-      if (compareModal) return compareModal;
-      compareModal = document.createElement("dialog");
-      compareModal.className = "yl-compare-modal";
-      compareModal.id = "ylCompareModal";
-      compareModal.setAttribute("aria-labelledby", "ylCompareModalTitle");
-      compareModal.setAttribute("closedby", "any");
-      compareModal.innerHTML =
-        '<div class="yl-compare-modal-inner">' +
-        '  <div class="yl-compare-modal-head">' +
-        '    <h2 id="ylCompareModalTitle">Compare Products</h2>' +
-        '    <button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button>' +
-        "  </div>" +
-        '  <div class="yl-compare-modal-body" id="ylCompareModalBody"></div>' +
-        "</div>";
-      document.body.appendChild(compareModal);
-
-      compareModal.addEventListener("close", function () {
-        restoreCompareModalFocus();
-      });
-
-      compareModal.addEventListener("click", function (e) {
-        if (e.target === compareModal || e.target.closest(".yl-compare-close-btn")) {
-          closeCompareModal();
-          return;
-        }
-        var removeBtn = e.target.closest("[data-compare-remove]");
-        if (removeBtn) {
-          var currentRemoveBtns = Array.from(
-            compareModal.querySelectorAll("[data-compare-remove]")
-          );
-          var removedIdx = currentRemoveBtns.indexOf(removeBtn);
-          toggleCompareId(removeBtn.getAttribute("data-compare-remove"));
-          syncCompareUI();
-          var remaining = resolveCompareProducts();
-          if (remaining.length < 2) {
-            closeCompareModal();
-          } else {
-            var body = compareModal.querySelector("#ylCompareModalBody");
-            if (body) body.innerHTML = renderCompareTableHtml(remaining);
-            var nextRemoveBtns = compareModal.querySelectorAll("[data-compare-remove]");
-            var nextTarget =
-              nextRemoveBtns.length > 0
-                ? nextRemoveBtns[
-                    Math.min(removedIdx >= 0 ? removedIdx : 0, nextRemoveBtns.length - 1)
-                  ]
-                : null;
-            focusElementFallback([nextTarget, compareModal.querySelector(".yl-compare-close-btn")]);
-          }
-        }
-      });
-      return compareModal;
-    }
-
-    function openCompareModal() {
-      var products = resolveCompareProducts();
-      if (products.length < 2) return;
-      compareModalOpener =
-        document.activeElement &&
-        document.activeElement !== document.body &&
-        document.activeElement !== document.documentElement
-          ? document.activeElement
-          : null;
-      var modal = ensureCompareModal();
-      var body = modal.querySelector("#ylCompareModalBody");
-      if (body) body.innerHTML = renderCompareTableHtml(products);
-      if (typeof modal.showModal === "function") modal.showModal();
-      else modal.setAttribute("open", "");
-    }
-
-    function syncCompareUI(full) {
-      syncCompareButtons();
-      var ids = getCompareIds();
-      if (ids.length < 2) {
-        if (compareBar) {
-          var wasInBar = !!(document.activeElement && compareBar.contains(document.activeElement));
-          compareBar.hidden = true;
-          updateCompareLiveText("");
-          if (wasInBar) {
-            focusElementFallback(".card-compare-btn");
-          }
-        }
-        return;
-      }
-      var bar = ensureCompareBar();
-      bar.hidden = false;
-      if (compareOpenBtnEl) {
-        compareOpenBtnEl.textContent = "Compare (" + ids.length + "/" + COMPARE_MAX + ")";
-      }
-      updateCompareLiveText(
-        full ? "3 is the most you can compare. Take one out first." : ids.length + " picked"
-      );
-    }
-
-    document.addEventListener("click", function (e) {
-      var btn = e.target && e.target.closest ? e.target.closest(".card-compare-btn") : null;
-      if (!btn) return;
-      e.preventDefault();
-      e.stopPropagation();
-      var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
-      if (!id) return;
-      syncCompareUI(toggleCompareId(id).full);
+    if (typeof make !== "function") return null;
+    return make({
+      qsa: qsa,
+      attrEsc: attrEsc,
+      rootAbsLink: rootAbsLink,
+      rootAbsImage: rootAbsImage,
+      getProductMap: getProductMap,
+      priceHTML: priceHTML,
+      a11y: a11y,
+      focusElementFallback: focusElementFallback
     });
-
-    syncCompareUI();
+  })();
+  function getCompareIds() {
+    return productCompare ? productCompare.getCompareIds() : [];
+  }
+  function isInCompare(id) {
+    return productCompare ? productCompare.isInCompare(id) : false;
+  }
+  function initProductCompare() {
+    if (productCompare && productCompare.initProductCompare) productCompare.initProductCompare();
   }
 
   /* ---------- Shared-Element View Transition Trigger ---------- */
@@ -16873,7 +16031,7 @@
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-      formatPostDate,
+      formatPostDate: journalEngine.formatPostDate,
       bundlePriceFor,
       bundleMembersAvailable,
       getWishlist: getWishlist,
@@ -16956,13 +16114,13 @@
       handlePickupMarketDeepLink: handlePickupMarketDeepLink,
       eventCardHTML: eventCardHTML,
       shareEvent: shareEvent,
-      getReadingTime: getReadingTime,
-      renderClockIconSvg: renderClockIconSvg,
-      renderJournalTagsHtml: renderJournalTagsHtml,
-      renderJournalCardHtml: renderJournalCardHtml,
-      renderJournalListHtml: renderJournalListHtml,
-      findFeaturedProduct: findFeaturedProduct,
-      renderFeaturedProductCardHtml: renderFeaturedProductCardHtml,
+      getReadingTime: journalEngine.getReadingTime,
+      renderClockIconSvg: journalEngine.renderClockIconSvg,
+      renderJournalTagsHtml: journalEngine.renderJournalTagsHtml,
+      renderJournalCardHtml: journalEngine.renderJournalCardHtml,
+      renderJournalListHtml: journalEngine.renderJournalListHtml,
+      findFeaturedProduct: journalEngine.findFeaturedProduct,
+      renderFeaturedProductCardHtml: journalEngine.renderFeaturedProductCardHtml,
       formatReviewDate: reviewsEngine.formatReviewDate,
       filterReviews: reviewsEngine.filterReviews,
       renderReviewCardHtml: reviewsEngine.renderReviewCardHtml,
@@ -17007,10 +16165,10 @@
       initPdpVariantDeepLink: initPdpVariantDeepLink,
       sanitizeOrderRef: sanitizeOrderRef,
       prefillContactOrderRef: prefillContactOrderRef,
-      getCompareIds: getCompareIds,
-      toggleCompareId: toggleCompareId,
-      clearCompareIds: clearCompareIds,
-      renderCompareTableHtml: renderCompareTableHtml,
+      getCompareIds: productCompare ? productCompare.getCompareIds : getCompareIds,
+      toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
+      clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
+      renderCompareTableHtml: productCompare ? productCompare.renderCompareTableHtml : null,
       formatVariantChipLabel: formatVariantChipLabel,
       renderVariantChipsHtml: renderVariantChipsHtml,
       renderNoResultsHtml: renderNoResultsHtml,

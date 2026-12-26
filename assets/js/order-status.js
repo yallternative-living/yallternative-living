@@ -13,32 +13,25 @@
   "use strict";
 
   function makeOrderStatus(shared) {
-    var byId = shared.byId;
-    var attrEsc = shared.attrEsc;
-    var safeLinkUrl = shared.safeLinkUrl;
-    var formatMoney = shared.formatMoney;
-    var setTpl = shared.setTpl;
-    var siteFlagEnabled = shared.siteFlagEnabled;
-    function isFn(v) {
-      return typeof v === "function";
-    }
-    /* ---------- Milestone 6: Dedicated Order Status Page Controller ---------- */
+    var { byId, attrEsc, safeLinkUrl, formatMoney, setTpl, siteFlagEnabled } = shared;
+    var isFn = (v) => typeof v === "function";
+    var trim = (v) => String(v == null ? "" : v).trim();
+
     function maskEmail(email) {
       var parts = String(email).split("@");
       if (parts.length !== 2) return email;
-      var user = parts[0];
-      var domain = parts[1];
-      var maskedUser = user.length > 2 ? user[0] + "***" + user.slice(-1) : user + "*";
-      var dParts = domain.split(".");
-      var dName = dParts[0];
-      var dExt = dParts.slice(1).join(".");
-      var maskedDomain =
-        (dName.length > 2 ? dName[0] + "***" + dName.slice(-1) : dName) + (dExt ? "." + dExt : "");
-      return maskedUser + "@" + maskedDomain;
+      var [user, domain] = parts;
+      var [dName, ...dRest] = domain.split(".");
+      return (
+        (user.length > 2 ? user[0] + "***" + user.slice(-1) : user + "*") +
+        "@" +
+        (dName.length > 2 ? dName[0] + "***" + dName.slice(-1) : dName) +
+        (dRest.length ? "." + dRest.join(".") : "")
+      );
     }
 
     function parseOrderStatusQuery(val) {
-      var str = String(val || "").trim();
+      var str = trim(val);
       if (!str) return null;
       var isSessionId = /^cs_[a-zA-Z0-9_]+/i.test(str);
       var isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
@@ -46,101 +39,49 @@
       if (!isSessionId && !isEmail && !isOrderRef) return null;
       return {
         query: str,
-        isSessionId: isSessionId,
-        isEmail: isEmail,
-        isOrderRef: isOrderRef,
-        displayId: isEmail ? maskEmail(str) : str.length > 28 ? str.substring(0, 28) + "..." : str
+        isSessionId,
+        isEmail,
+        isOrderRef,
+        displayId: isEmail ? maskEmail(str) : str.length > 28 ? str.slice(0, 28) + "..." : str
       };
     }
 
-    /* ---------- Order status: the real lookup ----------
-       History. The page used to answer any syntactically plausible string with
-       "Order Confirmed, payment processed securely via Stripe", a four-step
-       fulfilment timeline, a hardcoded two-item order and a printable packing
-       slip -- none of it fetched from anywhere, all of it fabricated for
-       whatever the visitor typed (audit H-6). That was replaced by an honest
-       "we look this one up by hand" contact route, which is still the answer
-       whenever the lookup cannot speak.
-
-       What exists now. workers/routes/order-status.js is a real endpoint:
-       POST /api/order-status {sessionId, email} against the Stripe Checkout
-       Session, same-origin through the Netlify /api/* proxy, answered
-       no-store. So the page asks it, and reports exactly what comes back.
-
-       AUTHORISATION IS THE WORKER'S JOB. The email is not "verified" here and
-       never was -- this side only checks that the two fields are the right
-       SHAPE before spending a request. The Worker compares the email against
-       `customer_details.email` on the session and answers a byte-identical
-       404 for a wrong email and for a session that does not exist, so nothing
-       on this page can be used to test whether a `cs_...` is real.
-
-       RENDERING. Everything the Worker sends is written with textContent (or
-       an attribute set through safeLinkUrl), never innerHTML -- a line item
-       name comes from Stripe, which takes it from the catalog, and the
-       tracking URL comes from merchant-typed PaymentIntent metadata. See
-       renderOrderStatusResult below; scripts/order-status-engine.test.js
-       greps its source to keep it that way. */
     var ORDER_STATUS_ENDPOINT = "/api/order-status";
 
-    /* The reference printed on the thank-you page. Stripe's own shape, pinned
-       tighter than the Worker's `cs_[A-Za-z0-9_]{8,255}` so a half-pasted id
-       is caught before it costs a request. */
-    function isStripeSessionId(value) {
-      return /^cs_(live|test)_[A-Za-z0-9]+$/.test(String(value == null ? "" : value).trim());
+    var isStripeSessionId = (v) => /^cs_(live|test)_[A-Za-z0-9]+$/.test(trim(v));
+
+    function isLookupEmail(v) {
+      var s = trim(v);
+      return s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
     }
 
-    /* Deliberately a shape check, not a validity check: the only authority on
-       whether this address belongs to the order is Stripe, and it is asked. */
-    function isLookupEmail(value) {
-      var str = String(value == null ? "" : value).trim();
-      return str.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
-    }
+    var isShortOrderNumber = (v) => /^#?[A-Za-z0-9]{8}$/.test(trim(v));
 
-    function isShortOrderNumber(value) {
-      return /^#?[A-Za-z0-9]{8}$/.test(String(value == null ? "" : value).trim());
-    }
-
-    /**
-     * Client-side gate on the two fields. Returns the request body on success,
-     * or the field to focus and the message to show on failure.
-     */
     function validateOrderLookup(reference, email) {
-      var ref = String(reference == null ? "" : reference).trim();
-      var mail = String(email == null ? "" : email).trim();
+      var ref = trim(reference);
+      var mail = trim(email);
+      var fail = (field, message) => ({ ok: false, field, message });
       if (!ref && !mail) {
-        return {
-          ok: false,
-          field: "reference",
-          message:
-            "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
-        };
+        return fail(
+          "reference",
+          "Enter the 8-character order number or receipt code from your confirmation email and the email you ordered with."
+        );
       }
       if (!ref) {
-        return {
-          ok: false,
-          field: "reference",
-          message:
-            "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
-        };
+        return fail(
+          "reference",
+          "Enter your 8-character order number (like #A1B2C3D4) or full receipt code from your confirmation email."
+        );
       }
       if (!isStripeSessionId(ref) && !isShortOrderNumber(ref)) {
-        return {
-          ok: false,
-          field: "reference",
-          message:
-            "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email."
-        };
+        return fail(
+          "reference",
+          "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email."
+        );
       }
-      if (!mail) {
-        return { ok: false, field: "email", message: "Enter the email you used at checkout." };
-      }
-      if (!isLookupEmail(mail)) {
-        return {
-          ok: false,
-          field: "email",
-          message: "Enter the email address you used at checkout."
-        };
-      }
+      if (!mail) return fail("email", "Enter the email you used at checkout.");
+      if (!isLookupEmail(mail))
+        return fail("email", "Enter the email address you used at checkout.");
       return { ok: true, sessionId: ref, email: mail };
     }
 
@@ -305,46 +246,40 @@
         );
       }
 
-      var placed = formatOrderPlacedAt(order && order.placedAt);
+      var placed = formatOrderPlacedAt(order?.placedAt);
       if (placed) {
         var placedP = el("p", "order-status-placed");
         setTpl(placedP, "Placed " + placed, "orders.placedOn", { date: placed });
         card.appendChild(placedP);
       }
 
-      var items = (order && order.items) || [];
+      var items = order?.items || [];
       if (items.length) {
         card.appendChild(el("h3", "", "What's in it"));
         var list = el("ul", "order-status-items");
-        for (var i = 0; i < items.length; i++) {
-          var item = items[i] || {};
-          var qty = Number(item.quantity);
+        for (var item of items) {
+          var qty = Number(item?.quantity);
           list.appendChild(
             el(
               "li",
               "",
-              String(item.name == null ? "Item" : item.name) +
-                " × " +
-                (isFinite(qty) && qty > 0 ? qty : 1)
+              String(item?.name ?? "Item") + " × " + (isFinite(qty) && qty > 0 ? qty : 1)
             )
           );
         }
         card.appendChild(list);
       }
 
-      var total = formatOrderAmount(
-        order && (order.amountTotalCents != null ? order.amountTotalCents : order.amountTotal),
-        order && order.currency
-      );
+      var total = formatOrderAmount(order?.amountTotalCents ?? order?.amountTotal, order?.currency);
       if (total) {
         var totalP = el("p", "order-status-total");
-        setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total: total });
+        setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total });
         card.appendChild(totalP);
       }
 
       /* City and state only. The Worker never sends the street or the phone,
          and this must not start implying that it does. */
-      var shipping = (order && order.shipping) || null;
+      var shipping = order?.shipping;
       if (shipping && (shipping.city || shipping.state)) {
         var where = [shipping.city, shipping.state].filter(Boolean).join(", ");
         var shipP = el("p", "order-status-shipping");
@@ -353,26 +288,17 @@
       }
 
       var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
-      if (order && order.claimToken && ordersApi && isFn(ordersApi.setClaimToken)) {
-        ordersApi.setClaimToken(order.claimToken);
-      }
+      if (order?.claimToken) ordersApi?.setClaimToken?.(order.claimToken);
 
       var badgesWrap = el("div", "orders-claim-badges");
       badgesWrap.hidden = true;
       card.appendChild(badgesWrap);
-      if (ordersApi && isFn(ordersApi.paintClaimBadges)) {
-        ordersApi.paintClaimBadges(
-          badgesWrap,
-          order && order.claims,
-          order && order.changeRequests
-        );
-      }
+      ordersApi?.paintClaimBadges?.(badgesWrap, order?.claims, order?.changeRequests);
 
       var actions = el("div", "orders-actions");
       var note = null;
-      var sid = order && order.sessionId ? String(order.sessionId) : "";
-      var orderRef =
-        sid && ordersApi && isFn(ordersApi.shortOrderRef) ? ordersApi.shortOrderRef(sid) : "";
+      var sid = order?.sessionId ? String(order.sessionId) : "";
+      var orderRef = sid && ordersApi?.shortOrderRef ? ordersApi.shortOrderRef(sid) : "";
 
       function mkActionBtn(slug, label, onClick, withRefAria) {
         var b = el("button", "btn btn-outline btn-sm orders-" + slug + "-btn", label);
@@ -383,12 +309,12 @@
         return b;
       }
 
-      if (ordersApi && isFn(ordersApi.reorder)) {
+      if (isFn(ordersApi?.reorder)) {
         note = el("p", "orders-reorder-note");
         note.setAttribute("role", "status");
         note.hidden = true;
         actions.appendChild(
-          mkActionBtn("reorder", "Reorder", function () {
+          mkActionBtn("reorder", "Reorder", () => {
             note.hidden = false;
             ordersApi.reorder(order, note);
           })
@@ -399,31 +325,21 @@
         mkActionBtn(
           "print",
           "Print Receipt",
-          function () {
-            if (ordersApi && isFn(ordersApi.printOrderCard)) ordersApi.printOrderCard(card);
-            else if (typeof window !== "undefined" && isFn(window.print)) window.print();
+          () => {
+            if (isFn(ordersApi?.printOrderCard)) ordersApi.printOrderCard(card);
+            else window?.print?.();
           },
           1
         )
       );
 
       if (sid && order.claimToken && ordersApi) {
-        var addDrawerBtn = function (slug, label, fn) {
+        var addDrawerBtn = (slug, label, fn) => {
           if (!isFn(fn)) return;
-          var btn = mkActionBtn(
-            slug,
-            label,
-            function () {
-              fn(order, badgesWrap, btn);
-            },
-            1
-          );
+          var btn = mkActionBtn(slug, label, () => fn(order, badgesWrap, btn), 1);
           actions.appendChild(btn);
         };
-        if (
-          isFn(ordersApi.isEligibleForChangeRequest) &&
-          ordersApi.isEligibleForChangeRequest(order)
-        ) {
+        if (ordersApi.isEligibleForChangeRequest?.(order)) {
           addDrawerBtn("change", "Cancel or edit address", ordersApi.openChangeRequestDrawer);
         }
         addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
@@ -476,25 +392,19 @@
      *   can assert on it without reading the DOM back.
      */
     function runOrderStatusLookup(ctx) {
-      var opts = ctx || {};
-      var referenceInput = opts.referenceInput || null;
-      var emailInput = opts.emailInput || null;
-      var errorEl = opts.errorEl || null;
-      var container = opts.resultContainer || null;
-      var section = opts.resultSection || null;
-      var btn = opts.submitBtn || null;
-      var btnLabel = opts.submitLabel || (btn && btn.textContent) || "";
-      // The button carries an icon; restoring only its text wiped the SVG
-      // after the first lookup (2026-12 audit).
-      /* The page's own caller passes submitLabel, which used to switch this
-         off and so wiped the icon anyway; the label is now only the fallback
-         for a button with no markup to keep (or one caught mid-lookup). */
+      var {
+        referenceInput = null,
+        emailInput = null,
+        errorEl = null,
+        resultContainer: container = null,
+        resultSection: section = null,
+        submitBtn: btn = null,
+        fetchImpl
+      } = ctx || {};
+      var btnLabel = (ctx && ctx.submitLabel) || (btn && btn.textContent) || "";
       var btnMarkup =
         btn && !btn.disabled && typeof btn.innerHTML === "string" ? btn.innerHTML : "";
 
-      /* `field` is the input the message is about, when it is about one: it
-         gets aria-invalid so the red border and the screen reader agree with
-         the words. A Worker's 400 names no field, so none is marked. */
       function showError(message, field) {
         if (errorEl) {
           errorEl.textContent = message;
@@ -502,9 +412,7 @@
         }
         if (field && isFn(field.setAttribute)) {
           field.setAttribute("aria-invalid", "true");
-          /* ...and the message becomes part of the field's description, so it
-             is read with the field and not only once as an alert. */
-          if (errorEl && errorEl.id && isFn(field.getAttribute)) {
+          if (errorEl?.id && isFn(field.getAttribute)) {
             var described = String(field.getAttribute("aria-describedby") || "");
             if ((" " + described + " ").indexOf(" " + errorEl.id + " ") === -1) {
               field.setAttribute("aria-describedby", (described + " " + errorEl.id).trim());
@@ -513,73 +421,53 @@
         }
       }
       function clearInvalid() {
-        [referenceInput, emailInput].forEach(function (input) {
-          if (input && isFn(input.removeAttribute)) {
-            input.removeAttribute("aria-invalid");
-            if (errorEl && errorEl.id && isFn(input.getAttribute)) {
-              var kept = String(input.getAttribute("aria-describedby") || "")
-                .split(/\s+/)
-                .filter(function (id) {
-                  return id && id !== errorEl.id;
-                })
-                .join(" ");
-              if (kept) input.setAttribute("aria-describedby", kept);
-              else input.removeAttribute("aria-describedby");
-            }
+        [referenceInput, emailInput].forEach((input) => {
+          if (!input || !isFn(input.removeAttribute)) return;
+          input.removeAttribute("aria-invalid");
+          if (errorEl?.id && isFn(input.getAttribute)) {
+            var kept = String(input.getAttribute("aria-describedby") || "")
+              .split(/\s+/)
+              .filter((id) => id && id !== errorEl.id)
+              .join(" ");
+            if (kept) input.setAttribute("aria-describedby", kept);
+            else input.removeAttribute("aria-describedby");
           }
         });
       }
 
-      function reveal() {
+      var reveal = () => {
         if (section) section.hidden = false;
         if (container) container.hidden = false;
-      }
+      };
 
-      function clearResult() {
+      var clearResult = () => {
         if (section) section.hidden = true;
         if (container) {
           container.hidden = true;
           container.textContent = "";
         }
-      }
+      };
 
-      /* The result sits under the form AND a paragraph, so on a 1280x800
-         screen and on every phone it rendered entirely below the fold:
-         pressing "Look up this order" appeared to do nothing. The first fix
-         scrolled the section into view with block:"nearest" BEFORE anything
-         was rendered into it, which brought an empty box's top edge to the
-         bottom of the screen -- one pixel of the answer (rendered-page audit,
-         2026-12-11). So: render first, then bring the answer's TOP to the top
-         (html's scroll-padding keeps it clear of the sticky header) and put
-         focus on its first line, which is also what gets it read out. */
-      function land() {
+      var land = () => {
         var shown = section || container;
         if (!shown) return;
-        if (isFn(shown.scrollIntoView)) shown.scrollIntoView({ block: "start" });
-        var first =
-          container && isFn(container.querySelector) ? container.querySelector("h2, p") : null;
+        shown.scrollIntoView?.({ block: "start" });
+        var first = container?.querySelector?.("h2, p");
         if (first && isFn(first.focus)) {
-          if (isFn(first.setAttribute)) first.setAttribute("tabindex", "-1");
+          first.setAttribute?.("tabindex", "-1");
           try {
             first.focus({ preventScroll: true });
-          } catch (_e) {
-            /* focus is a courtesy here; the answer is on screen either way */
+          } catch {
+            /* ignore */
           }
         }
-      }
+      };
 
-      function containerDoc() {
-        return (container && container.ownerDocument) || document;
-      }
-
-      /* Everything the visitor typed stays theirs: the reference is echoed
-         into the mail subject exactly as entered, and the email they gave is
-         never written back to the screen at all. */
-      function handOff(reference) {
+      var handOff = (reference) => {
         reveal();
         if (container) container.innerHTML = orderStatusFallbackHTML(reference || "");
         land();
-      }
+      };
 
       var typedReference = referenceInput ? String(referenceInput.value || "").trim() : "";
 
@@ -592,7 +480,7 @@
         clearResult();
         var focusTarget = check.field === "email" ? emailInput : referenceInput;
         showError(check.message, focusTarget);
-        if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
+        focusTarget?.focus?.();
         return Promise.resolve("invalid");
       }
       if (errorEl) errorEl.hidden = true;
@@ -601,19 +489,36 @@
         btn.disabled = true;
         btn.textContent = "Looking up…";
       }
-      function restoreButton() {
-        if (btn) {
-          btn.disabled = false;
-          if (btnMarkup) btn.innerHTML = btnMarkup;
-          else btn.textContent = btnLabel;
-        }
-      }
+      var restoreButton = () => {
+        if (!btn) return;
+        btn.disabled = false;
+        if (btnMarkup) btn.innerHTML = btnMarkup;
+        else btn.textContent = btnLabel;
+      };
 
-      return orderStatusLookupRequest(check.sessionId, check.email, opts.fetchImpl).then(
-        function (out) {
+      return orderStatusLookupRequest(check.sessionId, check.email, fetchImpl).then(
+        (out) => {
           restoreButton();
           var status = out ? out.status : 0;
           var data = (out && out.data) || null;
+          var showMsg = (cls, text, role, extraHtml) => {
+            reveal();
+            if (container) {
+              var doc = container.ownerDocument || document;
+              container.textContent = "";
+              var p = doc.createElement("p");
+              p.className = cls;
+              if (role) p.setAttribute("role", role);
+              p.textContent = text;
+              container.appendChild(p);
+              if (extraHtml) {
+                var wrap = doc.createElement("div");
+                container.appendChild(wrap);
+                wrap.innerHTML = extraHtml;
+              }
+            }
+            land();
+          };
 
           if (status === 200 && data && data.found === true) {
             reveal();
@@ -622,49 +527,31 @@
             return "found";
           }
           if (status === 404) {
-            reveal();
-            if (container) {
-              var doc = containerDoc();
-              container.textContent = "";
-              var miss = doc.createElement("p");
-              miss.className = "order-status-not-found";
-              miss.textContent = "We couldn't find an order with that reference and email.";
-              container.appendChild(miss);
-              var wrap = doc.createElement("div");
-              container.appendChild(wrap);
-              wrap.innerHTML = orderStatusNotFoundHelpHTML(typedReference);
-            }
-            land();
+            showMsg(
+              "order-status-not-found",
+              "We couldn't find an order with that reference and email.",
+              "",
+              orderStatusNotFoundHelpHTML(typedReference)
+            );
             return "not_found";
           }
           if (status === 429) {
-            reveal();
-            if (container) {
-              var rateDoc = containerDoc();
-              container.textContent = "";
-              var rateP = rateDoc.createElement("p");
-              rateP.className = "order-status-rate-limited";
-              rateP.setAttribute("role", "status");
-              rateP.textContent = "Too many lookups; try again in a minute.";
-              container.appendChild(rateP);
-            }
-            land();
+            showMsg(
+              "order-status-rate-limited",
+              "Too many lookups; try again in a minute.",
+              "status"
+            );
             return "rate_limited";
           }
-          /* A 400 is the Worker refusing what was typed, and it says why:
-             show that instead of claiming the order system is unreachable. */
           if (status === 400 && data && typeof data.error === "string" && data.error.trim()) {
             clearResult();
             showError(data.error.trim());
             return "invalid";
           }
-          /* 500, 503, a proxy that answered HTML, a body that was not JSON:
-             the site cannot say anything true about the order, so it says so
-             and hands over to a person. */
           handOff(typedReference);
           return "unavailable";
         },
-        function () {
+        () => {
           restoreButton();
           handOff(typedReference);
           return "unavailable";
@@ -803,22 +690,22 @@
     function initOrderStatusModal() {}
 
     return {
-      parseOrderStatusQuery: parseOrderStatusQuery,
-      maskEmail: maskEmail,
-      initOrderStatusPage: initOrderStatusPage,
-      initOrderStatusModal: initOrderStatusModal,
-      orderStatusFallbackHTML: orderStatusFallbackHTML,
-      ORDER_STATUS_ENDPOINT: ORDER_STATUS_ENDPOINT,
-      isStripeSessionId: isStripeSessionId,
-      isLookupEmail: isLookupEmail,
-      validateOrderLookup: validateOrderLookup,
-      orderStatusPlainWords: orderStatusPlainWords,
-      orderStatusNextStep: orderStatusNextStep,
-      formatOrderAmount: formatOrderAmount,
-      formatOrderPlacedAt: formatOrderPlacedAt,
-      renderOrderStatusResult: renderOrderStatusResult,
-      orderStatusLookupRequest: orderStatusLookupRequest,
-      runOrderStatusLookup: runOrderStatusLookup
+      parseOrderStatusQuery,
+      maskEmail,
+      initOrderStatusPage,
+      initOrderStatusModal,
+      orderStatusFallbackHTML,
+      ORDER_STATUS_ENDPOINT,
+      isStripeSessionId,
+      isLookupEmail,
+      validateOrderLookup,
+      orderStatusPlainWords,
+      orderStatusNextStep,
+      formatOrderAmount,
+      formatOrderPlacedAt,
+      renderOrderStatusResult,
+      orderStatusLookupRequest,
+      runOrderStatusLookup
     };
   }
 
