@@ -2453,6 +2453,192 @@ runTest(
 );
 
 runTest(
+  "QuizPreview renders question subtitles and scoring/matching chips with concern resolution, weight defaults, caps, and prototype-key safety",
+  () => {
+    resetCatalogData();
+    const manyCategories = [];
+    for (let i = 0; i < 25; i++) {
+      manyCategories.push("cat-" + i);
+    }
+    const inst = new QuizPreview({
+      entry: {
+        data: {
+          title: "Apothecary Match",
+          questions: [
+            {
+              title: "Step 1 of 3: Choose Your Vibe",
+              subtitle: "Pick the mood that matches your evening.",
+              options: [
+                {
+                  label: "Southern Gothic Calm",
+                  description: "Lavender & dark cedar",
+                  shopConcern: "sleep-relaxation",
+                  scoreWeight: 12,
+                  categories: ["salves", "body", "custom-unknown-cat"],
+                  matchBundles: true,
+                  matchFeatured: true
+                },
+                {
+                  label: "Zero Weight Option",
+                  scoreWeight: 0,
+                  shopConcern: "__proto__",
+                  categories: ["toString", "__proto__"],
+                  matchBundles: false,
+                  matchFeatured: false
+                },
+                {
+                  label: "Omitted Weight & Flood Categories",
+                  shopConcern: "toString",
+                  categories: manyCategories
+                }
+              ]
+            },
+            {
+              title: "Step 2 of 3: No Subtitle Step",
+              options: [
+                {
+                  label: "Non-Finite Weight Option",
+                  scoreWeight: NaN
+                }
+              ]
+            }
+          ]
+        }
+      }
+    });
+
+    inst.componentDidMount();
+    const beforeVdom = inst.render();
+    const steps = findNodesByClass(beforeVdom, "cms-quiz-step");
+    assert.strictEqual(steps.length, 2, "Both quiz steps should render");
+
+    const step0Subtitles = findNodesByClass(steps[0], "cms-quiz-step-subtitle");
+    assert.strictEqual(step0Subtitles.length, 1, "Question subtitle renders when present");
+    assert(
+      extractText(step0Subtitles[0]).includes("Pick the mood that matches your evening."),
+      "Question subtitle text matches q.subtitle"
+    );
+    assert.strictEqual(
+      findNodesByClass(steps[1], "cms-quiz-step-subtitle").length,
+      0,
+      "Question subtitle is omitted when q.subtitle is absent"
+    );
+
+    const step0Cards = findNodesByClass(steps[0], "cms-mini-card");
+    assert.strictEqual(step0Cards.length, 3, "All 3 options in Step 1 should render");
+
+    // Option 0 before catalog loads: raw concern slug, default category labels, explicit weight, both toggles
+    const opt0ChipsBefore = findNodesByClass(step0Cards[0], "cms-stat-pill").map(extractText);
+    assert(opt0ChipsBefore.includes("Weight: 12"), "Positive scoreWeight renders as Weight: 12");
+    assert(
+      opt0ChipsBefore.includes("Shop shelf: sleep-relaxation"),
+      "Unknown/unloaded shopConcern falls back to raw slug"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: Salves & Balms"),
+      "Known category resolves via resolveCategoryLabel"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: Body & Skin"),
+      "Second known category resolves via resolveCategoryLabel"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: custom-unknown-cat"),
+      "Unknown category falls back to raw slug"
+    );
+    assert(
+      opt0ChipsBefore.includes("Matches gift bundles"),
+      "Truthy matchBundles renders plain-language chip"
+    );
+    assert(
+      opt0ChipsBefore.includes("Matches featured products"),
+      "Truthy matchFeatured renders plain-language chip"
+    );
+
+    // Option 1: scoreWeight: 0 is explicit (not default 5), prototype keys safe, falsy toggles omitted
+    const opt1Chips = findNodesByClass(step0Cards[1], "cms-stat-pill").map(extractText);
+    assert(opt1Chips.includes("Weight: 0"), "scoreWeight: 0 renders as Weight: 0, not default");
+    assert(
+      !opt1Chips.some((t) => t.includes("(default)")),
+      "scoreWeight: 0 must not fall back to default"
+    );
+    assert(
+      opt1Chips.includes("Shop shelf: __proto__"),
+      "Prototype key __proto__ in shopConcern falls back safely to raw string"
+    );
+    assert(
+      opt1Chips.includes("Category: toString") && opt1Chips.includes("Category: __proto__"),
+      "Prototype keys in categories fall back safely to raw strings"
+    );
+    assert(
+      !opt1Chips.some((t) => t.includes("[Function") || t.includes("function ")),
+      "Prototype keys must never resolve to Object.prototype functions"
+    );
+    assert(
+      !opt1Chips.includes("Matches gift bundles") &&
+        !opt1Chips.includes("Matches featured products"),
+      "Falsy matchBundles and matchFeatured omit toggle chips"
+    );
+
+    // Option 2: omitted weight defaults to 5, categories capped at MAX_TAG_PILLS (20)
+    const opt2Chips = findNodesByClass(step0Cards[2], "cms-stat-pill").map(extractText);
+    assert(
+      opt2Chips.includes("Weight: 5 (default)"),
+      "Omitted scoreWeight renders as Weight: 5 (default)"
+    );
+    assert(
+      opt2Chips.includes("Shop shelf: toString"),
+      "Prototype key toString in shopConcern falls back safely"
+    );
+    const opt2CatChips = opt2Chips.filter((t) => t.startsWith("Category: "));
+    assert.strictEqual(opt2CatChips.length, 20, "Rendered category chips are capped at 20");
+
+    // Step 2 option: NaN weight falls back to default 5
+    const step1Cards = findNodesByClass(steps[1], "cms-mini-card");
+    const nanChips = findNodesByClass(step1Cards[0], "cms-stat-pill").map(extractText);
+    assert(
+      nanChips.includes("Weight: 5 (default)"),
+      "Non-finite scoreWeight (NaN) falls back to Weight: 5 (default)"
+    );
+
+    // Load concerns and custom category via setCatalogData -> resolves concern shelf name & custom category label
+    setCatalogData({
+      concerns: [{ id: "sleep-relaxation", name: "Wind-Down & Relaxation", icon: "🌙" }],
+      categories: [{ id: "custom-unknown-cat", label: "Custom Rituals" }]
+    });
+    const afterVdom = inst.render();
+    const opt0ChipsAfter = findNodesByClass(
+      findNodesByClass(findNodesByClass(afterVdom, "cms-quiz-step")[0], "cms-mini-card")[0],
+      "cms-stat-pill"
+    ).map(extractText);
+    assert(
+      opt0ChipsAfter.includes("Shop shelf: Wind-Down & Relaxation"),
+      "shopConcern resolves to concern name from catalogState.concernsById"
+    );
+    assert(
+      opt0ChipsAfter.includes("Category: Custom Rituals"),
+      "Custom category resolves to label from catalogState.categories"
+    );
+
+    // Clearing concerns via concerns: [] reverts to raw concern slug
+    setCatalogData({ concerns: [] });
+    const clearedVdom = inst.render();
+    const opt0ChipsCleared = findNodesByClass(
+      findNodesByClass(findNodesByClass(clearedVdom, "cms-quiz-step")[0], "cms-mini-card")[0],
+      "cms-stat-pill"
+    ).map(extractText);
+    assert(
+      opt0ChipsCleared.includes("Shop shelf: sleep-relaxation") &&
+        !opt0ChipsCleared.includes("Shop shelf: Wind-Down & Relaxation"),
+      "Clearing concerns via concerns: [] reverts shopConcern to raw slug"
+    );
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
   "SocialFeedPreview subscribes to catalogState and resolves missing productName (including Shop fallback link)",
   () => {
     resetCatalogData();

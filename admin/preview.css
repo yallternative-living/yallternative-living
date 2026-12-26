@@ -985,6 +985,14 @@ body {
   color: var(--paper);
 }
 
+.cms-quiz-step-subtitle {
+  margin: 0 0 8px;
+}
+
+.cms-quiz-rule-chips {
+  margin-top: 8px;
+}
+
 .cms-social-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));

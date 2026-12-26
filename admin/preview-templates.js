@@ -169,6 +169,7 @@
 
   var catalogState = {
     categories: Object.create(null),
+    concernsById: Object.create(null),
     salesByCategory: Object.create(null),
     bundlesById: Object.create(null),
     productsById: Object.create(null),
@@ -192,6 +193,7 @@
   function resetCatalogData() {
     catalogLoadGen += 1;
     catalogState.categories = initDefaultCategories();
+    catalogState.concernsById = Object.create(null);
     catalogState.salesByCategory = Object.create(null);
     catalogState.bundlesById = Object.create(null);
     catalogState.productsById = Object.create(null);
@@ -233,6 +235,15 @@
         }
       });
       catalogState.categories = nextCats;
+    }
+    if (Array.isArray(cfg.concerns)) {
+      var nextConcerns = Object.create(null);
+      cfg.concerns.slice(0, 60).forEach(function (c) {
+        if (c && typeof c === "object" && typeof c.id === "string" && c.id.trim()) {
+          nextConcerns[c.id.trim()] = c;
+        }
+      });
+      catalogState.concernsById = nextConcerns;
     }
     if (Array.isArray(cfg.sales)) {
       var nextSales = Object.create(null);
@@ -326,6 +337,7 @@
     catalogLoadGen += 1;
     if (
       Array.isArray(opts.categories) ||
+      Array.isArray(opts.concerns) ||
       Array.isArray(opts.sales) ||
       Array.isArray(opts.bundles) ||
       Array.isArray(opts.volumePricing)
@@ -441,6 +453,11 @@
   function resolveBundleById(bundleId) {
     if (typeof bundleId !== "string" || !bundleId.trim()) return null;
     return safeLookup(catalogState.bundlesById, bundleId.trim(), null);
+  }
+
+  function resolveConcernById(concernId) {
+    if (typeof concernId !== "string" || !concernId.trim()) return null;
+    return safeLookup(catalogState.concernsById, concernId.trim(), null);
   }
 
   function preventLinkClick(e) {
@@ -3862,6 +3879,7 @@
                         })
                         .slice(0, MAX_QUIZ_OPTIONS)
                     : [];
+                  var stepSubtitle = safeString(q.subtitle);
                   return h(
                     "div",
                     { className: "cms-quiz-step", key: qIdx },
@@ -3870,6 +3888,9 @@
                       { className: "cms-quiz-step-title" },
                       safeString(q.title, "Step " + (qIdx + 1))
                     ),
+                    stepSubtitle
+                      ? h("p", { className: "cms-muted-note cms-quiz-step-subtitle" }, stepSubtitle)
+                      : null,
                     h(
                       "div",
                       { className: "cms-card-grid" },
@@ -3902,6 +3923,68 @@
                             ? bundle.name.trim()
                             : id;
                         });
+                        var hasWeight =
+                          typeof opt.scoreWeight === "number" && isFinite(opt.scoreWeight);
+                        var weightText = hasWeight
+                          ? "Weight: " + opt.scoreWeight
+                          : "Weight: 5 (default)";
+                        var shopConcernId = safeString(opt.shopConcern);
+                        var shopConcernObj = shopConcernId
+                          ? resolveConcernById(shopConcernId)
+                          : null;
+                        var shopConcernLabel =
+                          shopConcernObj &&
+                          typeof shopConcernObj.name === "string" &&
+                          shopConcernObj.name.trim()
+                            ? shopConcernObj.name.trim()
+                            : shopConcernId;
+                        var optCategoryIds = Array.isArray(opt.categories)
+                          ? opt.categories
+                              .map(function (id) {
+                                return safeString(id);
+                              })
+                              .filter(Boolean)
+                              .slice(0, MAX_TAG_PILLS)
+                          : [];
+                        var ruleChips = [
+                          h("span", { className: "cms-stat-pill", key: "weight" }, weightText)
+                        ];
+                        if (shopConcernLabel) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "concern" },
+                              "Shop shelf: " + shopConcernLabel
+                            )
+                          );
+                        }
+                        optCategoryIds.forEach(function (catId, cIdx) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "cat-" + cIdx },
+                              "Category: " + resolveCategoryLabel(catId)
+                            )
+                          );
+                        });
+                        if (opt.matchBundles) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "match-bundles" },
+                              "Matches gift bundles"
+                            )
+                          );
+                        }
+                        if (opt.matchFeatured) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "match-featured" },
+                              "Matches featured products"
+                            )
+                          );
+                        }
                         return h(
                           "div",
                           { className: "cms-mini-card", key: oIdx },
@@ -3942,7 +4025,8 @@
                                 { className: "cms-mini-card-meta cms-quiz-rec-bundles" },
                                 "Bundles: " + recBundleNames.join(", ")
                               )
-                            : null
+                            : null,
+                          h("div", { className: "cms-chip-list cms-quiz-rule-chips" }, ruleChips)
                         );
                       })
                     )
