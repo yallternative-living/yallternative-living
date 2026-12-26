@@ -15,6 +15,7 @@ node_modules
 # Deploy-tool local state
 .vercel/
 .netlify/
+.wrangler/
 
 # Claude Code harness state: worktrees, transcripts and a second package-lock.
 # Everything directly under .claude/ is local state and stays out -- except
