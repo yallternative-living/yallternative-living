@@ -3168,6 +3168,33 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "welcome.loadingCode",
+      "text": "Loading your welcome code...",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "Loading your welcome code..."
+      ],
+      "note": "welcome token claim localization"
+    },
+    {
+      "key": "welcome.invalidLink",
+      "text": "That welcome link is not valid any more. Enter your email below.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "That welcome link is not valid any more. Enter your email below."
+      ],
+      "note": "welcome token claim localization"
+    },
+    {
+      "key": "welcome.tokenDown",
+      "text": "We couldn't reach the server. Enter your email below to try again.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "We couldn't reach the server. Enter your email below to try again."
+      ],
+      "note": "welcome token claim localization"
+    },
+    {
       "key": "form.reviewFailed",
       "text": "Could not send your review right now. Please email it directly to",
       "source": "assets/js/review-form.js",
@@ -3195,13 +3222,49 @@
       "note": "live audit 2026-12-11"
     },
     {
-      "key": "form.notSubscribed",
-      "text": "That didn't go through, so you haven't been subscribed. Email us and we'll add you:",
+      "key": "footer.signupInvalidEmail",
+      "text": "Please enter a valid email address.",
       "source": "assets/js/main.js",
       "verify": [
-        "That didn't go through, so you haven't been subscribed. Email us and we'll add you:"
+        "Please enter a valid email address."
       ],
-      "note": "live audit 2026-12-11"
+      "note": "typed footer newsletter signup errors"
+    },
+    {
+      "key": "footer.signupRateLimited",
+      "text": "Too many tries in a row. Please wait a minute and try again.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Too many tries in a row. Please wait a minute and try again."
+      ],
+      "note": "typed footer newsletter signup errors"
+    },
+    {
+      "key": "footer.signupUnavailable",
+      "text": "Newsletter signup is temporarily unavailable. Email us and we'll add you:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
+      ],
+      "note": "typed footer newsletter signup errors"
+    },
+    {
+      "key": "footer.signupNetworkError",
+      "text": "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:",
+      "source": "assets/js/main.js",
+      "verify": [
+        "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
+      ],
+      "note": "typed footer newsletter signup errors"
+    },
+    {
+      "key": "footer.signupQueued",
+      "text": "You're on the list, y'all! Your welcome code email is queued and on its way.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "You're on the list, y'all! Your welcome code email is queued and on its way."
+      ],
+      "note": "queued welcome code delivery confirmation"
     },
     {
       "key": "form.emailInstead",
