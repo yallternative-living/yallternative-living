@@ -154,8 +154,8 @@ async function testBuyerOrderConfirmation() {
   );
   assert(built.html.includes("$48") && built.text.includes("$48"), "includes total paid");
   assert(
-    built.html.includes("+38") && built.text.includes("+38 points"),
-    "includes loyalty points earned summary"
+    built.html.includes("+38 Alt-Points") && built.text.includes("+38 Alt-Points"),
+    "includes loyalty points earned summary with default plural points name"
   );
   assert(
     built.html.includes("Gift note confirmed") &&
@@ -172,6 +172,80 @@ async function testBuyerOrderConfirmation() {
     built.html.includes(`${SITE}/order-status.html?session_id=cs_test_buyerconfirm001`) &&
       built.html.includes(`${SITE}/orders.html`),
     "links to order-status.html?session_id=... and orders.html"
+  );
+
+  // 1a-ii. Shared loyalty config in buyerOrderConfirmationEmail: singular, custom names, XSS escaping, disabled
+  const singularDefaultMail = buyerOrderConfirmationEmail(shipSession, items, {
+    siteOrigin: SITE,
+    loyaltyPoints: 1
+  });
+  assert(
+    singularDefaultMail.html.includes("<strong>Alt-Points earned:</strong>") &&
+      singularDefaultMail.html.includes("+1 Alt-Point") &&
+      singularDefaultMail.text.includes("Alt-Points earned: +1 Alt-Point credited to your email."),
+    "uses default singular Alt-Point when loyaltyPoints is 1"
+  );
+
+  const customPluralMail = buyerOrderConfirmationEmail(shipSession, items, {
+    siteOrigin: SITE,
+    loyaltyPoints: 24,
+    loyalty: {
+      loyaltyPointsName: "Porch Points",
+      loyaltyPointsSingular: "Porch Point"
+    }
+  });
+  assert(
+    customPluralMail.html.includes("<strong>Porch Points earned:</strong>") &&
+      customPluralMail.html.includes("+24 Porch Points") &&
+      customPluralMail.text.includes(
+        "Porch Points earned: +24 Porch Points credited to your email."
+      ) &&
+      !customPluralMail.html.includes("Alt-Points") &&
+      !customPluralMail.text.includes("Alt-Points"),
+    "uses custom plural points name in HTML and plain text"
+  );
+
+  const customSingularMail = buyerOrderConfirmationEmail(shipSession, items, {
+    siteOrigin: SITE,
+    loyaltyPoints: 1,
+    loyalty: {
+      loyaltyPointsName: "Porch Points",
+      loyaltyPointsSingular: "Porch Point"
+    }
+  });
+  assert(
+    customSingularMail.html.includes("<strong>Porch Points earned:</strong>") &&
+      customSingularMail.html.includes("+1 Porch Point") &&
+      customSingularMail.text.includes(
+        "Porch Points earned: +1 Porch Point credited to your email."
+      ),
+    "uses custom singular points name when loyaltyPoints is 1"
+  );
+
+  const xssLoyaltyMail = buyerOrderConfirmationEmail(shipSession, items, {
+    siteOrigin: SITE,
+    loyaltyPoints: 5,
+    loyalty: {
+      loyaltyPointsName: "<script>evil()</script> & Stars",
+      loyaltyPointsSingular: "<b>Star</b>"
+    }
+  });
+  assert(
+    !xssLoyaltyMail.html.includes("<script>evil()</script>") &&
+      xssLoyaltyMail.html.includes("&lt;script&gt;evil()&lt;/script&gt; &amp; Stars"),
+    "escapes custom loyalty points name in confirmation email HTML"
+  );
+
+  const disabledLoyaltyMail = buyerOrderConfirmationEmail(shipSession, items, {
+    siteOrigin: SITE,
+    loyaltyPoints: 38,
+    loyalty: { enableLoyaltyPoints: false, loyaltyPointsName: "Porch Points" }
+  });
+  assert(
+    !disabledLoyaltyMail.html.includes("earned:") &&
+      !disabledLoyaltyMail.text.includes("earned:") &&
+      !disabledLoyaltyMail.html.includes("Porch Points"),
+    "omits loyalty copy when enableLoyaltyPoints is false"
   );
 
   // 1b. Local market pickup branch + metadata fallback when line_items is null

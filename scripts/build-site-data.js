@@ -5487,15 +5487,7 @@ function buildSiteData() {
     const volumeRules = (CATALOG.volumePricing || []).filter(function (r) {
       return r && r.enabled !== false;
     });
-    const loyaltyCfg = {
-      name: SITE_CONFIG.loyaltyPointsName || "Alt-Points",
-      rate:
-        Number(SITE_CONFIG.loyaltyPointsPerDollar) > 0
-          ? Number(SITE_CONFIG.loyaltyPointsPerDollar)
-          : 1,
-      emoji: SITE_CONFIG.loyaltyBadgeEmoji || "★",
-      enabled: SITE_CONFIG.enableLoyaltyPoints !== false
-    };
+    const loyaltyCfg = normalizeLoyaltyConfig(SITE_CONFIG);
     const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
     const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
 
@@ -6072,6 +6064,16 @@ function buildSiteData() {
       const preloadTag = preloadFromManifest(shopOrder[0].image, MANIFEST, CARD_IMAGE_SIZES).trim();
       updatedShopGrid = updatedShopGrid.replace(shopPreloadRe, function (m, start, end) {
         return start + "\n" + preloadTag + "\n" + end;
+      });
+    }
+    const shopLoyaltyRe =
+      /(<!-- SHOP_LOYALTY_CALLOUT:START -->)[\s\S]*?(<!-- SHOP_LOYALTY_CALLOUT:END -->)/;
+    if (shopLoyaltyRe.test(updatedShopGrid)) {
+      const loyaltyCalloutHtml = renderShopLoyaltyCalloutHtml(SITE_CONFIG);
+      updatedShopGrid = updatedShopGrid.replace(shopLoyaltyRe, function (m, start, end) {
+        return (
+          start + (loyaltyCalloutHtml ? "\n" + loyaltyCalloutHtml + "\n      " : "\n      ") + end
+        );
       });
     }
     if (updatedShopGrid !== shopHtmlForGrid) writeFile("shop.html", updatedShopGrid);
@@ -12695,6 +12697,59 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
 }
 
 /**
+ * Normalizes CMS loyalty settings into a consistent contract matching
+ * `getLoyaltyConfig()` in `assets/js/storefront-utils.js` and
+ * `normalizeLoyaltyConfig()` in `workers/state/site-data.js`.
+ */
+function normalizeLoyaltyConfig(siteConfig) {
+  const s = siteConfig && typeof siteConfig === "object" ? siteConfig : {};
+  const rawName = typeof s.loyaltyPointsName === "string" ? s.loyaltyPointsName.trim() : "";
+  const rawSingular =
+    typeof s.loyaltyPointsSingular === "string" ? s.loyaltyPointsSingular.trim() : "";
+  const rawEmoji = typeof s.loyaltyBadgeEmoji === "string" ? s.loyaltyBadgeEmoji.trim() : "";
+  const parsedRate = Number(s.loyaltyPointsPerDollar);
+  return {
+    name: rawName || "Alt-Points",
+    singular: rawSingular || "Alt-Point",
+    rate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1,
+    emoji: rawEmoji || "★",
+    enabled: s.enableLoyaltyPoints !== false
+  };
+}
+
+/**
+ * Renders the build-managed #shopLoyaltyCallout banner for shop.html from
+ * SITE_CONFIG rewards settings. Returns "" when loyalty is disabled so the
+ * banner is omitted at build time with zero layout shift.
+ */
+function renderShopLoyaltyCalloutHtml(siteConfig) {
+  const loyalty = normalizeLoyaltyConfig(siteConfig);
+  if (!loyalty.enabled) return "";
+  const rateText = String(loyalty.rate);
+  const unit = loyalty.rate === 1 ? loyalty.singular : loyalty.name;
+  const safeName = escapeHtml(loyalty.name);
+  const safeUnit = escapeHtml(unit);
+  const safeRate = escapeHtml(rateText);
+  return (
+    '      <div class="shop-loyalty-callout" id="shopLoyaltyCallout" role="note">\n' +
+    '        <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
+    '        <p class="shop-loyalty-text">\n' +
+    "          <strong>" +
+    safeName +
+    " Rewards:</strong> Earn " +
+    safeRate +
+    " " +
+    safeUnit +
+    " per whole dollar—hit 100 " +
+    safeName +
+    " and a $5 off code lands in your inbox automatically. No account needed.\n" +
+    '          <a href="orders.html">Check balance</a>\n' +
+    "        </p>\n" +
+    "      </div>"
+  );
+}
+
+/**
  * Static gift set / bundle cards for shop.html (#bundlesList), matching
  * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
  */
@@ -13743,6 +13798,8 @@ if (typeof module !== "undefined" && module.exports) {
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,
+    normalizeLoyaltyConfig: normalizeLoyaltyConfig,
+    renderShopLoyaltyCalloutHtml: renderShopLoyaltyCalloutHtml,
     renderBundleCardHtml: renderBundleCardHtml,
     renderShopBundlesHtml: renderShopBundlesHtml,
     isProductCustomBoxEligible: isProductCustomBoxEligible,
