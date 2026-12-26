@@ -220,7 +220,7 @@ export async function loadPointsPerDollar(env, ctx) {
  * @returns {Promise<{upcoming: object[], past: object[]}>}
  */
 export async function loadEvents(env, ctx) {
-  const empty = { upcoming: [], past: [] };
+  const empty = { upcoming: [], workshops: [], past: [] };
   let data;
   try {
     data = await loadSiteJson(env, ctx, "/assets/data/events.json");
@@ -231,6 +231,7 @@ export async function loadEvents(env, ctx) {
   if (!data || typeof data !== "object") return empty;
   return {
     upcoming: Array.isArray(data.upcoming) ? data.upcoming : [],
+    workshops: Array.isArray(data.workshops) ? data.workshops : [],
     past: Array.isArray(data.past) ? data.past : []
   };
 }

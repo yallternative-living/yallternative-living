@@ -15972,6 +15972,17 @@
   }
   ensureWebMcpLoaded();
 
+  if (typeof window !== "undefined") {
+    window.YL_EVENT_HELPERS = {
+      calendarLocation: calendarLocation,
+      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
+      generateIcsDataUri: generateIcsDataUri,
+      getEventIcsFilename: getEventIcsFilename,
+      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
+      generateAppleMapsDirUrl: generateAppleMapsDirUrl
+    };
+  }
+
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {

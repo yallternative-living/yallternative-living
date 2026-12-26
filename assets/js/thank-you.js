@@ -41,6 +41,59 @@
      both actions for a repeat. No session_id at all means this isn't a
      checkout redirect, so neither action belongs. */
   var SEEN_KEY = "yl-thankyou-session";
+  var PICKUP_MARKET_STORAGE_KEY = "yl_cart_pickup_market";
+  var PICKUP_SNAPSHOT_PREFIX = "yl-thankyou-pickup:";
+
+  function pickupLabelFor(evt) {
+    if (!evt) return "";
+    return (
+      (evt.name || "Pop-up Market") +
+      " \u2014 " +
+      (evt.dateLabel || "") +
+      " (" +
+      (evt.location || "Landrum, SC") +
+      ")"
+    );
+  }
+
+  function snapshotPickupMarket(id) {
+    var raw;
+    try {
+      raw = String(window.localStorage.getItem(PICKUP_MARKET_STORAGE_KEY) || "").trim();
+    } catch {
+      raw = "";
+    }
+    if (raw && id) {
+      try {
+        window.sessionStorage.setItem(PICKUP_SNAPSHOT_PREFIX + id, raw);
+      } catch {
+        /* sessionStorage blocked: caller still receives `raw` for this load */
+      }
+    }
+    return raw;
+  }
+
+  function readPickupMarket(id) {
+    if (id) {
+      try {
+        var saved = String(window.sessionStorage.getItem(PICKUP_SNAPSHOT_PREFIX + id) || "").trim();
+        if (saved) return saved;
+      } catch {
+        /* sessionStorage blocked: fall back to localStorage */
+      }
+    }
+    return snapshotPickupMarket(id);
+  }
+
+  function findUpcomingPickupEvent(label) {
+    if (!label) return null;
+    var data = typeof window !== "undefined" && window.YL_EVENTS;
+    if (!data || !Array.isArray(data.upcoming)) return null;
+    for (var i = 0; i < data.upcoming.length; i++) {
+      if (pickupLabelFor(data.upcoming[i]) === label) return data.upcoming[i];
+    }
+    return null;
+  }
 
   /* ...and "a session_id is present" was too weak a signal on its own. The
      Worker's success_url always carries a real Stripe Checkout Session id
@@ -87,6 +140,7 @@
        /api/order-summary is the only proof; confirmOrder() runs once it has
        answered paid + complete, and the page says so honestly until then. */
     function confirmOrder() {
+      snapshotPickupMarket(sessionId);
       if (!claimSession(sessionId)) return;
       if (typeof window.plausible === "function") {
         /* NO `revenue` AND NO `currency` HERE ANY MORE, on purpose.
@@ -151,6 +205,99 @@
     var timelineStep2El = document.getElementById("thankYouTimelineStep2");
     var timelineStep3TitleEl = document.getElementById("thankYouTimelineStep3Title");
     var timelineStep3SubEl = document.getElementById("thankYouTimelineStep3Sub");
+    var pickupDetailsEl = document.getElementById("thankYouPickupDetails");
+    var pickupNameEl = document.getElementById("thankYouPickupName");
+    var pickupDateEl = document.getElementById("thankYouPickupDate");
+    var pickupVenueEl = document.getElementById("thankYouPickupVenue");
+    var pickupDirectionsEl = document.getElementById("thankYouPickupDirections");
+    var pickupGoogleMapsEl = document.getElementById("thankYouPickupGoogleMaps");
+    var pickupAppleMapsEl = document.getElementById("thankYouPickupAppleMaps");
+    var pickupCalendarEl = document.getElementById("thankYouPickupCalendar");
+    var pickupGoogleCalEl = document.getElementById("thankYouPickupGoogleCal");
+    var pickupIcsEl = document.getElementById("thankYouPickupIcs");
+    var pickupFallbackEl = document.getElementById("thankYouPickupFallback");
+
+    function hidePickupCard() {
+      if (pickupDetailsEl) pickupDetailsEl.hidden = true;
+      if (pickupFallbackEl) pickupFallbackEl.hidden = true;
+    }
+
+    function renderPickupDetails(kind, marketLabel) {
+      if (kind !== "pickup") {
+        hidePickupCard();
+        return false;
+      }
+      var ev = findUpcomingPickupEvent(marketLabel);
+      if (!ev || !pickupDetailsEl) {
+        if (pickupDetailsEl) pickupDetailsEl.hidden = true;
+        if (pickupFallbackEl) pickupFallbackEl.hidden = false;
+        return false;
+      }
+      var helpers = (typeof window !== "undefined" && window.YL_EVENT_HELPERS) || {};
+      var evName = ev.name || "Pop-up Market";
+      if (pickupNameEl) pickupNameEl.textContent = evName;
+      if (pickupDateEl) {
+        var dateText = typeof ev.dateLabel === "string" ? ev.dateLabel.trim() : "";
+        pickupDateEl.textContent = dateText;
+        pickupDateEl.hidden = !dateText;
+      }
+      if (pickupVenueEl) {
+        var locText =
+          typeof helpers.calendarLocation === "function"
+            ? helpers.calendarLocation(ev)
+            : [ev.venue, ev.address, ev.location].filter(Boolean).join(", ");
+        pickupVenueEl.textContent = locText;
+        pickupVenueEl.hidden = !locText;
+      }
+      if (pickupDirectionsEl) {
+        var gMaps =
+          typeof helpers.generateGoogleMapsDirUrl === "function"
+            ? helpers.generateGoogleMapsDirUrl(ev)
+            : "";
+        var aMaps =
+          typeof helpers.generateAppleMapsDirUrl === "function"
+            ? helpers.generateAppleMapsDirUrl(ev)
+            : "";
+        if (gMaps && aMaps && pickupGoogleMapsEl && pickupAppleMapsEl) {
+          pickupGoogleMapsEl.setAttribute("href", gMaps);
+          pickupGoogleMapsEl.setAttribute(
+            "aria-label",
+            "Get directions to " + evName + " on Google Maps"
+          );
+          pickupAppleMapsEl.setAttribute("href", aMaps);
+          pickupAppleMapsEl.setAttribute(
+            "aria-label",
+            "Get directions to " + evName + " on Apple Maps"
+          );
+          pickupDirectionsEl.hidden = false;
+        } else {
+          pickupDirectionsEl.hidden = true;
+        }
+      }
+      if (pickupCalendarEl) {
+        var gCal =
+          typeof helpers.generateGoogleCalendarUrl === "function"
+            ? helpers.generateGoogleCalendarUrl(ev)
+            : "";
+        var icsUri =
+          typeof helpers.generateIcsDataUri === "function" ? helpers.generateIcsDataUri(ev) : "";
+        var icsFile =
+          typeof helpers.getEventIcsFilename === "function"
+            ? helpers.getEventIcsFilename(ev)
+            : "market-pickup.ics";
+        if (gCal && icsUri && pickupGoogleCalEl && pickupIcsEl) {
+          pickupGoogleCalEl.setAttribute("href", gCal);
+          pickupIcsEl.setAttribute("href", icsUri);
+          pickupIcsEl.setAttribute("download", icsFile);
+          pickupCalendarEl.hidden = false;
+        } else {
+          pickupCalendarEl.hidden = true;
+        }
+      }
+      pickupDetailsEl.hidden = false;
+      if (pickupFallbackEl) pickupFallbackEl.hidden = true;
+      return true;
+    }
 
     /* What happens next depends on how the order reaches its buyer, and the
        page used to tell every one of them the same thing: "headed for the
@@ -163,12 +310,20 @@
        policy and the confirmation email state. `covered` is a $0 order a
        gift card paid for in full: Stripe sends no receipt for that, so the
        sentence must not promise one. */
-    function nextStepsLede(kind, covered) {
+    function nextStepsLede(kind, covered, hasPickupDetails) {
       var receipt = covered
         ? "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by " +
           "email from us at Y'allternative Living"
         : "Your receipt is on its way by email from Stripe";
       if (kind === "pickup") {
+        if (hasPickupDetails) {
+          return (
+            "Your order is in. We'll have it packed and waiting at our table\u2014your pick-up " +
+            "details, directions, and calendar links are below. " +
+            receipt +
+            ", and we've included the market details in your confirmation from us too."
+          );
+        }
         return (
           "Your order is in. We'll have it packed and waiting at our table at the market you " +
           "picked, no shipping needed. " +
@@ -220,6 +375,7 @@
       if (badgeText) badgeText.textContent = "Not confirmed yet";
       if (securePillEl) securePillEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
+      hidePickupCard();
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
       /* Two different facts, and they used to share one sentence. The
          Worker never answering says nothing about the payment; the Worker
@@ -289,6 +445,7 @@
       if (badgeWrapEl) badgeWrapEl.hidden = false;
       if (securePillEl) securePillEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
+      hidePickupCard();
       /* Hidden only when focus is elsewhere: hiding the button someone just
          pressed dropped keyboard focus to <body>. */
       if (retryWrap) {
@@ -441,8 +598,10 @@
             if (dateEl && Number(summary.createdAt) > 0) {
               dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
             }
-            if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered);
+            var savedPickupMarket = kind === "pickup" ? readPickupMarket(sessionId) : "";
             confirmOrder();
+            var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
+            if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered, hasPickupDetails);
             if (amountDisplay) {
               amountDisplay.textContent = money(summary.amountTotalCents / 100);
             }

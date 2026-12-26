@@ -1741,6 +1741,26 @@
       "note": "nextStepsLede(): $0, market pick-up"
     },
     {
+      "key": "thankYou.ledePickupWithDetails",
+      "text": "Your order is in. We'll have it packed and waiting at our table—your pick-up details, directions, and calendar links are below. Your receipt is on its way by email from Stripe, and we've included the market details in your confirmation from us too.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "details, directions, and calendar links are below. ",
+        "Your receipt is on its way by email from Stripe"
+      ],
+      "note": "nextStepsLede(): paid, market pick-up with venue card shown"
+    },
+    {
+      "key": "thankYou.ledePickupWithDetailsCovered",
+      "text": "Your order is in. We'll have it packed and waiting at our table—your pick-up details, directions, and calendar links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living, and we've included the market details in your confirmation from us too.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "details, directions, and calendar links are below. ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, market pick-up with venue card shown"
+    },
+    {
       "key": "thankYou.ledeDigital",
       "text": "Your order is in, and there's nothing to ship: it's delivered by email. Your receipt is on its way by email from Stripe.",
       "source": "assets/js/thank-you.js",
