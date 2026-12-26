@@ -43,15 +43,69 @@
   var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
   var CHECKOUT_SESSION_MAX_TTL_MS = 864e5;
   var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" };
+  var ALLERGEN_MAP = {
+    "tree-nuts": "Tree Nuts",
+    beeswax: "Beeswax",
+    "baking-soda": "Baking Soda",
+    "essential-oils": "Essential Oils",
+    lanolin: "Lanolin",
+    soy: "Soy",
+    fragrance: "Fragrance",
+    sls: "Sodium Lauryl Sulfate (SLS)"
+  };
 
   var pMap, pRef, bRef, stripeJsPromise;
 
   var isSessId = (id) => typeof id === "string" && /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id);
   var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
+  var isObj = (v) => !!(v && typeof v === "object");
+  var finLe0 = (v) => isNum(v) && Number.isFinite(v) && v <= 0;
+  var mkFlag = (type, label) => ({ type, className: "card-flag card-flag-" + type, label });
+  var optsOf = (p) => (isArr(p?.variants?.options) ? p.variants.options.filter(isObj) : []);
 
   var api = {
     DEFAULT_VOLUME_PRICING,
     DEFAULT_TIMEOUT_MS,
+    ALLERGEN_MAP,
+
+    isOptionSoldOut: (o) => isObj(o) && (o.soldOut === true || finLe0(o.stock)),
+
+    isSoldOutProduct(p) {
+      if (!isObj(p)) return false;
+      var o = optsOf(p);
+      return (
+        p.inStock === false || finLe0(p.stock) || (o.length > 0 && o.every(api.isOptionSoldOut))
+      );
+    },
+
+    getCardFlag(p, saleLabel) {
+      if (!isObj(p)) return null;
+      if (p.comingSoon) return mkFlag("soon", "Coming Soon");
+      if (api.isSoldOutProduct(p)) return mkFlag("sold-out", "Sold out");
+      var sl = typeof saleLabel === "string" && saleLabel ? saleLabel : p.sale?.label;
+      if (typeof sl === "string" && sl) return mkFlag("sale", sl);
+      return p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
+        ? mkFlag("bestseller", "Bestseller")
+        : null;
+    },
+
+    cardHasPicker: (p) =>
+      isObj(p) &&
+      p.id !== "yallternative-gift-card" &&
+      !p.comingSoon &&
+      !api.isSoldOutProduct(p) &&
+      optsOf(p).length > 0,
+
+    cardDefaultOptionIndex(p) {
+      return api.cardHasPicker(p)
+        ? p.variants.options.findIndex((o) => isObj(o) && !api.isOptionSoldOut(o))
+        : -1;
+    },
+
+    cardDefaultOption(p) {
+      var i = api.cardDefaultOptionIndex(p);
+      return i < 0 ? null : p.variants.options[i];
+    },
 
     resetProductMapCache() {
       pMap = pRef = bRef = null;

@@ -111,14 +111,15 @@
     "instant-delivery": "Instant Delivery"
   };
 
-  var ALLERGEN_MAP = {
+  var ALLERGEN_MAP = (sharedUtils && sharedUtils.ALLERGEN_MAP) || {
     "tree-nuts": "Tree Nuts",
     beeswax: "Beeswax",
     "baking-soda": "Baking Soda",
     "essential-oils": "Essential Oils",
     lanolin: "Lanolin",
     soy: "Soy",
-    fragrance: "Fragrance"
+    fragrance: "Fragrance",
+    sls: "Sodium Lauryl Sulfate (SLS)"
   };
 
   var PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
@@ -410,10 +411,86 @@
   }
 
   function isOptionSoldOut(opt) {
+    if (sharedUtils && typeof sharedUtils.isOptionSoldOut === "function") {
+      return sharedUtils.isOptionSoldOut(opt);
+    }
     if (!opt || typeof opt !== "object") return false;
     if (opt.soldOut === true) return true;
     if (typeof opt.stock === "number" && isFinite(opt.stock) && opt.stock <= 0) return true;
     return false;
+  }
+
+  function isSoldOutProduct(p) {
+    if (sharedUtils && typeof sharedUtils.isSoldOutProduct === "function") {
+      return sharedUtils.isSoldOutProduct(p);
+    }
+    if (!p || typeof p !== "object") return false;
+    var opts =
+      p.variants && Array.isArray(p.variants.options)
+        ? p.variants.options.filter(function (o) {
+            return o && typeof o === "object";
+          })
+        : [];
+    return (
+      p.inStock === false ||
+      (typeof p.stock === "number" && isFinite(p.stock) && p.stock <= 0) ||
+      (opts.length > 0 && opts.every(isOptionSoldOut))
+    );
+  }
+
+  function getCardFlag(p, saleLabel) {
+    if (sharedUtils && typeof sharedUtils.getCardFlag === "function") {
+      return sharedUtils.getCardFlag(p, saleLabel);
+    }
+    if (!p || typeof p !== "object") return null;
+    if (p.comingSoon) {
+      return { type: "soon", className: "card-flag card-flag-soon", label: "Coming Soon" };
+    }
+    if (isSoldOutProduct(p)) {
+      return { type: "sold-out", className: "card-flag card-flag-sold-out", label: "Sold out" };
+    }
+    var sl =
+      typeof saleLabel === "string" && saleLabel
+        ? saleLabel
+        : p.sale && typeof p.sale.label === "string"
+          ? p.sale.label
+          : "";
+    if (sl) return { type: "sale", className: "card-flag card-flag-sale", label: sl };
+    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
+      return {
+        type: "bestseller",
+        className: "card-flag card-flag-bestseller",
+        label: "Bestseller"
+      };
+    }
+    return null;
+  }
+
+  function cardHasPicker(p) {
+    if (sharedUtils && typeof sharedUtils.cardHasPicker === "function") {
+      return sharedUtils.cardHasPicker(p);
+    }
+    if (!p || typeof p !== "object" || p.id === "yallternative-gift-card") return false;
+    if (p.comingSoon || isSoldOutProduct(p)) return false;
+    return !!(
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.some(function (o) {
+        return o && typeof o === "object";
+      })
+    );
+  }
+
+  function cardDefaultOptionIndex(p) {
+    if (sharedUtils && typeof sharedUtils.cardDefaultOptionIndex === "function") {
+      return sharedUtils.cardDefaultOptionIndex(p);
+    }
+    if (!cardHasPicker(p)) return -1;
+    var opts = p.variants.options;
+    for (var i = 0; i < opts.length; i++) {
+      if (opts[i] && typeof opts[i] === "object" && !isOptionSoldOut(opts[i])) return i;
+    }
+    return -1;
   }
 
   function computeProductPricing(data, selectedOption) {
@@ -768,7 +845,7 @@
     getInitialState: function () {
       return {
         activeImageIndex: 0,
-        selectedVariantIndex: 0,
+        selectedVariantIndex: null,
         previewTheme: "dark",
         catalogRevision: catalogState.revision
       };
@@ -852,10 +929,8 @@
       // 2. Category Eyebrow (Dynamic catalog-config.json lookup with safe fallback)
       var catLabel = resolveCategoryLabel(data.category);
 
-      // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js:L4456-L4461)
+      // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js)
       var tagPills = null;
-      var hasBestsellerTag =
-        Array.isArray(data.tags) && data.tags.indexOf("bestseller") !== -1;
       if (Array.isArray(data.tags) && data.tags.length > 0) {
         var pills = data.tags
           .filter(function (tagKey) {
@@ -894,7 +969,7 @@
         }
       }
 
-      // 5. Variants Selector (Treats opt.stock === 0 as sold out like build-site-data.js)
+      // 5. Variants Selector (Shared cardHasPicker + first in-stock default option)
       var variantOptions = [];
       if (data.variants && Array.isArray(data.variants.options)) {
         variantOptions = data.variants.options
@@ -904,20 +979,32 @@
           .slice(0, MAX_VARIANTS);
       }
       var hasVariants = variantOptions.length > 0;
-      var selectedOptIdx = parseInt(this.state && this.state.selectedVariantIndex, 10) || 0;
-      if (selectedOptIdx < 0 || selectedOptIdx >= variantOptions.length) {
-        selectedOptIdx = 0;
-      }
-      var selectedOption = hasVariants ? variantOptions[selectedOptIdx] : null;
-      var allVariantsSoldOut =
-        hasVariants &&
-        variantOptions.every(function (opt) {
-          return isOptionSoldOut(opt);
-        });
+      var cardProduct = hasVariants
+        ? Object.assign({}, data, { variants: { options: variantOptions } })
+        : data;
+      var isSoldOut = isSoldOutProduct(cardProduct);
+      var showPicker = cardHasPicker(cardProduct);
+      var defaultOptIdx = cardDefaultOptionIndex(cardProduct);
+
+      var rawSelectedIdx = this.state ? this.state.selectedVariantIndex : null;
+      var parsedSelectedIdx =
+        rawSelectedIdx !== null && rawSelectedIdx !== undefined
+          ? parseInt(rawSelectedIdx, 10)
+          : NaN;
+      var selectedOptIdx =
+        isFinite(parsedSelectedIdx) &&
+        parsedSelectedIdx >= 0 &&
+        parsedSelectedIdx < variantOptions.length &&
+        !isOptionSoldOut(variantOptions[parsedSelectedIdx])
+          ? parsedSelectedIdx
+          : defaultOptIdx >= 0
+            ? defaultOptIdx
+            : 0;
+      var selectedOption = showPicker && hasVariants ? variantOptions[selectedOptIdx] : null;
       var selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
 
       var variantPicker = null;
-      if (hasVariants) {
+      if (showPicker) {
         var optionsEls = variantOptions.map(function (opt, idx) {
           var label = safeString(opt.label, "Option " + (idx + 1));
           var optOut = isOptionSoldOut(opt);
@@ -967,29 +1054,26 @@
         );
       }
 
-      // 7. Badges (Stock, Sale, Bestseller from tags only, Coming Soon)
-      var isSoldOut =
-        data.inStock === false ||
-        (typeof data.stock === "number" && isFinite(data.stock) && data.stock <= 0) ||
-        allVariantsSoldOut;
-      var badges = [];
+      // 7. Single priority photo flag (.card-flag in .card-media) + price-adjacent stock/batch badge
+      var flagInfo = getCardFlag(
+        cardProduct,
+        pricing.activeSale ? pricing.saleLabel || "Sale" : ""
+      );
+      var cardFlagEl = flagInfo
+        ? h("span", { className: flagInfo.className }, flagInfo.label)
+        : null;
 
+      var priceBadgeEl = null;
       if (data.comingSoon) {
-        badges.push(
-          h("span", { className: "stock-badge low-stock", key: "comingSoon" }, "Coming Soon")
-        );
-        if (data.estimatedBatchDate) {
-          badges.push(
-            h(
-              "span",
-              { className: "stock-badge badge-batch-date", key: "batchDate" },
-              "Batch: " + String(data.estimatedBatchDate)
-            )
+        var batchDateText = safeString(data.estimatedBatchDate);
+        if (batchDateText) {
+          priceBadgeEl = h(
+            "span",
+            { className: "stock-badge badge-batch-date" },
+            "Batch: " + batchDateText
           );
         }
-      } else if (isSoldOut) {
-        badges.push(h("span", { className: "stock-badge sold-out", key: "soldOut" }, "Sold Out"));
-      } else {
+      } else if (!isSoldOut) {
         var lowStockCount = null;
         if (
           selectedOption &&
@@ -1008,31 +1092,12 @@
           lowStockCount = Math.floor(data.stock);
         }
         if (lowStockCount !== null) {
-          badges.push(
-            h(
-              "span",
-              { className: "stock-badge low-stock", key: "lowStock" },
-              "Only " + lowStockCount + " left"
-            )
+          priceBadgeEl = h(
+            "span",
+            { className: "stock-badge low-stock" },
+            "Only " + lowStockCount + " left"
           );
         }
-      }
-
-      if (pricing.activeSale) {
-        badges.push(
-          h(
-            "span",
-            { className: "stock-badge sale-badge", key: "sale" },
-            pricing.saleLabel || "Sale"
-          )
-        );
-      }
-
-      // Matches cardFlagHTML() in assets/js/main.js — supports boolean bestseller or legacy tag
-      if (Boolean(data.bestseller) || hasBestsellerTag) {
-        badges.push(
-          h("span", { className: "stock-badge bestseller-badge", key: "bestseller" }, "Bestseller")
-        );
       }
 
       // 8. Action Button
@@ -1054,7 +1119,7 @@
         buttonText
       );
 
-      // 9. Ingredients (Sanitized children, bounds capped)
+      // 9. Ingredients (Sanitized children, bounds capped, includes ingredientsNote)
       var ingredientsEl = null;
       if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
         var ingredientItems = data.ingredients
@@ -1066,6 +1131,7 @@
             return h("li", { key: idx }, String(item));
           });
         if (ingredientItems.length > 0) {
+          var ingredientsNoteText = safeString(data.ingredientsNote);
           ingredientsEl = h(
             "details",
             { className: "card-ingredients" },
@@ -1079,14 +1145,27 @@
                   : "Ingredients"
               )
             ),
-            h("ul", null, ingredientItems)
+            h("ul", null, ingredientItems),
+            ingredientsNoteText
+              ? h("p", { className: "ingredients-note" }, ingredientsNoteText)
+              : null
           );
         }
       }
 
-      // 10. Title & Blurb (Type guarded to avoid React child object errors)
+      // 10. Title, Blurb, Image Alt & Draft Banner (Type guarded to avoid React child object errors)
       var nameText = safeString(data.name, "Untitled Product");
       var blurbText = safeString(data.blurb, "No description provided yet.");
+      var imageAltText = safeString(data.imageAlt, nameText);
+      var isDraft = data.draft === true;
+      var draftBannerEl = isDraft
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
+            h("strong", null, "Draft — "),
+            "Hidden from the live store, search, feeds, sitemap, and gift sets until Save as draft is turned off."
+          )
+        : null;
 
       // 11. Collapsible PDP Details Preview
       var pdpDetailsEl = renderPdpDetailsSection(data);
@@ -1101,6 +1180,7 @@
         h(
           "div",
           { className: "cms-preview-card-wrap" },
+          draftBannerEl,
           h(
             "article",
             { className: "card" },
@@ -1109,9 +1189,10 @@
               { className: "card-media" },
               h("img", {
                 src: currentImage,
-                alt: nameText,
+                alt: imageAltText,
                 loading: "lazy"
               }),
+              cardFlagEl,
               galleryDots
             ),
             h(
@@ -1135,12 +1216,16 @@
               ratingEl,
               h("p", null, blurbText),
               ingredientsEl,
-              badges.length > 0 ? h("div", { className: "card-badges-row" }, badges) : null,
               h(
                 "div",
                 { className: "card-foot" },
                 variantPicker,
-                h("div", { className: "card-foot-row" }, priceEl, actionButton)
+                h(
+                  "div",
+                  { className: "card-foot-row" },
+                  h("div", { className: "card-price-block" }, priceEl, priceBadgeEl),
+                  actionButton
+                )
               )
             )
           ),

@@ -56,7 +56,13 @@ const EXPECTED_HELPERS = [
   "money",
   "loadStripeJs",
   "readCheckoutSessions",
-  "rememberCheckoutSession"
+  "rememberCheckoutSession",
+  "isOptionSoldOut",
+  "isSoldOutProduct",
+  "getCardFlag",
+  "cardHasPicker",
+  "cardDefaultOptionIndex",
+  "cardDefaultOption"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
@@ -269,7 +275,7 @@ assert(
   const forbidden = [
     [
       "assets/js/main.js",
-      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig)\s*\(/
+      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig|isSoldOutProduct|cardHasPicker|cardDefaultOption)\s*\(/
     ],
     [
       "assets/js/cart.js",
@@ -409,6 +415,145 @@ assert(
     typeof expressClient.loadStripeJs === "function" &&
       expressClient.loadStripeJs === utils.loadStripeJs,
     "YL_EXPRESS_CHECKOUT.loadStripeJs references shared YL_UTILS.loadStripeJs"
+  );
+})();
+
+/* 10d. Product card state helpers & ALLERGEN_MAP */
+(function testProductCardHelpers() {
+  assert(
+    utils.ALLERGEN_MAP && typeof utils.ALLERGEN_MAP === "object",
+    "ALLERGEN_MAP is exported as an object"
+  );
+  eq(
+    utils.ALLERGEN_MAP.sls,
+    "Sodium Lauryl Sulfate (SLS)",
+    "ALLERGEN_MAP maps sls to Sodium Lauryl Sulfate (SLS)"
+  );
+  eq(utils.ALLERGEN_MAP["tree-nuts"], "Tree Nuts", "ALLERGEN_MAP preserves tree-nuts");
+
+  // isOptionSoldOut handles both CMS stock numbers and built soldOut flags
+  eq(utils.isOptionSoldOut(null), false, "isOptionSoldOut(null) is false");
+  eq(utils.isOptionSoldOut({ soldOut: true }), true, "isOptionSoldOut detects soldOut: true");
+  eq(utils.isOptionSoldOut({ stock: 0 }), true, "isOptionSoldOut detects stock: 0");
+  eq(utils.isOptionSoldOut({ stock: -2 }), true, "isOptionSoldOut detects negative stock");
+  eq(utils.isOptionSoldOut({ stock: 3 }), false, "isOptionSoldOut false for positive stock");
+
+  // isSoldOutProduct handles both raw CMS drafts and built catalog entries
+  eq(utils.isSoldOutProduct(null), false, "isSoldOutProduct(null) is false");
+  eq(utils.isSoldOutProduct({ inStock: false }), true, "isSoldOutProduct detects inStock: false");
+  eq(utils.isSoldOutProduct({ stock: 0 }), true, "isSoldOutProduct detects stock: 0");
+  eq(
+    utils.isSoldOutProduct({ stock: -3, inStock: true }),
+    true,
+    "isSoldOutProduct detects stock < 0"
+  );
+  eq(
+    utils.isSoldOutProduct({ variants: { options: [{ stock: 0 }, { soldOut: true }] } }),
+    true,
+    "isSoldOutProduct true when all variants are sold out (mixed stock:0 and soldOut:true)"
+  );
+  eq(
+    utils.isSoldOutProduct({ variants: { options: [{ stock: 0 }, { stock: 4 }] } }),
+    false,
+    "isSoldOutProduct false when at least one variant is in stock"
+  );
+
+  // getCardFlag priority: Coming Soon > Sold out > Sale > Bestseller > null
+  eq(
+    utils.getCardFlag({ comingSoon: true, stock: 0, sale: { label: "20% Off" }, bestseller: true }),
+    { type: "soon", className: "card-flag card-flag-soon", label: "Coming Soon" },
+    "getCardFlag prioritizes Coming Soon over Sold out, Sale, and Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ stock: 0, sale: { label: "20% Off" }, bestseller: true }),
+    { type: "sold-out", className: "card-flag card-flag-sold-out", label: "Sold out" },
+    "getCardFlag prioritizes Sold out over Sale and Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, sale: { label: "Spring Sale" }, bestseller: true }),
+    { type: "sale", className: "card-flag card-flag-sale", label: "Spring Sale" },
+    "getCardFlag prioritizes Sale over Bestseller"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, bestseller: true }, "25% Off Soaks"),
+    { type: "sale", className: "card-flag card-flag-sale", label: "25% Off Soaks" },
+    "getCardFlag accepts explicit category sale label override"
+  );
+  eq(
+    utils.getCardFlag({ price: 20, tags: ["vegan", "bestseller"] }),
+    { type: "bestseller", className: "card-flag card-flag-bestseller", label: "Bestseller" },
+    "getCardFlag supports legacy bestseller tag"
+  );
+  eq(utils.getCardFlag({ price: 20 }), null, "getCardFlag returns null for plain product");
+
+  // cardHasPicker & cardDefaultOption / cardDefaultOptionIndex
+  const mixedVariants = {
+    id: "stag-tee",
+    variants: {
+      options: [
+        { label: "S", stock: 0 },
+        { label: "M", stock: 4 },
+        { label: "L", stock: 2 }
+      ]
+    }
+  };
+  eq(utils.cardHasPicker(mixedVariants), true, "cardHasPicker true when an option is in stock");
+  eq(
+    utils.cardDefaultOptionIndex(mixedVariants),
+    1,
+    "cardDefaultOptionIndex skips sold-out option 0"
+  );
+  eq(
+    utils.cardDefaultOption(mixedVariants),
+    { label: "M", stock: 4 },
+    "cardDefaultOption picks first in-stock option"
+  );
+
+  eq(
+    utils.cardHasPicker({
+      id: "yallternative-gift-card",
+      variants: { options: [{ label: "$25", priceDelta: 15 }] }
+    }),
+    false,
+    "cardHasPicker hides picker for yallternative-gift-card"
+  );
+  eq(
+    utils.cardHasPicker({
+      id: "new-salve",
+      comingSoon: true,
+      variants: { options: [{ label: "2 oz", stock: 5 }] }
+    }),
+    false,
+    "cardHasPicker hides picker for comingSoon products"
+  );
+  eq(
+    utils.cardHasPicker({
+      id: "out-tee",
+      variants: {
+        options: [
+          { label: "S", stock: 0 },
+          { label: "M", soldOut: true }
+        ]
+      }
+    }),
+    false,
+    "cardHasPicker hides picker when all variants are sold out"
+  );
+  eq(
+    utils.cardDefaultOptionIndex({
+      id: "out-tee",
+      variants: { options: [{ label: "S", stock: 0 }] }
+    }),
+    -1,
+    "cardDefaultOptionIndex returns -1 when picker is hidden"
+  );
+  eq(
+    utils.cardDefaultOption({
+      id: "out-tee",
+      variants: { options: [{ label: "S", stock: 0 }] }
+    }),
+    null,
+    "cardDefaultOption returns null when picker is hidden"
   );
 })();
 
