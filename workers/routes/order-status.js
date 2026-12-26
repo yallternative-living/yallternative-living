@@ -26,7 +26,11 @@ import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { lookupOrder } from "../state/stripe-orders.js";
 import { ensureSchema } from "../state/migrations.js";
-import { findOrderForClaim, listClaimsForOrders } from "../state/claims.js";
+import { listClaimsForOrders } from "../state/claims.js";
+import {
+  findOrderForChangeRequest,
+  listChangeRequestsForOrders
+} from "../state/change-requests.js";
 import { REORDERABLE_KINDS } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
@@ -44,6 +48,17 @@ function mergeOrderItems(stripeItems, d1Items) {
   const sItems = Array.isArray(stripeItems) ? stripeItems : [];
   const dItems = Array.isArray(d1Items) ? d1Items : [];
   if (!dItems.length) return sItems;
+  if (!sItems.length) {
+    return dItems.map((match) => ({
+      name: match.name,
+      quantity: match.quantity,
+      productId: match.productId,
+      variant: match.variant,
+      kind: match.kind,
+      unitCents: match.unitCents,
+      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+    }));
+  }
   const used = new Set();
   return sItems.map((item, idx) => {
     let match = null;
@@ -112,11 +127,13 @@ export async function handleOrderStatus(request, env, origin) {
   let claimToken = null;
   let claimTokenExpiresAt = null;
   let claims = [];
+  let changeRequests = [];
+  let changeRequestEligible = false;
   let items = order.items;
 
   if (emailHash && env && env.STATE_DB && config.signingSecret) {
     await ensureSchema(env.STATE_DB);
-    const d1Order = await findOrderForClaim(env.STATE_DB, order.sessionId, emailHash);
+    const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
     if (d1Order) {
       const claimSession = await signToken(config.signingSecret, {
         subject: await sealSubject(config.signingSecret, emailHash),
@@ -125,8 +142,15 @@ export async function handleOrderStatus(request, env, origin) {
       });
       claimToken = claimSession.token;
       claimTokenExpiresAt = claimSession.expiresAt;
-      claims = await listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]);
+      [claims, changeRequests] = await Promise.all([
+        listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId])
+      ]);
       items = mergeOrderItems(order.items, d1Order.items);
+      const hasTracking = Boolean(
+        d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
+      );
+      changeRequestEligible = d1Order.status === "processing" && !hasTracking;
     }
   }
 
@@ -161,7 +185,9 @@ export async function handleOrderStatus(request, env, origin) {
       disputed: order.disputed === true,
       claimToken,
       claimTokenExpiresAt,
-      claims
+      claims,
+      changeRequests,
+      changeRequestEligible
     },
     200,
     origin,

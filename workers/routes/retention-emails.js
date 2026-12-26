@@ -65,6 +65,10 @@ import { createPromotionCode } from "./stripe.js";
 import { loadPointsPerDollar, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { balance, credit, debit } from "../state/loyalty.js";
 import { signToken } from "../state/magic-link.js";
+import { getOrderLineItems } from "../state/orders.js";
+import { availableCounts, trackedProductsOf } from "../state/inventory.js";
+import { isOptionCounted, optionKey, optionsOf } from "../state/stock-units.js";
+import { isVariantInStock, stockLevel } from "./restock.js";
 import {
   birthdaysOn,
   dueEmails,
@@ -78,6 +82,7 @@ import {
   markEmailSkipped,
   normalizeEmail,
   rememberContact,
+  reorderedProductIdsAfter,
   rescheduleQueuedEmail,
   unsubscribeId,
   unsubscribeToken
@@ -128,6 +133,80 @@ export function usageGuideDelayMs(site) {
  */
 export function usageGuideEnabled(site) {
   return (site || {}).enableUsageGuideEmails !== false;
+}
+
+/** Categories whose SKUs are consumables eligible for replenishment reminders. */
+export const CONSUMABLE_CATEGORIES = ["salves", "soaks", "body", "ritual"];
+
+/**
+ * Default replenishment delay (days after dispatch) by consumable category.
+ * Starts with 40 days for 2 oz salves (research-J §8's 35-45 day cycle),
+ * firing slightly before expected run-out.
+ */
+export const REPLENISHMENT_DELAY_DAYS_BY_CATEGORY = {
+  salves: 40,
+  soaks: 30,
+  body: 45,
+  ritual: 45
+};
+
+export const DEFAULT_REPLENISHMENT_DELAY_DAYS = 40;
+export const REPLENISHMENT_DELAY_MIN_DAYS = 7;
+export const REPLENISHMENT_DELAY_MAX_DAYS = 180;
+
+/** Does the comma-joined category list include at least one consumable category? */
+export function hasConsumableCategory(categories) {
+  const list = String(categories || "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  return list.some((c) => CONSUMABLE_CATEGORIES.includes(c));
+}
+
+/**
+ * Default replenishment delay in days for a comma-joined category list.
+ * Mixed consumable orders take the earliest expected run-out so the customer
+ * gets a nudge before their fastest-finishing item runs dry.
+ */
+export function replenishmentCategoryDelayDays(categories) {
+  const list = String(categories || "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter((c) => CONSUMABLE_CATEGORIES.includes(c));
+  if (!list.length) return DEFAULT_REPLENISHMENT_DELAY_DAYS;
+  let minDays = Infinity;
+  for (const cat of list) {
+    const days = REPLENISHMENT_DELAY_DAYS_BY_CATEGORY[cat] || DEFAULT_REPLENISHMENT_DELAY_DAYS;
+    if (days < minDays) minDays = days;
+  }
+  return Number.isFinite(minDays) ? minDays : DEFAULT_REPLENISHMENT_DELAY_DAYS;
+}
+
+/**
+ * The replenishment delay in ms. Uses `site.replenishmentDelayDays` when set
+ * to a positive number (clamped to [7, 180]), or falls back to the category
+ * default interval when blank, unset, or invalid.
+ */
+export function replenishmentDelayMs(categories, site) {
+  const fallbackMs = replenishmentCategoryDelayDays(categories) * DAY;
+  const raw = (site || {}).replenishmentDelayDays;
+  if (raw === "" || raw === null || raw === undefined) return fallbackMs;
+  const days = Number(raw);
+  if (!Number.isFinite(days) || days <= 0) return fallbackMs;
+  const clamped = Math.min(
+    Math.max(Math.round(days), REPLENISHMENT_DELAY_MIN_DAYS),
+    REPLENISHMENT_DELAY_MAX_DAYS
+  );
+  return clamped * DAY;
+}
+
+/**
+ * The replenishment email's on/off switch (`site.enableReplenishmentEmails`).
+ * Checked at SEND time like `usageGuideEnabled` so turning it off stops
+ * reminders already queued.
+ */
+export function replenishmentEnabled(site) {
+  return (site || {}).enableReplenishmentEmails !== false;
 }
 
 /**
@@ -265,6 +344,8 @@ export const DEFAULT_USAGE_GUIDE_INTRO =
   "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)";
 export const DEFAULT_RECOVERY_INTRO =
   "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
+export const DEFAULT_REPLENISHMENT_INTRO =
+  "Running low? We built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.";
 
 /**
  * Day 4 after dispatch (USAGE_GUIDE_AFTER_DISPATCH_MS): how to actually use the thing.
@@ -376,6 +457,83 @@ export function reviewRequestEmail(product, siteOrigin, intro) {
   return { subject: `Quick one — how's the ${name} treating you?`, html, text };
 }
 
+/**
+ * Encodes consumable reorder lines into the compact `?cart=` token format
+ * shared by `assets/js/cart.js` and `workers/checkout.js` (`id:qty` or
+ * `id:qty:variant`, comma-joined).
+ */
+export function buildReplenishmentCartParam(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => {
+      const id = String((item && (item.id || (item.product && item.product.id))) || "").trim();
+      if (!id) return "";
+      const qty = Math.max(1, Math.min(99, Math.round(Number(item.qty || item.quantity) || 1)));
+      const variant = typeof item.variant === "string" ? item.variant.trim() : "";
+      return variant ? `${id}:${qty}:${variant}` : `${id}:${qty}`;
+    })
+    .filter(Boolean)
+    .join(",");
+}
+
+/**
+ * Replenishment reminder: nudges the buyer before their consumables run out,
+ * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link.
+ * No automatic discount code and no login required.
+ */
+export function replenishmentEmail(items, reorderUrl, siteOrigin, intro) {
+  const list = (Array.isArray(items) ? items : []).filter((it) => it && it.name);
+  const lead = list[0] || { name: "order" };
+  const customIntro = typeof intro === "string" ? intro.trim() : "";
+  const leadCopy = customIntro || DEFAULT_REPLENISHMENT_INTRO;
+
+  const listItemsHtml = list
+    .map((it) => {
+      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+      const qtySuffix = Number(it.qty) > 1 ? ` × ${Math.round(Number(it.qty))}` : "";
+      return `<li style="margin-bottom:6px;"><strong>${escapeHtml(label)}</strong>${escapeHtml(qtySuffix)}</li>`;
+    })
+    .join("");
+
+  const bodyHtml =
+    emailP(escapeHtml(leadCopy)) +
+    (listItemsHtml
+      ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
+      : "") +
+    renderEmailButton(reorderUrl, "Restock my cart") +
+    emailP(
+      "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.",
+      { muted: true, margin: "0" }
+    );
+
+  const preheader =
+    list.length > 1
+      ? `One-click restock for ${lead.name} and ${list.length - 1} more.`
+      : `One-click restock for your ${lead.name}.`;
+
+  const html = renderEmailShell({
+    preheader,
+    heading: "Running low, y'all?",
+    bodyHtml
+  });
+
+  const textItems = list
+    .map((it) => {
+      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+      const qtySuffix = Number(it.qty) > 1 ? ` x ${Math.round(Number(it.qty))}` : "";
+      return `- ${label}${qtySuffix}`;
+    })
+    .join("\n");
+
+  const text =
+    "Running low, y'all?\n\n" +
+    `${leadCopy}\n\n` +
+    (textItems ? `${textItems}\n\n` : "") +
+    `Restock your cart in one click: ${reorderUrl}\n\n` +
+    "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.";
+
+  return { subject: `Running low on your ${lead.name}?`, html, text };
+}
+
 /** Abandoned checkout: the Stripe-issued or storefront recovery URL, sent once. */
 export function recoveryEmail(recoveryUrl, intro) {
   const isStorefrontLink =
@@ -412,6 +570,7 @@ export function recoveryEmail(recoveryUrl, intro) {
 export function birthdayEmail(code, amountCents, siteOrigin, intro) {
   const amount = (amountCents / 100).toFixed(2);
   const customIntro = typeof intro === "string" ? intro.trim() : "";
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     (customIntro
       ? emailP(escapeHtml(customIntro))
@@ -425,11 +584,14 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
         ? `$${amount} off on orders $20+ — one use, yours only, good for 30 days.`
         : "One use, yours only, good for 30 days on orders $20+."
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Go treat yourself") +
-    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
-      muted: true,
-      margin: "0"
-    });
+    renderEmailButton(shopUrl, "Go treat yourself") +
+    emailP(
+      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: `Happy birthday — here is $${amount} off your next order.`,
     heading: "Happy birthday, y'all",
@@ -439,16 +601,21 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     `Happy birthday, y'all.\n\n` +
     (customIntro ? `${customIntro}\n\n` : "") +
     `Here's $${amount} off: ${code}\n` +
-    `One use, yours only, good for 30 days on orders $20+. Enter it at checkout.\n\n${siteOrigin}/shop.html`;
+    `One use, yours only, good for 30 days on orders $20+. Tap the link below to apply it automatically, or enter it at checkout.\n\n${shopUrl}`;
   return { subject: `Happy birthday — here's $${amount} on us`, html, text };
 }
 
 /**
- * The welcome code, sent to the address it was minted for. It is emailed and
- * never shown on welcome.html: a code printed on the page went to whoever
- * typed an address, which made every subscriber's code anybody's.
+ * The welcome code, sent to the address it was minted for. Includes both the
+ * single-use promo code and (when provided) a signed claim link to
+ * `welcome.html?t=<token>` that reveals the code card and auto-applies it to
+ * the cart in one click.
  */
-export function welcomeCodeEmail(code, siteOrigin) {
+export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
+  const hasClaimUrl = typeof claimUrl === "string" && claimUrl.trim().length > 0;
+  const ctaUrl = hasClaimUrl ? claimUrl.trim() : shopUrl;
+  const ctaLabel = hasClaimUrl ? "Apply 10% off & start shopping" : "Start shopping";
   const bodyHtml =
     emailP(
       "Thanks for joining the list. Here&#39;s the 10% off we promised for your first order."
@@ -458,11 +625,14 @@ export function welcomeCodeEmail(code, siteOrigin) {
       value: code,
       subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Start shopping") +
-    emailP("Enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.", {
-      muted: true,
-      margin: "0"
-    });
+    renderEmailButton(ctaUrl, ctaLabel) +
+    emailP(
+      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: "Your 10% welcome code is inside.",
     heading: "Welcome to the list, y'all",
@@ -471,8 +641,8 @@ export function welcomeCodeEmail(code, siteOrigin) {
   const text =
     "Welcome to the list, y'all.\n\n" +
     `Here's 10% off your first order: ${code}\n` +
-    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Enter it at checkout.\n\n` +
-    `${siteOrigin}/shop.html`;
+    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Tap the link below to apply it automatically, or enter it at checkout.\n\n` +
+    (hasClaimUrl ? `Claim & auto-apply your code: ${ctaUrl}\n\n${shopUrl}` : shopUrl);
   return { subject: "Your Y'allternative Living welcome code", html, text };
 }
 
@@ -508,6 +678,7 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
 /** Loyalty payout: the points turned into a code without anyone asking. */
 export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, pointsUrl) {
   const amount = (amountCents / 100).toFixed(2);
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     emailP(
       `That&#39;s ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, no balance to babysit — we did it for you.`
@@ -517,12 +688,15 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       value: code,
       subline: "One use, yours only, good for 30 days."
     }) +
-    renderEmailButton(`${siteOrigin}/shop.html`, "Spend it") +
+    renderEmailButton(shopUrl, "Spend it") +
     pointsLine(pointsUrl) +
-    emailP("Points keep adding up from here; the next code turns up on its own.", {
-      muted: true,
-      margin: "0"
-    });
+    emailP(
+      "Tap the button above to apply it automatically. Points keep adding up from here; the next code turns up on its own.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
   const html = renderEmailShell({
     preheader: `Your ${pointsSpent} Alt-Points turned into $${amount} off.`,
     heading: `You just earned $${amount} off`,
@@ -530,7 +704,7 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
   });
   const text =
     `You just earned $${amount} off — ${pointsSpent} Alt-Points cashed in.\n\n` +
-    `Code: ${code}\nOne use, yours only, good for 30 days.\n\n${siteOrigin}/shop.html\n` +
+    `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n` +
     pointsLineText(pointsUrl);
   return { subject: `Your Alt-Points just turned into $${amount} off`, html, text };
 }
@@ -622,24 +796,28 @@ function categoryDelayDays(categories) {
  * The one place the two delays are turned into timestamps, so the enqueue and
  * the later re-anchor cannot drift apart on the arithmetic.
  */
-function sequenceDueAt(dispatchAt, categories, guideDelayMs) {
+function sequenceDueAt(dispatchAt, categories, guideDelayMs, replenishDelayMs) {
   const guide = Number.isFinite(guideDelayMs) ? guideDelayMs : USAGE_GUIDE_AFTER_DISPATCH_MS;
+  const replenish = Number.isFinite(replenishDelayMs)
+    ? replenishDelayMs
+    : replenishmentCategoryDelayDays(categories) * DAY;
   return {
     "usage-guide": dispatchAt + guide,
-    "review-request": dispatchAt + categoryDelayDays(categories) * DAY
+    "review-request": dispatchAt + categoryDelayDays(categories) * DAY,
+    replenishment: dispatchAt + replenish
   };
 }
 
 /**
- * Queues the post-purchase sequence for one recorded order. Both rows are
+ * Queues the post-purchase sequence for one recorded order. All rows are
  * INSERT OR IGNORE, so a redelivered webhook queues nothing.
  *
  * Scheduled against ASSUMED dispatch, because at this point the order has been
  * paid for and nothing more: it has not been packed, and the shop has not typed
- * a fulfilment status onto it yet. `reanchorOrderSequence` corrects both rows
- * when that happens.
+ * a fulfilment status onto it yet. `reanchorOrderSequence` corrects all pending
+ * rows when that happens.
  *
- * @returns {Promise<{usageGuide: boolean, reviewRequest: boolean}>}
+ * @returns {Promise<{usageGuide: boolean, reviewRequest: boolean, replenishment: boolean}>}
  */
 export async function scheduleOrderSequence(db, signal, now = Date.now(), site = null) {
   const orderId = signal.order_id || signal.orderId;
@@ -650,7 +828,8 @@ export async function scheduleOrderSequence(db, signal, now = Date.now(), site =
   const due = sequenceDueAt(
     placedAt + assumedDispatchMs(categories),
     categories,
-    usageGuideDelayMs(site)
+    usageGuideDelayMs(site),
+    replenishmentDelayMs(categories, site)
   );
 
   const usage = await enqueueEmail(
@@ -675,7 +854,24 @@ export async function scheduleOrderSequence(db, signal, now = Date.now(), site =
     },
     now
   );
-  return { usageGuide: usage.queued, reviewRequest: review.queued };
+  const replenish = hasConsumableCategory(categories)
+    ? await enqueueEmail(
+        db,
+        {
+          id: `replenishment:${orderId}`,
+          kind: "replenishment",
+          email,
+          payload: { orderId, productIds, placedAt },
+          sendAfter: due.replenishment
+        },
+        now
+      )
+    : { queued: false };
+  return {
+    usageGuide: usage.queued,
+    reviewRequest: review.queued,
+    replenishment: replenish.queued
+  };
 }
 
 /**
@@ -707,12 +903,17 @@ export async function reanchorOrderSequence(
   site = null
 ) {
   const signal = await getOrderSignal(db, orderId);
-  if (!signal) return { usageGuide: false, reviewRequest: false };
+  if (!signal) return { usageGuide: false, reviewRequest: false, replenishment: false };
 
   const placedAt = Number(signal.placed_at) || now;
   const dispatched = Number(dispatchAt);
   const anchor = Number.isFinite(dispatched) ? Math.max(dispatched, placedAt) : placedAt;
-  const due = sequenceDueAt(anchor, signal.categories, usageGuideDelayMs(site));
+  const due = sequenceDueAt(
+    anchor,
+    signal.categories,
+    usageGuideDelayMs(site),
+    replenishmentDelayMs(signal.categories, site)
+  );
 
   const usage = await rescheduleQueuedEmail(db, `usage-guide:${orderId}`, due["usage-guide"]);
   const review = await rescheduleQueuedEmail(
@@ -720,7 +921,16 @@ export async function reanchorOrderSequence(
     `review-request:${orderId}`,
     due["review-request"]
   );
-  return { usageGuide: usage.moved, reviewRequest: review.moved };
+  const replenish = await rescheduleQueuedEmail(
+    db,
+    `replenishment:${orderId}`,
+    due.replenishment
+  );
+  return {
+    usageGuide: usage.moved,
+    reviewRequest: review.moved,
+    replenishment: replenish.moved
+  };
 }
 
 /**
@@ -745,11 +955,38 @@ async function pointsUrlFor(config, email) {
 }
 
 /**
+ * Is a consumable product (or specific ordered variant) currently buyable?
+ * Checks `comingSoon`, `inStock === false`, variant `soldOut`, and live or
+ * catalogue stock counts.
+ */
+function isConsumableInStock(entry, variant, liveCounts) {
+  if (!entry || entry.comingSoon || entry.inStock === false) return false;
+  if (variant) return isVariantInStock(entry, variant, liveCounts);
+  const options = optionsOf(entry);
+  if (options.length) {
+    const anyAvailable = options.some((opt) => {
+      if (!opt || opt.soldOut === true) return false;
+      if (isOptionCounted(entry)) {
+        const unitKey = `${entry.id}::${optionKey(opt.label)}`;
+        if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
+          return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
+        }
+        return Number(opt.stock) > 0;
+      }
+      return true;
+    });
+    if (!anyAvailable) return false;
+  }
+  const count = stockLevel(entry, liveCounts);
+  return count === null || count > 0;
+}
+
+/**
  * Builds the message for one queued row. Returns null when the row can no
  * longer produce a sensible email (a recovery row with no URL, say), which the
  * drain records as `skipped` rather than retrying forever.
  */
-async function renderQueuedEmail(env, ctx, row, productIndex, site) {
+async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts = null) {
   const config = retentionConfig(env);
   let payload;
   try {
@@ -784,6 +1021,72 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site) {
     const subject = products.find((p) => p && p.id) || null;
     if (!subject) return null;
     return reviewRequestEmail(subject, config.siteOrigin, automations.reviewRequestIntro);
+  }
+  if (row.kind === "replenishment") {
+    if (!replenishmentEnabled(site)) return null;
+    const db = env && env.STATE_DB;
+    const orderId = String(payload.orderId || "").trim();
+    let placedAt = Number(payload.placedAt);
+    if ((!Number.isFinite(placedAt) || placedAt <= 0) && db && orderId) {
+      const sig = await getOrderSignal(db, orderId).catch(() => null);
+      placedAt = sig ? Number(sig.placed_at) || 0 : 0;
+    }
+    const reorderedIds = db
+      ? await reorderedProductIdsAfter(db, row.email, orderId, placedAt)
+      : new Set();
+
+    // Prefer persisted order line items when present so quantities and variants
+    // carry over into the reorder link; fall back to payload.productIds.
+    const orderLines = db && orderId ? await getOrderLineItems(db, orderId) : [];
+    const candidateLines = [];
+    if (orderLines.length) {
+      for (const line of orderLines) {
+        if (!line || line.kind !== "product" || !line.productId) continue;
+        const product = productIndex.get(line.productId);
+        if (!product || !CONSUMABLE_CATEGORIES.includes(product.category)) continue;
+        if (reorderedIds.has(product.id)) continue;
+        candidateLines.push({
+          id: product.id,
+          name: product.name,
+          product,
+          qty: Math.max(1, Math.round(Number(line.quantity) || 1)),
+          variant: typeof line.variant === "string" ? line.variant.trim() : ""
+        });
+      }
+    } else {
+      for (const product of products) {
+        if (!product || !CONSUMABLE_CATEGORIES.includes(product.category)) continue;
+        if (reorderedIds.has(product.id)) continue;
+        candidateLines.push({
+          id: product.id,
+          name: product.name,
+          product,
+          qty: 1,
+          variant: ""
+        });
+      }
+    }
+
+    const inStockLines = [];
+    for (const line of candidateLines) {
+      if (line.variant && isConsumableInStock(line.product, line.variant, liveCounts)) {
+        inStockLines.push(line);
+      } else if (isConsumableInStock(line.product, "", liveCounts)) {
+        inStockLines.push({ ...line, variant: "" });
+      }
+    }
+    if (!inStockLines.length) return null;
+
+    const compact = buildReplenishmentCartParam(inStockLines);
+    if (!compact) return null;
+    const origin = String(config.siteOrigin || "").replace(/\/+$/, "");
+    const reorderUrl = `${origin}/shop.html?cart=${encodeURIComponent(compact)}&replenish=1`;
+    return replenishmentEmail(
+      inStockLines,
+      reorderUrl,
+      config.siteOrigin,
+      automations.replenishmentEmailIntro
+    );
   }
   if (row.kind === "recovery") {
     if (!payload.recoveryUrl || !/^https:\/\//.test(String(payload.recoveryUrl))) return null;
@@ -830,10 +1133,19 @@ export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
   // settings fetch, for the same reason.
   const productIndex = await loadProductIndex(env, ctx);
   const site = await loadSiteSettings(env, ctx);
+  let liveCounts = null;
+  if (rows.some((r) => r.kind === "replenishment")) {
+    try {
+      const tracked = trackedProductsOf(productIndex);
+      if (tracked.length) liveCounts = await availableCounts(db, tracked, now);
+    } catch {
+      liveCounts = null;
+    }
+  }
 
   for (const row of rows) {
     summary.processed++;
-    const message = await renderQueuedEmail(env, ctx, row, productIndex, site);
+    const message = await renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts);
     if (!message) {
       await markEmailSkipped(db, row.id, now);
       summary.skipped++;

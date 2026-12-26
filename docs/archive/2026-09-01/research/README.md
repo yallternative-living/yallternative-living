@@ -5,7 +5,6 @@ Subagent reports gathered during the customer-readiness audit and the product-pa
 - `research-A-pdp-decision.md` — real product pages vs the single shop page (decided: real pages)
 - `research-B-pdp-spec.md` — 2026 product-page specification, Must/Should/Nice
 - `research-C-codebase-impact.md` — what pinned the old doorway decision
-- `research-D-etsy-reputation.md` — using the Etsy track record on this site within Etsy's and the FTC's rules
 - `research-E-local-discovery.md` — local search, Google Business Profile, pop-up discoverability
 - `research-F-competitors.md` — six comparable handmade brands, torn down
 - `research-G-cosmetics-compliance.md` — FDA drug-claim line, MoCRA, labelling, the bug spray under FIFRA

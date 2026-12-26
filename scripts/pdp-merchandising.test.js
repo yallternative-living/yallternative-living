@@ -425,6 +425,65 @@ assert(
   !ritualHtml.includes('class="reveal') && !ritualHtml.includes(" reveal"),
   "renderRitualSectionHtml does NOT use .reveal class (prevents reveal-check conflict)"
 );
+assert(
+  !ritualHtml.includes('<label class="pdp-ritual-item'),
+  "renderRitualSectionHtml uses non-label container for ritual tiles"
+);
+assert(
+  ritualHtml.includes('<div class="pdp-ritual-item is-checked"'),
+  "renderRitualSectionHtml wraps ritual tiles in div.pdp-ritual-item"
+);
+assert(
+  ritualHtml.includes('class="pdp-ritual-variant-select"') &&
+    ritualHtml.includes('for="ritual-variant-frankincense-salve"'),
+  "renderRitualSectionHtml renders labeled inline variant picker for multi-variant product"
+);
+assert(
+  ritualHtml.includes("1 oz (-$6)"),
+  "renderRitualSectionHtml formats negative priceDelta options"
+);
+
+const soldOutVariantProd = {
+  id: "test-base",
+  name: "Test Base",
+  price: 12,
+  image: "/assets/img/bug-spray.jpg",
+  category: "body",
+  pairsWith: ["test-paired"]
+};
+const soldOutPairedProd = {
+  id: "test-paired",
+  name: "Test Paired",
+  price: 10,
+  image: "/assets/img/backroad-soak.jpg",
+  category: "soaks",
+  variants: {
+    name: "Size",
+    options: [
+      { label: "Small", priceDelta: 0, soldOut: true },
+      { label: "Large", priceDelta: 8 }
+    ]
+  }
+};
+const soldOutRitualHtml = buildScript.renderRitualSectionHtml(
+  soldOutVariantProd,
+  { "test-base": soldOutVariantProd, "test-paired": soldOutPairedProd },
+  { soaks: "Soaks" }
+);
+assert(
+  soldOutRitualHtml.includes(
+    '<option value="Small" data-delta="0" disabled>Small — sold out</option>'
+  ),
+  "renderRitualSectionHtml disables soldOut variant options with sold-out suffix"
+);
+assert(
+  soldOutRitualHtml.includes('<option value="Large" data-delta="8" selected>Large (+$8)</option>'),
+  "renderRitualSectionHtml pre-selects first in-stock option and formats positive priceDelta"
+);
+assert(
+  soldOutRitualHtml.includes('id="pdpRitualTotalPrice">$30</span>'),
+  "renderRitualSectionHtml includes default in-stock option delta in initial Selected Total"
+);
 
 const emptyRitualHtml = buildScript.renderRitualSectionHtml(
   { id: "tee", pairsWith: [], price: 20 },
@@ -592,6 +651,20 @@ assert(
 assert(
   modalRitualHtml.includes("Complete the Ritual: " + mainJs.attrEsc(frankincenseProd.ritualTitle)),
   "renderModalRitualHtml includes ritualTitle"
+);
+assert(
+  !modalRitualHtml.includes('<label class="pdp-ritual-item') &&
+    modalRitualHtml.includes('<div class="pdp-ritual-item is-checked"'),
+  "renderModalRitualHtml wraps tiles in non-label div.pdp-ritual-item"
+);
+assert(
+  modalRitualHtml.includes('class="pdp-ritual-variant-select"') &&
+    modalRitualHtml.includes('data-product-id="frankincense-salve"'),
+  "renderModalRitualHtml renders inline variant select for multi-variant primary product"
+);
+assert(
+  !modalRitualHtml.includes(" for=") && (modalRitualHtml.match(/ id="/g) || []).length === 1,
+  "renderModalRitualHtml has no for attributes and only the outer modalRitualSection id"
 );
 
 /* Test ritualDefaults fallback */

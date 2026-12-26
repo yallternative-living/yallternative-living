@@ -1,0 +1,282 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Playwright browser test verifying PDP Express Checkout applies
+ * variant price deltas on multi-price product pages:
+ *   - /products/frankincense-salve.html (negative delta: 2 oz $20 -> 1 oz $14)
+ *   - /products/backroad-soak.html (positive delta + qty crossing $40 free shipping: 3 x 24 oz $54)
+ *
+ * Named *.browser.test.js so npm test / CI qa job excludes it and CI integration
+ * shard 1 (which installs Playwright engines) runs it automatically.
+ *
+ * Run: node scripts/express-checkout-pdp.browser.test.js
+ */
+
+const assert = require("assert");
+const { chromium } = require("playwright");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+let passed = 0;
+let failed = 0;
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log("  [PASS] " + name);
+  } catch (err) {
+    failed++;
+    console.error("  [FAIL] " + name);
+    console.error("         " + (err && err.stack ? err.stack : err));
+  }
+}
+
+async function run() {
+  console.log("PDP Express Checkout Variant Delta Browser Tests\n");
+  const server = createStaticServer();
+  await listenLoopback(server, 0);
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const executablePath =
+    process.env.PLAYWRIGHT_EXECUTABLE_PATH || process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
+  const browser = await chromium.launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {}),
+    args: ["--no-sandbox", "--disable-setuid-sandbox"]
+  });
+  try {
+    async function openPdpWithMockStripe(urlPath) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+
+      await page.addInitScript(() => {
+        window.__stripeLog = {
+          created: [],
+          updated: [],
+          mountCount: 0,
+          listeners: {}
+        };
+        window.Stripe = function () {
+          return {
+            elements: function (cfg) {
+              window.__stripeLog.created.push(cfg);
+              return {
+                update: function (u) {
+                  window.__stripeLog.updated.push(u);
+                },
+                create: function () {
+                  return {
+                    on: function (ev, cb) {
+                      window.__stripeLog.listeners[ev] = cb;
+                    },
+                    mount: function (el) {
+                      window.__stripeLog.mountCount++;
+                      if (el) {
+                        el.innerHTML =
+                          '<div class="mock-express-btn" style="padding:10px;border:1px solid #888;border-radius:6px;text-align:center;font-weight:600;">Mock Express Checkout</div>';
+                      }
+                      if (typeof window.__stripeLog.listeners.ready === "function") {
+                        window.__stripeLog.listeners.ready({
+                          availablePaymentMethods: { applePay: true }
+                        });
+                      }
+                    },
+                    unmount: function () {},
+                    destroy: function () {}
+                  };
+                }
+              };
+            }
+          };
+        };
+      });
+
+      await page.route("**/*", (route) => {
+        const url = route.request().url();
+        if (url === baseUrl + "/sw.js") return route.abort();
+        if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+          return route.fetch().then(async (res) => {
+            const body = await res.text();
+            const patched =
+              body +
+              '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n';
+            await route.fulfill({
+              status: res.status(),
+              contentType: "application/javascript",
+              body: patched
+            });
+          });
+        }
+        if (url.startsWith(baseUrl + "/api/")) {
+          return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+        }
+        if (url.startsWith(baseUrl) || url.startsWith("data:")) {
+          return route.continue();
+        }
+        return route.abort();
+      });
+
+      await page.goto(baseUrl + urlPath, { waitUntil: "networkidle" });
+      await page.waitForFunction(
+        () => window.__stripeLog && window.__stripeLog.mountCount >= 1,
+        null,
+        { timeout: 10000 }
+      );
+      return { context, page };
+    }
+
+    await checkAsync(
+      "/products/frankincense-salve.html updates Stripe Elements to 2400 cents when switching from 2 oz ($20) to 1 oz ($14)",
+      async () => {
+        const { context, page } = await openPdpWithMockStripe("/products/frankincense-salve.html");
+        try {
+          const initial = await page.evaluate(() => ({
+            created: window.__stripeLog.created,
+            mountCount: window.__stripeLog.mountCount
+          }));
+          assert.strictEqual(initial.mountCount, 1, "mounted once on load");
+          assert.strictEqual(
+            initial.created[0].amount,
+            3000,
+            "initial 2 oz ($20) + $10 shipping = 3000 cents"
+          );
+
+          await page.click('label[for="pdpVariant1"]');
+          await page.waitForFunction(
+            () =>
+              window.__stripeLog.updated.some(
+                (u) => typeof u.amount === "number" && u.amount === 2400
+              ),
+            null,
+            { timeout: 5000 }
+          );
+
+          const after = await page.evaluate(() => {
+            let clickRes = null;
+            if (typeof window.__stripeLog.listeners.click === "function") {
+              window.__stripeLog.listeners.click({
+                resolve: (r) => {
+                  clickRes = r;
+                }
+              });
+            }
+            return {
+              mountCount: window.__stripeLog.mountCount,
+              updated: window.__stripeLog.updated,
+              clickRes
+            };
+          });
+          assert.strictEqual(after.mountCount, 1, "updated in place without remounting");
+          const amountUpdates = after.updated.filter((u) => typeof u.amount === "number");
+          assert.strictEqual(
+            amountUpdates[amountUpdates.length - 1].amount,
+            2400,
+            "1 oz ($14) + $10 shipping = 2400 cents"
+          );
+          assert.strictEqual(
+            after.clickRes.shippingRates[0].id,
+            "standard-shipping",
+            "1 oz ($14) resolves standard shipping"
+          );
+          assert.strictEqual(after.clickRes.shippingRates[0].amount, 1000);
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-frankincense-salve-1oz.png" });
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "/products/backroad-soak.html updates Stripe Elements to 5400 cents with Free shipping for 3 x 24 oz ($54)",
+      async () => {
+        const { context, page } = await openPdpWithMockStripe("/products/backroad-soak.html");
+        try {
+          const initial = await page.evaluate(() => ({
+            created: window.__stripeLog.created,
+            mountCount: window.__stripeLog.mountCount
+          }));
+          assert.strictEqual(initial.mountCount, 1, "mounted once on load");
+          assert.strictEqual(
+            initial.created[0].amount,
+            2000,
+            "initial 10 oz ($10) + $10 shipping = 2000 cents"
+          );
+
+          // Select 24 oz (+8.00 -> $18 + $10 shipping = 2800 cents)
+          await page.click('label[for="pdpVariant1"]');
+          await page.waitForFunction(
+            () =>
+              window.__stripeLog.updated.some(
+                (u) => typeof u.amount === "number" && u.amount === 2800
+              ),
+            null,
+            { timeout: 5000 }
+          );
+
+          // Increase qty to 3 (3 x $18 = $54 >= $40 free shipping -> 5400 cents)
+          await page.click('.pdp-qty-btn[data-qty-step="1"]');
+          await page.click('.pdp-qty-btn[data-qty-step="1"]');
+          await page.waitForFunction(
+            () =>
+              window.__stripeLog.updated.some(
+                (u) => typeof u.amount === "number" && u.amount === 5400
+              ),
+            null,
+            { timeout: 5000 }
+          );
+
+          const after = await page.evaluate(() => {
+            let clickRes = null;
+            if (typeof window.__stripeLog.listeners.click === "function") {
+              window.__stripeLog.listeners.click({
+                resolve: (r) => {
+                  clickRes = r;
+                }
+              });
+            }
+            return {
+              mountCount: window.__stripeLog.mountCount,
+              updated: window.__stripeLog.updated,
+              clickRes
+            };
+          });
+          assert.strictEqual(after.mountCount, 1, "updated in place without remounting");
+          const amountUpdates = after.updated.filter((u) => typeof u.amount === "number");
+          assert.strictEqual(
+            amountUpdates[amountUpdates.length - 1].amount,
+            5400,
+            "3 x 24 oz ($54) resolves 5400 cents with free shipping"
+          );
+          assert.strictEqual(
+            after.clickRes.shippingRates[0].id,
+            "free-shipping",
+            "3 x 24 oz resolves free-shipping rate"
+          );
+          assert.strictEqual(after.clickRes.shippingRates[0].amount, 0);
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-backroad-soak-3x24oz.png" });
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`\nPDP Express Checkout browser tests: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

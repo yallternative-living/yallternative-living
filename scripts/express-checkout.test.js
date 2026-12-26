@@ -2051,7 +2051,9 @@ async function run() {
       const origDoc = global.document;
       const listeners = {};
       let mountHiddenAtCall = null;
+      let mountInertAtCall = null;
       let mountLoadingAttrAtCall = null;
+      let mountAriaHiddenAtCall = null;
       let mountCount = 0;
       let destroyCount = 0;
       const updates = [];
@@ -2069,7 +2071,9 @@ async function run() {
                 mount: (el) => {
                   mountCount++;
                   mountHiddenAtCall = el.hidden;
+                  mountInertAtCall = el.inert;
                   mountLoadingAttrAtCall = el.getAttribute("data-express-loading");
+                  mountAriaHiddenAtCall = el.getAttribute("aria-hidden");
                 },
                 unmount: () => {},
                 destroy: () => {
@@ -2086,6 +2090,7 @@ async function run() {
         const attrs = new Map();
         const mountEl = {
           hidden: true,
+          inert: false,
           setAttribute: (k, v) => attrs.set(k, String(v)),
           getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
           removeAttribute: (k) => attrs.delete(k)
@@ -2102,10 +2107,16 @@ async function run() {
 
         assert.strictEqual(mountCount, 1, "mounted once");
         assert.strictEqual(mountHiddenAtCall, false, "mountEl.hidden is false during mount()");
+        assert.strictEqual(mountInertAtCall, true, "mountEl.inert is true during mount()");
         assert.strictEqual(
           mountLoadingAttrAtCall,
           "true",
           "mountEl has data-express-loading='true' during mount()"
+        );
+        assert.strictEqual(
+          mountAriaHiddenAtCall,
+          "true",
+          "mountEl has aria-hidden='true' during mount()"
         );
         assert.strictEqual(fallbackEl.hidden, false, "fallback remains visible while loading");
 
@@ -2121,21 +2132,52 @@ async function run() {
         assert.strictEqual(destroyCount, 0, "did not destroy on amount update");
         assert.deepStrictEqual(updates, [{ amount: 4500 }]);
         assert.strictEqual(mountEl.hidden, false, "remains unhidden while awaiting ready");
+        assert.strictEqual(mountEl.inert, true, "remains inert while awaiting ready");
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
 
-        // ready with wallet -> visible, loading cleared, fallback hidden
+        // ready with wallet -> visible, loading/inert/aria-hidden cleared, fallback hidden
         listeners.ready({ availablePaymentMethods: { googlePay: true } });
         assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, true);
 
-        // loaderror -> hidden, loading cleared, fallback visible
-        listeners.loaderror();
+        // ready with no wallets -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.ready({ availablePaymentMethods: {} });
         assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, false);
 
+        // loaderror -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.loaderror();
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // unmount while still loading -> hidden, loading/inert/aria-hidden cleared, fallback visible
         freshClient.unmount("cart");
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 4500
+        });
+        assert.strictEqual(mountEl.inert, true, "re-mounted slot is inert while loading");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        freshClient.unmount("cart");
+        assert.strictEqual(mountEl.hidden, true, "unmount hides mountEl");
+        assert.strictEqual(mountEl.inert, false, "unmount clears inert");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false, "unmount restores fallback");
       } finally {
         global.window = origWindow;
         global.document = origDoc;
@@ -2335,6 +2377,334 @@ async function run() {
       "sw.js precaches /assets/js/express-checkout.js"
     );
   });
+
+  await checkAsync(
+    "syncPdp applies positive and negative variant price deltas, free-shipping threshold, missing/malformed options, and zero-floor clamping",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origMO = global.MutationObserver;
+      const createdAmounts = [];
+      const updatedAmounts = [];
+      const listeners = {};
+      const observedConfigs = [];
+      let mountCount = 0;
+      let unmountCount = 0;
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (cfg) => {
+              createdAmounts.push(cfg.amount);
+              return {
+                update: (u) => {
+                  if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+                },
+                create: () => ({
+                  on: (ev, cb) => {
+                    listeners[ev] = cb;
+                  },
+                  mount: () => {
+                    mountCount++;
+                  },
+                  unmount: () => {
+                    unmountCount++;
+                  },
+                  destroy: () => {}
+                })
+              };
+            }
+          })
+        };
+
+        global.MutationObserver = class MockMO {
+          constructor(cb) {
+            this.cb = cb;
+          }
+          observe(target, cfg) {
+            observedConfigs.push({ target, cfg, cb: this.cb });
+          }
+          disconnect() {}
+        };
+
+        const mountAttrs = new Map();
+        const mountEl = {
+          hidden: true,
+          setAttribute: (k, v) => mountAttrs.set(k, String(v)),
+          getAttribute: (k) => (mountAttrs.has(k) ? mountAttrs.get(k) : null),
+          removeAttribute: (k) => mountAttrs.delete(k)
+        };
+        const fallbackEl = { hidden: false };
+        const actionsEl = {};
+
+        function makeBuyBtn(initialAttrs) {
+          const map = new Map(Object.entries(initialAttrs));
+          const dataset = {};
+          const syncDataset = () => {
+            dataset.itemPrice = map.get("data-item-price") || "";
+            dataset.itemCustom1Options = map.get("data-item-custom1-options") || "";
+            dataset.itemCustom1Value = map.get("data-item-custom1-value") || "";
+          };
+          syncDataset();
+          return {
+            disabled: false,
+            hidden: false,
+            dataset,
+            getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+            setAttribute: (k, v) => {
+              map.set(k, String(v));
+              syncDataset();
+            }
+          };
+        }
+
+        // 1. Negative delta (Frankincense Salve: 2 oz = $20, 1 oz = $14 -> 3000c to 2400c)
+        const salveBtn = makeBuyBtn({
+          "data-item-price": "20.00",
+          "data-item-custom1-options": "2 oz[+0.00]|1 oz[-6.00]",
+          "data-item-custom1-value": "2 oz"
+        });
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: (sel) => (sel === ".pdp-actions" ? actionsEl : null),
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? salveBtn : null
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        let currentQty = 1;
+        let currentVariantLabel = "2 oz";
+        const salveOpts = {
+          pk: "pk_test_pdp_deltas",
+          mountEl,
+          buyNowBtn: salveBtn,
+          fallbackEl,
+          readBuyNowItem: () => ({
+            id: "frankincense-salve",
+            qty: currentQty,
+            variantLabel: currentVariantLabel
+          })
+        };
+
+        freshClient.watchPdp(salveOpts);
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "mounted once for 2 oz salve");
+        assert.strictEqual(createdAmounts[0], 3000, "2 oz ($20) + $10 shipping = 3000 cents");
+
+        const pdpObs = observedConfigs.find((o) => o.target === actionsEl);
+        assert(pdpObs, "watchPdp observes .pdp-actions");
+        assert(
+          pdpObs.cfg.attributeFilter.includes("data-item-custom1-options"),
+          "watchPdp attributeFilter includes 'data-item-custom1-options'"
+        );
+
+        // Switch to 1 oz (-6.00 delta) -> updates in place to 2400 cents without remounting
+        salveBtn.setAttribute("data-item-custom1-value", "1 oz");
+        currentVariantLabel = "1 oz";
+        pdpObs.cb();
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(mountCount, 1, "no remount on negative-delta variant switch");
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2400,
+          "1 oz ($14) + $10 shipping = 2400 cents"
+        );
+
+        // Fallback to data-item-custom1-value when item.variantLabel is omitted
+        salveBtn.setAttribute("data-item-custom1-value", "2 oz");
+        currentVariantLabel = "";
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3000,
+          "reads data-item-custom1-value when item.variantLabel is omitted"
+        );
+
+        // 2. Positive delta crossing 4000-cent free-shipping threshold (Backroad Soak: 10 oz $10, 24 oz $18)
+        salveBtn.setAttribute("data-item-price", "10.00");
+        salveBtn.setAttribute("data-item-custom1-options", "10 oz[+0.00]|24 oz[+8.00]");
+        salveBtn.setAttribute("data-item-custom1-value", "24 oz");
+        currentVariantLabel = "24 oz";
+        currentQty = 1;
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2800,
+          "1 x 24 oz ($18) + $10 shipping = 2800 cents"
+        );
+        let clickResolve = null;
+        listeners.click({
+          resolve: (r) => {
+            clickResolve = r;
+          }
+        });
+        assert.strictEqual(
+          clickResolve.shippingRates[0].id,
+          "standard-shipping",
+          "1 x 24 oz uses standard shipping"
+        );
+        assert.strictEqual(clickResolve.shippingRates[0].amount, 1000);
+
+        // Increase qty to 3 -> 3 x $18 = $54 (>= $40 threshold -> Free shipping, 5400 cents)
+        currentQty = 3;
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          5400,
+          "3 x 24 oz ($54) crosses free-shipping threshold -> 5400 cents"
+        );
+        clickResolve = null;
+        listeners.click({
+          resolve: (r) => {
+            clickResolve = r;
+          }
+        });
+        assert.strictEqual(
+          clickResolve.shippingRates[0].id,
+          "free-shipping",
+          "3 x 24 oz resolves free-shipping rate"
+        );
+        assert.strictEqual(clickResolve.shippingRates[0].amount, 0);
+
+        // 3. Missing or malformed data-item-custom1-options keeps base data-item-price
+        currentQty = 1;
+        salveBtn.setAttribute("data-item-price", "22.00");
+        salveBtn.setAttribute("data-item-custom1-options", "malformed-option|broken[abc]");
+        salveBtn.setAttribute("data-item-custom1-value", "broken");
+        currentVariantLabel = "broken";
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3200,
+          "malformed options return 0 delta -> 2200 + 1000 shipping = 3200 cents"
+        );
+
+        salveBtn.setAttribute("data-item-custom1-options", "");
+        await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3200,
+          "missing options keep 3200 cents"
+        );
+
+        // 4. Zero-floor clamping: negative delta exceeding basePrice clamps to 0 and unmounts (< 50 cents)
+        salveBtn.setAttribute("data-item-price", "10.00");
+        salveBtn.setAttribute("data-item-custom1-options", "Regular[+0.00]|Promo[-15.00]");
+        salveBtn.setAttribute("data-item-custom1-value", "Promo");
+        currentVariantLabel = "Promo";
+        const clampedRes = await freshClient.syncPdp(salveOpts);
+        assert.strictEqual(clampedRes.mounted, false, "unmounts when clamped effective price is 0");
+        assert.strictEqual(unmountCount, 1, "called element.unmount() on zero-floor clamp");
+        assert.strictEqual(mountEl.hidden, true, "hides mountEl when clamped below 50 cents");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Express Checkout payment_intent.succeeded gift order emails valid pi_... gift-note link without TypeError",
+    async () => {
+      const origFetch = global.fetch;
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const giftNoteMod = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/gift-note.js")).href
+      );
+      const piId = "pi_test_express_gift_e2e";
+      const secret = "test-magic-link-secret-long-enough";
+      const sent = [];
+
+      const piObj = {
+        id: piId,
+        status: "succeeded",
+        amount: 2500,
+        amount_received: 2500,
+        currency: "usd",
+        created: 1700000000,
+        receipt_email: "gifter@example.com",
+        shipping: {
+          name: "Taylor Gifter",
+          address: { city: "Landrum", state: "SC", country: "US" }
+        },
+        metadata: {
+          yl_checkout_flow: "express",
+          yl_has_physical: "true",
+          is_gift_order: "true",
+          gift_message: "With love from Landrum!",
+          yl_items: JSON.stringify([{ id: sampleProduct.id, n: sampleProduct.name, q: 1, a: 2500 }])
+        }
+      };
+
+      try {
+        global.fetch = async (url, init) => {
+          const u = String(url);
+          if (u.includes("api.resend.com")) {
+            sent.push({
+              body: JSON.parse((init && init.body) || "{}"),
+              headers: (init && init.headers) || {}
+            });
+            return { ok: true, status: 200, json: async () => ({ id: "em_gift_1" }) };
+          }
+          if (u.includes(`/payment_intents/${piId}`)) {
+            return { ok: true, status: 200, json: async () => piObj };
+          }
+          return { ok: false, status: 404, json: async () => ({}) };
+        };
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          MAGIC_LINK_SECRET: secret,
+          ORDER_NOTIFY_EMAIL: "savanna@example.com",
+          RESEND_API_KEY: "re_test_gift"
+        };
+        const out = await webhookModLocal.processStripeEvent(
+          { id: "evt_pi_gift_1", type: "payment_intent.succeeded", data: { object: piObj } },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          out.giftNote && out.giftNote.emailed,
+          "savanna@example.com",
+          "webhook emailed gift-note link for Express Checkout gift order"
+        );
+        const giftMail = sent.find(
+          (m) => m.headers["Idempotency-Key"] === `gift-note-email-${piId}`
+        );
+        assert.ok(giftMail, "Resend received gift-note email for pi_...");
+        const linkMatch = /https:\/\/[^\s"<]+\/api\/gift-note\?session_id=[^\s"<]+/.exec(
+          giftMail.body.text
+        );
+        assert.ok(linkMatch, "gift-note email contains signed /api/gift-note link");
+
+        const printRes = await giftNoteMod.handleGiftNote(new Request(linkMatch[0]), {
+          MAGIC_LINK_SECRET: secret,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          fetchImpl: global.fetch
+        });
+        assert.strictEqual(
+          printRes.status,
+          200,
+          "handleGiftNote renders 200 for signed pi_... link"
+        );
+        const html = await printRes.text();
+        assert.ok(html.includes("With love from Landrum!"), "rendered gift note contains message");
+        assert.ok(
+          html.includes("&mdash; Taylor"),
+          "rendered gift note signs with buyer first name"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
 
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);

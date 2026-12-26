@@ -179,17 +179,46 @@ var productsById = {
   "miracle-balm": { id: "miracle-balm", name: "Y'allternative Miracle Balm", category: "salves" }
 };
 
-// 1. formatReviewDate
-assert.strictEqual(main.formatReviewDate("2026-06-16"), "Jun 2026", "Formats ISO date to Mon Year");
-assert.strictEqual(main.formatReviewDate("2026-03-05"), "Mar 2026", "Formats Mar date correctly");
-assert.strictEqual(
-  main.formatReviewDate("invalid-date"),
+// 1. formatReviewDate (all 12 months + invalid inputs)
+var expectedMonths = [
+  ["2026-01-15", "Jan 2026"],
+  ["2026-02-15", "Feb 2026"],
+  ["2026-03-05", "Mar 2026"],
+  ["2026-04-10", "Apr 2026"],
+  ["2026-05-20", "May 2026"],
+  ["2026-06-16", "Jun 2026"],
+  ["2026-07-04", "Jul 2026"],
+  ["2026-08-31", "Aug 2026"],
+  ["2026-09-08", "Sep 2026"],
+  ["2026-10-31", "Oct 2026"],
+  ["2026-11-01", "Nov 2026"],
+  ["2026-12-25", "Dec 2026"],
+  ["2024-02-29", "Feb 2024"]
+];
+expectedMonths.forEach(function (pair) {
+  assert.strictEqual(
+    main.formatReviewDate(pair[0]),
+    pair[1],
+    "Formats " + pair[0] + " as " + pair[1]
+  );
+});
+[
+  "invalid-date",
   "",
-  "Returns empty string for invalid date"
-);
-assert.strictEqual(main.formatReviewDate(""), "", "Returns empty string for empty input");
-assert.strictEqual(main.formatReviewDate(null), "", "Returns empty string for null input");
-console.log("  ✓ formatReviewDate parses valid ISO dates and handles invalid inputs gracefully");
+  null,
+  undefined,
+  "2026-00-10",
+  "2026-13-01",
+  "2026-02-29",
+  "2026-04-31"
+].forEach(function (bad) {
+  assert.strictEqual(
+    main.formatReviewDate(bad),
+    "",
+    "Returns empty string for invalid input " + JSON.stringify(bad)
+  );
+});
+console.log("  ✓ formatReviewDate parses all 12 months and rejects invalid inputs gracefully");
 
 // 2. filterReviews - all ratings, empty query
 var allRes = main.filterReviews(filterSet, "", "all", productsById);
@@ -467,6 +496,92 @@ assert.ok(
 );
 console.log("  ✓ validateReviewPhotos enforces count, MIME, empty, 4 MB, and 10 MB rules");
 
+// 10e-2. formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData
+assert.strictEqual(main.formatReviewPhotoSize(0), "0 MB", "0 bytes formats as 0 MB");
+assert.strictEqual(main.formatReviewPhotoSize(500), "1 KB", "Small byte counts round up to 1 KB");
+assert.strictEqual(
+  main.formatReviewPhotoSize(512 * 1024),
+  "512 KB",
+  "Sub-megabyte files format in KB"
+);
+assert.strictEqual(
+  main.formatReviewPhotoSize(1.8 * 1024 * 1024),
+  "1.8 MB",
+  "Megabyte files format to 1 decimal place"
+);
+
+var photoA = { name: "bath-soak-jar.jpg", type: "image/jpeg", size: 1.8 * 1024 * 1024 };
+var photoB = { name: "backroad-label.png", type: "image/png", size: 1.3 * 1024 * 1024 };
+var photoC = { name: "extra-jar.webp", type: "image/webp", size: 500 * 1024 };
+var photoD = { name: "fourth.jpg", type: "image/jpeg", size: 500 * 1024 };
+var badPdf = { name: "receipt.pdf", type: "application/pdf", size: 200 * 1024 };
+var hugeImg = { name: "huge.jpg", type: "image/jpeg", size: 6 * 1024 * 1024 };
+var emptyImg = { name: "empty.png", type: "image/png", size: 0 };
+
+var m1 = main.mergeReviewPhotos([], [photoA]);
+assert.strictEqual(m1.files.length, 1, "First pick adds 1 photo");
+assert.strictEqual(m1.added.length, 1, "First pick reports 1 added");
+assert.strictEqual(m1.error, "", "Valid first pick returns no error");
+
+var m2 = main.mergeReviewPhotos(m1.files, [photoB]);
+assert.strictEqual(m2.files.length, 2, "Second pick appends without overwriting first");
+assert.strictEqual(m2.files[0], photoA, "First photo remains intact");
+assert.strictEqual(m2.files[1], photoB, "Second photo is appended");
+assert.strictEqual(m2.error, "", "Valid second pick returns no error");
+
+var mBad = main.mergeReviewPhotos(m2.files, [badPdf]);
+assert.strictEqual(mBad.files.length, 2, "Unsupported MIME rejected without clearing valid picks");
+assert.strictEqual(mBad.added.length, 0, "Unsupported MIME adds nothing");
+assert.ok(mBad.error.indexOf("JPEG, PNG, or WebP") !== -1, "Unsupported MIME returns format error");
+
+var mHuge = main.mergeReviewPhotos(m2.files, [hugeImg, photoC]);
+assert.strictEqual(mHuge.files.length, 3, "Valid photo in same batch is kept while >4MB rejected");
+assert.strictEqual(mHuge.added.length, 1, "Only valid photo reported as added");
+assert.ok(mHuge.error.indexOf("4 MB") !== -1, "Oversized photo returns 4 MB error");
+
+var mEmpty = main.mergeReviewPhotos(m2.files, [emptyImg]);
+assert.strictEqual(mEmpty.files.length, 2, "Empty file rejected without clearing valid picks");
+assert.ok(mEmpty.error.indexOf("empty") !== -1, "Empty file returns empty error");
+
+var mFourth = main.mergeReviewPhotos([photoA, photoB, photoC], [photoD]);
+assert.strictEqual(mFourth.files.length, 3, "4th photo rejected while keeping 3 valid picks");
+assert.ok(mFourth.error.indexOf("up to 3 photos") !== -1, "4th photo returns max-count error");
+
+var mTotal = main.mergeReviewPhotos(
+  [
+    { name: "big1.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 },
+    { name: "big2.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 }
+  ],
+  [{ name: "big3.jpg", type: "image/jpeg", size: 3 * 1024 * 1024 }]
+);
+assert.strictEqual(mTotal.files.length, 2, "Total >10 MB rejected while keeping existing picks");
+assert.ok(mTotal.error.indexOf("10 MB") !== -1, "Total >10 MB returns total-size error");
+
+var savedFormData = global.FormData;
+var mockFdEntries = [];
+global.FormData = function MockFormData() {
+  this._entries = [["photos", "stale-raw-input"]];
+  this.delete = function (key) {
+    this._entries = this._entries.filter(function (pair) {
+      return pair[0] !== key;
+    });
+  };
+  this.append = function (key, val) {
+    this._entries.push([key, val]);
+  };
+  mockFdEntries = this._entries;
+};
+var builtFd = main.buildReviewFormData({}, [photoA, photoB]);
+global.FormData = savedFormData;
+assert.strictEqual(builtFd._entries.length, 2, "buildReviewFormData replaces raw photos entry");
+assert.strictEqual(builtFd._entries[0][0], "photos", "First managed entry uses key 'photos'");
+assert.strictEqual(builtFd._entries[0][1], photoA, "First managed file is appended");
+assert.strictEqual(builtFd._entries[1][1], photoB, "Second managed file is appended");
+void mockFdEntries;
+console.log(
+  "  ✓ formatReviewPhotoSize, mergeReviewPhotos, and buildReviewFormData handle incremental selection and FormData"
+);
+
 // 10f. renderReviewCardHtml - optional customer photos & backward compatibility
 var reviewNoPhotosHtml = main.renderReviewCardHtml(
   { name: "NoPic", rating: 5, text: "Great stuff" },
@@ -545,5 +660,322 @@ builtReviews.forEach(function (r, idx) {
 console.log(
   "  ✓ site-reviews.json passes schema assertions (all " + liveReviews.length + " reviews)"
 );
+
+// 12. filterReviews - productId, photosOnly, and sortBy options
+var sortFixtures = [
+  {
+    id: "s-1",
+    productId: "sleep-salve",
+    name: "Alpha",
+    rating: 4,
+    text: "Nice",
+    date: "2026-09-01"
+  },
+  {
+    id: "s-2",
+    productId: "sleep-salve",
+    name: "Beta",
+    rating: 5,
+    text: "Great",
+    date: "2026-05-01",
+    photos: ["/assets/img/sleep-salve.jpg"]
+  },
+  {
+    id: "s-3",
+    productId: "bug-spray",
+    name: "Gamma",
+    rating: 2,
+    text: "Too strong",
+    date: "2026-10-01"
+  }
+];
+
+var byProd = main.filterReviews(sortFixtures, "", "all", productsById, {
+  productId: "sleep-salve"
+});
+assert.strictEqual(byProd.length, 2, "productId filter scopes to sleep-salve");
+assert.ok(
+  byProd.every(function (r) {
+    return r.productId === "sleep-salve";
+  })
+);
+
+var withPhotosOnly = main.filterReviews(sortFixtures, "", "all", productsById, {
+  photosOnly: true
+});
+assert.strictEqual(withPhotosOnly.length, 1, "photosOnly filter returns only reviews with photos");
+assert.strictEqual(withPhotosOnly[0].id, "s-2");
+
+var newestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "newest" });
+assert.deepStrictEqual(
+  newestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'newest' orders by date descending"
+);
+
+var highestSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "highest"
+});
+assert.deepStrictEqual(
+  highestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-2", "s-1", "s-3"],
+  "sortBy 'highest' orders by rating descending"
+);
+
+var lowestSorted = main.filterReviews(sortFixtures, "", "all", productsById, { sortBy: "lowest" });
+assert.deepStrictEqual(
+  lowestSorted.map(function (r) {
+    return r.id;
+  }),
+  ["s-3", "s-1", "s-2"],
+  "sortBy 'lowest' orders by rating ascending"
+);
+
+var photosFirstSorted = main.filterReviews(sortFixtures, "", "all", productsById, {
+  sortBy: "photos"
+});
+assert.strictEqual(
+  photosFirstSorted[0].id,
+  "s-2",
+  "sortBy 'photos' places reviews with photos first"
+);
+console.log("  ✓ filterReviews supports productId, photosOnly, and all 4 sort orders");
+
+// 13. renderReviewCardHtml PDP mode omits product link and appends 'posted on Etsy'
+var pdpCardHtml = main.renderReviewCardHtml(
+  {
+    id: "pdp-1",
+    name: "Cassie (Etsy)",
+    rating: 5,
+    text: "Helped my hands.",
+    date: "2026-09-08",
+    verifiedBuyer: true,
+    ownerReply: "So happy to hear it!"
+  },
+  { id: "frankincense-salve", name: "Frankincense Salve" },
+  { isPdp: true }
+);
+assert.strictEqual(
+  pdpCardHtml.indexOf("review-product-link"),
+  -1,
+  "PDP review card omits redundant product link"
+);
+assert.ok(
+  pdpCardHtml.indexOf("posted on Etsy") !== -1,
+  "PDP review card appends 'posted on Etsy' for Etsy reviewers"
+);
+assert.ok(
+  pdpCardHtml.indexOf("Reply from Savanna") !== -1 &&
+    pdpCardHtml.indexOf("So happy to hear it!") !== -1,
+  "PDP review card renders ownerReply block"
+);
+console.log("  ✓ renderReviewCardHtml PDP mode formats byline and ownerReply cleanly");
+
+// 14. Generated product pages render all 4 owner replies, star distribution bars, controls, and reviews-engine.js
+var pdpReplyTargets = [
+  { file: "products/frankincense-salve.html", expectedReplies: 2 },
+  { file: "products/hand-scrub.html", expectedReplies: 1 },
+  { file: "products/bug-spray.html", expectedReplies: 1 }
+];
+pdpReplyTargets.forEach(function (t) {
+  var html = fs.readFileSync(path.join(__dirname, "..", t.file), "utf8");
+  var replyMatches = html.match(/class="review-owner-reply"/g) || [];
+  assert.strictEqual(
+    replyMatches.length,
+    t.expectedReplies,
+    t.file + " renders " + t.expectedReplies + " ownerReply block(s)"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewsDistribution"') !== -1 &&
+      html.indexOf('class="review-distribution"') !== -1,
+    t.file + " pre-renders the 5-to-1 star distribution bar"
+  );
+  assert.ok(
+    html.indexOf('id="pdpReviewSort"') !== -1 &&
+      html.indexOf('data-photo-filter="true"') !== -1 &&
+      html.indexOf('id="pdpReviewsCountBanner"') !== -1,
+    t.file + " pre-renders PDP sort, photo filter, and count banner controls"
+  );
+  var engineIdx = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>');
+  var mainIdx = html.indexOf('/assets/js/main.js?v=2.0" defer>');
+  assert.ok(
+    engineIdx !== -1 && mainIdx !== -1 && engineIdx < mainIdx,
+    t.file + " loads reviews-engine.js with defer before main.js"
+  );
+});
+console.log(
+  "  ✓ Generated PDPs render all 4 owner replies, star distribution bars, controls, and reviews-engine.js"
+);
+
+// 15. initReviewsEngine static hydration & fallback
+(function testStaticHydration() {
+  var makeEngine = require("../assets/js/reviews-engine.js");
+  var sampleReviews = [
+    { id: "r1", name: "Alex", rating: 5, text: "Great salve", date: "2026-06-01" },
+    { id: "r2", name: "Sam", rating: 4, text: "Nice scent", date: "2026-05-01" }
+  ];
+
+  function buildHarness(staticCardCount, matchingDist) {
+    var gridInnerWrites = 0;
+    var distInnerWrites = 0;
+    var revealCalls = 0;
+    var bannerText = "";
+    var listeners = {};
+
+    var grid = createMockElement("div");
+    var staticCards = [];
+    for (var i = 0; i < staticCardCount; i++) {
+      var c = createMockElement("div");
+      c.parentNode = grid;
+      staticCards.push(c);
+    }
+    grid.querySelectorAll = function (sel) {
+      return sel === ".review-card" ? staticCards : [];
+    };
+    var gridHtml = "STATIC_MARKUP";
+    Object.defineProperty(grid, "innerHTML", {
+      get: function () {
+        return gridHtml;
+      },
+      set: function (v) {
+        gridInnerWrites++;
+        gridHtml = v;
+      }
+    });
+
+    var dist = createMockElement("div");
+    var distInner = createMockElement("div");
+    distInner.setAttribute(
+      "aria-label",
+      matchingDist
+        ? "Rating breakdown out of 2 reviews: 1 5-star, 1 4-star, 0 3-star, 0 2-star, 0 1-star"
+        : "Rating breakdown out of 1 review: 1 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"
+    );
+    dist.querySelector = function (sel) {
+      return sel === ".review-distribution" ? distInner : null;
+    };
+    var distHtmlVal = "STATIC_DIST";
+    Object.defineProperty(dist, "innerHTML", {
+      get: function () {
+        return distHtmlVal;
+      },
+      set: function (v) {
+        distInnerWrites++;
+        distHtmlVal = v;
+      }
+    });
+
+    var searchInput = createMockElement("input");
+    searchInput.value = "";
+    searchInput.addEventListener = function (ev, fn) {
+      listeners["search:" + ev] = fn;
+    };
+    var banner = createMockElement("div");
+    var emptyState = createMockElement("div");
+    var elements = {
+      reviewsGrid: grid,
+      reviewsDistribution: dist,
+      reviewSearchInput: searchInput,
+      reviewsCountBanner: banner,
+      reviewsEmptyState: emptyState
+    };
+
+    var prevReviews = global.window.YL_SITE_REVIEWS;
+    var prevProds = global.window.YL_PRODUCTS;
+    global.window.YL_SITE_REVIEWS = sampleReviews;
+    global.window.YL_PRODUCTS = { products: [] };
+    try {
+      var eng = makeEngine({
+        byId: function (id) {
+          return elements[id] || null;
+        },
+        qs: function () {
+          return null;
+        },
+        attrEsc: function (s) {
+          return String(s == null ? "" : s);
+        },
+        rootAbsLink: function (p) {
+          return "/" + p;
+        },
+        i18nVarsAttr: function (v) {
+          return JSON.stringify(v);
+        },
+        setTpl: function (el, text) {
+          bannerText = text;
+          el.textContent = text;
+        },
+        wireReveal: function () {
+          revealCalls++;
+        },
+        focusElementFallback: function () {}
+      });
+      eng.initReviewsEngine();
+    } finally {
+      global.window.YL_SITE_REVIEWS = prevReviews;
+      global.window.YL_PRODUCTS = prevProds;
+    }
+    return {
+      getGridWrites: function () {
+        return gridInnerWrites;
+      },
+      getDistWrites: function () {
+        return distInnerWrites;
+      },
+      getRevealCalls: function () {
+        return revealCalls;
+      },
+      getBannerText: function () {
+        return bannerText;
+      },
+      triggerSearch: function (q) {
+        searchInput.value = q;
+        listeners["search:input"]();
+      }
+    };
+  }
+
+  // Hydrate when static count & distribution match
+  var hydrated = buildHarness(2, true);
+  assert.strictEqual(hydrated.getGridWrites(), 0, "Hydration preserves #reviewsGrid innerHTML");
+  assert.strictEqual(
+    hydrated.getDistWrites(),
+    0,
+    "Hydration preserves #reviewsDistribution innerHTML"
+  );
+  assert.strictEqual(hydrated.getRevealCalls(), 1, "Hydration still wires reveal");
+  assert.strictEqual(
+    hydrated.getBannerText(),
+    "Showing 2 reviews",
+    "Hydration updates #reviewsCountBanner"
+  );
+  hydrated.triggerSearch("salve");
+  assert.strictEqual(hydrated.getGridWrites(), 1, "Search event triggers client render");
+  assert.strictEqual(
+    hydrated.getBannerText(),
+    'Showing 1 review matching "salve"',
+    "Search updates count banner accurately"
+  );
+
+  // Fallback when static card count or distribution is out of sync
+  var fallback = buildHarness(1, false);
+  assert.strictEqual(
+    fallback.getGridWrites(),
+    1,
+    "Mismatched card count falls back to client render"
+  );
+  assert.strictEqual(
+    fallback.getDistWrites(),
+    1,
+    "Out-of-sync distribution falls back to client render"
+  );
+  console.log(
+    "  ✓ initReviewsEngine hydrates matching static markup and falls back when out of sync"
+  );
+})();
 
 console.log("\nAll reviews-engine unit tests passed successfully!");

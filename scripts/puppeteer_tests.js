@@ -197,25 +197,7 @@ function createStaticServer(port = 8082) {
     if (emailInput) {
       await emailInput.type("test@example.com");
 
-      /* The expected endpoint is whatever site.kitFormAction is configured to,
-         read from the same JSON the build renders the form from -- not a
-         literal pasted here. This assertion used to hardcode the
-         YOUR_KIT_FORM_ACTION_URL placeholder, which meant it only passed
-         while the newsletter was unconfigured: connecting Kit for real, the
-         thing we actually want, turned the check red. A test that goes green
-         only on the broken state is worse than no test, because it argues
-         against fixing the bug. */
-      const kitAction = (
-        JSON.parse(fs.readFileSync(path.join(__dirname, "..", "assets/data/content.json"), "utf8"))
-          .site || {}
-      ).kitFormAction;
-
-      if (!kitAction) {
-        console.log(
-          "❌ site.kitFormAction missing from content.json -- nothing to assert against."
-        );
-        exitCode = 1;
-      }
+      const expectedAction = "/api/newsletter-signup";
 
       let intercepted = false;
       let postedTo = null;
@@ -224,7 +206,7 @@ function createStaticServer(port = 8082) {
         if (req.isInterceptResolutionHandled()) return;
         if (req.method() === "POST") {
           postedTo = req.url();
-          if (kitAction && req.url().startsWith(kitAction)) intercepted = true;
+          if (req.url().includes(expectedAction)) intercepted = true;
           req.abort();
         } else {
           req.continue();
@@ -236,13 +218,15 @@ function createStaticServer(port = 8082) {
       await new Promise((r) => setTimeout(r, 1000));
 
       if (intercepted) {
-        console.log("✅ Newsletter form posts to the configured Kit endpoint (" + kitAction + ").");
+        console.log(
+          "✅ Newsletter form posts to first-party Worker proxy (" + expectedAction + ")."
+        );
       } else if (postedTo) {
         console.log(
-          "❌ Newsletter form posted to " + postedTo + " but content.json says " + kitAction + "."
+          "❌ Newsletter form posted to " + postedTo + " instead of " + expectedAction + "."
         );
         exitCode = 1;
-      } else if (kitAction) {
+      } else {
         console.log("❌ Newsletter form issued no POST at all.");
         exitCode = 1;
       }
@@ -363,7 +347,7 @@ function createStaticServer(port = 8082) {
         upcoming: [],
         hero: "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC",
         spans: { days: false, hours: false, minutes: false },
-        banner: "Check back soon for upcoming market appearances!"
+        bannerHidden: true
       }
     ];
     for (const state of tickerStates) {
@@ -415,8 +399,12 @@ function createStaticServer(port = 8082) {
           .catch(() => null);
 
         await tickerPage.goto(`${url}/events.html`, { waitUntil: "networkidle2" });
-        const bannerText = await tickerPage
-          .$eval("#eventsCountdownBanner", (el) => el.textContent.replace(/\s+/g, " ").trim())
+        const bannerInfo = await tickerPage
+          .$eval("#eventsCountdownBanner", (el) => ({
+            text: el.textContent.replace(/\s+/g, " ").trim(),
+            hidden: el.hidden === true,
+            height: Math.round(el.getBoundingClientRect().height)
+          }))
           .catch(() => null);
 
         const problems = [];
@@ -440,17 +428,27 @@ function createStaticServer(port = 8082) {
             }
           }
         }
-        if (bannerText === null) {
+        if (bannerInfo === null) {
           problems.push("#eventsCountdownBanner missing on events.html");
-        } else if (!bannerText.includes(state.banner)) {
-          problems.push(`banner read "${bannerText}", expected it to contain "${state.banner}"`);
+        } else if (state.bannerHidden) {
+          if (!bannerInfo.hidden || bannerInfo.height !== 0 || bannerInfo.text !== "") {
+            problems.push(
+              `expected #eventsCountdownBanner hidden with 0 height (got hidden=${bannerInfo.hidden}, height=${bannerInfo.height}, text="${bannerInfo.text}")`
+            );
+          }
+        } else if (!bannerInfo.text.includes(state.banner)) {
+          problems.push(
+            `banner read "${bannerInfo.text}", expected it to contain "${state.banner}"`
+          );
         }
 
         if (problems.length) {
           console.log(`❌ Countdown ticker, ${state.label}: ${problems.join("; ")}.`);
           exitCode = 1;
         } else {
-          console.log(`✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.banner}".`);
+          console.log(
+            `✅ Countdown ticker, ${state.label}: "${hero.text}" / "${state.bannerHidden ? "hidden" : state.banner}".`
+          );
         }
       } finally {
         await context.close();
@@ -1927,23 +1925,27 @@ function createStaticServer(port = 8082) {
         const click = await pdp.evaluate(async () => {
           const modal = document.querySelector("#lightboxRitualWrap #modalRitualSection");
           const page = document.getElementById("pdpRitualSection");
-          const labels = modal.querySelectorAll("label.pdp-ritual-item");
-          const label = Array.from(labels).find((l) => {
-            const cb = l.querySelector(".pdp-ritual-checkbox");
+          const tiles = modal.querySelectorAll(".pdp-ritual-item");
+          const tile = Array.from(tiles).find((t) => {
+            const cb = t.querySelector(".pdp-ritual-checkbox");
             return cb && !cb.disabled;
           });
-          if (!label) return { missing: true };
-          const own = label.querySelector(".pdp-ritual-checkbox");
-          const pid = label.getAttribute("data-product-id");
+          if (!tile) return { missing: true };
+          const own = tile.querySelector(".pdp-ritual-checkbox");
+          const pid = tile.getAttribute("data-product-id");
           const pageRow = page.querySelector('.pdp-ritual-item[data-product-id="' + pid + '"]');
           const pageBox = pageRow && pageRow.querySelector(".pdp-ritual-checkbox");
           const total = () => modal.querySelector(".pdp-ritual-total-price").textContent.trim();
           const before = { own: own.checked, page: pageBox && pageBox.checked, total: total() };
-          (label.querySelector(".pdp-ritual-item-name") || label).click();
+          const nameEl = tile.querySelector(".pdp-ritual-item-name");
+          if (nameEl) nameEl.click();
+          const afterNameClick = own.checked;
+          own.click();
           await new Promise((r) => setTimeout(r, 200));
           return {
             pid,
             before,
+            afterNameClick,
             after: { own: own.checked, page: pageBox && pageBox.checked, total: total() },
             pageBoxFound: !!pageBox
           };
@@ -1952,15 +1954,16 @@ function createStaticServer(port = 8082) {
           !click.missing &&
           click.pageBoxFound &&
           click.before.own === true &&
+          click.afterNameClick === true &&
           click.after.own === false &&
           click.after.page === click.before.page &&
           click.after.total !== click.before.total
         ) {
           console.log(
-            `✅ Lightbox label toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); the page's box is untouched.`
+            `✅ Lightbox checkbox toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); name click and page box are untouched.`
           );
         } else {
-          console.log("❌ Lightbox ritual label toggled the wrong checkbox:", click);
+          console.log("❌ Lightbox ritual checkbox interaction failed:", click);
           exitCode = 1;
         }
       } catch (e) {

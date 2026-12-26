@@ -1,0 +1,404 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Unit tests for repository hygiene gates (scripts/qa-check.js --hygiene-only,
+ * scripts/lib/repo-hygiene.js), generated netlify.toml [build] ignore rules, and
+ * .github/ workflow/action pinning and doc-hygiene routing.
+ */
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync, spawnSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
+const EXPECTED_SETUP_NODE_SHA = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+
+let passed = 0;
+let failed = 0;
+
+function ok(label) {
+  passed++;
+  console.log("  ✓ " + label);
+}
+
+function fail(label, detail) {
+  failed++;
+  console.error("  ✗ " + label + (detail ? " -- " + detail : ""));
+}
+
+function assert(cond, label, detail) {
+  if (cond) ok(label);
+  else fail(label, detail);
+}
+
+function git(cwd, args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+}
+
+function makeTempGitRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-hygiene-test-"));
+  git(dir, ["init", "-q"]);
+  git(dir, ["config", "user.email", "test@example.com"]);
+  git(dir, ["config", "user.name", "Test"]);
+  return dir;
+}
+
+function writeFile(dir, rel, content) {
+  const full = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+}
+
+function makeCleanHygieneFixture() {
+  const dir = makeTempGitRepo();
+  writeFile(
+    dir,
+    "package.json",
+    JSON.stringify({ name: "fixture", version: "1.0.0", devDependencies: {} }, null, 2) + "\n"
+  );
+  writeFile(
+    dir,
+    "package-lock.json",
+    JSON.stringify(
+      {
+        name: "fixture",
+        version: "1.0.0",
+        lockfileVersion: 3,
+        packages: { "": { name: "fixture", version: "1.0.0", devDependencies: {} } }
+      },
+      null,
+      2
+    ) + "\n"
+  );
+  writeFile(
+    dir,
+    "README.md",
+    [
+      "# Fixture Repository",
+      "",
+      "This is a clean fixture documentation file with enough text to exceed one hundred characters cleanly.",
+      "",
+      "See [Guide](docs/GUIDE.md#getting-started) and [Local Section](#fixture-repository).",
+      ""
+    ].join("\n")
+  );
+  writeFile(
+    dir,
+    "docs/GUIDE.md",
+    [
+      "# Guide",
+      "",
+      "Detailed documentation guide for the fixture repository exceeding one hundred characters in length.",
+      "",
+      "## Getting Started",
+      "",
+      "Return to [README](../README.md).",
+      ""
+    ].join("\n")
+  );
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "initial clean fixture"]);
+  return dir;
+}
+
+function runHygieneOnly(dir, extraArgs) {
+  const args = [QA_CHECK, "--hygiene-only", "--root", dir].concat(extraArgs || []);
+  return spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    encoding: "utf8"
+  });
+}
+
+function cleanup(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+/* ---------- 1) qa-check.js --hygiene-only fixture tests ---------- */
+console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
+
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    const res = runHygieneOnly(dir);
+    assert(res.status === 0, "clean fixture passes --hygiene-only", res.stdout + res.stderr);
+  } finally {
+    cleanup(dir);
+  }
+}
+
+[
+  { name: ".wrangler/ tracked file", rel: "workers/.wrangler/cache/wrangler-account.json" },
+  { name: "*.tmp tracked file", rel: "scratch/output.tmp" },
+  { name: "*.log tracked file", rel: "debug-run.log" },
+  { name: ".DS_Store tracked file", rel: "assets/.DS_Store" }
+].forEach(({ name, rel }) => {
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(dir, rel, "junk\n");
+    git(dir, ["add", "-f", rel]);
+    const res = runHygieneOnly(dir);
+    assert(
+      res.status === 1 && res.stdout.includes(rel),
+      `fails when fixture tracks ${name} (${rel})`,
+      res.stdout
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(dir, "bun.lock", '{\n  "lockfileVersion": 1\n}\n');
+    git(dir, ["add", "bun.lock"]);
+    const res = runHygieneOnly(dir);
+    assert(
+      res.status === 1 && res.stdout.includes("bun.lock"),
+      "fails when fixture contains bun.lock",
+      res.stdout
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    // Non-image blob above custom 1024-byte cap fails
+    writeFile(dir, "assets/data/oversized.json", "x".repeat(2048));
+    git(dir, ["add", "assets/data/oversized.json"]);
+    const failRes = runHygieneOnly(dir, ["--max-blob-bytes=1024"]);
+    assert(
+      failRes.status === 1 && failRes.stdout.includes("assets/data/oversized.json"),
+      "fails when tracked non-image blob exceeds --max-blob-bytes cap",
+      failRes.stdout
+    );
+
+    // Image blob above cap is exempted
+    git(dir, ["rm", "-f", "-q", "assets/data/oversized.json"]);
+    writeFile(dir, "assets/img/photo.jpg", Buffer.alloc(2048, 0xff));
+    git(dir, ["add", "assets/img/photo.jpg"]);
+    const passRes = runHygieneOnly(dir, ["--max-blob-bytes=1024"]);
+    assert(
+      passRes.status === 0,
+      "allows image blobs above --max-blob-bytes cap",
+      passRes.stdout + passRes.stderr
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(
+      dir,
+      "docs/BROKEN-PATH.md",
+      "# Broken Path Doc\n\n" +
+        "This documentation file has enough body text to pass the length gate and links to [Missing](./does-not-exist.md).\n"
+    );
+    git(dir, ["add", "docs/BROKEN-PATH.md"]);
+    const res = runHygieneOnly(dir);
+    assert(
+      res.status === 1 && res.stdout.includes("does-not-exist.md"),
+      "fails on broken relative Markdown file link",
+      res.stdout
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(
+      dir,
+      "docs/BROKEN-ANCHOR.md",
+      "# Broken Anchor Doc\n\n" +
+        "This documentation file has enough body text to pass the length gate and links to [Bad Anchor](GUIDE.md#no-such-heading).\n"
+    );
+    git(dir, ["add", "docs/BROKEN-ANCHOR.md"]);
+    const res = runHygieneOnly(dir);
+    assert(
+      res.status === 1 && res.stdout.includes("no-such-heading"),
+      "fails on broken relative Markdown heading anchor",
+      res.stdout
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
+/* ---------- 2) netlify.toml [build] ignore command tests ---------- */
+console.log("\n2. netlify.toml [build] ignore command behavior");
+
+{
+  const toml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+  const match = /^\s*ignore\s*=\s*"([^"]+)"/m.exec(toml);
+  assert(Boolean(match), "netlify.toml defines a [build] ignore command");
+  const ignoreCmd = match ? match[1] : "";
+
+  function runIgnoreCmd(dir, cachedRef, commitRef) {
+    return spawnSync("/bin/sh", ["-c", ignoreCmd], {
+      cwd: dir,
+      env: Object.assign({}, process.env, {
+        CACHED_COMMIT_REF: cachedRef,
+        COMMIT_REF: commitRef
+      }),
+      encoding: "utf8"
+    });
+  }
+
+  const dir = makeTempGitRepo();
+  try {
+    writeFile(dir, "index.html", "<!doctype html><h1>Home</h1>\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "base"]);
+    const baseSha = git(dir, ["rev-parse", "HEAD"]).trim();
+
+    // Empty or equal refs MUST exit non-zero (never skip deploy)
+    assert(
+      runIgnoreCmd(dir, "", baseSha).status !== 0,
+      "ignore command exits non-zero when CACHED_COMMIT_REF is empty"
+    );
+    assert(
+      runIgnoreCmd(dir, baseSha, baseSha).status !== 0,
+      "ignore command exits non-zero when CACHED_COMMIT_REF equals COMMIT_REF"
+    );
+
+    const shouldSkipFiles = [
+      ".claude/settings.json",
+      "run-launch-checks.command",
+      "eslint.config.mjs",
+      ".gitignore",
+      ".prettierignore",
+      ".prettierrc.json",
+      ".stylelintrc.json",
+      "README.md",
+      "docs/GUIDE.md"
+    ];
+
+    let prevSha = baseSha;
+    shouldSkipFiles.forEach((rel) => {
+      writeFile(dir, rel, "updated " + rel + "\n");
+      git(dir, ["add", "-f", rel]);
+      git(dir, ["commit", "-q", "-m", "edit " + rel]);
+      const nextSha = git(dir, ["rev-parse", "HEAD"]).trim();
+      const res = runIgnoreCmd(dir, prevSha, nextSha);
+      assert(
+        res.status === 0,
+        `ignore command exits 0 (skips deploy) for withheld file ${rel}`,
+        `exit ${res.status}: ${res.stderr}`
+      );
+      prevSha = nextSha;
+    });
+
+    const shouldDeployFiles = [
+      "products/sleep-salve.md",
+      "journal/small-batch-difference.md",
+      "index.html"
+    ];
+
+    shouldDeployFiles.forEach((rel) => {
+      writeFile(dir, rel, "published " + rel + "\n");
+      git(dir, ["add", "-f", rel]);
+      git(dir, ["commit", "-q", "-m", "edit " + rel]);
+      const nextSha = git(dir, ["rev-parse", "HEAD"]).trim();
+      const res = runIgnoreCmd(dir, prevSha, nextSha);
+      assert(
+        res.status === 1,
+        `ignore command exits 1 (triggers deploy) for published file ${rel}`,
+        `exit ${res.status}: ${res.stderr}`
+      );
+      prevSha = nextSha;
+    });
+  } finally {
+    cleanup(dir);
+  }
+}
+
+/* ---------- 3) .github/ workflow & action hygiene ---------- */
+console.log("\n3. .github/ workflow and action pins & routing");
+
+{
+  const testYml = fs.readFileSync(path.join(ROOT, ".github/workflows/test.yml"), "utf8");
+  const setupSiteYml = fs.readFileSync(
+    path.join(ROOT, ".github/actions/setup-site/action.yml"),
+    "utf8"
+  );
+  const searchEnrichYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/search-enrich.yml"),
+    "utf8"
+  );
+
+  assert(
+    !testYml.includes("paths-ignore"),
+    "test.yml does not use paths-ignore to skip Markdown/docs PRs"
+  );
+  assert(
+    /\n {2}doc-hygiene:[\s\S]*?node scripts\/qa-check\.js --hygiene-only/.test(testYml),
+    "test.yml defines doc-hygiene job running node scripts/qa-check.js --hygiene-only"
+  );
+  const docHygieneBlock = testYml.split(/\n {2}doc-hygiene:/)[1].split(/\n {2}qa:/)[0];
+  assert(
+    !/npm ci|npm install/.test(docHygieneBlock),
+    "doc-hygiene job runs without npm ci / npm install"
+  );
+  assert(
+    /\n {2}qa:\n\s+needs: \[changes\]\n\s+if: github\.ref == 'refs\/heads\/main' \|\| needs\.changes\.outputs\.code == 'true'/.test(
+      testYml
+    ),
+    "qa job is gated on main pushes or non-doc changes"
+  );
+
+  assert(
+    setupSiteYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),
+    "setup-site/action.yml pins actions/setup-node at v7.2.0 SHA"
+  );
+  assert(
+    testYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),
+    "test.yml pins actions/setup-node at v7.2.0 SHA"
+  );
+
+  // Verify no other setup-node SHA exists anywhere in .github/
+  const ghFiles = execFileSync("git", ["ls-files", ".github"], {
+    cwd: ROOT,
+    encoding: "utf8"
+  })
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+
+  ghFiles.forEach((rel) => {
+    const content = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const setupNodePins = content.match(/actions\/setup-node@[0-9a-f]{40}/g) || [];
+    setupNodePins.forEach((pin) => {
+      assert(
+        pin === `actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        `${rel} pins setup-node to v7.2.0 (${pin})`
+      );
+    });
+    assert(!/i18n[- ]bot/i.test(content), `${rel} contains no stale i18n-bot references`);
+  });
+
+  // Also explicitly verify search-enrich.yml has no i18n bot comments
+  assert(
+    !/i18n[- ]bot/i.test(searchEnrichYml),
+    "search-enrich.yml contains no stale i18n-bot comments"
+  );
+}
+
+console.log("\n" + "=".repeat(50));
+console.log(`${passed} passed, ${failed} failed.`);
+if (failed > 0) process.exit(1);

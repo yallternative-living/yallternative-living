@@ -22,6 +22,7 @@
   var controllers = {};
   var mountSeq = {};
   var pdpObserver = null;
+  var lastPdpOpts = null;
   var themeObserver = null;
   var themeObservedEl = null;
   var lastTheme = null;
@@ -105,8 +106,10 @@
   function setLoadingState(mountEl, fallbackEl) {
     if (mountEl) {
       mountEl.hidden = false;
+      mountEl.inert = true;
       if (typeof mountEl.setAttribute === "function") {
         mountEl.setAttribute("data-express-loading", "true");
+        mountEl.setAttribute("aria-hidden", "true");
       }
     }
     if (fallbackEl) fallbackEl.hidden = false;
@@ -114,8 +117,10 @@
 
   function setFallbackState(mountEl, fallbackEl, showExpress) {
     if (mountEl) {
+      mountEl.inert = false;
       if (typeof mountEl.removeAttribute === "function") {
         mountEl.removeAttribute("data-express-loading");
+        mountEl.removeAttribute("aria-hidden");
       }
       mountEl.hidden = !showExpress;
     }
@@ -157,6 +162,19 @@
         amount: free ? 0 : 1000
       }
     ];
+  }
+
+  function deltaForLabel(optionsStr, label) {
+    if (!optionsStr || !label) return 0;
+    var parts = String(optionsStr).split("|");
+    for (var i = 0; i < parts.length; i++) {
+      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
+      if (m && m[1] === label) {
+        var val = parseFloat(m[3]) || 0;
+        return m[2] === "-" ? -val : val;
+      }
+    }
+    return 0;
   }
 
   /**
@@ -480,7 +498,10 @@
    * #pdpBuyNow's variant, price, quantity, and stock state.
    */
   function syncPdp(opts) {
-    opts = opts || {};
+    if (!opts) {
+      if (!lastPdpOpts) return Promise.resolve({ mounted: false });
+      opts = lastPdpOpts;
+    }
     var mountEl =
       opts.mountEl ||
       (typeof document !== "undefined" && document.getElementById("pdpExpressCheckout"));
@@ -511,18 +532,40 @@
       return Promise.resolve({ mounted: false });
     }
 
-    var unitPrice = parseFloat(
+    var basePrice = parseFloat(
       (buyBtn.dataset && buyBtn.dataset.itemPrice) ||
         (buyBtn.getAttribute && buyBtn.getAttribute("data-item-price")) ||
         "0"
     );
+    var optionsStr =
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Options) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-options")) ||
+      "";
+    var variantLabel =
+      item.variantLabel ||
+      (buyBtn.dataset && buyBtn.dataset.itemCustom1Value) ||
+      (buyBtn.getAttribute && buyBtn.getAttribute("data-item-custom1-value")) ||
+      "";
+    var delta = deltaForLabel(optionsStr, variantLabel);
+    var effectiveUnitPrice = Math.max(0, (isFinite(basePrice) ? basePrice : 0) + delta);
     var qty = Math.max(1, Number(item.qty) || 1);
-    var subtotalCents = Math.round((isFinite(unitPrice) ? unitPrice : 0) * 100) * qty;
+    var subtotalCents = Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
-      item.id === "yallternative-gift-card" || String(item.id).indexOf("workshop-") === 0;
+      item.id === "yallternative-gift-card" ||
+      String(item.id).indexOf("workshop-") === 0 ||
+      String(item.id).indexOf("ticket-") === 0;
+    var isPickup =
+      typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
+    if (isPickup && !isDigital) {
+      unmount("pdp");
+      setFallbackState(mountEl, fallbackEl, false);
+      return Promise.resolve({ mounted: false });
+    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
-      !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents) ? 1000 : 0;
+      subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
+        ? 1000
+        : 0;
     var amountCents = subtotalCents + shippingCents;
 
     return mount({
@@ -550,6 +593,7 @@
   }
 
   function watchPdp(opts) {
+    lastPdpOpts = opts;
     syncPdp(opts);
     if (pdpObserver) {
       try {
@@ -576,6 +620,7 @@
           "data-item-id",
           "data-item-price",
           "data-item-quantity",
+          "data-item-custom1-options",
           "data-item-custom1-value",
           "data-item-max-quantity",
           "disabled",
@@ -653,11 +698,15 @@
         : {
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
+            isPickup: buyNowCtx && buyNowCtx.isPickup,
             readBuyNowItem: function (btn) {
               return buyNowMod.readItem(btn, buyNowCtx.startQtyFromAttr);
             },
             buildBuyNowPayload: function (item) {
-              return buyNowMod && buyNowCtx.buildBuyNowPayload(item, { uiMode: "" });
+              return (
+                buyNowMod &&
+                buyNowCtx.buildBuyNowPayload(item, { uiMode: "", includePickup: false })
+              );
             },
             onError: function (btn, msg) {
               buyNowMod.showError(btn, msg, buyNowCtx);
@@ -678,6 +727,7 @@
       mountEl: mountEl,
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
+      isPickup: cfg.isPickup,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,
       onError: function (msg) {

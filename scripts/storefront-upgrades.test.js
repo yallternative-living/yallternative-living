@@ -1227,6 +1227,286 @@ async function run() {
     }
   );
 
+  check(
+    "buildBuyNowPayload forwards checkout modifiers and guards digital and gift-card items",
+    () => {
+      delete mockWindow.YL_CONTENT.site.stripePublishableKey;
+      const modOpts = {
+        pickupMarket: "Landrum Farmers Market (Sat)",
+        giftCardCodes: ["yall-abcd-efgh-2345"],
+        isGiftOrder: true,
+        giftMessage: "Happy birthday!",
+        discountCode: "save10",
+        priorSessions: ["cs_test_prior123"]
+      };
+
+      const phys = cartExports.buildBuyNowPayload({ id: "sleep-salve", qty: 1 }, modOpts);
+      assert.strictEqual(phys.pickupMarket, "Landrum Farmers Market (Sat)");
+      assert.strictEqual(phys.pickup_market, "Landrum Farmers Market (Sat)");
+      assert.deepStrictEqual(phys.giftCardCodes, ["YALL-ABCD-EFGH-2345"]);
+      assert.strictEqual(phys.giftCardCode, "YALL-ABCD-EFGH-2345");
+      assert.strictEqual(phys.isGiftOrder, true);
+      assert.strictEqual(phys.giftMessage, "Happy birthday!");
+      assert.strictEqual(phys.discountCode, "SAVE10");
+      assert.deepStrictEqual(phys.priorSessions, ["cs_test_prior123"]);
+
+      // Digital workshop ticket omits pickup and gift order, keeps gift card, priorSessions & promo
+      const ticket = cartExports.buildBuyNowPayload({ id: "ticket-salve-making", qty: 1 }, modOpts);
+      assert.strictEqual(ticket.pickupMarket, undefined, "omits pickupMarket for ticket");
+      assert.strictEqual(ticket.isGiftOrder, undefined, "omits isGiftOrder for ticket");
+      assert.strictEqual(ticket.giftMessage, undefined, "omits giftMessage for ticket");
+      assert.deepStrictEqual(ticket.giftCardCodes, ["YALL-ABCD-EFGH-2345"]);
+      assert.deepStrictEqual(ticket.priorSessions, ["cs_test_prior123"]);
+      assert.strictEqual(ticket.discountCode, "SAVE10");
+
+      // Gift card purchase omits pickup, gift order, gift cards, priorSessions, and promo
+      const gc = cartExports.buildBuyNowPayload({ id: "yallternative-gift-card", qty: 1 }, modOpts);
+      assert.strictEqual(gc.pickupMarket, undefined, "omits pickupMarket for gift card");
+      assert.strictEqual(gc.isGiftOrder, undefined, "omits isGiftOrder for gift card");
+      assert.strictEqual(gc.giftCardCodes, undefined, "omits giftCardCodes for gift card");
+      assert.strictEqual(gc.giftCardCode, undefined, "omits giftCardCode for gift card");
+      assert.strictEqual(gc.priorSessions, undefined, "omits priorSessions without giftCardCode");
+      assert.strictEqual(gc.discountCode, undefined, "omits discountCode for gift card");
+    }
+  );
+
+  await checkAsync(
+    "YLCart.buyNow forwards saved cart modifiers without mutating cart and records checkout session",
+    async () => {
+      YLCart.clear();
+      YLCart.add({
+        id: "miracle-balm",
+        name: "Y'allternative Miracle Balm",
+        price: 8,
+        qty: 1
+      });
+      YLCart.applyGiftCard({ code: "YALL-ABCD-EFGH-2345", balance: 15 });
+      YLCart.applyPromoCode({
+        code: "WELCOME10",
+        kind: "percent",
+        percentOff: 10,
+        valid: true
+      });
+      mockLocalStorage.setItem("yl_cart_is_pickup", "true");
+      mockLocalStorage.setItem("yl_cart_pickup_market", "Landrum Farmers Market");
+      mockLocalStorage.setItem("yl_is_gift_order", "true");
+      mockLocalStorage.setItem("yl_gift_message", "Enjoy!");
+      mockLocalStorage.setItem(
+        "yl-checkout-sessions",
+        JSON.stringify([{ id: "cs_test_prev_999", at: Date.now() }])
+      );
+      mockWindow.dispatchEvent({ type: "pageshow", persisted: true });
+
+      const postedBodies = [];
+      const origFetch = global.fetch;
+      const origLoc = mockWindow.location;
+      let lastLocation = null;
+      delete mockWindow.YL_CONTENT.site.stripePublishableKey;
+      Object.defineProperty(mockWindow, "location", {
+        configurable: true,
+        get: () => lastLocation || origLoc,
+        set: (val) => {
+          lastLocation = val;
+        }
+      });
+      global.fetch = async (_url, opts) => {
+        postedBodies.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            sessionId: "cs_test_buynow_new1",
+            url: "https://checkout.stripe.com/c/pay/cs_test_buynow_new1"
+          })
+        };
+      };
+
+      try {
+        const res = await YLCart.buyNow({ id: "sleep-salve", qty: 1 });
+        assert.strictEqual(res.mode, "hosted");
+        assert.strictEqual(postedBodies.length, 1);
+        const body = postedBodies[0];
+        assert.deepStrictEqual(body.items, [{ id: "sleep-salve", qty: 1 }]);
+        assert.strictEqual(body.pickupMarket, "Landrum Farmers Market");
+        assert.deepStrictEqual(body.giftCardCodes, ["YALL-ABCD-EFGH-2345"]);
+        assert.strictEqual(body.isGiftOrder, true);
+        assert.strictEqual(body.giftMessage, "Enjoy!");
+        assert.strictEqual(body.discountCode, "WELCOME10");
+        assert.deepStrictEqual(body.priorSessions, ["cs_test_prev_999"]);
+
+        // Saved cart items remain untouched
+        assert.strictEqual(YLCart.items().length, 1);
+        assert.strictEqual(YLCart.items()[0].id, "miracle-balm");
+
+        // Returned session ID was recorded via rememberCheckoutSession
+        const sessions = JSON.parse(mockLocalStorage.getItem("yl-checkout-sessions") || "[]");
+        assert(
+          sessions.some((s) => s.id === "cs_test_buynow_new1"),
+          "rememberCheckoutSession recorded Buy Now session ID"
+        );
+      } finally {
+        global.fetch = origFetch;
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          writable: true,
+          value: origLoc
+        });
+        YLCart.clear();
+        mockLocalStorage.removeItem("yl-checkout-sessions");
+        mockWindow.dispatchEvent({ type: "pageshow", persisted: true });
+      }
+    }
+  );
+
+  await checkAsync(
+    "PDP Express Checkout omits pickupMarket via includePickup: false and unmounts when pickup is active",
+    async () => {
+      const expressMod = require(path.join(ROOT, "assets/js/express-checkout.js"));
+      const buyNowMod = require(path.join(ROOT, "assets/js/buy-now.js"));
+
+      let unmountedCount = 0;
+      let mountedCount = 0;
+      let pickupActive = false;
+      const buildCalls = [];
+      const listeners = {};
+      const expressRequests = [];
+      const origStripe = mockWindow.Stripe;
+      const origFetch = global.fetch;
+      const origById = customByIdMap;
+      const origQuery = customQueryMap;
+
+      mockWindow.Stripe = () => ({
+        elements: () => ({
+          update: () => {},
+          submit: async () => ({}),
+          create: () => ({
+            on: (ev, cb) => {
+              listeners[ev] = cb;
+              if (ev === "ready") cb({ availablePaymentMethods: { applePay: true } });
+            },
+            mount: () => {
+              mountedCount++;
+            },
+            unmount: () => {
+              unmountedCount++;
+            },
+            destroy: () => {}
+          })
+        })
+      });
+      global.fetch = async (_url, opts) => {
+        expressRequests.push(JSON.parse(opts.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, amountCents: 3200, shippingRates: [], lineItems: [] })
+        };
+      };
+
+      const mountEl = createMockElement("div");
+      mountEl.id = "pdpExpressCheckout";
+      const fallbackEl = createMockElement("div");
+      fallbackEl.className = "pdp-express";
+      const wrap = createMockElement("div");
+      wrap.appendChild(mountEl);
+      wrap.appendChild(fallbackEl);
+      const buyBtn = createMockElement("button");
+      buyBtn.id = "pdpBuyNow";
+      buyBtn.dataset = {
+        itemId: "sleep-salve",
+        itemName: "Sleep Salve",
+        itemPrice: "22",
+        itemQuantity: "1"
+      };
+
+      customByIdMap = { pdpExpressCheckout: mountEl, pdpBuyNow: buyBtn };
+      customQueryMap = { ".pdp-actions": null };
+
+      try {
+        const fakeCtx = {
+          startQtyFromAttr: (v) => parseInt(v, 10) || 1,
+          isPickup: () => pickupActive,
+          buildBuyNowPayload: (item, opts) => {
+            buildCalls.push({ item, opts });
+            return cartExports.buildBuyNowPayload(
+              item,
+              Object.assign(
+                {
+                  pickupMarket: opts?.includePickup !== false ? "Landrum Market" : null,
+                  discountCode: "SAVE10"
+                },
+                opts
+              )
+            );
+          },
+          showError: () => {}
+        };
+
+        expressMod.initPdp("pk_test_pdp_pickup_check", 4000, buyNowMod, fakeCtx);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(mountedCount, 1, "mounts PDP Express Checkout when pickup is off");
+        assert.strictEqual(mountEl.hidden, false, "mountEl visible when pickup is off");
+
+        // Trigger shippingaddresschange to exercise initPdp's real buildBuyNowPayload wiring
+        let quoteResolved = false;
+        listeners.shippingaddresschange({
+          address: { country: "US", state: "SC", postal_code: "29356" },
+          resolve: () => {
+            quoteResolved = true;
+          },
+          reject: () => {
+            throw new Error("should not reject valid US address");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(quoteResolved, true, "shippingaddresschange quote resolved");
+        assert.strictEqual(buildCalls.length, 1, "initPdp called buildBuyNowPayload");
+        assert.deepStrictEqual(buildCalls[0].opts, { uiMode: "", includePickup: false });
+        assert.strictEqual(
+          expressRequests[0].pickupMarket,
+          undefined,
+          "omits pickupMarket on express quote"
+        );
+        assert.strictEqual(expressRequests[0].uiMode, undefined, "omits uiMode on express quote");
+        assert.strictEqual(
+          expressRequests[0].discountCode,
+          "SAVE10",
+          "retains promo on express quote"
+        );
+
+        // Activating pickup unmounts PDP Express Checkout on no-arg syncPdp()
+        pickupActive = true;
+        const pickupRes = await expressMod.syncPdp();
+        assert.strictEqual(pickupRes.mounted, false, "unmounts PDP Express Checkout during pickup");
+        assert.strictEqual(unmountedCount, 1, "element.unmount() called on pickup");
+        assert.strictEqual(mountEl.hidden, true, "mountEl hidden when pickup is active");
+        assert.strictEqual(fallbackEl.hidden, false, "fallback visible when pickup is active");
+
+        // Digital item remains eligible even when pickup is active
+        buyBtn.dataset.itemId = "yallternative-gift-card";
+        const digitalRes = await expressMod.syncPdp();
+        assert.strictEqual(digitalRes.mounted, true, "digital item stays mounted during pickup");
+
+        // Turning pickup off remounts physical item
+        buyBtn.dataset.itemId = "sleep-salve";
+        pickupActive = false;
+        const restoredRes = await expressMod.syncPdp();
+        assert.strictEqual(
+          restoredRes.mounted,
+          true,
+          "remounts physical item when pickup turns off"
+        );
+
+        expressMod.unmount("pdp");
+      } finally {
+        mockWindow.Stripe = origStripe;
+        global.fetch = origFetch;
+        customByIdMap = origById;
+        customQueryMap = origQuery;
+      }
+    }
+  );
+
   await checkAsync(
     "YLCart.buyNow does not mutate saved cart and falls back cleanly from embedded to hosted URL",
     async () => {

@@ -1780,9 +1780,18 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     eq(
       dotless.bubbles,
       0,
-      '"mama@gmail": the browser has nothing to say, so its bubble is not asked for'
+      '"mama@gmail": native reportValidity() bubble is not called over the inline alert'
     );
-    eq(pressAdd("mama").bubbles, 1, '"mama": the browser agrees, and its bubble is shown too');
+    eq(
+      pressAdd("mama").bubbles,
+      0,
+      '"mama": native reportValidity() bubble is not called over the inline alert'
+    );
+    eq(
+      pressAdd("").bubbles,
+      0,
+      "empty email: native reportValidity() bubble is not called over the inline alert"
+    );
     eq(
       pressAdd("").errorText,
       "Add the recipient's email so we know where to send the card.",

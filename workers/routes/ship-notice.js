@@ -49,7 +49,7 @@ import {
 import { safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { orderEmailSent, recordOrderEmail, SHIP_NOTICE } from "../state/order-emails.js";
-import { mergeShipment } from "../state/orders.js";
+import { emailForHash, findOrderByPaymentIntent, mergeShipment } from "../state/orders.js";
 import { reanchorOrderSequence } from "./retention-emails.js";
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
@@ -145,6 +145,66 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
  * @param {object} [ctx]  the Worker execution context, for the settings fetch
  * @returns {Promise<object>} an outcome for the sweep log
  */
+async function resolveExpressBuyerEmail(intent, db, env) {
+  const receiptEmail =
+    intent && typeof intent.receipt_email === "string" ? intent.receipt_email.trim() : "";
+  if (receiptEmail) return receiptEmail;
+
+  const latestCharge =
+    intent && intent.latest_charge && typeof intent.latest_charge === "object"
+      ? intent.latest_charge
+      : null;
+  const billingEmail =
+    latestCharge &&
+    latestCharge.billing_details &&
+    typeof latestCharge.billing_details.email === "string"
+      ? latestCharge.billing_details.email.trim()
+      : "";
+  if (billingEmail) return billingEmail;
+
+  const intentId = intent && typeof intent.id === "string" ? intent.id : "";
+  if (db && intentId) {
+    try {
+      const orderRow = await findOrderByPaymentIntent(db, intentId);
+      if (orderRow && orderRow.email_hash) {
+        const d1Email = await emailForHash(db, orderRow.email_hash);
+        if (typeof d1Email === "string" && d1Email.trim()) return d1Email.trim();
+      }
+    } catch (err) {
+      console.warn("ship-notice: could not resolve express buyer email from D1:", err && err.message);
+    }
+  }
+
+  if (!latestCharge && intentId && env && env.STRIPE_SECRET_KEY) {
+    try {
+      const expanded = await stripeGet(
+        env,
+        `/payment_intents/${encodeURIComponent(intentId)}?expand[]=latest_charge`
+      );
+      if (expanded && typeof expanded === "object") {
+        const expandedReceipt =
+          typeof expanded.receipt_email === "string" ? expanded.receipt_email.trim() : "";
+        if (expandedReceipt) return expandedReceipt;
+        const expandedCharge =
+          expanded.latest_charge && typeof expanded.latest_charge === "object"
+            ? expanded.latest_charge
+            : null;
+        const expandedBilling =
+          expandedCharge &&
+          expandedCharge.billing_details &&
+          typeof expandedCharge.billing_details.email === "string"
+            ? expandedCharge.billing_details.email.trim()
+            : "";
+        if (expandedBilling) return expandedBilling;
+      }
+    } catch (err) {
+      console.warn("ship-notice: could not expand PaymentIntent charge:", err && err.message);
+    }
+  }
+
+  return "";
+}
+
 export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   const metadata = (intent && intent.metadata) || {};
   if (!isShippedStatus(metadata.fulfillment_status)) return { skipped: "not-shipped" };
@@ -165,7 +225,11 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
         {
           paymentIntent: intentId,
           status: metadata.fulfillment_status,
-          trackingUrl: safeUrl(metadata.tracking_url)
+          trackingUrl: safeUrl(metadata.tracking_url),
+          shippedAt:
+            typeof metadata.shipped_at === "string"
+              ? metadata.shipped_at.trim().slice(0, 40) || null
+              : null
         },
         now
       );
@@ -178,8 +242,17 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   }
 
   const session = await findSessionByPaymentIntent(env, intentId);
-  if (!session) return { skipped: "no-session" };
-  const to = buyerEmailOf(session);
+  let orderRef;
+  let to;
+  if (session) {
+    orderRef = session.id;
+    to = buyerEmailOf(session);
+  } else if (metadata.yl_checkout_flow === "express") {
+    orderRef = intentId;
+    to = await resolveExpressBuyerEmail(intent, db, env);
+  } else {
+    return { skipped: "no-session" };
+  }
   if (!to) return { skipped: "no-buyer-email" };
 
   const trackingUrl = safeUrl(metadata.tracking_url);
@@ -187,7 +260,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
-  const body = shipNoticeEmail(session.id, trackingUrl, siteOrigin, automations.shipNoticeIntro);
+  const body = shipNoticeEmail(orderRef, trackingUrl, siteOrigin, automations.shipNoticeIntro);
 
   const delivery = await sendEmail(
     env,
@@ -199,7 +272,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
     throw new Error(`Resend refused the ship notice for ${intentId}`);
   }
 
-  const outcome = { emailed: to, order: session.id, tracking: Boolean(trackingUrl) };
+  const outcome = { emailed: to, order: orderRef, tracking: Boolean(trackingUrl) };
   if (!db) {
     // No claim table means no memory of this send beyond Resend's own
     // idempotency window. The notice still goes -- an order nobody is told
@@ -216,7 +289,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
      assumed dates, which is not worth replaying a delivered notice for. */
   let reanchored = null;
   try {
-    reanchored = await reanchorOrderSequence(db, session.id, now, now, site);
+    reanchored = await reanchorOrderSequence(db, orderRef, now, now, site);
   } catch (err) {
     console.warn("ship-notice: could not re-anchor the sequence:", err && err.message);
   }

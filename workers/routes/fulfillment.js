@@ -957,6 +957,8 @@ export async function handleFulfillOrder(request, env, origin) {
     if (!trackingUrl) throw new ClientError("tracking_url must be an http(s) link.");
   }
 
+  const shippedAt = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
+
   if (useSessionFallback) {
     if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
     const existing = await env.STATE_DB.prepare(
@@ -971,15 +973,14 @@ export async function handleFulfillOrder(request, env, origin) {
     await mergeShipmentBySession(env.STATE_DB, {
       sessionId: rawSessionId,
       status,
-      trackingUrl: trackingUrl || null
+      trackingUrl: trackingUrl || null,
+      shippedAt
     });
     console.log(
       `fulfillment: ${login || "(unknown login)"} set ${rawSessionId} ($0/no-PI) to ${status}`
     );
     return json({ success: true }, 200, origin, env);
   }
-
-  const shippedAt = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
 
   const params = new URLSearchParams();
   params.append("metadata[fulfillment_status]", status);
@@ -1007,7 +1008,8 @@ export async function handleFulfillOrder(request, env, origin) {
       await mergeShipment(env.STATE_DB, {
         paymentIntent: rawPaymentIntent,
         status,
-        trackingUrl: trackingUrl || null
+        trackingUrl: trackingUrl || null,
+        shippedAt
       });
     } catch (err) {
       console.warn("fulfillment: Stripe updated but immediate D1 sync failed:", err && err.message);

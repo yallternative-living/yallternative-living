@@ -34,12 +34,18 @@ import {
 } from "../state/crypto.js";
 
 const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,}$/;
+const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 const DEFAULT_LINK_TTL_SECONDS = 180 * 24 * 60 * 60;
 const GIFT_NOTE_SECRET_ERROR = `gift-note: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
 
+function isOrderId(value) {
+  const id = String(value || "");
+  return SESSION_ID_RE.test(id) || PAYMENT_INTENT_ID_RE.test(id);
+}
+
 /**
- * Mint the print link for a session. Used by the webhook when it emails the
- * owner about a gift order.
+ * Mint the print link for a session or Express Checkout PaymentIntent. Used by
+ * the webhook when it emails the owner about a gift order.
  * @param {string} secret MAGIC_LINK_SECRET
  * @param {string} sessionId
  * @param {string} siteOrigin e.g. https://yallternativeliving.com
@@ -47,8 +53,8 @@ const GIFT_NOTE_SECRET_ERROR = `gift-note: MAGIC_LINK_SECRET must be a string of
  */
 export async function giftNoteLink(secret, sessionId, siteOrigin, opts = {}) {
   if (!secret) throw new Error("gift-note: MAGIC_LINK_SECRET is not configured.");
-  if (!SESSION_ID_RE.test(String(sessionId || ""))) {
-    throw new TypeError("gift-note: not a Checkout Session id.");
+  if (!isOrderId(sessionId)) {
+    throw new TypeError("gift-note: not a Checkout Session or PaymentIntent id.");
   }
   const now = Math.floor((opts.now || Date.now()) / 1000);
   const exp = now + Math.max(60, Number(opts.ttlSeconds) || DEFAULT_LINK_TTL_SECONDS);
@@ -97,7 +103,13 @@ export function giftNotesOf(session) {
 
 function firstNameOf(session) {
   const details = (session && session.customer_details) || {};
-  const name = String(details.name || "").trim();
+  const shipping = (session && session.shipping) || {};
+  const latestCharge =
+    session && session.latest_charge && typeof session.latest_charge === "object"
+      ? session.latest_charge
+      : null;
+  const billing = (latestCharge && latestCharge.billing_details) || {};
+  const name = String(details.name || shipping.name || billing.name || "").trim();
   return name ? name.split(/\s+/)[0] : "";
 }
 
@@ -234,7 +246,7 @@ export async function handleGiftNote(request, env) {
       503
     );
   }
-  if (!SESSION_ID_RE.test(sessionId) || !(await verifyGiftNoteToken(secret, sessionId, token))) {
+  if (!isOrderId(sessionId) || !(await verifyGiftNoteToken(secret, sessionId, token))) {
     return renderMessage(
       "This link is not valid",
       "It may have expired, or it was not the link from the order email. Open the order in Stripe to read the note, or ask for a fresh link.",
@@ -245,22 +257,40 @@ export async function handleGiftNote(request, env) {
   const key = env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("gift-note: STRIPE_SECRET_KEY is not configured.");
   const doFetch = env.fetchImpl || fetch;
-  const res = await doFetch(
-    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-    }
-  );
+  const isPaymentIntent = PAYMENT_INTENT_ID_RE.test(sessionId);
+  const stripeUrl = isPaymentIntent
+    ? `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`
+    : `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`;
+  const res = await doFetch(stripeUrl, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+  });
   if (!res || !res.ok) {
     if (res && (res.status === 404 || res.status === 400)) {
-      return renderMessage("No such order", "Stripe has no Checkout Session with that id.", 404);
+      return renderMessage(
+        "No such order",
+        isPaymentIntent
+          ? "Stripe has no Express Checkout PaymentIntent with that id."
+          : "Stripe has no Checkout Session with that id.",
+        404
+      );
     }
     throw new Error(`gift-note: Stripe returned ${res ? res.status : "no response"}.`);
   }
   const session = await res.json();
-  if (!session || session.error || session.id !== sessionId) {
-    return renderMessage("No such order", "Stripe has no Checkout Session with that id.", 404);
+  if (
+    !session ||
+    session.error ||
+    session.id !== sessionId ||
+    (isPaymentIntent && (!session.metadata || session.metadata.yl_checkout_flow !== "express"))
+  ) {
+    return renderMessage(
+      "No such order",
+      isPaymentIntent
+        ? "Stripe has no Express Checkout PaymentIntent with that id."
+        : "Stripe has no Checkout Session with that id.",
+      404
+    );
   }
   const notes = giftNotesOf(session);
   if (!notes.length) {

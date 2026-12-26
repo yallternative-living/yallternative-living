@@ -146,7 +146,7 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  const seen = { link: [], list: [], claims: [], changeRequests: [] };
+  const seen = { link: [], list: [], claims: [], changeRequests: [], orderStatus: [] };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
   await page.setRequestInterception(true);
@@ -163,6 +163,20 @@ async function pageWith(browser, base, scenario) {
           body: JSON.stringify(body)
         })
         .catch(() => {});
+    if (pathname === "/api/order-status" && scenario.orderStatus) {
+      seen.orderStatus.push({
+        method: req.method(),
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.orderStatus === "function"
+          ? scenario.orderStatus({
+              method: req.method(),
+              body: req.postData() || ""
+            })
+          : scenario.orderStatus;
+      return respond(answer.status, answer.body);
+    }
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
@@ -870,18 +884,182 @@ async function main() {
       `got ${drawerState.itemCount}`
     );
 
-    // Check one item and submit damaged claim without photo -> blocked with inline error
-    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    // Submit with no items checked -> item checkboxes marked aria-invalid + aria-describedby="ordersClaimError"
     await claimPage.page.click("#ordersClaimSubmitBtn");
-    const damageErr = await claimPage.page.evaluate(() => {
-      const el = document.getElementById("ordersClaimError");
-      return el && !el.hidden ? el.textContent.trim() : "";
+    const noItemErrState = await claimPage.page.evaluate(() => {
+      const err = document.getElementById("ordersClaimError");
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      return {
+        err: err && !err.hidden ? err.textContent.trim() : "",
+        count: cbs.length,
+        allInvalid: cbs.length > 0 && cbs.every((cb) => cb.getAttribute("aria-invalid") === "true"),
+        allDescribed:
+          cbs.length > 0 &&
+          cbs.every((cb) =>
+            (cb.getAttribute("aria-describedby") || "").split(/\s+/).includes("ordersClaimError")
+          ),
+        focusedFirstCheckbox: document.activeElement === cbs[0]
+      };
     });
     check(
-      "damaged claim without photo shows inline validation error and blocks submission",
-      /photo/i.test(damageErr) && claimPage.seen.claims.length === 0,
-      damageErr
+      "submitting claim with no items checked sets aria-invalid and aria-describedby on item checkboxes",
+      /select at least one item/i.test(noItemErrState.err) &&
+        noItemErrState.allInvalid &&
+        noItemErrState.allDescribed &&
+        noItemErrState.focusedFirstCheckbox &&
+        claimPage.seen.claims.length === 0,
+      JSON.stringify(noItemErrState)
     );
+
+    // Check one item -> clears item checkbox error state
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    const itemClearedState = await claimPage.page.evaluate(() => {
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      return {
+        anyInvalid: cbs.some((cb) => cb.hasAttribute("aria-invalid")),
+        anyDescribed: cbs.some((cb) => cb.hasAttribute("aria-describedby"))
+      };
+    });
+    check(
+      "checking a claim item clears aria-invalid and aria-describedby on item checkboxes",
+      !itemClearedState.anyInvalid && !itemClearedState.anyDescribed,
+      JSON.stringify(itemClearedState)
+    );
+
+    // Submit damaged claim without photo -> blocked with inline error, aria-invalid="true", and merged aria-describedby
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const damageErrState = await claimPage.page.evaluate(() => {
+      const el = document.getElementById("ordersClaimError");
+      const photoInput = document.getElementById("ordersClaimPhotos");
+      return {
+        err: el && !el.hidden ? el.textContent.trim() : "",
+        ariaInvalid: photoInput ? photoInput.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: photoInput ? photoInput.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "damaged claim without photo shows inline validation error, sets aria-invalid and preserves ordersClaimPhotosHint",
+      /photo/i.test(damageErrState.err) &&
+        damageErrState.ariaInvalid === "true" &&
+        damageErrState.ariaDescribedBy === "ordersClaimError ordersClaimPhotosHint" &&
+        damageErrState.activeId === "ordersClaimPhotos" &&
+        claimPage.seen.claims.length === 0,
+      JSON.stringify(damageErrState)
+    );
+
+    // Attach two valid photos -> clears error state while keeping hint, sets descriptive Remove aria-labels
+    const photosAttached = await claimPage.page.evaluate(() => {
+      const input = document.getElementById("ordersClaimPhotos");
+      const dt = new DataTransfer();
+      dt.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], "front.png", { type: "image/png" })
+      );
+      dt.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], "back.png", { type: "image/png" })
+      );
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const btns = Array.from(document.querySelectorAll("#ordersClaimPhotoList button"));
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      const dlg = document.getElementById("ordersClaimDialog");
+      return {
+        ariaInvalid: input.getAttribute("aria-invalid"),
+        ariaDescribedBy: input.getAttribute("aria-describedby"),
+        buttons: btns.map((b) => ({
+          text: b.textContent.trim(),
+          ariaLabel: b.getAttribute("aria-label")
+        })),
+        statusRole: status ? status.getAttribute("role") : null,
+        statusLive: status ? status.getAttribute("aria-live") : null,
+        statusInsideDialog: !!(status && dlg && dlg.contains(status))
+      };
+    });
+    check(
+      "valid photo upload clears aria-invalid, restores ordersClaimPhotosHint, and renders accessible Remove buttons",
+      photosAttached.ariaInvalid === null &&
+        photosAttached.ariaDescribedBy === "ordersClaimPhotosHint" &&
+        photosAttached.buttons.length === 2 &&
+        photosAttached.buttons[0].text === "Remove" &&
+        photosAttached.buttons[0].ariaLabel === "Remove front.png" &&
+        photosAttached.buttons[1].text === "Remove" &&
+        photosAttached.buttons[1].ariaLabel === "Remove back.png" &&
+        photosAttached.statusRole === "status" &&
+        photosAttached.statusLive === "polite" &&
+        photosAttached.statusInsideDialog,
+      JSON.stringify(photosAttached)
+    );
+
+    // Remove first photo via Enter -> focus moves to second photo's Remove button and status updates
+    await claimPage.page.focus('#ordersClaimPhotoList button[aria-label="Remove front.png"]');
+    await claimPage.page.keyboard.press("Enter");
+    const afterFirstRemove = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const active = document.activeElement;
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      return {
+        activeTag: active ? active.tagName : "",
+        activeAriaLabel: active ? active.getAttribute("aria-label") : null,
+        inDialog: !!(dlg && active && dlg.contains(active)),
+        statusText: status ? status.textContent.trim() : "",
+        remainingCount: document.querySelectorAll("#ordersClaimPhotoList button").length
+      };
+    });
+    check(
+      "pressing Enter on first photo Remove focuses next Remove button inside dialog and updates status region",
+      afterFirstRemove.inDialog &&
+        afterFirstRemove.activeTag === "BUTTON" &&
+        afterFirstRemove.activeAriaLabel === "Remove back.png" &&
+        afterFirstRemove.remainingCount === 1 &&
+        /front\.png/.test(afterFirstRemove.statusText),
+      JSON.stringify(afterFirstRemove)
+    );
+
+    // Remove final photo via Space -> focus moves to #ordersClaimPhotos and status updates
+    await claimPage.page.keyboard.press("Space");
+    const afterLastRemove = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const active = document.activeElement;
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      return {
+        activeId: active ? active.id : "",
+        inDialog: !!(dlg && active && dlg.contains(active)),
+        statusText: status ? status.textContent.trim() : "",
+        listHidden: document.getElementById("ordersClaimPhotoList").hidden
+      };
+    });
+    check(
+      "pressing Space on final photo Remove moves focus to #ordersClaimPhotos and updates status region",
+      afterLastRemove.inDialog &&
+        afterLastRemove.activeId === "ordersClaimPhotos" &&
+        afterLastRemove.listHidden === true &&
+        /back\.png/.test(afterLastRemove.statusText),
+      JSON.stringify(afterLastRemove)
+    );
+
+    // Re-trigger photo error then close & reopen dialog -> error state clears on reopen
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    await claimPage.page.click("#ordersClaimCloseBtn");
+    await claimPage.page.click(".orders-claim-btn");
+    const afterClaimReopen = await claimPage.page.evaluate(() => {
+      const photoInput = document.getElementById("ordersClaimPhotos");
+      const err = document.getElementById("ordersClaimError");
+      return {
+        errHidden: !!(err && err.hidden),
+        ariaInvalid: photoInput ? photoInput.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: photoInput ? photoInput.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "reopening claim dialog clears photo aria-invalid and restores ordersClaimPhotosHint",
+      afterClaimReopen.errHidden &&
+        afterClaimReopen.ariaInvalid === null &&
+        afterClaimReopen.ariaDescribedBy === "ordersClaimPhotosHint",
+      JSON.stringify(afterClaimReopen)
+    );
+
+    // Check first item again before switching to exchange and submitting
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
 
     // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
     await claimPage.page.select("#ordersClaimType", "exchange");
@@ -1158,24 +1336,121 @@ async function main() {
     );
     check("selecting edit_address reveals US shipping address fields", addrVisible);
 
-    // Submit without filling address -> inline validation error, no network request
+    // Submit without filling address -> inline validation error, aria-invalid + focus on line1, no network request
     await changePage.page.click("#ordersChangeSubmitBtn");
-    const addrErr = await changePage.page.evaluate(() => {
+    const addrErrState = await changePage.page.evaluate(() => {
       const el = document.getElementById("ordersChangeError");
-      return el && !el.hidden ? el.textContent.trim() : "";
+      const line1 = document.getElementById("ordersChangeAddrLine1");
+      return {
+        err: el && !el.hidden ? el.textContent.trim() : "",
+        ariaInvalid: line1 ? line1.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: line1 ? line1.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
     });
     check(
-      "empty address shows inline validation error and blocks POST",
-      /street address/i.test(addrErr) && changePage.seen.changeRequests.length === 0,
-      addrErr
+      "empty address shows inline validation error, marks/focuses #ordersChangeAddrLine1, and blocks POST",
+      /street address/i.test(addrErrState.err) &&
+        addrErrState.ariaInvalid === "true" &&
+        addrErrState.ariaDescribedBy === "ordersChangeError" &&
+        addrErrState.activeId === "ordersChangeAddrLine1" &&
+        changePage.seen.changeRequests.length === 0,
+      JSON.stringify(addrErrState)
     );
 
-    // Fill valid US shipping address and submit
+    // Typing into #ordersChangeAddrLine1 clears aria-invalid and aria-describedby
     await changePage.page.type("#ordersChangeAddrName", "Jamie Buyer");
     await changePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
+    const clearedLine1Invalid = await changePage.page.evaluate(() => {
+      const line1 = document.getElementById("ordersChangeAddrLine1");
+      return {
+        ariaInvalid: line1 ? line1.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: line1 ? line1.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "typing into invalid address input clears aria-invalid and aria-describedby",
+      clearedLine1Invalid.ariaInvalid === null && clearedLine1Invalid.ariaDescribedBy === null,
+      JSON.stringify(clearedLine1Invalid)
+    );
+
+    // Fill remaining valid US shipping address fields step by step, verifying city, state, and ZIP validation
     await changePage.page.type("#ordersChangeAddrLine2", "Apt 2B");
+
+    // Empty city -> marks and focuses #ordersChangeAddrCity
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const cityErrState = await changePage.page.evaluate(() => {
+      const city = document.getElementById("ordersChangeAddrCity");
+      return {
+        ariaInvalid: city ? city.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: city ? city.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "empty city marks and focuses #ordersChangeAddrCity with aria-invalid and aria-describedby",
+      cityErrState.ariaInvalid === "true" &&
+        cityErrState.ariaDescribedBy === "ordersChangeError" &&
+        cityErrState.activeId === "ordersChangeAddrCity",
+      JSON.stringify(cityErrState)
+    );
     await changePage.page.type("#ordersChangeAddrCity", "Landrum");
+
+    // Empty state -> marks and focuses #ordersChangeAddrState
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const stateErrState = await changePage.page.evaluate(() => {
+      const st = document.getElementById("ordersChangeAddrState");
+      return {
+        ariaInvalid: st ? st.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: st ? st.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "empty state marks and focuses #ordersChangeAddrState with aria-invalid and aria-describedby",
+      stateErrState.ariaInvalid === "true" &&
+        stateErrState.ariaDescribedBy === "ordersChangeError" &&
+        stateErrState.activeId === "ordersChangeAddrState",
+      JSON.stringify(stateErrState)
+    );
     await changePage.page.select("#ordersChangeAddrState", "SC");
+
+    // Invalid ZIP -> marks and focuses #ordersChangeAddrZip, and request-type toggle clears it
+    await changePage.page.type("#ordersChangeAddrZip", "ABCDE");
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const zipErrState = await changePage.page.evaluate(() => {
+      const zip = document.getElementById("ordersChangeAddrZip");
+      return {
+        ariaInvalid: zip ? zip.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: zip ? zip.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "invalid ZIP marks and focuses #ordersChangeAddrZip with aria-invalid and aria-describedby",
+      zipErrState.ariaInvalid === "true" &&
+        zipErrState.ariaDescribedBy === "ordersChangeError" &&
+        zipErrState.activeId === "ordersChangeAddrZip",
+      JSON.stringify(zipErrState)
+    );
+    await changePage.page.select("#ordersChangeType", "cancel_order");
+    await changePage.page.select("#ordersChangeType", "edit_address");
+    const zipClearedOnToggle = await changePage.page.evaluate(() => {
+      const zip = document.getElementById("ordersChangeAddrZip");
+      return {
+        ariaInvalid: zip ? zip.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: zip ? zip.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "switching request type clears aria-invalid and aria-describedby on invalid address fields",
+      zipClearedOnToggle.ariaInvalid === null && zipClearedOnToggle.ariaDescribedBy === null,
+      JSON.stringify(zipClearedOnToggle)
+    );
+
+    await changePage.page.$eval("#ordersChangeAddrZip", (el) => {
+      el.value = "";
+    });
     await changePage.page.type("#ordersChangeAddrZip", "29356");
     await changePage.page.type("#ordersChangeNotes", "Moved to apartment 2B.");
     await changePage.page.click("#ordersChangeSubmitBtn");
@@ -1202,33 +1477,446 @@ async function main() {
       JSON.stringify({ changeRefShown, calls: changePage.seen.changeRequests })
     );
 
-    const changeBadgeNow = await changePage.page.evaluate(() => {
+    const postSubmitCardState = await changePage.page.evaluate(() => {
       const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
-      return badge ? badge.textContent.trim() : "";
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      return {
+        badgeText: badge ? badge.textContent.trim() : "",
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : ""
+      };
     });
     check(
-      "order card immediately displays pending address update badge",
-      /Address update pending/i.test(changeBadgeNow) && /YL-CR-TEST-5678/.test(changeBadgeNow),
-      changeBadgeNow
+      "order card immediately displays pending address update badge and disables change button with YL-CR reference",
+      /Address update pending/i.test(postSubmitCardState.badgeText) &&
+        /YL-CR-TEST-5678/.test(postSubmitCardState.badgeText) &&
+        postSubmitCardState.btnDisabled === true &&
+        /YL-CR-TEST-5678/.test(postSubmitCardState.btnText),
+      JSON.stringify(postSubmitCardState)
     );
 
-    // Reload via tab session and verify badge persists from GET /api/orders changeRequests
-    await changePage.page.reload({ waitUntil: "networkidle2" });
-    const changeBadgeReload = await waitFor(changePage.page, () => {
-      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
-      return badge ? badge.textContent.trim() : "";
+    // Close dialog via Done -> focus should land on badges/card rather than dropping to <body>
+    await changePage.page.click("#ordersChangeSuccess button");
+    const afterCloseFocus = await changePage.page.evaluate(() => {
+      const active = document.activeElement;
+      return {
+        tag: active ? active.tagName.toLowerCase() : "",
+        className: active ? active.className : "",
+        inCard: !!(active && active.closest && active.closest(".orders-card"))
+      };
     });
     check(
-      "pending change-request badge persists after reload from GET /api/orders",
-      /Address update pending/i.test(changeBadgeReload || "") &&
-        /YL-CR-TEST-5678/.test(changeBadgeReload || ""),
-      changeBadgeReload
+      "closing dialog after hold moves focus to order card/badges instead of body",
+      afterCloseFocus.tag !== "body" && afterCloseFocus.inCard,
+      JSON.stringify(afterCloseFocus)
+    );
+
+    // Reload via tab session and verify badge AND disabled button persist from GET /api/orders changeRequests
+    await changePage.page.reload({ waitUntil: "networkidle2" });
+    const reloadState = await waitFor(changePage.page, () => {
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      if (!badge || !btn) return null;
+      return {
+        badgeText: badge.textContent.trim(),
+        btnDisabled: !!btn.disabled,
+        btnText: btn.textContent.trim()
+      };
+    });
+    check(
+      "pending change-request badge and disabled button with YL-CR reference persist after reload",
+      !!reloadState &&
+        /Address update pending/i.test(reloadState.badgeText) &&
+        /YL-CR-TEST-5678/.test(reloadState.badgeText) &&
+        reloadState.btnDisabled === true &&
+        /YL-CR-TEST-5678/.test(reloadState.btnText),
+      JSON.stringify(reloadState)
+    );
+
+    // Verify public helper contracts for open vs closed holds and plain-string address validation
+    const helperChecks = await changePage.page.evaluate(() => {
+      const api = window.YL_ORDERS_PAGE;
+      const baseOrd = { sessionId: "cs_test_1", status: "processing", trackingUrl: "" };
+      return {
+        noChangesEligible: api.isEligibleForChangeRequest(baseOrd),
+        closedHoldEligible: api.isEligibleForChangeRequest({
+          ...baseOrd,
+          changeRequests: [{ id: "YL-CR-OLD-1", status: "resolved" }]
+        }),
+        openHoldEligible: api.isEligibleForChangeRequest({
+          ...baseOrd,
+          changeRequests: [{ id: "YL-CR-OPEN-1", status: "pending" }]
+        }),
+        addrErrType: typeof api.validateUsShippingAddress({ line1: "" }),
+        addrValidStr: api.validateUsShippingAddress({
+          line1: "456 Trade St",
+          city: "Landrum",
+          state: "SC",
+          postal_code: "29356"
+        })
+      };
+    });
+    check(
+      "isEligibleForChangeRequest respects open vs closed holds and validateUsShippingAddress returns string",
+      helperChecks.noChangesEligible === true &&
+        helperChecks.closedHoldEligible === true &&
+        helperChecks.openHoldEligible === false &&
+        helperChecks.addrErrType === "string" &&
+        helperChecks.addrValidStr === "",
+      JSON.stringify(helperChecks)
     );
     check(
       "no uncaught page errors during pre-fulfillment flow",
       changePage.pageErrors.length === 0
     );
     await changePage.context.close();
+
+    // Stale-tab 409 Conflict edge case: server reports an already-open hold
+    const stalePage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: CHANGE_ORDERS }),
+      changeRequest: () => ({
+        status: 409,
+        body: {
+          error:
+            "A pre-fulfillment change request is already open for this order (YL-CR-STALE-99).",
+          reference: "YL-CR-STALE-99"
+        }
+      })
+    });
+    await stalePage.page.goto(`${base}/orders.html?token=v1.stale-change.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(stalePage.page, () => document.querySelectorAll(".orders-card").length === 3);
+    await stalePage.page.click(".orders-card:first-child .orders-change-btn");
+    await stalePage.page.click("#ordersChangeSubmitBtn");
+    const stale409State = await waitFor(stalePage.page, () => {
+      const err = document.getElementById("ordersChangeError");
+      if (!err || err.hidden) return null;
+      const badge = document.querySelector(".orders-card:first-child .orders-change-badge");
+      const btn = document.querySelector(".orders-card:first-child .orders-change-btn");
+      return {
+        errText: err.textContent.trim(),
+        badgeText: badge ? badge.textContent.trim() : "",
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : ""
+      };
+    });
+    check(
+      "stale-tab 409 syncs active hold badge and disables change button with server reference",
+      !!stale409State &&
+        /YL-CR-STALE-99/.test(stale409State.errText) &&
+        /YL-CR-STALE-99/.test(stale409State.badgeText) &&
+        stale409State.btnDisabled === true &&
+        /YL-CR-STALE-99/.test(stale409State.btnText),
+      JSON.stringify(stale409State)
+    );
+    await stalePage.context.close();
+
+    /* ------------------------------------------------------------ 9 */
+    console.log(
+      "\nScenario 9: single-order lookup (orders.html?session_id=...) change requests, badges, and shipped state"
+    );
+    let singlePersistedChanges = [];
+    let singleOrderMode = "eligible";
+    const SINGLE_SESSION_ID = "cs_test_singlechange1234";
+    const singlePage = await pageWith(browser, base, {
+      orderStatus: () => {
+        if (singleOrderMode === "shipped") {
+          return {
+            status: 200,
+            body: {
+              found: true,
+              sessionId: SINGLE_SESSION_ID,
+              status: "complete",
+              paymentStatus: "paid",
+              amountTotal: 4800,
+              amountTotalCents: 4800,
+              currency: "usd",
+              placedAt: 1758000000,
+              items: [
+                {
+                  name: plainProduct.name,
+                  quantity: 2,
+                  unitCents: Math.round(plainProduct.price * 100),
+                  productId: plainProduct.id,
+                  variant: "",
+                  kind: "product",
+                  reorderable: true
+                }
+              ],
+              shipping: { city: "Landrum", state: "SC" },
+              fulfillment: {
+                status: "shipped",
+                trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+                shippedAt: "2026-03-16"
+              },
+              delivery: "ship",
+              pickupMarket: null,
+              refund: "",
+              disputed: false,
+              claimToken: "v1.single-order-claim-token.sig",
+              claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+              claims: [],
+              changeRequests: [],
+              changeRequestEligible: false
+            }
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            found: true,
+            sessionId: SINGLE_SESSION_ID,
+            status: "complete",
+            paymentStatus: "paid",
+            amountTotal: 4800,
+            amountTotalCents: 4800,
+            currency: "usd",
+            placedAt: 1758000000,
+            items: [
+              {
+                name: plainProduct.name,
+                quantity: 2,
+                unitCents: Math.round(plainProduct.price * 100),
+                productId: plainProduct.id,
+                variant: "",
+                kind: "product",
+                reorderable: true
+              }
+            ],
+            shipping: { city: "Landrum", state: "SC" },
+            fulfillment: {
+              status: "processing",
+              trackingUrl: null,
+              shippedAt: null
+            },
+            delivery: "ship",
+            pickupMarket: null,
+            refund: "",
+            disputed: false,
+            claimToken: "v1.single-order-claim-token.sig",
+            claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+            claims:
+              singleOrderMode === "cancel_hold"
+                ? [
+                    {
+                      id: "YL-RC-7777-8888",
+                      sessionId: SINGLE_SESSION_ID,
+                      claimType: "damaged",
+                      status: "submitted"
+                    }
+                  ]
+                : [],
+            changeRequests:
+              singleOrderMode === "cancel_hold"
+                ? [
+                    {
+                      id: "YL-CR-HOLD-9999",
+                      sessionId: SINGLE_SESSION_ID,
+                      requestType: "cancel_order",
+                      status: "pending",
+                      createdAt: 1760000000
+                    }
+                  ]
+                : singlePersistedChanges,
+            changeRequestEligible: true
+          }
+        };
+      },
+      changeRequest: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        const rec = {
+          id: "YL-CR-ABCD-1234",
+          sessionId: parsedBody.session_id,
+          requestType: parsedBody.request_type,
+          status: "pending",
+          createdAt: 1760000000
+        };
+        singlePersistedChanges = [rec];
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: rec.id,
+            emailed: true,
+            changeRequest: rec
+          }
+        };
+      }
+    });
+
+    await singlePage.page.goto(`${base}/orders.html?session_id=${SINGLE_SESSION_ID}`, {
+      waitUntil: "networkidle2"
+    });
+    const eligibilityChecks = await singlePage.page.evaluate(() => {
+      const api = window.YL_ORDERS_PAGE;
+      return {
+        hasOpenChange: typeof (api && api.openChangeRequestDrawer) === "function",
+        topLevelTrackingBlocked: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "processing",
+          trackingUrl: "https://tools.usps.com/1"
+        }),
+        nestedTrackingBlocked: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: "https://tools.usps.com/2" }
+        }),
+        explicitEligibleTrue: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: null },
+          changeRequestEligible: true
+        }),
+        explicitEligibleFalse: api.isEligibleForChangeRequest({
+          sessionId: "cs_1",
+          status: "complete",
+          fulfillment: { status: "processing", trackingUrl: null },
+          changeRequestEligible: false
+        })
+      };
+    });
+    check(
+      "YL_ORDERS_PAGE exports openChangeRequestDrawer and handles top-level/nested trackingUrl + changeRequestEligible",
+      eligibilityChecks.hasOpenChange === true &&
+        eligibilityChecks.topLevelTrackingBlocked === false &&
+        eligibilityChecks.nestedTrackingBlocked === false &&
+        eligibilityChecks.explicitEligibleTrue === true &&
+        eligibilityChecks.explicitEligibleFalse === false,
+      JSON.stringify(eligibilityChecks)
+    );
+
+    await singlePage.page.type("#orderEmailInput", "shopper@example.com");
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const singleCardReady = await waitFor(
+      singlePage.page,
+      () => !!document.querySelector("#orderTimelineContainer .order-status-result")
+    );
+    check("single-order lookup renders order-status-result card", !!singleCardReady);
+
+    const singleButtons = await singlePage.page.evaluate(() =>
+      Array.from(document.querySelectorAll("#orderTimelineContainer .orders-actions button")).map(
+        (b) => ({
+          text: b.textContent.trim(),
+          cls: b.className,
+          aria: b.getAttribute("aria-label") || ""
+        })
+      )
+    );
+    check(
+      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Request exchange or report damage",
+      singleButtons.length === 4 &&
+        singleButtons[0].text === "Reorder" &&
+        singleButtons[1].text === "Print Receipt" &&
+        singleButtons[2].text === "Cancel or edit address" &&
+        singleButtons[3].text === "Request exchange or report damage" &&
+        /Cancel or edit address for order/i.test(singleButtons[2].aria),
+      JSON.stringify(singleButtons)
+    );
+
+    // Open change-request drawer from single-order card and submit address edit
+    await singlePage.page.click("#orderTimelineContainer .orders-change-btn");
+    await singlePage.page.select("#ordersChangeType", "edit_address");
+    await singlePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
+    await singlePage.page.type("#ordersChangeAddrCity", "Landrum");
+    await singlePage.page.select("#ordersChangeAddrState", "SC");
+    await singlePage.page.type("#ordersChangeAddrZip", "29356");
+    await singlePage.page.click("#ordersChangeSubmitBtn");
+
+    const singleChangeDone = await waitFor(singlePage.page, () => {
+      const box = document.getElementById("ordersChangeSuccess");
+      return box && !box.hidden ? box.textContent : "";
+    });
+    check(
+      "single-order change-request submits with minted claimToken and confirms reference",
+      /YL-CR-ABCD-1234/.test(singleChangeDone || "") &&
+        singlePage.seen.changeRequests.length === 1 &&
+        singlePage.seen.changeRequests[0].auth === "Bearer v1.single-order-claim-token.sig",
+      JSON.stringify({ singleChangeDone, calls: singlePage.seen.changeRequests })
+    );
+
+    // Close modal via Done and verify hold button is disabled and focus moves to badges/card (not body)
+    await singlePage.page.click("#ordersChangeSuccess button");
+    const afterCloseState = await singlePage.page.evaluate(() => {
+      const badge = document.querySelector("#orderTimelineContainer .orders-change-badge");
+      const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
+      const card = document.querySelector("#orderTimelineContainer .order-status-result");
+      const active = document.activeElement;
+      return {
+        badgeText: badge ? badge.textContent.trim() : "",
+        btnDisabled: !!(btn && btn.disabled),
+        btnText: btn ? btn.textContent.trim() : "",
+        focusInCard: !!(active && active !== document.body && card && card.contains(active))
+      };
+    });
+    check(
+      "single-order card updates .orders-claim-badges in place, disables hold button, and moves keyboard focus inside card",
+      /YL-CR-ABCD-1234/.test(afterCloseState.badgeText) &&
+        /Address update pending/i.test(afterCloseState.badgeText) &&
+        afterCloseState.btnDisabled === true &&
+        /YL-CR-ABCD-1234/.test(afterCloseState.btnText) &&
+        afterCloseState.focusInCard === true,
+      JSON.stringify(afterCloseState)
+    );
+
+    // Re-lookup with existing cancellation hold + claim badge
+    singleOrderMode = "cancel_hold";
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const holdBadges = await waitFor(singlePage.page, () => {
+      const badges = Array.from(
+        document.querySelectorAll("#orderTimelineContainer .orders-claim-badge")
+      ).map((b) => b.textContent.trim());
+      return badges.length === 2 ? badges : null;
+    });
+    check(
+      "single-order lookup displays Pending cancellation badge alongside claim badges on reload",
+      Array.isArray(holdBadges) &&
+        holdBadges.some((t) => /YL-CR-HOLD-9999/.test(t) && /Pending cancellation/i.test(t)) &&
+        holdBadges.some((t) => /YL-RC-7777-8888/.test(t)),
+      JSON.stringify(holdBadges)
+    );
+
+    // Re-lookup as a shipped order with tracking link -> hides Cancel or edit address
+    singleOrderMode = "shipped";
+    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await singlePage.page.click("#orderLookupSubmitBtn");
+    const shippedState = await waitFor(singlePage.page, () => {
+      const heading = document.querySelector(
+        "#orderTimelineContainer .order-status-result-heading"
+      );
+      if (!heading || heading.textContent.trim() !== "Shipped") return null;
+      return {
+        hasTrack: !!document.querySelector('#orderTimelineContainer a[href*="tools.usps.com"]'),
+        buttons: Array.from(
+          document.querySelectorAll("#orderTimelineContainer .orders-actions button")
+        ).map((b) => b.textContent.trim()),
+        hasChangeBtn: !!document.querySelector("#orderTimelineContainer .orders-change-btn")
+      };
+    });
+    check(
+      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Request exchange or report damage, and hides Cancel or edit address",
+      shippedState &&
+        shippedState.hasTrack === true &&
+        shippedState.hasChangeBtn === false &&
+        shippedState.buttons.length === 3 &&
+        shippedState.buttons[0] === "Reorder" &&
+        shippedState.buttons[1] === "Print Receipt" &&
+        shippedState.buttons[2] === "Request exchange or report damage",
+      JSON.stringify(shippedState)
+    );
+    check(
+      "no uncaught page errors during single-order lookup flow",
+      singlePage.pageErrors.length === 0
+    );
+    await singlePage.context.close();
   } finally {
     await browser.close();
     server.close();

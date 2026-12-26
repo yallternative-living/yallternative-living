@@ -461,7 +461,14 @@
         : customGiftAmount && customGiftAmount.value
           ? parseInt(customGiftAmount.value, 10)
           : 25;
-    renderGiftButtonText(isNaN(initialAmount) ? 25 : initialAmount);
+    var resolvedAmount = isNaN(initialAmount) ? 25 : initialAmount;
+    if (resolvedAmount < 10) resolvedAmount = 10;
+    if (resolvedAmount > 500) resolvedAmount = 500;
+    var initialStickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+    if (initialStickyPrice) {
+      initialStickyPrice.textContent = "$" + resolvedAmount;
+    }
+    renderGiftButtonText(resolvedAmount);
   })();
 
   /**
@@ -632,18 +639,6 @@
       }
       giftRecipientEmail.setAttribute("aria-invalid", "true");
       giftRecipientEmail.focus();
-      /* The browser's own bubble only when the browser agrees there is a
-         problem; for an address it accepts and the Worker does not
-         ("mama@gmail") reportValidity() would say nothing, and the message
-         above (role="alert", tied to the field by aria-describedby) is the
-         whole explanation. */
-      if (
-        typeof giftRecipientEmail.checkValidity === "function" &&
-        !giftRecipientEmail.checkValidity() &&
-        typeof giftRecipientEmail.reportValidity === "function"
-      ) {
-        giftRecipientEmail.reportValidity();
-      }
       e.stopPropagation();
       e.preventDefault();
       return;

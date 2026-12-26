@@ -36,6 +36,7 @@ export { normalizeEmail };
 export const EMAIL_KINDS = [
   "usage-guide",
   "review-request",
+  "replenishment",
   "recovery",
   "birthday",
   "loyalty-reward"
@@ -133,6 +134,50 @@ export async function getOrderSignal(db, orderId) {
     .prepare("SELECT * FROM order_signals WHERE order_id = ?")
     .bind(String(orderId || ""))
     .first();
+}
+
+/**
+ * Product ids this buyer ordered in any OTHER order placed at or after
+ * `placedAt`. Served by `order_signals_email (email, placed_at)`.
+ *
+ * Used by the replenishment drain so an early repeat buyer is never nagged to
+ * restock a jar they already reordered.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email buyer email
+ * @param {string} orderId original order id to exclude
+ * @param {number} placedAt original order timestamp (epoch ms)
+ * @returns {Promise<Set<string>>}
+ */
+export async function reorderedProductIdsAfter(db, email, orderId, placedAt) {
+  const reordered = new Set();
+  if (!db) return reordered;
+  let key;
+  try {
+    key = normalizeEmail(email);
+  } catch {
+    return reordered;
+  }
+  const since = Number.isFinite(Number(placedAt)) ? Math.round(Number(placedAt)) : 0;
+  const res = await db
+    .prepare(
+      `SELECT product_ids
+         FROM order_signals
+        WHERE email = ?
+          AND order_id != ?
+          AND placed_at >= ?`
+    )
+    .bind(key, String(orderId || ""), since)
+    .all();
+  for (const row of (res && res.results) || []) {
+    for (const id of String((row && row.product_ids) || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      reordered.add(id);
+    }
+  }
+  return reordered;
 }
 
 /* -------------------------------------------------------------- email queue */

@@ -2212,6 +2212,7 @@
       flags: [
         { key: "enableOrderEmails", label: "Order Emails", defaultOn: true },
         { key: "enableUsageGuideEmails", label: "Usage Guide Emails", defaultOn: true },
+        { key: "enableReplenishmentEmails", label: "Restock Reminders", defaultOn: true },
         { key: "enableLowStockAlerts", label: "Low-Stock Alerts", defaultOn: false },
         { key: "enableOrderDigest", label: "Daily Order Digest", defaultOn: true },
         { key: "enableMarketReminders", label: "Market Reminders", defaultOn: true },

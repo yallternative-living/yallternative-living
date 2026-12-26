@@ -322,17 +322,28 @@ async function run() {
       const initial = await page.evaluate(() => {
         const panel = document.getElementById("giftCardBalancePanel");
         const form = document.getElementById("giftCardBalanceForm");
+        const balanceInput = document.getElementById("giftCardBalanceInput");
+        const amountNote = document.getElementById("customGiftAmountNote");
         const addBtn = document.getElementById("addGiftCardBtn");
         const stickyLink = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+        const stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
         const panelStyle = panel ? getComputedStyle(panel) : null;
         return {
           hasModal: !!document.getElementById("giftCardModal"),
           priceText: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
+          stickyPriceText: stickyPrice ? stickyPrice.textContent.trim() : null,
           btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
           itemImage: addBtn ? addBtn.getAttribute("data-item-image") : null,
           stickyHref: stickyLink ? stickyLink.getAttribute("href") : null,
           balanceVisible:
-            !!panel && !!form && panelStyle.display !== "none" && panelStyle.visibility !== "hidden"
+            !!panel &&
+            !!form &&
+            panelStyle.display !== "none" &&
+            panelStyle.visibility !== "hidden",
+          balanceFormHasNovalidate: !!form && form.hasAttribute("novalidate"),
+          balanceInputHasRequired: !!balanceInput && balanceInput.hasAttribute("required"),
+          amountNoteAriaLive: amountNote ? amountNote.getAttribute("aria-live") : null,
+          amountNoteAriaAtomic: amountNote ? amountNote.getAttribute("aria-atomic") : null
         };
       });
 
@@ -340,6 +351,10 @@ async function run() {
       check(
         `PDP: initial visible price is $25 (got "${initial.priceText}")`,
         initial.priceText === "$25"
+      );
+      check(
+        `PDP: initial sticky bar price is $25 (got "${initial.stickyPriceText}")`,
+        initial.stickyPriceText === "$25"
       );
       check(
         `PDP: initial CTA text is "Add $25 Gift Card to Cart" (got "${initial.btnText}")`,
@@ -354,6 +369,22 @@ async function run() {
         initial.stickyHref === "#giftCardConfigurator"
       );
       check("PDP: balance checker panel & form are immediately visible", initial.balanceVisible);
+      check(
+        "PDP: #giftCardBalanceForm has novalidate and #giftCardBalanceInput keeps required",
+        initial.balanceFormHasNovalidate && initial.balanceInputHasRequired,
+        JSON.stringify({
+          balanceFormHasNovalidate: initial.balanceFormHasNovalidate,
+          balanceInputHasRequired: initial.balanceInputHasRequired
+        })
+      );
+      check(
+        'PDP: #customGiftAmountNote has aria-live="polite" and aria-atomic="true"',
+        initial.amountNoteAriaLive === "polite" && initial.amountNoteAriaAtomic === "true",
+        JSON.stringify({
+          amountNoteAriaLive: initial.amountNoteAriaLive,
+          amountNoteAriaAtomic: initial.amountNoteAriaAtomic
+        })
+      );
 
       // Preset selection ($100)
       await page.click('.preset-btn[data-amount="100"]');
@@ -377,6 +408,7 @@ async function run() {
       const clampLow = await page.evaluate(() => {
         const group = document.getElementById("customAmountGroup");
         const input = document.getElementById("customGiftAmount");
+        const note = document.getElementById("customGiftAmountNote");
         input.value = "5";
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -384,35 +416,70 @@ async function run() {
           groupVisible: getComputedStyle(group).display !== "none",
           inputVal: input.value,
           price: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
-          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent
+          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
+          noteText: note ? note.textContent.trim() : ""
         };
       });
       check(
-        "PDP: custom amount clamps below $10 up to $10",
+        "PDP: custom amount clamps below $10 up to $10 and updates live #customGiftAmountNote",
         clampLow.groupVisible &&
           clampLow.inputVal === "10" &&
           clampLow.price === "$10" &&
-          clampLow.btnText === "Add $10 Gift Card to Cart",
+          clampLow.btnText === "Add $10 Gift Card to Cart" &&
+          /minimum is \$10/i.test(clampLow.noteText),
         JSON.stringify(clampLow)
       );
 
       const clampHigh = await page.evaluate(() => {
         const input = document.getElementById("customGiftAmount");
+        const note = document.getElementById("customGiftAmountNote");
         input.value = "999";
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return {
           inputVal: input.value,
           price: (document.getElementById("giftCardAmountDisplay") || {}).textContent,
-          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent
+          btnText: (document.getElementById("addGiftCardBtnText") || {}).textContent,
+          noteText: note ? note.textContent.trim() : ""
         };
       });
       check(
-        "PDP: custom amount clamps above $500 down to $500",
+        "PDP: custom amount clamps above $500 down to $500 and updates live #customGiftAmountNote",
         clampHigh.inputVal === "500" &&
           clampHigh.price === "$500" &&
-          clampHigh.btnText === "Add $500 Gift Card to Cart",
+          clampHigh.btnText === "Add $500 Gift Card to Cart" &&
+          /maximum is \$500/i.test(clampHigh.noteText),
         JSON.stringify(clampHigh)
+      );
+
+      // Empty email reveals inline #giftRecipientEmailError without calling reportValidity()
+      await page.evaluate(() => {
+        const input = document.getElementById("giftRecipientEmail");
+        window.__reportValidityCalls = 0;
+        const orig = input.reportValidity.bind(input);
+        input.reportValidity = function () {
+          window.__reportValidityCalls += 1;
+          return orig();
+        };
+      });
+      await page.click("#addGiftCardBtn");
+      const emptyEmailState = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        const input = document.getElementById("giftRecipientEmail");
+        return {
+          ariaInvalid: input.getAttribute("aria-invalid"),
+          errorVisible: !!err && !err.hidden && err.textContent.trim().length > 0,
+          focused: document.activeElement === input,
+          reportValidityCalls: window.__reportValidityCalls
+        };
+      });
+      check(
+        "PDP: empty recipient email reveals #giftRecipientEmailError without calling reportValidity()",
+        emptyEmailState.ariaInvalid === "true" &&
+          emptyEmailState.errorVisible &&
+          emptyEmailState.focused &&
+          emptyEmailState.reportValidityCalls === 0,
+        JSON.stringify(emptyEmailState)
       );
 
       // Email validation rejects invalid email
@@ -564,8 +631,45 @@ async function run() {
       });
       await new Promise((r) => setTimeout(r, 150));
 
-      // Balance lookup & apply to cart
+      // Empty balance form submission sets accessible error state instead of native validation
+      await page.click("#checkBalanceSubmitBtn");
+      const emptyBalanceState = await page.evaluate(() => {
+        const input = document.getElementById("giftCardBalanceInput");
+        const result = document.getElementById("giftCardBalanceResult");
+        return {
+          ariaInvalid: input ? input.getAttribute("aria-invalid") : null,
+          ariaDescribedBy: input ? input.getAttribute("aria-describedby") : null,
+          focused: document.activeElement === input,
+          resultVisible: !!result && !result.hidden && result.textContent.trim().length > 0,
+          resultText: result ? result.textContent.trim() : ""
+        };
+      });
+      check(
+        "PDP: empty #giftCardBalanceForm submit sets aria-invalid, aria-describedby, focus, and visible error",
+        emptyBalanceState.ariaInvalid === "true" &&
+          emptyBalanceState.ariaDescribedBy === "giftCardBalanceResult" &&
+          emptyBalanceState.focused &&
+          emptyBalanceState.resultVisible,
+        JSON.stringify(emptyBalanceState)
+      );
+
+      // Typing into #giftCardBalanceInput clears aria-invalid and aria-describedby
       await page.type("#giftCardBalanceInput", "yallabcd2345efgh");
+      const clearedBalanceInvalid = await page.evaluate(() => {
+        const input = document.getElementById("giftCardBalanceInput");
+        return {
+          ariaInvalid: input ? input.getAttribute("aria-invalid") : null,
+          ariaDescribedBy: input ? input.getAttribute("aria-describedby") : null
+        };
+      });
+      check(
+        "PDP: typing into #giftCardBalanceInput clears aria-invalid and aria-describedby",
+        clearedBalanceInvalid.ariaInvalid === null &&
+          clearedBalanceInvalid.ariaDescribedBy === null,
+        JSON.stringify(clearedBalanceInvalid)
+      );
+
+      // Balance lookup & apply to cart
       await page.click("#checkBalanceSubmitBtn");
       await page.waitForSelector("#applyCheckedGiftCardBtn", { timeout: 5000 });
       await page.click("#applyCheckedGiftCardBtn");
@@ -612,14 +716,22 @@ async function run() {
       const stickyAtTop = await page.evaluate(() => {
         const bar = document.getElementById("pdpStickyBar");
         const cfg = document.getElementById("giftCardConfigurator");
+        const addBtn = document.getElementById("addGiftCardBtn");
         const cfgRect = cfg ? cfg.getBoundingClientRect() : null;
+        const btnRect = addBtn ? addBtn.getBoundingClientRect() : null;
         return {
           scrollY: window.scrollY,
           cfgTop: cfgRect ? Math.round(cfgRect.top) : null,
+          btnHeight: btnRect ? Math.round(btnRect.height) : null,
           isVisible: !!bar && bar.classList.contains("is-visible"),
           ariaHidden: bar ? bar.getAttribute("aria-hidden") : null
         };
       });
+      check(
+        `PDP (390x844): #addGiftCardBtn keeps normal mobile height < 80px (got ${stickyAtTop.btnHeight}px)`,
+        stickyAtTop.btnHeight !== null && stickyAtTop.btnHeight >= 44 && stickyAtTop.btnHeight < 80,
+        JSON.stringify(stickyAtTop)
+      );
       check(
         "PDP (390x844): sticky bar is hidden at scrollY = 0 while #giftCardConfigurator is in view",
         stickyAtTop.scrollY === 0 &&
