@@ -401,7 +401,7 @@
         render();
         // Re-rendering blows away focus; put it back on the control just used.
         var again = qs(card, 'input[value="' + cssAttrEsc(id) + '"]');
-        if (again) again.focus();
+        if (again) again.focus({ preventScroll: true });
       });
 
       on(card, "click", (e) => {
@@ -428,8 +428,10 @@
               " before adding this box.";
             err.hidden = false;
           }
-          var firstRadio = grp && grp.querySelector('input[type="radio"]:not(:disabled)');
-          if (firstRadio) firstRadio.focus();
+          var target = err || grp;
+          if (target && target.scrollIntoView) target.scrollIntoView({ block: "end" });
+          var firstRadio = grp && qs(grp, 'input[type="radio"]:not(:disabled)');
+          if (firstRadio) firstRadio.focus({ preventScroll: true });
           return;
         }
         var added = window.YLCart.addCustomBox({

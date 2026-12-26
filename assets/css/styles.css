@@ -3439,8 +3439,8 @@ section {
   left: 0;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  border: 2px solid oklch(from var(--paper-dim) calc(l - 0.1) c h);
+  border-radius: 5px;
+  border: 2px solid var(--control-border);
   background: var(--ink-1);
   display: flex;
   align-items: center;
@@ -3450,6 +3450,11 @@ section {
   z-index: 1;
 
   .custom-box-option:hover & {
+    border-color: var(--whiskey);
+  }
+
+  .custom-box-checkbox-wrap input:focus-visible + & {
+    box-shadow: var(--focus-ring-shadow);
     border-color: var(--whiskey);
   }
 
