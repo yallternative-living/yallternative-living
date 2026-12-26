@@ -4,6 +4,20 @@
 name = "yallternative-checkout"
 main = "checkout.js"
 compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
 
 [vars]
 SITE_ORIGIN = "https://yallternativeliving.com"
@@ -11,6 +25,18 @@ SITE_ORIGIN = "https://yallternativeliving.com"
 # print" link, the daily digest. Falls back to RESTOCK_NOTIFY_EMAIL, then the
 # contact address.
 ORDER_NOTIFY_EMAIL = "you@example.com"
+RESTOCK_NOTIFY_EMAIL = "you@example.com"
+CONTACT_NOTIFY_EMAIL = "you@example.com"
+REVIEW_NOTIFY_EMAIL = "you@example.com"
+SAFETY_REPORT_EMAIL = "you@example.com"
+TURNSTILE_HOSTNAMES = "yallternativeliving.com,www.yallternativeliving.com"
+GITHUB_REPO = "owner/repo"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+# UMAMI_WEBSITE_ID = "00000000-0000-0000-0000-000000000000"
+# STRIPE_WELCOME_COUPON_ID = "coupon_id_here"
+# STRIPE_BIRTHDAY_COUPON_ID = "coupon_id_here"
+# KIT_FORM_ID = "0000000"
 
 # Sales tax needs no config: the Worker checks Stripe hourly and enables
 # automatic_tax once Tax -> Settings/Registrations are done in the Dashboard.
@@ -19,8 +45,31 @@ ORDER_NOTIFY_EMAIL = "you@example.com"
 # (The Stripe key needs Tax Settings read access for the check to work.)
 # STRIPE_TAX_ENABLED = "false"
 
+[triggers]
+crons = ["7 * * * *"]
+
+[[durable_objects.bindings]]
+name = "GIFT_CARD_LEDGER"
+class_name = "GiftCardLedger"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GiftCardLedger", "RateLimitCounter"]
+
+[[d1_databases]]
+binding = "STATE_DB"
+database_name = "yallternative-state"
+database_id = "00000000-0000-0000-0000-000000000000"
+
 # Secrets are NOT set here. Set them with:
 #   npx wrangler secret put STRIPE_SECRET_KEY
+#   npx wrangler secret put STRIPE_WEBHOOK_SECRET
+#   npx wrangler secret put RESEND_API_KEY
+#   npx wrangler secret put MAGIC_LINK_SECRET
 #
 # For the form Worker, deploy separately (name = "yallternative-forms",
 # main = "submit-form.js") with these vars/secrets:

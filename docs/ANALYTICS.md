@@ -176,7 +176,7 @@ They identify a click, not a person, and nothing here ever links them to one.
 
 ### Events
 
-Twenty-three from the browser, one from the server.
+Twenty-five from the browser, one from the server.
 
 | Event                | Properties                             | Fires when                                             |
 | -------------------- | -------------------------------------- | ------------------------------------------------------ |
@@ -199,11 +199,13 @@ Twenty-three from the browser, one from the server.
 | `Newsletter Signup`  |, | The Kit redirect lands back with `?subscribed=1`       |
 | `Restock Alert`      | `product`                              | A confirmed back-in-stock signup                       |
 | `Market Alert Signup`|, | A confirmed market-reminder signup                     |
+| `Event Shared`       | `event` (event id)                     | A visitor shares or copies a link to an upcoming event card |
 | `Outbound Click`     | `destination`                          | A link to Etsy / Instagram / TikTok / Facebook / elsewhere |
 | `404`                | `path`                                 | A dead link was followed                               |
 | `PWA Installed`      |, | The site is installed as an app                        |
 | `App Updated`        |, | The "new version" prompt is accepted                   |
 | `Language Changed`   | `language`                             | The translator switches language                       |
+| `Web Vitals`         | `lcp`, `inp`, `cls`, `fcp`, `ttfb` (+ optional attribution) | Real-user Core Web Vitals snapshot from `assets/js/telemetry.js` on page hide |
 
 `Checkout Failed`'s `reason` is one of a fixed set, `timeout`, `gift-card`,
 `promo-code`, `network`, `no-session-url`, `rejected`, `rate-limited`,

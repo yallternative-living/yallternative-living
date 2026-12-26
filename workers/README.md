@@ -2,14 +2,14 @@
 
 > **Ownership boundary:** This file is the single source of truth for the
 > Worker's **HTTP route table, environment variables, secrets, and deployment
-> checklist**. For the 23 `workers/state/` module contracts see
+> checklist**. For the 24 `workers/state/` module contracts see
 > [`workers/state/README.md`](./state/README.md); for system architecture,
 > design trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **34 active backend endpoints** (`/checkout` plus the 33 entries in `ROUTES`
+all **35 active backend endpoints** (`/checkout` plus the 34 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -41,6 +41,7 @@ live behind the same router:
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
+| `POST /api/orders/gift-card-resend`   | authenticated self-serve resend or early send-now for purchased digital gift cards (re-derives code on demand; 5-min cooldown, max 5 resends) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
@@ -57,13 +58,14 @@ headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
 allowlist with `Vary: Origin`. Snipcart is fully removed (see
 `docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
-The handlers live in `workers/routes/`; the 23 state modules they sit on live in
+The handlers live in `workers/routes/`; the 24 state modules they sit on live in
 `workers/state/` (see [`workers/state/README.md`](./state/README.md)). The D1
-database runs `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`
+database runs `SCHEMA_VERSION = 17` across 26 tables in `workers/schema.sql`
 (v15 added `shipped_at` and `delivery` columns to `orders` via additive
-`SCHEMA_ALTERS` on top of the 24 tables through v14; see
-`workers/state/migrations.js`). [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md)
-explains why that layer looks the way it does and what it costs on the free plan.
+`SCHEMA_ALTERS`, v16 added `email_topic_preferences`, and v17 added
+`gift_card_deliveries`; see `workers/state/migrations.js`).
+[`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
+the way it does and what it costs on the free plan.
 
 **`netlify/functions/` no longer exists.** Its four handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
@@ -211,7 +213,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 32 `/api/*` paths listed above.
+   `/api/checkout`: the Worker answers all 35 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -398,7 +400,7 @@ The production state layer is **live** in `workers/wrangler.toml`:
 (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
 Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
 `workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
-applies `SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql`.
+applies `SCHEMA_VERSION = 17` across 26 tables in `workers/schema.sql`.
 
 ### 1. D1 database (`STATE_DB`)
 
@@ -625,17 +627,33 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order: the daily-gated 90-day retention sweeps
-(`webhook_events`, `burned_tokens`, `analytics_sends`, known admin tokens,
-`order_emails`, `email_queue`, `square_sales`), the hourly `inventory_holds`
-sweep, Square POS reconciliation, the ship-notice sweep, the birthday club,
-restock alerts, low-stock check, order digest, market reminders, monthly
-reaction export, and the email-queue drain (see `steps` in `workers/checkout.js`).
-Hourly rather than daily because the abandoned-checkout recovery mail and stale
-inventory-hold releases want to run within the hour and because an hourly job
-retries itself; the birthday job is gated to 9am America/New_York and is
-idempotent per member per year, so 24 ticks a day still send exactly one
-birthday code.
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (7
+daily-gated 90-day retention sweeps plus 11 hourly/cadence jobs):
+
+- `webhook-events sweep` — daily-gated 90-day sweep of `webhook_events`
+- `burned-token sweep` — daily-gated 90-day sweep of `burned_tokens`
+- `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
+- `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
+- `order-email sweep` — daily-gated 90-day sweep of `order_emails`
+- `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
+- `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
+- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async)
+- `square sync` — hourly Square POS catalogue and inventory reconciliation
+- `ship-notice sweep` — hourly check for newly shipped PaymentIntents
+- `birthday club` — daily (9am `America/New_York`) birthday code minting
+- `restock alerts` — hourly back-in-stock notifications for `restock_signups`
+- `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
+- `order digest` — daily owner pick-list digest
+- `market reminders` — daily day-before local market reminders
+- `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
+- `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries`
+- `email queue drain` — hourly marketing email queue drain
+
+Hourly rather than daily because the abandoned-checkout recovery mail, scheduled
+gift cards, and stale inventory-hold releases want to run within the hour and
+because an hourly job retries itself; the birthday job is gated to 9am
+America/New_York and is idempotent per member per year, so 24 ticks a day still
+send exactly one birthday code.
 
 **Stripe webhook events.** The endpoint must be subscribed to
 `checkout.session.expired` as well as `checkout.session.completed`, that is
@@ -1010,7 +1028,7 @@ Stripe Dashboard -> Developers -> Webhooks -> Add endpoint:
 https://yallternativeliving.com/api/stripe-webhook
 ```
 
-Subscribe to exactly these five:
+Subscribe to these active events handled by `workers/routes/stripe-webhook.js`:
 
 - `checkout.session.completed`, issues the cards an order bought and settles
   the hold on a card an order spent, but only once `payment_status` is `paid`;
@@ -1027,14 +1045,28 @@ Subscribe to exactly these five:
   coupon an abandoned checkout leaves behind,
 - `charge.refunded`, puts the gift-card share of an order refunded IN FULL
   back on the card. A partial refund of the cash half restores nothing to the
-  card. Do NOT also select `refund.created`: it fires for the same money.
+  card. Do NOT also select `refund.created`: it fires for the same money,
+- `payment_intent.succeeded`, fulfills paid Express Checkout Element
+  PaymentIntents (non-express PaymentIntents are ignored) and records the
+  Stripe Tax calculation transaction when present,
+- `payment_intent.canceled`, releases gift-card and inventory holds for
+  canceled Express Checkout Element PaymentIntents (non-express intents are
+  ignored),
+- `payment_intent.payment_failed`, logs structured non-PII decline telemetry
+  and alerts the owner when Express Checkout or payment failures require
+  attention,
+- `charge.dispute.created`, marks the affected order disputed in D1, cancels
+  pending marketing follow-up emails for that order, and alerts the owner with
+  the evidence due date,
+- `charge.dispute.closed`, updates the order status in D1 with the final
+  dispute outcome and notifies the owner.
 
-There is no sixth. The "your order is on its way" email is NOT webhook-driven:
+The "your order is on its way" email is NOT webhook-driven:
 Stripe has no `payment_intent.updated` event and fires nothing when
 PaymentIntent metadata is edited, so it is sent by the Worker's hourly cron
 instead (see **Marking an order shipped** below). `routes/stripe-webhook.js`
-keeps a dormant branch for that event name in case Stripe ever adds it; there
-is nothing to select for it in the Dashboard.
+keeps a dormant branch for `payment_intent.updated` in case Stripe ever adds
+it; there is nothing to select for it in the Dashboard.
 
 ### 4b. Register the Square webhook
 

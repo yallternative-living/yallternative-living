@@ -7,19 +7,20 @@
 > trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md).
 
-23 small ES modules that give the Worker the server-side state a static site
+24 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 15` across 24 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 17` across 26 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
-sync, order history, claims and change requests, retention/automation tables,
-and resilient cached reads of the storefront's own JSON data.
+sync, order history, claims and change requests, scheduled gift-card deliveries,
+retention/automation tables, and resilient cached reads of the storefront's own
+JSON data.
 
 All state modules are wired into `workers/checkout.js` (and `workers/routes/*`)
 and active in production. Run the core state tests with
 `node scripts/worker-state.test.js` (no network, no `wrangler`; D1 and Durable
 Object SQLite are emulated on `node:sqlite`).
 
-## Module inventory (23 modules)
+## Module inventory (24 modules)
 
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
@@ -27,18 +28,19 @@ Object SQLite are emulated on `node:sqlite`).
 | `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel and shipping-address edit requests (`YL-CR-...`) |
 | `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
 | `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
+| `gift-card-deliveries.js` | D1 (`gift_card_deliveries`) | Scheduled digital gift card delivery queue and self-serve resend tracking (no plaintext codes) |
 | `gift-card-ledger.js` | Durable Object (`GiftCardLedger`) | Serialised per-code gift-card balance, 24h holds, commits, releases, and audit |
 | `inventory.js` | D1 (`inventory`, `inventory_holds`) | Live product/option/ticket stock counts, 35m checkout holds, and 14d async holds |
 | `job-state.js` | D1 (`job_state`) | Daily/monthly cron markers (`nyClock`) and transient D1 retry helpers |
 | `loyalty.js` | D1 (`loyalty_ledger`) | Append-only Alt-Points ledger with atomic balance-checked debits |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
-| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 15`, 24 tables) |
+| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 17`, 26 tables) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks promo-code holds/commits when stacked with gift cards in ephemeral coupons |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
 | `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
-| `retention.js` | D1 (6 retention tables) | Order signals, delayed email queue, suppression list, contacts, birthday club, welcome codes |
+| `retention.js` | D1 (7 retention tables) | Order signals, delayed email queue, suppression list, topic preferences, contacts, birthday club, welcome codes |
 | `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, and `events.json` |
 | `site-fetch.js` | Stateless (Fetch + CF cache) | 5-minute cached storefront JSON fetch with one 200ms retry on network/5xx blips |
 | `square-sync.js` | D1 (`square_sales`, `square_catalog`) | SKU-to-product mapping, crash-safe Square order claims, and pushed-count tracking |
@@ -244,12 +246,15 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (`SCHEMA_VERSION = 15`, 24 tables, transcribed into
+Applies `workers/schema.sql` (`SCHEMA_VERSION = 17`, 26 tables, transcribed into
 `SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
-files at runtime). Guarded twice: a `schema_version` row and an isolate-level
-memo, so the steady state is zero queries. Every statement is
-`CREATE … IF NOT EXISTS`. `scripts/worker-state.test.js` fails if `schema.sql`
-and `SCHEMA_STATEMENTS` ever declare different tables or indexes.
+files at runtime). This includes the two route-owned D1 tables (`adverse_events`
+from `workers/routes/safety-report.js` and `market_alert_subscribers` from
+`workers/routes/market-alerts.js`) alongside the state-module tables above.
+Guarded twice: a `schema_version` row and an isolate-level memo, so the steady
+state is zero queries. Every statement is `CREATE … IF NOT EXISTS`.
+`scripts/worker-state.test.js` fails if `schema.sql` and `SCHEMA_STATEMENTS`
+ever declare different tables or indexes.
 
 ---
 
@@ -308,7 +313,7 @@ ledger.
 ## `retention.js` — D1, retention & marketing state
 
 Owns D1 access for `order_signals`, `email_queue`, `email_suppression`,
-`email_contacts`, `birthday_club`, and `welcome_codes`.
+`email_topic_preferences`, `email_contacts`, `birthday_club`, and `welcome_codes`.
 
 - **Key exports:** `hashEmail`, `unsubscribeId`, `unsubscribeToken`,
   `verifyUnsubscribeToken`, `recordOrder`, `enqueueEmail`,
@@ -399,6 +404,21 @@ Owns `order_change_requests` for `POST /api/orders/change-request`
 - **Contract:** Stores only non-PII structured metadata keyed by
   `YL-CR-XXXX-XXXX`; replacement street addresses and raw emails are sent solely
   in the shop email and never persisted in D1.
+
+## `gift-card-deliveries.js` — D1, scheduled gift-card deliveries & resends
+
+Owns `gift_card_deliveries` for scheduled transactional gift-card dispatch
+(`scheduled gift cards` cron step) and self-serve resends
+(`POST /api/orders/gift-card-resend`).
+
+- **Key exports:** `MAX_GIFT_CARD_RESENDS` (`5`),
+  `GIFT_CARD_RESEND_COOLDOWN_MS`, `MAX_DELIVERY_ATTEMPTS` (`5`),
+  `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
+  `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
+  `recordGiftCardDeliveryAttemptFailure`, `findGiftCardDelivery`,
+  `recordGiftCardResend`.
+- **Contract:** Plaintext gift-card codes are never stored in D1; codes are
+  re-derived on demand from `(session_id, unit_key)` via `deriveGiftCardCode`.
 
 ## `crypto.js` — stateless, shared WebCrypto primitives
 

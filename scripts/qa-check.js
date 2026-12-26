@@ -30,10 +30,12 @@ var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
+var docParity = require("./lib/doc-parity.js");
 
 var DEFAULT_ROOT = path.join(__dirname, "..");
 var cliArgs = process.argv.slice(2);
 var HYGIENE_ONLY = cliArgs.includes("--hygiene-only");
+var FORCE_DOC_PARITY = cliArgs.includes("--doc-parity");
 var ROOT = DEFAULT_ROOT;
 var MAX_BLOB_BYTES = process.env.QA_MAX_BLOB_BYTES
   ? Number(process.env.QA_MAX_BLOB_BYTES)
@@ -109,6 +111,11 @@ if (HYGIENE_ONLY) {
     fail: fail,
     requireCoreDocs: ROOT === DEFAULT_ROOT
   });
+
+  if (ROOT === DEFAULT_ROOT || FORCE_DOC_PARITY) {
+    section("Code-to-documentation contract parity");
+    docParity.runDocParityChecks(ROOT, { ok: ok, fail: fail });
+  }
 
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");

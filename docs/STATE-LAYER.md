@@ -2,19 +2,20 @@
 
 > **Ownership boundary:** This file is the single source of truth for **state
 > layer architecture decisions, free-plan budgets, and design trade-offs**. For
-> the complete 32-route HTTP inventory, environment variables, secrets, and
+> the complete 35-route HTTP inventory, environment variables, secrets, and
 > deployment checklist see [`workers/README.md`](../workers/README.md); for the
-> 23 `workers/state/` module contracts see
+> 24 `workers/state/` module contracts see
 > [`workers/state/README.md`](../workers/state/README.md).
 
 **Status: live in production.** The bindings are live in `workers/wrangler.toml`
 (D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
 hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
 and `RateLimitCounter` exported by `workers/checkout.js`). D1 currently runs
-`SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql` (applied
+`SCHEMA_VERSION = 17` across 26 tables in `workers/schema.sql` (applied
 automatically by `workers/state/migrations.js`). Gift cards, the Stripe and
 Square webhooks, live inventory, order status/history, claims, change requests,
-restock, retention, and loyalty points all run on this layer.
+scheduled gift-card deliveries, restock, retention, and loyalty points all run
+on this layer.
 
 **Audience:** whoever changes this next. Read
 [`workers/state/README.md`](../workers/state/README.md) for the module contracts
@@ -128,7 +129,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 32-route inventory (methods, request shapes, and status codes),
+For the complete 35-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -535,16 +536,26 @@ architecture context:
 
 - **D1 (`STATE_DB`).** Provisioned in `workers/wrangler.toml` as
   `yallternative-state` (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
-  region `WNAM`), running `SCHEMA_VERSION = 15` across 24 tables in
+  region `WNAM`), running `SCHEMA_VERSION = 17` across 26 tables in
   `workers/schema.sql` (applied automatically at first request by
-  `workers/state/migrations.js`).
+  `workers/state/migrations.js`):
+  `schema_version`, `webhook_events`, `loyalty_ledger`, `burned_tokens`,
+  `order_signals`, `email_queue`, `email_suppression`, `email_contacts`,
+  `birthday_club`, `welcome_codes`, `adverse_events`, `restock_signups`,
+  `market_alert_subscribers`, `job_state`, `analytics_sends`, `order_emails`,
+  `inventory`, `inventory_holds`, `orders`, `square_sales`, `square_catalog`,
+  `order_claims`, `promo_redemptions`, `order_change_requests`,
+  `email_topic_preferences`, and `gift_card_deliveries`.
 - **Stripe → Developers → Webhooks.** Point the endpoint at
-  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to all five
-  events: `checkout.session.completed`,
+  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to the
+  active checkout, payment-intent, refund, and dispute events listed in
+  `workers/README.md` step 4 (including `checkout.session.completed`,
   `checkout.session.async_payment_succeeded`,
-  `checkout.session.async_payment_failed`, `checkout.session.expired`, and
-  `charge.refunded` (see `workers/README.md` step 4 for each event's role and
-  why the Netlify proxy must pass the raw body unchanged).
+  `checkout.session.async_payment_failed`, `checkout.session.expired`,
+  `charge.refunded`, `payment_intent.succeeded`, `payment_intent.canceled`,
+  `payment_intent.payment_failed`, `charge.dispute.created`, and
+  `charge.dispute.closed`; see `workers/README.md` step 4 for each event's role
+  and why the Netlify proxy must pass the raw body unchanged).
 - **Cloudflare → the Worker → Settings → Bindings.** Confirm `GIFT_CARD_LEDGER`,
   `RATE_LIMIT_COUNTER` and `STATE_DB` appear on the deployed Worker.
 - **Cloudflare → Workers & Pages → the Worker → Settings → Domains & Routes.**
@@ -557,8 +568,8 @@ architecture context:
   The hourly `scheduled()` handler in `workers/checkout.js` runs daily-gated
   90-day retention sweeps, hourly stale inventory-hold sweeps, Square POS
   reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
-  order digest, market reminders, monthly reaction export, and the email-queue
-  drain.
+  order digest, market reminders, monthly reaction export, scheduled gift card
+  deliveries, and the email-queue drain.
 
 ## 6. Two things to verify in a dashboard before relying on them
 
