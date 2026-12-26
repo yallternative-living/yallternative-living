@@ -11250,19 +11250,7 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
     contain-intrinsic-block-size: auto 380px;
   }
 
-  #gift-sets,
-  #custom-box-section,
-  #apothecary-quiz-section,
-  #shopSocialFeed {
-    content-visibility: auto;
-    contain-intrinsic-block-size: auto 600px;
-  }
-
-  .journal-card:nth-child(n + 4):focus-within,
-  #gift-sets:focus-within,
-  #custom-box-section:focus-within,
-  #apothecary-quiz-section:focus-within,
-  #shopSocialFeed:focus-within {
+  .journal-card:nth-child(n + 4):focus-within {
     content-visibility: visible;
   }
 }

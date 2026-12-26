@@ -638,7 +638,13 @@ body.shop-sheet-open {
     display: flex;
   }
 }
-#shopGrid > .card {
+/* Isolate layout/style recalculations without collapsing off-screen geometry
+   (content-visibility: auto on variable-height sections causes overlap blind spots in axe). */
+#shopGrid > .card,
+#gift-sets,
+#custom-box-section,
+#apothecary-quiz-section,
+#shopSocialFeed {
   contain: layout style;
 }
 @media (max-width: 359px) {
