@@ -697,11 +697,154 @@ async function testCronFailureAlert() {
   );
 }
 
+async function testRedTeamRefundAndPiResend() {
+  console.log(
+    "\n5. Red-team: void RPC, cancelled deliveries, pi_* resend, scope & sentAt cooldown"
+  );
+  const { GiftCardLedger, giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { cancelScheduledGiftCardDeliveries, listDueGiftCardDeliveries } =
+    await import("../workers/state/gift-card-deliveries.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { default: worker } = await import("../workers/checkout.js");
+
+  const env = await makeEnv();
+  const ctx = { waitUntil: () => {} };
+  const now = Date.now();
+
+  // Ledger void preserves audit invariant and is idempotent
+  const code = "YALL-VOID-TEST-0001";
+  await giftCardLedger(env, code).issue({ initialCents: 5000, recipientEmail: "r@example.com" });
+  const v1 = await giftCardLedger(env, code).void({
+    reason: "order_refunded",
+    externalId: "ch_void_1:1-1"
+  });
+  eq(v1.voided, true, "void zeroes unspent card balance");
+  eq(v1.voidedCents, 5000, "void reports voided cents");
+  eq(v1.balanceCents, 0, "voided card balance is 0");
+  const v2 = await giftCardLedger(env, code).void({
+    reason: "order_refunded",
+    externalId: "ch_void_1:1-1"
+  });
+  eq(v2.alreadyVoided, true, "repeated void with same externalId is idempotent");
+  eq((await giftCardLedger(env, code).audit()).ok, true, "void preserves ledger audit invariant");
+  void GiftCardLedger;
+
+  // Refunded order excluded from listDueGiftCardDeliveries and cancelled cleanly
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_refunded_gc",
+    email: "buyer@example.com",
+    paymentIntent: "pi_refunded_gc",
+    created: now - 10000,
+    amountTotal: 2500,
+    currency: "usd",
+    status: "refunded",
+    delivery: "digital",
+    items: []
+  });
+  await env.STATE_DB.prepare(
+    `INSERT INTO gift_card_deliveries
+       (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+        sender_name, personal_message, deliver_on, deliver_at, status,
+        attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+     VALUES ('cs_refunded_gc', '1-1', ?, 2500, 'rec@example.com', 'Alex', '', '2026-12-25', ?, 'scheduled', 0, NULL, 0, NULL, ?, ?)`
+  )
+    .bind(await hashEmail("buyer@example.com"), now - 1000, now - 2000, now - 2000)
+    .run();
+  eq(
+    (await listDueGiftCardDeliveries(env.STATE_DB, now, 10)).some(
+      (r) => r.sessionId === "cs_refunded_gc"
+    ),
+    false,
+    "listDueGiftCardDeliveries excludes refunded orders"
+  );
+  const cancelled = await cancelScheduledGiftCardDeliveries(env.STATE_DB, "cs_refunded_gc", now);
+  eq(cancelled.cancelled, 1, "cancelScheduledGiftCardDeliveries marks row cancelled");
+  const cRow = await env.STATE_DB.prepare(
+    "SELECT status FROM gift_card_deliveries WHERE session_id = 'cs_refunded_gc' AND unit_key = '1-1'"
+  ).first();
+  eq(cRow.status, "cancelled", "cancelled status persisted in D1 v18 schema");
+
+  // pi_* order resend is accepted, scoped order_status token is blocked (403), and sentAt cooldown enforced
+  const buyerEmail = "express@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "pi_express_gc_1",
+    email: buyerEmail,
+    paymentIntent: "pi_express_gc_1",
+    created: now - 10000,
+    amountTotal: 2500,
+    currency: "usd",
+    status: "fulfilled",
+    delivery: "digital",
+    items: []
+  });
+  await env.STATE_DB.prepare(
+    `INSERT INTO gift_card_deliveries
+       (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+        sender_name, personal_message, deliver_on, deliver_at, status,
+        attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+     VALUES ('pi_express_gc_1', '1-1', ?, 2500, 'rec2@example.com', 'Alex', '', NULL, ?, 'sent', 0, ?, 1, ?, ?, ?)`
+  )
+    .bind(buyerHash, now - 5000, now - 10000, now - 1000, now - 5000, now - 5000)
+    .run();
+
+  const scopedToken = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: "order_claim",
+    scope: "pi_express_gc_1",
+    ttlSeconds: 3600
+  });
+  const scopedRes = await worker.fetch(
+    new Request(`${SITE}/api/orders/gift-card-resend`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${scopedToken.token}`,
+        "CF-Connecting-IP": freshIp()
+      },
+      body: JSON.stringify({ session_id: "pi_express_gc_1", unit_key: "1-1" })
+    }),
+    env,
+    ctx
+  );
+  eq(scopedRes.status, 403, "scoped order-status claim token cannot trigger gift-card-resend");
+
+  const inboxToken = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: "order_claim",
+    ttlSeconds: 3600
+  });
+  const cooldownRes = await worker.fetch(
+    new Request(`${SITE}/api/orders/gift-card-resend`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${inboxToken.token}`,
+        "CF-Connecting-IP": freshIp()
+      },
+      body: JSON.stringify({ session_id: "pi_express_gc_1", unit_key: "1-1" })
+    }),
+    env,
+    ctx
+  );
+  eq(
+    cooldownRes.status,
+    429,
+    "pi_* gift card resend passes session regex and enforces cooldown against lastResentAt"
+  );
+  eq((await cooldownRes.json()).code, "resend_cooldown", "cooldown response sets resend_cooldown");
+}
+
 (async () => {
   await testDateParsingAndValidation();
   await testCheckoutMetadata();
   await testWebhookCronOrdersAndResend();
   await testCronFailureAlert();
+  await testRedTeamRefundAndPiResend();
   console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

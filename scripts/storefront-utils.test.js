@@ -803,6 +803,22 @@ Promise.all([
   eq(r4, null, "readJsonSafely rejection resolves null");
   eq(r5, { ok: true, balance: 25 }, "readJsonSafely returns parsed JSON");
 
+  eq(
+    utils.bundlePriceFor({ price: "30" }, 40, 2),
+    32,
+    "bundlePriceFor coerces numeric string price instead of concatenating"
+  );
+  eq(
+    utils.bundlePriceFor({ price: "30" }, 40, -6),
+    24,
+    "bundlePriceFor handles negative delta with numeric string price"
+  );
+  eq(
+    utils.bundlePriceFor({ price: 30 }, 40, NaN),
+    30,
+    "bundlePriceFor treats NaN delta as 0 instead of zeroing bundle price"
+  );
+
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });

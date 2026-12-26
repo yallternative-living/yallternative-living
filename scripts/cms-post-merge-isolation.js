@@ -194,8 +194,9 @@ function runPostMergeIsolation(options) {
   const failedGate = options.failedGate;
   const baseHead = options.baseHead;
   const branches = (options.branches || [])
-    .map((b) => sanitizeAnnotationText(b, 200))
-    .filter(Boolean);
+    .map((b) => String(b || "").trim())
+    // eslint-disable-next-line no-control-regex
+    .filter((b) => b && !/[\x00-\x1f\x7f\s]/.test(b));
   const initialLog = options.initialLog || "";
   const maxAttempts =
     typeof options.maxAttempts === "number" && options.maxAttempts >= 0
@@ -240,14 +241,15 @@ function runPostMergeIsolation(options) {
   // Single-branch failure: skip leave-one-out retries and emit entry-specific error.
   if (branches.length === 1) {
     const onlyBranch = branches[0];
+    const safeOnlyBranch = sanitizeAnnotationText(onlyBranch, 200);
     log(
-      `Single-branch batch (${onlyBranch}) failed ${currentGate}; skipping leave-one-out retries.`
+      `Single-branch batch (${safeOnlyBranch}) failed ${currentGate}; skipping leave-one-out retries.`
     );
     resetAndClean(cwd, baseHead);
     const gate = GATES[currentGate];
     emitError(
       gate.branchErrorTitle,
-      `${onlyBranch} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
+      `${safeOnlyBranch} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
     );
     rejected.push(onlyBranch);
     return {
@@ -267,11 +269,12 @@ function runPostMergeIsolation(options) {
 
     if (active.length === 1) {
       const onlyBranch = active[0];
-      log(`Last remaining branch (${onlyBranch}) failed ${currentGate}; rejecting it.`);
+      const safeOnlyBranch = sanitizeAnnotationText(onlyBranch, 200);
+      log(`Last remaining branch (${safeOnlyBranch}) failed ${currentGate}; rejecting it.`);
       resetAndClean(cwd, baseHead);
       emitError(
         gate.branchErrorTitle,
-        `${onlyBranch} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
+        `${safeOnlyBranch} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
       );
       rejected.push(onlyBranch);
       return {
@@ -298,15 +301,16 @@ function runPostMergeIsolation(options) {
       }
 
       const omitted = active[i];
+      const safeOmitted = sanitizeAnnotationText(omitted, 200);
       const subset = active.filter((_, idx) => idx !== i);
       log(
-        `Testing batch without ${omitted} against ${gate.label} (attempt ${attempts + 1}/${maxAttempts})...`
+        `Testing batch without ${safeOmitted} against ${gate.label} (attempt ${attempts + 1}/${maxAttempts})...`
       );
 
       const buildRes = rebuildAndCompileBatch(cwd, baseHead, subset, compileFn);
       if (!buildRes.ok) {
         log(
-          `  SKIP     could not rebuild/compile subset without ${omitted}: ${sanitizeAnnotationText(buildRes.output, 200)}`
+          `  SKIP     could not rebuild/compile subset without ${safeOmitted}: ${sanitizeAnnotationText(buildRes.output, 200)}`
         );
         continue;
       }
@@ -316,18 +320,18 @@ function runPostMergeIsolation(options) {
       if (gateRes.ok) {
         isolated = true;
         log(
-          `  ISOLATED omitting ${omitted} cleared ${gate.label}; ${subset.length} branch(es) remain.`
+          `  ISOLATED omitting ${safeOmitted} cleared ${gate.label}; ${subset.length} branch(es) remain.`
         );
         emitError(
           gate.branchErrorTitle,
-          `${omitted} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
+          `${safeOmitted} was NOT merged: ${gate.label} failed (${currentReason}). Other valid CMS branches still publish; fix this entry in /admin and save again.`
         );
         rejected.push(omitted);
         active = subset;
         verifiedOnCurrentActive = new Set([currentGate]);
         break;
       }
-      log(`  FAILED   batch without ${omitted} still failed ${gate.label}.`);
+      log(`  FAILED   batch without ${safeOmitted} still failed ${gate.label}.`);
     }
 
     if (!isolated) {
@@ -337,7 +341,7 @@ function runPostMergeIsolation(options) {
         : `Automatic isolation could not isolate a single failing branch (${attempts}/${maxAttempts} attempts).`;
       emitError(
         gate.batchErrorTitle,
-        `No branches were published: ${gate.label} failed (${currentReason}). ${stopReason} Branches: ${active.join(" ")}.`
+        `No branches were published: ${gate.label} failed (${currentReason}). ${stopReason} Branches: ${active.map((b) => sanitizeAnnotationText(b, 200)).join(" ")}.`
       );
       return {
         hasChanges: false,
