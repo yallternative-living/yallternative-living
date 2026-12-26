@@ -19,8 +19,6 @@
  * Run: node scripts/shop-hydration-lcp.browser.test.js
  */
 
-/* global window, document */
-
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");

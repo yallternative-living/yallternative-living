@@ -483,9 +483,10 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
      and the redeem button stay removed. What the switch DOES control is
      whether the customer's balance is shown on the **Your Orders** page
      (Walkthrough 5c) -- off hides it there.
-   - **Show Order Lookup Tool** (`enableOrderStatusLookup`). `/order-status`
-     now does a real lookup against Stripe (reference + email); off hides the
-     lookup form and shows the contact route instead.
+   - **Show Order Lookup Tool** (`enableOrderStatusLookup`). Order lookup is
+     now consolidated into **Your Orders** (`/orders.html`), and `/order-status`
+     and `/order-status.html` permanently redirect (301) there (`netlify.toml`);
+     off hides the lookup form and shows the contact route instead.
 
 #### F. Seasonal Hiatus & Shipping Delay Notice
 When traveling between pop-up markets, taking time off for the holidays, or experiencing weather shipping delays, you can display an announcement banner across the site and inside the shopping cart:
@@ -529,7 +530,8 @@ If Steven or a developer wants to update the catalog directly in code:
    ```bash
    export PATH="/opt/homebrew/bin:$PATH"; npm run build-data
    ```
-3. Run the automated QA suite to ensure all 364+ checks pass:
+3. Run the automated unit and static QA suite (`npm test` reports the current
+   suite and assertion counts) to ensure everything passes:
    ```bash
    export PATH="/opt/homebrew/bin:$PATH"; npm test
    ```
@@ -571,7 +573,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
-| **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their order status page and their Your Orders page (Walkthrough 5b) |
+| **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |
 | **Choose where "something broke" alerts go** | `Site Settings` → `Switches & branding` → `Emails to me · Where shop alerts go` | Failures behind the scenes are emailed there (blank = the order mailbox), at most one per problem every six hours |

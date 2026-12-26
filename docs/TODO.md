@@ -2,12 +2,11 @@
 
 ## 1. Automated Event Rollover & Netlify Build Hook
 
-**Context & Netlify Credit Economics:**
-- Netlify meters production deployments in **credits** (1 production deploy = **15 credits** / $0.10).
-- The Free plan includes **300 credits/month** (a ceiling of 20 deploys total).
-- Netlify ignores the `[build] ignore` command for builds triggered by build hooks (every hit unconditionally builds).
-- A blind daily cron calling a build hook would burn 450 credits/month and exhaust Savanna's account within 20 days.
-- To protect Savanna's credits, `.github/workflows/daily-build-hook.yml` is **DORMANT** (schedule commented out), and uses `scripts/check-events-rollover.js` to only trigger when an upcoming market date has actually passed (~2–3 times/month = ~30–45 credits total instead of 450 credits).
+**Context & Netlify Credit Safety:**
+- Netlify meters production deployments in **credits**, and every deploy spends them (check the Netlify Dashboard for the current monthly allowance and per-deploy cost; see `AGENTS.md`).
+- Netlify ignores the `[build] ignore` command for builds triggered by build hooks (every hit unconditionally triggers a build).
+- A blind daily cron calling a build hook would therefore trigger a deploy every day whether or not anything changed.
+- To protect Savanna's credits, `.github/workflows/daily-build-hook.yml` is **DORMANT** (schedule commented out), and uses `scripts/check-events-rollover.js` to only trigger a build when an upcoming market date has actually passed.
 
 ### Activation Checklist (When Ready):
 - [ ] **Step 1: Check Netlify Credit Allowance**
@@ -25,7 +24,7 @@
     - Name: `NETLIFY_BUILD_HOOK_URL`
     - Secret: Paste the Netlify webhook URL from Step 2.
 - [ ] **Step 4: Uncomment Schedule in GitHub Actions**
-  - In `.github/workflows/daily-build-hook.yml`, uncomment lines 44–45:
+  - In `.github/workflows/daily-build-hook.yml`, uncomment lines 40–41:
     ```yaml
     schedule:
       - cron: "0 9 * * *" # 09:00 UTC = 5:00 AM EDT / 4:00 AM EST daily

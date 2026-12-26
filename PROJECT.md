@@ -5,7 +5,7 @@
 - **Data Pipeline**:
   - Single Source of Truth in `assets/data/`: `content.json`, `products.json`, `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
   - Sveltia CMS configuration in `admin/config.yml`.
-  - Compiler `scripts/build-site-data.js` transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into all static HTML pages (17 built footers), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
+  - Compiler `scripts/build-site-data.js` transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
   - Client-side runtime in `assets/js/main.js` and `assets/js/cart.js`.
 
 ## Feature Inventory
@@ -16,7 +16,7 @@
 | 3 | Social Media Profile URLs in CMS & Footer | Owner-controlled profile URLs (Instagram, TikTok, Facebook, Etsy, Pinterest, YouTube) in `content.json.site.social` and `admin/config.yml`, dynamically compiled into `footer.html`, all static HTML pages, Schema.org `sameAs` JSON-LD, and `llms.txt`. | M1 | R2 | DONE |
 | 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults` and `admin/config.yml`, consumed by `build-site-data.js` and `main.js` when product `ritualTitle` is omitted. | M1, M2 | R3 | DONE |
 | 5 | Pre-Order Batch Dates Merchandising | Optional `estimatedBatchDate` field in `products.json` and `admin/config.yml`, rendered on PDPs, catalog cards, and reflected in Schema.org `PreOrder` availability. | M1, M2 | R3 | DONE |
-| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `content.json.quiz` (and `admin/config.yml`), dynamically rendered by `main.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
+| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `main.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
 | 7 | Static QA Assertions & Unit Test Expansion | Expand `scripts/qa-check.js` with assertions for new CMS fields, regex guards, contrast tokens, social link sanitization, and referential integrity. Expand `scripts/build-site-data.test.js`, `scripts/main.test.js`, `scripts/cart.test.js`, `scripts/pdp-merchandising.test.js`. | M3 | QA Gates | DONE |
 | 8 | E2E Integration, a11y & Adversarial Verification | Full Puppeteer integration verification, axe-core WCAG 2.2 AA scans across all pages in light/dark themes, lint, format check, and forensic audit. | M4 | QA Gates | DONE |
 
@@ -91,25 +91,19 @@ was never licensed for this shop. It is replaced by a self-hosted,
 build-compiled dictionary engine.
 
 1. **Build-time compilation (`scripts/build-site-data.js`)**
-   - Canonical dictionaries `assets/data/locales/{en,es,de,fr,ja,zh,vi,ko,pt}.json`
-     (834 phrases each) plus `assets/data/brand-glossary.json`.
-   - **Nine locales, chosen for who can actually buy.** `workers/checkout.js`
-     allows US shipping only and there is no `hreflang` layer, so a locale is
-     worth what it is worth to a US resident who does not read English
-     comfortably -- not to that language's home market. That is why `es` is
-     Latin American rather than peninsular (and reaches Stripe as `es-419`),
-     `pt` is Brazilian (`pt-BR`), and `vi`/`ko` are here at all: Vietnamese and
-     Korean are two of the largest limited-English populations in the South,
-     concentrated in Houston, the Gulf Coast, and Gwinnett County GA. Arabic
-     and Haitian Creole are deliberately absent: Stripe Checkout has no locale
-     for either, so the funnel would drop to English at the payment step, and
-     the site is LTR throughout.
-   - Compiled to a small always-loaded core plus one file per dictionary:
-     `assets/js/locales-data.js` (~7KB: `window.YL_BRAND_GLOSSARY` and
-     `window.YL_LOCALE_MANIFEST`) and `assets/js/locales/<code>.js`
-     (34-43KB each), which register themselves into `window.YL_LOCALES`.
-     One bundle used to hold all of them -- 234KB parsed on every page view,
-     by every visitor, most of whom read the shop in English.
+   - Canonical dictionaries `assets/data/locales/{en,es}.json` plus
+     `assets/data/brand-glossary.json`.
+   - **Two active locales (`en` and `es`), chosen for who can actually buy.**
+     `workers/checkout.js` allows US shipping only and there is no `hreflang`
+     layer. The site ships English and hand-translated Latin American Spanish
+     (`es`) only (earlier machine-translated locales were removed on
+     2026-10-23; see "Known limitations" below).
+   - Compiled to a small always-loaded core plus one on-demand file per
+     dictionary: `assets/js/locales-data.js` (`window.YL_BRAND_GLOSSARY` and
+     `window.YL_LOCALE_MANIFEST`) and `assets/js/locales/{en,es}.js`, which
+     register themselves into `window.YL_LOCALES`. Keeping dictionaries
+     separate from the core avoids parsing translation tables on every
+     English page view.
    - `validateLocalesAndGlossary()` fails the build when a translation drops a
      protected term the English string contains.
    - `locales-data.js`, `locales/en.js` (the index every lookup starts from)
@@ -125,7 +119,7 @@ build-compiled dictionary engine.
 
 2. **Client runtime (`assets/js/translator.js`)**
    - Zero external scripts, zero iframes, zero cookies, zero network requests.
-     Verified empirically: six language switches on `shop.html` produced `[]`
+     Verified empirically: repeated language switches on `shop.html` produced `[]`
      external requests and `[]` cookies.
    - In-place text-node replacement via a `TreeWalker` over
      `SHOW_ELEMENT | SHOW_TEXT`, with the original cached on
@@ -140,10 +134,8 @@ build-compiled dictionary engine.
      still works with `localStorage` throwing.
    - **The initial language is detected, not defaulted.** Precedence is
      `?lang=` > stored choice > `navigator.languages` > English. Region
-     subtags drop to the base language, which is right for every language
-     shipped: `es-MX` and `es-419` both land on the Latin American Spanish,
-     `pt-BR`/`pt-PT` on the Brazilian, `zh-TW` on the Simplified dictionary
-     (closer than English; there is no Traditional one). A DETECTED language
+     subtags drop to the base language, so `es-MX` and `es-419` both land on
+     Latin American Spanish (`es`). A DETECTED language
      is never written to storage -- writing a guess would turn it into a
      decision the shopper never made and could not see -- so changing the
      device language changes the shop. A stored `en` on a Spanish-language
@@ -173,8 +165,8 @@ build-compiled dictionary engine.
      `setAttribute`, and only `placeholder`, `aria-label` and `title` -- never
      `href`, `src`, `style` or `on*`. A poisoned locale can deface copy; it
      cannot execute script or create elements.
-   - `?lang=` is validated against the six-code allow-list and is never
-     written anywhere.
+   - `?lang=` is validated against the shipped locale allow-list (`en`, `es`)
+     and is never written anywhere.
    - Legacy Google Translate CSS hacks removed from `assets/css/styles.css`;
      `privacy.html` documents the cookieless model.
 
@@ -234,9 +226,10 @@ selectors are excluded from both halves). Re-derive, never quote:
   `backdrop-filter: blur(16px)` over an `rgba()` background makes axe report
   7 nodes as `incomplete` for `color-contrast`, and `a11y-check.js` fails only
   on `violations`. Manually computed: ~6.9:1 light, ~9.8:1 dark.
-- **No RTL locale ships.** All six declare `"dir": "ltr"`, so the RTL path is
-  untested. `<html dir>` is still set document-level; an RTL locale would need
-  the same per-element treatment `lang` has.
+- **No RTL locale ships.** Both shipped locales (`en` and `es`) declare
+  `"dir": "ltr"`, so the RTL path is untested. `<html dir>` is still set
+  document-level; an RTL locale would need the same per-element treatment
+  `lang` has.
 
 ## Why there is no hreflang
 
@@ -263,15 +256,14 @@ coverage first.
 ```javascript
 window.YL_LOCALES = {
   en: { meta: { code: "en", name: "English", dir: "ltr" }, phrases: { "nav.shop": "Shop", ... } },
-  es: { meta: { code: "es", name: "Español", dir: "ltr" }, phrases: { ... } },
-  de: { ... }, fr: { ... }, ja: { ... }, zh: { ... }
+  es: { meta: { code: "es", name: "Español", dir: "ltr" }, phrases: { ... } }
 };
 
 // NOTE the real shape: protectedTerms + categories + rules.
 // An earlier draft of this document documented `{ protectedTerms, terms }`,
 // which does not exist.
 window.YL_BRAND_GLOSSARY = {
-  protectedTerms: [ "Y'allternative Living", "Porch Sweep", "Calendula officinalis", ... ], // 58
+  protectedTerms: [ "Y'allternative Living", "Porch Sweep", "Calendula officinalis", ... ],
   categories: { brand: [...], products: [...], bundles: [...], idioms: [...], botanicals: [...] },
   rules: {
     preserveProtectedTerms: true,
@@ -286,27 +278,33 @@ window.YL_BRAND_GLOSSARY = {
 ### `assets/js/translator.js` API
 ```javascript
 window.YL_TRANSLATOR = {
-  LANGUAGES: [ { code: "en", name: "English" }, ... ],          // 6
+  LANGUAGES: [ { code: "en", name: "English" }, { code: "es", name: "Español" } ], // 2
   getCurrentLanguage: function() -> string,
-  setLanguage: function(langCode) -> Promise<string>,           // invalid code -> "en"
+  setLanguage: function(langCode, opts) -> Promise<string>,     // invalid code -> "en"
   translateTree: function(rootEl, targetLang) -> void,
   translateNode: function(node, targetLang) -> void,
   isProtectedTerm: function(term) -> boolean,
   lookupPhrase: function(phrase, targetLang) -> string,         // miss returns input unchanged
   lookupByKey: function(key, targetLang) -> string|null,
-  getInitialLanguage: function() -> string,                     // ?lang= > localStorage > "en"
+  t: function(key, vars, targetLang) -> string,                 // template lookup + interpolation
+  renderTemplate: function(str, vars, targetLang) -> string,    // {name} interpolation
+  getInitialLanguage: function() -> string,                     // ?lang= > localStorage > navigator.languages > "en"
+  getInitialLanguageSource: function() -> { lang, source },     // source: "url"|"stored"|"browser"|"default"
+  detectBrowserLanguage: function() -> string|null,             // matches navigator.languages against LANGUAGES
+  ensureLocale: function(code) -> Promise<boolean>,             // loads locale dictionary on demand
   initUI: function() -> void,
-  init: function() -> void                                      // idempotent
+  init: function() -> Promise<void>                             // idempotent
 };
 // Dispatches on document: "yl-language-changed", detail { lang, prevLang }
 ```
 
 ## Code Layout (translation)
-- `assets/data/locales/{en,es,de,fr,ja,zh}.json`: canonical dictionaries.
+- `assets/data/locales/{en,es}.json`: canonical dictionaries.
 - `assets/data/brand-glossary.json`: protected terms, categories, rules.
-- `assets/js/locales-data.js`: compiled browser bundle (generated -- do not hand-edit).
+- `assets/js/locales-data.js`: compiled core manifest and brand glossary (generated -- do not hand-edit).
+- `assets/js/locales/{en,es}.js`: compiled on-demand locale dictionaries (generated -- do not hand-edit).
 - `assets/js/translator.js`: client runtime and selector UI.
-- `scripts/translator.test.js`: 10-suite unit gate against the shipped engine.
+- `scripts/translator.test.js`: unit gate against the shipped engine.
 - `scripts/translator-script-order.browser.test.js`: script-order race regression.
 - `scripts/challenger1-translation-adversarial.browser.test.js`: adversarial stress.
 - `scripts/translation-privacy-flow.browser.test.js`: network/cookie/offline flow.

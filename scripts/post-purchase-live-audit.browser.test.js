@@ -1,4 +1,3 @@
-/* global window, document */
 /**
  * @fileoverview What the live audit of 2026-12-11 found after the money has
  * moved, each one pinned on the real page:
