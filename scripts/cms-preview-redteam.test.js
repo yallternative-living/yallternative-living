@@ -429,11 +429,13 @@ runTest("Filters corrupt variant options (null, numbers, strings)", () => {
     }
   });
   const vdom = inst.render();
-  const select = findNodesByType(vdom, "select");
-  assert.strictEqual(select.length, 1, "Select element must render");
-  const options = findNodesByType(vdom, "option");
-  assert.strictEqual(options.length, 1, "Only the 1 valid option should render");
-  assert(extractText(options[0]).includes("Valid 4oz"));
+  const fieldsets = findNodesByClass(vdom, "variant-pill-group");
+  assert.strictEqual(fieldsets.length, 1, "Variant radio pill fieldset must render");
+  const radios = findNodesByType(vdom, "input").filter((n) => n.props.type === "radio");
+  assert.strictEqual(radios.length, 1, "Only the 1 valid option should render");
+  const pills = findNodesByClass(vdom, "pdp-variant-option");
+  assert.strictEqual(pills.length, 1, "Only the 1 valid pill label should render");
+  assert(extractText(pills[0]).includes("Valid 4oz"));
 });
 
 // --- SECTION 6: LIGHT/DARK PREVIEW TOGGLE & JOURNAL LIVE PREVIEW ---
@@ -655,17 +657,19 @@ runTest(
       }
     });
     const vdom = inst.render();
-    const options = findNodesByType(vdom, "option");
-    assert.strictEqual(options.length, 2);
-    assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
-    assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
-    assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
-
-    const selects = findNodesByType(vdom, "select");
-    assert.strictEqual(selects.length, 1);
+    const fieldsets = findNodesByClass(vdom, "variant-pill-group");
+    assert.strictEqual(fieldsets.length, 1, "Variant pill fieldset must render");
+    const pills = findNodesByClass(vdom, "pdp-variant-option");
+    const radios = findNodesByType(vdom, "input").filter((n) => n.props.type === "radio");
+    assert.strictEqual(pills.length, 2);
+    assert.strictEqual(radios.length, 2);
+    assert.strictEqual(radios[0].props.disabled, true, "Zero-stock variant must be disabled");
+    assert.strictEqual(radios[0].props.checked, false, "Zero-stock variant must not be checked");
+    assert(extractText(pills[0]).includes("sold out"), "Zero-stock pill shows sold out suffix");
+    assert.strictEqual(radios[1].props.disabled, false, "In-stock variant stays enabled");
     assert.strictEqual(
-      selects[0].props.value,
-      1,
+      radios[1].props.checked,
+      true,
       "Picker must auto-select first in-stock option (index 1) when option 0 is sold out"
     );
     const priceBlocks = findNodesByClass(vdom, "card-price-block");
@@ -1483,7 +1487,7 @@ runTest(
 );
 
 runTest(
-  "ProductPreview hides .variant-select-wrap for coming-soon, all-sold-out, and yallternative-gift-card entries",
+  "ProductPreview hides .variant-pill-group for coming-soon, all-sold-out, and yallternative-gift-card entries",
   () => {
     const comingSoonVdom = new ProductPreview({
       entry: {
@@ -1503,7 +1507,7 @@ runTest(
       }
     }).render();
     assert.strictEqual(
-      findNodesByClass(comingSoonVdom, "variant-select-wrap").length,
+      findNodesByClass(comingSoonVdom, "variant-pill-group").length,
       0,
       "Picker must be hidden on coming-soon products"
     );
@@ -1525,7 +1529,7 @@ runTest(
       }
     }).render();
     assert.strictEqual(
-      findNodesByClass(allSoldOutVdom, "variant-select-wrap").length,
+      findNodesByClass(allSoldOutVdom, "variant-pill-group").length,
       0,
       "Picker must be hidden when all variants are sold out"
     );
@@ -1552,7 +1556,7 @@ runTest(
       }
     }).render();
     assert.strictEqual(
-      findNodesByClass(giftCardVdom, "variant-select-wrap").length,
+      findNodesByClass(giftCardVdom, "variant-pill-group").length,
       0,
       "Picker must be hidden on yallternative-gift-card"
     );
@@ -1989,6 +1993,341 @@ runTest(
     assert.strictEqual(findNodesByClass(cards[4], "cms-social-url-warning").length, 1);
   }
 );
+
+// --- SECTION 12: PRODUCT CARD PARITY (RADIO PILLS, VOLUME RULES, LOYALTY, STRIKETHROUGH, TAG ORDER) ---
+console.log(
+  "\n12. Product Card Parity (Radio Pills, Volume Rules, Loyalty, Strikethrough & Tag Order):"
+);
+
+runTest(
+  "ProductPreview renders inline .pdp-variant-price only when option deltas differ and updates state on radio change",
+  () => {
+    resetCatalogData();
+    // 1. Differing deltas -> inline prices rendered
+    const pricedInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    });
+    const pricedVdom = pricedInst.render();
+    const inlinePrices = findNodesByClass(pricedVdom, "pdp-variant-price");
+    assert.strictEqual(inlinePrices.length, 2, "Differing deltas must show inline prices");
+    assert(extractText(inlinePrices[0]).includes("$20"));
+    assert(extractText(inlinePrices[1]).includes("$14"));
+    assert.strictEqual(
+      findNodesByType(pricedVdom, "select").length,
+      0,
+      "Legacy <select> must not render"
+    );
+
+    // Selecting option 1 via radio onChange updates price and points
+    const radios = findNodesByType(pricedVdom, "input").filter((n) => n.props.type === "radio");
+    radios[1].props.onChange();
+    const afterSelect = pricedInst.render();
+    assert(
+      extractText(findNodesByClass(afterSelect, "card-price-block")[0]).includes("$14.00"),
+      "Selecting 1 oz updates main price to $14.00"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(afterSelect, "pts-val")[0]),
+      "14",
+      "Selecting 1 oz recalculates Alt-Points to 14"
+    );
+
+    // 2. Equal deltas (all 0) -> no inline .pdp-variant-price
+    const flatVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "unisex-tshirt",
+          name: "Rainbow Stag Tee",
+          price: 28,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0 },
+              { label: "M", priceDelta: 0 }
+            ]
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(flatVdom, "pdp-variant-price").length,
+      0,
+      "Uniform deltas must omit inline .pdp-variant-price"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview suppresses <s class='original-price'> when selected variant has non-zero priceDelta",
+  () => {
+    resetCatalogData();
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          id: "sale-salve",
+          name: "Sale Salve",
+          category: "salves",
+          price: 20,
+          sale: { price: 16, label: "20% Off" },
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    });
+    const vdom0 = inst.render();
+    assert.strictEqual(
+      findNodesByType(vdom0, "s").length,
+      1,
+      "Zero-delta variant on sale item keeps <s class='original-price'>"
+    );
+    assert.strictEqual(extractText(findNodesByType(vdom0, "s")[0]), "$20.00");
+
+    // Switch to non-zero delta variant (-6)
+    const radios = findNodesByType(vdom0, "input").filter((n) => n.props.type === "radio");
+    radios[1].props.onChange();
+    const vdom1 = inst.render();
+    assert.strictEqual(
+      findNodesByType(vdom1, "s").length,
+      0,
+      "Non-zero delta variant on sale item suppresses <s class='original-price'>"
+    );
+    assert(
+      extractText(findNodesByClass(vdom1, "card-price-block")[0]).includes("$10.00"),
+      "Sale base $16 + (-6) = $10.00"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview hydrates volumePricing and content.json loyalty config, toggling volume note on variant switch",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      volumePricing: [
+        {
+          id: "salves-2oz",
+          name: "2 oz Salve Multi-Buy",
+          category: "salves",
+          qualifyingVariant: "2 oz",
+          minQuantity: 2,
+          unitPrice: 15,
+          label: "2+ for $15 each",
+          enabled: true
+        }
+      ],
+      content: {
+        site: {
+          enableLoyaltyPoints: true,
+          loyaltyPointsName: "Alt-Points",
+          loyaltyPointsPerDollar: 2,
+          loyaltyBadgeEmoji: "★"
+        }
+      }
+    });
+
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    });
+
+    const vdom2oz = inst.render();
+    const notes2oz = findNodesByClass(vdom2oz, "volume-pricing-note");
+    assert.strictEqual(notes2oz.length, 1, "2 oz variant displays .volume-pricing-note");
+    assert(extractText(notes2oz[0]).includes("$20 each · 2+ for $15 each (Mix & Match)"));
+
+    const meta2oz = findNodesByClass(vdom2oz, "card-meta");
+    assert.strictEqual(meta2oz.length, 1, ".card-meta wraps .alt-points-badge");
+    assert.strictEqual(findNodesByClass(meta2oz[0], "alt-points-badge").length, 1);
+    assert.strictEqual(
+      extractText(findNodesByClass(meta2oz[0], "pts-val")[0]),
+      "40",
+      "Rate 2 * $20 = 40 Alt-Points"
+    );
+
+    // Switch to non-qualifying 1 oz variant
+    const radios = findNodesByType(vdom2oz, "input").filter((n) => n.props.type === "radio");
+    radios[1].props.onChange();
+    const vdom1oz = inst.render();
+    assert.strictEqual(
+      findNodesByClass(vdom1oz, "volume-pricing-note").length,
+      0,
+      "Switching to 1 oz hides .volume-pricing-note"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(vdom1oz, "pts-val")[0]),
+      "28",
+      "Rate 2 * $14 = 28 Alt-Points"
+    );
+
+    // Disabling loyalty points omits .alt-points-badge and .card-meta
+    setCatalogData({ content: { site: { enableLoyaltyPoints: false } } });
+    const vdomNoLoyalty = inst.render();
+    assert.strictEqual(
+      findNodesByClass(vdomNoLoyalty, "alt-points-badge").length,
+      0,
+      "Disabled loyalty config omits .alt-points-badge"
+    );
+    assert.strictEqual(findNodesByClass(vdomNoLoyalty, "card-meta").length, 0);
+
+    // Adversarial volumePricing entries (disabled, NaN unitPrice, prototype pollution) are ignored
+    setCatalogData({
+      volumePricing: [
+        null,
+        { category: "salves", unitPrice: NaN, minQuantity: 2, enabled: true },
+        { category: "salves", unitPrice: 10, minQuantity: 2, enabled: false },
+        { category: "__proto__", unitPrice: 5, minQuantity: 2, enabled: true }
+      ]
+    });
+    const vdomAdv = new ProductPreview({
+      entry: { data: { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20 } }
+    }).render();
+    assert.strictEqual(findNodesByClass(vdomAdv, "volume-pricing-note").length, 0);
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ProductPreview places .tag-pills after <h3>, .card-rating, and .card-blurb in dark and light themes",
+  () => {
+    resetCatalogData();
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          id: "tagged-salve",
+          name: "Tagged Salve",
+          category: "salves",
+          price: 18,
+          blurb: "Small-batch botanical salve.",
+          rating: { value: 4.9, count: 12 },
+          tags: ["vegan", "sensitive-safe"]
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+      const body = findNodesByClass(vdom, "card-body")[0];
+      const children = body.children.filter(Boolean);
+      const h3Idx = children.findIndex((c) => c.type === "h3");
+      const ratingIdx = children.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("card-rating")
+      );
+      const blurbIdx = children.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("card-blurb")
+      );
+      const tagsIdx = children.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("tag-pills")
+      );
+      assert(h3Idx >= 0, `h3 present in ${theme} theme`);
+      assert(ratingIdx > h3Idx, `.card-rating follows h3 in ${theme} theme`);
+      assert(blurbIdx > ratingIdx, `.card-blurb follows .card-rating in ${theme} theme`);
+      assert(tagsIdx > blurbIdx, `.tag-pills follows .card-blurb in ${theme} theme`);
+    });
+  }
+);
+
+runTest("ProductPreview parity across all 22 catalog products in assets/data/products.json", () => {
+  resetCatalogData();
+  const catalogConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+  );
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+  );
+  const productsJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const cardUtils = require("../assets/js/product-card-utils.js");
+
+  setCatalogData({
+    categories: catalogConfig.categories,
+    sales: catalogConfig.sales,
+    volumePricing: catalogConfig.volumePricing,
+    products: productsJson.products,
+    content: contentJson
+  });
+
+  assert.strictEqual(productsJson.products.length, 22, "Catalog contains 22 products");
+
+  productsJson.products.forEach((p) => {
+    const vdom = new ProductPreview({ entry: { data: p } }).render();
+    const expectPicker = cardUtils.cardHasPicker(p);
+    assert.strictEqual(
+      findNodesByClass(vdom, "variant-pill-group").length,
+      expectPicker ? 1 : 0,
+      `${p.id}: picker presence matches cardHasPicker()`
+    );
+
+    const defaultOpt = cardUtils.cardDefaultOption(p);
+    const unavailable = !!p.comingSoon || cardUtils.isSoldOutProduct(p);
+    const expectVolume =
+      !unavailable &&
+      !!cardUtils.getMatchingVolumeRule(
+        p,
+        catalogConfig.volumePricing || [],
+        defaultOpt ? defaultOpt.label : undefined
+      );
+    assert.strictEqual(
+      findNodesByClass(vdom, "volume-pricing-note").length,
+      expectVolume ? 1 : 0,
+      `${p.id}: .volume-pricing-note matches getMatchingVolumeRule()`
+    );
+
+    assert.strictEqual(
+      findNodesByClass(vdom, "alt-points-badge").length,
+      1,
+      `${p.id}: .alt-points-badge renders when loyalty enabled`
+    );
+
+    const visibleTags = (p.tags || []).filter((t) => t && t !== "bestseller");
+    if (visibleTags.length > 0) {
+      const bodyChildren = findNodesByClass(vdom, "card-body")[0].children.filter(Boolean);
+      const blurbIdx = bodyChildren.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("card-blurb")
+      );
+      const tagsIdx = bodyChildren.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("tag-pills")
+      );
+      assert(tagsIdx > blurbIdx, `${p.id}: .tag-pills appears after .card-blurb`);
+    }
+  });
+
+  resetCatalogData();
+});
 
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 

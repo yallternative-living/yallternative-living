@@ -31,8 +31,7 @@
 (function () {
   "use strict";
 
-  var root =
-    typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : this;
+  var root = typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : this;
 
   if (!root.CMS || typeof root.CMS.registerPreviewTemplate !== "function") {
     if (typeof module === "undefined") return;
@@ -159,6 +158,8 @@
     categories: Object.create(null),
     salesByCategory: Object.create(null),
     productsById: Object.create(null),
+    volumePricing: [],
+    content: null,
     loaded: false,
     loading: false,
     revision: 0
@@ -177,6 +178,8 @@
     catalogState.categories = initDefaultCategories();
     catalogState.salesByCategory = Object.create(null);
     catalogState.productsById = Object.create(null);
+    catalogState.volumePricing = [];
+    catalogState.content = null;
     catalogState.loaded = false;
     catalogState.loading = false;
     catalogState.revision += 1;
@@ -230,6 +233,50 @@
       });
       catalogState.salesByCategory = nextSales;
     }
+    if (Array.isArray(cfg.volumePricing)) {
+      var nextVolume = [];
+      cfg.volumePricing.slice(0, 60).forEach(function (r) {
+        if (!r || typeof r !== "object") return;
+        if (typeof r.category !== "string" || !r.category.trim()) return;
+        var unitPrice = Number(r.unitPrice);
+        if (!isFinite(unitPrice) || unitPrice < 0) return;
+        var minQty = parseInt(r.minQuantity, 10);
+        if (!isFinite(minQty) || minQty < 1) minQty = 2;
+        nextVolume.push({
+          id: typeof r.id === "string" && r.id.trim() ? r.id.trim() : "",
+          name: typeof r.name === "string" && r.name.trim() ? r.name.trim() : "",
+          category: r.category.trim(),
+          qualifyingVariant:
+            typeof r.qualifyingVariant === "string" && r.qualifyingVariant.trim()
+              ? r.qualifyingVariant.trim()
+              : "",
+          minQuantity: minQty,
+          unitPrice: unitPrice,
+          label: typeof r.label === "string" && r.label.trim() ? r.label.trim() : "",
+          enabled: r.enabled !== false
+        });
+      });
+      catalogState.volumePricing = nextVolume;
+    }
+  }
+
+  function applyContentData(contentData) {
+    if (!contentData || typeof contentData !== "object") return;
+    var rawSite =
+      contentData.site && typeof contentData.site === "object" ? contentData.site : contentData;
+    var cleanSite = Object.create(null);
+    [
+      "enableLoyaltyPoints",
+      "loyaltyPointsName",
+      "loyaltyPointsSingular",
+      "loyaltyPointsPerDollar",
+      "loyaltyBadgeEmoji"
+    ].forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(rawSite, k)) {
+        cleanSite[k] = rawSite[k];
+      }
+    });
+    catalogState.content = { site: cleanSite };
   }
 
   function applyProductsData(prodData) {
@@ -250,11 +297,14 @@
 
   function setCatalogData(opts) {
     if (!opts || typeof opts !== "object") return;
-    if (opts.categories || opts.sales) {
+    if (opts.categories || opts.sales || opts.volumePricing) {
       applyCatalogConfig(opts);
     }
     if (opts.products) {
       applyProductsData(opts.products);
+    }
+    if (opts.content || opts.site) {
+      applyContentData(opts.content || opts);
     }
     catalogState.loaded = true;
     notifyCatalogListeners();
@@ -281,6 +331,16 @@
         })
         .then(function (json) {
           if (json) applyProductsData(json);
+        })
+        .catch(function () {
+          /* graceful offline/test fallback */
+        }),
+      fetch("/assets/data/content.json", { credentials: "same-origin" })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .then(function (json) {
+          if (json) applyContentData(json);
         })
         .catch(function () {
           /* graceful offline/test fallback */
@@ -507,6 +567,43 @@
     return -1;
   }
 
+  function formatCompactMoney(val) {
+    var n = Number(val);
+    if (!isFinite(n) || n < 0) n = 0;
+    if (sharedUtils && typeof sharedUtils.money === "function") {
+      return sharedUtils.money(n);
+    }
+    var cents = Math.round(n * 100);
+    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
+  }
+
+  function resolveLoyaltyConfig() {
+    if (sharedUtils && typeof sharedUtils.getLoyaltyConfig === "function") {
+      return sharedUtils.getLoyaltyConfig(catalogState.content);
+    }
+    var s = (catalogState.content && catalogState.content.site) || {};
+    var rate = Number(s.loyaltyPointsPerDollar);
+    return {
+      name: s.loyaltyPointsName || "Alt-Points",
+      singular: s.loyaltyPointsSingular || "Alt-Point",
+      rate: isFinite(rate) && rate > 0 ? rate : 1,
+      emoji: s.loyaltyBadgeEmoji || "★",
+      enabled: s.enableLoyaltyPoints !== false
+    };
+  }
+
+  function getMatchingVolumeRuleForPreview(product, selectedLabel) {
+    if (!product || !catalogState.volumePricing.length) return null;
+    if (sharedCardUtils && typeof sharedCardUtils.getMatchingVolumeRule === "function") {
+      return sharedCardUtils.getMatchingVolumeRule(
+        product,
+        catalogState.volumePricing,
+        selectedLabel
+      );
+    }
+    return null;
+  }
+
   function computeProductPricing(data, selectedOption) {
     var basePrice = Number(data && data.price);
     if (!isFinite(basePrice) || basePrice < 0) basePrice = 0;
@@ -541,7 +638,12 @@
       }
     } else if (data && typeof data.category === "string" && data.category.trim()) {
       var catSale = safeLookup(catalogState.salesByCategory, data.category.trim(), null);
-      if (catSale && isFinite(catSale.percentOff) && catSale.percentOff > 0 && catSale.percentOff < 100) {
+      if (
+        catSale &&
+        isFinite(catSale.percentOff) &&
+        catSale.percentOff > 0 &&
+        catSale.percentOff < 100
+      ) {
         activeSale = true;
         saleLabel = safeString(catSale.label, "Sale");
         originalBase = basePrice;
@@ -559,14 +661,22 @@
         ? selectedOption.priceDelta
         : 0;
 
-    var effectivePrice = Math.max(0, effectiveBase + delta);
-    var originalPrice = isFinite(originalBase) ? Math.max(0, originalBase + delta) : NaN;
+    var vp =
+      sharedCardUtils && typeof sharedCardUtils.resolveVariantSalePricing === "function"
+        ? sharedCardUtils.resolveVariantSalePricing(effectiveBase, originalBase, delta, activeSale)
+        : (function () {
+            var p = Math.max(0, effectiveBase + delta);
+            var strike = !!(activeSale && !delta && isFinite(originalBase) && originalBase > p);
+            return { price: p, showStrike: strike, originalPrice: strike ? originalBase : null };
+          })();
 
     return {
       activeSale: activeSale,
       saleLabel: saleLabel,
-      effectivePrice: effectivePrice,
-      originalPrice: originalPrice
+      effectiveBase: effectiveBase,
+      effectivePrice: vp.price,
+      showStrike: vp.showStrike,
+      originalPrice: vp.showStrike ? vp.originalPrice : NaN
     };
   }
 
@@ -698,7 +808,11 @@
           intensityEl = h(
             "div",
             { className: "cms-pdp-intensity" },
-            h("span", { className: "cms-pdp-intensity-label" }, "Intensity: " + (intensity || clampedScore + "/5")),
+            h(
+              "span",
+              { className: "cms-pdp-intensity-label" },
+              "Intensity: " + (intensity || clampedScore + "/5")
+            ),
             hasScore ? h("span", { className: "cms-intensity-dots" }, dots) : null
           );
         }
@@ -727,7 +841,12 @@
             { className: "cms-pdp-block", key: "usage" },
             h("h4", { className: "cms-pdp-heading" }, "How to Use & Storage"),
             howToApply
-              ? h("p", { className: "cms-pdp-copy" }, h("strong", null, "How to Apply: "), howToApply)
+              ? h(
+                  "p",
+                  { className: "cms-pdp-copy" },
+                  h("strong", null, "How to Apply: "),
+                  howToApply
+                )
               : null,
             storage
               ? h("p", { className: "cms-pdp-copy" }, h("strong", null, "Storage: "), storage)
@@ -877,8 +996,7 @@
       var self = this;
       var data = resolveEntryData(this.props);
 
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
@@ -983,7 +1101,21 @@
         }
       }
 
-      // 5. Variants Selector (Shared cardHasPicker + first in-stock default option)
+      // 5. Title, Blurb, Image Alt & Draft Banner (Type guarded to avoid React child object errors)
+      var nameText = safeString(data.name, "Untitled Product");
+      var blurbText = safeString(data.blurb, "No description provided yet.");
+      var imageAltText = safeString(data.imageAlt, nameText);
+      var isDraft = data.draft === true;
+      var draftBannerEl = isDraft
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
+            h("strong", null, "Draft — "),
+            "Hidden from the live store, search, feeds, sitemap, and gift sets until Save as draft is turned off."
+          )
+        : null;
+
+      // 6. Variants Selector (Shared cardHasPicker + first in-stock default option + storefront radio pills)
       var variantOptions = [];
       if (data.variants && Array.isArray(data.variants.options)) {
         variantOptions = data.variants.options
@@ -1017,54 +1149,128 @@
       var selectedOption = showPicker && hasVariants ? variantOptions[selectedOptIdx] : null;
       var selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
 
+      // 7. Pricing Math (sale.price + active category sales + shared variant strikethrough suppression)
+      var pricing = computeProductPricing(data, selectedOption);
+
       var variantPicker = null;
       if (showPicker) {
-        var optionsEls = variantOptions.map(function (opt, idx) {
+        var variantGroupName = safeString(data.variants && data.variants.name, "Option");
+        var pricesDiffer = variantOptions.some(function (opt) {
+          return (
+            opt &&
+            typeof opt.priceDelta === "number" &&
+            isFinite(opt.priceDelta) &&
+            opt.priceDelta !== 0
+          );
+        });
+        var radioName = "cms-variant-" + safeString(data.id, "preview");
+        var optionPills = variantOptions.map(function (opt, idx) {
           var label = safeString(opt.label, "Option " + (idx + 1));
           var optOut = isOptionSoldOut(opt);
-          var suffix = optOut ? " — sold out" : "";
-          return h("option", { key: idx, value: idx, disabled: optOut }, label + suffix);
+          var delta =
+            typeof opt.priceDelta === "number" && isFinite(opt.priceDelta) ? opt.priceDelta : 0;
+          var optPrice = Math.max(0, pricing.effectiveBase + delta);
+          var isChecked = !optOut && idx === selectedOptIdx;
+          var suffixEl = null;
+          if (optOut) {
+            suffixEl = h("small", null, "sold out");
+          } else if (pricesDiffer) {
+            suffixEl = h(
+              "small",
+              { className: "pdp-variant-price" },
+              "· " + formatCompactMoney(optPrice)
+            );
+          }
+          return h(
+            "label",
+            {
+              key: idx,
+              className: "pdp-variant-option" + (optOut ? " is-sold-out" : "")
+            },
+            h("input", {
+              type: "radio",
+              className: "variant-pill-input",
+              name: radioName,
+              value: String(idx),
+              checked: isChecked,
+              disabled: optOut,
+              "aria-disabled": optOut ? "true" : undefined,
+              "data-sold-out": optOut ? "true" : undefined,
+              "data-delta": String(delta),
+              onChange: function () {
+                if (!optOut) {
+                  self.setState({ selectedVariantIndex: idx });
+                }
+              }
+            }),
+            h("span", null, label, suffixEl ? " " : null, suffixEl)
+          );
         });
         variantPicker = h(
-          "label",
-          { className: "variant-select-wrap" },
-          h(
-            "span",
-            { className: "variant-select-label" },
-            safeString(data.variants && data.variants.name, "Option")
-          ),
-          h(
-            "select",
-            {
-              className: "variant-select",
-              value: selectedOptIdx,
-              onChange: function (e) {
-                self.setState({ selectedVariantIndex: parseInt(e.target.value, 10) || 0 });
-              }
-            },
-            optionsEls
-          )
+          "fieldset",
+          {
+            className: "variant-pill-group pdp-variant-group",
+            "aria-label": variantGroupName + " for " + nameText
+          },
+          h("legend", { className: "variant-select-label" }, variantGroupName),
+          optionPills
         );
       }
 
-      // 6. Pricing Math (sale.price + active category sales + variant priceDelta)
-      var pricing = computeProductPricing(data, selectedOption);
       var priceString = "$" + pricing.effectivePrice.toFixed(2);
       if (hasVariants && variantOptions.length > 1 && !selectedOption) {
         priceString = "From " + priceString;
       }
 
       var priceEl = h("span", { className: "price" }, priceString);
-      if (
-        pricing.activeSale &&
-        isFinite(pricing.originalPrice) &&
-        pricing.originalPrice > pricing.effectivePrice
-      ) {
+      if (pricing.showStrike && isFinite(pricing.originalPrice)) {
         priceEl = h(
           "span",
           { className: "price" },
           priceString + " ",
           h("s", { className: "original-price" }, "$" + pricing.originalPrice.toFixed(2))
+        );
+      }
+
+      // 8. Volume Pricing Note & Alt-Points Loyalty Badge (recalculated per selected variant)
+      var unavailable = !!data.comingSoon || isSoldOut;
+      var volumeNoteEl = null;
+      if (!unavailable) {
+        var volumeProduct = Object.assign({}, cardProduct, { price: pricing.effectiveBase });
+        var vRule = getMatchingVolumeRuleForPreview(
+          volumeProduct,
+          selectedOption ? selectedOption.label : undefined
+        );
+        if (vRule) {
+          var promoFormatted = safeString(
+            vRule.label,
+            vRule.minQuantity + "+ for " + formatCompactMoney(vRule.unitPrice) + " each"
+          );
+          volumeNoteEl = h(
+            "p",
+            { className: "volume-pricing-note" },
+            formatCompactMoney(pricing.effectivePrice) +
+              " each · " +
+              promoFormatted +
+              " (Mix & Match)"
+          );
+        }
+      }
+
+      var loyalty = resolveLoyaltyConfig();
+      var cardMetaEl = null;
+      if (loyalty && loyalty.enabled) {
+        var earnedPts = Math.floor(pricing.effectivePrice * loyalty.rate);
+        cardMetaEl = h(
+          "div",
+          { className: "card-meta" },
+          h(
+            "span",
+            { className: "alt-points-badge" },
+            loyalty.emoji + " Earn ",
+            h("span", { className: "pts-val" }, String(earnedPts)),
+            " " + loyalty.name
+          )
         );
       }
 
@@ -1167,20 +1373,6 @@
         }
       }
 
-      // 10. Title, Blurb, Image Alt & Draft Banner (Type guarded to avoid React child object errors)
-      var nameText = safeString(data.name, "Untitled Product");
-      var blurbText = safeString(data.blurb, "No description provided yet.");
-      var imageAltText = safeString(data.imageAlt, nameText);
-      var isDraft = data.draft === true;
-      var draftBannerEl = isDraft
-        ? h(
-            "div",
-            { className: "cms-banner-bar cms-banner-draft", role: "status" },
-            h("strong", null, "Draft — "),
-            "Hidden from the live store, search, feeds, sitemap, and gift sets until Save as draft is turned off."
-          )
-        : null;
-
       // 11. Collapsible PDP Details Preview
       var pdpDetailsEl = renderPdpDetailsSection(data);
 
@@ -1213,7 +1405,6 @@
               "div",
               { className: "card-body" },
               h("span", { className: "card-cat" }, catLabel),
-              tagPills,
               h(
                 "h3",
                 null,
@@ -1228,12 +1419,15 @@
                 )
               ),
               ratingEl,
-              h("p", null, blurbText),
+              h("p", { className: "card-blurb" }, blurbText),
+              tagPills,
               ingredientsEl,
               h(
                 "div",
                 { className: "card-foot" },
                 variantPicker,
+                volumeNoteEl,
+                cardMetaEl,
                 h(
                   "div",
                   { className: "card-foot-row" },
@@ -1301,7 +1495,9 @@
         var b = parsed[i];
         if (!b || typeof b !== "object") continue;
         if (b.type === "p") {
-          vdomBlocks.push(h("p", { key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i)));
+          vdomBlocks.push(
+            h("p", { key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i))
+          );
         } else if (b.type === "hr") {
           vdomBlocks.push(h("hr", { key: "hr-" + i, className: "cms-journal-hr" }));
         } else if (b.type === "h") {
@@ -1316,7 +1512,11 @@
               b.type,
               { key: b.type + "-" + i },
               listItems.map(function (itemTokens, idx) {
-                return h("li", { key: idx }, renderInlineTokensToVdom(itemTokens, "li-" + i + "-" + idx));
+                return h(
+                  "li",
+                  { key: idx },
+                  renderInlineTokensToVdom(itemTokens, "li-" + i + "-" + idx)
+                );
               })
             )
           );
@@ -1418,11 +1618,7 @@
                   ]
                 : null
             ),
-            h(
-              "span",
-              { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
-              "View Product"
-            )
+            h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, "View Product")
           )
         )
       )
@@ -1446,8 +1642,7 @@
       var self = this;
       var data = resolveEntryData(this.props);
 
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
@@ -1652,8 +1847,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
 
       var shop = data.shop && typeof data.shop === "object" ? data.shop : {};
@@ -1783,7 +1977,8 @@
                   { className: "cms-milestone-list" },
                   milestones.map(function (m, idx) {
                     var thresh = Number(m.threshold);
-                    var threshStr = isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
+                    var threshStr =
+                      isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
                     return h(
                       "div",
                       { className: "cms-milestone-item", key: idx },
@@ -1819,7 +2014,11 @@
                     );
                   })
                 )
-              : h("p", { className: "cms-muted-note" }, "No active category-wide sales configured."),
+              : h(
+                  "p",
+                  { className: "cms-muted-note" },
+                  "No active category-wide sales configured."
+                ),
             volumePricing.length > 0
               ? h(
                   "div",
@@ -1873,7 +2072,11 @@
             "section",
             { className: "cms-section-card" },
             h("div", { className: "cms-section-eyebrow" }, "Shop Filter Chips"),
-            h("h3", { className: "cms-section-subtitle" }, "Categories (" + categories.length + ")"),
+            h(
+              "h3",
+              { className: "cms-section-subtitle" },
+              "Categories (" + categories.length + ")"
+            ),
             h(
               "div",
               { className: "cms-chip-list" },
@@ -1919,8 +2122,7 @@
                   { className: "cms-card-grid" },
                   bundles.map(function (b, idx) {
                     var computedPrice = computeBundlePreviewPrice(b);
-                    var priceStr =
-                      computedPrice !== null ? "$" + computedPrice.toFixed(2) : "";
+                    var priceStr = computedPrice !== null ? "$" + computedPrice.toFixed(2) : "";
                     var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
                     return h(
                       "div",
@@ -2144,8 +2346,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
@@ -2229,11 +2430,7 @@
                 "section",
                 { className: "cms-section-card" },
                 h("div", { className: "cms-section-eyebrow" }, "Archive"),
-                h(
-                  "h3",
-                  { className: "cms-section-subtitle" },
-                  "Past Events (" + past.length + ")"
-                ),
+                h("h3", { className: "cms-section-subtitle" }, "Past Events (" + past.length + ")"),
                 h(
                   "div",
                   { className: "cms-card-grid" },
@@ -2268,8 +2465,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
 
       var reviews = Array.isArray(data.reviews)
@@ -2327,9 +2523,7 @@
                     var prodId = safeString(r.productId);
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var prodLabel =
-                      linkedProd && typeof linkedProd.name === "string"
-                        ? linkedProd.name
-                        : prodId;
+                      linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
 
                     return h(
                       "article",
@@ -2570,11 +2764,7 @@
             )
           : null,
         socialKeys.length > 0
-          ? h(
-              "p",
-              { className: "cms-muted-note" },
-              "Social profiles: " + socialKeys.join(", ")
-            )
+          ? h("p", { className: "cms-muted-note" }, "Social profiles: " + socialKeys.join(", "))
           : null,
         logoImg
           ? h(
@@ -2740,16 +2930,18 @@
               ]
                 .filter(function (s) {
                   return (
-                    safeString(s.obj.title) ||
-                    safeString(s.obj.eyebrow) ||
-                    safeString(s.obj.text)
+                    safeString(s.obj.title) || safeString(s.obj.eyebrow) || safeString(s.obj.text)
                   );
                 })
                 .map(function (s, idx) {
                   return h(
                     "div",
                     { className: "cms-mini-card", key: idx },
-                    h("div", { className: "cms-mini-card-meta" }, safeString(s.obj.eyebrow, s.label)),
+                    h(
+                      "div",
+                      { className: "cms-mini-card-meta" },
+                      safeString(s.obj.eyebrow, s.label)
+                    ),
                     safeString(s.obj.title) ? h("strong", null, safeString(s.obj.title)) : null,
                     safeString(s.obj.text)
                       ? h("p", { className: "cms-mini-card-copy" }, safeString(s.obj.text))
@@ -2801,7 +2993,10 @@
                     ? h("img", {
                         className: "cms-about-thumb",
                         src: bioImg,
-                        alt: safeString(about.bioImageAlt, safeString(about.bioHeading, "Maker bio")),
+                        alt: safeString(
+                          about.bioImageAlt,
+                          safeString(about.bioHeading, "Maker bio")
+                        ),
                         loading: "lazy"
                       })
                     : null,
@@ -2815,7 +3010,9 @@
                     : null
                 )
               : null,
-            safeString(about.bio) ? h("p", { className: "cms-pdp-copy" }, safeString(about.bio)) : null
+            safeString(about.bio)
+              ? h("p", { className: "cms-pdp-copy" }, safeString(about.bio))
+              : null
           )
         : null,
       safeString(community.title) || safeString(community.text) || safeString(community.quote)
@@ -2988,9 +3185,15 @@
     return h(
       "section",
       { className: "cms-section-card", "data-content-section": "orders" },
-      h("div", { className: "cms-section-eyebrow" }, safeString(orders.eyebrow, "Your Orders Page")),
+      h(
+        "div",
+        { className: "cms-section-eyebrow" },
+        safeString(orders.eyebrow, "Your Orders Page")
+      ),
       h("h2", { className: "cms-section-title" }, safeString(orders.headline, "Your Orders")),
-      safeString(orders.lede) ? h("p", { className: "cms-hero-sub" }, safeString(orders.lede)) : null,
+      safeString(orders.lede)
+        ? h("p", { className: "cms-hero-sub" }, safeString(orders.lede))
+        : null,
       h(
         "div",
         { className: "cms-mini-card" },
@@ -3057,7 +3260,11 @@
           ? h(
               "div",
               { className: "cms-mini-card" },
-              h("strong", null, safeString(sections.findTitle, safeString(sections.directTitle, "Find Us"))),
+              h(
+                "strong",
+                null,
+                safeString(sections.findTitle, safeString(sections.directTitle, "Find Us"))
+              ),
               safeString(sections.findText1)
                 ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.findText1))
                 : null,
@@ -3098,7 +3305,9 @@
       { className: "cms-section-card", "data-content-section": "journal" },
       h("div", { className: "cms-section-eyebrow" }, "Journal Page"),
       h("h2", { className: "cms-section-title" }, safeString(journal.title, "Journal")),
-      safeString(journal.lede) ? h("p", { className: "cms-hero-sub" }, safeString(journal.lede)) : null,
+      safeString(journal.lede)
+        ? h("p", { className: "cms-hero-sub" }, safeString(journal.lede))
+        : null,
       navLabels.length > 0
         ? h(
             "div",
@@ -3131,7 +3340,11 @@
       "section",
       { className: "cms-section-card", "data-content-section": "search" },
       h("div", { className: "cms-section-eyebrow" }, "Search Settings"),
-      h("h2", { className: "cms-section-title" }, safeString(search.chipsTitle, "Popular Searches")),
+      h(
+        "h2",
+        { className: "cms-section-title" },
+        safeString(search.chipsTitle, "Popular Searches")
+      ),
       chips.length > 0
         ? h(
             "div",
@@ -3197,8 +3410,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
       var activeSection =
@@ -3274,8 +3486,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
 
       var eyebrow = safeString(data.eyebrow, "Apothecary Matchmaker");
@@ -3351,7 +3562,11 @@
                           { className: "cms-mini-card", key: oIdx },
                           h("strong", null, safeString(opt.label, "Option " + (oIdx + 1))),
                           safeString(opt.description)
-                            ? h("p", { className: "cms-mini-card-copy" }, safeString(opt.description))
+                            ? h(
+                                "p",
+                                { className: "cms-mini-card-copy" },
+                                safeString(opt.description)
+                              )
                             : null,
                           recProdCount || recBundleCount
                             ? h(
@@ -3389,8 +3604,7 @@
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme =
-        this.state && this.state.previewTheme === "light" ? "light" : "dark";
+      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
@@ -3427,7 +3641,10 @@
                   posts.map(function (post, idx) {
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
-                    var handle = safeString(post.handle, safeString(post.author, "@yallternativeliving"));
+                    var handle = safeString(
+                      post.handle,
+                      safeString(post.author, "@yallternativeliving")
+                    );
                     var prodId = safeString(post.productId, "");
                     var prodDisplayName = safeString(post.productName, "");
                     var prodName = prodDisplayName || prodId;
@@ -3438,7 +3655,9 @@
                         : "";
                     var hasInvalidUrl = Boolean(rawUrl && !postLink);
                     var isReel = Boolean(
-                      post.isReel || post.mediaType === "VIDEO" || (postLink && /\/reel\//i.test(postLink))
+                      post.isReel ||
+                      post.mediaType === "VIDEO" ||
+                      (postLink && /\/reel\//i.test(postLink))
                     );
                     var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
                     var badgeNode = postLink
