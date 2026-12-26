@@ -662,10 +662,54 @@ body {
   cursor: pointer;
 }
 
-.cms-faq-item p {
-  margin: 8px 0 2px;
+.cms-faq-answer {
+  margin-top: 8px;
   color: var(--paper-dim);
   line-height: 1.5;
+}
+
+.cms-faq-answer p,
+.cms-faq-answer ul,
+.cms-faq-answer ol {
+  margin: 0 0 8px;
+}
+
+.cms-faq-answer ul,
+.cms-faq-answer ol {
+  padding-left: 1.3em;
+}
+
+.cms-faq-answer ul {
+  list-style: disc;
+}
+
+.cms-faq-answer ol {
+  list-style: decimal;
+}
+
+.cms-faq-answer li + li {
+  margin-top: 3px;
+}
+
+.cms-faq-answer h3,
+.cms-faq-answer h4,
+.cms-faq-answer h5,
+.cms-faq-answer h6 {
+  margin: 10px 0 4px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.cms-faq-answer hr,
+.cms-faq-hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 10px 0;
+}
+
+.cms-faq-answer > :last-child {
+  margin-bottom: 2px;
 }
 
 .cms-faq-item a {

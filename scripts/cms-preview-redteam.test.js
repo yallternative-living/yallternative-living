@@ -1703,6 +1703,88 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview renders multi-paragraph, list, emphasis, heading, and link FAQ answers with build parity",
+  () => {
+    const sampleAnswer = [
+      "Orders ship **fast** and _tracked_ from SC. See [Your Orders](orders.html).",
+      "",
+      "- **Standard**: 1–3 business days",
+      "- _Free_ on orders $40+",
+      "",
+      "1. Add items to cart",
+      "2. Checkout with Stripe",
+      "",
+      "## Extra Details",
+      "### Subnote",
+      "",
+      "Skip [unsafe](javascript:alert(1)) links."
+    ].join("\n");
+
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          faq: [{ question: "How does shipping work?", answer: sampleAnswer }]
+        }
+      }
+    });
+    const vdom = inst.render();
+    const faqItem = findNodesByClass(vdom, "cms-faq-item")[0];
+    const answerWrap = findNodesByClass(faqItem, "cms-faq-answer")[0];
+    assert(answerWrap, "StoreConfigPreview must wrap FAQ answer blocks in .cms-faq-answer");
+
+    const blockTypes = (answerWrap.children || [])
+      .filter((n) => n && typeof n === "object" && n.type)
+      .map((n) => n.type);
+    assert.deepStrictEqual(
+      blockTypes,
+      ["p", "ul", "ol", "h3", "h4", "p"],
+      "Preview FAQ blocks must match renderFaqAnswerHtml block sequence (p, ul, ol, h3, h4, p)"
+    );
+
+    const paragraphs = findNodesByType(answerWrap, "p");
+    paragraphs.forEach((p) => {
+      assert.strictEqual(
+        findNodesByType(p, "p").length,
+        1,
+        "No nested <p> tags inside FAQ preview"
+      );
+      assert.strictEqual(findNodesByType(p, "ul").length, 0, "No <ul> nested inside <p>");
+      assert.strictEqual(findNodesByType(p, "ol").length, 0, "No <ol> nested inside <p>");
+    });
+
+    assert.strictEqual(
+      findNodesByType(answerWrap, "strong").length,
+      2,
+      "Renders <strong> emphasis"
+    );
+    assert.strictEqual(findNodesByType(answerWrap, "em").length, 2, "Renders <em> emphasis");
+    assert.strictEqual(findNodesByType(answerWrap, "li").length, 4, "Renders all 4 list items");
+    const links = findNodesByType(answerWrap, "a");
+    assert.strictEqual(links.length, 1, "Renders only the safe link");
+    assert.strictEqual(links[0].props.href, "/orders.html");
+
+    const renderedText = extractText(answerWrap);
+    assert(!renderedText.includes("**"), "No raw bold markers in preview");
+    assert(!renderedText.includes("_tracked_"), "No raw italic markers in preview");
+    assert(!renderedText.includes("javascript:"), "No javascript: protocol in preview");
+    assert(renderedText.includes("unsafe"), "Dropped unsafe link preserves label text");
+
+    const buildScript = require("./build-site-data.js");
+    const liveHtml = buildScript.renderFaqAnswerHtml(sampleAnswer);
+    assert(
+      liveHtml.includes("<strong>fast</strong>") &&
+        liveHtml.includes("<em>tracked</em>") &&
+        liveHtml.includes("<ul><li><strong>Standard</strong>: 1–3 business days</li>") &&
+        liveHtml.includes("<ol><li>Add items to cart</li><li>Checkout with Stripe</li></ol>") &&
+        liveHtml.includes("<h3>Extra Details</h3><h4>Subnote</h4>") &&
+        liveHtml.includes('<a href="orders.html">Your Orders</a>') &&
+        !liveHtml.includes("javascript:"),
+      "Live renderFaqAnswerHtml matches StoreConfigPreview structure and sanitization"
+    );
+  }
+);
+
+runTest(
   "StoreConfigPreview handles freeShippingThreshold 0 (Off), blank/null ($40 default), and positive values",
   () => {
     const cases = [

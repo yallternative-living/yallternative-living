@@ -1750,30 +1750,40 @@
   // 3. StoreConfigPreview (assets/data/catalog-config.json)
   // =========================================================================
 
-  function renderFaqAnswerInline(rawAnswer, keyPrefix) {
+  function renderFaqAnswerBlocks(rawAnswer, keyPrefix) {
     var text = safeString(rawAnswer, "");
-    if (!text) return "";
+    if (!text) return [];
 
     if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
-      var parsed = sharedMarkdown.parseMarkdown(text);
-      var out = [];
+      var parsed = sharedMarkdown.parseMarkdown(text, { headingLevel: 3 });
+      var blocks = [];
       var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
       for (var i = 0; i < limit; i++) {
-        var block = parsed[i];
-        if (!block || typeof block !== "object") continue;
-        if (Array.isArray(block.children)) {
-          if (out.length > 0) out.push(" ");
-          out = out.concat(renderInlineTokensToVdom(block.children, keyPrefix + "-" + i));
-        } else if (Array.isArray(block.items)) {
-          for (var j = 0; j < block.items.length; j++) {
-            if (out.length > 0) out.push(" ");
-            out = out.concat(
-              renderInlineTokensToVdom(block.items[j], keyPrefix + "-" + i + "-" + j)
-            );
-          }
+        var b = parsed[i];
+        if (!b || typeof b !== "object") continue;
+        var k = keyPrefix + "-" + i;
+        if (b.type === "p") {
+          blocks.push(h("p", { key: k }, renderInlineTokensToVdom(b.children, k)));
+        } else if (b.type === "hr") {
+          blocks.push(h("hr", { key: k, className: "cms-faq-hr" }));
+        } else if (b.type === "h") {
+          var lvl = Math.max(3, Math.min(6, Number(b.level) || 3));
+          blocks.push(h("h" + lvl, { key: k }, renderInlineTokensToVdom(b.children, k)));
+        } else if (b.type === "ul" || b.type === "ol") {
+          var listItems = Array.isArray(b.items) ? b.items : [];
+          blocks.push(
+            h(
+              b.type,
+              { key: k },
+              listItems.map(function (itemTokens, idx) {
+                return h("li", { key: idx }, renderInlineTokensToVdom(itemTokens, k + "-li-" + idx));
+              })
+            )
+          );
         }
       }
-      return out.length > 0 ? out : text;
+      if (blocks.length > 0) return blocks;
+      return [h("p", { key: keyPrefix + "-raw" }, text)];
     }
 
     var linkRe = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
@@ -1808,7 +1818,7 @@
     if (lastIndex < text.length) {
       nodes.push(text.slice(lastIndex));
     }
-    return nodes.length > 0 ? nodes : text;
+    return [h("p", { key: keyPrefix + "-fb" }, nodes.length > 0 ? nodes : text)];
   }
 
   function computeBundlePreviewPrice(bundle) {
@@ -2282,7 +2292,11 @@
                       "details",
                       { className: "cms-faq-item", key: idx },
                       h("summary", null, safeString(item.question, "Untitled Question")),
-                      h("p", null, renderFaqAnswerInline(item.answer, "faq-" + idx))
+                      h(
+                        "div",
+                        { className: "cms-faq-answer" },
+                        renderFaqAnswerBlocks(item.answer, "faq-" + idx)
+                      )
                     );
                   })
                 )

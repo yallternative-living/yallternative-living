@@ -28,6 +28,7 @@ var { execSync } = require("child_process");
    NO Umami host is allow-listed precisely because these paths exist. */
 var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
+var { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
 var docParity = require("./lib/doc-parity.js");
@@ -2310,7 +2311,7 @@ section("Site FAQ (single source, no duplication)");
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -2340,20 +2341,22 @@ section("Site FAQ (single source, no duplication)");
     }
   }
 
-  // Visible prose freshness: pull every <h2>question</h2><p>answer</p>
-  // pair out of the FAQ:START/FAQ:END markers and compare to FAQ.
+  // Visible prose freshness: pull every <div class="reveal" id="faq-N">
+  // block out of the FAQ:START/FAQ:END markers and compare to FAQ.
   var markerMatch = faqHtml.match(/<!-- FAQ:START[\s\S]*?-->\n([\s\S]*?)\n\s*<!-- FAQ:END -->/);
   if (!markerMatch) {
     fail("faq.html FAQ:START/FAQ:END markers", "not found -- run npm run build-data");
   } else {
-    var itemRe = /<h2>([\s\S]*?)<\/h2>\s*<p>([\s\S]*?)<\/p>/g;
+    var itemRe =
+      /<div class="reveal" id="faq-\d+"[^>]*>\s*<h2>([\s\S]*?)<\/h2>\s*([\s\S]*?)\s*<\/div>/g;
     var m,
       visibleItems = [];
     while ((m = itemRe.exec(markerMatch[1]))) visibleItems.push({ q: m[1].trim(), a: m[2].trim() });
     var expectedItems = FAQ.map(function (item) {
-      var escAnswer = escapeHtml(item.answer);
-      var renderedAnswer = escAnswer.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-      return { q: escapeHtml(item.question), a: renderedAnswer };
+      return {
+        q: escapeHtml(item.question),
+        a: renderMarkdown(item.answer, { headingLevel: 3 })
+      };
     });
     if (JSON.stringify(visibleItems) === JSON.stringify(expectedItems)) {
       ok("faq.html visible FAQ prose matches products-data.js's faq array");

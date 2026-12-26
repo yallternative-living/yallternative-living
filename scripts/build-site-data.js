@@ -75,7 +75,7 @@ const crypto = require("crypto");
 /* The Markdown renderer for journal post text -- the SAME file journal.html
    loads in the browser, so a post renders identically on its static page
    and in the in-page fallback (see the header of assets/js/markdown.js). */
-const renderMarkdown = require("../assets/js/markdown.js").renderMarkdown;
+const { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js");
 /* The first-party analytics paths. Shared with build-security-headers.js,
    which emits the proxy rules these paths depend on -- a mismatch between the
    two would load a tracker that posts into a 404, so they come from one file.
@@ -1210,17 +1210,12 @@ function enrichedQuerySynonyms(enrichment, productIds) {
 }
 /* ==== END search-enrichment merge ==== */
 
-/* Render one FAQ answer: HTML-escape first, then turn [text](url) into a
-   real link with the URL run through safeLinkUrl(). A javascript: URL used
-   to be emitted verbatim here (Low finding in the audit -- only the CSP
-   stopped it executing); now the link is dropped and the text survives. The
-   answer is escaped BEFORE the Markdown pass, so `url` is already
-   attribute-safe by the time it reaches the href. */
+/* Render one FAQ answer through the shared Markdown pipeline
+   (assets/js/markdown.js). HTML is escaped first and every link URL is
+   checked with safeLinkUrl(); headings start at <h3> so they sit cleanly
+   below the <h2> question/section headings on faq.html and shop.html. */
 function renderFaqAnswerHtml(answer) {
-  return escapeHtml(answer).replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (m, text, url) {
-    const href = safeLinkUrl(url);
-    return href ? '<a href="' + href + '">' + text + "</a>" : text;
-  });
+  return renderMarkdown(answer, { headingLevel: 3 });
 }
 
 /* ---------- Localization ----------
@@ -3962,7 +3957,7 @@ function buildSiteData() {
     return {
       id: "faq-" + idx,
       question: f.question,
-      answer: f.answer,
+      answer: markdownToPlainText(f.answer),
       category: f.category || "General",
       keywords: Array.isArray(f.keywords) ? f.keywords : [],
       url: "faq.html#faq-" + idx
@@ -4835,7 +4830,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4873,9 +4868,9 @@ function buildSiteData() {
           escQuestion +
           "</summary>\n" +
           '          <div class="faq-accordion-content">\n' +
-          "            <p>" +
+          "            " +
           renderedAnswer +
-          "</p>\n" +
+          "\n" +
           "          </div>\n" +
           "        </details>"
         );
@@ -4905,7 +4900,7 @@ function buildSiteData() {
         name: item.question,
         acceptedAnswer: {
           "@type": "Answer",
-          text: item.answer.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          text: markdownToPlainText(item.answer)
         }
       };
     })
@@ -4935,9 +4930,9 @@ function buildSiteData() {
       "          <h2>" +
       escapeHtml(item.question) +
       "</h2>\n" +
-      "          <p>" +
+      "          " +
       renderedAnswer +
-      "</p>\n" +
+      "\n" +
       "        </div>";
     return i < FAQ.length - 1 ? block + '\n        <hr class="rule">\n' : block;
   }).join("\n");
@@ -13772,6 +13767,7 @@ if (typeof module !== "undefined" && module.exports) {
     validateSiteIds: validateSiteIds,
     renderTawkChatHtml: renderTawkChatHtml,
     renderFaqAnswerHtml: renderFaqAnswerHtml,
+    markdownToPlainText: markdownToPlainText,
     safeLinkUrl: safeLinkUrl,
     safeUrl: safeUrl,
     slugify: slugify,
