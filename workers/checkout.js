@@ -218,7 +218,8 @@ import {
   cancelPaymentIntent,
   deleteCoupon,
   expireSession,
-  stripePost
+  stripePost,
+  stripePostDetailed
 } from "./routes/stripe.js";
 import { isGiftCardCode } from "./routes/gift-cards.js";
 import {
@@ -3371,10 +3372,14 @@ function normalizeExpressAddress(raw) {
  * before `stripe.confirmPayment` runs.
  */
 async function calculateExpressTax(env, lineItems, discountCents, shippingCents, address, source) {
-  if (!address || !address.country) return { taxCents: 0, calculationId: null };
+  if (!address || !address.country) {
+    return { ok: true, skipped: true, taxCents: 0, calculationId: null };
+  }
   const taxableLines = lineItems.filter((li) => !li.noTax && li.unitAmount > 0 && li.qty > 0);
   const grossTaxable = taxableLines.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
-  if (grossTaxable <= 0 && !(shippingCents > 0)) return { taxCents: 0, calculationId: null };
+  if (grossTaxable <= 0 && !(shippingCents > 0)) {
+    return { ok: true, skipped: true, taxCents: 0, calculationId: null };
+  }
 
   const params = new URLSearchParams();
   params.append("currency", "usd");
@@ -3406,7 +3411,7 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
     if (li.taxCode) params.append(`line_items[${idx}][tax_code]`, li.taxCode);
     idx++;
   });
-  if (idx === 0) return { taxCents: 0, calculationId: null };
+  if (idx === 0) return { ok: true, skipped: true, taxCents: 0, calculationId: null };
 
   if (shippingCents > 0) {
     params.append("shipping_cost[amount]", String(shippingCents));
@@ -3414,13 +3419,39 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
     params.append("shipping_cost[tax_code]", TAX_CODE_SHIPPING);
   }
 
-  const calc = await stripePost(env, "/tax/calculations", params);
-  if (!calc || typeof calc.tax_amount_exclusive !== "number") {
-    return { taxCents: 0, calculationId: null };
+  const result = await stripePostDetailed(env, "/tax/calculations", params);
+  if (!result.ok) {
+    return {
+      ok: false,
+      skipped: false,
+      taxCents: 0,
+      calculationId: null,
+      status: result.status,
+      errorCode: result.errorCode
+    };
+  }
+  const calc = result.data;
+  if (
+    !calc ||
+    typeof calc.tax_amount_exclusive !== "number" ||
+    !Number.isFinite(calc.tax_amount_exclusive) ||
+    typeof calc.id !== "string" ||
+    !calc.id.trim()
+  ) {
+    return {
+      ok: false,
+      skipped: false,
+      taxCents: 0,
+      calculationId: null,
+      status: 503,
+      errorCode: "invalid_tax_response"
+    };
   }
   return {
+    ok: true,
+    skipped: false,
     taxCents: Math.max(0, Math.round(calc.tax_amount_exclusive)),
-    calculationId: typeof calc.id === "string" ? calc.id : null
+    calculationId: calc.id.trim()
   };
 }
 
@@ -3891,6 +3922,28 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           taxAddress,
           hasPhysicalItems ? "shipping" : "billing"
         );
+        if (!taxCalc.ok || (!taxCalc.skipped && !taxCalc.calculationId)) {
+          if (taxCalc.status === 400 || taxCalc.status === 422) {
+            throw new ClientError(
+              hasPhysicalItems
+                ? "We couldn't calculate sales tax for that shipping address. Please check your street, state, and ZIP code and try again."
+                : "We couldn't calculate sales tax for that billing address. Please check your address and try again.",
+              400,
+              {
+                taxError: true,
+                errorCode: taxCalc.errorCode || "tax_address_invalid"
+              }
+            );
+          }
+          throw new ClientError(
+            "Sales tax calculation is temporarily unavailable. Please try again in a moment.",
+            503,
+            {
+              taxError: true,
+              errorCode: taxCalc.errorCode || "tax_unavailable"
+            }
+          );
+        }
         taxCents = taxCalc.taxCents;
         taxCalculationId = taxCalc.calculationId;
       }
