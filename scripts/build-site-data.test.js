@@ -4763,6 +4763,9 @@ assert(
   assert(
     decodedPostSeoTitle.length <= 60 && decodedPostSeoTitle.endsWith("\u2026"),
     "renderJournalPostHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+  );
+})();
+
 /* Shared loyalty config & #shopLoyaltyCallout build rendering */
 (function testShopLoyaltyCallout() {
   const defaults = buildScript.normalizeLoyaltyConfig({});

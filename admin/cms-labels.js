@@ -2596,21 +2596,29 @@
     var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
     var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
     var products = Array.isArray(ctx.products) ? ctx.products : [];
+    var hasVolumePricing = Array.isArray(ctx.volumePricing);
+    var volumePricing = hasVolumePricing ? ctx.volumePricing : [];
+    var hasSite = Boolean(ctx.site && typeof ctx.site === "object");
     if (
       ctx.liveDataUnavailable &&
       !products.length &&
       !categories.length &&
       !sales.length &&
-      !bundles.length
+      !bundles.length &&
+      !volumePricing.length &&
+      !hasSite
     ) {
       return false;
     }
-    window.YL_CMS_PREVIEWS.setCatalogData({
+    var payload = {
       categories: categories,
       sales: sales,
       bundles: bundles,
       products: products
-    });
+    };
+    if (hasVolumePricing) payload.volumePricing = volumePricing;
+    if (hasSite) payload.content = { site: ctx.site };
+    window.YL_CMS_PREVIEWS.setCatalogData(payload);
     return true;
   }
 
@@ -2801,6 +2809,15 @@
     var sales =
       (configJson && Array.isArray(configJson.sales) ? configJson.sales : null) ||
       (productsJson && Array.isArray(productsJson.sales) ? productsJson.sales : []);
+    var volumePricing =
+      (configJson && Array.isArray(configJson.volumePricing) ? configJson.volumePricing : null) ||
+      (productsJson && Array.isArray(productsJson.volumePricing)
+        ? productsJson.volumePricing
+        : null);
+    var site =
+      contentJson && contentJson.site && typeof contentJson.site === "object"
+        ? contentJson.site
+        : null;
     var categoriesById = {};
     var categoryIds = [];
     for (var c = 0; c < categories.length; c++) {
@@ -2885,6 +2902,8 @@
       bundlesById: bundlesById,
       categories: categories,
       sales: sales,
+      volumePricing: volumePricing,
+      site: site,
       categoriesById: categoriesById,
       categoryIds: categoryIds,
       concernsById: concernsById,
@@ -3808,7 +3827,6 @@
       handleExpiredSessionSignIn: handleExpiredSessionSignIn,
       enterExpiredSessionMode: enterExpiredSessionMode,
       clearStaleSveltiaSession: clearStaleSveltiaSession,
-      initPublishNow: initPublishNow,
       clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,

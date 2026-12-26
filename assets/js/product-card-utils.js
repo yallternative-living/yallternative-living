@@ -18,7 +18,7 @@
   var isNum = (v) => typeof v === "number";
   var isObj = (v) => !!(v && typeof v === "object");
   var fin = Number.isFinite;
-  var finLe0 = (v) => isNum(v) && fin(v) && v <= 0;
+  var finNum = (v) => isNum(v) && fin(v);
   var norm = (s) =>
     String(s ?? "")
       .trim()
@@ -41,13 +41,15 @@
   var cardApi = {
     ALLERGEN_MAP,
 
-    isOptionSoldOut: (o) => isObj(o) && (o.soldOut === true || finLe0(o.stock)),
+    isOptionSoldOut: (o) => isObj(o) && (o.soldOut === true || (finNum(o.stock) && o.stock <= 0)),
 
     isSoldOutProduct(p) {
       if (!isObj(p)) return false;
       var o = optsOf(p);
       return (
-        p.inStock === false || finLe0(p.stock) || (o.length > 0 && o.every(cardApi.isOptionSoldOut))
+        p.inStock === false ||
+        (finNum(p.stock) && p.stock <= 0) ||
+        (o.length > 0 && o.every(cardApi.isOptionSoldOut))
       );
     },
 
@@ -69,11 +71,10 @@
       !cardApi.isSoldOutProduct(p) &&
       optsOf(p).length > 0,
 
-    cardDefaultOptionIndex(p) {
-      return cardApi.cardHasPicker(p)
+    cardDefaultOptionIndex: (p) =>
+      cardApi.cardHasPicker(p)
         ? p.variants.options.findIndex((o) => isObj(o) && !cardApi.isOptionSoldOut(o))
-        : -1;
-    },
+        : -1,
 
     cardDefaultOption(p) {
       var i = cardApi.cardDefaultOptionIndex(p);
@@ -83,17 +84,11 @@
     normalizeVariantLabel: norm,
 
     resolveVariantSalePricing(basePrice, originalPrice, priceDelta, activeSale) {
-      var base = isNum(basePrice) && fin(basePrice) && basePrice > 0 ? basePrice : 0;
+      var base = finNum(basePrice) && basePrice > 0 ? basePrice : 0;
       var d = Number(priceDelta);
       if (!fin(d)) d = 0;
       var price = Math.max(0, base + d);
-      var showStrike = !!(
-        activeSale &&
-        !d &&
-        isNum(originalPrice) &&
-        fin(originalPrice) &&
-        originalPrice > price
-      );
+      var showStrike = !!(activeSale && !d && finNum(originalPrice) && originalPrice > price);
       return { price, delta: d, showStrike, originalPrice: showStrike ? originalPrice : null };
     },
 
@@ -112,20 +107,17 @@
       return norm((p.name || "") + " " + (p.blurb || "") + " " + (p.description || "")).includes(q);
     },
 
-    getMatchingVolumeRule(p, rules, selectedLabel) {
-      if (!isObj(p) || !p.category || !isArr(rules)) return null;
-      for (var i = 0; i < rules.length; i++) {
-        var r = rules[i];
-        if (!isObj(r) || r.enabled === false || r.category !== p.category) continue;
-        var up = Number(r.unitPrice);
-        if (isNum(p.price) && fin(up) && up >= p.price) continue;
-        if (r.qualifyingVariant && !cardApi.productQualifiesForVolumeRule(p, r, selectedLabel)) {
-          continue;
-        }
-        return r;
-      }
-      return null;
-    }
+    getMatchingVolumeRule: (p, rules, selectedLabel) =>
+      isObj(p) && p.category && isArr(rules)
+        ? rules.find((r) => {
+            if (!isObj(r) || r.enabled === false || r.category !== p.category) return false;
+            var up = Number(r.unitPrice);
+            return (
+              !(isNum(p.price) && fin(up) && up >= p.price) &&
+              (!r.qualifyingVariant || cardApi.productQualifiesForVolumeRule(p, r, selectedLabel))
+            );
+          }) || null
+        : null
   };
 
   if (root) {

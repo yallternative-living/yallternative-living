@@ -201,6 +201,16 @@ export async function loadSiteSettings(env, ctx) {
  * @param {object} [site]
  * @returns {{enabled: boolean, name: string, singular: string, rate: number, emoji: string}}
  */
+function cleanLoyaltyLabel(raw) {
+  if (typeof raw !== "string") return "";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : raw[i];
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
 export function normalizeLoyaltyConfig(site) {
   const s = site && typeof site === "object" ? site : {};
   const rawName =
@@ -223,15 +233,14 @@ export function normalizeLoyaltyConfig(site) {
         : "";
   const rawRate = s.loyaltyPointsPerDollar !== undefined ? s.loyaltyPointsPerDollar : s.rate;
   const parsedRate = Number(rawRate);
-  const rawEnabled =
-    s.enableLoyaltyPoints !== undefined ? s.enableLoyaltyPoints : s.enabled;
+  const rawEnabled = s.enableLoyaltyPoints !== undefined ? s.enableLoyaltyPoints : s.enabled;
 
   return {
     enabled: rawEnabled !== false,
-    name: rawName.trim() || DEFAULT_LOYALTY_POINTS_NAME,
-    singular: rawSingular.trim() || DEFAULT_LOYALTY_POINTS_SINGULAR,
+    name: cleanLoyaltyLabel(rawName) || DEFAULT_LOYALTY_POINTS_NAME,
+    singular: cleanLoyaltyLabel(rawSingular) || DEFAULT_LOYALTY_POINTS_SINGULAR,
     rate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : DEFAULT_POINTS_PER_DOLLAR,
-    emoji: rawEmoji.trim() || DEFAULT_LOYALTY_BADGE_EMOJI
+    emoji: cleanLoyaltyLabel(rawEmoji) || DEFAULT_LOYALTY_BADGE_EMOJI
   };
 }
 
