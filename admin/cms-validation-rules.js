@@ -2609,8 +2609,111 @@
   }
 
   /**
+   * Validates the Customer Reviews singleton (assets/data/site-reviews.json).
+   * - Draft productId -> warning (review-draft-product)
+   * - Unknown productId -> error (or warning when liveDataUnavailable) (review-dangling-product)
+   * - Blank productId -> valid whole-shop review (no issues)
+   * - verifiedBuyer === true without orderRef -> non-blocking warning (review-verified-without-order-ref)
+   * - Non-empty date failing ISO_DAY_RE -> error (review-date-format)
+   */
+  function validateReviews(reviewsData, context) {
+    var issues = [];
+    if (!reviewsData || typeof reviewsData !== "object") return issues;
+    var ctx = context || {};
+    var list = Array.isArray(reviewsData)
+      ? reviewsData
+      : Array.isArray(reviewsData.reviews)
+        ? reviewsData.reviews
+        : [];
+
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || typeof r !== "object") continue;
+      var label = r.name || r.id || "#" + (i + 1);
+      var pathPrefix = "reviews." + i;
+
+      if (!isBlankValue(r.productId) && ctx.productsById) {
+        var pid = String(r.productId).trim();
+        if (!ctx.productsById[pid]) {
+          var draftProd = getDraftProduct(ctx, pid);
+          if (draftProd) {
+            var draftLabel = draftProd.name || pid;
+            issues.push(
+              makeIssue(
+                "review-draft-product",
+                "warning",
+                'Review "' + label + '" -> Product',
+                pathPrefix + ".productId",
+                'Review "' +
+                  label +
+                  "\" references '" +
+                  draftLabel +
+                  "' (" +
+                  pid +
+                  "), which is currently saved as a draft.",
+                "The live storefront hides this product link automatically while '" +
+                  draftLabel +
+                  "' is a draft (showing it as a whole-shop review) — keep this selection so it restores automatically when you publish it again."
+              )
+            );
+          } else {
+            issues.push(
+              makeIssue(
+                "review-dangling-product",
+                ctx.liveDataUnavailable ? "warning" : "error",
+                'Review "' + label + '" -> Product',
+                pathPrefix + ".productId",
+                'Review "' +
+                  label +
+                  "\" has productId '" +
+                  pid +
+                  "', which is not a product in products.json.",
+                "Pick an existing product in Product, or leave it blank for a whole-shop review."
+              )
+            );
+          }
+        }
+      }
+
+      if (r.verifiedBuyer === true && isBlankValue(r.orderRef)) {
+        issues.push(
+          makeIssue(
+            "review-verified-without-order-ref",
+            "warning",
+            'Review "' + label + '" -> Verified buyer?',
+            pathPrefix + ".verifiedBuyer",
+            'Review "' +
+              label +
+              '" is marked as a Verified buyer without a Matched order reference.',
+            "Add the matched order reference in Matched order reference (which shows the Verified buyer badge automatically), or turn off Verified buyer? unless confirmed via Etsy or an in-person market."
+          )
+        );
+      }
+
+      if (!isBlankValue(r.date) && (typeof r.date !== "string" || !ISO_DAY_RE.test(r.date))) {
+        issues.push(
+          makeIssue(
+            "review-date-format",
+            "error",
+            'Review "' + label + '" -> Review date',
+            pathPrefix + ".date",
+            'Review "' +
+              label +
+              '" has an invalid Review date ("' +
+              String(r.date) +
+              '"). Expected YYYY-MM-DD format.',
+            "Pick a date using the Review date calendar (YYYY-MM-DD), or clear the field."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Unified entry-point for Sveltia CMS preSave validation.
-   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz"
+   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews"
    * @param {Object} data - Plain JS entry data object
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
@@ -2628,6 +2731,8 @@
       issues = validateJournalPost(data, context);
     } else if (target === "quiz") {
       issues = [].concat(validateQuizCopy(data)).concat(validateQuizReferences(data, context));
+    } else if (target === "reviews") {
+      issues = validateReviews(data, context);
     }
 
     var errors = issues.filter(function (item) {
@@ -2682,6 +2787,7 @@
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
+    validateReviews: validateReviews,
     validateEntry: validateEntry
   };
 
