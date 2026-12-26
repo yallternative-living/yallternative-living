@@ -2694,6 +2694,33 @@
           );
           continue;
         }
+        if (
+          opt.scoreWeight !== undefined &&
+          (typeof opt.scoreWeight !== "number" ||
+            !Number.isFinite(opt.scoreWeight) ||
+            opt.scoreWeight <= 0)
+        ) {
+          var rawWeight =
+            typeof opt.scoreWeight === "string"
+              ? '"' + opt.scoreWeight + '"'
+              : String(opt.scoreWeight);
+          issues.push(
+            makeIssue(
+              "quiz-invalid-score-weight",
+              "error",
+              "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Weight",
+              optPath + ".scoreWeight",
+              "Quiz option '" +
+                (opt.value || opt.label || optIdx) +
+                "' in question '" +
+                (q.id || qIdx) +
+                "' has invalid Weight (" +
+                rawWeight +
+                "). Weight must be a positive number (at least 1).",
+              "Enter a positive whole number (at least 1, such as 5) in Weight."
+            )
+          );
+        }
         if (Array.isArray(opt.recommendedProductIds) && (hasProducts || ctx.strictRefs)) {
           for (var rp = 0; rp < opt.recommendedProductIds.length; rp++) {
             var pid = opt.recommendedProductIds[rp];

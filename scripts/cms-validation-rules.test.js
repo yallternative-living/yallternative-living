@@ -964,6 +964,56 @@ const SAMPLE_CONTEXT = {
       .some((i) => i.ruleId === "quiz-dangling-product"),
     "Quiz dangling recommendedProductIds fails"
   );
+
+  // Quiz scoreWeight validation (zero, negative, NaN, Infinity, null, empty/non-numeric strings fail; positive integers & omitted pass)
+  for (const badWeight of [0, -1, -5, Number.NaN, Number.POSITIVE_INFINITY, null, "", "5"]) {
+    const badQuiz = {
+      questions: [
+        {
+          id: "vibe",
+          options: [
+            {
+              value: "gothic-calm",
+              label: "Southern Gothic Calm",
+              recommendedProductIds: ["sleep-salve"],
+              scoreWeight: badWeight
+            }
+          ]
+        }
+      ]
+    };
+    const refIssues = rules.validateQuizReferences(badQuiz, SAMPLE_CONTEXT);
+    assert(
+      refIssues.some(
+        (i) =>
+          i.ruleId === "quiz-invalid-score-weight" &&
+          i.severity === "error" &&
+          i.fieldPath === "questions.0.options.0.scoreWeight"
+      ),
+      `validateQuizReferences must block invalid scoreWeight (${String(badWeight)})`
+    );
+    const entryRes = rules.validateEntry("quiz", badQuiz, SAMPLE_CONTEXT);
+    assert(
+      !entryRes.valid && entryRes.errors.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+      `validateEntry("quiz") must reject invalid scoreWeight (${String(badWeight)})`
+    );
+  }
+  for (const goodWeight of [1, 5, 12, undefined]) {
+    const opt = {
+      value: "gothic-calm",
+      label: "Southern Gothic Calm",
+      recommendedProductIds: ["sleep-salve"]
+    };
+    if (goodWeight !== undefined) opt.scoreWeight = goodWeight;
+    const goodQuiz = { questions: [{ id: "vibe", options: [opt] }] };
+    const refIssues = rules.validateQuizReferences(goodQuiz, SAMPLE_CONTEXT);
+    assert(
+      !refIssues.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+      `validateQuizReferences must allow scoreWeight (${String(goodWeight)})`
+    );
+    const entryRes = rules.validateEntry("quiz", goodQuiz, SAMPLE_CONTEXT);
+    assert(entryRes.valid, `validateEntry("quiz") must accept scoreWeight (${String(goodWeight)})`);
+  }
 }
 
 console.log("✓ All 12 rules verified for valid and invalid payloads");
@@ -1220,6 +1270,13 @@ console.log(
     );
     assert(entry.field.min < entry.field.max, `${fieldPath} min must be < max`);
   }
+  const quizScoreWeightField = numberFields.find(
+    (n) => n.path === "quiz.questions.options.scoreWeight"
+  );
+  assert(
+    quizScoreWeightField && quizScoreWeightField.field.min >= 1,
+    "quiz.questions.options.scoreWeight must enforce min >= 1 in admin/config.yml"
+  );
 
   // Variant label & qualifyingVariant patterns
   const productsCol = config.collections.find((c) => c.name === "products");
