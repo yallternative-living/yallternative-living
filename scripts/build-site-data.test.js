@@ -3157,12 +3157,18 @@ assert(
     "pager links to the older post, escaped"
   );
   assert(
-    html.indexOf('<a href="/journal.html" class="active">Journal</a>') !== -1,
-    "header marks Journal as the active section"
+    html.indexOf('<a href="/journal.html" class="active" aria-current="page">Journal</a>') !== -1,
+    "header marks Journal as the active section with aria-current=page"
   );
   assert(
-    html.indexOf('class="active">Shop') === -1,
+    html.indexOf('class="active" aria-current="page">Shop') === -1 &&
+      html.indexOf('class="active">Shop') === -1,
     "header does not mark Shop active on a journal page"
+  );
+  assert(
+    html.indexOf('data-i18n-tpl="tpl.journalPublishedOn"') !== -1 &&
+      html.indexOf('data-i18n-tpl="tpl.journalReadTime"') !== -1,
+    "static journal post page annotates date and reading time with data-i18n-tpl"
   );
   assert(html.indexOf("#post-") === -1, "journal page emits no fragment address");
   assert(

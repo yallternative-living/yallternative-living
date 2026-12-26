@@ -23,6 +23,13 @@
     var wireReveal = shared.wireReveal;
     var enableJournal = shared.enableJournal;
 
+    function getActiveLang() {
+      var tx = typeof window !== "undefined" ? window.YL_TRANSLATOR : null;
+      return tx && typeof tx.getCurrentLanguage === "function"
+        ? tx.getCurrentLanguage() || "en"
+        : "en";
+    }
+
     function getReadingTime(post) {
       if (!post) return "1 min read";
       if (post.readingTime) return post.readingTime;
@@ -36,10 +43,24 @@
       return mins + " min read";
     }
 
-    function formatPostDate(iso) {
+    function renderReadingTimeSpanHtml(raw) {
+      var text = String(raw || "");
+      var m = /^(\d+)\s+min\s+read$/i.exec(text.trim());
+      if (!m) return attrEsc(text);
+      return (
+        '<span data-i18n-tpl="tpl.journalReadTime" data-i18n-vars="' +
+        attrEsc(JSON.stringify({ mins: Number(m[1]) })) +
+        '">' +
+        attrEsc(text) +
+        "</span>"
+      );
+    }
+
+    function formatPostDate(iso, langOverride) {
       var d = new Date(String(iso || "") + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
       if (isNaN(d.getTime())) return String(iso || "");
-      return d.toLocaleDateString("en-US", {
+      var lang = langOverride || getActiveLang();
+      return d.toLocaleDateString(lang === "es" ? "es" : "en-US", {
         month: "long",
         day: "numeric",
         year: "numeric",
@@ -91,18 +112,24 @@
           ' decoding="async">' +
           "</picture></div>";
       }
+      var formattedDate = formatPostDate(post.date);
+      var readTime = post.readingTime || post.readTime || getReadingTime(post);
       return (
         '<article class="card journal-card reveal">' +
         media +
         '<div class="card-body">' +
         '<div class="journal-card-meta">' +
-        '<span class="card-cat">Published ' +
-        attrEsc(formatPostDate(post.date)) +
+        '<span class="card-cat" data-post-date="' +
+        attrEsc(String(post.date || "")) +
+        '" data-i18n-tpl="tpl.journalPublished" data-i18n-vars="' +
+        attrEsc(JSON.stringify({ date: formattedDate })) +
+        '">Published ' +
+        attrEsc(formattedDate) +
         "</span>" +
         '<span class="journal-reading-time">' +
         renderClockIconSvg() +
         " " +
-        attrEsc(post.readingTime || post.readTime || getReadingTime(post)) +
+        renderReadingTimeSpanHtml(readTime) +
         "</span>" +
         "</div>" +
         '<h3><a class="journal-card-link" href="' +
@@ -305,11 +332,48 @@
       var journalPosts = window.YL_JOURNAL.posts || [];
       var currentJournalTagFilter = null;
       var journalListRendered = false;
+      var activePostId = null;
 
-      function renderJournalList() {
+      function syncTagHash(tag) {
+        var next = tag ? "#tag=" + encodeURIComponent(tag) : "";
+        if ((window.location.hash || "") === next) return;
+        if (
+          !next &&
+          typeof window.history !== "undefined" &&
+          window.history &&
+          typeof window.history.pushState === "function"
+        ) {
+          window.history.pushState(
+            null,
+            "",
+            (window.location.pathname || "") + (window.location.search || "")
+          );
+          return;
+        }
+        window.location.hash = next;
+      }
+
+      function translateJournalApp() {
+        var tx = typeof window !== "undefined" ? window.YL_TRANSLATOR : null;
+        var lang = getActiveLang();
+        if (tx && typeof tx.translateTree === "function" && lang !== "en") {
+          tx.translateTree(journalApp, lang);
+        }
+      }
+
+      function restoreFocus(selector) {
+        var target =
+          (selector && journalApp.querySelector(selector)) ||
+          journalApp.querySelector(".journal-card-link, .journal-tag");
+        if (target && typeof target.focus === "function") target.focus();
+      }
+
+      function renderJournalList(forceRender) {
+        activePostId = null;
         if (!enableJournal || journalPosts.length === 0) {
           journalListRendered = true;
           journalApp.innerHTML = renderJournalListHtml([], false);
+          translateJournalApp();
           wireReveal(journalApp);
           return;
         }
@@ -322,17 +386,21 @@
 
         var filterBannerHtml = currentJournalTagFilter
           ? '<div class="journal-filter-banner reveal">' +
-            "  <span>Showing articles tagged with: <strong>" +
+            '  <span data-i18n-tpl="tpl.journalTaggedWith" data-i18n-vars="' +
+            attrEsc(JSON.stringify({ tag: currentJournalTagFilter })) +
+            '">Showing articles tagged with: ' +
             attrEsc(currentJournalTagFilter) +
-            "</strong></span>" +
+            "</span>" +
             '  <button type="button" class="btn btn-xs btn-outline" id="journalClearFilter">Clear Filter ✕</button>' +
             "</div>"
           : "";
 
         var staticCards = journalApp.querySelectorAll("article.journal-card");
         var adoptStatic =
+          !forceRender &&
           !currentJournalTagFilter &&
           !journalListRendered &&
+          getActiveLang() === "en" &&
           staticCards.length === journalPosts.length;
         journalListRendered = true;
         if (!adoptStatic) {
@@ -344,12 +412,18 @@
         }
 
         journalApp.querySelectorAll(".journal-tag").forEach(function (btn) {
+          var tag = btn.getAttribute("data-tag");
+          btn.setAttribute("aria-pressed", currentJournalTagFilter === tag ? "true" : "false");
           btn.addEventListener("click", function (e) {
             e.preventDefault();
             e.stopPropagation();
-            var tag = btn.getAttribute("data-tag");
-            currentJournalTagFilter = currentJournalTagFilter === tag ? null : tag;
-            renderJournalList();
+            var nextTag = currentJournalTagFilter === tag ? null : tag;
+            currentJournalTagFilter = nextTag;
+            syncTagHash(nextTag);
+            renderJournalList(true);
+            restoreFocus(
+              nextTag ? '.journal-tag[data-tag="' + nextTag.replace(/["\\]/g, "\\$&") + '"]' : null
+            );
           });
         });
 
@@ -357,10 +431,13 @@
         if (clearBtn) {
           clearBtn.addEventListener("click", function () {
             currentJournalTagFilter = null;
-            renderJournalList();
+            syncTagHash(null);
+            renderJournalList(true);
+            restoreFocus(null);
           });
         }
 
+        translateJournalApp();
         wireReveal(journalApp);
       }
 
@@ -373,8 +450,10 @@
           return;
         }
 
+        activePostId = post.id;
         var body = renderMarkdown(post.content);
         var readTime = getReadingTime(post);
+        var formattedDate = formatPostDate(post.date);
         var tagsHtml = renderJournalTagsHtml(post.tags);
         var featuredCardHtml = post.featuredProductId
           ? renderFeaturedProductCardHtml(post.featuredProductId)
@@ -382,19 +461,23 @@
 
         journalApp.innerHTML =
           '<div class="journal-detail">' +
-          '  <div class="back-link reveal" id="journalBackBtn">← Back to Journal</div>' +
+          '  <button type="button" class="back-link reveal" id="journalBackBtn">← Back to Journal</button>' +
           '  <h2 class="reveal">' +
           attrEsc(post.title) +
           "</h2>" +
           '  <div class="meta reveal">' +
-          '    <span class="journal-detail-date">Published on ' +
-          attrEsc(formatPostDate(post.date)) +
+          '    <span class="journal-detail-date" data-post-date="' +
+          attrEsc(String(post.date || "")) +
+          '" data-i18n-tpl="tpl.journalPublishedOn" data-i18n-vars="' +
+          attrEsc(JSON.stringify({ date: formattedDate })) +
+          '">Published on ' +
+          attrEsc(formattedDate) +
           "</span>" +
           '    <span class="journal-meta-sep">·</span>' +
           '    <span class="journal-reading-time">' +
           renderClockIconSvg() +
           " " +
-          attrEsc(readTime) +
+          renderReadingTimeSpanHtml(readTime) +
           "</span>" +
           "  </div>" +
           (tagsHtml ? '  <div class="journal-detail-tags reveal">' + tagsHtml + "</div>" : "") +
@@ -412,18 +495,22 @@
           "</div>";
 
         byId("journalBackBtn").addEventListener("click", function () {
-          window.location.hash = "";
+          currentJournalTagFilter = null;
+          syncTagHash(null);
+          renderJournalList(true);
         });
 
         journalApp.querySelectorAll(".journal-tag").forEach(function (btn) {
           btn.addEventListener("click", function (e) {
             e.preventDefault();
             var tag = btn.getAttribute("data-tag");
-            currentJournalTagFilter = tag;
-            window.location.hash = "";
+            currentJournalTagFilter = tag || null;
+            syncTagHash(currentJournalTagFilter);
+            renderJournalList(true);
           });
         });
 
+        translateJournalApp();
         wireReveal(journalApp);
       }
 
@@ -453,15 +540,28 @@
           }
           renderJournalDetail(postId);
         } else if (hash.indexOf("#tag=") === 0) {
-          var tag = decodeHashPart(hash.slice("#tag=".length));
-          currentJournalTagFilter = tag || null;
+          var tag = decodeHashPart(hash.slice("#tag=".length)) || null;
+          if (!activePostId && journalListRendered && currentJournalTagFilter === tag) return;
+          currentJournalTagFilter = tag;
           renderJournalList();
         } else {
+          if (!activePostId && journalListRendered && currentJournalTagFilter === null) return;
+          currentJournalTagFilter = null;
           renderJournalList();
         }
       }
 
       window.addEventListener("hashchange", routeJournal);
+      window.addEventListener("popstate", routeJournal);
+      if (typeof document !== "undefined" && document.addEventListener) {
+        document.addEventListener("yl-language-changed", function () {
+          if (activePostId) {
+            renderJournalDetail(activePostId);
+          } else {
+            renderJournalList(true);
+          }
+        });
+      }
       routeJournal();
     }
 
