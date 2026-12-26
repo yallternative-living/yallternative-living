@@ -104,7 +104,19 @@ if (!suites.length) {
   process.exit(1);
 }
 
-const maxWorkers = Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, 4, suites.length));
+/* Suites that rewrite generated files on disk (via build-site-data.js) or
+   assert a wall-clock SLA budget under CI=true must not compete with
+   concurrent browser workers. Run them sequentially once the parallel pool
+   drains so neither CPU contention nor disk-write races skew results. */
+const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
+
+const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
+const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
+
+const maxWorkers = Math.max(
+  1,
+  Math.min(os.cpus() ? os.cpus().length : 4, 4, parallelSuites.length || 1)
+);
 if (shard) {
   console.log(
     `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
@@ -113,7 +125,9 @@ if (shard) {
   suites.forEach((f) => console.log(`  - ${f}`));
 }
 console.log(
-  `Running ${suites.length} integration test suites in parallel across ${maxWorkers} workers...\n`
+  `Running ${parallelSuites.length} integration test suites in parallel across ${maxWorkers} workers` +
+    (serialSuites.length ? `, followed by ${serialSuites.length} sequential suite(s)` : "") +
+    "...\n"
 );
 
 /* A suite that every shard runs a slice of is told which slice. */
@@ -122,18 +136,31 @@ function envFor(file) {
   return Object.assign({}, process.env, { A11Y_SHARD: `${shard.index}/${shard.total}` });
 }
 
+const formatHeader = (res) =>
+  `\n==================================================\n` +
+  `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
+  `==================================================`;
+
 (async () => {
-  const { failures } = await runSuitePool({
-    suites,
+  const parallelResult = await runSuitePool({
+    suites: parallelSuites,
     maxWorkers,
     scriptsDir: SCRIPTS_DIR,
     cwd: ROOT_DIR,
     envFor,
-    formatHeader: (res) =>
-      `\n==================================================\n` +
-      `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
-      `==================================================`
+    formatHeader
   });
+
+  const serialResult = await runSuitePool({
+    suites: serialSuites,
+    maxWorkers: 1,
+    scriptsDir: SCRIPTS_DIR,
+    cwd: ROOT_DIR,
+    envFor,
+    formatHeader
+  });
+
+  const failures = parallelResult.failures.concat(serialResult.failures);
 
   console.log("\n" + "=".repeat(50));
   if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
