@@ -321,6 +321,7 @@ collections:
         required: false
         collapsed: true
         minimize_collapsed: true
+        summary: "{{fields.alt || fields.photo}}"
         hint: "Additional photos shown as gallery thumbnails under the main photo. Drag items to reorder. Upload JPG, PNG, WebP, or iPhone HEIC."
         fields:
           - { name: photo, label: Photo, widget: image, choose_url: false, accept: "image/jpeg,image/png,image/webp,image/heic,image/heif" }
@@ -1325,9 +1326,7 @@ singletons:
         widget: list
         label_singular: Product
         required: false
-        collapsed: true
-        minimize_collapsed: true
-        summary: "{{fields.id}}"
+        collapsed: false
         hint: "Pick products in the order they appear on the site. Drag to reorder. Products not listed appear alphabetically after."
         field:
           name: id
@@ -1790,6 +1789,7 @@ singletons:
             required: false
             collapsed: true
             minimize_collapsed: true
+            summary: "{{fields.alt || fields.photo}}"
             max: 3
             hint: "Optional approved customer photos shown as clickable thumbnails on the review card (up to 3). Upload JPEG, PNG, or WebP."
             fields:
@@ -2081,6 +2081,23 @@ singletons:
               hint: "Lets a repeat customer see their past orders, reorder and follow a parcel by emailing themselves a one-time link -- no account or password. Off hides the links to it and the page shows an 'email us' note instead."
             }
           - {
+              name: enablePromoCodes,
+              label: "Shop · Accept promo codes in the cart",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "Adds a 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
+            }
+          - name: promoCodePrompt
+            label: "Shop · Promo code prompt"
+            widget: string
+            required: false
+            default: "Add promo code"
+            hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
+            condition:
+              field: enablePromoCodes
+              eq: true
+          - {
               name: enableLiveChat,
               label: "Site · Show live chat (Tawk.to)",
               widget: boolean,
@@ -2172,7 +2189,8 @@ singletons:
               default: true,
               required: false,
               hint: "One fulfilment email per paid order, with the items, gift note and address."
-            }          # --- Emails the shop sends on its own -------------------------
+            }
+          # --- Emails the shop sends on its own -------------------------
           # --- Emails the shop sends to customers -----------------------
           - {
               name: enableUsageGuideEmails,
@@ -2182,17 +2200,18 @@ singletons:
               required: false,
               hint: "Uses the Usage & care copy on each product. Turning this off also stops the ones already waiting to go out. Products with that section left blank are skipped either way."
             }
-          - {
-              name: usageGuideDelayDays,
-              label: "Emails to customers · Days after shipping to send it",
-              widget: number,
-              value_type: int,
-              min: 0,
-              max: 60,
-              default: 4,
-              required: false,
-              hint: "Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe) — not from when it was paid for. Leave a few days so the box lands first. Until you mark an order shipped we assume 3 days, the top of the window on your shipping policy."
-            }
+          - name: usageGuideDelayDays
+            label: "Emails to customers · Days after shipping to send it"
+            widget: number
+            value_type: int
+            min: 0
+            max: 60
+            default: 4
+            required: false
+            hint: "Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe) — not from when it was paid for. Leave a few days so the box lands first. Until you mark an order shipped we assume 3 days, the top of the window on your shipping policy."
+            condition:
+              field: enableUsageGuideEmails
+              eq: true
           - {
               name: enableReplenishmentEmails,
               label: "Emails to customers · Send a restock reminder for consumables",
@@ -2201,16 +2220,25 @@ singletons:
               required: false,
               hint: "Sends a one-click reorder link for salves, soaks, body care, and ritual items before they run out. Turning this off also stops reminders already waiting to go out. Apparel, potions, and gift cards are never included."
             }
+          - name: replenishmentDelayDays
+            label: "Emails to customers · Days after shipping to send restock reminder"
+            widget: number
+            value_type: int
+            min: 7
+            max: 180
+            default: 40
+            required: false
+            hint: "Counted from the day you mark the order shipped (default 40 days for 2 oz salves). Leave blank to use category defaults (30 days for soaks, 40 for salves, 45 for body and ritual)."
+            condition:
+              field: enableReplenishmentEmails
+              eq: true
           - {
-              name: replenishmentDelayDays,
-              label: "Emails to customers · Days after shipping to send restock reminder",
-              widget: number,
-              value_type: int,
-              min: 7,
-              max: 180,
-              default: 40,
+              name: enableMarketReminders,
+              label: "Emails to customers · Remind subscribers before a market",
+              widget: boolean,
+              default: true,
               required: false,
-              hint: "Counted from the day you mark the order shipped (default 40 days for 2 oz salves). Leave blank to use category defaults (30 days for soaks, 40 for salves, 45 for body and ritual)."
+              hint: "One email the day before each market to people who signed up on the Events page."
             }
           - {
               name: enableLowStockAlerts,
@@ -2227,14 +2255,6 @@ singletons:
               default: true,
               required: false,
               hint: "Each morning: every order from the last day with pick lists, sizes, gift notes to print and pickup markets."
-            }
-          - {
-              name: enableMarketReminders,
-              label: "Emails to me · Remind subscribers before a market",
-              widget: boolean,
-              default: true,
-              required: false,
-              hint: "One email the day before each market to people who signed up on the Events page."
             }
           - {
               name: enableReactionExport,
@@ -2450,22 +2470,6 @@ singletons:
               widget: string,
               required: false,
               hint: "The 10% off code new subscribers see on the welcome page. Leave blank and the page points them at your email instead of showing a code that doesn't work."
-            }
-          - {
-              name: enablePromoCodes,
-              label: "Shop · Accept promo codes in the cart",
-              widget: boolean,
-              default: true,
-              required: false,
-              hint: "Adds a 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
-            }
-          - {
-              name: promoCodePrompt,
-              label: "Shop · Promo code prompt",
-              widget: string,
-              required: false,
-              default: "Add promo code",
-              hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
             }
           - {
               name: birthdayTitle,

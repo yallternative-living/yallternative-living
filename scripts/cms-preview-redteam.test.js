@@ -1170,6 +1170,90 @@ runTest(
 );
 
 runTest(
+  "ContentPreview renders all 12 editable site.automations email intros with live updates and muted default fallback",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const automationsField = (siteField.fields || []).find((f) => f && f.name === "automations");
+    const editableKeys = (
+      automationsField && automationsField.fields ? automationsField.fields : []
+    )
+      .filter((f) => f && f.widget !== "hidden")
+      .map((f) => f.name);
+    assert.strictEqual(
+      editableKeys.length,
+      12,
+      "Expected 12 editable email intro fields under site.automations in admin/config.yml"
+    );
+
+    // Custom copy for all 12 fields
+    const customAutomations = {};
+    editableKeys.forEach((key, idx) => {
+      customAutomations[key] = `Custom email intro #${idx + 1} for ${key}`;
+    });
+    const vdomCustom = new ContentPreview({
+      entry: { data: { site: { automations: customAutomations } } }
+    }).render();
+    const cardNodes = findNodesByProp(vdomCustom, "data-content-card", "automations");
+    assert.strictEqual(
+      cardNodes.length,
+      1,
+      "ContentPreview must render an Automated Email Messages card"
+    );
+    assert(
+      extractText(cardNodes[0]).includes("Automated Email Messages"),
+      "Automated Email Messages heading must appear in ContentPreview"
+    );
+    editableKeys.forEach((key, idx) => {
+      const nodes = findNodesByProp(vdomCustom, "data-automation-key", key);
+      assert.strictEqual(nodes.length, 1, `ContentPreview must render automation intro '${key}'`);
+      assert.strictEqual(
+        nodes[0].props["data-automation-custom"],
+        "true",
+        `Automation intro '${key}' must mark custom copy as custom`
+      );
+      assert(
+        extractText(nodes[0]).includes(`Custom email intro #${idx + 1} for ${key}`),
+        `Automation intro '${key}' must display its custom copy`
+      );
+    });
+
+    // Blank / corrupt automations fall back safely to muted default note
+    const vdomBlank = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            automations: {
+              orderConfirmationIntro: "",
+              shipNoticeIntro: "   ",
+              usageGuideIntro: { bad: true }
+            }
+          }
+        }
+      }
+    }).render();
+    editableKeys.forEach((key) => {
+      const nodes = findNodesByProp(vdomBlank, "data-automation-key", key);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render fallback item for '${key}' when blank`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-automation-custom"],
+        "false",
+        `Blank automation intro '${key}' must report data-automation-custom="false"`
+      );
+      assert(
+        extractText(nodes[0]).toLowerCase().includes("default"),
+        `Blank automation intro '${key}' must render muted default-wording note`
+      );
+    });
+  }
+);
+
+runTest(
   "EventsPreview renders all workshop ticketing states, endDate ranges, and sanitized images",
   () => {
     const inst = new EventsPreview({
