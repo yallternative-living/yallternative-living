@@ -7240,7 +7240,7 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Wishlist drawer & photo validation (main.js)",
+      surface: "Wishlist drawer (main.js)",
       file: "assets/js/main.js",
       keys: [
         "wish.title",
@@ -7249,7 +7249,13 @@ section("Localization: dictionary coverage");
         "wish.share",
         "wish.linkCopied",
         "wish.copyPrompt",
-        "wish.storageNote",
+        "wish.storageNote"
+      ]
+    },
+    {
+      surface: "Review photo validation (review-form.js)",
+      file: "assets/js/review-form.js",
+      keys: [
         "tpl.reviewPhotoMaxCount",
         "reviews.photoInvalidType",
         "reviews.photoEmpty",

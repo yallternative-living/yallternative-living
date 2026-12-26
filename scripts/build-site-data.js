@@ -11226,6 +11226,7 @@ function renderProductPdpHtml(
       ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
