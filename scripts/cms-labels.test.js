@@ -5215,6 +5215,508 @@ assert(
     console.log("✓ WCAG 2.2 viewport restoration & toggle label alignment verified");
   }
 
+  // 11. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
+  //     field label reporting, non-copy filtering, and debouncing
+  console.log("--- 11. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
+  {
+    const browserClaimsRules = require("../admin/copy-claims-rules.js");
+    const nodeClaimsRules = require("./lib/copy-claims-rules.js");
+    const {
+      inspectEditorClaimInputs,
+      syncClaimsWarningBanner,
+      scheduleClaimsWarningBanner,
+      isNonCopyControl,
+      resolveControlLabel,
+      CLAIMS_SCAN_DEBOUNCE_MS
+    } = cmsLabels;
+
+    // 11a. Single-source 68-rule parity & browser bundle guardrails
+    assert.strictEqual(
+      browserClaimsRules.CLAIM_TABLE,
+      nodeClaimsRules.CLAIM_TABLE,
+      "admin/copy-claims-rules.js and scripts/lib/copy-claims-rules.js must share the exact same CLAIM_TABLE"
+    );
+    const flatBrowser = browserClaimsRules.flattenTerms(browserClaimsRules.CLAIM_TABLE);
+    const flatNode = nodeClaimsRules.flattenTerms(nodeClaimsRules.CLAIM_TABLE);
+    assert.strictEqual(flatBrowser.length, 68, "Shared CLAIM_TABLE must contain all 68 rules");
+    assert.strictEqual(
+      flatBrowser.length,
+      flatNode.length,
+      "Browser and Node flattened rule counts must match"
+    );
+    assert.strictEqual(
+      flatBrowser.filter((r) => Boolean(r.pattern)).length,
+      8,
+      "Shared CLAIM_TABLE must include all 8 regex pattern rules"
+    );
+    assert(
+      flatBrowser.some((r) => r.term === "bites" && r.category === "pesticide"),
+      "Shared CLAIM_TABLE must include 'bites' under pesticide"
+    );
+    assert.deepStrictEqual(
+      flatBrowser.map((r) => r.term).sort(),
+      flatNode.map((r) => r.term).sort(),
+      "Browser and Node rule terms must be identical"
+    );
+
+    const browserClaimsSrc = fs.readFileSync(path.join(ROOT, "admin/copy-claims-rules.js"), "utf8");
+    assert(
+      browserClaimsSrc.includes("root.CopyClaimsRules = api"),
+      "admin/copy-claims-rules.js must expose window.CopyClaimsRules in browsers"
+    );
+    assert(
+      !/\brequire\s*\(/.test(browserClaimsSrc),
+      "admin/copy-claims-rules.js must have zero runtime dependencies"
+    );
+
+    const claimsScriptIdx = adminHtml.indexOf('<script src="copy-claims-rules.js" defer></script>');
+    const labelsScriptIdx = adminHtml.indexOf('<script src="cms-labels.js" defer></script>');
+    assert(
+      claimsScriptIdx !== -1,
+      "admin/index.html must load copy-claims-rules.js as a deferred same-origin script"
+    );
+    assert(
+      claimsScriptIdx < labelsScriptIdx,
+      "admin/index.html must load copy-claims-rules.js before cms-labels.js"
+    );
+
+    // 11b. All 8 regex patterns, 'bites', and alert-fatigue bare-word exclusions
+    assert(
+      findClaimTermsInText("Keeps mosquitoes and bites away on the porch").includes("bites"),
+      "Live claims matcher must catch 'bites'"
+    );
+    assert(
+      findClaimTermsInText("Our clean beauty balm for daily use").some((m) =>
+        /clean beauty/i.test(m)
+      ),
+      "Live claims matcher must catch 'clean (as a formulation claim)' regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText("Apply to clean, dry skin after a warm shower."),
+      [],
+      "Literal 'clean, dry skin' must not trigger formulation-claim regex"
+    );
+    assert(
+      findClaimTermsInText("Temporarily protects minor cuts and scrapes").some((m) =>
+        /temporarily protects/i.test(m)
+      ),
+      "Live claims matcher must catch OTC skin-protectant monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Helps relieve minor skin irritation fast").some((m) =>
+        /relieve minor skin irritation/i.test(m)
+      ),
+      "Live claims matcher must catch OTC colloidal-oatmeal monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Made for the treatment of blemishes").some((m) =>
+        /for the treatment of/i.test(m)
+      ),
+      "Live claims matcher must catch OTC acne-treatment monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Controls the symptoms of dry scalp").some((m) =>
+        /controls the symptoms of/i.test(m)
+      ),
+      "Live claims matcher must catch OTC symptom-control monograph regex"
+    );
+    assert(
+      findClaimTermsInText("Contains calendula, known for soothing skin").some((m) =>
+        /contains calendula, known for sooth/i.test(m)
+      ),
+      "Live claims matcher must catch ingredient-extrapolation ('contains X, known for...') regex"
+    );
+    assert(
+      findClaimTermsInText("Arnica is traditionally used to heal bruises").some((m) =>
+        /is traditionally used to heal/i.test(m)
+      ),
+      "Live claims matcher must catch ingredient-extrapolation ('X is traditionally used...') regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText("Soothes inflamed skin after gardening"),
+      ["Soothes inflamed"],
+      "Live claims matcher must catch 'soothes/calms + symptom' collocation regex"
+    );
+    assert.deepStrictEqual(
+      findClaimTermsInText(
+        "Soothing scent for a calm evening with natural light and organic cotton, safe to gift."
+      ),
+      [],
+      "Sensory wording and bare excluded words (safe/natural/organic) must not nag while typing"
+    );
+
+    // Helper to build realistic Sveltia-like mock DOM controls
+    function makeMockControl({
+      tagName = "INPUT",
+      type = "text",
+      value = "",
+      textContent = "",
+      keyPath = "",
+      label = "",
+      ariaLabel = "",
+      role = "",
+      contentEditable = false,
+      hidden = false,
+      disabled = false,
+      readOnly = false,
+      inContainer = "",
+      parentEditable = false
+    }) {
+      const section =
+        keyPath || label
+          ? {
+              getAttribute(attr) {
+                return attr === "data-key-path" ? keyPath || null : null;
+              },
+              querySelector(sel) {
+                if (
+                  label &&
+                  (sel.includes("h4") || sel.includes("label") || sel.includes("header"))
+                ) {
+                  return { textContent: label };
+                }
+                return null;
+              }
+            }
+          : null;
+
+      return {
+        tagName,
+        type,
+        value: tagName === "INPUT" || tagName === "TEXTAREA" ? value : undefined,
+        textContent: tagName === "INPUT" || tagName === "TEXTAREA" ? "" : textContent,
+        innerText: tagName === "INPUT" || tagName === "TEXTAREA" ? "" : textContent,
+        hidden,
+        disabled,
+        readOnly,
+        parentElement: parentEditable
+          ? {
+              closest(sel) {
+                return sel.includes("contenteditable") ? {} : null;
+              }
+            }
+          : null,
+        getAttribute(attr) {
+          if (attr === "type") return type || null;
+          if (attr === "aria-label") return ariaLabel || null;
+          if (attr === "role") return role || null;
+          if (attr === "contenteditable") return contentEditable ? "true" : null;
+          return null;
+        },
+        closest(sel) {
+          if (inContainer && sel.includes(inContainer)) return {};
+          if (hidden && sel.includes("[hidden]")) return {};
+          if (section && sel.includes("[data-key-path]") && keyPath) return section;
+          if (section && sel.includes("section") && (keyPath || label)) return section;
+          return null;
+        }
+      };
+    }
+
+    function makeMockDoc(controls, bannerEl) {
+      return {
+        querySelectorAll() {
+          return controls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? bannerEl || null : null;
+        }
+      };
+    }
+
+    // 11c. Non-header Product copy fields & field label resolution
+    const productControls = [
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "usageGuide.howToApply",
+        label: "How to apply *",
+        value: "Soothes inflamed skin after yard work."
+      }),
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "description",
+        label: "Full description",
+        value: "Keeps mosquitoes away on summer nights."
+      }),
+      makeMockControl({
+        tagName: "INPUT",
+        keyPath: "ingredientsNote",
+        label: "Ingredients note",
+        value: "Preservative-free small batch."
+      }),
+      makeMockControl({
+        tagName: "INPUT",
+        keyPath: "variants.options.0.label",
+        label: "Option name",
+        value: "2 oz Healing Tin"
+      })
+    ];
+    const productWarning = inspectEditorClaimInputs(
+      makeMockDoc(productControls),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      productWarning.includes("Claims heads-up (still lets you save):") &&
+        productWarning.includes('"Soothes inflamed"') &&
+        productWarning.includes('"mosquitoes"') &&
+        productWarning.includes('"preservative-free"') &&
+        productWarning.includes('"healing"') &&
+        productWarning.includes("in How to apply, Full description, Ingredients note, Option name"),
+      `Product non-header fields must report matched phrases and field labels; got: ${productWarning}`
+    );
+
+    // Humanized keyPath fallback when no section heading exists
+    const keyPathOnlyControl = makeMockControl({
+      tagName: "INPUT",
+      keyPath: "usageGuide.patchTest",
+      label: "",
+      value: "test"
+    });
+    assert.strictEqual(
+      resolveControlLabel(keyPathOnlyControl),
+      "Patch test",
+      "resolveControlLabel must humanize data-key-path when no heading is present"
+    );
+
+    // 11d. All six other CMS collections/singletons + rich-text Markdown editor
+    const routeCases = [
+      {
+        route: "#/collections/journal/entries/autumn-ritual",
+        control: makeMockControl({
+          tagName: "DIV",
+          contentEditable: true,
+          role: "textbox",
+          keyPath: "body",
+          label: "Post body",
+          textContent: "This salve keeps bites away during evening campfires."
+        }),
+        expectedTerm: '"bites"',
+        expectedLabel: "Post body"
+      },
+      {
+        route: "#/collections/_singletons/entries/storeConfig",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "faq.0.answer",
+          label: "Answer",
+          value: "Our balm is dermatologist-tested and chemical-free."
+        }),
+        expectedTerm: '"chemical-free"',
+        expectedLabel: "Answer"
+      },
+      {
+        route: "#/collections/_singletons/entries/content",
+        control: makeMockControl({
+          tagName: "INPUT",
+          keyPath: "home.heroTagline",
+          label: "Hero tagline",
+          value: "Clean beauty balms made in Landrum."
+        }),
+        expectedTerm: '"Clean beauty"',
+        expectedLabel: "Hero tagline"
+      },
+      {
+        route: "#/collections/_singletons/entries/events",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "upcoming.0.note",
+          label: "Event note",
+          value: "Try our anti-inflammatory cedarwood soak."
+        }),
+        expectedTerm: '"anti-inflammatory"',
+        expectedLabel: "Event note"
+      },
+      {
+        route: "#/collections/_singletons/entries/quiz",
+        control: makeMockControl({
+          tagName: "INPUT",
+          keyPath: "questions.0.title",
+          label: "Question",
+          value: "Looking for eczema support?"
+        }),
+        expectedTerm: '"eczema"',
+        expectedLabel: "Question"
+      },
+      {
+        route: "#/collections/_singletons/entries/reviews",
+        control: makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "reviews.0.ownerReply",
+          label: "Reply from Savanna",
+          value: "So glad it gave you pain relief!"
+        }),
+        expectedTerm: '"pain"',
+        expectedLabel: "Reply from Savanna"
+      }
+    ];
+
+    for (const tc of routeCases) {
+      const msg = inspectEditorClaimInputs(makeMockDoc([tc.control]), tc.route);
+      assert(
+        msg.includes(tc.expectedTerm) && msg.includes(tc.expectedLabel),
+        `Route ${tc.route} must report ${tc.expectedTerm} in ${tc.expectedLabel}; got: ${msg}`
+      );
+    }
+
+    assert.strictEqual(
+      inspectEditorClaimInputs(makeMockDoc([routeCases[0].control]), "#/collections/journal"),
+      "",
+      "Collection list routes must not show claims warnings"
+    );
+
+    // 11e. Non-copy filtering (URLs, image paths, IDs, SKUs, numbers, dates, overlays)
+    const nonCopyControls = [
+      makeMockControl({
+        type: "url",
+        keyPath: "shop.etsyShopUrl",
+        label: "Etsy shop link",
+        value: "https://etsy.com/shop/yall-heal-now"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "image",
+        label: "Main photo",
+        value: "/assets/img/pain-relief-salve.webp"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "id",
+        label: "Product ID",
+        value: "yall-heal-now"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "variants.options.0.squareSku",
+        label: "Square SKU",
+        value: "YL-HEAL-2OZ"
+      }),
+      makeMockControl({
+        type: "number",
+        keyPath: "price",
+        label: "Price",
+        value: "18"
+      }),
+      makeMockControl({
+        type: "date",
+        keyPath: "date",
+        label: "Date",
+        value: "2026-10-01"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed URL",
+        value: "https://yallternativeliving.com/products/bug-spray.html"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed image path",
+        value: "assets/img/mosquito-balm.jpg"
+      }),
+      makeMockControl({
+        type: "text",
+        keyPath: "blurb",
+        label: "Unkeyed SKU",
+        value: "YL-PAIN-004"
+      }),
+      makeMockControl({
+        type: "text",
+        inContainer: "#fulfillment-workspace",
+        label: "Order note",
+        value: "Heal pain relief"
+      }),
+      makeMockControl({
+        type: "text",
+        inContainer: "#unsaved-guard-dialog",
+        label: "Dialog input",
+        value: "Cure eczema"
+      }),
+      makeMockControl({
+        type: "text",
+        hidden: true,
+        keyPath: "blurb",
+        label: "Hidden blurb",
+        value: "Cures inflammation"
+      }),
+      makeMockControl({
+        type: "text",
+        role: "combobox",
+        keyPath: "category",
+        label: "Category",
+        value: "Healing Salves"
+      })
+    ];
+    assert.strictEqual(
+      inspectEditorClaimInputs(
+        makeMockDoc(nonCopyControls),
+        "#/collections/products/entries/woodland-salve"
+      ),
+      "",
+      "Non-copy controls, metadata values, and overlay inputs must never trigger claims warnings"
+    );
+    assert.strictEqual(
+      isNonCopyControl(
+        makeMockControl({ keyPath: "imageAlt", label: "Photo description", value: "Healing balm" })
+      ),
+      false,
+      "imageAlt must still be scanned as copy"
+    );
+    assert.strictEqual(
+      isNonCopyControl(
+        makeMockControl({
+          keyPath: "estimatedBatchDate",
+          label: "Estimated batch date",
+          value: "Curing now"
+        })
+      ),
+      false,
+      "estimatedBatchDate must still be scanned as copy"
+    );
+
+    // 11f. Debounced scheduling & immediate hide on route exit
+    assert(
+      typeof CLAIMS_SCAN_DEBOUNCE_MS === "number" && CLAIMS_SCAN_DEBOUNCE_MS >= 100,
+      "CLAIMS_SCAN_DEBOUNCE_MS must be a positive debounce delay"
+    );
+    const mockBanner = { textContent: "", hidden: true };
+    let scanCount = 0;
+    const debouncedDoc = {
+      querySelectorAll() {
+        scanCount += 1;
+        return [productControls[0]];
+      },
+      getElementById(id) {
+        return id === "cms-claims-banner" ? mockBanner : null;
+      }
+    };
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    scheduleClaimsWarningBanner(20, debouncedDoc, "#/collections/products/entries/woodland-salve");
+    assert.strictEqual(scanCount, 0, "Debounced calls must not scan synchronously");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.strictEqual(scanCount, 1, "Rapid debounced calls must coalesce into a single scan");
+    assert.strictEqual(mockBanner.hidden, false, "Banner must become visible after debounced scan");
+    assert(
+      mockBanner.textContent.includes('"Soothes inflamed"') &&
+        mockBanner.textContent.includes("How to apply"),
+      "Banner text must include matched phrase and field label"
+    );
+    syncClaimsWarningBanner(debouncedDoc, "#/collections/products");
+    assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
+    assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
+
+    // 11g. Help page reflects expanded behavior and collapsed sections note
+    const helpPlain = screenText(helpHtml);
+    assert(
+      helpPlain.includes("any open field across the editor") &&
+        helpPlain.includes("collapsed sections are checked once opened"),
+      "admin/help.html must document the expanded live banner and collapsed sections behavior"
+    );
+
+    console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");
