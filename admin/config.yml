@@ -530,9 +530,11 @@ collections:
         collapsed: true
         minimize_collapsed: true
         required: false
+        summary: "{{fields.ingredient}}"
         hint: >-
           Needed for everything except apparel and gift cards: people with
           allergies check it. The site won't publish a product without it.
+        field: { name: ingredient, label: Ingredient, widget: string }
       - name: ingredientsNote
         label: "Ingredients note"
         widget: string
@@ -699,7 +701,9 @@ collections:
         collapsed: true
         minimize_collapsed: true
         required: false
+        summary: "{{fields.keyword}}"
         hint: "Extra words customers might type: occasions, uses, ingredient names, misspellings (e.g. post-hike, cane sugar, stocking stuffer). These are published with the product, so keep symptoms and conditions like eczema or insomnia OUT — put those under Site Settings → Search settings → Extra search words, which only translate what a customer typed."
+        field: { name: keyword, label: Keyword, widget: string }
 
       # --- 5. Register & external links (rarely touched) ---
       - name: squareSkus
@@ -3134,7 +3138,11 @@ singletons:
             hint: "When a customer types any word in a group, the search also looks for the group's key word — e.g. key 'bath tea', words 'tub tea, bath sachet'. Type normal words with spaces (like 'dry skin' or 'bug spray'). These only translate what a customer typed and never appear on a product, so symptom words are fine here; wound, infection, cure and treat are still rejected when the site publishes."
             fields:
               - { name: key, label: "Key word the search should look for", widget: string }
-              - { name: terms, label: "Words customers type", widget: list }
+              - name: terms
+                label: "Words customers type"
+                label_singular: Word
+                widget: list
+                field: { name: term, label: "Word or phrase", widget: string }
 
       - name: legal
         label: "Legal pages"

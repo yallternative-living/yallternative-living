@@ -1867,6 +1867,25 @@
   }
 
   /**
+   * Returns true if a string has unmatched or improperly ordered parentheses
+   * (for example, an ingredient blend split across rows at commas).
+   */
+  function hasUnbalancedParentheses(text) {
+    if (typeof text !== "string") return false;
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === "(") {
+        depth += 1;
+      } else if (ch === ")") {
+        depth -= 1;
+        if (depth < 0) return true;
+      }
+    }
+    return depth !== 0;
+  }
+
+  /**
    * Rule 13: Product ingredients required for non-exempt categories, plus
    * format/type validation for ingredients, ingredientsLabel, and ingredientsNote.
    */
@@ -1930,6 +1949,30 @@
             "ingredients",
             "Every item in the Ingredients list must be non-empty text.",
             "Remove any blank rows and enter a valid ingredient name for each item."
+          )
+        );
+      }
+      var unbalancedItems = [];
+      for (var i = 0; i < ingredients.length; i++) {
+        if (typeof ingredients[i] === "string" && hasUnbalancedParentheses(ingredients[i])) {
+          unbalancedItems.push(ingredients[i].trim());
+        }
+      }
+      if (unbalancedItems.length > 0) {
+        issues.push(
+          makeIssue(
+            "product-ingredients-unbalanced-parens",
+            "error",
+            "Ingredients",
+            "ingredients",
+            "Ingredient entries have unbalanced parentheses (" +
+              unbalancedItems
+                .map(function (item) {
+                  return '"' + item + '"';
+                })
+                .join(", ") +
+              ").",
+            "Combine any split parenthetical blend fragments back into a single ingredient row with matching opening and closing parentheses."
           )
         );
       }
