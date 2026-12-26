@@ -1814,7 +1814,251 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
   assert.strictEqual(fullCtx.socialFeedPosts.length, 1);
 }
 
-// Verify loadValidationContext fetches all 7 data endpoints and fails open on error
+// Draft-product index validation across storeConfig, quiz, products (pairsWith), and journal
+{
+  const draftCtx = {
+    products: [
+      { id: "shea-butter", name: "Whipped Shea Butter", price: 24, category: "body-care" },
+      { id: "frankincense-salve", name: "Frankincense Salve", price: 22, category: "salves" }
+    ],
+    productsById: {
+      "shea-butter": { id: "shea-butter", name: "Whipped Shea Butter", price: 24 },
+      "frankincense-salve": { id: "frankincense-salve", name: "Frankincense Salve", price: 22 }
+    },
+    draftProductsById: {
+      "sleep-salve": { id: "sleep-salve", name: "Sleep Salve" }
+    },
+    bundles: [],
+    bundlesById: {},
+    categoriesById: { salves: { id: "salves" }, "body-care": { id: "body-care" } },
+    categoryIds: ["salves", "body-care"],
+    concernsById: {},
+    liveDataUnavailable: false
+  };
+
+  // 1. storeConfig bundle referencing a drafted product -> 0 errors, draft warning, bundlePricing skipped
+  const bundleDraftRes = rules.validateEntry(
+    "storeConfig",
+    {
+      categories: [{ id: "salves" }],
+      bundles: [
+        {
+          id: "night-duo",
+          name: "Night Duo",
+          productIds: ["shea-butter", "sleep-salve"],
+          price: 999
+        }
+      ]
+    },
+    draftCtx
+  );
+  assert.strictEqual(
+    bundleDraftRes.valid,
+    true,
+    "bundle with drafted product should not block save"
+  );
+  assert.strictEqual(bundleDraftRes.errors.length, 0);
+  assert(
+    bundleDraftRes.warnings.some(
+      (w) =>
+        w.ruleId === "bundle-draft-product" &&
+        w.severity === "warning" &&
+        w.message.includes("Sleep Salve") &&
+        w.fix.toLowerCase().includes("auto-restore")
+    ),
+    "bundle with drafted product should emit non-blocking bundle-draft-product warning"
+  );
+  assert(
+    !bundleDraftRes.issues.some((i) => i.ruleId === "bundle-price-inversion"),
+    "bundlePricing must be skipped when any bundle product is drafted"
+  );
+
+  // 1b. storeConfig bundle referencing an unknown product -> blocking error
+  const bundleUnknownRes = rules.validateEntry(
+    "storeConfig",
+    {
+      categories: [{ id: "salves" }],
+      bundles: [
+        {
+          id: "broken-duo",
+          name: "Broken Duo",
+          productIds: ["shea-butter", "deleted-salve"],
+          price: 30
+        }
+      ]
+    },
+    draftCtx
+  );
+  assert.strictEqual(bundleUnknownRes.valid, false, "bundle with unknown product must block save");
+  assert(
+    bundleUnknownRes.errors.some(
+      (e) => e.ruleId === "bundle-dangling-product" && e.message.includes("deleted-salve")
+    )
+  );
+
+  // 1c. validateBundles with BOTH a drafted product and an unknown product -> blocks only for unknown, warns for drafted
+  const mixedBundleIssues = rules.validateBundles(
+    [
+      {
+        id: "mixed-trio",
+        name: "Mixed Trio",
+        productIds: ["shea-butter", "sleep-salve", "deleted-salve"],
+        price: 45
+      }
+    ],
+    draftCtx
+  );
+  assert(
+    mixedBundleIssues.some(
+      (i) =>
+        i.ruleId === "bundle-dangling-product" &&
+        i.severity === "error" &&
+        i.message.includes("deleted-salve") &&
+        !i.message.includes("sleep-salve")
+    ),
+    "mixed bundle must emit blocking error only for unknown product ID"
+  );
+  assert(
+    mixedBundleIssues.some(
+      (i) =>
+        i.ruleId === "bundle-draft-product" &&
+        i.severity === "warning" &&
+        i.message.includes("Sleep Salve") &&
+        !i.message.includes("deleted-salve")
+    ),
+    "mixed bundle must emit warning for drafted product ID"
+  );
+
+  // 2. quiz referencing a drafted product -> 0 errors, draft warning; unknown -> blocking error
+  const quizDraftRes = rules.validateEntry(
+    "quiz",
+    {
+      questions: [
+        {
+          id: "q1",
+          title: "What do you need?",
+          options: [
+            {
+              label: "Better sleep",
+              value: "sleep",
+              recommendedProductIds: ["sleep-salve"]
+            }
+          ]
+        }
+      ]
+    },
+    draftCtx
+  );
+  assert.strictEqual(quizDraftRes.valid, true, "quiz referencing drafted product should not block");
+  assert.strictEqual(quizDraftRes.errors.length, 0);
+  assert(
+    quizDraftRes.warnings.some(
+      (w) => w.ruleId === "quiz-draft-product" && w.message.includes("Sleep Salve")
+    )
+  );
+  const quizUnknownRes = rules.validateEntry(
+    "quiz",
+    {
+      questions: [
+        {
+          id: "q1",
+          title: "What do you need?",
+          options: [
+            {
+              label: "Broken",
+              value: "broken",
+              recommendedProductIds: ["deleted-salve"]
+            }
+          ]
+        }
+      ]
+    },
+    draftCtx
+  );
+  assert.strictEqual(quizUnknownRes.valid, false, "quiz referencing unknown product must block");
+  assert(quizUnknownRes.errors.some((e) => e.ruleId === "quiz-dangling-product"));
+
+  // 3. products (pairsWith) referencing a drafted product -> 0 errors, draft warning; unknown -> blocking error
+  const pairsDraftRes = rules.validateEntry(
+    "products",
+    {
+      id: "shea-butter",
+      name: "Whipped Shea Butter",
+      price: 24,
+      ingredients: ["Organic Shea Butter"],
+      pairsWith: ["sleep-salve"]
+    },
+    draftCtx
+  );
+  assert.strictEqual(
+    pairsDraftRes.valid,
+    true,
+    "pairsWith referencing drafted product should not block: " +
+      JSON.stringify(pairsDraftRes.errors)
+  );
+  assert.strictEqual(pairsDraftRes.errors.length, 0);
+  assert(
+    pairsDraftRes.warnings.some(
+      (w) => w.ruleId === "pairs-with-draft-product" && w.message.includes("Sleep Salve")
+    )
+  );
+  const pairsUnknownRes = rules.validateEntry(
+    "products",
+    {
+      id: "shea-butter",
+      name: "Whipped Shea Butter",
+      price: 24,
+      ingredients: ["Organic Shea Butter"],
+      pairsWith: ["deleted-salve"]
+    },
+    draftCtx
+  );
+  assert.strictEqual(
+    pairsUnknownRes.valid,
+    false,
+    "pairsWith referencing unknown product must block"
+  );
+  assert(pairsUnknownRes.errors.some((e) => e.ruleId === "pairs-with-unknown-id"));
+
+  // 4. journal referencing a drafted product -> 0 errors, draft warning; unknown -> blocking error
+  const journalDraftRes = rules.validateEntry(
+    "journal",
+    {
+      id: "magnesium-salve-benefits",
+      title: "Why Magnesium Belongs in Your Routine",
+      featuredProductId: "sleep-salve"
+    },
+    draftCtx
+  );
+  assert.strictEqual(
+    journalDraftRes.valid,
+    true,
+    "journal featuring drafted product should not block"
+  );
+  assert.strictEqual(journalDraftRes.errors.length, 0);
+  assert(
+    journalDraftRes.warnings.some(
+      (w) => w.ruleId === "journal-draft-product" && w.message.includes("Sleep Salve")
+    )
+  );
+  const journalUnknownRes = rules.validateEntry(
+    "journal",
+    {
+      id: "magnesium-salve-benefits",
+      title: "Why Magnesium Belongs in Your Routine",
+      featuredProductId: "deleted-salve"
+    },
+    draftCtx
+  );
+  assert.strictEqual(
+    journalUnknownRes.valid,
+    false,
+    "journal featuring unknown product must block"
+  );
+  assert(journalUnknownRes.errors.some((e) => e.ruleId === "journal-dangling-product"));
+}
+
+// Verify loadValidationContext fetches all 8 data endpoints, handles missing product-draft-refs.json gracefully, and fails open on required errors
 (async function testLoadValidationContext() {
   const prevFetch = global.fetch;
   const requestedUrls = [];
@@ -1846,16 +2090,63 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
       if (url.endsWith("social-feed.json")) {
         return { ok: true, json: async () => ({ posts: [] }) };
       }
+      if (url.endsWith("product-draft-refs.json")) {
+        return {
+          ok: true,
+          json: async () => ({ drafts: [{ id: "paused-salve", name: "Paused Salve" }] })
+        };
+      }
       return { ok: false };
     };
     const ctx = await cmsLabels.loadValidationContext();
     assert.strictEqual(ctx.liveDataUnavailable, false);
     assert.strictEqual(ctx.journalPosts.length, 1);
     assert.strictEqual(ctx.announcementText, "Hi");
+    assert.deepStrictEqual(ctx.draftProductsById, {
+      "paused-salve": { id: "paused-salve", name: "Paused Salve" }
+    });
     assert(requestedUrls.includes("/assets/data/journal-refs.json"));
     assert(requestedUrls.includes("/assets/data/quiz.json"));
     assert(requestedUrls.includes("/assets/data/social-feed.json"));
     assert(requestedUrls.includes("/assets/data/content.json"));
+    assert(requestedUrls.includes("/assets/data/product-draft-refs.json"));
+
+    // Missing/404 product-draft-refs.json during rollout must fall back to {} without setting liveDataUnavailable
+    cmsLabels.resetValidationContextCache();
+    global.fetch = async (url) => {
+      if (url.endsWith("product-draft-refs.json")) {
+        return { ok: false, status: 404 };
+      }
+      if (url.endsWith("products.json")) {
+        return { ok: true, json: async () => ({ products: [{ id: "sleep-salve" }] }) };
+      }
+      if (url.endsWith("catalog-config.json")) {
+        return { ok: true, json: async () => ({ productOrder: ["sleep-salve"], bundles: [] }) };
+      }
+      if (url.endsWith("site-reviews.json")) {
+        return { ok: true, json: async () => ({ reviews: [] }) };
+      }
+      if (url.endsWith("content.json")) {
+        return { ok: true, json: async () => ({ site: {} }) };
+      }
+      if (url.endsWith("quiz.json")) {
+        return { ok: true, json: async () => ({ questions: [] }) };
+      }
+      if (url.endsWith("journal-refs.json")) {
+        return { ok: true, json: async () => ({ posts: [] }) };
+      }
+      if (url.endsWith("social-feed.json")) {
+        return { ok: true, json: async () => ({ posts: [] }) };
+      }
+      return { ok: false };
+    };
+    const rolloutCtx = await cmsLabels.loadValidationContext();
+    assert.strictEqual(
+      rolloutCtx.liveDataUnavailable,
+      false,
+      "404 on product-draft-refs.json must not set liveDataUnavailable"
+    );
+    assert.deepStrictEqual(rolloutCtx.draftProductsById, {});
 
     cmsLabels.resetValidationContextCache();
     global.fetch = async () => ({ ok: false });

@@ -130,13 +130,7 @@ export async function alertRecipient(env, ctx) {
 }
 
 function defaultCache() {
-  if (
-    typeof caches === "undefined" ||
-    !caches ||
-    !caches.default ||
-    typeof Request !== "function" ||
-    typeof Response !== "function"
-  ) {
+  if (typeof caches === "undefined" || !caches || !caches.default) {
     return null;
   }
   return caches.default;

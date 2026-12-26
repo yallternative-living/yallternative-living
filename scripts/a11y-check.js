@@ -58,6 +58,7 @@ const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
+const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
 const PORT = 8084;
 const ROOT = path.resolve(__dirname, "..");
@@ -81,12 +82,12 @@ function createStaticServer(port) {
    generated-directory entry ("journal/*.html [dark]") for a page under that
    directory, else the default. */
 function baselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INCOMPLETE_BASELINE, label)) {
     return INCOMPLETE_BASELINE[label];
   }
   const m = /^([^/]+)\/[^ ]+\.html (\[\w+\])$/.exec(label);
   const wildcard = m ? `${m[1]}/*.html ${m[2]}` : null;
-  if (wildcard && Object.prototype.hasOwnProperty.call(INCOMPLETE_BASELINE, wildcard)) {
+  if (wildcard && Object.hasOwn(INCOMPLETE_BASELINE, wildcard)) {
     return INCOMPLETE_BASELINE[wildcard];
   }
   return INCOMPLETE_BASELINE_DEFAULT;
@@ -575,11 +576,11 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
 function interactiveBaselineFor(label) {
-  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, label)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[label];
   }
   const wildcard = label.replace(/^products\/[^ ]+\.html /, "products/*.html ");
-  if (Object.prototype.hasOwnProperty.call(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
+  if (Object.hasOwn(INTERACTIVE_INCOMPLETE_BASELINE, wildcard)) {
     return INTERACTIVE_INCOMPLETE_BASELINE[wildcard];
   }
   return INTERACTIVE_INCOMPLETE_DEFAULT;
@@ -596,7 +597,15 @@ function budgetFor(label) {
 /* Runs axe on whatever is currently on `page` and records the result under
    `label`. Shared by both phases so they cannot drift apart. Returns the
    number of violations found. */
-async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skipRules = []) {
+async function scanAndRecord(
+  page,
+  label,
+  axeSource,
+  incompleteByPage,
+  pin,
+  skipRules = [],
+  violationDetails = null
+) {
   await page.evaluate(axeSource);
   const result = await page.evaluate(
     async (tags, skip) => {
@@ -641,6 +650,16 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   if (!result.violations.length) return 0;
   console.log(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
   result.violations.forEach((v) => {
+    if (Array.isArray(violationDetails)) {
+      violationDetails.push({
+        label,
+        page: label.split(" ")[0],
+        id: v.id,
+        impact: v.impact,
+        help: v.help,
+        nodes: v.nodes.length
+      });
+    }
     console.log(`      [${v.impact}] ${v.id}: ${v.help}`);
     console.log(`        ${v.helpUrl}`);
     v.nodes.slice(0, 5).forEach((n) => console.log(`        -> ${n.target.join(", ")}`));
@@ -655,6 +674,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   const pages = collectPages();
   if (!pages.length) {
     console.error("No HTML pages found to scan -- aborting rather than reporting a false pass.");
+    emitWorkflowError("Accessibility gate failed", "Page: site-wide - No HTML pages found to scan");
     process.exit(1);
   }
 
@@ -663,6 +683,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   const interactiveScanCount = INTERACTIVE_STATES.reduce((n, st) => n + st.pages.length, 0);
   if (!INTERACTIVE_STATES.length || !interactiveScanCount) {
     console.error("No interactive states to scan -- aborting rather than reporting a false pass.");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      "Page: site-wide - No interactive states configured to scan"
+    );
     process.exit(1);
   }
 
@@ -675,6 +699,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     shard = shardFrom(process.argv.slice(2), process.env, "A11Y_SHARD");
   } catch (err) {
     console.error(`Accessibility gate: ${err.message}`);
+    emitWorkflowError("Accessibility gate failed", `Page: site-wide - ${err.message}`);
     process.exit(1);
   }
   const pageUnit = (pageName) => `page ${pageName}`;
@@ -684,6 +709,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     .concat(INTERACTIVE_STATES.flatMap((st) => st.pages.map((p) => stateUnit(st, p))));
   if (new Set(allUnits).size !== allUnits.length) {
     console.error("The accessibility gate lists a page or interactive state twice.");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      "Page: site-wide - Duplicate page or interactive state in accessibility scan list"
+    );
     process.exit(1);
   }
   const mine = new Set(sliceUnits(allUnits, shard));
@@ -696,6 +725,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
     console.error(
       `Shard ${shard.index}/${shard.total} of the accessibility gate has nothing to scan -- ` +
         "aborting rather than reporting a false pass."
+    );
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: site-wide - Shard ${shard.index}/${shard.total} has nothing to scan`
     );
     process.exit(1);
   }
@@ -720,6 +753,7 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   });
 
   let violationCount = 0;
+  const violationDetails = [];
   /* label -> { rules: [...], nodes: n }, filled in the scan loop and checked
      against INCOMPLETE_BASELINE once every page has been scanned. */
   const incompleteByPage = {};
@@ -807,7 +841,9 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               label,
               axeSource,
               incompleteByPage,
-              baselineFor(label)
+              baselineFor(label),
+              [],
+              violationDetails
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label}`);
@@ -908,7 +944,8 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
               axeSource,
               incompleteByPage,
               interactiveBaselineFor(label),
-              state.skipPageRules || []
+              state.skipPageRules || [],
+              violationDetails
             );
             if (found) violationCount += found;
             else console.log(`  ✓ ${label} -- ${note}`);
@@ -964,6 +1001,12 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
         "and only then raise INCOMPLETE_BASELINE in scripts/a11y-check.js."
     );
     console.log("==================================================");
+    const affectedPages = extractMentionedPages(overBudget);
+    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: ${pageLabel} - Incomplete accessibility budget exceeded: ${overBudget.slice(0, 2).join("; ")}${overBudget.length > 2 ? ` (+${overBudget.length - 2} more)` : ""}`
+    );
     process.exit(1);
   }
 
@@ -976,6 +1019,10 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
       `Accessibility gate FAILED: ${scanTotal} scans were recorded but ${plannedScans} were planned${shardNote}.`
     );
     console.log("==================================================");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: site-wide - Only ${scanTotal} of ${plannedScans} accessibility scans completed${shardNote}`
+    );
     process.exit(1);
   }
   if (violationCount) {
@@ -985,6 +1032,16 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
         `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
     );
     console.log("==================================================");
+    const affectedPages = Array.from(new Set(violationDetails.map((d) => d.page))).slice(0, 3);
+    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+    const summary = violationDetails
+      .slice(0, 3)
+      .map((d) => `${d.id} (${d.help}) on ${d.label}`)
+      .join("; ");
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: ${pageLabel} - ${violationCount} accessibility violation(s): ${summary}${violationDetails.length > 3 ? ` (+${violationDetails.length - 3} more)` : ""}`
+    );
     process.exit(1);
   }
   console.log(
@@ -996,5 +1053,9 @@ async function scanAndRecord(page, label, axeSource, incompleteByPage, pin, skip
   process.exit(0);
 })().catch((err) => {
   console.error("Accessibility gate crashed:", err);
+  emitWorkflowError(
+    "Accessibility gate failed",
+    `Page: site-wide - Accessibility gate crashed: ${err && err.message ? err.message : String(err)}`
+  );
   process.exit(1);
 });
