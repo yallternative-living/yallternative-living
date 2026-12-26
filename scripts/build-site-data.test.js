@@ -4628,6 +4628,91 @@ assert(
   assert(
     decodedPostSeoTitle.length <= 60 && decodedPostSeoTitle.endsWith("\u2026"),
     "renderJournalPostHtml clamps over-60 seoTitle in <title> to <= 60 decoded chars"
+/* Shared loyalty config & #shopLoyaltyCallout build rendering */
+(function testShopLoyaltyCallout() {
+  const defaults = buildScript.normalizeLoyaltyConfig({});
+  eq(defaults.enabled, true, "normalizeLoyaltyConfig defaults enabled to true");
+  eq(defaults.name, "Alt-Points", "normalizeLoyaltyConfig defaults name to Alt-Points");
+  eq(defaults.singular, "Alt-Point", "normalizeLoyaltyConfig defaults singular to Alt-Point");
+  eq(defaults.rate, 1, "normalizeLoyaltyConfig defaults rate to 1");
+  eq(defaults.emoji, "★", "normalizeLoyaltyConfig defaults emoji to ★");
+
+  const blankFallback = buildScript.normalizeLoyaltyConfig({
+    loyaltyPointsName: "   ",
+    loyaltyPointsSingular: "",
+    loyaltyPointsPerDollar: 0,
+    loyaltyBadgeEmoji: "  "
+  });
+  eq(blankFallback.name, "Alt-Points", "blank loyaltyPointsName falls back to Alt-Points");
+  eq(blankFallback.singular, "Alt-Point", "blank loyaltyPointsSingular falls back to Alt-Point");
+  eq(blankFallback.rate, 1, "non-positive loyaltyPointsPerDollar falls back to 1");
+  eq(blankFallback.emoji, "★", "blank loyaltyBadgeEmoji falls back to ★");
+
+  const defaultHtml = buildScript.renderShopLoyaltyCalloutHtml({});
+  assert(
+    defaultHtml.includes('id="shopLoyaltyCallout"'),
+    "default callout renders #shopLoyaltyCallout"
+  );
+  assert(
+    defaultHtml.includes(
+      "<strong>Alt-Points Rewards:</strong> Earn 1 Alt-Point per whole dollar—hit 100 Alt-Points"
+    ),
+    "default callout renders singular 1 Alt-Point and 100 Alt-Points"
+  );
+
+  const customPluralHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 2
+  });
+  assert(
+    customPluralHtml.includes(
+      "<strong>Porch Points Rewards:</strong> Earn 2 Porch Points per whole dollar—hit 100 Porch Points"
+    ),
+    "custom callout interpolates custom plural name and rate 2"
+  );
+
+  const customSingularHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 1
+  });
+  assert(
+    customSingularHtml.includes(
+      "<strong>Porch Points Rewards:</strong> Earn 1 Porch Point per whole dollar—hit 100 Porch Points"
+    ),
+    "custom callout uses singular name when rate is 1"
+  );
+
+  const fractionalHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    loyaltyPointsName: "Porch Points",
+    loyaltyPointsSingular: "Porch Point",
+    loyaltyPointsPerDollar: 1.5
+  });
+  assert(
+    fractionalHtml.includes("Earn 1.5 Porch Points per whole dollar"),
+    "fractional rate uses plural points name"
+  );
+
+  const disabledHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: false,
+    loyaltyPointsName: "Porch Points"
+  });
+  eq(disabledHtml, "", "enableLoyaltyPoints: false omits #shopLoyaltyCallout completely");
+
+  const xssHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    loyaltyPointsName: '<img src=x onerror="alert(1)"> & Points',
+    loyaltyPointsSingular: "<b>Point</b>",
+    loyaltyPointsPerDollar: 1
+  });
+  assert(
+    !xssHtml.includes("<img") &&
+      !xssHtml.includes("<b>Point</b>") &&
+      xssHtml.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Points") &&
+      xssHtml.includes("&lt;b&gt;Point&lt;/b&gt;"),
+    "renderShopLoyaltyCalloutHtml escapes custom CMS strings"
   );
 })();
 

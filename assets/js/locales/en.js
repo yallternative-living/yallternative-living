@@ -1179,7 +1179,7 @@
     "orders.pickedUp": "Picked up",
     "orders.pickupProcessing": "Paid, market pick-up",
     "orders.placedOn": "Placed {date}",
-    "orders.points": "Alt-Points balance: {points}",
+    "orders.points": "{name} balance: {points}",
     "orders.pointsReady": "Your next reward code is on its way, or already in your inbox.",
     "orders.pointsToGo": "{points} more and a {reward} code lands in your inbox on its own.",
     "orders.printReceipt": "Print Receipt",
