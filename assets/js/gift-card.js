@@ -122,10 +122,159 @@
   // --- Live Balance Lookup Logic ---
   if (balanceForm && balanceInput && balanceResult) {
     var balanceLookupInFlight = false;
+    var lastBalanceState = null;
 
-    function setBalanceInputInvalid(msg) {
+    function syncBalanceBtnLabel() {
+      if (!checkBalanceBtn) return;
+      checkBalanceBtn.textContent = balanceLookupInFlight
+        ? say("gift.checking", null, "Checking...")
+        : say("gift.checkBalance", null, "Check Balance");
+    }
+
+    function renderBalanceState() {
+      syncBalanceBtnLabel();
+      if (!lastBalanceState) return;
       balanceResult.hidden = false;
-      balanceResult.innerHTML = errorBox(msg);
+      var st = lastBalanceState;
+      if (st.kind === "loading") {
+        balanceResult.innerHTML =
+          '<p class="muted" style="font-size: 0.9rem;">' +
+          escapeHtml(say("gift.lookingUp", null, "Looking up gift card balance...")) +
+          "</p>";
+        return;
+      }
+      if (st.kind === "error") {
+        balanceResult.innerHTML = errorBox(say(st.key, null, st.fallback));
+        return;
+      }
+      if (st.kind === "redeemed") {
+        balanceResult.innerHTML =
+          '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
+          '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">' +
+          escapeHtml(say("gift.fullyRedeemed", null, "Card Fully Redeemed")) +
+          "</p>" +
+          '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">' +
+          escapeHtml(
+            say("gift.remainingZero", null, "This gift code has a remaining balance of $0.")
+          ) +
+          "</p>" +
+          "</div>";
+        return;
+      }
+      if (st.kind === "balance") {
+        var data = st.data;
+        var rawCode = st.rawCode;
+        var formatted = escapeHtml(data.formattedBalance || money(data.balance));
+        var initial = data.initialAmount
+          ? " " +
+            escapeHtml(
+              say(
+                "tpl.giftInitialAmount",
+                { amount: money(data.initialAmount) },
+                "(of " + money(data.initialAmount) + " initial)"
+              )
+            )
+          : "";
+        /* Money a checkout in progress is holding is already out of the
+           balance; say so, or the card looks short (verify-D M-5). */
+        var pendingCents = Number(data.pendingCents) || 0;
+        var pendingNote =
+          pendingCents > 0
+            ? '<p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
+              escapeHtml(
+                say(
+                  "tpl.giftPendingHold",
+                  { amount: money(pendingCents / 100) },
+                  money(pendingCents / 100) +
+                    " is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned."
+                )
+              ) +
+              "</p>"
+            : "";
+
+        balanceResult.innerHTML =
+          '<div style="background: var(--ink-2); border: 1px solid var(--whiskey); border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
+          '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--whiskey); font-weight: 700; display: block; margin-bottom: 4px;">' +
+          escapeHtml(say("gift.availableBalance", null, "Available Balance")) +
+          "</span>" +
+          '  <div style="font-size: 2rem; font-weight: 700; color: var(--paper); margin-bottom: 4px;">' +
+          formatted +
+          "</div>" +
+          '  <p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
+          escapeHtml(say("gift.codePrefix", null, "Code:")) +
+          " <strong>" +
+          escapeHtml(normalizeGiftCardCode(data.code) || rawCode) +
+          "</strong>" +
+          initial +
+          " · " +
+          escapeHtml(say("gift.neverExpires", null, "Never Expires")) +
+          "</p>" +
+          pendingNote +
+          '  <button type="button" class="btn btn-sm btn-primary" id="applyCheckedGiftCardBtn" style="border-radius: 20px;">' +
+          escapeHtml(say("gift.applyToCartNow", null, "Apply to Cart Now")) +
+          "</button>" +
+          '  <p class="muted" id="giftCardApplyStatus" role="status" style="font-size: 0.8rem; margin: 8px 0 0 0;"' +
+          (st.applyFailed ? "" : " hidden") +
+          ">" +
+          (st.applyFailed
+            ? escapeHtml(
+                say(
+                  "gift.applyFailed",
+                  null,
+                  "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+                )
+              )
+            : "") +
+          "</p>" +
+          "</div>";
+
+        var applyBtn = document.getElementById("applyCheckedGiftCardBtn");
+        if (applyBtn) {
+          applyBtn.addEventListener("click", function () {
+            /* This used to write yl_applied_gift_card into localStorage
+               directly, inside a try/catch that swallowed every failure:
+               in private mode the click did nothing at all, and even when
+               it worked the open drawer went on showing the old total
+               because nothing told the cart to re-read storage. The cart
+               owns its own state -- hand the card to it. */
+            var applied =
+              window.YLCart &&
+              typeof window.YLCart.applyGiftCard === "function" &&
+              window.YLCart.applyGiftCard({
+                code: normalizeGiftCardCode(data.code) || rawCode,
+                balance: data.balance,
+                valid: true
+              });
+
+            if (!applied) {
+              st.applyFailed = true;
+              var status = document.getElementById("giftCardApplyStatus");
+              if (status) {
+                status.hidden = false;
+                status.textContent = say(
+                  "gift.applyFailed",
+                  null,
+                  "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+                );
+              }
+              return;
+            }
+
+            var modal = document.getElementById("giftCardModal");
+            if (modal && modal.open && typeof modal.close === "function") modal.close();
+
+            // Open cart drawer if available
+            var cartToggle =
+              document.getElementById("cartToggle") || document.querySelector(".cart-toggle");
+            if (cartToggle) cartToggle.click();
+          });
+        }
+      }
+    }
+
+    function setBalanceInputInvalid(key, fallback) {
+      lastBalanceState = { kind: "error", key: key, fallback: fallback };
+      renderBalanceState();
       if (typeof balanceInput.setAttribute === "function") {
         balanceInput.setAttribute("aria-invalid", "true");
         balanceInput.setAttribute("aria-describedby", "giftCardBalanceResult");
@@ -145,8 +294,12 @@
         if (typeof checkBalanceBtn.removeAttribute === "function") {
           checkBalanceBtn.removeAttribute("aria-disabled");
         }
-        checkBalanceBtn.textContent = "Check Balance";
+        syncBalanceBtnLabel();
       }
+    }
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("yl-language-changed", renderBalanceState);
     }
 
     if (typeof balanceInput.addEventListener === "function") {
@@ -167,7 +320,10 @@
 
       var rawCode = normalizeGiftCardCode(balanceInput.value);
       if (!rawCode) {
-        setBalanceInputInvalid("Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX).");
+        setBalanceInputInvalid(
+          "gift.enterCode",
+          "Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX)."
+        );
         if (typeof balanceInput.focus === "function") balanceInput.focus();
         return;
       }
@@ -179,12 +335,10 @@
         if (typeof checkBalanceBtn.setAttribute === "function") {
           checkBalanceBtn.setAttribute("aria-disabled", "true");
         }
-        checkBalanceBtn.textContent = "Checking...";
       }
 
-      balanceResult.hidden = false;
-      balanceResult.innerHTML =
-        '<p class="muted" style="font-size: 0.9rem;">Looking up gift card balance...</p>';
+      lastBalanceState = { kind: "loading" };
+      renderBalanceState();
 
       // POSTed, not GETed: a code in the query string is logged by every
       // proxy in the path, kept in browser history and sent on in Referer.
@@ -201,100 +355,56 @@
           if (out.status === 429) {
             // Rate-limited, not rejected. "Not found" here would send the
             // shopper hunting for a card that is sitting in their hand.
-            balanceResult.innerHTML = errorBox("Too many attempts, try again in a minute.");
+            lastBalanceState = {
+              kind: "error",
+              key: "cart.promoThrottled",
+              fallback: "Too many attempts, try again in a minute."
+            };
+            renderBalanceState();
           } else if (!data || out.status >= 500) {
             // Our failure, not a missing card.
-            balanceResult.innerHTML = errorBox(
-              "We couldn't check the balance just now. Your card is fine; please try again in a moment."
-            );
+            lastBalanceState = {
+              kind: "error",
+              key: "gift.checkError",
+              fallback:
+                "We couldn't check the balance just now. Your card is fine; please try again in a moment."
+            };
+            renderBalanceState();
           } else if (data && data.valid && data.balance > 0) {
             clearBalanceInputInvalid();
-            // Server-supplied text, interpolated into innerHTML: escape it.
-            var formatted = escapeHtml(data.formattedBalance || money(data.balance));
-            var initial = data.initialAmount
-              ? " (of " + money(data.initialAmount) + " initial)"
-              : "";
-            /* Money a checkout in progress is holding is already out of the
-               balance; say so, or the card looks short (verify-D M-5). */
-            var pendingCents = Number(data.pendingCents) || 0;
-            var pendingNote =
-              pendingCents > 0
-                ? '<p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
-                  money(pendingCents / 100) +
-                  " is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned.</p>"
-                : "";
-
-            balanceResult.innerHTML =
-              '<div style="background: var(--ink-2); border: 1px solid var(--whiskey); border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
-              '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--whiskey); font-weight: 700; display: block; margin-bottom: 4px;">Available Balance</span>' +
-              '  <div style="font-size: 2rem; font-weight: 700; color: var(--paper); margin-bottom: 4px;">' +
-              formatted +
-              "</div>" +
-              '  <p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">Code: <strong>' +
-              escapeHtml(normalizeGiftCardCode(data.code) || rawCode) +
-              "</strong>" +
-              initial +
-              " · Never Expires</p>" +
-              pendingNote +
-              '  <button type="button" class="btn btn-sm btn-primary" id="applyCheckedGiftCardBtn" style="border-radius: 20px;">Apply to Cart Now</button>' +
-              '  <p class="muted" id="giftCardApplyStatus" role="status" style="font-size: 0.8rem; margin: 8px 0 0 0;" hidden></p>' +
-              "</div>";
-
-            var applyBtn = document.getElementById("applyCheckedGiftCardBtn");
-            if (applyBtn) {
-              applyBtn.addEventListener("click", function () {
-                /* This used to write yl_applied_gift_card into localStorage
-                   directly, inside a try/catch that swallowed every failure:
-                   in private mode the click did nothing at all, and even when
-                   it worked the open drawer went on showing the old total
-                   because nothing told the cart to re-read storage. The cart
-                   owns its own state -- hand the card to it. */
-                var applied =
-                  window.YLCart &&
-                  typeof window.YLCart.applyGiftCard === "function" &&
-                  window.YLCart.applyGiftCard({
-                    code: normalizeGiftCardCode(data.code) || rawCode,
-                    balance: data.balance,
-                    valid: true
-                  });
-
-                if (!applied) {
-                  var status = document.getElementById("giftCardApplyStatus");
-                  if (status) {
-                    status.hidden = false;
-                    status.textContent =
-                      "We couldn't apply this card automatically. Enter the code in the cart at checkout.";
-                  }
-                  return;
-                }
-
-                var modal = document.getElementById("giftCardModal");
-                if (modal && modal.open && typeof modal.close === "function") modal.close();
-
-                // Open cart drawer if available
-                var cartToggle =
-                  document.getElementById("cartToggle") || document.querySelector(".cart-toggle");
-                if (cartToggle) cartToggle.click();
-              });
-            }
+            lastBalanceState = {
+              kind: "balance",
+              data: data,
+              rawCode: rawCode,
+              applyFailed: false
+            };
+            renderBalanceState();
           } else if (data && data.valid && data.balance === 0) {
             clearBalanceInputInvalid();
-            balanceResult.innerHTML =
-              '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
-              '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">Card Fully Redeemed</p>' +
-              '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">This gift code has a remaining balance of <strong>$0</strong>.</p>' +
-              "</div>";
+            lastBalanceState = { kind: "redeemed" };
+            renderBalanceState();
           } else {
-            setBalanceInputInvalid(
-              data && typeof data.error === "string" && /format/i.test(data.error)
-                ? "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional)."
-                : "We couldn't find a gift card with that code. Check the code in your gift email and try again."
-            );
+            if (data && typeof data.error === "string" && /format/i.test(data.error)) {
+              setBalanceInputInvalid(
+                "gift.badFormat",
+                "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional)."
+              );
+            } else {
+              setBalanceInputInvalid(
+                "gift.notFound",
+                "We couldn't find a gift card with that code. Check the code in your gift email and try again."
+              );
+            }
           }
         })
         .catch(function () {
           finishBalanceLookup();
-          balanceResult.innerHTML = errorBox("Network error checking balance. Please try again.");
+          lastBalanceState = {
+            kind: "error",
+            key: "gift.networkError",
+            fallback: "Network error checking balance. Please try again."
+          };
+          renderBalanceState();
         });
     });
   }

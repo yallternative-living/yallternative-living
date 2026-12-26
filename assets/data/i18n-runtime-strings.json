@@ -2159,12 +2159,11 @@
     },
     {
       "key": "tpl.quizPicked",
-      "text": "Picked based on your answers.",
+      "text": "Picked for your answers: {picks}.",
       "source": "assets/js/shop-tools.js",
       "verify": [
         "tpl.quizPicked"
-      ],
-      "note": "live audit 2026-12-11"
+      ]
     },
     {
       "key": "shop.noItemsTitle",
@@ -5029,6 +5028,422 @@
       "source": "assets/js/orders.js",
       "verify": [
         "orders.giftSentOn"
+      ]
+    },
+    {
+      "key": "wish.sharedWithYou",
+      "text": "Shared With You",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.sharedWithYou"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedWithYouOne",
+      "text": "Shared With You ({count} item)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedWithYouOne"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedWithYouOther",
+      "text": "Shared With You ({count} items)",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedWithYouOther"
+      ]
+    },
+    {
+      "key": "wish.saveAll",
+      "text": "Save All to My List",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.saveAll"
+      ]
+    },
+    {
+      "key": "wish.dismiss",
+      "text": "Dismiss",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.dismiss"
+      ]
+    },
+    {
+      "key": "wish.save",
+      "text": "Save",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.save"
+      ]
+    },
+    {
+      "key": "tpl.wishSaveToSaved",
+      "text": "Save {product} to saved items",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSaveToSaved"
+      ]
+    },
+    {
+      "key": "tpl.wishSavedSharedOne",
+      "text": "Saved {count} shared item to your list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSavedSharedOne"
+      ]
+    },
+    {
+      "key": "tpl.wishSavedSharedOther",
+      "text": "Saved {count} shared items to your list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSavedSharedOther"
+      ]
+    },
+    {
+      "key": "wish.allSharedAlreadySaved",
+      "text": "All shared items were already in your list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.allSharedAlreadySaved"
+      ]
+    },
+    {
+      "key": "tpl.wishYourSavedItems",
+      "text": "Your Saved Items ({count})",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishYourSavedItems"
+      ]
+    },
+    {
+      "key": "wish.noPersonalSaved",
+      "text": "No personal items saved yet.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.noPersonalSaved"
+      ]
+    },
+    {
+      "key": "wish.empty",
+      "text": "Nothing saved yet. Tap the heart on anything in the shop to keep it here.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.empty"
+      ]
+    },
+    {
+      "key": "wish.browseShop",
+      "text": "Browse shop",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.browseShop"
+      ]
+    },
+    {
+      "key": "wish.restoredList",
+      "text": "Restored your saved list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.restoredList"
+      ]
+    },
+    {
+      "key": "wish.savedItemFallback",
+      "text": "Saved item to your list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.savedItemFallback"
+      ]
+    },
+    {
+      "key": "tpl.wishSavedItem",
+      "text": "Saved {product} to your list.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSavedItem"
+      ]
+    },
+    {
+      "key": "wish.sharedAllUnavailable",
+      "text": "The items in this shared link are no longer available.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "wish.sharedAllUnavailable"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedUnavailableOne",
+      "text": "{count} item in this link is no longer available.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedUnavailableOne"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedUnavailableOther",
+      "text": "{count} items in this link are no longer available.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedUnavailableOther"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedAllUnavailableOther",
+      "text": "All {count} items in this link are no longer available.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedAllUnavailableOther"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedDefaultedOne",
+      "text": "{count} item’s option was unavailable and defaulted to the standard option.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedDefaultedOne"
+      ]
+    },
+    {
+      "key": "tpl.wishSharedDefaultedOther",
+      "text": "{count} items’ options were unavailable and defaulted to the standard option.",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.wishSharedDefaultedOther"
+      ]
+    },
+    {
+      "key": "pdp.ritualDefaultTitle",
+      "text": "Botanical Pairing",
+      "source": "assets/js/main.js",
+      "verify": [
+        "Botanical Pairing"
+      ]
+    },
+    {
+      "key": "pdp.addAllToCart",
+      "text": "Add All to Cart",
+      "source": "assets/js/main.js",
+      "verify": [
+        "pdp.addAllToCart"
+      ]
+    },
+    {
+      "key": "tpl.addSelectedToCart",
+      "text": "Add Selected ({count}) to Cart",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.addSelectedToCart"
+      ]
+    },
+    {
+      "key": "pdp.addItemToCart",
+      "text": "Add Item to Cart",
+      "source": "assets/js/main.js",
+      "verify": [
+        "pdp.addItemToCart"
+      ]
+    },
+    {
+      "key": "pdp.selectItems",
+      "text": "Select Items",
+      "source": "assets/js/main.js",
+      "verify": [
+        "pdp.selectItems"
+      ]
+    },
+    {
+      "key": "tpl.sharedCartLoadedOne",
+      "text": "Shared cart loaded with {count} item!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.sharedCartLoadedOne"
+      ]
+    },
+    {
+      "key": "tpl.sharedCartLoadedOther",
+      "text": "Shared cart loaded with {count} items!",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.sharedCartLoadedOther"
+      ]
+    },
+    {
+      "key": "tpl.promoSaved",
+      "text": "Promo code {code} saved — applies when you add an item.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoSaved"
+      ]
+    },
+    {
+      "key": "tpl.promoAppliedSimple",
+      "text": "Promo code {code} applied.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.promoAppliedSimple"
+      ]
+    },
+    {
+      "key": "quiz.pickedFallback",
+      "text": "Picked based on your answers.",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "quiz.pickedFallback"
+      ]
+    },
+    {
+      "key": "shop.earnPointsPrefix",
+      "text": "Earn",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "Earn <span class=\"pts-val\">"
+      ]
+    },
+    {
+      "key": "quiz.chooseGiftCardAmount",
+      "text": "Choose Gift Card Amount",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "Choose Gift Card Amount"
+      ]
+    },
+    {
+      "key": "gift.checking",
+      "text": "Checking...",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.checking"
+      ]
+    },
+    {
+      "key": "gift.lookingUp",
+      "text": "Looking up gift card balance...",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.lookingUp"
+      ]
+    },
+    {
+      "key": "gift.enterCode",
+      "text": "Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX).",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.enterCode"
+      ]
+    },
+    {
+      "key": "gift.checkError",
+      "text": "We couldn't check the balance just now. Your card is fine; please try again in a moment.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.checkError"
+      ]
+    },
+    {
+      "key": "gift.availableBalance",
+      "text": "Available Balance",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.availableBalance"
+      ]
+    },
+    {
+      "key": "gift.codePrefix",
+      "text": "Code:",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.codePrefix"
+      ]
+    },
+    {
+      "key": "tpl.giftInitialAmount",
+      "text": "(of {amount} initial)",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "tpl.giftInitialAmount"
+      ]
+    },
+    {
+      "key": "gift.neverExpires",
+      "text": "Never Expires",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.neverExpires"
+      ]
+    },
+    {
+      "key": "tpl.giftPendingHold",
+      "text": "{amount} is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "tpl.giftPendingHold"
+      ]
+    },
+    {
+      "key": "gift.applyToCartNow",
+      "text": "Apply to Cart Now",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.applyToCartNow"
+      ]
+    },
+    {
+      "key": "gift.applyFailed",
+      "text": "We couldn't apply this card automatically. Enter the code in the cart at checkout.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.applyFailed"
+      ]
+    },
+    {
+      "key": "gift.fullyRedeemed",
+      "text": "Card Fully Redeemed",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.fullyRedeemed"
+      ]
+    },
+    {
+      "key": "gift.remainingZero",
+      "text": "This gift code has a remaining balance of $0.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.remainingZero"
+      ]
+    },
+    {
+      "key": "gift.badFormat",
+      "text": "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional).",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.badFormat"
+      ]
+    },
+    {
+      "key": "gift.notFound",
+      "text": "We couldn't find a gift card with that code. Check the code in your gift email and try again.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.notFound"
+      ]
+    },
+    {
+      "key": "gift.networkError",
+      "text": "Network error checking balance. Please try again.",
+      "source": "assets/js/gift-card.js",
+      "verify": [
+        "gift.networkError"
+      ]
+    },
+    {
+      "key": "welcome.invalidLink",
+      "text": "That welcome link is not valid any more. Enter your email below.",
+      "source": "assets/js/welcome.js",
+      "verify": [
+        "welcome.invalidLink"
       ]
     }
   ]

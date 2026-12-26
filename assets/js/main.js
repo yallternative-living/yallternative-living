@@ -3553,7 +3553,7 @@
     wishUndoState = null;
     sharedWishlist = snap.sharedItems.slice();
     sharedWishlistMeta = snap.sharedMeta;
-    wishStatusMessage = "Restored your saved list.";
+    wishStatusMessage = { k: "wish.restoredList", f: "Restored your saved list." };
     saveWishlist(snap.prevList);
     syncWishButtons();
     return true;
@@ -3584,7 +3584,9 @@
     ) {
       sharedWishlistMeta = null;
     }
-    wishStatusMessage = p ? "Saved " + p.name + " to your list." : "Saved item to your list.";
+    wishStatusMessage = p
+      ? { k: "tpl.wishSavedItem", v: { product: p.name }, f: "Saved " + p.name + " to your list." }
+      : { k: "wish.savedItemFallback", f: "Saved item to your list." };
     addWish(cleanId, cleanVariant);
     return true;
   }
@@ -3766,6 +3768,10 @@
         noteEl.__ylOriginalText = noteEn;
       }
       syncWishShareLabel();
+      var wishBodyEl = byId("wishBody");
+      if (wishBodyEl && (wishBodyEl.innerHTML || (drawer && drawer.classList.contains("open")))) {
+        renderWishDrawer();
+      }
     }
     syncWishDrawerChrome();
     document.addEventListener("yl-language-changed", syncWishDrawerChrome);
@@ -3984,25 +3990,43 @@
     if (!meta) return "";
     var u = meta.unavailableCount || 0;
     var d = meta.defaultedVariantCount || 0;
-    var unavailMsg = function (prefix) {
-      return (
-        (prefix || "") +
+    var unavailMsg = function (all) {
+      if (all && u > 1) {
+        return tr(
+          "tpl.wishSharedAllUnavailableOther",
+          { count: u },
+          "All " + u + " items in this link are no longer available."
+        );
+      }
+      return tr(
+        u === 1 ? "tpl.wishSharedUnavailableOne" : "tpl.wishSharedUnavailableOther",
+        { count: u },
         u +
-        (u === 1 ? " item in this link is" : " items in this link are") +
-        " no longer available."
+          (u === 1 ? " item in this link is" : " items in this link are") +
+          " no longer available."
       );
     };
     if (!sharedCount) {
-      if (u > 0) return unavailMsg(u > 1 ? "All " : "");
-      return meta.emptyInvalid ? "The items in this shared link are no longer available." : "";
+      if (u > 0) return unavailMsg(true);
+      return meta.emptyInvalid
+        ? tr(
+            "wish.sharedAllUnavailable",
+            null,
+            "The items in this shared link are no longer available."
+          )
+        : "";
     }
     var parts = [];
-    if (u > 0) parts.push(unavailMsg(""));
+    if (u > 0) parts.push(unavailMsg(false));
     if (d > 0) {
       parts.push(
-        d +
-          (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
-          " unavailable and defaulted to the standard option."
+        tr(
+          d === 1 ? "tpl.wishSharedDefaultedOne" : "tpl.wishSharedDefaultedOther",
+          { count: d },
+          d +
+            (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
+            " unavailable and defaulted to the standard option."
+        )
       );
     }
     return parts.join(" ");
@@ -4027,20 +4051,32 @@
       : "";
     var itemLabel = v ? p.name + " (" + v + ")" : p.name;
     var secondaryBtn = isShared
-      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="Save ' +
-        attrEsc(itemLabel) +
-        ' to saved items" data-id="' +
+      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="' +
+        attrEsc(
+          tr("tpl.wishSaveToSaved", { product: itemLabel }, "Save " + itemLabel + " to saved items")
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Save</button>'
-      : '<button class="wish-remove" type="button" aria-label="Remove ' +
-        attrEsc(itemLabel) +
-        ' from saved items" data-id="' +
+        '">' +
+        attrEsc(tr("wish.save", null, "Save")) +
+        "</button>"
+      : '<button class="wish-remove" type="button" aria-label="' +
+        attrEsc(
+          tr(
+            "tpl.removeFromSaved",
+            { product: itemLabel },
+            "Remove " + itemLabel + " from saved items"
+          )
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Remove</button>';
+        '">' +
+        attrEsc(tr("orders.claimRemovePhoto", null, "Remove")) +
+        "</button>";
     return (
       '<div class="wish-item">' +
       pictureHTML(p, { single: true, width: 64, height: 64 }) +
@@ -4075,6 +4111,12 @@
     var hasSharedSection = !!(sharedItems.length || noticeText);
     var hasUndoBar = !!wishUndoState;
 
+    var statusText = wishStatusMessage
+      ? typeof wishStatusMessage === "string"
+        ? wishStatusMessage
+        : tr(wishStatusMessage.k, wishStatusMessage.v || null, wishStatusMessage.f)
+      : "";
+
     if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
@@ -4084,15 +4126,25 @@
         /\/shop\.html$/.test(loc.pathname)
       );
       body.innerHTML =
-        (wishStatusMessage
+        (statusText
           ? '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-            attrEsc(wishStatusMessage) +
+            attrEsc(statusText) +
             "</p>"
           : "") +
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</p>' +
+        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
+        attrEsc(
+          tr(
+            "wish.empty",
+            null,
+            "Nothing saved yet. Tap the heart on anything in the shop to keep it here."
+          )
+        ) +
+        "</p>" +
         (onShop
           ? ""
-          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">Browse shop</a>') +
+          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">' +
+            attrEsc(tr("wish.browseShop", null, "Browse shop")) +
+            "</a>") +
         "</div>";
       return;
     }
@@ -4100,13 +4152,14 @@
     if (foot) foot.hidden = !items.length;
     var html = "";
     if (hasSharedSection) {
-      var sharedHeading = sharedItems.length
-        ? "Shared With You (" +
-          sharedItems.length +
-          " " +
-          (sharedItems.length === 1 ? "item" : "items") +
-          ")"
-        : "Shared With You";
+      var sn = sharedItems.length;
+      var sharedHeading = sn
+        ? tr(
+            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther",
+            { count: sn },
+            "Shared With You (" + sn + " " + (sn === 1 ? "item" : "items") + ")"
+          )
+        : tr("wish.sharedWithYou", null, "Shared With You");
       html +=
         '<section class="wish-shared-card" aria-labelledby="wishSharedHeading">' +
         '<div class="wish-shared-head">' +
@@ -4114,17 +4167,21 @@
         attrEsc(sharedHeading) +
         "</h4>" +
         '<div class="wish-shared-actions">' +
-        (sharedItems.length
-          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">Save All to My List</button>'
+        (sn
+          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">' +
+            attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
+            "</button>"
           : "") +
-        '<button class="wish-text-btn wish-dismiss" type="button">Dismiss</button>' +
+        '<button class="wish-text-btn wish-dismiss" type="button">' +
+        attrEsc(tr("wish.dismiss", null, "Dismiss")) +
+        "</button>" +
         "</div></div>" +
         (noticeText
           ? '<p class="wish-notice" role="status" aria-live="polite">' +
             attrEsc(noticeText) +
             "</p>"
           : "") +
-        (sharedItems.length
+        (sn
           ? '<div class="wish-shared-list">' +
             sharedItems
               .map(function (item) {
@@ -4137,41 +4194,52 @@
         '<hr class="wish-divider">';
     }
     if (hasUndoBar) {
+      var ac = wishUndoState.addedCount;
       var undoText =
-        wishUndoState.addedCount > 0
-          ? "Saved " +
-            wishUndoState.addedCount +
-            " shared " +
-            (wishUndoState.addedCount === 1 ? "item" : "items") +
-            " to your list."
-          : "All shared items were already in your list.";
+        ac > 0
+          ? tr(
+              ac === 1 ? "tpl.wishSavedSharedOne" : "tpl.wishSavedSharedOther",
+              { count: ac },
+              "Saved " + ac + " shared " + (ac === 1 ? "item" : "items") + " to your list."
+            )
+          : tr("wish.allSharedAlreadySaved", null, "All shared items were already in your list.");
       html +=
         '<div class="wish-undo-bar" role="status" aria-live="polite">' +
         "<span>" +
         attrEsc(undoText) +
         "</span>" +
-        '<button class="wish-text-btn wish-undo" type="button">Undo</button>' +
+        '<button class="wish-text-btn wish-undo" type="button">' +
+        attrEsc(tr("cart.undo", null, "Undo")) +
+        "</button>" +
         "</div>";
-    } else if (wishStatusMessage) {
+    } else if (statusText) {
       html +=
         '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-        attrEsc(wishStatusMessage) +
+        attrEsc(statusText) +
         "</p>";
     }
 
     if (hasSharedSection || hasUndoBar) {
       html +=
         '<section class="wish-saved-section" aria-labelledby="wishSavedHeading">' +
-        '<h4 class="wish-section-label" id="wishSavedHeading">Your Saved Items (' +
-        items.length +
-        ")</h4>" +
+        '<h4 class="wish-section-label" id="wishSavedHeading">' +
+        attrEsc(
+          tr(
+            "tpl.wishYourSavedItems",
+            { count: items.length },
+            "Your Saved Items (" + items.length + ")"
+          )
+        ) +
+        "</h4>" +
         (items.length
           ? items
               .map(function (item) {
                 return wishItemHTML(item, false);
               })
               .join("")
-          : '<p class="wish-saved-empty muted">No personal items saved yet.</p>') +
+          : '<p class="wish-saved-empty muted">' +
+            attrEsc(tr("wish.noPersonalSaved", null, "No personal items saved yet.")) +
+            "</p>") +
         "</section>";
     } else {
       html += items
@@ -14799,7 +14867,9 @@
       attrEsc(allIds) +
       '">' +
       '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>' +
-      '<span>Add All to Cart · <span class="ritual-btn-price">' +
+      "<span>" +
+      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+      ' · <span class="ritual-btn-price">' +
       formatMoney(total) +
       "</span></span>" +
       "</button>" +
@@ -14879,6 +14949,13 @@
   }
 
   var pdpRitualRefresh = null;
+  var modalRitualRefresh = null;
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", function () {
+      if (pdpRitualRefresh) pdpRitualRefresh();
+      if (modalRitualRefresh) modalRitualRefresh();
+    });
+  }
 
   function initPdpRitualSection(containerEl) {
     if (typeof document === "undefined") return;
@@ -14968,30 +15045,25 @@
       if (addBtn) {
         var iconSvg =
           '<svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>';
-        if (count === totalAvailable) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add All to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count > 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            "<span>Add Selected (" +
-            count +
-            ') to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count === 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add Item to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else {
-          addBtn.innerHTML =
-            iconSvg + '<span>Select Items · <span class="ritual-btn-price">$0</span></span>';
-        }
+        var label =
+          count === totalAvailable
+            ? tr("pdp.addAllToCart", null, "Add All to Cart")
+            : count > 1
+              ? tr(
+                  "tpl.addSelectedToCart",
+                  { count: count },
+                  "Add Selected (" + count + ") to Cart"
+                )
+              : count === 1
+                ? tr("pdp.addItemToCart", null, "Add Item to Cart")
+                : tr("pdp.selectItems", null, "Select Items");
+        addBtn.innerHTML =
+          iconSvg +
+          "<span>" +
+          attrEsc(label) +
+          ' · <span class="ritual-btn-price">' +
+          (count > 0 ? formatMoney(sum) : "$0") +
+          "</span></span>";
         addBtn.disabled = count === 0;
       }
 
@@ -15050,6 +15122,10 @@
       qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
+    } else {
+      modalRitualRefresh = function () {
+        if (section.isConnected) updateTotals();
+      };
     }
 
     if (addBtn) {
