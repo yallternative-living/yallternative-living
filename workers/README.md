@@ -9,7 +9,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **34 active backend endpoints** (`/checkout` plus the 33 entries in `ROUTES`
+all **35 active backend endpoints** (`/checkout` plus the 34 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -25,7 +25,7 @@ live behind the same router:
 | `POST /api/order-summary`             | `{sessionId}` -> the settled totals for the thank-you page                          |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
-| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
+| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
 | `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
 | `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
@@ -41,6 +41,7 @@ live behind the same router:
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
+| `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards) via Resend (`workers/routes/gift-card-deliveries.js`) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
@@ -211,7 +212,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 32 `/api/*` paths listed above.
+   `/api/checkout`: the Worker answers all 35 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -630,8 +631,11 @@ One hourly tick runs, in order: the daily-gated 90-day retention sweeps
 `order_emails`, `email_queue`, `square_sales`), the hourly `inventory_holds`
 sweep, Square POS reconciliation, the ship-notice sweep, the birthday club,
 restock alerts, low-stock check, order digest, market reminders, monthly
-reaction export, and the email-queue drain (see `steps` in `workers/checkout.js`).
-Hourly rather than daily because the abandoned-checkout recovery mail and stale
+reaction export, scheduled gift cards (`runScheduledGiftCardDeliveries` in
+`workers/routes/gift-card-deliveries.js`, delivering due digital gift cards
+directly via Resend independent of marketing suppression), and the email-queue
+drain (see `steps` in `workers/checkout.js`). Hourly rather than daily because
+the abandoned-checkout recovery mail, scheduled gift card dispatches, and stale
 inventory-hold releases want to run within the hour and because an hourly job
 retries itself; the birthday job is gated to 9am America/New_York and is
 idempotent per member per year, so 24 ticks a day still send exactly one
@@ -816,8 +820,20 @@ logged only.
 | `checkout.js` `isTaxEnabled`         | `tax-probe`                     | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
+| `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
 | `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 7 daily 90-day maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
+| `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
+| `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
+| `routes/stripe-webhook.js` gift cards | `gift-card-fallback-buyer:<session id>:<unit key>` | A paid gift card lacked a recipient email, so it was issued to the buyer's email instead. |
+| `routes/stripe-webhook.js` fulfill   | `gift-card-commit-conflict:<session id>` | A gift-card reservation was no longer active when payment cleared; fulfillment was halted for manual verification. |
+| `routes/stripe-webhook.js` dispute   | `dispute:created:<dispute id>`  | A Stripe chargeback was opened (`charge.dispute.created`); the D1 order was marked `disputed` and pending retention emails were cancelled. |
+| `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |
+| `routes/stripe-webhook.js` payment   | `payment-failed:<failure tag>`  | A non-routine/systemic Stripe payment failure occurred (`payment_intent.payment_failed`; ordinary card declines do not alert). |
+| `routes/inventory.js` sell-out       | `inventory-sold-out:<product id>` | The last available unit of a tracked product sold out on an online order. |
+| `routes/inventory.js` commit         | `inventory-late-commit:<session id>` | A paid order's hold had expired and its units were sold to another order before payment confirmation arrived (potential oversell). |
+| `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
+| `routes/client-report.js` telemetry  | `client-error:cart`             | A browser JS error matching `cart.js` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
@@ -1010,31 +1026,59 @@ Stripe Dashboard -> Developers -> Webhooks -> Add endpoint:
 https://yallternativeliving.com/api/stripe-webhook
 ```
 
-Subscribe to exactly these five:
+Subscribe to all **10 active events** handled by `processStripeEvent` in
+`workers/routes/stripe-webhook.js`:
 
-- `checkout.session.completed`, issues the cards an order bought and settles
-  the hold on a card an order spent, but only once `payment_status` is `paid`;
-  an unpaid completion (a delayed-notification method such as ACH) is recorded
-  as deferred and nothing is minted or debited, but the stock and workshop
-  spots it holds stay held (up to 14 days from checkout) until the payment
-  clears or fails, instead of going back on sale after 35 minutes,
+- `checkout.session.completed`, issues (or schedules) the gift cards an order
+  bought, settles the hold on any gift card an order spent, commits held
+  inventory, records the order row in D1, schedules retention emails, sends
+  owner/buyer notifications, credits loyalty points, and books Umami revenue —
+  only once `payment_status` is `paid`; an unpaid completion (a
+  delayed-notification method such as ACH) is recorded as deferred and nothing
+  is minted or debited, while the stock, workshop spots, and gift-card holds
+  stay reserved (up to 14 days from checkout) until the payment clears or fails,
 - `checkout.session.async_payment_succeeded`, the delayed payment cleared;
-  runs the same steps `completed` would have. Never fires while only card
-  payment is enabled, and costs nothing to subscribe,
+  runs the same fulfillment steps `checkout.session.completed` would have. Never
+  fires while only card payment is enabled, and costs nothing to subscribe,
 - `checkout.session.async_payment_failed`, the delayed payment did not clear;
-  handled exactly like an expired session,
-- `checkout.session.expired`, releases the hold and deletes the ephemeral
-  coupon an abandoned checkout leaves behind,
-- `charge.refunded`, puts the gift-card share of an order refunded IN FULL
-  back on the card. A partial refund of the cash half restores nothing to the
-  card. Do NOT also select `refund.created`: it fires for the same money.
+  releases the gift-card hold, deletes the ephemeral coupon, and releases held
+  inventory (handled like an expired session),
+- `checkout.session.expired`, releases the gift-card hold, deletes the ephemeral
+  coupon an abandoned checkout leaves behind, releases held inventory, and
+  schedules the abandoned-checkout recovery email when applicable,
+- `charge.refunded`, puts the gift-card share of an order refunded IN FULL back
+  on the card, restocks inventory for a full refund, and marks the order
+  refunded in D1. A partial refund moves nothing. Do NOT also select
+  `refund.created`: it fires for the same money,
+- `payment_intent.succeeded`, fulfills paid Express Checkout
+  (`POST /api/express-checkout`, `metadata.yl_checkout_flow === "express"`)
+  PaymentIntents through the same idempotent fulfillment pipeline and records
+  Stripe Tax transactions when `yl_tax_calculation_id` is present; non-express
+  PaymentIntents (already fulfilled via `checkout.session.completed`) are
+  ignored,
+- `payment_intent.canceled`, releases gift-card holds and held inventory when an
+  Express Checkout PaymentIntent is canceled (non-express PaymentIntents are
+  ignored),
+- `payment_intent.payment_failed`, emits a PII-free structured failure log and
+  sends an owner alert (`payment-failed:<failure tag>`) for non-routine/systemic
+  Stripe errors (`invalid_request_error`, `api_error`, `api_connection_error`,
+  `rate_limit_error`, `idempotency_error`, `processing_error`,
+  `authentication_required`), while ignoring ordinary card declines to avoid
+  alert fatigue,
+- `charge.dispute.created`, marks the matching D1 order as `disputed`, cancels
+  pending unsent retention emails for that session, and immediately alerts the
+  owner (`dispute:created:<dispute id>`) with reason, amount, evidence deadline,
+  and tracking URL,
+- `charge.dispute.closed`, updates the D1 order status from the final dispute
+  outcome (`disputed_lost` when lost, or restores `shipped`/`paid` when won) and
+  alerts the owner (`dispute:closed:<dispute id>`).
 
-There is no sixth. The "your order is on its way" email is NOT webhook-driven:
-Stripe has no `payment_intent.updated` event and fires nothing when
-PaymentIntent metadata is edited, so it is sent by the Worker's hourly cron
-instead (see **Marking an order shipped** below). `routes/stripe-webhook.js`
-keeps a dormant branch for that event name in case Stripe ever adds it; there
-is nothing to select for it in the Dashboard.
+Note on `payment_intent.updated`: the "your order is on its way" email is NOT
+webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing
+when PaymentIntent metadata is edited, so ship notices are sent by the Worker's
+hourly cron instead (see **Marking an order shipped** below).
+`routes/stripe-webhook.js` keeps a dormant branch for `payment_intent.updated`
+in case Stripe ever adds it; there is nothing to select for it in the Dashboard.
 
 ### 4b. Register the Square webhook
 
