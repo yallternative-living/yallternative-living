@@ -5102,6 +5102,22 @@
       ]
     },
     {
+      "key": "orders.giftConfirmEarlyPrompt",
+      "text": "Send this scheduled gift card now to {email}?",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftConfirmEarlyPrompt"
+      ]
+    },
+    {
+      "key": "orders.giftConfirmEarlyPromptDate",
+      "text": "Send now to {email} instead of {date}?",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftConfirmEarlyPromptDate"
+      ]
+    },
+    {
       "key": "orders.giftResendAria",
       "text": "Resend gift card to {email}",
       "source": "assets/js/orders.js",
