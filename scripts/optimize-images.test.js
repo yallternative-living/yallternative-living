@@ -668,7 +668,95 @@ async function runTests() {
     writeMockFiles = false;
   }
 
-  /* 10f. CLI --check against live repository exits 0 when synchronized */
+  /* 10f. Numeric-suffix .webp sources & manifest-aware stray check in assets/img/ */
+  writeMockFiles = true;
+  try {
+    const { wsRoot, wsImg, wsOpt, wsManifest } = makeTempWorkspace();
+    try {
+      const numericWebpSources = ["img-480.webp", "hero-800.webp", "photo-jpg-192.webp"];
+      numericWebpSources.forEach((f) => {
+        fs.writeFileSync(path.join(wsImg, f), "fake-webp-" + f);
+      });
+
+      const resolvedNumeric = optimizeScript.resolveSourceImages(numericWebpSources);
+      check(
+        resolvedNumeric.length === 3 &&
+          numericWebpSources.every((f) => resolvedNumeric.some((s) => s.filename === f)),
+        "resolveSourceImages registers numeric-suffix .webp sources (img-480.webp, hero-800.webp, photo-jpg-192.webp)"
+      );
+
+      await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+      const numericManifest = optimizeScript.loadExistingManifest(wsManifest);
+
+      check(
+        numericWebpSources.every((f) => {
+          const entry = numericManifest["assets/img/" + f];
+          if (!entry || !entry.variants) return false;
+          const avifInOpt =
+            entry.variants.avif.length > 0 &&
+            entry.variants.avif.every((v) => v.file.startsWith("assets/img-optimized/"));
+          const webpValid =
+            entry.variants.webp.length > 0 &&
+            entry.variants.webp.every(
+              (v) => v.file === "assets/img/" + f || v.file.startsWith("assets/img-optimized/")
+            );
+          return avifInOpt && webpValid;
+        }),
+        "numeric-suffix .webp sources generate variants inside assets/img-optimized/ with valid manifest entries"
+      );
+
+      const dirEntries = fs.readdirSync(wsImg);
+      const strayClean = optimizeScript.findStrayFilesInImgDir(dirEntries, numericManifest);
+      check(
+        strayClean.length === 0,
+        "findStrayFilesInImgDir allows registered numeric-suffix .webp sources in assets/img/"
+      );
+
+      // Stray .avif file in assets/img/ must always be rejected
+      const strayWithAvif = optimizeScript.findStrayFilesInImgDir(
+        dirEntries.concat(["hero-800.avif"]),
+        numericManifest
+      );
+      check(
+        strayWithAvif.length === 1 && strayWithAvif[0].file === "hero-800.avif",
+        "findStrayFilesInImgDir rejects stray .avif files in assets/img/"
+      );
+
+      // Unregistered .webp file in assets/img/ (not in manifest) must be rejected
+      const strayWithUnregisteredWebp = optimizeScript.findStrayFilesInImgDir(
+        dirEntries.concat(["stray-480.webp"]),
+        numericManifest
+      );
+      check(
+        strayWithUnregisteredWebp.length === 1 &&
+          strayWithUnregisteredWebp[0].file === "stray-480.webp",
+        "findStrayFilesInImgDir rejects unregistered .webp files in assets/img/"
+      );
+
+      // Skipped files (logo.jpg, favicon-32.png) remain allowed
+      const strayWithSkipped = optimizeScript.findStrayFilesInImgDir(
+        dirEntries.concat(["logo.jpg", "favicon-32.png"]),
+        numericManifest
+      );
+      check(
+        strayWithSkipped.length === 0,
+        "findStrayFilesInImgDir ignores skipped logo.jpg and favicon* files"
+      );
+
+      check(
+        fs.existsSync(path.join(wsOpt, "img-480-480.avif")) &&
+          fs.existsSync(path.join(wsOpt, "hero-800-800.avif")) &&
+          fs.existsSync(path.join(wsOpt, "photo-jpg-192-480.webp")),
+        "numeric-suffix .webp sources write resized variants into assets/img-optimized/"
+      );
+    } finally {
+      fs.rmSync(wsRoot, { recursive: true, force: true });
+    }
+  } finally {
+    writeMockFiles = false;
+  }
+
+  /* 10g. CLI --check against live repository exits 0 when synchronized */
   const cliCheckRes = spawnSync(process.execPath, ["scripts/optimize-images.js", "--check"], {
     cwd: rootDir,
     encoding: "utf8"
