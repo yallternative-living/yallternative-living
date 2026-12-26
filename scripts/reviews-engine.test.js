@@ -978,4 +978,178 @@ console.log(
   );
 })();
 
+// 16. Photo filter pill count & disabled state + sort option disabling (hub & PDP, 0 vs >=1 photos)
+(function testPhotoFilterAndSortState() {
+  var makeEngine = require("../assets/js/reviews-engine.js");
+
+  // 16a. Static reviews.html & generated PDPs emit disabled zero-count photo controls
+  var hubHtml = fs.readFileSync(path.join(__dirname, "..", "reviews.html"), "utf8");
+  assert.ok(
+    hubHtml.indexOf('<option value="photos" disabled>Sort: With photos first</option>') !== -1,
+    "reviews.html disables the photos sort option when 0 reviews have photos"
+  );
+  assert.ok(
+    hubHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "reviews.html renders With photos (0) with disabled, aria-disabled='true', and aria-label"
+  );
+
+  var pdpHtml = fs.readFileSync(
+    path.join(__dirname, "..", "products/frankincense-salve.html"),
+    "utf8"
+  );
+  assert.ok(
+    pdpHtml.indexOf('<option value="photos" disabled>Sort: With photos first</option>') !== -1,
+    "Generated PDP disables the photos sort option when 0 reviews have photos"
+  );
+  assert.ok(
+    pdpHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "Generated PDP renders With photos (0) with disabled, aria-disabled='true', and aria-label"
+  );
+
+  // 16b. Client bindReviewSurface disables controls at 0 photos and enables them at >=1 photos
+  function runWithDataset(reviews, isPdp) {
+    var grid = createMockElement("div");
+    if (isPdp) grid.setAttribute("data-product-id", "frankincense-salve");
+    var chipRow = createMockElement("div");
+    var sortSelect = createMockElement("select");
+    sortSelect.value = "photos";
+    var photoOpt = createMockElement("option");
+    photoOpt.value = "photos";
+    photoOpt.disabled = !isPdp;
+    sortSelect.querySelector = function (sel) {
+      return sel === 'option[value="photos"]' ? photoOpt : null;
+    };
+    var pdpContainer = createMockElement("section");
+    pdpContainer.querySelector = function (sel) {
+      return sel === ".review-rating-chips" ? chipRow : null;
+    };
+
+    var elements = isPdp
+      ? {
+          pdpReviewsGrid: grid,
+          pdpReviews: pdpContainer,
+          pdpReviewSort: sortSelect,
+          pdpReviewsCountBanner: createMockElement("div"),
+          pdpReviewsEmptyState: createMockElement("div")
+        }
+      : {
+          reviewsGrid: grid,
+          reviewSortSelect: sortSelect,
+          reviewsCountBanner: createMockElement("div"),
+          reviewsEmptyState: createMockElement("div")
+        };
+
+    var prevReviews = global.window.YL_SITE_REVIEWS;
+    var prevProds = global.window.YL_PRODUCTS;
+    global.window.YL_SITE_REVIEWS = reviews;
+    global.window.YL_PRODUCTS = {
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve" }]
+    };
+    try {
+      var eng = makeEngine({
+        byId: function (id) {
+          return elements[id] || null;
+        },
+        qs: function (sel) {
+          return !isPdp && sel === ".review-rating-chips" ? chipRow : null;
+        },
+        attrEsc: function (s) {
+          return String(s == null ? "" : s);
+        },
+        rootAbsLink: function (p) {
+          return "/" + p;
+        },
+        i18nVarsAttr: function (v) {
+          return JSON.stringify(v);
+        },
+        setTpl: function (el, text) {
+          el.textContent = text;
+        },
+        wireReveal: function () {},
+        focusElementFallback: function () {}
+      });
+      eng.initReviewsEngine();
+    } finally {
+      global.window.YL_SITE_REVIEWS = prevReviews;
+      global.window.YL_PRODUCTS = prevProds;
+    }
+    return { chipHtml: chipRow.innerHTML, photoOpt: photoOpt, sortSelect: sortSelect };
+  }
+
+  var noPhotoReviews = [
+    {
+      id: "np1",
+      productId: "frankincense-salve",
+      name: "Alex",
+      rating: 5,
+      text: "Great salve",
+      date: "2026-06-01"
+    }
+  ];
+  var zeroHub = runWithDataset(noPhotoReviews, false);
+  assert.ok(
+    zeroHub.chipHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>'
+    ) !== -1,
+    "Hub bindReviewSurface disables With photos (0) with aria-disabled and aria-label"
+  );
+  assert.strictEqual(
+    zeroHub.photoOpt.disabled,
+    true,
+    "Hub bindReviewSurface disables photos sort option when count is 0"
+  );
+  assert.strictEqual(
+    zeroHub.sortSelect.value,
+    "newest",
+    "Hub bindReviewSurface resets sort value from disabled photos to newest"
+  );
+
+  var zeroPdp = runWithDataset(noPhotoReviews, true);
+  assert.strictEqual(
+    zeroPdp.photoOpt.disabled,
+    true,
+    "PDP bindReviewSurface disables photos sort option when count is 0"
+  );
+
+  var withPhotoReviews = [
+    {
+      id: "wp1",
+      productId: "frankincense-salve",
+      name: "Sam",
+      rating: 5,
+      text: "Lovely texture",
+      date: "2026-07-01",
+      photos: [{ src: "/assets/img/reviews/sample.jpg", alt: "Salve jar" }]
+    },
+    noPhotoReviews[0]
+  ];
+  var oneHub = runWithDataset(withPhotoReviews, false);
+  assert.ok(
+    oneHub.chipHtml.indexOf(
+      'data-photo-filter="true" aria-pressed="false" aria-label="With photos, 1 review">With photos (1)</button>'
+    ) !== -1,
+    "Hub bindReviewSurface enables With photos (1) when a review includes valid photos"
+  );
+  assert.strictEqual(
+    oneHub.photoOpt.disabled,
+    false,
+    "Hub bindReviewSurface enables photos sort option when count >= 1"
+  );
+
+  var onePdp = runWithDataset(withPhotoReviews, true);
+  assert.strictEqual(
+    onePdp.photoOpt.disabled,
+    false,
+    "PDP bindReviewSurface enables photos sort option when count >= 1"
+  );
+
+  console.log(
+    "  ✓ Photo filter pill count/disabled state and photos sort option sync for 0 and >=1 photo reviews"
+  );
+})();
+
 console.log("\nAll reviews-engine unit tests passed successfully!");
