@@ -447,7 +447,13 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "workers/routes/retention.js",
       "assets/js/welcome.js",
       "reviews.html",
-      "workers/state/migrations.js"
+      "workers/state/migrations.js",
+      "admin/config.yml",
+      "admin/index.html",
+      "shop.html",
+      "scripts/optimize-images.js",
+      ".github/workflows/cms-publish.yml",
+      "admin/cms-labels.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -460,7 +466,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
     assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
   });
 
-  // Negative fixtures: each retired claim must fail naming source contract, stale token, and docs/DEVELOPMENT.md
+  // Negative fixtures: each retired claim must fail naming source contract, stale/missing token, and docs/DEVELOPMENT.md
   const regressions = [
     {
       name: "hand-edit products.json instruction",
@@ -492,13 +498,99 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         "\n**Where the data lives.** `orders` in D1 (schema v8; `workers/state/orders.js`).\n",
       expectedSource: "workers/state/migrations.js",
       expectedToken: "schema v8"
+    },
+    {
+      name: "retired Page Wording / Global Site Assets & Configurations CMS menu",
+      snippet:
+        "\nEnter the ID in `/admin` -> Page Wording -> Global Site Assets & Configurations.\n",
+      expectedSource: "admin/config.yml",
+      expectedToken: "Page Wording"
+    },
+    {
+      name: "retired pre-1.0 Sveltia CMS warning",
+      snippet: "\n**Honest disclosure, this is pre-1.0 software.**\n",
+      expectedSource: "admin/index.html",
+      expectedToken: "pre-1.0"
+    },
+    {
+      name: "gift card $10 listed as a preset button in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          "preset amounts (`$25`, `$50`, `$100`, `$200`)",
+          "preset amounts ($10, $25, $50, $100, $200)"
+        ),
+      expectedSource: "shop.html",
+      expectedToken: "$10"
+    },
+    {
+      name: "missing Send on / #giftDeliverOn coverage in Section 18",
+      mutate: (doc) =>
+        doc.replace(/#giftDeliverOn|Send on|deliverOn/gi, "scheduled delivery omitted"),
+      expectedSource: "shop.html",
+      expectedToken: "#giftDeliverOn"
+    },
+    {
+      name: "JPEG and PNG only image optimizer claim in Section 15",
+      mutate: (doc) =>
+        doc.replace(
+          /Accepts `\.jpg`, `\.jpeg`, `\.png`, and `\.webp` source files[^\n]*/,
+          "Supports JPEGs and PNGs."
+        ),
+      expectedSource: "scripts/optimize-images.js",
+      expectedToken: "Supports JPEGs and PNGs"
+    },
+    {
+      name: "missing .webp source format mention in Section 15",
+      mutate: (doc) =>
+        doc.replace(/^## 15\.[\s\S]*?(?=^## 16\.)/m, (sec) => sec.replace(/\.webp/gi, ".png")),
+      expectedSource: "scripts/optimize-images.js",
+      expectedToken: ".webp"
+    },
+    {
+      name: "stale Sign in with Token label",
+      snippet: '\nUse **Option B — "Sign in with Token"** as a fallback.\n',
+      expectedSource: "admin/cms-labels.js",
+      expectedToken: "Sign in with Token"
+    },
+    {
+      name: "stale Social Media Feed collection label",
+      snippet: "\nYou will see **Social Media Feed** in the sidebar.\n",
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Media Feed"
+    },
+    {
+      name: "conflicting un-deployed Option B cms-auth/ wording in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "The OAuth login popup (Option A) needs no CSP change",
+          "The OAuth login popup (Option B) needs no CSP change"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Option B"
+    },
+    {
+      name: "missing debounce and batch-and-publish jobs in Section 20",
+      mutate: (doc) =>
+        doc.replace(/^## 20\.[\s\S]*?(?=^## 21\.)/m, (sec) =>
+          sec.replace(/\bdebounce\b/g, "wait").replace(/\bbatch-and-publish\b/g, "merge")
+        ),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "debounce"
     }
   ];
 
-  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+  regressions.forEach(({ name, snippet, mutate, expectedSource, expectedToken }) => {
     withTempDir((dir) => {
       seedDevGuideFixture(dir);
-      fs.appendFileSync(path.join(dir, "docs/DEVELOPMENT.md"), snippet, "utf8");
+      const docFile = path.join(dir, "docs/DEVELOPMENT.md");
+      if (mutate) {
+        const before = fs.readFileSync(docFile, "utf8");
+        const after = mutate(before);
+        assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify doc`);
+        fs.writeFileSync(docFile, after, "utf8");
+      } else {
+        fs.appendFileSync(docFile, snippet, "utf8");
+      }
 
       const c = makeCollector();
       docParity.checkDevelopmentGuideParity(dir, c);

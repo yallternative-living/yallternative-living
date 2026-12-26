@@ -1537,10 +1537,14 @@ function checkOwnerAlertParity(root, { ok, fail }) {
  * 10. Development guide regression parity: verifies that `docs/DEVELOPMENT.md`
  *     does not reintroduce retired storefront claims that contradict shipped
  *     source contracts (compiled catalog pipeline, contact email, Resend-backed
- *     welcome codes, `reviews.html` review form, and `orders` D1 schema v9).
+ *     welcome codes, `reviews.html` review form, `orders` D1 schema v9, hidden
+ *     Kit/Tawk.to CMS fields, pinned Sveltia CMS >= 1.x, gift card presets and
+ *     `#giftDeliverOn` scheduling, `.webp` image optimizer support, and Section 20
+ *     `cms-auth/` Option A status, `cms-publish.yml` two-job auto-publisher, and
+ *     CMS labels).
  *
- *     Reads ONLY code/HTML source contracts and `docs/DEVELOPMENT.md` (never
- *     live CMS JSON files).
+ *     Reads ONLY code/HTML/YAML source contracts and `docs/DEVELOPMENT.md`
+ *     (never live CMS JSON files).
  */
 function checkDevelopmentGuideParity(root, { ok, fail }) {
   const docPath = "docs/DEVELOPMENT.md";
@@ -1550,6 +1554,12 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const welcomeJsPath = "assets/js/welcome.js";
   const reviewsHtmlPath = "reviews.html";
   const migrationsPath = "workers/state/migrations.js";
+  const adminConfigPath = "admin/config.yml";
+  const adminIndexPath = "admin/index.html";
+  const shopHtmlPath = "shop.html";
+  const optimizeImagesPath = "scripts/optimize-images.js";
+  const cmsPublishPath = ".github/workflows/cms-publish.yml";
+  const cmsLabelsPath = "admin/cms-labels.js";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1558,6 +1568,12 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const welcomeJsSrc = readRel(root, welcomeJsPath, { fail });
   const reviewsHtml = readRel(root, reviewsHtmlPath, { fail });
   const migrationsSrc = readRel(root, migrationsPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const adminIndexSrc = readRel(root, adminIndexPath, { fail });
+  const shopHtml = readRel(root, shopHtmlPath, { fail });
+  const optimizeImagesSrc = readRel(root, optimizeImagesPath, { fail });
+  const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
+  const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1565,7 +1581,13 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     retentionSrc === null ||
     welcomeJsSrc === null ||
     reviewsHtml === null ||
-    migrationsSrc === null
+    migrationsSrc === null ||
+    adminConfigSrc === null ||
+    adminIndexSrc === null ||
+    shopHtml === null ||
+    optimizeImagesSrc === null ||
+    cmsPublishSrc === null ||
+    cmsLabelsSrc === null
   ) {
     return;
   }
@@ -1603,6 +1625,101 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     fail(
       `Development guide parity (${migrationsPath} -> ${docPath})`,
       `could not locate v9 orders migration in ${migrationsPath}`
+    );
+    return;
+  }
+  for (const hiddenField of ["kitFormAction", "tawkToPropertyId", "tawkToWidgetId"]) {
+    const hiddenRe = new RegExp(
+      `\\bname:\\s*${hiddenField}\\b[\\s\\S]{0,80}?\\bwidget:\\s*hidden\\b`
+    );
+    if (!hiddenRe.test(adminConfigSrc)) {
+      fail(
+        `Development guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not locate widget: hidden field "${hiddenField}" in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+  if (!/\blabel:\s*["']Social Feed Backup["']/.test(adminConfigSrc)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate label "Social Feed Backup" in ${adminConfigPath}`
+    );
+    return;
+  }
+  if (!/yallternative-cms-auth\.y-allternative-living\.workers\.dev/.test(adminConfigSrc)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate deployed cms-auth Worker URL in ${adminConfigPath}`
+    );
+    return;
+  }
+  const sveltiaPinMatch = /@sveltia\/cms@(\d+)\.\d+/.exec(adminIndexSrc);
+  if (!sveltiaPinMatch || Number(sveltiaPinMatch[1]) < 1) {
+    fail(
+      `Development guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not locate @sveltia/cms@<major>. (major >= 1) pin in ${adminIndexPath}`
+    );
+    return;
+  }
+  if (!/\bid=["']giftDeliverOn["']/.test(shopHtml)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate #giftDeliverOn in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (/\bdata-amount=["']10["']/.test(shopHtml)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `unexpected data-amount="10" preset button found in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (!/\bSOURCE_EXT_RE\s*=\s*\/[^/\n]*webp[^/\n]*\//i.test(optimizeImagesSrc)) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `could not locate webp in SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    return;
+  }
+  const cmsPublishJobs = new Set(extractYamlChildKeys(cmsPublishSrc, "jobs"));
+  if (!cmsPublishJobs.has("debounce") || !cmsPublishJobs.has("batch-and-publish")) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate debounce and batch-and-publish jobs in ${cmsPublishPath}`
+    );
+    return;
+  }
+  if (!cmsLabelsSrc.includes('"Sign In Using Access Token"')) {
+    fail(
+      `Development guide parity (${cmsLabelsPath} -> ${docPath})`,
+      `could not locate "Sign In Using Access Token" in ${cmsLabelsPath}`
+    );
+    return;
+  }
+
+  const section15 = extractMarkdownSection(doc, /^## 15\./m, /^## \d+\./m);
+  const section18 = extractMarkdownSection(doc, /^## 18\./m, /^## \d+\./m);
+  const section20 = extractMarkdownSection(doc, /^## 20\./m, /^## \d+\./m);
+  if (!section15) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `could not locate Section 15 in ${docPath}`
+    );
+    return;
+  }
+  if (!section18) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate Section 18 in ${docPath}`
+    );
+    return;
+  }
+  if (!section20) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate Section 20 in ${docPath}`
     );
     return;
   }
@@ -1701,10 +1818,115 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 6) Retired Page Wording / Global Site Assets & Configurations CMS menu
+  const removedMenuMatch = /\bPage\s+Wording\b|Global\s+Site\s+Assets\s*&\s*Configurations/i.exec(
+    doc
+  );
+  if (removedMenuMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale menu "${removedMenuMatch[0]}" in ${docPath} contradicts widget: hidden Site Settings fields in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 7) Retired pre-1.0 Sveltia CMS warning
+  const pre1Match = /\bpre-1\.0\b/i.exec(doc);
+  if (pre1Match) {
+    fail(
+      `Development guide parity (${adminIndexPath} -> ${docPath})`,
+      `stale warning "${pre1Match[0]}" in ${docPath} contradicts pinned @sveltia/cms@${sveltiaPinMatch[1]}.x in ${adminIndexPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 8) Gift card $10 preset regression and missing Send on / #giftDeliverOn coverage in Section 18
+  const section18Norm = section18.replace(/\s+/g, " ");
+  const giftPreset10Match = /preset\s+amounts?\s*\([^)]*\$10\b|\$10\s*,\s*\$25\b/i.exec(
+    section18Norm
+  );
+  if (giftPreset10Match) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `stale gift card preset "${giftPreset10Match[0]}" in ${docPath} Section 18 contradicts ${shopHtmlPath} (no data-amount="10" preset)`
+    );
+    foundFailure = true;
+  }
+  if (!/(?:#giftDeliverOn|\bdeliverOn\b|\bSend\s+on\b)/i.test(section18Norm)) {
+    fail(
+      `Development guide parity (${shopHtmlPath} -> ${docPath})`,
+      `missing scheduled delivery coverage ("Send on" / #giftDeliverOn) in ${docPath} Section 18 required by ${shopHtmlPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 9) JPEG/PNG-only image optimizer claims and missing .webp source coverage in Section 15
+  const section15Norm = section15.replace(/\s+/g, " ");
+  const jpegPngOnlyMatch =
+    /\bSupports\s+JPEGs?\s+and\s+PNGs?\b(?!\s*,?\s*and\s+WebP)|\bDrop\s+the\s+new\s+\.jpg\s+or\s+\.png\b(?!\s*,|\s*or\s+\.webp)|\bonly\s+(?:JPEGs?|\.jpe?g)\s+and\s+(?:PNGs?|\.png)\b/i.exec(
+      section15Norm
+    );
+  if (jpegPngOnlyMatch) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `stale format limit "${jpegPngOnlyMatch[0]}" in ${docPath} Section 15 contradicts webp support in SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\.webp\b/i.test(section15Norm)) {
+    fail(
+      `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
+      `missing ".webp" source format coverage in ${docPath} Section 15 required by SOURCE_EXT_RE in ${optimizeImagesPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 10) Section 20 CMS labels, cms-auth/ Option A status, and cms-publish.yml two-job flow
+  const staleTokenLabelMatch = /\bSign\s+in\s+with\s+Token\b/i.exec(doc);
+  if (staleTokenLabelMatch) {
+    fail(
+      `Development guide parity (${cmsLabelsPath} -> ${docPath})`,
+      `stale label "${staleTokenLabelMatch[0]}" in ${docPath} contradicts "Sign In Using Access Token" in ${cmsLabelsPath}`
+    );
+    foundFailure = true;
+  }
+
+  const staleSocialLabelMatch = /\bSocial\s+Media\s+Feed\b/i.exec(doc);
+  if (staleSocialLabelMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale label "${staleSocialLabelMatch[0]}" in ${docPath} contradicts "Social Feed Backup" in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  const section20Norm = section20.replace(/\s+/g, " ");
+  const staleCmsAuthOptionBMatch =
+    /cms-auth\/[^.]{0,160}\(Option\s+B\b|OAuth\s+login\s+popup\s*\(Option\s+B\)|just\s+needs\s+the\s+one-time\s+deploy/i.exec(
+      section20Norm
+    );
+  if (staleCmsAuthOptionBMatch) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale cms-auth status "${staleCmsAuthOptionBMatch[0]}" in ${docPath} Section 20 contradicts already-deployed Option A Worker in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  for (const jobName of ["debounce", "batch-and-publish"]) {
+    if (!new RegExp(`\\b${jobName}\\b`).test(section20Norm)) {
+      fail(
+        `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+        `missing CMS Auto-Publisher job "${jobName}" in ${docPath} Section 20 required by ${cmsPublishPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, and D1 schema v9 contracts`
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, gift card, and image optimizer contracts`
   );
 }
 
