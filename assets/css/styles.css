@@ -2033,36 +2033,22 @@ section {
 }
 
 .bundle-variant-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  margin: 0;
+  gap: 8px;
 }
 
 .bundle-variant-label {
+  width: 100%;
+  margin-bottom: 4px;
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  text-transform: none;
   color: var(--paper);
 }
 
-.bundle-variant-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--control-border);
-  background: var(--ink-2);
-  color: var(--paper);
-  font-family: inherit;
-  font-size: 0.86rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.bundle-variant-select:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 1px;
+.bundle-variant-field.is-missing .pdp-variant-option:not(.is-sold-out) {
+  border-color: var(--whiskey);
 }
 
 /* Shown only when Add Set is pressed with a choice still outstanding. */
@@ -2355,69 +2341,21 @@ section {
    listing actually sells more than one option (see variantSelectHTML()
    in main.js). Same visual language as .shop-sort select, just smaller
    and full-width so it sits naturally above the price/Add to Cart row. */
-.variant-select-wrap {
-  display: block;
-  margin-bottom: 2px;
-}
-
-/* The chosen option spelled out, for options too long for a closed select
-   (variantSelectHTML): the keychain's blend read "Black Lava & Pink Himalayan
-   Sa" at 375px. */
-.variant-selected-full {
-  display: block;
-  margin-top: 4px;
-  font-size: 0.74rem;
-  line-height: 1.35;
-  color: var(--paper-dim);
-  overflow-wrap: anywhere;
+.variant-pill-group {
+  margin: 2px 0 4px;
+  gap: 8px;
+  max-width: 100%;
 }
 
 .variant-select-label {
   display: block;
-  margin-bottom: 4px;
+  width: 100%;
+  margin-bottom: 6px;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
   color: var(--paper-dim);
-}
-
-.variant-select {
-  width: 100%;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none; /* Standard unprefixed appearance */
-  background: var(--ink-2)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
-    no-repeat right 12px center;
-  background-size: 10px 6px;
-  border: 1px solid var(--control-border);
-  color: var(--paper);
-  min-height: 44px;
-  padding: 8px 30px 8px 12px;
-  border-radius: var(--radius);
-  font-family: var(--font-body);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--whiskey);
-    outline-offset: 1px;
-    border-color: var(--whiskey);
-  }
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .variant-select,
-  .bundle-variant-select,
-  .pdp-sticky-variant-select {
-    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
-    font-size: max(16px, 1rem);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
 }
 
 /* =============== TESTIMONIALS =============== */
@@ -9978,13 +9916,21 @@ dialog.global-search-modal::backdrop {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 16px;
+  max-width: 100%;
+  padding: 8px 14px;
   border: 1.5px solid var(--control-border);
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--ink-2);
   color: var(--paper);
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
   cursor: pointer;
   transition:
     border-color 0.2s ease,
@@ -10015,6 +9961,11 @@ dialog.global-search-modal::backdrop {
   color: var(--paper-dim);
   cursor: pointer;
   text-decoration: line-through;
+  text-decoration-style: dashed;
+}
+.pdp-variant-option.is-sold-out:has(input:disabled) {
+  opacity: 0.62;
+  cursor: not-allowed;
 }
 .pdp-variant-option.is-sold-out:has(input:checked) {
   border-style: solid;
@@ -11205,14 +11156,11 @@ html[data-yl-lang="es"] {
   flex: 0 0 auto;
   min-width: 0;
 }
-.pdp-sticky-variant-select {
-  max-width: 132px;
+.pdp-sticky-variant-trigger {
+  max-width: 148px;
 }
 @media (max-width: 360px) {
-  /* One row. This used to wrap the select onto a row of its own, which made
-     the bar 152px tall (27% of a 568px screen) on every product with
-     options -- and the bar is now up from the first paint. The product's
-     name is the page's own heading; the price, the option and Add stay. */
+  /* One row. Keep price, trigger button, and Add to Cart on a single compact row. */
   .pdp-sticky-title {
     display: none;
   }
@@ -11222,8 +11170,9 @@ html[data-yl-lang="es"] {
   }
   .pdp-sticky-variant-wrap {
     flex: 1 1 0;
+    min-width: 0;
   }
-  .pdp-sticky-variant-select {
+  .pdp-sticky-variant-trigger {
     width: 100%;
     max-width: 100%;
   }

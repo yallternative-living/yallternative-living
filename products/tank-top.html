@@ -674,14 +674,37 @@
           <p class="pdp-sticky-price">$30</p>
         </div>
         <div class="pdp-sticky-variant-wrap">
-          <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="30.00" aria-label="Select variant">
-            <option value="S" data-delta="0" data-sold-out="true">S — sold out</option>
-            <option value="M" data-delta="0" data-sold-out="true">M — sold out</option>
-            <option value="L" data-delta="0" selected>L</option>
-            <option value="1X" data-delta="0">1X</option>
-          </select>
+          <button type="button" class="pdp-sticky-variant-trigger" id="pdpStickyVariantTrigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="pdpStickyVariantSheet" data-base-price="30.00" data-variant-name="Size" aria-label="Select variant">
+            <span class="pdp-sticky-variant-trigger-text">Size: <strong class="pdp-sticky-variant-value">L</strong></span>
+            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </div>
         <button type="button" class="btn btn-primary btn-sm pdp-sticky-add-btn yl-add-item" data-item-id="tank-top" data-item-name="Y&#39;allternative Living Tank Top" data-item-price="30.00" data-item-image="assets/img/tank-top.jpg" data-item-categories="Apparel" data-item-custom1-name="Size" data-item-custom1-options="L[+0.00]|1X[+0.00]" data-item-custom1-value="L" data-item-max-quantity="4">Add to Cart</button>
+      </div>
+      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>
+        <div class="pdp-sticky-variant-sheet-head">
+          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="{&quot;variant&quot;:&quot;Size&quot;}">Choose Size</p>
+          <button type="button" class="pdp-sticky-variant-sheet-close" id="pdpStickyVariantSheetClose" aria-label="Close">&times;</button>
+        </div>
+        <fieldset class="pdp-variant-group pdp-sticky-variant-group" data-base-price="30.00">
+          <legend class="sr-only">Size</legend>
+            <label class="pdp-variant-option is-sold-out">
+              <input type="radio" name="pdpStickyVariant" value="S" data-delta="0" data-sold-out="true">
+              <span>S <small>sold out</small></span>
+            </label>
+            <label class="pdp-variant-option is-sold-out">
+              <input type="radio" name="pdpStickyVariant" value="M" data-delta="0" data-sold-out="true">
+              <span>M <small>sold out</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="L" data-delta="0" checked>
+              <span>L</span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" name="pdpStickyVariant" value="1X" data-delta="0">
+              <span>1X</span>
+            </label>
+        </fieldset>
       </div>
     </div>
   </main>

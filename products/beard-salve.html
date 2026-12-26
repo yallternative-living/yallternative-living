@@ -391,13 +391,17 @@
               <span class="pdp-ritual-item-price">$20</span>
             </div>
           </div>
-          <div class="pdp-ritual-variant-wrap">
-            <label class="pdp-ritual-variant-label" for="ritual-variant-frankincense-salve">Size</label>
-            <select class="pdp-ritual-variant-select" id="ritual-variant-frankincense-salve" name="ritual_variant_frankincense-salve" data-product-id="frankincense-salve">
-              <option value="2 oz" data-delta="0" selected>2 oz</option>
-              <option value="1 oz" data-delta="-6">1 oz (-$6)</option>
-            </select>
-          </div>
+          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="frankincense-salve">
+            <legend class="pdp-ritual-variant-label">Size</legend>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_frankincense-salve" value="2 oz" data-delta="0" data-product-id="frankincense-salve" checked>
+              <span>2 oz <small class="pdp-variant-price">&middot; $20</small></span>
+            </label>
+            <label class="pdp-variant-option">
+              <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_frankincense-salve" value="1 oz" data-delta="-6" data-product-id="frankincense-salve">
+              <span>1 oz <small class="pdp-variant-price">&middot; $14</small></span>
+            </label>
+          </fieldset>
         </div>
         </div>
         <div class="pdp-ritual-footer">
