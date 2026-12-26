@@ -1908,3 +1908,179 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     min-height: 40px;
   }
 }
+
+/* Mobile & coarse-pointer typography and 44px touch targets for Sveltia CMS 5.1.0
+   Light DOM controls. Scoped strictly to .app-shell so floating overlays
+   (.fulfillment-link, .admin-help-link, .publish-now-control, .cms-banner-stack)
+   and the Orders & Fulfillment workspace keep their existing layout.
+   Targets stable HTML elements, ARIA roles, and ARIA labels (never hashed
+   svelte-* classes). */
+@media (max-width: 768px), (pointer: coarse) {
+  /* 16px floor prevents iOS Safari auto-zoom on focus across all editor & search fields. */
+  .app-shell input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  .app-shell textarea,
+  .app-shell select,
+  .app-shell [role="combobox"] {
+    font-size: 16px !important;
+  }
+
+  .app-shell input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  .app-shell select,
+  .app-shell [role="combobox"] {
+    min-height: 44px !important;
+    height: auto !important;
+    line-height: 1.35;
+    box-sizing: border-box;
+  }
+
+  .app-shell .text-input,
+  .app-shell .search-bar,
+  .app-shell .combobox,
+  .app-shell .select {
+    height: auto !important;
+    min-height: 44px !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell .text-input:has(> input),
+  .app-shell .search-bar:has(> input) {
+    align-items: center;
+  }
+
+  /* Allow editor toolbars to grow/wrap cleanly while keeping the 56px mobile
+     bottom Global nav bar intact so floating overlays at bottom: 64px never collide. */
+  .app-shell [role="toolbar"]:not([aria-label="Global"]) {
+    height: auto !important;
+    min-height: 52px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+
+  .app-shell [role="toolbar"][aria-label="Global"] {
+    height: 56px;
+    min-height: 56px;
+  }
+
+  .app-shell [role="toolbar"] button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Expand / Collapse toggles and combobox dropdown chevrons */
+  .app-shell button[aria-controls][aria-label="Expand"]:not(.combobox button):not(.select button),
+  .app-shell button[aria-controls][aria-label="Collapse"]:not(.combobox button):not(.select button) {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    padding: 0 12px;
+  }
+
+  .app-shell .combobox button[aria-label="Expand"],
+  .app-shell .combobox button[aria-label="Collapse"],
+  .app-shell .select button[aria-label="Expand"],
+  .app-shell .select button[aria-label="Collapse"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  /* Switches: outer button is transparent while inner <span> draws the 40x20 pill,
+     so expanding the button to 44x44 enlarges the tap target without distorting the pill. */
+  .app-shell button[role="switch"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: auto !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Number steppers: unwrap stacked 18x14 absolute buttons into side-by-side 44x44
+     stepper buttons next to a flexible full-width 16px spinbutton input. */
+  .app-shell .number-input:has(button[aria-label="Increase"]),
+  .app-shell .number-input:has(button[aria-label="Decrease"]) {
+    display: flex !important;
+    align-items: stretch;
+    gap: 6px;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 44px !important;
+  }
+
+  .app-shell .number-input > .text-input {
+    flex: 1 1 0;
+    min-width: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 44px !important;
+  }
+
+  .app-shell .number-input input[role="spinbutton"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 44px !important;
+    height: auto !important;
+    font-size: 16px !important;
+    padding-inline: 12px !important;
+  }
+
+  .app-shell .number-input > .buttons:has(> button[aria-label="Increase"]),
+  .app-shell .number-input > .buttons:has(> button[aria-label="Decrease"]) {
+    position: static !important;
+    inset: auto !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 6px;
+    width: auto !important;
+    height: auto !important;
+    order: 2;
+    flex-shrink: 0;
+  }
+
+  .app-shell button[aria-label="Increase"],
+  .app-shell button[aria-label="Decrease"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    border: 1px solid var(--sui-control-border-color, rgba(127, 127, 127, 0.4)) !important;
+    border-radius: var(--sui-control-medium-border-radius, 4px) !important;
+  }
+
+  /* Secondary field action buttons */
+  .app-shell button[aria-label="Show Field Options"],
+  .app-shell button[aria-label="Replace Image"],
+  .app-shell button[aria-label="Paste Item"],
+  .app-shell .actions > button,
+  .app-shell .buttons > button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Allow list item headers, object headers, and field wrappers to grow and wrap
+     so enlarged 44px controls never clip or trigger horizontal overflow at 375px. */
+  .app-shell .header:has(> .start > button[aria-controls]),
+  .app-shell .toolbar.top {
+    height: auto !important;
+    min-height: 48px !important;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-block: 4px;
+  }
+
+  .app-shell section > header,
+  .app-shell .field-wrapper {
+    height: auto !important;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
