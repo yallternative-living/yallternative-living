@@ -2046,6 +2046,114 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview validates customBox against catalogState.productsById, shows eligible count, and renders role='alert' on failure",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "salve-a", name: "Salve A", category: "salves", inStock: true, stock: 4 },
+        { id: "body-a", name: "Body A", category: "body", inStock: true },
+        { id: "soak-a", name: "Soak A", category: "soaks", inStock: true },
+        { id: "sold-out-salve", name: "Sold Out", category: "salves", inStock: false },
+        { id: "yallternative-gift-card", name: "Gift Card", category: "salves", inStock: true }
+      ]
+    });
+
+    // Valid customBox: normal pill with eligible count, zero alert callouts
+    const validVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 3,
+              maxItems: 5,
+              discountPercent: 10,
+              eligibleCategories: ["salves", "body", "soaks"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const validPills = findNodesByClass(validVdom, "cms-stat-pill");
+    const validBoxPill = validPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(validBoxPill, "Valid customBox renders summary pill");
+    assert(
+      extractText(validBoxPill).includes("3 eligible"),
+      "Valid customBox pill shows eligible product count"
+    );
+    assert(
+      !String(validBoxPill.props.className || "").includes("is-warning"),
+      "Valid customBox pill must not carry is-warning class"
+    );
+    assert.strictEqual(
+      findNodesByClass(validVdom, "cms-custom-box-alert").length,
+      0,
+      "Valid customBox must not render alert callout"
+    );
+
+    // Invalid customBox (inverted range + insufficient eligible pool)
+    const invalidVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 6,
+              maxItems: 4,
+              discountPercent: 10,
+              eligibleCategories: ["salves"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const invalidPills = findNodesByClass(invalidVdom, "cms-stat-pill");
+    const invalidBoxPill = invalidPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(invalidBoxPill, "Invalid customBox renders warning pill");
+    assert(
+      String(invalidBoxPill.props.className || "").includes("is-warning"),
+      "Invalid customBox pill carries is-warning class"
+    );
+    assert(
+      extractText(invalidBoxPill).includes("1 eligible"),
+      "Invalid customBox pill shows current eligible count"
+    );
+
+    const alerts = findNodesByClass(invalidVdom, "cms-custom-box-alert");
+    assert.strictEqual(alerts.length, 1, "Invalid customBox renders alert callout");
+    assert.strictEqual(alerts[0].props.role, "alert", "Custom box alert callout has role='alert'");
+    const alertText = extractText(alerts[0]);
+    assert(
+      alertText.includes("1 eligible in-stock product"),
+      "Alert callout displays eligible product count"
+    );
+    assert(
+      alertText.includes(
+        "Minimum items in a box (6) cannot be greater than Maximum items in a box (4)"
+      ),
+      "Alert callout displays inverted range message"
+    );
+    assert(
+      alertText.includes("Only 1 in-stock product qualifies"),
+      "Alert callout displays insufficient eligible product count message"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "SocialFeedPreview mirrors storefront Instagram/Reel badges, View Post, Shop fallback, and invalid URL notice",
   () => {
     const vdom = new SocialFeedPreview({

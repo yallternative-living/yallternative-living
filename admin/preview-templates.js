@@ -88,6 +88,19 @@
         })()
       : null);
 
+  // Resolve shared CMS validation rules dynamically (cms-validation-rules.js loads after preview-templates.js in admin/index.html)
+  function getValidationRules() {
+    if (root && root.CmsValidationRules) return root.CmsValidationRules;
+    if (typeof require === "function") {
+      try {
+        return require("./cms-validation-rules.js");
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   // Resolve shared product card state helpers (browser global from assets/js/product-card-utils.js or Node require)
   var sharedCardUtils =
     (root && root.YL_CARD_UTILS) ||
@@ -2044,6 +2057,72 @@
         : [];
 
       var customBox = shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
+      var validationRules = getValidationRules();
+      var liveProducts = Object.keys(catalogState.productsById).map(function (id) {
+        return catalogState.productsById[id];
+      });
+      var hasLoadedProducts = catalogState.loaded || liveProducts.length > 0;
+      var configCategoryIds = categories
+        .map(function (c) {
+          return c && c.id;
+        })
+        .filter(Boolean);
+      if (!configCategoryIds.length) {
+        configCategoryIds = Object.keys(catalogState.categories);
+      }
+      var customBoxIssues =
+        customBox && validationRules && typeof validationRules.validateCustomBox === "function"
+          ? validationRules.validateCustomBox(
+              customBox,
+              configCategoryIds,
+              hasLoadedProducts ? liveProducts : null,
+              { liveDataUnavailable: false }
+            )
+          : [];
+      var customBoxEligibleCount =
+        customBox &&
+        hasLoadedProducts &&
+        validationRules &&
+        typeof validationRules.countEligibleCustomBoxProducts === "function"
+          ? validationRules.countEligibleCustomBoxProducts(liveProducts, customBox)
+          : null;
+      var customBoxMinDisplay =
+        customBox &&
+        customBox.minItems !== null &&
+        customBox.minItems !== undefined &&
+        String(customBox.minItems).trim() !== "" &&
+        isFinite(Number(customBox.minItems))
+          ? Number(customBox.minItems)
+          : 3;
+      var customBoxMaxDisplay =
+        customBox &&
+        customBox.maxItems !== null &&
+        customBox.maxItems !== undefined &&
+        String(customBox.maxItems).trim() !== "" &&
+        isFinite(Number(customBox.maxItems))
+          ? Number(customBox.maxItems)
+          : 5;
+      var customBoxPctDisplay =
+        customBox &&
+        customBox.discountPercent !== null &&
+        customBox.discountPercent !== undefined &&
+        String(customBox.discountPercent).trim() !== "" &&
+        isFinite(Number(customBox.discountPercent))
+          ? Number(customBox.discountPercent)
+          : 0;
+      var customBoxHasIssues = customBoxIssues.length > 0;
+      var customBoxPillText = customBox
+        ? "Custom Box: " +
+          customBoxMinDisplay +
+          "\u2013" +
+          customBoxMaxDisplay +
+          " items (" +
+          customBoxPctDisplay +
+          "% off)" +
+          (customBoxEligibleCount !== null
+            ? " \u00b7 " + customBoxEligibleCount + " eligible"
+            : "")
+        : "";
 
       return h(
         "div",
@@ -2086,17 +2165,42 @@
               customBox
                 ? h(
                     "span",
-                    { className: "cms-stat-pill" },
-                    "Custom Box: " +
-                      (parseInt(customBox.minItems, 10) || 3) +
-                      "–" +
-                      (parseInt(customBox.maxItems, 10) || 5) +
-                      " items (" +
-                      (Number(customBox.discountPercent) || 0) +
-                      "% off)"
+                    {
+                      className: "cms-stat-pill" + (customBoxHasIssues ? " is-warning" : "")
+                    },
+                    customBoxPillText
                   )
                 : null
             ),
+            customBoxHasIssues
+              ? h(
+                  "div",
+                  { className: "cms-custom-box-alert", role: "alert" },
+                  h(
+                    "div",
+                    { className: "cms-custom-box-alert-title" },
+                    "Build-Your-Own Box needs attention" +
+                      (customBoxEligibleCount !== null
+                        ? " (" +
+                          customBoxEligibleCount +
+                          " eligible in-stock " +
+                          (customBoxEligibleCount === 1 ? "product" : "products") +
+                          ")"
+                        : "")
+                  ),
+                  h(
+                    "ul",
+                    { className: "cms-custom-box-alert-list" },
+                    customBoxIssues.map(function (issue, idx) {
+                      return h(
+                        "li",
+                        { key: issue.ruleId || idx },
+                        issue.message + (issue.fix ? " " + issue.fix : "")
+                      );
+                    })
+                  )
+                )
+              : null,
             milestones.length > 0
               ? h(
                   "div",

@@ -1250,6 +1250,234 @@
   }
 
   /**
+   * Checks whether a single product is sellable and eligible for the
+   * Build-Your-Own Box, matching assets/js/shop-tools.js and
+   * workers/checkout.js (in stock, not draft, not coming soon, not the gift
+   * card, at least one open variant option when variants exist, and matching
+   * eligibleCategories when specified).
+   */
+  function isCustomBoxEligibleProduct(product, eligibleCategories) {
+    if (!product || typeof product !== "object") return false;
+    if (product.draft === true) return false;
+    if (product.comingSoon) return false;
+    if (product.inStock === false) return false;
+    if (typeof product.stock === "number" && product.stock <= 0) return false;
+    if (product.id === "yallternative-gift-card") return false;
+    var options =
+      product.variants && Array.isArray(product.variants.options)
+        ? product.variants.options
+        : [];
+    if (options.length > 0) {
+      var hasOpenOption = options.some(function (opt) {
+        return opt && typeof opt.label === "string" && opt.label.trim() && !opt.soldOut;
+      });
+      if (!hasOpenOption) return false;
+    }
+    var cats = Array.isArray(eligibleCategories) ? eligibleCategories : [];
+    if (cats.length > 0 && cats.indexOf(product.category) === -1) return false;
+    return true;
+  }
+
+  /**
+   * Counts how many products in a list qualify for the given Build-Your-Own Box
+   * configuration.
+   */
+  function countEligibleCustomBoxProducts(products, customBox) {
+    if (!Array.isArray(products)) return 0;
+    var cats =
+      customBox && typeof customBox === "object" && Array.isArray(customBox.eligibleCategories)
+        ? customBox.eligibleCategories
+        : [];
+    var count = 0;
+    for (var i = 0; i < products.length; i++) {
+      if (isCustomBoxEligibleProduct(products[i], cats)) count++;
+    }
+    return count;
+  }
+
+  /**
+   * Validates Build-Your-Own Box settings (shop.customBox):
+   * - minItems and maxItems must be integers from 2 to 20 with minItems <= maxItems
+   * - discountPercent must be a number from 0 to 90
+   * - eligibleCategories (when provided) must only contain known category IDs
+   * - at least minItems sellable eligible products must exist when live product
+   *   data is available (non-blocking warning when live product data is unavailable)
+   */
+  function validateCustomBox(customBox, categoryIds, products, options) {
+    var issues = [];
+    if (customBox === null || customBox === undefined) return issues;
+    var opts = options || {};
+
+    if (typeof customBox !== "object" || Array.isArray(customBox)) {
+      issues.push(
+        makeIssue(
+          "custom-box-object",
+          "error",
+          "Build-Your-Own Box",
+          "shop.customBox",
+          "Build-Your-Own Box settings are malformed and could not be read.",
+          "Re-enter the Build-Your-Own Box limits, discount, and categories in Shop & Catalog Settings."
+        )
+      );
+      return issues;
+    }
+
+    var minItems = customBox.minItems;
+    var maxItems = customBox.maxItems;
+    var minValid =
+      typeof minItems === "number" && Number.isInteger(minItems) && minItems >= 2 && minItems <= 20;
+    var maxValid =
+      typeof maxItems === "number" && Number.isInteger(maxItems) && maxItems >= 2 && maxItems <= 20;
+
+    if (!minValid) {
+      issues.push(
+        makeIssue(
+          "custom-box-min-items",
+          "error",
+          "Build-Your-Own Box -> Minimum items in a box",
+          "shop.customBox.minItems",
+          "Minimum items in a box must be a whole number from 2 to 20.",
+          "Set Minimum items in a box to a whole number between 2 and 20."
+        )
+      );
+    }
+
+    if (!maxValid) {
+      issues.push(
+        makeIssue(
+          "custom-box-max-items",
+          "error",
+          "Build-Your-Own Box -> Maximum items in a box",
+          "shop.customBox.maxItems",
+          "Maximum items in a box must be a whole number from 2 to 20.",
+          "Set Maximum items in a box to a whole number between 2 and 20."
+        )
+      );
+    }
+
+    if (minValid && maxValid && minItems > maxItems) {
+      issues.push(
+        makeIssue(
+          "custom-box-range-inverted",
+          "error",
+          "Build-Your-Own Box -> Minimum items in a box",
+          "shop.customBox.minItems",
+          "Minimum items in a box (" +
+            minItems +
+            ") cannot be greater than Maximum items in a box (" +
+            maxItems +
+            ").",
+          "Lower Minimum items in a box or raise Maximum items in a box so Minimum items in a box is less than or equal to Maximum items in a box."
+        )
+      );
+    }
+
+    var discount = customBox.discountPercent;
+    if (typeof discount !== "number" || !Number.isFinite(discount) || discount < 0 || discount > 90) {
+      issues.push(
+        makeIssue(
+          "custom-box-discount-percent",
+          "error",
+          "Build-Your-Own Box -> Discount",
+          "shop.customBox.discountPercent",
+          "Build-Your-Own Box Discount must be a number between 0% and 90%.",
+          "Set Discount to a number from 0 to 90."
+        )
+      );
+    }
+
+    var rawCats = customBox.eligibleCategories;
+    var hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
+    if (rawCats !== undefined && rawCats !== null && !Array.isArray(rawCats)) {
+      issues.push(
+        makeIssue(
+          "custom-box-eligible-categories-array",
+          "error",
+          "Build-Your-Own Box -> Categories customers can pick from",
+          "shop.customBox.eligibleCategories",
+          "Categories customers can pick from must be a list of shop categories.",
+          "Select one or more shop categories under Categories customers can pick from."
+        )
+      );
+    } else if (Array.isArray(rawCats) && hasCats) {
+      var unknownCats = [];
+      var seenUnknown = {};
+      for (var cIdx = 0; cIdx < rawCats.length; cIdx++) {
+        var catVal = rawCats[cIdx];
+        var catKey = typeof catVal === "string" ? catVal.trim() : String(catVal);
+        if (typeof catVal !== "string" || !catKey || categoryIds.indexOf(catVal) === -1) {
+          var label = catKey || "(blank)";
+          if (!seenUnknown[label]) {
+            seenUnknown[label] = true;
+            unknownCats.push(label);
+          }
+        }
+      }
+      if (unknownCats.length > 0) {
+        issues.push(
+          makeIssue(
+            "custom-box-unknown-category",
+            "error",
+            "Build-Your-Own Box -> Categories customers can pick from",
+            "shop.customBox.eligibleCategories",
+            "Categories customers can pick from includes unrecognized " +
+              (unknownCats.length === 1 ? "category: " : "categories: ") +
+              unknownCats.join(", ") +
+              ".",
+            "Remove unrecognized entries from Categories customers can pick from and pick only existing shop categories."
+          )
+        );
+      }
+    }
+
+    if (minValid) {
+      if (opts.liveDataUnavailable) {
+        var unverifiedCount = Array.isArray(products)
+          ? countEligibleCustomBoxProducts(products, customBox)
+          : 0;
+        if (!Array.isArray(products) || unverifiedCount < minItems) {
+          issues.push(
+            makeIssue(
+              "custom-box-eligible-pool-unverified",
+              "warning",
+              "Build-Your-Own Box -> Categories customers can pick from",
+              "shop.customBox.eligibleCategories",
+              "Live catalog products could not be loaded to verify that at least " +
+                minItems +
+                " in-stock products qualify for Build-Your-Own Box.",
+              "Double-check that at least " +
+                minItems +
+                " in-stock products belong to Categories customers can pick from before publishing."
+            )
+          );
+        }
+      } else if (Array.isArray(products)) {
+        var eligibleCount = countEligibleCustomBoxProducts(products, customBox);
+        if (eligibleCount < minItems) {
+          issues.push(
+            makeIssue(
+              "custom-box-insufficient-products",
+              "error",
+              "Build-Your-Own Box -> Categories customers can pick from",
+              "shop.customBox.eligibleCategories",
+              "Only " +
+                eligibleCount +
+                " in-stock " +
+                (eligibleCount === 1 ? "product qualifies" : "products qualify") +
+                " for Build-Your-Own Box, which is fewer than the minimum of " +
+                minItems +
+                ".",
+              "Add more categories under Categories customers can pick from, restock eligible products, or lower Minimum items in a box."
+            )
+          );
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Rule 9: Restricted medical/pest router terms and substantiation claims in
    * search.extraSynonyms (shared with scripts/lib/search-enrichment-rules.js
    * via admin/search-query-policy.js).
@@ -3050,6 +3278,11 @@
       .concat(validateCategorySales(data.sales, categoryIds))
       .concat(validateVolumePricing(data.volumePricing, categoryIds, ctx.products))
       .concat(
+        validateCustomBox(data.shop && data.shop.customBox, categoryIds, ctx.products, {
+          liveDataUnavailable: ctx.liveDataUnavailable
+        })
+      )
+      .concat(
         validateBundles(data.bundles, {
           productsById: ctx.productsById,
           draftProductsById: ctx.draftProductsById,
@@ -3567,6 +3800,9 @@
     validateProductComplianceCopy: validateProductComplianceCopy,
     validateCategorySales: validateCategorySales,
     validateVolumePricing: validateVolumePricing,
+    isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
+    countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
+    validateCustomBox: validateCustomBox,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
     validateBundles: validateBundles,

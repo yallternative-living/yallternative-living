@@ -1078,3 +1078,47 @@ body {
   border-color: rgba(185, 86, 20, 0.4);
   color: #7c350a;
 }
+
+.cms-stat-pill.is-warning {
+  border-color: rgba(224, 142, 69, 0.7);
+  background: rgba(224, 142, 69, 0.16);
+  color: #f6c992;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-stat-pill.is-warning {
+  border-color: rgba(185, 86, 20, 0.55);
+  background: rgba(185, 86, 20, 0.12);
+  color: #7c350a;
+}
+
+.cms-custom-box-alert {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(224, 142, 69, 0.55);
+  background: rgba(224, 142, 69, 0.14);
+  color: #f6c992;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.cms-custom-box-alert-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.cms-custom-box-alert-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.cms-custom-box-alert-list li + li {
+  margin-top: 4px;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-custom-box-alert {
+  background: rgba(185, 86, 20, 0.1);
+  border-color: rgba(185, 86, 20, 0.45);
+  color: #7c350a;
+}
+
