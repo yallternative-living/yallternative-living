@@ -1173,6 +1173,29 @@ assert(
   "recovery=1 surfaces lost-item notice when a line cannot be restored"
 );
 
+// 3c. Replenishment Cart URL Hydration (?cart=...&replenish=1)
+storage.clear();
+YLCart.init({ force: true });
+lastReplacedUrl = null;
+const replenishedDisabledShare = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&replenish=1&utm_source=replenish"
+);
+assert(replenishedDisabledShare, "replenish=1 restores cart even when enableShareCart is false");
+eq(YLCart.count(), 3, "replenish=1 restores exact consumable quantities");
+assert(
+  lastReplacedUrl &&
+    !lastReplacedUrl.includes("cart=") &&
+    !lastReplacedUrl.includes("replenish=") &&
+    lastReplacedUrl.includes("utm_source=replenish"),
+  "replenish=1 strips cart and replenish params while preserving other query params"
+);
+const replenishedAgain = YLCart.restoreCartFromUrl(
+  "?cart=lavender-soak:2,frankincense-salve:1:2oz&replenish=1"
+);
+assert(replenishedAgain, "replenish=1 returns true on repeat open");
+eq(YLCart.items().length, 2, "replenish=1 does not duplicate matching lines");
+eq(YLCart.count(), 3, "replenish=1 does not double quantities on repeat open");
+
 mockWindow.YL_CONTENT.site.enableShareCart = true;
 mockWindow.location = prevLocation;
 if (prevReplaceState) mockWindow.history.replaceState = prevReplaceState;

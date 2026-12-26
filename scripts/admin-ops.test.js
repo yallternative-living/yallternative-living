@@ -297,6 +297,7 @@ assert(
   "shipNoticeIntro",
   "usageGuideIntro",
   "reviewRequestIntro",
+  "replenishmentEmailIntro",
   "restockEmailIntro",
   "marketReminderIntro",
   "sizeConfirmationIntro",

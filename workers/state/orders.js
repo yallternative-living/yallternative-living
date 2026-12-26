@@ -314,6 +314,30 @@ export async function hasOrders(db, emailHash) {
 }
 
 /**
+ * Stored line items for one order session, or an empty array when the order
+ * row is absent (or carries no line items). Used by replenishment emails to
+ * preserve the customer's exact quantities and variants in the reorder link.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session or PaymentIntent id
+ * @returns {Promise<Array<{name: string, quantity: number, unitCents: number, productId: string, variant: string, kind: string}>>}
+ */
+export async function getOrderLineItems(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return [];
+  try {
+    const row = await db
+      .prepare("SELECT line_items_json FROM orders WHERE session_id = ? LIMIT 1")
+      .bind(sid)
+      .first();
+    if (!row || !row.line_items_json) return [];
+    return normalizeLineItems(JSON.parse(row.line_items_json));
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Normalises a shopper-entered 8-character short order number (`#A1B2C3D4` or
  * `a1b2c3d4`) to its uppercase alphanumeric form, or returns null.
  *

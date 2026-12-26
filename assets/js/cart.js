@@ -5324,8 +5324,10 @@
 
     var params = new URLSearchParams(search);
     var isRecovery = params.get("recovery") === "1";
+    var isReplenish = params.get("replenish") === "1";
+    var isSystemCart = isRecovery || isReplenish;
     var siteCfg = (root.YL_CONTENT && root.YL_CONTENT.site) || {};
-    if (!isRecovery && siteCfg.enableShareCart === false) return false;
+    if (!isSystemCart && siteCfg.enableShareCart === false) return false;
 
     var cartParam = params.get("cart");
     if (!cartParam) return false;
@@ -5341,6 +5343,7 @@
         try {
           params.delete("cart");
           if (isRecovery) params.delete("recovery");
+          if (isReplenish) params.delete("replenish");
           var newSearch = params.toString();
           var newUrl =
             window.location.pathname + (newSearch ? "?" + newSearch : "") + window.location.hash;
@@ -5367,7 +5370,7 @@
         )
       : "";
     if (!parsedItems.length) {
-      if (isRecovery) stripParams();
+      if (isSystemCart) stripParams();
       if (lost) {
         openDrawer();
         showNotice(lost);
@@ -5375,7 +5378,7 @@
       return false;
     }
 
-    if (isRecovery && state.items.length) {
+    if (isSystemCart && state.items.length) {
       var incomingKeys = Object.create(null);
       parsedItems.forEach((item) => {
         incomingKeys[lineKey(item)] = true;
