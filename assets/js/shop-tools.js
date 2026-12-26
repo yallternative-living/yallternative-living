@@ -994,9 +994,9 @@
 
         var loyalty = getLoyaltyConfig();
         var quizPointsBadgeHTML = loyalty.enabled
-          ? '<div class="quiz-rec-points"><span class="alt-points-badge">' +
+          ? '<div class="quiz-rec-points"><span class="alt-points-badge"><span aria-hidden="true">' +
             attrEsc(loyalty.emoji) +
-            ' Earn <span class="pts-val">' +
+            '</span> Earn <span class="pts-val">' +
             Math.floor(recPrice * loyalty.rate) +
             "</span> " +
             attrEsc(loyalty.name) +
@@ -1098,7 +1098,13 @@
             recPriceHtml +
             '</p></div></div><p class="quiz-rec-blurb">' +
             attrEsc(match.blurb || "") +
-            '</p><p class="quiz-rec-rationale" data-i18n-tpl="tpl.quizPicked" data-i18n-vars="{}">' +
+            '</p><p class="quiz-rec-rationale"' +
+            (selectedLabels.length
+              ? ' data-i18n-tpl="tpl.quizPicked" data-i18n-vars="' +
+                i18nVarsAttr({ picks: selectedLabels }) +
+                '"'
+              : ' data-i18n="quiz.pickedFallback"') +
+            ">" +
             attrEsc(rationale) +
             "</p>" +
             (needsChoice ? quizVariantPickerHTML(match) : "") +
