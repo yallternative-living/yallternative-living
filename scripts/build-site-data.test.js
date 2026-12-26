@@ -620,6 +620,65 @@ assert(
   deltaPdp.indexOf('<span class="pdp-price-value">19.99</span>') !== -1,
   "visible headline price is the pre-selected option's price (2oz at 19.99); the range lives in JSON-LD"
 );
+(function testPdpLoyaltyBadge() {
+  const priceRowMatch = deltaPdp.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
+  assert(
+    priceRowMatch &&
+      priceRowMatch[1].indexOf('<span class="alt-points-badge">') !== -1 &&
+      priceRowMatch[1].indexOf('<span class="pts-val">19</span>') !== -1,
+    "renderProductPdpHtml renders .alt-points-badge inside .pdp-price-row with default variant earn count"
+  );
+  const customPdp = buildScript.renderProductPdpHtml(
+    deltaProd,
+    "https://yallternativeliving.com",
+    "Salves & Balms",
+    {},
+    {},
+    null,
+    {
+      site: {
+        enableLoyaltyPoints: true,
+        loyaltyPointsPerDollar: 2,
+        loyaltyPointsName: "Hex Points",
+        loyaltyBadgeEmoji: "🌙"
+      }
+    }
+  );
+  assert(
+    customPdp.indexOf(
+      '<span class="alt-points-badge">🌙 Earn <span class="pts-val">38</span> Hex Points</span>'
+    ) !== -1,
+    "renderProductPdpHtml respects custom loyalty rate, name, and emoji"
+  );
+  const disabledPdp = buildScript.renderProductPdpHtml(
+    deltaProd,
+    "https://yallternativeliving.com",
+    "Salves & Balms",
+    {},
+    {},
+    null,
+    { site: { enableLoyaltyPoints: false } }
+  );
+  assert(
+    disabledPdp.indexOf("alt-points-badge") === -1,
+    "renderProductPdpHtml omits .alt-points-badge when enableLoyaltyPoints is false"
+  );
+  const repoRoot = path.resolve(__dirname, "..");
+  const pdpFiles = fs
+    .readdirSync(path.join(repoRoot, "products"))
+    .filter((f) => f.endsWith(".html"));
+  assert(pdpFiles.length >= 10, "generated products/*.html directory is populated");
+  const missingBadge = pdpFiles.filter((f) => {
+    const html = fs.readFileSync(path.join(repoRoot, "products", f), "utf8");
+    const row = html.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
+    return !row || row[1].indexOf('class="alt-points-badge"') === -1;
+  });
+  eq(
+    missingBadge,
+    [],
+    "every generated products/*.html contains .alt-points-badge inside .pdp-price-row"
+  );
+})();
 
 /* The buy box comes before the description, in the SOURCE. The description
    used to sit between the price and the size pills, which put Add to Cart

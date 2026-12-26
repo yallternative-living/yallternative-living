@@ -39,21 +39,22 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./storefront-utils.js")
       : {});
+  var cardUtils =
+    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : utils);
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
-  var instagramPermalink = utils.instagramPermalink;
+  var instagramPermalink = utils.instagramPermalink || cardUtils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
-  var cardUtils =
-    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./product-card-utils.js")
-      : utils);
+  var loyaltyPointsForPrice = utils.loyaltyPointsForPrice;
   var isSoldOutProduct =
     cardUtils.isSoldOutProduct ||
     function () {
@@ -4858,6 +4859,7 @@
       getProductMap: getProductMap,
       bundlePriceFor: bundlePriceFor,
       getLoyaltyConfig: getLoyaltyConfig,
+      loyaltyPointsForPrice: loyaltyPointsForPrice,
       quizParamName: quizParamName,
       onStockChange: function (listener) {
         stockListeners.push(listener);
@@ -5267,7 +5269,7 @@
     var loyalty = getLoyaltyConfig();
     var pointsTag = card.querySelector(".alt-points-badge");
     if (pointsTag) {
-      var nextPts = Math.floor(newPrice * loyalty.rate);
+      var nextPts = loyaltyPointsForPrice(newPrice, 1, loyalty);
       var ptsUnit = nextPts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
       setTpl(pointsTag, loyalty.emoji + " Earn " + nextPts + " " + ptsUnit, "tpl.earnPoints", {
         emoji: loyalty.emoji,
@@ -6538,7 +6540,7 @@
 
   function renderPointsBadgeHTML(price, loyalty) {
     if (!loyalty || !loyalty.enabled) return "";
-    var pts = Math.floor(price * loyalty.rate);
+    var pts = loyaltyPointsForPrice(price, 1, loyalty);
     var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
     return (
       '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
@@ -15438,6 +15440,43 @@
     }
   }
 
+  function syncPdpPointsBadge(unitPrice, qty) {
+    var doc = document;
+    var badge = doc.querySelector(".pdp-price-row .alt-points-badge");
+    if (!badge) return;
+    var loyalty = getLoyaltyConfig();
+    if (!loyalty.enabled) {
+      badge.hidden = true;
+      return;
+    }
+    badge.hidden = false;
+    var price = unitPrice;
+    if (typeof price !== "number" || !isFinite(price)) {
+      var priceEl =
+        doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
+      var valEl =
+        priceEl && typeof priceEl.querySelector === "function"
+          ? priceEl.querySelector(".pdp-price-value")
+          : null;
+      var rawText = valEl || priceEl ? String((valEl || priceEl).textContent || "") : "";
+      price = parseFloat(rawText.replace(/[^0-9.]/g, "")) || 0;
+      if (!price) {
+        var addBtn = byId("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
+        price = parseFloat(addBtn && addBtn.getAttribute("data-item-price")) || 0;
+      }
+    }
+    var qtyEl = byId("pdpQty");
+    var q =
+      typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
+    var pts = loyaltyPointsForPrice(price, q, loyalty);
+    var ptsVal = typeof badge.querySelector === "function" ? badge.querySelector(".pts-val") : null;
+    if (ptsVal) {
+      ptsVal.textContent = String(pts);
+    } else {
+      badge.textContent = loyalty.emoji + " Earn " + pts + " " + loyalty.name;
+    }
+  }
+
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
     var doc = document;
     var formattedPrice = formatMoney(newPrice);
@@ -15450,6 +15489,7 @@
       if (priceVal) priceVal.textContent = formattedPrice.slice(1);
       else mainPrice.textContent = formattedPrice;
     }
+    syncPdpPointsBadge(newPrice);
     var stickyBar = doc.getElementById("pdpStickyBar");
     var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
     if (stickyPrice) stickyPrice.textContent = formattedPrice;
@@ -15698,7 +15738,9 @@
         .forEach(function (buyBtn) {
           buyBtn.setAttribute("data-item-quantity", String(q));
         });
+      syncPdpPointsBadge(undefined, q);
     }
+    syncPdpPointsBadge();
     if (qtyInput) {
       qtyInput.addEventListener("change", function () {
         applyQty(parseInt(qtyInput.value, 10));

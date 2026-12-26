@@ -656,9 +656,10 @@
             }
             if (amountGroup) amountGroup.hidden = false;
 
-            /* Earned Alt-Points match workers/routes/retention-emails.js:
-               whole dollars * rate, shown only after /api/order-summary
-               confirms a paid order. */
+            /* Earned Alt-Points match workers/routes/stripe-webhook.js and
+               workers/routes/retention-emails.js: net goods (subtotal minus
+               discount, excluding shipping and tax), whole dollars * rate,
+               shown only after /api/order-summary confirms a paid order. */
             var loyaltyCfg =
               typeof utils.getLoyaltyConfig === "function"
                 ? utils.getLoyaltyConfig()
@@ -669,9 +670,21 @@
                     singular: "Alt-Point",
                     emoji: "★"
                   };
-            var earnedPts = loyaltyCfg.enabled
-              ? Math.floor(Math.floor(summary.amountTotalCents / 100) * loyaltyCfg.rate)
-              : 0;
+            var hasSubtotal =
+              summary.amountSubtotalCents !== undefined && summary.amountSubtotalCents !== null;
+            var netGoodsCents = hasSubtotal
+              ? Math.max(
+                  0,
+                  (Number(summary.amountSubtotalCents) || 0) -
+                    Math.max(0, Number(summary.amountDiscountCents) || 0)
+                )
+              : Number(summary.amountTotalCents) || 0;
+            var earnedPts =
+              typeof utils.loyaltyPointsForCents === "function"
+                ? utils.loyaltyPointsForCents(netGoodsCents, loyaltyCfg)
+                : loyaltyCfg.enabled
+                  ? Math.floor(Math.floor(Math.max(0, netGoodsCents) / 100) * loyaltyCfg.rate)
+                  : 0;
             renderLoyaltyEarned(loyaltyCfg, earnedPts);
             confirmedState = {
               kind: kind,

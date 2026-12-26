@@ -600,6 +600,14 @@
     if (giftCardAmountDisplay) {
       giftCardAmountDisplay.textContent = "$" + finalAmount;
     }
+    var gcPtsVal = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+    if (
+      gcPtsVal &&
+      window.YL_UTILS &&
+      typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
+    ) {
+      gcPtsVal.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(finalAmount, 1));
+    }
     var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
     if (stickyPrice) {
       stickyPrice.textContent = "$" + finalAmount;
@@ -682,6 +690,14 @@
         if (clamped > 500) clamped = 500;
         noteAmount(customGiftAmount.value, clamped);
         if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
+        var gcPtsValInput = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+        if (
+          gcPtsValInput &&
+          window.YL_UTILS &&
+          typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
+        ) {
+          gcPtsValInput.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(clamped, 1));
+        }
         var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
         if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
         addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);

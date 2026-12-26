@@ -53,6 +53,8 @@ const EXPECTED_HELPERS = [
   "bundleMembersAvailable",
   "rootAbsImage",
   "getLoyaltyConfig",
+  "loyaltyPointsForCents",
+  "loyaltyPointsForPrice",
   "escapeHtml",
   "safeLinkUrl",
   "instagramPermalink",
@@ -309,6 +311,77 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     eq(custom.rate, 2, "custom loyalty rate");
     eq(custom.emoji, "🌙", "custom loyalty emoji");
     eq(custom.enabled, false, "respects enableLoyaltyPoints: false");
+
+    // Shared Alt-Points calculation helpers (cents and unit price * qty)
+    eq(
+      utils.loyaltyPointsForCents(3000, { enabled: true, rate: 1 }),
+      30,
+      "loyaltyPointsForCents computes whole-dollar points from net goods cents"
+    );
+    eq(
+      utils.loyaltyPointsForCents(1599, { enabled: true, rate: 1.5 }),
+      22,
+      "loyaltyPointsForCents floors whole dollars before multiplying by rate"
+    );
+    eq(
+      utils.loyaltyPointsForCents(0, { enabled: true, rate: 2 }),
+      0,
+      "loyaltyPointsForCents returns 0 for zero cents"
+    );
+    eq(
+      utils.loyaltyPointsForCents(-500, { enabled: true, rate: 1 }),
+      0,
+      "loyaltyPointsForCents clamps negative cents to 0"
+    );
+    eq(
+      utils.loyaltyPointsForCents(4000, { enabled: false, rate: 1 }),
+      0,
+      "loyaltyPointsForCents returns 0 when loyalty is disabled"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(19.99, 1, { enabled: true, rate: 1 }),
+      19,
+      "loyaltyPointsForPrice floors whole dollars for single item"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(19.99, 2, { enabled: true, rate: 1 }),
+      39,
+      "loyaltyPointsForPrice multiplies unit price by qty before flooring"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(14.5, 3, { enabled: true, rate: 2 }),
+      86,
+      "loyaltyPointsForPrice computes Math.floor(Math.floor(unitPrice * qty) * rate)"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(20, undefined, { enabled: true, rate: 1 }),
+      20,
+      "loyaltyPointsForPrice defaults qty to 1 when omitted"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(20, 0, { enabled: true, rate: 1 }),
+      0,
+      "loyaltyPointsForPrice returns 0 for zero qty"
+    );
+    eq(
+      utils.loyaltyPointsForPrice(20, 2, { enabled: false, rate: 1 }),
+      0,
+      "loyaltyPointsForPrice returns 0 when loyalty is disabled"
+    );
+    // Reads window.YL_CONTENT when cfg is omitted
+    eq(
+      utils.loyaltyPointsForCents(2500),
+      0,
+      "loyaltyPointsForCents reads global YL_CONTENT disabled flag when cfg omitted"
+    );
+    global.window = {
+      YL_CONTENT: { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 3 } }
+    };
+    eq(
+      utils.loyaltyPointsForPrice(12, 2),
+      72,
+      "loyaltyPointsForPrice reads global YL_CONTENT rate when cfg omitted"
+    );
   } finally {
     global.window = prevWindow;
   }

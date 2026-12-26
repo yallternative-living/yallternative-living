@@ -37,11 +37,14 @@
     getProductMap,
     bundlePriceFor,
     getLoyaltyConfig,
+    loyaltyPointsForPrice,
     quizParamName,
     onStockChange
   }) => {
     var tpl = i18nTplAttr || (() => ""),
-      tr = i18nTr || ((k, v, fb) => fb);
+      tr = i18nTr || ((k, v, fb) => fb),
+      calcPts = (p, q, c) =>
+        (loyaltyPointsForPrice || root?.YL_UTILS?.loyaltyPointsForPrice)?.(p, q, c) ?? 0;
     var initCustomBox = () => {
       var section = byId("custom-box-section");
       var card = byId("customBoxCard");
@@ -744,7 +747,7 @@
             hint = qs(results, ".quiz-rec-hint"),
             group = qs(results, ".quiz-rec-variants");
           if (priceEl) priceEl.textContent = formatMoney(price);
-          if (pointsEl) pointsEl.textContent = String(Math.floor(price * getLoyaltyConfig().rate));
+          if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
           if (hint) hint.textContent = "";
           if (group) group.classList.remove("is-missing");
         });
@@ -1002,7 +1005,7 @@
           ? '<div class="quiz-rec-points"><span class="alt-points-badge"><span aria-hidden="true">' +
             attrEsc(loyalty.emoji) +
             '</span> Earn <span class="pts-val">' +
-            Math.floor(recPrice * loyalty.rate) +
+            calcPts(recPrice, 1, loyalty) +
             "</span> " +
             attrEsc(loyalty.name) +
             "</span></div>"

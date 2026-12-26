@@ -8484,8 +8484,13 @@ dialog.restock-alert-modal {
 
 .pdp-price-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.75rem;
+}
+
+.pdp-price-row .alt-points-badge {
+  margin-top: 0;
 }
 
 .pdp-price {

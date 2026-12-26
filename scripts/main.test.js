@@ -3049,6 +3049,82 @@ assert(
   "sticky add button still carries the base price after switching back"
 );
 
+// PDP Alt-Points badge updates on variant and #pdpQty changes
+(function testPdpPointsBadgeUpdates() {
+  const prevGetById = mockDocument.getElementById;
+  const prevQs = mockDocument.querySelector;
+  const prevQsa = mockDocument.querySelectorAll;
+  const prevContent = mockWindow.YL_CONTENT;
+  try {
+    const pdpLayoutEl = createMockElement("article");
+    const pdpBadgeEl = createMockElement("span");
+    const pdpPtsValEl = createMockElement("span");
+    pdpPtsValEl.textContent = "13";
+    pdpBadgeEl.querySelector = (sel) => (sel === ".pts-val" ? pdpPtsValEl : null);
+    const pdpQtyEl = createMockElement("input");
+    pdpQtyEl.id = "pdpQty";
+    pdpQtyEl.value = "1";
+    pdpQtyEl.setAttribute("max", "10");
+
+    mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 1 } };
+    mockDocument.getElementById = (id) => {
+      if (id === "pdpQty") return pdpQtyEl;
+      if (id === "pdpAddToCart") return testMainAddBtn;
+      return prevGetById(id);
+    };
+    mockDocument.querySelector = (sel) => {
+      if (sel === ".pdp-price-row .alt-points-badge") return pdpBadgeEl;
+      if (sel === ".pdp-layout") return pdpLayoutEl;
+      return prevQs(sel);
+    };
+    mockDocument.querySelectorAll = (sel) => {
+      if (sel === ".pdp-qty-btn[data-qty-step]") return [];
+      return prevQsa(sel);
+    };
+
+    // Variant change to 4oz ($19.99) updates badge to 19
+    testStickyVariantSelect.selectedIndex = 1;
+    testStickyVariantSelect.value = "4oz";
+    if (testStickyVariantSelect._listeners["change"]) {
+      testStickyVariantSelect._listeners["change"].forEach((fn) => fn());
+    }
+    eq(pdpPtsValEl.textContent, "19", "PDP variant change to $19.99 updates .pts-val to 19");
+
+    // Wire #pdpQty via initPdpEnhancements and change qty to 3 -> Math.floor(19.99 * 3) = 59
+    if (typeof main.initPdpEnhancements === "function") {
+      main.initPdpEnhancements();
+      pdpQtyEl.value = "3";
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      eq(pdpPtsValEl.textContent, "59", "PDP #pdpQty change to 3 at $19.99 updates .pts-val to 59");
+
+      // Custom rate 2 -> Math.floor(Math.floor(19.99 * 3) * 2) = 118
+      mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 2 } };
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      eq(
+        pdpPtsValEl.textContent,
+        "118",
+        "PDP #pdpQty change multiplies floored total by custom loyalty rate"
+      );
+
+      // Disabled loyalty hides the PDP badge
+      mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: false } };
+      if (pdpQtyEl._listeners["change"]) {
+        pdpQtyEl._listeners["change"].forEach((fn) => fn());
+      }
+      assert(pdpBadgeEl.hidden === true, "PDP .alt-points-badge hides when loyalty is disabled");
+    }
+  } finally {
+    mockDocument.getElementById = prevGetById;
+    mockDocument.querySelector = prevQs;
+    mockDocument.querySelectorAll = prevQsa;
+    mockWindow.YL_CONTENT = prevContent;
+  }
+})();
+
 // Gift card PDP: sticky bar links to #giftCardConfigurator and observes it with threshold: 0
 const gcStickyBarEl = createMockElement("div");
 gcStickyBarEl.id = "pdpStickyBar";
