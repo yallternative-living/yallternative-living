@@ -744,6 +744,24 @@
   }
 
   /**
+   * Resolves the configured loyalty points plural name from storefront-utils.
+   *
+   * @return {string} Normalized points name, falling back to "Alt-Points".
+   */
+  function getLoyaltyPointsName() {
+    var utils =
+      typeof window !== "undefined" && window.YL_UTILS
+        ? window.YL_UTILS
+        : typeof require === "function"
+          ? require("./storefront-utils.js")
+          : null;
+    var cfg =
+      utils && typeof utils.getLoyaltyConfig === "function" ? utils.getLoyaltyConfig() : null;
+    var name = cfg && typeof cfg.name === "string" ? cfg.name.trim() : "";
+    return name || "Alt-Points";
+  }
+
+  /**
    * Renders the loyalty points balance card for the order history view.
    *
    * @param {!Object} loyalty Loyalty account data containing balance and reward thresholds.
@@ -752,11 +770,12 @@
   function renderLoyalty(loyalty) {
     var box = el("div", "orders-loyalty");
     var points = Number(loyalty.balance) || 0;
+    var name = getLoyaltyPointsName();
     box.appendChild(
       el(
         "p",
         "orders-loyalty-balance",
-        tr("orders.points", { points: points }, "Alt-Points balance: " + points)
+        tr("orders.points", { name: name, points: points }, name + " balance: " + points)
       )
     );
     var toGo = Number(loyalty.pointsToReward);
@@ -3482,6 +3501,7 @@
   /* Exposed for single-order lookup (assets/js/order-status.js) and test harnesses. */
   window.YL_ORDERS_PAGE = {
     cartLinesFor: cartLinesFor,
+    renderLoyalty: renderLoyalty,
     renderOrder: renderOrder,
     renderOrders: renderOrders,
     shortOrderRef: shortOrderRef,

@@ -42,6 +42,7 @@ console.log("Running markdown.js unit tests...\n");
 /* 1. Module shape: both entry points exist. */
 assert(typeof md.parseMarkdown === "function", "module exports parseMarkdown");
 assert(typeof md.renderMarkdown === "function", "module exports renderMarkdown");
+assert(typeof md.markdownToPlainText === "function", "module exports markdownToPlainText");
 assert(typeof md.escapeHtml === "function", "module exports escapeHtml");
 assert(typeof md.safeLinkUrl === "function", "module exports safeLinkUrl");
 
@@ -61,10 +62,19 @@ assert(typeof md.safeLinkUrl === "function", "module exports safeLinkUrl");
     browserMd && typeof browserMd.renderMarkdown === "function",
     "as a <script>, publishes window.YL_MARKDOWN.renderMarkdown"
   );
+  assert(
+    browserMd && typeof browserMd.markdownToPlainText === "function",
+    "as a <script>, publishes window.YL_MARKDOWN.markdownToPlainText"
+  );
   eq(
     browserMd && browserMd.renderMarkdown("**a** [b](https://x.test)\n\n- c"),
     md.renderMarkdown("**a** [b](https://x.test)\n\n- c"),
     "the browser global and the Node export render identically"
+  );
+  eq(
+    browserMd && browserMd.markdownToPlainText("**a** [b](https://x.test)\n\n- c"),
+    md.markdownToPlainText("**a** [b](https://x.test)\n\n- c"),
+    "the browser global and the Node export produce identical plain text"
   );
 })();
 
@@ -276,6 +286,30 @@ eq(
       '"' + post.title + '" renders no <script>'
     );
   });
+})();
+
+/* 7. Plain-text conversion: strips Markdown formatting and link URLs for
+   FAQPage JSON-LD and site search index entries. */
+(function plainText() {
+  eq(md.markdownToPlainText(null), "", "markdownToPlainText(null) is empty");
+  eq(md.markdownToPlainText(""), "", "markdownToPlainText('') is empty");
+  eq(
+    md.markdownToPlainText("Plain sentence with no formatting."),
+    "Plain sentence with no formatting.",
+    "markdownToPlainText preserves plain text"
+  );
+  eq(
+    md.markdownToPlainText(
+      "Orders ship **fast** and _free_ over $40.\n\n- Visit [Your Orders](orders.html)\n- Or **email** us\n\n1. First step\n2. Second step\n\n## Note\n\n***\n\nClick [here](javascript:alert(1)) safely."
+    ),
+    "Orders ship fast and free over $40. Visit Your Orders Or email us First step Second step Note Click here safely.",
+    "markdownToPlainText strips emphasis, lists, headings, dividers, and safe/unsafe link URLs"
+  );
+  eq(
+    md.markdownToPlainText("See [**Shipping & Returns**](policies.html) for details."),
+    "See Shipping & Returns for details.",
+    "markdownToPlainText strips nested emphasis inside link labels"
+  );
 })();
 
 console.log(`\nmarkdown.test.js: ${passed} passed, ${failed} failed`);

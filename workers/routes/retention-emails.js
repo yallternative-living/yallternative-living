@@ -62,7 +62,12 @@ import {
 } from "./email-shell.js";
 import { alertOwner } from "./alerts.js";
 import { createPromotionCode } from "./stripe.js";
-import { loadPointsPerDollar, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import {
+  loadPointsPerDollar,
+  loadProductIndex,
+  loadSiteSettings,
+  normalizeLoyaltyConfig
+} from "../state/site-data.js";
 import { balance, credit, debit } from "../state/loyalty.js";
 import { signToken } from "../state/magic-link.js";
 import { getOrderLineItems, hasOrders } from "../state/orders.js";
@@ -333,16 +338,18 @@ export function shopDateParts(now = Date.now()) {
  * Omitted entirely when no token could be minted -- a dead link is worse than
  * no link.
  */
-function pointsLine(pointsUrl) {
-  if (!pointsUrl) return "";
+function pointsLine(pointsUrl, loyaltyConfig) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  if (!pointsUrl || !loyalty.enabled) return "";
   return emailP(
-    `Curious what your Alt-Points are up to? ${emailLink(pointsUrl, "Check your balance")}.`,
+    `Curious what your ${escapeHtml(loyalty.name)} are up to? ${emailLink(pointsUrl, "Check your balance")}.`,
     { muted: true }
   );
 }
 
-function pointsLineText(pointsUrl) {
-  return pointsUrl ? `Check your Alt-Points balance: ${pointsUrl}\n` : "";
+function pointsLineText(pointsUrl, loyaltyConfig) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  return pointsUrl && loyalty.enabled ? `Check your ${loyalty.name} balance: ${pointsUrl}\n` : "";
 }
 
 /** Fallback intros when the matching `site.automations.*` CMS field is blank. */
@@ -359,7 +366,7 @@ export const DEFAULT_REPLENISHMENT_INTRO =
  * The copy comes from `usageGuide` in products.json -- the same object the
  * product page renders -- so the email cannot drift from the label.
  */
-export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
+export function usageGuideEmail(products, siteOrigin, pointsUrl, intro, loyaltyConfig) {
   const named = products.filter((p) => p && p.usageGuide);
   const lead = named[0] || products[0] || { name: "order", id: "" };
   const customIntro = typeof intro === "string" ? intro.trim() : "";
@@ -389,7 +396,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
     emailP(escapeHtml(customIntro || DEFAULT_USAGE_GUIDE_INTRO)) +
     sections +
     renderEmailButton(`${siteOrigin}/faq.html`, "More answers") +
-    pointsLine(pointsUrl) +
+    pointsLine(pointsUrl, loyaltyConfig) +
     emailP("Questions about anything in this box? Just hit reply — a real person reads it.", {
       muted: true,
       margin: "0"
@@ -416,7 +423,7 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro) {
       })
       .join("\n") +
     `\nMore answers: ${siteOrigin}/faq.html\n` +
-    pointsLineText(pointsUrl) +
+    pointsLineText(pointsUrl, loyaltyConfig) +
     "Questions? Just hit reply — a real person reads it.";
 
   return { subject: `How to get the most out of your ${lead.name}`, html, text };
@@ -720,12 +727,21 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
 }
 
 /** Loyalty payout: the points turned into a code without anyone asking. */
-export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, pointsUrl) {
+export function loyaltyRewardEmail(
+  code,
+  amountCents,
+  pointsSpent,
+  siteOrigin,
+  pointsUrl,
+  loyaltyConfig
+) {
+  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
+  const unit = pointsSpent === 1 ? loyalty.singular : loyalty.name;
   const amount = (amountCents / 100).toFixed(2);
   const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const bodyHtml =
     emailP(
-      `That&#39;s ${escapeHtml(String(pointsSpent))} Alt-Points cashed in. No account to log into, no balance to babysit — we did it for you.`
+      `That&#39;s ${escapeHtml(String(pointsSpent))} ${escapeHtml(unit)} cashed in. No account to log into, no balance to babysit — we did it for you.`
     ) +
     renderCodeWell({
       label: "Your reward code",
@@ -733,7 +749,7 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       subline: "One use, yours only, good for 30 days."
     }) +
     renderEmailButton(shopUrl, "Spend it") +
-    pointsLine(pointsUrl) +
+    pointsLine(pointsUrl, loyalty) +
     emailP(
       "Tap the button above to apply it automatically. Points keep adding up from here; the next code turns up on its own.",
       {
@@ -742,15 +758,15 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
       }
     );
   const html = renderEmailShell({
-    preheader: `Your ${pointsSpent} Alt-Points turned into $${amount} off.`,
+    preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
     heading: `You just earned $${amount} off`,
     bodyHtml
   });
   const text =
-    `You just earned $${amount} off — ${pointsSpent} Alt-Points cashed in.\n\n` +
+    `You just earned $${amount} off — ${pointsSpent} ${unit} cashed in.\n\n` +
     `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n` +
-    pointsLineText(pointsUrl);
-  return { subject: `Your Alt-Points just turned into $${amount} off`, html, text };
+    pointsLineText(pointsUrl, loyalty);
+  return { subject: `Your ${loyalty.name} just turned into $${amount} off`, html, text };
 }
 
 /* -------------------------------------------------------------- the sender */
@@ -1050,17 +1066,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};
 
+  const loyalty = normalizeLoyaltyConfig(site);
+
   if (row.kind === "usage-guide") {
     // Savanna's switch, read here rather than at enqueue time so turning it off
     // stops the guides already queued behind it.
     if (!usageGuideEnabled(site)) return null;
     if (!products.some((p) => p && p.usageGuide)) return null;
-    const loyaltyOn = site && site.enableLoyaltyPoints === true;
     return usageGuideEmail(
       products,
       config.siteOrigin,
-      loyaltyOn ? await pointsUrlFor(config, row.email) : null,
-      automations.usageGuideIntro
+      loyalty.enabled ? await pointsUrlFor(config, row.email) : null,
+      automations.usageGuideIntro,
+      loyalty
     );
   }
   if (row.kind === "review-request") {
@@ -1165,7 +1183,8 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       Number(payload.amountCents) || 500,
       Number(payload.points) || 0,
       config.siteOrigin,
-      await pointsUrlFor(config, row.email)
+      loyalty.enabled ? await pointsUrlFor(config, row.email) : null,
+      loyalty
     );
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);

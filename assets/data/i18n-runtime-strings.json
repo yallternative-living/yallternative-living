@@ -2627,7 +2627,7 @@
     },
     {
       "key": "orders.points",
-      "text": "Alt-Points balance: {points}",
+      "text": "{name} balance: {points}",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.points"
