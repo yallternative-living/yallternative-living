@@ -3368,7 +3368,7 @@ singletons:
                   widget: number,
                   default: 5,
                   value_type: int,
-                  min: 0,
+                  min: 1,
                   max: 100,
                   hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }

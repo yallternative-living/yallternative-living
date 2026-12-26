@@ -2338,15 +2338,24 @@ section("Site FAQ (single source, no duplication)");
     fail("products-data.js CATALOG.faq", "no questions found");
     return;
   }
-  var seenQuestions = {};
+  var seenQuestions = Object.create(null);
   FAQ.forEach(function (item, i) {
     var label = "faq[" + i + "]" + (item.question ? ' "' + item.question + '"' : "");
     var problems = [];
-    if (!item.question || typeof item.question !== "string")
+    if (!item.question || typeof item.question !== "string" || !item.question.trim()) {
       problems.push("missing/invalid question");
-    else if (seenQuestions[item.question]) problems.push("duplicate question");
-    else seenQuestions[item.question] = true;
-    if (!item.answer || typeof item.answer !== "string") problems.push("missing/invalid answer");
+    } else {
+      var trimmedQuestion = item.question.trim();
+      if (item.question !== trimmedQuestion) {
+        problems.push("question has leading or trailing whitespace");
+      }
+      var normKey = trimmedQuestion.toLowerCase();
+      if (seenQuestions[normKey]) problems.push("duplicate question");
+      else seenQuestions[normKey] = true;
+    }
+    if (!item.answer || typeof item.answer !== "string" || !item.answer.trim()) {
+      problems.push("missing/invalid answer");
+    }
     if (!problems.length) ok(label + ": well-formed");
     else fail(label, problems.join("; "));
   });

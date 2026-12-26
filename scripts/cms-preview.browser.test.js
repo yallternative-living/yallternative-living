@@ -424,13 +424,38 @@ async function run() {
         },
         storeConfig: {
           shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
-          categories: [{ id: "soaks", label: "Soaks" }]
+          categories: [{ id: "soaks", label: "Soaks" }],
+          bundles: [
+            {
+              id: "fixture-savings-bundle",
+              name: "Fixture Savings Bundle",
+              price: 40,
+              discountPercent: 10,
+              productIds: ["fixture-salve-a", "fixture-scrub-b", "fixture-spray-c"]
+            }
+          ]
         },
         events: {
           upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
         },
         reviews: {
-          reviews: [{ name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true }]
+          reviews: [
+            { name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true },
+            {
+              name: "Jordan",
+              rating: 5,
+              text: "Fast shipping and smells incredible!",
+              verifiedBuyer: false,
+              orderRef: "ORD-2026-001"
+            },
+            {
+              name: "Alex",
+              rating: 4,
+              text: "Picked up at the market.",
+              verifiedBuyer: false,
+              orderRef: "   "
+            }
+          ]
         },
         content: {
           site: { announcement: { enabled: true, text: "Free shipping $40+" } },
@@ -445,33 +470,108 @@ async function run() {
         }
       };
 
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const collectText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join(" ");
+        return getChildren(node).map(collectText).join(" ");
+      };
+      const findCards = (node, acc = []) => {
+        if (!node || typeof node !== "object") return acc;
+        if (Array.isArray(node)) {
+          node.forEach((n) => findCards(n, acc));
+          return acc;
+        }
+        const cls = (node.props && node.props.className) || "";
+        if (typeof cls === "string" && cls.split(/\s+/).includes("cms-review-card")) {
+          acc.push(node);
+        }
+        getChildren(node).forEach((child) => findCards(child, acc));
+        return acc;
+      };
+      const checkReviewsTree = (tree) => {
+        const cards = findCards(tree);
+        const cardTexts = cards.map(collectText);
+        const fullText = collectText(tree);
+        return (
+          cards.length === 3 &&
+          cardTexts[0].includes("Verified Buyer") &&
+          cardTexts[1].includes("Verified Buyer") &&
+          !cardTexts[2].includes("Verified Buyer") &&
+          !fullText.includes("ORD-2026-001")
+        );
+      };
+      const extractTreeText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(extractTreeText).join("");
+        if (node && node.props && node.props.children !== undefined) {
+          return extractTreeText(node.props.children);
+        }
+        return "";
+      };
+
       const results = {};
+      let storeConfigBundleText = "";
       for (const [key, data] of Object.entries(samples)) {
+        if (key === "storeConfig") {
+          previews.setCatalogData({
+            products: [
+              { id: "fixture-salve-a", name: "Fixture Salve", price: 18 },
+              { id: "fixture-scrub-b", name: "Fixture Scrub", price: 14 },
+              { id: "fixture-spray-c", name: "Fixture Spray", price: 12 }
+            ]
+          });
+        }
         const Comp = previews[key];
         const inst = new Comp({ entry: { data } });
         if (typeof inst.componentDidMount === "function") inst.componentDidMount();
         const darkTree = inst.render();
+        if (key === "storeConfig") {
+          storeConfigBundleText = extractTreeText(darkTree);
+        }
         inst.state = Object.assign({}, inst.state, { previewTheme: "light" });
         const lightTree = inst.render();
         if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
         results[key] = {
-          darkOk: Boolean(
-            darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
-          ),
-          lightOk: Boolean(
-            lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
-          )
+          darkOk:
+            Boolean(
+              darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(darkTree)),
+          lightOk:
+            Boolean(
+              lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(lightTree))
         };
       }
-      return results;
+      return { results, storeConfigBundleText };
     });
-    const failedTemplates = Object.entries(previewRenderCheck).filter(
+    const failedTemplates = Object.entries(previewRenderCheck.results).filter(
       ([, r]) => !r.darkOk || !r.lightOk
     );
     if (failedTemplates.length > 0) {
       throw new Error(`Preview template render check failed: ${JSON.stringify(failedTemplates)}`);
     }
-    console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
+    if (
+      !previewRenderCheck.storeConfigBundleText.includes("$40.00") ||
+      !previewRenderCheck.storeConfigBundleText.includes("Save 9%") ||
+      previewRenderCheck.storeConfigBundleText.includes("Save 10%")
+    ) {
+      throw new Error(
+        `StoreConfigPreview bundle savings mismatch in browser preview: ${previewRenderCheck.storeConfigBundleText}`
+      );
+    }
+    console.log(
+      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings)"
+    );
 
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
     // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes

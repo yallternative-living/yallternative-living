@@ -43,6 +43,7 @@
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
   var REVIEW_PROMPT_REPLACEMENT =
     "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
+  var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
   var USER_STORAGE_KEY = "sveltia-cms.user";
   var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
@@ -248,6 +249,180 @@
     if (dismissed && typeof schedulePostSaveRefresh === "function") {
       publishState.saveTriggered = true;
       schedulePostSaveRefresh();
+    }
+    return dismissed;
+  }
+
+  function focusValidationBanner(banner) {
+    if (!banner || banner.hidden) return false;
+    if (
+      typeof banner.setAttribute === "function" &&
+      (typeof banner.hasAttribute !== "function" || !banner.hasAttribute("tabindex"))
+    ) {
+      banner.setAttribute("tabindex", "-1");
+    }
+    if (typeof banner.scrollIntoView === "function") {
+      try {
+        banner.scrollIntoView({ block: "nearest", behavior: "auto" });
+      } catch {
+        try {
+          banner.scrollIntoView();
+        } catch {
+          // Ignore scroll failures in constrained environments.
+        }
+      }
+    }
+    if (typeof banner.focus === "function") {
+      try {
+        banner.focus({ preventScroll: true });
+      } catch {
+        try {
+          banner.focus();
+        } catch {
+          // Ignore focus failures in constrained environments.
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  var postDismissFocusGuardCleanup = null;
+
+  function armPostDismissBannerFocusGuard(banner) {
+    if (typeof postDismissFocusGuardCleanup === "function") {
+      postDismissFocusGuardCleanup();
+      postDismissFocusGuardCleanup = null;
+    }
+    if (
+      !banner ||
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function"
+    ) {
+      return;
+    }
+    var timer = null;
+    function disarm() {
+      if (timer !== null && typeof clearTimeout === "function") {
+        clearTimeout(timer);
+        timer = null;
+      }
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("pointerdown", disarm, true);
+      document.removeEventListener("keydown", disarm, true);
+      if (postDismissFocusGuardCleanup === disarm) {
+        postDismissFocusGuardCleanup = null;
+      }
+    }
+    function onFocusIn(event) {
+      var target = event && event.target;
+      if (!preSaveBannerState.active || banner.hidden) {
+        disarm();
+        return;
+      }
+      if (
+        target === banner ||
+        (typeof banner.contains === "function" && target && banner.contains(target))
+      ) {
+        return;
+      }
+      disarm();
+      focusValidationBanner(banner);
+    }
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("pointerdown", disarm, true);
+    document.addEventListener("keydown", disarm, true);
+    if (typeof setTimeout === "function") {
+      timer = setTimeout(disarm, 1000);
+    }
+    postDismissFocusGuardCleanup = disarm;
+  }
+
+  /**
+   * Auto-dismiss Sveltia's generic save-failure modal when our own preSave
+   * validator intentionally threw to abort the save and already rendered
+   * #cms-validation-banner.
+   *
+   * Double-gated on both `preSaveBannerState.suppressErrorDialog === true` and
+   * the deterministic `PRE_SAVE_BLOCKED_PREFIX` sentinel inside the open
+   * dialog so Delete Entry, Discard Changes, and genuine backend/network/auth
+   * save errors are never suppressed.
+   */
+  function dismissPreSaveErrorDialog(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return false;
+    var dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
+    var dismissed = false;
+    var hasOpenDialog = false;
+    for (var i = 0; i < dialogs.length; i++) {
+      var dlg = dialogs[i];
+      var isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
+      var isOpen = isNativeDialog
+        ? Boolean(dlg.open || dlg.hasAttribute("open"))
+        : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
+      if (!isOpen) {
+        if (dlg.dataset && dlg.dataset.ylPreSaveErrorDismissed) {
+          delete dlg.dataset.ylPreSaveErrorDismissed;
+        }
+        if (dlg.style && dlg.style.visibility === "hidden") {
+          dlg.style.visibility = "";
+        }
+        continue;
+      }
+      hasOpenDialog = true;
+      if (!preSaveBannerState.suppressErrorDialog) continue;
+      if (dlg.id === "unsaved-guard-dialog") continue;
+      var text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+      if (text.indexOf(PRE_SAVE_BLOCKED_PREFIX) === -1) continue;
+      if (dlg.dataset && dlg.dataset.ylPreSaveErrorDismissed === "1") continue;
+      var buttons = dlg.querySelectorAll("button");
+      var okBtn = null;
+      for (var b = 0; b < buttons.length; b++) {
+        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+        if (btnText === "OK") {
+          okBtn = buttons[b];
+          break;
+        }
+      }
+      if (!okBtn) continue;
+      if (dlg.dataset) dlg.dataset.ylPreSaveErrorDismissed = "1";
+      if (dlg.style) dlg.style.visibility = "hidden";
+      preSaveBannerState.suppressErrorDialog = false;
+      preSaveBannerState.pendingBannerFocus = true;
+      okBtn.click();
+      dismissed = true;
+      var stillOpenAfterClick = isNativeDialog
+        ? Boolean(dlg.open || dlg.hasAttribute("open"))
+        : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
+      if (!stillOpenAfterClick) {
+        hasOpenDialog = false;
+      }
+    }
+    if (dismissed || (preSaveBannerState.pendingBannerFocus && !hasOpenDialog)) {
+      var banner =
+        (typeof scope.getElementById === "function"
+          ? scope.getElementById("cms-validation-banner")
+          : null) ||
+        (typeof scope.querySelector === "function"
+          ? scope.querySelector("#cms-validation-banner")
+          : null) ||
+        (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
+      if (!hasOpenDialog) {
+        preSaveBannerState.pendingBannerFocus = false;
+      }
+      if (banner && preSaveBannerState.active && !banner.hidden) {
+        focusValidationBanner(banner);
+        if (dismissed) {
+          armPostDismissBannerFocusGuard(banner);
+        }
+        if (!hasOpenDialog && typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(function () {
+            if (preSaveBannerState.active && !banner.hidden) {
+              focusValidationBanner(banner);
+            }
+          });
+        }
+      }
     }
     return dismissed;
   }
@@ -1837,6 +2012,7 @@
   var pendingSaveAndLeave = null;
   var trackedEditorHash = "";
   var trackedEditorDirty = false;
+  var newEntryUserEdited = false;
 
   function getCurrentRouteHash() {
     return typeof location !== "undefined" && typeof location.hash === "string"
@@ -1847,6 +2023,101 @@
   function isEntryEditorRoute(hash) {
     var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     return /^#\/collections\/.+\/(?:entries\/.+|new)(?:$|\?)/.test(h);
+  }
+
+  function isNewEntryEditorRoute(hash) {
+    var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    return /^#\/collections\/[^/?#]+\/new(?:$|\?)/.test(h);
+  }
+
+  function recordNewEntryUserEdit(hash) {
+    var routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (!isNewEntryEditorRoute(routeHash)) return false;
+    if (trackedEditorHash && trackedEditorHash !== routeHash) {
+      trackedEditorHash = routeHash;
+    }
+    newEntryUserEdited = true;
+    return true;
+  }
+
+  function resolveElementTarget(target) {
+    if (!target) return null;
+    if (target.nodeType === 3) return target.parentElement || null;
+    return target;
+  }
+
+  function isIgnoredGuardChrome(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(
+      el.closest("#unsaved-guard-dialog, #fulfillment-workspace, .admin-shortcuts, #publish-now-bar")
+    );
+  }
+
+  function isNewEntryEditClickTarget(target) {
+    var el = resolveElementTarget(target);
+    if (!el || typeof el.closest !== "function") return false;
+    if (isIgnoredGuardChrome(el)) return false;
+
+    var interactiveControl = el.closest(
+      '[role="switch"], [role="checkbox"], [role="radio"], [role="option"]'
+    );
+    if (interactiveControl) {
+      var controlToolbar =
+        typeof interactiveControl.closest === "function"
+          ? interactiveControl.closest('[role="toolbar"]')
+          : null;
+      if (
+        controlToolbar &&
+        typeof controlToolbar.querySelector === "function" &&
+        controlToolbar.querySelector('button[aria-label="Cancel Editing"]')
+      ) {
+        return false;
+      }
+      return true;
+    }
+
+    var btn = el.closest("button");
+    if (!btn) return false;
+    if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") return false;
+    var ariaLabel =
+      typeof btn.getAttribute === "function" ? String(btn.getAttribute("aria-label") || "").trim() : "";
+    if (
+      ariaLabel === "Cancel Editing" ||
+      ariaLabel === "Preview" ||
+      ariaLabel === "Show Editor Options" ||
+      ariaLabel === "Show Content Options" ||
+      ariaLabel === "Expand" ||
+      ariaLabel === "Collapse"
+    ) {
+      return false;
+    }
+    var btnText = (btn.textContent || "").replace(ISOLATE, "").trim();
+    if (btnText === "Save") return false;
+    if (
+      typeof btn.closest === "function" &&
+      btn.closest('[role="toolbar"][aria-label="Global"], [role="toolbar"][aria-label="Secondary"]')
+    ) {
+      return false;
+    }
+    var toolbar = typeof btn.closest === "function" ? btn.closest('[role="toolbar"]') : null;
+    if (
+      toolbar &&
+      typeof toolbar.querySelector === "function" &&
+      toolbar.querySelector('button[aria-label="Cancel Editing"]')
+    ) {
+      return false;
+    }
+    if (
+      typeof btn.closest === "function" &&
+      btn.closest(
+        '[data-key-path], .field, section.field, .field-wrapper, .list-wrapper, [role="group"]'
+      )
+    ) {
+      return true;
+    }
+    return /^(?:Increase|Decrease|Add|Remove|Delete|Clear|Choose|Select|Upload|Replace|Move Up|Move Down|Duplicate)\b/i.test(
+      ariaLabel
+    );
   }
 
   function findEditorSaveButton(root) {
@@ -1878,7 +2149,9 @@
   }
 
   function hasUnsavedEditorChanges(root, hash) {
-    if (!isEntryEditorRoute(hash)) return false;
+    var routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (!isEntryEditorRoute(routeHash)) return false;
+    if (isNewEntryEditorRoute(routeHash) && !newEntryUserEdited) return false;
     return isSaveButtonDirty(findEditorSaveButton(root));
   }
 
@@ -1952,16 +2225,22 @@
   function syncTrackedEditorState(hash, root) {
     var currentHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     if (isEntryEditorRoute(currentHash)) {
+      if (trackedEditorHash && trackedEditorHash !== currentHash) {
+        newEntryUserEdited = false;
+      }
       trackedEditorHash = currentHash;
       var saveBtn = findEditorSaveButton(root);
       if (saveBtn) {
-        trackedEditorDirty = isSaveButtonDirty(saveBtn);
+        trackedEditorDirty =
+          (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) &&
+          isSaveButtonDirty(saveBtn);
       } else {
         trackedEditorDirty = false;
       }
     } else {
       trackedEditorHash = "";
       trackedEditorDirty = false;
+      newEntryUserEdited = false;
     }
     return {
       editorHash: trackedEditorHash,
@@ -1974,6 +2253,7 @@
     var destination = typeof nextHash === "string" ? nextHash.trim() : getCurrentRouteHash();
     if (!trackedEditorHash || !isEntryEditorRoute(trackedEditorHash)) return false;
     if (destination === trackedEditorHash) return false;
+    if (isNewEntryEditorRoute(trackedEditorHash) && !newEntryUserEdited) return false;
     var saveBtn = findEditorSaveButton(root);
     if (saveBtn) {
       return isSaveButtonDirty(saveBtn);
@@ -1991,6 +2271,7 @@
       armHashNavBypass(true);
       trackedEditorHash = isEntryEditorRoute(normalized.hash) ? normalized.hash : "";
       trackedEditorDirty = false;
+      newEntryUserEdited = false;
       if (typeof opts.navigateHash === "function") {
         opts.navigateHash(normalized.hash);
       } else if (typeof window !== "undefined" && window.location) {
@@ -2001,6 +2282,8 @@
 
     var targetBack = normalized.button || findEditorBackButton(opts.root);
     if (!targetBack || typeof targetBack.click !== "function") return false;
+    trackedEditorDirty = false;
+    newEntryUserEdited = false;
     armHashNavBypass(false);
     bypassUnsavedGuard = true;
     try {
@@ -2085,7 +2368,8 @@
       pendingExit: pendingExit,
       pendingSaveAndLeave: pendingSaveAndLeave,
       trackedEditorHash: trackedEditorHash,
-      trackedEditorDirty: trackedEditorDirty
+      trackedEditorDirty: trackedEditorDirty,
+      newEntryUserEdited: newEntryUserEdited
     };
   }
 
@@ -2106,6 +2390,7 @@
     pendingExit = null;
     trackedEditorHash = "";
     trackedEditorDirty = false;
+    newEntryUserEdited = false;
   }
 
   function closeUnsavedGuardDialog() {
@@ -2184,10 +2469,11 @@
     });
 
     function onEditorActivity(ev) {
-      var target = ev && ev.target;
-      if (target && typeof target.closest === "function" && target.closest("#unsaved-guard-dialog")) {
+      var target = resolveElementTarget(ev && ev.target);
+      if (isIgnoredGuardChrome(target)) {
         return;
       }
+      recordNewEntryUserEdit();
       if (pendingSaveAndLeave) {
         clearPendingSaveAndLeave();
       }
@@ -2196,11 +2482,21 @@
 
     document.addEventListener("input", onEditorActivity, true);
     document.addEventListener("change", onEditorActivity, true);
+    document.addEventListener("paste", onEditorActivity, true);
+    document.addEventListener("cut", onEditorActivity, true);
     document.addEventListener(
       "click",
       function (ev) {
-        if (triggeringSaveAndLeave || !pendingSaveAndLeave) return;
+        if (triggeringSaveAndLeave) return;
         var target = ev && ev.target;
+        if (isNewEntryEditorRoute() && isNewEntryEditClickTarget(target)) {
+          recordNewEntryUserEdit();
+          if (pendingSaveAndLeave) {
+            clearPendingSaveAndLeave();
+          }
+          syncTrackedEditorState();
+        }
+        if (!pendingSaveAndLeave) return;
         var btn = target && typeof target.closest === "function" ? target.closest("button") : null;
         if (!btn || (typeof btn.closest === "function" && btn.closest("#unsaved-guard-dialog"))) {
           return;
@@ -2828,7 +3124,8 @@
 
   var preSaveBannerState = {
     active: false,
-    route: ""
+    route: "",
+    suppressErrorDialog: false
   };
 
   function getValidationRules() {
@@ -3822,6 +4119,7 @@
       dismissBtn.setAttribute("aria-label", "Dismiss validation message");
       dismissBtn.addEventListener("click", function () {
         preSaveBannerState.active = false;
+        preSaveBannerState.suppressErrorDialog = false;
         renderValidationBanner(banner, []);
       });
       header.appendChild(dismissBtn);
@@ -3865,6 +4163,7 @@
   function clearPreSaveBannerOnEdit() {
     if (!preSaveBannerState.active) return;
     preSaveBannerState.active = false;
+    preSaveBannerState.suppressErrorDialog = false;
     syncVariantValidationBanner();
   }
 
@@ -3876,6 +4175,7 @@
     if (preSaveBannerState.active) {
       if (preSaveBannerState.route === currentHash) return;
       preSaveBannerState.active = false;
+      preSaveBannerState.suppressErrorDialog = false;
     }
     var warning = inspectProductVariantInputs(document);
     if (warning) {
@@ -3898,6 +4198,7 @@
   }
 
   function rename() {
+    dismissPreSaveErrorDialog();
     dismissSendForReviewDialog();
     syncFulfillmentLink();
     syncVariantValidationBanner();
@@ -3950,8 +4251,9 @@
 
   var scheduled = false;
   function schedule() {
-    /* Dismiss synchronously before the next paint so the review prompt never
-       flashes when Sveltia opens it after Save. */
+    /* Dismiss synchronously before the next paint so neither the pre-save
+       error modal nor the review prompt flashes when Sveltia opens it. */
+    dismissPreSaveErrorDialog();
     dismissSendForReviewDialog();
     if (scheduled) return;
     scheduled = true;
@@ -4336,17 +4638,21 @@
       if (banner) {
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
+        preSaveBannerState.suppressErrorDialog = true;
         renderValidationBanner(banner, result.errors, { dismissible: true });
+        focusValidationBanner(banner);
       }
       var summary = result.errors
         .map(function (err) {
           return (err.field ? err.field + ": " : "") + err.message;
         })
         .join(" | ");
-      var error = new Error("Save blocked — " + summary);
+      var error = new Error(PRE_SAVE_BLOCKED_PREFIX + summary);
       error.validationIssues = result.errors;
       throw error;
     }
+
+    preSaveBannerState.suppressErrorDialog = false;
 
     if (result.warnings && result.warnings.length > 0) {
       if (banner) {
@@ -4631,6 +4937,10 @@
       renameJargon: renameJargon,
       applyHelpfulTooltips: applyHelpfulTooltips,
       dismissSendForReviewDialog: dismissSendForReviewDialog,
+      dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
+      focusValidationBanner: focusValidationBanner,
+      preSaveBannerState: preSaveBannerState,
+      PRE_SAVE_BLOCKED_PREFIX: PRE_SAVE_BLOCKED_PREFIX,
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
       syncFulfillmentLink: syncFulfillmentLink,
@@ -4638,6 +4948,9 @@
       syncKeyboardOffset: syncKeyboardOffset,
       initKeyboardOffsetListener: initKeyboardOffsetListener,
       isEntryEditorRoute: isEntryEditorRoute,
+      isNewEntryEditorRoute: isNewEntryEditorRoute,
+      recordNewEntryUserEdit: recordNewEntryUserEdit,
+      isNewEntryEditClickTarget: isNewEntryEditClickTarget,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,

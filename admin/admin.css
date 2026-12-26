@@ -2338,6 +2338,82 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     justify-content: center;
   }
 
+  /* Checkboxes & Radios: enlarge hit target to 44x44px while keeping the 20x20px
+     visual box / ring centered and undistorted (same pattern as button[role="switch"]). */
+  .app-shell .sui.checkbox > .inner,
+  .app-shell .sui.radio {
+    align-items: center;
+  }
+
+  .app-shell button[role="checkbox"],
+  .app-shell button[role="radio"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .app-shell .sui.checkbox button[role="checkbox"],
+  .app-shell .sui.radio button[role="radio"] {
+    position: relative;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    flex-shrink: 0;
+  }
+
+  .app-shell .sui.checkbox button[role="checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border: 1px solid var(--sui-checkbox-border-color, var(--sui-control-border-color, #94999e));
+    background: var(--sui-checkbox-background-color, var(--sui-textbox-background-color, transparent));
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  .app-shell .sui.checkbox button[role="checkbox"][aria-checked="true"]::before,
+  .app-shell .sui.checkbox button[role="checkbox"][aria-checked="mixed"]::before {
+    border-color: var(--sui-primary-accent-color, #1466b8);
+    background: var(--sui-primary-accent-color, #1466b8);
+  }
+
+  .app-shell .sui.checkbox button[role="checkbox"] > .sui.icon {
+    position: relative;
+    z-index: 1;
+  }
+
+  .app-shell .sui.radio button[role="radio"]::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid var(--sui-checkbox-border-color, var(--sui-control-border-color, #94999e));
+    background: var(--sui-checkbox-background-color, var(--sui-textbox-background-color, transparent));
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  .app-shell .sui.radio button[role="radio"][aria-checked="true"]::after {
+    border-color: var(--sui-primary-accent-color, #1466b8);
+  }
+
+  .app-shell .sui.radio button[role="radio"]::before {
+    position: relative;
+    z-index: 1;
+  }
+
   /* Number steppers: unwrap stacked 18x14 absolute buttons into side-by-side 44x44
      stepper buttons next to a flexible full-width 16px spinbutton input. */
   .app-shell .number-input:has(button[aria-label="Increase"]),
@@ -2394,10 +2470,20 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     border-radius: var(--sui-control-medium-border-radius, 4px) !important;
   }
 
-  /* Secondary field action buttons */
+  /* Secondary field, list header/footer, image, and date action buttons */
   .app-shell button[aria-label="Show Field Options"],
   .app-shell button[aria-label="Replace Image"],
+  .app-shell button[aria-label="Remove Image"],
   .app-shell button[aria-label="Paste Item"],
+  .app-shell button[aria-label="Reorder Item"],
+  .app-shell button[aria-label="Move Up"],
+  .app-shell button[aria-label="Move Down"],
+  .app-shell button[aria-label="List Item Options"],
+  .app-shell button[aria-label="Remove"],
+  .app-shell .toolbar.bottom.add button,
+  .app-shell .field-wrapper button[data-label="Today"],
+  .app-shell input[type="date"] + button,
+  .app-shell input[type="datetime-local"] + button,
   .app-shell .actions > button,
   .app-shell .buttons > button {
     min-width: 44px !important;
@@ -2405,15 +2491,34 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     height: auto !important;
   }
 
-  /* Allow list item headers, object headers, and field wrappers to grow and wrap
-     so enlarged 44px controls never clip or trigger horizontal overflow at 375px. */
+  /* Allow list item headers, button groups, object headers, and field wrappers to grow
+     and wrap cleanly so enlarged 44px controls fit inside 375px without clipping. */
   .app-shell .header:has(> .start > button[aria-controls]),
+  .app-shell .header:has(> .end > button),
   .app-shell .toolbar.top {
     height: auto !important;
     min-height: 48px !important;
     flex-wrap: wrap;
-    row-gap: 6px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 8px;
     padding-block: 4px;
+  }
+
+  .app-shell .header > .start,
+  .app-shell .header > .center,
+  .app-shell .header > .end {
+    width: auto !important;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell .header > .end {
+    margin-inline-start: auto;
   }
 
   .app-shell section > header,
@@ -2423,6 +2528,51 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     row-gap: 6px;
     max-width: 100%;
     min-width: 0;
+  }
+
+  /* Dropdown options and popup action menus (scoped to .popup so Media Picker grid tiles stay unchanged) */
+  .app-shell dialog.sui.modal.popup [role="option"],
+  .app-shell dialog.sui.modal.popup [role="menuitem"] {
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Media Picker and modal / alert dialog toolbar & footer buttons */
+  .app-shell dialog.sui.modal.dialog .filter-tools button,
+  .app-shell dialog.sui.modal.dialog .footer button,
+  .app-shell dialog[role="alertdialog"] .footer button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Reflow Media Picker header on mobile so the search bar gets a full-width row (> 200px)
+     instead of squeezing beside toolbar buttons. */
+  .app-shell dialog.sui.modal.dialog .nav {
+    height: auto !important;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .app-shell dialog.sui.modal.dialog .filter-tools {
+    flex-wrap: wrap !important;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: auto !important;
+  }
+
+  .app-shell dialog.sui.modal.dialog .filter-tools .search-bar {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    order: -1;
+  }
+
+  .app-shell dialog.sui.modal.dialog .footer,
+  .app-shell dialog[role="alertdialog"] .footer {
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto !important;
   }
 }
 
