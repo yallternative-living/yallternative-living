@@ -9855,7 +9855,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '              <div class="custom-amount-row">\n' +
       '                <div class="custom-amount-input-wrap">\n' +
       '                  <span class="currency-prefix">$</span>\n' +
-      '                  <input type="number" id="customGiftAmount" name="customGiftAmount" aria-label="Custom Gift Card Amount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
+      '                  <input type="number" id="customGiftAmount" name="customGiftAmount" min="10" max="500" value="25" step="1" aria-describedby="customGiftAmountNote">\n' +
       "                </div>\n" +
       '                <p class="muted" id="customGiftAmountNote">Any whole-dollar amount from $10 to $500.</p>\n' +
       "              </div>\n" +
