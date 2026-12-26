@@ -87,7 +87,10 @@ const liveChecks = [
   ["CI workflow parity", docParity.checkCiWorkflowParity],
   ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
   ["Owner alert parity", docParity.checkOwnerAlertParity],
-  ["Development guide parity", docParity.checkDevelopmentGuideParity]
+  ["Development guide parity", docParity.checkDevelopmentGuideParity],
+  ["Project i18n parity", docParity.checkProjectI18nParity],
+  ["Test infra parity", docParity.checkTestInfraParity],
+  ["Accessibility gate doc parity", docParity.checkA11yGateDocParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -507,6 +510,238 @@ test("Development guide parity passes on clean fixture and rejects each retired 
   });
 });
 
+test("Project i18n parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
+  function seedProjectFixture(dir) {
+    ["PROJECT.md", "assets/js/main.js", "faq.html", "reviews.html"].forEach((rel) =>
+      copyRel(dir, rel)
+    );
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: retired claims must fail naming source file, stale token, and PROJECT.md
+  const regressions = [
+    {
+      name: "on-demand English dictionary claim",
+      snippet:
+        "\nKeeping dictionaries separate from the core avoids parsing translation tables on every English page view.\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "avoids parsing translation tables on every English page view"
+    },
+    {
+      name: "two-script injection claim",
+      snippet: "\n- `assets/js/main.js` injects both scripts with `.async = false`.\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "injects both scripts"
+    },
+    {
+      name: "unused data-i18n claim",
+      snippet: "\n- **`data-i18n` is not used in the shipped markup.**\n",
+      expectedSource: "faq.html",
+      expectedToken: "data-i18n"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedProjectFixture(dir);
+      fs.appendFileSync(path.join(dir, "PROJECT.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkProjectI18nParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("PROJECT.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source check: stripping data-i18n from shipped HTML must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    ["faq.html", "reviews.html"].forEach((rel) => {
+      const p = path.join(dir, rel);
+      fs.writeFileSync(
+        p,
+        fs.readFileSync(p, "utf8").replace(/\bdata-i18n=/g, "data-other="),
+        "utf8"
+      );
+    });
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 data-i18n attributes exist");
+    assert.ok(
+      c.fails.some((f) => f.includes("0 data-i18n") && f.includes("PROJECT.md")),
+      "failure must report 0 data-i18n attributes and PROJECT.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Test infra parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
+  function seedTestInfraFixture(dir) {
+    [
+      "TEST_INFRA.md",
+      "scripts/translator-lazy-locales.browser.test.js",
+      "scripts/i18n-new-strings.js",
+      "assets/js/main.js",
+      "assets/js/locales/es.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: retired claims must fail naming source file, stale token, and TEST_INFRA.md
+  const regressions = [
+    {
+      name: "Scenario 1 empty registry claim",
+      snippet:
+        "\nAn English visit requests NO `/assets/js/locales/*.js` at all and leaves the registry empty.\n",
+      expectedSource: "scripts/translator-lazy-locales.browser.test.js",
+      expectedToken: "requests NO `/assets/js/locales/*.js`"
+    },
+    {
+      name: "i18n:new never-deletes orphan claim",
+      snippet: "\n- **ORPHANED** dictionary keys. Reported only. Nothing is ever deleted.\n",
+      expectedSource: "scripts/i18n-new-strings.js",
+      expectedToken: "Nothing is ever deleted"
+    },
+    {
+      name: "English-only medical-query note claim",
+      snippet:
+        "\n- **The note is English in both shipped locales.** It has **no dictionary key**.\n",
+      expectedSource: "assets/js/locales/es.js",
+      expectedToken: "The note is English in both shipped locales"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedTestInfraFixture(dir);
+      fs.appendFileSync(path.join(dir, "TEST_INFRA.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkTestInfraParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) && f.includes(expectedToken) && f.includes("TEST_INFRA.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and TEST_INFRA.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source check: removing search.medicalNoteLede from es.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const esPath = path.join(dir, "assets/js/locales/es.js");
+    const mutated = fs
+      .readFileSync(esPath, "utf8")
+      .replace(/"search\.medicalNoteLede"\s*:\s*"[^"]+"/, '"search.removedKey": "x"');
+    fs.writeFileSync(esPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when es.js lacks medicalNoteLede");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/locales/es.js") &&
+          f.includes("search.medicalNoteLede") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name assets/js/locales/es.js, search.medicalNoteLede, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
+test("Accessibility gate doc parity passes on clean fixture and rejects missing tokens and vacuous sources", () => {
+  function seedA11yFixture(dir) {
+    ["AGENTS.md", "scripts/a11y-check.js"].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedA11yFixture(dir);
+    const c = makeCollector();
+    docParity.checkA11yGateDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: omitting each required token from AGENTS.md ### Accessibility Gate must fail
+  ["admin/index.html", "PAGE_SKIP_RULES", "domcontentloaded", "assertZoomableViewport()"].forEach(
+    (token) => {
+      withTempDir((dir) => {
+        seedA11yFixture(dir);
+        const agentsPath = path.join(dir, "AGENTS.md");
+        const src = fs.readFileSync(agentsPath, "utf8");
+        const mutated = src.split(token).join("REDACTED_TOKEN");
+        assert.notStrictEqual(mutated, src, "mutation must remove " + token);
+        fs.writeFileSync(agentsPath, mutated, "utf8");
+
+        const c = makeCollector();
+        docParity.checkA11yGateDocParity(dir, c);
+        assert.ok(c.fails.length > 0, `expected failure when ${token} is omitted from AGENTS.md`);
+        assert.ok(
+          c.fails.some(
+            (f) =>
+              f.includes("scripts/a11y-check.js") && f.includes(token) && f.includes("AGENTS.md")
+          ),
+          `failure must name scripts/a11y-check.js, ${token}, and AGENTS.md: ${c.fails.join("; ")}`
+        );
+      });
+    }
+  );
+
+  // Non-vacuous source check: removing assertZoomableViewport from scripts/a11y-check.js must fail
+  withTempDir((dir) => {
+    seedA11yFixture(dir);
+    const a11yPath = path.join(dir, "scripts/a11y-check.js");
+    const mutated = fs
+      .readFileSync(a11yPath, "utf8")
+      .replace(/function\s+assertZoomableViewport\s*\(/, "function removedCheck(");
+    fs.writeFileSync(a11yPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkA11yGateDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when assertZoomableViewport is missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/a11y-check.js") &&
+          f.includes("assertZoomableViewport()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name scripts/a11y-check.js, assertZoomableViewport(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -524,7 +759,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 13 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -542,7 +777,10 @@ test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exit
     res.stdout.includes("Worker HTTP route parity") &&
       res.stdout.includes("D1 schema parity") &&
       res.stdout.includes("Owner alert parity") &&
-      res.stdout.includes("Development guide parity"),
+      res.stdout.includes("Development guide parity") &&
+      res.stdout.includes("Project i18n parity") &&
+      res.stdout.includes("Test infra parity") &&
+      res.stdout.includes("Accessibility gate doc parity"),
     "expected parity checks in --hygiene-only output"
   );
 });
