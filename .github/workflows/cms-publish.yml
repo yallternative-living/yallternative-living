@@ -17,7 +17,7 @@ name: CMS Auto-Publisher
 #    with main, or conflicts -- has its merge aborted, is SKIPPED and is flagged with
 #    an ::error:: annotation naming it.
 # 5. All branches that pass the allow-list are admitted into a candidate batch and
-#    validated together with combined content QA (`optimize-images.js --check`,
+#    validated together with combined content QA (`optimize-images.js`,
 #    `stamp-workshop-ids.js`, `stamp-product-ids.js`, `stamp-catalog-config-ids.js`,
 #    `build-site-data.js`, `build-security-headers.js`, `qa-check.js`) in a single
 #    run so coupled multi-screen edits (for example, updating
@@ -283,7 +283,7 @@ jobs:
           # Runs the full content QA pipeline (credentials were unset above).
           run_content_qa() {
             (
-              node scripts/optimize-images.js --check &&
+              node scripts/optimize-images.js &&
               node scripts/stamp-workshop-ids.js --previous "$prev_events" &&
               node scripts/stamp-product-ids.js &&
               node scripts/stamp-catalog-config-ids.js &&
@@ -714,8 +714,8 @@ jobs:
           rm -f "$PREVIOUS_EVENTS"
           trap - EXIT
 
-          echo "Validating media naming and extensions..."
-          node scripts/optimize-images.js --check
+          echo "Validating media naming and optimizing new images..."
+          node scripts/optimize-images.js
 
           echo "Stamping product ids..."
           node scripts/stamp-product-ids.js

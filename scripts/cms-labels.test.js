@@ -1658,8 +1658,9 @@ assert(
 assert(
   cmsPublishYml.includes("assets/data/social-feed.json") &&
     cmsPublishYml.includes("*.webp") &&
-    cmsPublishYml.includes("optimize-images.js --check"),
-  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run optimize-images.js --check"
+    !cmsPublishYml.includes("optimize-images.js --check") &&
+    (cmsPublishYml.match(/node scripts\/optimize-images\.js\b/g) || []).length === 2,
+  ".github/workflows/cms-publish.yml must allow assets/data/social-feed.json, allow .webp uploads, and run incremental optimize-images.js (without --check) in both QA and compile steps"
 );
 const lpRate = byName(siteFields, "loyaltyPointsPerDollar");
 const lpSteps = (lpRate.default - lpRate.min) / lpRate.step;

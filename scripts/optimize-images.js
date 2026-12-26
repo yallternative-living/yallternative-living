@@ -53,12 +53,21 @@ const path = require("path");
 // leave whatever variants are already committed in place, and let the rest
 // of the build run.
 const IS_CHECK_MODE = process.argv.indexOf("--check") !== -1;
+const REQUIRE_SHARP =
+  process.argv.indexOf("--require-sharp") !== -1 ||
+  (Boolean(process.env.CI) && !process.env.NETLIFY);
 
 let sharp = null;
 if (!IS_CHECK_MODE) {
   try {
     sharp = require("sharp");
   } catch (err) {
+    if (REQUIRE_SHARP) {
+      console.error(
+        "Error: [optimize-images] sharp is not installed in CI -- cannot generate image variants or update assets/js/image-manifest.js."
+      );
+      process.exit(1);
+    }
     console.warn(
       "\n[optimize-images] sharp is not installed -- skipping image optimization.\n" +
         "  Already-committed AVIF/WebP variants still ship; only brand-new photos\n" +
@@ -466,6 +475,7 @@ async function run() {
   }
 
   const manifest = loadExistingManifest();
+  let optimizedCount = 0;
   let beforeTotal = 0;
   let avifSmallestTotal = 0; // what an AVIF-capable phone actually downloads
   let avifFullTotal = 0; // what an AVIF-capable desktop actually downloads
@@ -524,6 +534,7 @@ async function run() {
 
     entry = await optimizeOne(filename, { variantPrefix: source.variantPrefix });
     manifest[entry.key] = entry;
+    optimizedCount++;
     await writeManifest(manifest); // persist after every photo, not just at the end
 
     beforeSize = entry.size || currentSize;
@@ -561,10 +572,14 @@ async function run() {
     );
   }
 
-  await writeManifest(manifest);
-
-  console.log("");
-  console.log("wrote assets/js/image-manifest.js (" + sources.length + " photos)");
+  if (optimizedCount > 0 || !fs.existsSync(MANIFEST_PATH)) {
+    await writeManifest(manifest);
+    console.log("");
+    console.log("wrote assets/js/image-manifest.js (" + sources.length + " photos)");
+  } else {
+    console.log("");
+    console.log("assets/js/image-manifest.js is up to date (" + sources.length + " photos)");
+  }
   console.log(
     "A browser only ever downloads ONE variant per image (whichever format+\n" +
       "size its <picture> pick lands on), never all of them -- so the real\n" +
