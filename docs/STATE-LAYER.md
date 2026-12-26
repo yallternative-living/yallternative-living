@@ -2,17 +2,19 @@
 
 > **Ownership boundary:** This file is the single source of truth for **state
 > layer architecture decisions, free-plan budgets, and design trade-offs**. For
-> the complete 32-route HTTP inventory, environment variables, secrets, and
+> the complete HTTP route inventory, environment variables, secrets, and
 > deployment checklist see [`workers/README.md`](../workers/README.md); for the
-> 23 `workers/state/` module contracts see
+> `workers/state/` module inventory, current schema version, D1 table count, and
+> per-module storage contracts see
 > [`workers/state/README.md`](../workers/state/README.md).
 
 **Status: live in production.** The bindings are live in `workers/wrangler.toml`
 (D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
 hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
-and `RateLimitCounter` exported by `workers/checkout.js`). D1 currently runs
-`SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql` (applied
-automatically by `workers/state/migrations.js`). Gift cards, the Stripe and
+and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema in
+`workers/schema.sql` is applied automatically by `workers/state/migrations.js`
+(see [`workers/state/README.md`](../workers/state/README.md) for the current
+schema version, table count, and module inventory). Gift cards, the Stripe and
 Square webhooks, live inventory, order status/history, claims, change requests,
 restock, retention, and loyalty points all run on this layer.
 
@@ -57,9 +59,12 @@ two deliveries of one Stripe event arrive minutes apart, not microseconds. They
 need one cheap conditional insert, not a serialisation domain. `INSERT OR IGNORE`
 plus `meta.changes` is exactly that, at one query per webhook.
 
-**Orders stay in Stripe.** Copying them into D1 would double the number of places
-that can be wrong with nothing to reconcile against. `stripe-orders.js` reads
-through to the API and sanitises the result.
+**Stripe stays the payment system of record; D1 holds an order-history
+projection.** `stripe-orders.js` reads through to the Stripe API and sanitises
+single-order `/api/order-status` lookups directly from Stripe. Because Stripe
+has no cheap "every session for this address" query, D1 also stores an
+email-hashed `orders` projection (`workers/schema.sql`) written once per paid
+Checkout Session to power passwordless customer order history (§4.10).
 
 ### Rejected
 
@@ -105,8 +110,13 @@ bad day cannot push the shop past a hard daily limit. Two things could:
    indexed read and no writes.
 
 D1's free limits are enforced daily and **hard**, over the line, writes fail
-rather than bill. Every table here has a sweeper (`sweepOldEvents`,
-`sweepBurnedTokens`) so the row count tracks the last 30 days, not all time.
+rather than bill. Operational tables are bounded by daily-gated sweepers:
+`sweepOldEvents` prunes `webhook_events` after its 30-day default
+(`DEFAULT_SWEEP_DAYS = 30` in `workers/state/webhook-events.js`),
+`sweepBurnedTokens` removes expired `burned_tokens`, and 90-day retention sweeps
+bound `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
+`square_sales`. Customer and regulatory records (`orders`, `adverse_events`, and
+`gift_card_deliveries`) are intentionally not swept.
 
 ## 4. What is wired to what
 
@@ -231,7 +241,8 @@ Three things this document used to list as "deliberately unwired" are live:
   `maxTtlSeconds` so a long-lived read-only link can be minted without raising
   the 24h ceiling that the order-status flow relies on.
 - **The cron.** `wrangler.toml` now has `[triggers] crons = ["7 * * * *"]` and
-  `scheduled()` runs five jobs (§4.6).
+  `scheduled()` in `workers/checkout.js` runs daily-gated maintenance sweeps,
+  the hourly stale-hold sweep, and the scheduled domain jobs (§4.6, §5).
 
 ### 4.6 The retention layer
 
@@ -258,11 +269,22 @@ by hand; and a dropped alarm is silent, while an undrained row is visible to
 `scheduled()` handler already existed for the webhook sweep, so this is a query,
 not a subsystem.
 
-**The cron (`crons = ["7 * * * *"]`)** runs, in order: `sweepOldEvents`,
-`sweepBurnedTokens`, `sweepEmailQueue`, `runBirthdayClub`, `drainEmailQueue`.
-Every step is idempotent and independently try/caught, a birthday that cannot
-be minted must not stop the day-2 emails. Hourly rather than daily because the
-recovery mail wants to go out within the hour and an hourly job retries itself.
+**The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order:
+daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
+`sweepBurnedTokens` for expired tokens, and 90-day sweeps for `analytics_sends`,
+known admin tokens, `order_emails`, `email_queue`, and `square_sales`), the
+hourly `inventory_holds` sweep (`sweepStaleHolds`), and then the scheduled
+domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
+(`runShipNoticeSweep`), birthday club (`runBirthdayClub`), restock alerts
+(`runRestockAlerts`), low-stock check (`runLowStockCheck`), daily order digest
+(`runOrderDigest`), market reminders (`runMarketReminders`), monthly reaction
+export (`runReactionExport`), scheduled gift card deliveries
+(`runScheduledGiftCardDeliveries`), and the email-queue drain
+(`drainEmailQueue`). Every step is idempotent and independently try/caught, so a
+failure in one job (such as minting a birthday code) never blocks later steps.
+Hourly rather than daily because recovery mail, scheduled gift cards, and stale
+inventory-hold releases want to run within the hour and an hourly job retries
+itself.
 
 **Every marketing send** goes through `sendMarketingEmail`, which refuses a
 suppressed address (checked at SEND time, not enqueue time, so an unsubscribe on
@@ -286,7 +308,7 @@ volume, and the template says "good, bad, or 'it's fine, I guess'" on purpose.
 | `checkout.session.completed`                                  | credit points on `amount_subtotal` (goods, not postage) at the CMS rate, keyed on the order id; if the balance reaches `LOYALTY_REDEEM_THRESHOLD`, debit it atomically, mint a single-use code and queue the email |
 | `checkout.session.expired`                                    | queue the recovery email at +45 minutes, **only** with a recovery URL, an address AND `consent.promotions === "opt_in"`                                                              |
 | cron, 9am America/New_York                                    | mint and queue a single-use $5 code for every `birthday_club` member whose `MM-DD` is today, idempotent per member per year                                                            |
-| `POST /api/unsubscribe`                                       | add the address to `email_suppression`; every queued send for it is skipped, not retried                                                                                               |
+| `GET/POST /api/unsubscribe`                                   | `GET` renders a JS-free 4-topic preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus a global opt-out button without mutating D1; `POST` saves per-topic choices or records a global opt-out in `email_suppression` (also supporting RFC 8058 one-click); suppressed topics/addresses are skipped at send time, not retried |
 
 **Loyalty payout order of operations.** The debit runs FIRST, because `debit()`
 is the only atomic step, its balance check lives inside the INSERT, so two
@@ -441,22 +463,29 @@ ledger is keyed by email, reads it back from `order_signals` by hash
 is malformed even when signed), so the emailed URL holds no PII, and
 `assets/js/orders.js` scrubs it from the address bar before the page settles.
 
-**Neutrality.** `request-link` answers the same `200 {ok, message}` for a
-known address, an unknown one, an unsubscribed one and one whose email Resend
-refused; the send runs behind `ctx.waitUntil`, so the response time is the
-same too. The only other answers are a malformed address (400), the rate
-limit (429, 3 per 10 minutes per client AND per address hash, both via
-`checkRateLimit`, fail-open like every other public read), the CMS switch
-(404) and a missing binding (503).
+**Neutrality.** `request-link` answers the same neutral `200 {ok, message}` for
+a known address, an unknown one, a bounced/invalid address, a per-address rate
+limit hit (3 per 10 minutes or 10 per day per address hash, returned as neutral
+`200` without sending so an attacker flooding a victim's email cannot turn the
+allowance into a visible lockout or existence oracle), and one whose email
+Resend refused; the send runs behind `ctx.waitUntil`, so the response time is
+the same too. The only non-200 answers are a malformed address (400), the
+per-client IP rate limit (429, 3 per 10 minutes via `checkRateLimit`, fail-open
+like every other public read), Turnstile failure (403/503), the CMS switch
+(404), and a missing binding (503).
 
-**The link.** `signToken({subject: hash, purpose: "orders", ttlSeconds:
-86400})`, sent through `sendEmail` (transactional: no unsubscribe footer,
-but `isSuppressed` is checked first, someone who opted out of marketing has
-asked not to be written to, and this is mail they did not strictly need).
-`GET /api/orders` verifies purpose and signature, then `burnToken`, the same
-`burned_tokens` row the points flow uses, swept by the hourly cron once it
-would have expired anyway, and only then reads. A second click is a 403
-with the same message every other refusal gets.
+**The link.** `signToken({subject: sealedHash, purpose: "orders", ttlSeconds:
+86400})` (where the address hash is AES-GCM sealed via `sealSubject`), sent
+through `sendEmail` (transactional: no unsubscribe footer). `suppressionReason`
+is checked first and skips sending **only** for `bounce` or `invalid`
+suppressions — someone who opted out of marketing still receives a requested
+order link. `GET /api/orders` verifies purpose and signature, opens the sealed
+subject, **reads the order data (orders, claims, change requests, gift-card
+deliveries, and loyalty balance) first**, and calls `burnToken` **last** (the
+same `burned_tokens` row the points flow uses, swept by the cron once expired),
+so a transient D1 read error does not spend the one-time link before the page
+can render. A second click on a burned link is a `403` with the same message
+every other refusal gets.
 
 **Tracking.** `emailShipNotice` (§4.9) calls `mergeShipment` BEFORE its
 already-sent check, keyed on the PaymentIntent the owner edited, so a tracking
@@ -535,16 +564,15 @@ architecture context:
 
 - **D1 (`STATE_DB`).** Provisioned in `workers/wrangler.toml` as
   `yallternative-state` (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
-  region `WNAM`), running `SCHEMA_VERSION = 15` across 24 tables in
-  `workers/schema.sql` (applied automatically at first request by
-  `workers/state/migrations.js`).
+  region `WNAM`), with `workers/schema.sql` applied automatically at first
+  request by `workers/state/migrations.js` (see
+  [`workers/state/README.md`](../workers/state/README.md) for the authoritative
+  schema version, table inventory, and per-module storage contracts).
 - **Stripe → Developers → Webhooks.** Point the endpoint at
-  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to all five
-  events: `checkout.session.completed`,
-  `checkout.session.async_payment_succeeded`,
-  `checkout.session.async_payment_failed`, `checkout.session.expired`, and
-  `charge.refunded` (see `workers/README.md` step 4 for each event's role and
-  why the Netlify proxy must pass the raw body unchanged).
+  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to the
+  active Stripe events listed in `workers/README.md` step 4
+  (`checkout.session.*`, `charge.refunded`, `payment_intent.*`, and
+  `charge.dispute.*`).
 - **Cloudflare → the Worker → Settings → Bindings.** Confirm `GIFT_CARD_LEDGER`,
   `RATE_LIMIT_COUNTER` and `STATE_DB` appear on the deployed Worker.
 - **Cloudflare → Workers & Pages → the Worker → Settings → Domains & Routes.**
@@ -555,10 +583,13 @@ architecture context:
   `netlify.toml` on every deploy, so an edit made directly there vanishes.
 - **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
   The hourly `scheduled()` handler in `workers/checkout.js` runs daily-gated
-  90-day retention sweeps, hourly stale inventory-hold sweeps, Square POS
+  maintenance sweeps (30-day default `webhook_events` sweep via
+  `sweepOldEvents`, expired `burned_tokens` sweep, and 90-day retention sweeps
+  for `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
+  `square_sales`), hourly stale `inventory_holds` sweeps, Square POS
   reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
-  order digest, market reminders, monthly reaction export, and the email-queue
-  drain.
+  order digest, market reminders, monthly reaction export, scheduled gift card
+  deliveries, and the email-queue drain.
 
 ## 6. Two things to verify in a dashboard before relying on them
 

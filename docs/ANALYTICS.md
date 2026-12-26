@@ -176,7 +176,7 @@ They identify a click, not a person, and nothing here ever links them to one.
 
 ### Events
 
-Twenty-three from the browser, one from the server.
+Twenty-five from the browser, one from the server.
 
 | Event                | Properties                             | Fires when                                             |
 | -------------------- | -------------------------------------- | ------------------------------------------------------ |
@@ -199,11 +199,13 @@ Twenty-three from the browser, one from the server.
 | `Newsletter Signup`  |, | The Kit redirect lands back with `?subscribed=1`       |
 | `Restock Alert`      | `product`                              | A confirmed back-in-stock signup                       |
 | `Market Alert Signup`|, | A confirmed market-reminder signup                     |
+| `Event Shared`       | `event` (id)                           | The share button on an upcoming event card (`events.html`) is used |
 | `Outbound Click`     | `destination`                          | A link to Etsy / Instagram / TikTok / Facebook / elsewhere |
 | `404`                | `path`                                 | A dead link was followed                               |
 | `PWA Installed`      |, | The site is installed as an app                        |
 | `App Updated`        |, | The "new version" prompt is accepted                   |
 | `Language Changed`   | `language`                             | The translator switches language                       |
+| `Web Vitals`         | `rating`, `bfcache`, `path`, plus available `lcp` (`lcpTtfb`, `lcpLoadDelay`, `lcpRenderDelay`, `lcpEl`), `inp` (`loafScript`), `cls` (`clsEl`), `fcp`, `ttfb` | Once per page load on `pagehide` or `visibilitychange` (`hidden`), sent by `assets/js/telemetry.js` on production hosts only |
 
 `Checkout Failed`'s `reason` is one of a fixed set, `timeout`, `gift-card`,
 `promo-code`, `network`, `no-session-url`, `rejected`, `rate-limited`,
@@ -225,6 +227,45 @@ property whose key or value looks personal, and `scripts/analytics.test.js` fail
 the build if a call site starts passing one. The server-side `Order Paid` event
 is pinned the same way by `scripts/worker-analytics.test.js`, which asserts the
 payload contains no address, no name and not even the Stripe session id.
+
+### Client telemetry and runtime error reporting (`assets/js/telemetry.js`)
+
+Alongside Umami, `assets/js/telemetry.js` runs two zero-dependency browser
+collectors:
+
+- **Core Web Vitals (`Web Vitals`).** Uses guarded `PerformanceObserver`
+  listeners to capture LCP (with TTFB, resource load delay, element render
+  delay, and a non-PII element selector), INP (with the longest LoAF script
+  name), CLS (with shifted element selector), FCP, TTFB, and `bfcache` restores.
+  Flushes once per page load on `pagehide` or `visibilitychange` (`hidden`) via
+  `window.umami.track("Web Vitals", payload)`.
+- **Runtime JS error beacons (`POST /api/client-report`).** Listens for
+  `window` `error` and `unhandledrejection` events and sends `{ kind: "error",
+  message, source, line, col, path }` to `/api/client-report` (handled by
+  `workers/routes/client-report.js`).
+
+Both collectors share the same safety and privacy guardrails:
+
+- **Production-host gating.** Reporting runs only on
+  `yallternativeliving.com` and `www.yallternativeliving.com`, and is disabled
+  when `navigator.webdriver` is true (so local dev, deploy previews, and
+  automated browser tests never send beacons).
+- **Transport with fallback.** Error beacons use `navigator.sendBeacon` first
+  and fall back to `fetch("/api/client-report", { method: "POST", keepalive:
+  true })` when `sendBeacon` is unavailable or returns `false`.
+- **PII scrubbing, deduplication, and session cap.** Before leaving the browser,
+  messages and URLs are scrubbed of emails, query strings, fragments, embedded
+  credentials, bearer tokens, JWTs, and Stripe IDs. Errors are deduplicated per
+  session on `message|source|line` and capped at **5 reports per session**
+  (`MAX_ERROR_REPORTS = 5`).
+- **Worker intake (`workers/routes/client-report.js`).** Accepts both
+  first-party JSON telemetry and W3C Reporting API v1
+  (`application/reports+json`) batches, enforces an Origin allowlist, an
+  8,192-byte body ceiling, and **per-IP rate limiting** (30 reports/minute,
+  failing open so a limiter blip never causes secondary client errors),
+  re-scrubs URLs and free-text fields server-side, logs structured JSON with a
+  correlation fingerprint to Cloudflare Workers Observability, and triggers
+  deduped owner alerts for critical cart/checkout errors.
 
 ### Watch the event budget
 

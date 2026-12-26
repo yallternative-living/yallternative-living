@@ -610,7 +610,8 @@ for (const staleString of [
   "⚙️ Site Settings",
   "Site settings → Shop",
   "Live Instagram Feed",
-  "Sign in to the CMS"
+  "Sign in to the CMS",
+  "yourdomain.com/admin"
 ]) {
   assert(
     !editingGuide.includes(staleString),
@@ -714,6 +715,124 @@ assert.deepStrictEqual(
   [],
   "every CMS navigation path segment in docs/EDITING-GUIDE.md must match an on-screen label"
 );
+
+// 3. Validate bold field labels inside the Seasonal Hiatus and Quiz walkthroughs
+//    against their exact admin/config.yml widget schemas so renamed or removed fields fail.
+{
+  const collectLabels = (node, out = new Set()) => {
+    if (Array.isArray(node)) node.forEach((item) => collectLabels(item, out));
+    else if (node && typeof node === "object") {
+      if (typeof node.label === "string") out.add(screenText(node.label));
+      Object.values(node).forEach((val) => collectLabels(val, out));
+    }
+    return out;
+  };
+
+  const extractEditingSection = (heading) => {
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = editingGuide.match(
+      new RegExp(`^${escaped}\\n([\\s\\S]*?)(?=\\n#### |\\n---(?:\\n|$)|(?![\\s\\S]))`, "m")
+    );
+    assert(match, `docs/EDITING-GUIDE.md must contain section "${heading}"`);
+    return match[1];
+  };
+
+  const seasonalNoticeField =
+    siteObject && siteObject.fields.find((f) => f && f.name === "seasonalNotice");
+  assert(seasonalNoticeField, "admin/config.yml must define content.site.seasonalNotice");
+  const seasonalNoticeLabels = collectLabels(seasonalNoticeField);
+  assert(
+    seasonalNoticeLabels.size >= 5,
+    `admin/config.yml seasonalNotice must expose at least 5 labels (found ${seasonalNoticeLabels.size})`
+  );
+
+  const seasonalSection = extractEditingSection("#### F. Seasonal Hiatus & Shipping Delay Notice");
+  const seasonalBoldLabels = [...seasonalSection.matchAll(/\*\*([^*]+)\*\*/g)]
+    .map((m) => screenText(m[1]))
+    .filter((label) => !label.includes("→") && !label.includes("->"));
+  assert(
+    seasonalBoldLabels.length >= 6,
+    `Seasonal Hiatus walkthrough must list at least 6 bold CMS labels (found ${seasonalBoldLabels.length})`
+  );
+  const unknownSeasonalLabels = seasonalBoldLabels.filter(
+    (label) => label !== "Save" && !seasonalNoticeLabels.has(label)
+  );
+  assert.deepStrictEqual(
+    unknownSeasonalLabels,
+    [],
+    "every bold label in the Seasonal Hiatus walkthrough must match an admin/config.yml seasonalNotice label"
+  );
+  for (const expectedSeasonalLabel of [
+    "Turn on seasonal notice",
+    "Notice message",
+    "Notice link (optional)",
+    "Show in cart drawer",
+    "Show banner at top of site"
+  ]) {
+    assert(
+      seasonalBoldLabels.includes(expectedSeasonalLabel),
+      `Seasonal Hiatus walkthrough must document **${expectedSeasonalLabel}**`
+    );
+  }
+
+  const quizSingleton = config.singletons.find((s) => s && s.name === "quiz");
+  assert(quizSingleton, "admin/config.yml must define the quiz singleton");
+  const quizLabels = collectLabels(quizSingleton);
+  assert(
+    quizLabels.size >= 8,
+    `admin/config.yml quiz singleton must expose at least 8 labels (found ${quizLabels.size})`
+  );
+
+  const quizSection = extractEditingSection("#### G. Interactive Apothecary Product Quiz");
+  const quizBoldLabels = [...quizSection.matchAll(/\*\*([^*]+)\*\*/g)]
+    .map((m) => screenText(m[1]))
+    .filter((label) => !label.includes("→") && !label.includes("->"));
+  assert(
+    quizBoldLabels.length >= 8,
+    `Quiz walkthrough must list at least 8 bold CMS labels (found ${quizBoldLabels.length})`
+  );
+  const unknownQuizLabels = quizBoldLabels.filter(
+    (label) => label !== "Save" && !quizLabels.has(label)
+  );
+  assert.deepStrictEqual(
+    unknownQuizLabels,
+    [],
+    "every bold label in the Quiz walkthrough must match an admin/config.yml quiz label"
+  );
+  for (const expectedQuizLabel of [
+    "Banner eyebrow",
+    "Banner title",
+    "Banner subtitle",
+    "Shop shelf this answer opens",
+    "Recommended products",
+    "Recommended gift sets",
+    "Recommended categories"
+  ]) {
+    assert(
+      quizBoldLabels.includes(expectedQuizLabel),
+      `Quiz walkthrough must document **${expectedQuizLabel}**`
+    );
+  }
+
+  // 4. Guard docs/SETUP-GUIDE.md against disabled token-login instructions when
+  //    admin/config.yml locks /admin to auth_methods: [oauth], and against stale Kit URLs.
+  const setupGuide = fs.readFileSync(path.join(ROOT, "docs/SETUP-GUIDE.md"), "utf8");
+  const authMethods = config.backend && config.backend.auth_methods;
+  if (Array.isArray(authMethods) && authMethods.length === 1 && authMethods[0] === "oauth") {
+    assert(
+      setupGuide.includes("Sign in with GitHub"),
+      'docs/SETUP-GUIDE.md must document "Sign in with GitHub" when auth_methods is [oauth]'
+    );
+    assert(
+      !/sign in with token/i.test(setupGuide),
+      'docs/SETUP-GUIDE.md must not instruct "Sign in with Token" when auth_methods is [oauth]'
+    );
+  }
+  assert(
+    !setupGuide.includes("app.kit.com/f/g/"),
+    'docs/SETUP-GUIDE.md must not contain stale Kit URL format "app.kit.com/f/g/"'
+  );
+}
 
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),

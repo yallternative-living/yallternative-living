@@ -186,7 +186,7 @@ async function generateAllOgCards() {
   const results = [];
 
   for (const p of products) {
-    if (!p || !p.id) continue;
+    if (!p || !p.id || p.draft === true) continue;
     const prodReviews = reviewsList.filter((r) => r && r.productId === p.id);
     const avg = prodReviews.length
       ? (prodReviews.reduce((s, r) => s + Number(r.rating || 5), 0) / prodReviews.length).toFixed(1)

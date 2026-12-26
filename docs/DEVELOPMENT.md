@@ -4,6 +4,19 @@ A fast, dependency-free, static website for **Y'allternative Living**
 (Landrum, SC), handmade salves, soaks, body care and apparel, sold on
 Etsy and at Upstate SC farmers markets / Pride events.
 
+> **Documentation ownership boundaries:** This file is the architectural entry
+> point for the storefront (Savanna's Quick-Start Guide, design system, page
+> boilerplate, and CMS overview). Fast-moving inventories and subsystem specs
+> live in their canonical owners — update those files rather than duplicating
+> counts or tables here:
+>
+> | Domain | Canonical Owner |
+> | :--- | :--- |
+> | Cloudflare Worker `/api/*` routes, env vars, secrets, Kit v4 & deployment | [`workers/README.md`](../workers/README.md) |
+> | GitHub Actions workflows (`.github/workflows/`), npm scripts & QA gates | [`AGENTS.md`](../AGENTS.md) |
+> | Umami analytics, `/porch-light/` first-party proxy, events & UTMs | [`docs/ANALYTICS.md`](ANALYTICS.md) |
+> | Cloudflare D1 schema, Durable Objects & state-layer architecture | [`docs/STATE-LAYER.md`](STATE-LAYER.md) |
+
 ## 🌸 Savanna's Quick-Start Guide
 
 Hey Savanna! Welcome to your website. I put this quick guide together at the top of the README to make it super easy for you to manage the shop, update content, and get everything hooked up for launch without having to dig through a bunch of code.
@@ -31,7 +44,7 @@ To start taking payments, sending newsletters, or moderating reviews directly on
 4. [ ] Contact Form, Customer Reviews & Restock Alerts (First-party Cloudflare Worker + Resend): Handled directly by the checkout Worker (`POST /api/contact`, `POST /api/review`, and `POST /api/restock`) and delivered through Resend, no third-party Formspree account required. (Details in [Section 16](#16-on-site-review-submissions-explained) and `workers/README.md`).
 5. [ ] Gift Card Emails (Resend): Required for the built-in gift-card system (item 2's checkout Worker uses it) to actually email a redeemable code once someone buys one, not optional. (Setup steps in `workers/README.md`.)
 6. [ ] Customer Live Chat (Tawk.to - Optional): Adds a small chat bubble to the bottom of the pages so customers can ask you questions. (Setup steps in [Section 19](#19-live-chat-explained)).
-7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel with GitHub to manage products and content. Log in **today** with a GitHub token ("Sign in with Token"), or set up the permanent one-click "Sign in with GitHub" button. **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
+7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel at `https://yallternativeliving.com/admin` using the single-button **Sign in with GitHub** OAuth flow (backed by the `cms-auth/` Cloudflare Worker; `admin/config.yml` locks `/admin` to `auth_methods: [oauth]`). **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
 
 ### 3. Website Domain (`yallternativeliving.com`)
 
@@ -74,14 +87,14 @@ time the build script runs.
 ## 2. File structure
 
 ```
-./ (repository root — 41 HTML pages total: 17 top-level, 22 products/*.html, 2 journal/*.html)
+./ (repository root — top-level pages in scripts/lib/site-metadata.js, plus generated products/*.html and journal/*.html)
   index.html            Home
-  shop.html             Full catalog (22 products, 8 bundles) with category filters + sort
+  shop.html             Full catalog (products & bundles from assets/data/products.json) with category filters + sort
   events.html           Markets, fairs & Pride pop-ups (upcoming + past)
   about.html            Brand story / founder note
   contact.html          Contact, socials, where to find us in person
   orders.html           Passwordless Your Orders history + receipt-code lookup (section 22)
-  faq.html              Frequently Asked Questions
+  faq.html              Frequently Asked Questions (generated from assets/data/products.json)
   reviews.html          Customer reviews
   journal.html          Journal index (+ generated journal/*.html post pages)
   policies.html         Shipping, returns & shop policies
@@ -92,9 +105,9 @@ time the build script runs.
   offline.html          Service-worker offline fallback
   404.html              Custom not-found page
   thank-you.html        Order confirmation page -- Stripe Checkout's
-                         success_url target (section 8)
-  products/*.html       22 auto-generated product detail pages (one per product)
-  journal/*.html        2 auto-generated journal post pages (one per published post)
+                         success_url target (section 8) & Birthday Club signup (section 21)
+  products/*.html       Auto-generated product detail pages (one per product in assets/data/products.json)
+  journal/*.html        Auto-generated journal post pages (one per published post in assets/data/journal/)
   sw.js                 Service worker: offline caching, precache list
   site.webmanifest
   robots.txt            Explicitly allows major AI crawlers too (section 10)
@@ -102,8 +115,8 @@ time the build script runs.
   llms.txt              AI-agent-facing summary -- auto-generated (section 10)
   netlify.toml          Netlify config: publish = "dist", 7-step build, redirects, headers, CSP
   .gitignore
-  .github/workflows/test.yml   CI: lint, format check, and the QA suite
-                                on every push and pull request
+  .github/workflows/    CI, CMS auto-publish, claims review, search enrichment, build-hook,
+                         and uptime workflows (canonical index in AGENTS.md)
   admin/index.html      Sveltia CMS loader (section 20) — the no-code
                          editor Savanna uses instead of a text editor
   admin/config.yml      Sveltia CMS field schema, mapped to the canonical
@@ -118,10 +131,10 @@ time the build script runs.
   scripts/generate-og-cards.js        Generates Open Graph social preview cards
   scripts/minify-assets.js            Minifies CSS/JS in place during Netlify deploys
   scripts/prepare-publish.js          Copies the allow-listed site files into dist/
-  package.json          Dev-time tooling (sharp, esbuild, eslint, prettier, test runners) --
+  package.json          Dev-time tooling & npm scripts (canonical script table in AGENTS.md) --
                          never ships to the live site, see sections 12 and 15
-  workers/checkout.js   Unified Cloudflare Worker router (32 active routes behind /api/*,
-                         see section 8a and workers/README.md)
+  workers/checkout.js   Unified Cloudflare Worker router for all /api/* routes
+                         (canonical route table in workers/README.md; see section 8a)
   workers/routes/       Modular Worker route handlers (checkout, Stripe/Square webhooks,
                          orders, inventory, loyalty, retention, contact/review forms, etc.)
   workers/state/        Cloudflare D1 and Durable Object state layer (see docs/STATE-LAYER.md)
@@ -136,6 +149,8 @@ time the build script runs.
                          filters/sort, wishlist, Add to Cart button builder
     js/cart.js          The on-site cart engine + drawer (section 8) --
                          talks to workers/checkout.js, hands off to Stripe
+    js/telemetry.js     Core Web Vitals (reported to Umami), PII-scrubbed JS error
+                         reporting (/api/client-report), and lazy Turnstile loader
     js/thank-you.js     Order-confirmation page logic (thank-you.html only)
     js/products-data.js AUTO-GENERATED from assets/data/products.json -- product
                          catalog as a JS global (window.YL_PRODUCTS).
@@ -146,7 +161,7 @@ time the build script runs.
                               hand-curated, site-submitted reviews (section 16). Don't hand-edit.
     js/image-manifest.js  Auto-generated -- maps each photo to its AVIF/WebP
                            variants (section 15). Don't hand-edit.
-    data/products.json  Canonical catalog (22 products, 8 bundles, FAQ, shop info) --
+    data/products.json  Canonical catalog (products, bundles, FAQ, shop info) --
                          edit directly or via /admin (section 20)
     data/events.json    Canonical markets, workshops & pop-ups -- edit directly or via /admin
     data/site-reviews.json  Canonical on-site customer reviews -- edit directly or via /admin
@@ -158,7 +173,9 @@ time the build script runs.
 The storefront itself is 100% static HTML/CSS/JS with zero runtime framework
 dependencies, built at deploy time by Netlify's 7-step build pipeline into
 `dist/` (see section 12). Run `npm run build-data` from the repository root
-whenever you hand-edit canonical JSON files in `assets/data/`.
+whenever you hand-edit canonical JSON files in `assets/data/`. For the complete
+list of npm scripts, verification gates, and `.github/workflows/` jobs, see
+[`AGENTS.md`](../AGENTS.md).
 
 **Code style (dev-time only, also optional):** `npm install` also pulls
 in ESLint and Prettier for the hand-written JS in `scripts/` and
@@ -327,31 +344,32 @@ runtime by `main.js` (`initWishNavButton`) as the very first child of
 
 **The footer is single-source now, don't hand-edit it on individual
 pages.** The shared `<footer class="site-footer">...</footer>` block is
-injected across all 41 HTML pages (17 top-level, 22 product pages, and 2 journal
-post pages) from one source file, `assets/data/footer.html` (everything _inside_
-the `<footer>` tag, the outer tag itself is added by the build). To change
-anything in the footer (a new social link, the Kit newsletter form URL, a policy
-tweak), edit `assets/data/footer.html` once, then run:
+injected across all `TOP_PAGES` defined in `scripts/lib/site-metadata.js` (as
+well as every generated product page in `products/*.html` and journal post page
+in `journal/*.html`) from one source file, `assets/data/footer.html` (everything
+_inside_ the `<footer>` tag, the outer tag itself is added by the build). To
+change anything in the footer (a new social link, copy, or a policy link), edit
+`assets/data/footer.html` once, then run:
 
 ```
 npm run build-data
 ```
 
-That regenerates `index.html`, `shop.html`, `about.html`, `contact.html`,
-`events.html`, `privacy.html`, and `404.html` by replacing each page's
-existing `<footer class="site-footer">...</footer>` block wholesale with
-the current contents of `assets/data/footer.html`. No per-page marker
-comments are needed, the replacement regex anchors on the
-`site-footer` class, so the small `<footer>` tags inside review
-quote-cards are never touched. The copyright year is still filled in
-live by `main.js` (`getFullYear()`), so it stays correct without a
-yearly rebuild.
+That regenerates every page in `TOP_PAGES` (`scripts/lib/site-metadata.js`) plus
+all generated `products/*.html` and `journal/*.html` pages by replacing each
+page's existing `<footer class="site-footer">...</footer>` block wholesale with
+the current contents of `assets/data/footer.html` (`welcome.html` omits the
+redundant `#footerSignup` newsletter card). No per-page marker comments are
+needed, the replacement regex anchors on the `site-footer` class, so the small
+`<footer>` tags inside review quote-cards are never touched. The copyright year
+is still filled in live by `main.js` (`getFullYear()`), so it stays correct
+without a yearly rebuild.
 
-If you're adding a brand-new page that doesn't exist yet, add its
-filename to the page list inside `scripts/build-site-data.js`'s
-"4b) shared footer" step so it gets the footer injected too, and make
-sure the page has a `<footer class="site-footer">` placeholder (even an
-empty one) for the build to find and replace.
+If you're adding a brand-new top-level page that doesn't exist yet, add its
+filename to `TOP_PAGES` in `scripts/lib/site-metadata.js` so
+`scripts/build-site-data.js` injects the shared footer (and header/chrome) onto
+it, and make sure the page has a `<footer class="site-footer">` placeholder
+(even an empty one) for the build to find and replace.
 
 The closing `<script>` tags stay hand-written on each page, right
 after the footer, before `</body>`:
@@ -369,9 +387,10 @@ Notes:
 
 - `<main id="main">` opens in the header block above and is closed
   right before the footer, everything page-specific goes between them.
-- Every internal link inside the footer is a relative path
-  (`shop.html`, not `/shop.html`) so the site works from a subfolder or
-  `file://` with no server.
+- Every internal link inside `assets/data/footer.html` uses a root-absolute
+  path (`/index.html`, `/shop.html`, `/faq.html`, etc.) so the same injected
+  footer resolves cleanly from top-level pages, nested `products/*.html` and
+  `journal/*.html` pages, and `404.html` served at arbitrary paths.
 - These `<script>` tags are required on every page, `products-data.js`
   and `image-manifest.js` are the catalog + responsive-image data,
   `main.js` powers the theme toggle, mobile nav, scroll reveal, and (on
@@ -384,11 +403,11 @@ Notes:
 
 ## 7. Content already researched (use real facts, never placeholders)
 
-22 real products and 8 bundles across 5 categories (apparel, salves & balms, body &
-skin, soaks, potions & spellwork), full list with prices, blurbs and
-Etsy links in `assets/data/products.json` (the canonical source, editable
-by hand or via `/admin`, see section 20). Two real Etsy review
-snippets worth quoting on the homepage:
+The live product catalog, bundles, categories (apparel, salves & balms, body &
+skin, soaks, potions & spellwork, ritual & home), prices, blurbs, and Etsy
+links live in `assets/data/products.json` (the canonical source, editable by
+hand or via `/admin`, see section 20). Two real Etsy review snippets worth
+quoting on the homepage:
 
 > "second purchase, works well. good scent.", Eric, Etsy review
 > "Smells GREAT! Haven't tried it yet, but look forward to using it :)", Leese, Etsy review
@@ -445,13 +464,15 @@ every product) but is no longer the only way to buy.
   redeemable code once payment actually completes, using
   **[Resend](https://resend.com)** to actually send that email (a separate
   free account/API key from Stripe, see Part B below). See section 18.
-- Shipping: a flat $10 charge applies below a $40 order subtotal, free above
-  it (matches the "Free shipping on orders over $40" banner already on
-  every page). This is a hardcoded starting default in `workers/checkout.js`
-  (look for `freeShippingThresholdCents`/`flatShippingRateCents` near the
-  top), Snipcart used to own this from its own dashboard; there's no
-  dashboard here, so adjust those two numbers directly in the file if real
-  rates differ, then redeploy the Worker.
+- Shipping: a flat $10 charge (`flatShippingRateCents = 1000` in
+  `workers/checkout.js`) applies below the free-shipping threshold, and shipping
+  is free at or above it. The threshold is **not** hardcoded in the Worker:
+  `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js` reads
+  `shop.freeShippingThreshold` dynamically from `assets/data/products.json`
+  (editable via `/admin` so the announcement bar, cart drawer, and Stripe
+  Checkout stay in sync), falling back to `DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`
+  (`4000` cents / $40.00) if missing or non-numeric, or `0` to disable free
+  shipping entirely.
 - Taxes: **built, and switches itself on.** There's nothing to deploy and
   nobody to notify. `workers/checkout.js` asks Stripe once an hour whether
   Tax is ready on the account (`GET /v1/tax/settings` → `status: "active"`,
@@ -616,17 +637,21 @@ The entire backend runs on Cloudflare Workers — Netlify serves static assets
 only (`dist/`) and proxies `/api/*` requests to the checkout Worker via
 `netlify.toml`. Legacy `/.netlify/functions/` routes are retired and deleted.
 
-- **Unified Storefront Worker (`workers/checkout.js`, 32 active routes):**
-  Handles checkout (`POST /api/checkout`), Stripe webhooks (`POST /api/stripe-webhook`),
-  gift-card balances (`POST /api/gift-card-balance`), promo previews (`POST /api/promo-preview`),
-  live inventory (`GET /api/inventory`) and Square POS sync (`POST /api/square-webhook`),
-  passwordless order history (`POST /api/orders/request-link`, `GET /api/orders`) and
-  receipt-code lookup (`POST /api/order-status`, consolidated into `orders.html` —
-  `/order-status.html` and `/order-status` permanently 301-redirect to `/orders.html`
-  in `netlify.toml`), first-party contact/review/restock forms (`POST /api/contact`,
-  `POST /api/review`, `POST /api/restock` via Resend), safety reporting, loyalty balance
-  (`POST /api/loyalty-balance`), retention/birthday/welcome-code endpoints, and owner
-  fulfillment routes.
+- **Unified Storefront Worker (`workers/checkout.js`):**
+  Handles all `/api/*` backend routes — including checkout (`POST /api/checkout`),
+  express checkout (`POST /api/express-checkout`), Stripe webhooks
+  (`POST /api/stripe-webhook`), gift-card balances (`POST /api/gift-card-balance`),
+  promo previews (`POST /api/promo-preview`), live inventory (`GET /api/inventory`)
+  and Square POS sync (`POST /api/square-webhook`), passwordless order history
+  (`POST /api/orders/request-link`, `GET /api/orders`) and receipt-code lookup
+  (`POST /api/order-status`, consolidated into `orders.html` —
+  `/order-status.html` and `/order-status` permanently 301-redirect to
+  `/orders.html` in `netlify.toml`), first-party contact/review/restock forms
+  (`POST /api/contact`, `POST /api/review`, `POST /api/restock` via Resend),
+  newsletter signup (`POST /api/newsletter-signup`), Birthday Club
+  (`POST /api/birthday-club`), safety reporting, loyalty balance
+  (`POST /api/loyalty-balance`), browser telemetry (`POST /api/client-report`),
+  and owner fulfillment routes.
 - **State Layer (`workers/state/`):** Strongly consistent gift-card balances and
   rate-limit counters live in Cloudflare Durable Objects; webhook claims, D1
   inventory, order history, Alt-Points loyalty, and retention schedules live in
@@ -639,7 +664,7 @@ For the authoritative route tables, Stripe webhook subscription list, environmen
 variables, secrets, and deploy checklists, do not duplicate them here — use the
 canonical subsystem guides:
 
-- **All 32 Worker routes, environment variables, secrets, webhooks, and deploy steps:**
+- **Complete Worker HTTP route table, environment variables, secrets, webhooks, and deploy steps:**
   [`workers/README.md`](../workers/README.md)
 - **D1 tables, Durable Object ledgers, retention cron, inventory, loyalty, and order history schemas:**
   [`docs/STATE-LAYER.md`](STATE-LAYER.md)
@@ -675,14 +700,14 @@ pre-rendered static HTML as well.
   Twitter card tags on every page.
 - `LocalBusiness` structured data (JSON-LD) on every page, and
   `BreadcrumbList` structured data on every inner page.
-- A full `Product`/`ItemList` JSON-LD block on `shop.html` covering all
-  22 listings (name, image, price, category, and a direct link to buy)
-, this is what lets Google show rich product results.
-- `FAQPage` structured data on `contact.html`, generated from the real
-  Q&A copy already on that page (not invented separately, if you edit
-  the visible FAQ text, update the matching JSON-LD block right above
-  it in the `<head>` so they stay in sync, same as any other duplicated
-  content on this site).
+- A full `Product`/`ItemList` JSON-LD block on `shop.html` covering every
+  active listing in `assets/data/products.json` (name, image, price, category,
+  and a direct link to buy), this is what lets Google show rich product
+  results.
+- `FAQPage` structured data and visible FAQ prose on `faq.html`, both generated
+  from the `faq` array in `assets/data/products.json` by
+  `scripts/build-site-data.js` so the structured data and visible Q&A never
+  drift out of sync.
 - `sitemap.xml` and `robots.txt` at the site root.
 - Semantic heading hierarchy (one `<h1>` per page), descriptive `alt`
   text on every image, and `fetchpriority="high"` on each page's
@@ -727,9 +752,9 @@ in `assets/data/`, `products.json`, `events.json`, `site-reviews.json`,
 and `content.json` (the single source of truth for each, see section
 20 for how they're edited): `assets/js/products-data.js`,
 `events-data.js`, and `site-reviews-data.js`; `shop.html`'s Product/ItemList
-JSON-LD block; `contact.html`'s FAQPage JSON-LD + visible FAQ prose;
-`index.html`/`about.html`'s page copy; every page's shared `<footer>`
-(see section 6); `sitemap.xml`; `robots.txt`; and `llms.txt`. It's safe
+JSON-LD block (and compact top-FAQ accordion); `faq.html`'s FAQPage JSON-LD +
+visible FAQ prose; `index.html`/`about.html`'s page copy; every page's shared
+`<footer>` (see section 6); `sitemap.xml`; `robots.txt`; and `llms.txt`. It's safe
 to run as many times as you want, it only ever overwrites those
 generated files, never the four source JSON files themselves, your
 copy, or your photos. This is the SQL-style single-source-of-truth
@@ -749,7 +774,7 @@ un-learn.
 **Live domain and analytics:** the live domain is `https://yallternativeliving.com`,
 configured in `scripts/build-site-data.js` so canonical URLs, Open Graph tags,
 JSON-LD `@id`/`url`/`image`/breadcrumb fields, `sitemap.xml`, and `robots.txt`
-all emit live URLs across all 41 HTML pages. Cookieless analytics run through
+all emit live URLs across all storefront HTML pages. Cookieless analytics run through
 **Umami** (loaded via `assets/js/porch-light.js` with a first-party fallback
 proxy at `/porch-light/` and server-side revenue booking in
 `workers/routes/analytics.js`). See [`docs/ANALYTICS.md`](ANALYTICS.md) for the
@@ -791,7 +816,7 @@ full Umami setup, event catalog, and UTM rules.
 **A real build command is now required** (this changed once the Sveltia
 CMS product editor at `/admin` entered the picture, see section 20): a
 CMS commit only updates `assets/data/products.json`, and everything
-derived from it (`products-data.js`, `shop.html`/`contact.html`'s
+derived from it (`products-data.js`, `shop.html`/`faq.html`'s
 JSON-LD, `sitemap.xml`, `llms.txt`) needs regenerating on every deploy,
 not just when a human remembers to run
 `node scripts/build-site-data.js` by hand.
@@ -883,47 +908,44 @@ and `workers/README.md`).
 
 ## 13. Newsletter signup, explained
 
-Every page's footer has a real, working email signup box (`.footer-signup`)
-using **[Kit](https://kit.com)**, formerly ConvertKit (free tier: 10,000
-subscribers, no credit card required, chosen over Mailchimp's 500-contact
-free cap and Buttondown's 100-subscriber cap, and its plain-HTML embed +
-dashboard-configurable post-signup redirect need zero JavaScript to work,
-matching the rest of this site's philosophy). The markup is a plain
-`<form method="post">` pointed at Kit, so it still submits with JS off;
-with JS on, `main.js` intercepts and posts it via `fetch` so the visitor
-is never navigated away to Kit's site.
+Every page's shared footer (except `welcome.html`) includes an email signup box
+(`.footer-signup` in `assets/data/footer.html`) backed by our **first-party
+Cloudflare Worker proxy (`POST /api/newsletter-signup`)**, which forwards
+subscriptions to **[Kit](https://kit.com)** (formerly ConvertKit) via the Kit
+v4 API (falling back to the public Kit form endpoint when `KIT_API_KEY` is not
+set) and emails a single-use welcome code + signed `welcome.html?t=...` claim
+link via Resend. The markup is a plain `<form action="/api/newsletter-signup"
+method="post">` so it still submits with JavaScript off; with JavaScript on,
+`main.js` intercepts and posts JSON (`email_address` + honeypot) via `fetch` so
+the visitor stays on the page.
 
 **What's already wired in:**
 
-- A honeypot field (`footer_website`) that's invisible and untabbable for
-  real visitors. `main.js` silently drops the submission client-side if
-  it's filled in (a sign of a bot), no account or backend needed for this.
-  With JavaScript off, the field just stays blank for real people and the
-  form still posts normally straight to Kit.
-- The signup posts via `fetch` with `Accept: application/json` and checks
-  `res.ok`. It reports success only when Kit actually accepted the
-  submission; a rejection or a network failure restores the button and
-  says plainly that the person is **not** subscribed, offering the real
-  mailbox instead. This used to pass `mode: "no-cors"`, which makes the
-  response opaque, `res.ok` is always false and the promise resolves no
-  matter what Kit said, so the old code showed "you're on the list" for
-  every outcome, including rejected submissions. Kit answers preflight
-  with `access-control-allow-origin: *`, so the plain CORS request works
-  and the response can actually be read.
-- A `?subscribed=1` check in `main.js` still swaps the footer box to the
-  subscribed state and cleans the flag out of the URL, for the case where
-  Kit's own redirect lands back here.
-- CSP in `netlify.toml` (and `_headers`) already allows Kit's form
-  domains (`app.kit.com`, `app.convertkit.com`) via the `form-action`
-  directive.
-- The same signup box appears identically in the shared footer across all 41
-  HTML pages (injected from `assets/data/footer.html` by `npm run build-data`).
+- A honeypot field (`footer_website`) that is invisible and untabbable for real
+  visitors. `main.js` silently drops the submission client-side if filled in,
+  and the Worker enforces honeypot validation and per-IP rate limiting
+  server-side as well.
+- `main.js` posts JSON to `/api/newsletter-signup` with
+  `Accept: application/json` and checks both `res.ok` and the JSON response
+  body. It shows the subscribed confirmation only when the Worker accepts the
+  submission; a rejection or network failure restores the button and tells the
+  visitor plainly that they are **not** subscribed, offering the shop email
+  address instead.
+- A `?subscribed=1` check in `main.js` swaps the footer box to the subscribed
+  state and cleans the flag out of the URL for plain HTML (no-JS) form
+  redirects back to the site.
+- Because the form posts same-origin to `/api/newsletter-signup` (proxied to
+  `workers/checkout.js`), no third-party Kit script (`ck.5.js`) is loaded in the
+  browser; CSP keeps `connect-src 'self'` and `form-action` scoped cleanly.
+- The signup box is injected identically across all `TOP_PAGES` (except
+  `welcome.html`) and generated product/journal pages from
+  `assets/data/footer.html` by `npm run build-data`.
 
-**Setup status:** steps 1-5 below are **done**, the Kit account and form
-exist and `site.kitFormAction` is set to
-`https://app.kit.com/forms/9867317/subscriptions`, propagated into every
-page's footer by the build. They are kept as the record of how it was
-wired, and as the recipe if the form is ever rebuilt.
+**Kit v4 configuration & Worker secrets:** See
+[`workers/README.md`](../workers/README.md) for the authoritative
+`/api/newsletter-signup` and `/api/kit-webhook` route specs, `KIT_API_KEY`,
+`KIT_FORM_ID`, `KIT_WEBHOOK_SECRET`, and fallback behavior. (`site.kitFormAction`
+in `assets/data/content.json` remains stored for legacy/fallback reference.)
 
 **Original setup steps (completed):**
 
@@ -1194,31 +1216,32 @@ new accounts (unlike gift cards/live chat below):
 
 **Search.** A plain client-side search box (`#shopSearch`, wired in
 `buildFilters()` in `main.js`) filters the visible grid by name, blurb,
-and category as you type, no search service needed for a 22-product
+and category as you type, no external search service needed for a small-batch
 catalog. Combines with the existing category pills and sort, not
 instead of them.
 
-**Quick FAQ.** The site has exactly one FAQ, a `faq` array in
-`assets/data/products.json` (edit directly, or via `/admin`, section 20), and `scripts/build-site-data.js` generates both `contact.html`'s
-FAQPage JSON-LD and its visible Q&A prose (`#faq` section) from it, so
-there's only ever one place to add, edit, or reorder a question.
-`shop.html` doesn't keep its own copy anymore; it just links to
-`contact.html#faq` right before checkout (where a shipping/return
-question is most likely to come up). `npm test` checks that the
-generated JSON-LD and prose actually match the current `faq` array, and
-that `shop.html` hasn't quietly grown its own duplicate accordion again.
+**Quick FAQ.** The site has one canonical FAQ source — the `faq` array in
+`assets/data/products.json` (edit directly, or via `/admin`, section 20).
+`scripts/build-site-data.js` generates both `faq.html`'s `FAQPage` JSON-LD and
+its visible Q&A prose from that array (and also populates `shop.html`'s compact
+top-FAQ accordion between `<!-- SHOP_FAQ:START -->` and `<!-- SHOP_FAQ:END -->`
+from the same source), so there is only ever one place to add, edit, or reorder
+a question. `npm test` verifies that `faq.html`'s generated JSON-LD and visible
+prose stay in sync with `assets/data/products.json`.
 
 **Bundles / gift sets.** `assets/data/products.json`'s `bundles` array
-combines real existing products at a discount. Bundles never carry
-their own `price` field, it's always computed fresh from the current
-component-product prices (never a hand-set number, so it can't drift),
-both in the browser (`main.js`'s `bundlesHTML()`, for display) and again
-server-side in `workers/checkout.js` (for the actual charge, so a
-tampered client price is never trusted, see section 8). The 8
-bundles shipped today can be edited or expanded at any time. To add a new
-bundle: use `/admin` (section 20), or copy one of the existing objects
-in that array by hand, pick 2+ real product IDs, set a
-`discountPercent`, then run `node scripts/build-site-data.js && npm test`.
+combines real existing products into curated sets. Shipped bundles carry an
+explicit numeric `price` field alongside `discountPercent` (when `price` is
+present it is used directly; when omitted, `discountPercent` off the sum of
+component prices is used as the fallback, with any chosen member variant
+`priceDelta` added on top). Both the browser (`main.js` / `cart.js` for
+display) and the checkout Worker (`resolveBundlePriceDollars()` in
+`workers/checkout.js` for the actual Stripe charge) validate and derive the
+authoritative bundle price from `assets/data/products.json`, so a tampered
+client price is never trusted (see section 8). Bundles can be edited or
+expanded at any time: use `/admin` (section 20), or copy an existing object in
+`assets/data/products.json`'s `bundles` array, pick 2+ real product IDs, set
+`price` and `discountPercent`, then run `npm run build-data && npm test`.
 
 **Inventory signals & Square POS sync.** `products.json` supports an optional
 `stock` field per product (set in `/admin` or `assets/data/products/<slug>.json`).
@@ -1360,8 +1383,8 @@ current docs at that time.
 , including variants/ratings/stock/ingredients, bundles, and the
   FAQ). Every field has a plain-English hint where the underlying data
   has a rule worth knowing (e.g. "don't rename a product's `id` once
-  it's had real orders," "bundle price is always computed, never
-  hand-set"). Nothing was invented, if a field isn't in this file, it
+  it's had real orders," bundle `price` vs. `discountPercent` fallback and
+  server-side validation). Nothing was invented, if a field isn't in this file, it
   isn't part of the real catalog schema.
 - `cms-auth/`, the self-hosted GitHub login Worker
   (`sveltia-auth.js` + `wrangler.toml`) for the permanent "Sign in with
@@ -1389,41 +1412,25 @@ current docs at that time.
 **What you (Savanna/Steven) still need to do:**
 
 1. GitHub Repository Access: The repository currently lives under Steven's personal GitHub account, and Savanna now has access as a collaborator. If you ever choose to transfer the repository directly to Savanna's own GitHub account in the future (GitHub → repo → Settings → "Transfer ownership"), make sure to update `admin/config.yml`'s `backend.repo` to the new `owner/repo-name` and commit the change (otherwise Sveltia CMS won't be able to save edits, and `npm test` will flag the mismatch).
-2. **Set up authentication.** Two real options. **Do NOT use Netlify's
-   old "Git Gateway / OAuth", Netlify deprecated it** (that is the exact
-   dead end the earlier version of this doc sent people to; the CMS login
-   kept landing on Netlify's "This feature is deprecated" warning). Sveltia
-   does not need Netlify for login at all. Pick one:
+2. **Authentication (locked to GitHub OAuth via `cms-auth/`).** **Do NOT
+   use Netlify's old "Git Gateway / OAuth", Netlify deprecated it** (that
+   is the exact dead end the earlier version of this doc sent people to;
+   the CMS login kept landing on Netlify's "This feature is deprecated"
+   warning). Sveltia does not need Netlify for login at all.
 
-   - **Option A, Personal Access Token ("Sign In with Token"). Instant,
-     zero infrastructure, use this to log in today.** No OAuth app, no
-     Worker, no Netlify dashboard step. On GitHub, go to **Settings →
-     Developer settings → Personal access tokens → Fine-grained tokens →
-     Generate new token**, set **Resource owner** to `yallternative-living`,
-     scope it to **only this repository** with **Repository permissions →
-     Contents: Read and write** and **Pull requests: Read and write**
-     (Contents + Pull requests are required because `publish_mode:
-     editorial_workflow` commits to a `cms/*` branch and can open a PR —
-     without Pull requests write, GitHub returns `Resource not accessible
-     by personal access token`; `Contents: Read and write` also lets
-     `/admin` fire `repository_dispatch` for both the **Publish Now**
-     button and immediate auto-batching of `cms-publish.yml`),
-     pick an expiration, and **Generate token**. Then on the `/admin`
-     login screen click **Sign in with Token** and paste it. Sveltia stores
-     the token in that browser's local storage and reuses it. Downsides:
-     it's a credential to protect like a password (don't share it; revoke
-     it from GitHub's settings if it's ever exposed), it lives per-browser
-     (a new device/browser means pasting it again), and it stops working
-     when it expires (just generate a fresh one). Perfect for getting
-     Savanna editing right now; Option B is the nicer long-term login.
+   `admin/config.yml` locks `/admin` to `auth_methods: [oauth]`, so the
+   login screen shows only the single **Sign in with GitHub** button
+   backed by the `cms-auth/` Cloudflare Worker. Personal access token
+   sign-in ("Sign in with Token") is **unavailable under the live
+   configuration** — it is intentionally disabled so store owners never
+   have to create, paste, or rotate GitHub tokens.
 
-   - **Option B, Self-hosted GitHub OAuth on Cloudflare Workers (the
-     permanent "Sign in with GitHub" button).** This is the modern
-     replacement for the deprecated Netlify path, and it reuses the
-     Cloudflare Workers setup this site already runs for checkout. The
-     login Worker lives in the repo at **`cms-auth/`**
-     (`sveltia-auth.js` + `wrangler.toml`), a clean-room build of the
-     canonical [Sveltia CMS Authenticator](https://github.com/sveltia/sveltia-cms-auth).
+   - **Live auth setup: Self-hosted GitHub OAuth on Cloudflare Workers
+     ("Sign in with GitHub").** This is the modern replacement for the
+     deprecated Netlify path, and it reuses the Cloudflare Workers setup
+     this site already runs for checkout. The login Worker lives in the
+     repo at **`cms-auth/`** (`sveltia-auth.js` + `wrangler.toml`), a
+     clean-room build of the canonical [Sveltia CMS Authenticator](https://github.com/sveltia/sveltia-cms-auth).
      One-time setup (Steven does this once):
      1. **Create a GitHub OAuth App**, GitHub → **Settings → Developer
         settings → OAuth Apps → New OAuth App**. This is the short
@@ -1457,8 +1464,8 @@ current docs at that time.
         performs the OAuth handshake and hands the browser an authentication token; the client
         secret lives securely as a Cloudflare Secret, never in the repository.
 
-3. **Visit `https://yallternativeliving.com/admin` and sign in** using
-   whichever method you prefer (1-click GitHub OAuth or Token). You will see:
+3. **Visit `https://yallternativeliving.com/admin` and click Sign in with GitHub**
+   (1-click GitHub OAuth). You will see:
    - **Products** (folder collection with dedicated per-product editors, search, and sorting)
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
    - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Social Media Feed**, **Site Settings**, and **Quiz**.
@@ -1492,28 +1499,34 @@ browsing the raw JSON.
 
 ## 21. Birthday Rewards & Kit Visual Automation (TODO / Setup Guide)
 
-The site includes optional birthday capture on the footer newsletter form (`assets/data/footer.html`) and post-purchase screen (`thank-you.html`).
+Birthday capture lives exclusively on the post-purchase order confirmation page
+(`thank-you.html`, `#birthdayClubForm`) and is **not** present in the shared
+footer (`assets/data/footer.html`). It posts directly to our first-party
+Cloudflare Worker (`POST /api/birthday-club`), not to Kit (Kit's free tier does
+not include automations).
 
 **Data Flow:**
 
-1. Submissions pass `fields[birthday]` in standard `MM/DD` format (e.g. `06/14`) to `site.kitFormAction` (ConvertKit/Kit form endpoint).
-2. Kit Custom Field Setup (TODO for Savanna / Steven):
-   - In the Kit Dashboard → **Subscribers** → **Custom Fields**, create a text field named `birthday`.
-   - In Kit → **Automations** → **Visual Automations**, create a date-triggered rule:
-     - Trigger: _Date occurs on Custom Field `birthday`_ (or _1st day of birth month_).
-     - Action: _Send Email Sequence: Birthday Treat_.
-3. Birthday Treat Email Configuration:
-   - Write a warm birthday greeting from Savanna.
-   - Provide a $5 digital voucher code (e.g. `YALL-BDAY-5OFF`) or auto-applied shop link (`https://yallternativeliving.com/shop.html?promo=YALL-BDAY-5OFF`).
+1. Shoppers submit `email` and `birthday` in `MM/DD` format (e.g. `06/14`,
+   never a birth year) from `#birthdayClubForm` on `thank-you.html` to
+   `POST /api/birthday-club` (`assets/js/thank-you.js` upgrades the submission
+   to `fetch`; plain HTML form POST also works with JavaScript off).
+2. The Worker stores the address, `MM/DD`, and consent timestamp in Cloudflare
+   D1, and the Worker's hourly cron mints and emails a $5 birthday reward code
+   on the member's birthday (with signed `GET/POST /api/birthday-club/confirm`
+   links for birthday updates).
+3. For complete endpoint specs, rate limits, and D1 table schemas, see
+   [`workers/README.md`](../workers/README.md) and
+   [`docs/STATE-LAYER.md`](STATE-LAYER.md).
 
 > **Alt-Points loyalty ledger (`site.enableLoyaltyPoints`).** The server-side
-> Alt-Points ledger is now wired in Cloudflare D1 (`workers/state/loyalty.js`,
+> Alt-Points ledger is wired in Cloudflare D1 (`workers/state/loyalty.js`,
 > `POST /api/loyalty-balance`, credited automatically on
 > `checkout.session.completed` and auto-issued as a reward at threshold; see
 > [`docs/STATE-LAYER.md`](STATE-LAYER.md) §4.5–4.7). Display and customer-facing
 > loyalty UI are controlled by the `site.enableLoyaltyPoints` toggle in
-> `assets/data/content.json` (currently `false` by default). Birthday rewards
-> still issue a $5 voucher code rather than bonus points.
+> `assets/data/content.json` (enabled — `true` — by default). Birthday rewards
+> issue a $5 voucher code rather than bonus points.
 
 ## 22. Your Orders (`orders.html`): order history without accounts
 

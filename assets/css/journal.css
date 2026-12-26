@@ -87,7 +87,8 @@
 }
 
 .journal-tag:hover,
-.journal-tag:focus-visible {
+.journal-tag:focus-visible,
+.journal-tag[aria-pressed="true"] {
   background: rgba(214, 155, 92, 0.25);
   border-color: var(--whiskey);
   color: var(--paper);
@@ -101,10 +102,18 @@
 }
 
 :root[data-theme="light"] .journal-tag:hover,
-:root[data-theme="light"] .journal-tag:focus-visible {
+:root[data-theme="light"] .journal-tag:focus-visible,
+:root[data-theme="light"] .journal-tag[aria-pressed="true"] {
   background: rgba(138, 92, 48, 0.18);
   border-color: var(--whiskey-dim);
   color: var(--paper);
+}
+
+button.back-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
 }
 
 /* Tag Filter Active Banner */

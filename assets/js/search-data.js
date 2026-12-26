@@ -2456,7 +2456,7 @@ window.YL_SEARCH_INDEX = {
     {
       "id": "faq-24",
       "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you're picturing. Send it through the [contact page](contact.html), email us, or slide into our Instagram DMs, and we'll figure it out together. We usually write back within two business days.",
+      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with our [wholesale & custom order form](contact.html?topic=wholesale) or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps us put a quote together faster. We usually write back within two business days.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-24"

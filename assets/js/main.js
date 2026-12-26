@@ -399,7 +399,7 @@
       "prerenderingchange",
       function () {
         try {
-          if (window.umami && typeof window.umami.track === "function") window.umami.track();
+          window.umami?.track?.();
         } catch {
           /* best-effort */
         }
@@ -612,9 +612,9 @@
          Everything outside the header is made inert while it is open, and
          only what this code made inert is released on close (an element
          that was inert for its own reasons stays that way). */
-      var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
+      var header = navLinks?.closest?.("header") ?? null;
       var bodyChildren = document.body && document.body.children ? document.body.children : [];
-      Array.from(bodyChildren).forEach(function (el) {
+      [...bodyChildren].forEach(function (el) {
         if (el === header || (header && header.contains(el))) return;
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK") return;
         if (navMQ.matches && open) {
@@ -675,7 +675,7 @@
     }
     syncOpenNavSheet = function () {
       if (!navLinks.classList.contains("open")) return;
-      var header = typeof navLinks.closest === "function" ? navLinks.closest("header") : null;
+      var header = navLinks?.closest?.("header") ?? null;
       syncNavSheet(navMQ.matches, header);
     };
     if (typeof window.addEventListener === "function") {
@@ -1070,7 +1070,7 @@
       var supportsPaintTiming =
         typeof PerformanceObserver !== "undefined" &&
         PerformanceObserver.supportedEntryTypes &&
-        PerformanceObserver.supportedEntryTypes.indexOf("paint") !== -1;
+        PerformanceObserver.supportedEntryTypes.includes("paint");
       if (!supportsPaintTiming) return true;
       var entries = performance.getEntriesByType("paint");
       var firstPaintTime = null;
@@ -1156,7 +1156,7 @@
 
       /* Guard for an unconfigured placeholder action URL: never show the
          subscribed-confirmation state when no request was actually sent. */
-      if (form.action.indexOf("YOUR_KIT_FORM_ACTION_URL") !== -1) {
+      if (form.action.includes("YOUR_KIT_FORM_ACTION_URL")) {
         e.preventDefault();
         showFormFallback(
           form,
@@ -1207,24 +1207,76 @@
       })
         .then(function (result) {
           var data = result.data;
+          var isObj = !!data && typeof data === "object" && !Array.isArray(data);
           var hasError =
-            !data ||
-            typeof data !== "object" ||
-            Array.isArray(data) ||
+            !isObj ||
             Boolean(data.error) ||
             (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
             data.ok === false ||
             data.success === false ||
             data.status === "error";
           if (!result.ok || !result.isJson || hasError) {
-            throw new Error("Signup rejected: " + result.status);
+            restoreButton();
+            var code = isObj && typeof data.code === "string" ? data.code : "";
+            var serverError = isObj && typeof data.error === "string" ? data.error.trim() : "";
+            var fbMsg, fbMail;
+            if (code === "invalid_email") {
+              fbMsg = tr(
+                "footer.signupInvalidEmail",
+                {},
+                serverError || "Please enter a valid email address."
+              );
+            } else if (code === "rate_limited" || result.status === 429) {
+              fbMsg = tr(
+                "footer.signupRateLimited",
+                {},
+                serverError || "Too many tries in a row. Please wait a minute and try again."
+              );
+            } else if (
+              code !== "service_unavailable" &&
+              result.status >= 400 &&
+              result.status < 500
+            ) {
+              fbMsg =
+                serverError ||
+                tr("footer.signupInvalidEmail", {}, "Please enter a valid email address.");
+            } else {
+              fbMsg =
+                tr(
+                  "footer.signupUnavailable",
+                  {},
+                  "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
+                ) + " ";
+              fbMail = HELLO_EMAIL;
+            }
+            showFormFallback(form, fbMsg, fbMail);
+            return;
           }
           var oldFallback = form.querySelector(".form-fallback-note");
           if (oldFallback) oldFallback.remove();
           var box = form.closest(".footer-signup");
           if (box) {
             box.classList.add("is-subscribed");
-            focusConfirmation(box.querySelector(".footer-signup-confirm"));
+            var confirmEl = box.querySelector(".footer-signup-confirm");
+            if (confirmEl && data.welcomeDelivery === "queued") {
+              var queuedText = tr(
+                "footer.signupQueued",
+                {},
+                "You're on the list, y'all! Your welcome code email is queued and on its way."
+              );
+              var glyph =
+                typeof confirmEl.querySelector === "function"
+                  ? confirmEl.querySelector(".glyph")
+                  : null;
+              confirmEl.textContent = "";
+              if (glyph && typeof confirmEl.appendChild === "function") {
+                confirmEl.appendChild(glyph);
+                confirmEl.appendChild(document.createTextNode(" " + queuedText));
+              } else {
+                confirmEl.textContent = queuedText;
+              }
+            }
+            focusConfirmation(confirmEl);
           }
         })
         .catch(function () {
@@ -1235,7 +1287,11 @@
           restoreButton();
           showFormFallback(
             form,
-            "That didn't go through, so you haven't been subscribed. Email us and we'll add you: ",
+            tr(
+              "footer.signupNetworkError",
+              {},
+              "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
+            ) + " ",
             "hello@yallternativeliving.com"
           );
         });
@@ -1273,12 +1329,12 @@
      Fallback for the no-JS / native-POST path when Kit's "redirect after
      subscribing" setting returns a visitor with ?subscribed=1. Swaps the
      footer signup box to a thank-you state, then cleans the URL. */
-  if (window.location.search.indexOf("subscribed=1") !== -1) {
+  if (window.location.search.includes("subscribed=1")) {
     var signupBoxes = qsa(".footer-signup");
     signupBoxes.forEach(function (box) {
       box.classList.add("is-subscribed");
     });
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("Newsletter Signup");
     }
     if (window.history && window.history.replaceState) {
@@ -1363,7 +1419,7 @@
      confirmation, the way safety.js and orders.js already do. */
   function focusConfirmation(el) {
     if (!el || typeof el.focus !== "function") return;
-    if (typeof el.setAttribute === "function") el.setAttribute("tabindex", "-1");
+    el?.setAttribute?.("tabindex", "-1");
     try {
       el.focus({ preventScroll: true });
     } catch {
@@ -1485,7 +1541,7 @@
     if (
       retryBtn &&
       !retryBtn.disabled &&
-      typeof retryBtn.focus === "function" &&
+      retryBtn?.focus &&
       (!active || active === document.body)
     ) {
       retryBtn.focus({ preventScroll: true });
@@ -1517,7 +1573,7 @@
       orderRef = "";
     }
     if (!orderRef) return "";
-    Array.from(forms).forEach(function (form) {
+    [...forms].forEach(function (form) {
       if (!form || typeof form.querySelector !== "function") return;
       var orderInput = form.querySelector('input[name="order"], input[name="order_ref"], #order');
       if (orderInput && !String(orderInput.value || "").trim()) {
@@ -1532,8 +1588,49 @@
     return orderRef;
   }
 
+  var WHOLESALE_EMAIL = "wholesale@yallternativeliving.com";
+  var HELLO_EMAIL = "hello@yallternativeliving.com";
+
+  var normalizeContactTopic = (raw) => {
+    var v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return /^(wholesale|stockist|retail)$/.test(v)
+      ? "wholesale"
+      : /^(custom|bulk|event)$/.test(v)
+        ? "custom"
+        : "general";
+  };
+  var isWholesaleTopic = (t) => t === "wholesale" || t === "custom";
+  var getContactFallbackEmail = (form) => {
+    var sel = form?.querySelector?.('select[name="topic"], #topic');
+    return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
+      ? WHOLESALE_EMAIL
+      : HELLO_EMAIL;
+  };
+  function syncContactTopic(form, searchStr) {
+    var sel = form?.querySelector?.('select[name="topic"], #topic');
+    if (!form?.querySelector) return "general";
+    if (searchStr) {
+      try {
+        var rt = new URLSearchParams(searchStr).get("topic");
+        if (rt && sel) sel.value = normalizeContactTopic(rt);
+      } catch {
+        // Ignore malformed query string
+      }
+    }
+    var active = sel ? normalizeContactTopic(sel.value) : "general";
+    var showBulk = isWholesaleTopic(active);
+    var bulk = form.querySelector("#contactBulkFields, .contact-bulk-fields");
+    if (bulk) {
+      bulk.hidden = !showBulk;
+      bulk.querySelectorAll?.("input, textarea, select").forEach((el) => {
+        el.disabled = !showBulk;
+      });
+    }
+    return active;
+  }
+
   var contactForms = qsa(".contact-form");
-  if (window.location.search.indexOf("sent=1") !== -1) {
+  if (window.location.search.includes("sent=1")) {
     contactForms.forEach(function (form) {
       var col = form.closest(".contact-form-col");
       if (col) col.classList.add("is-submitted");
@@ -1544,14 +1641,22 @@
   }
   prefillContactOrderRef(contactForms, window.location.search);
   contactForms.forEach(function (form) {
+    syncContactTopic(form, window.location.search);
+    var topicSel = form.querySelector('select[name="topic"], #topic');
+    if (topicSel) {
+      topicSel.addEventListener("change", function () {
+        syncContactTopic(form);
+      });
+    }
     form.addEventListener("submit", function (e) {
       var col = form.closest(".contact-form-col");
-      if (form.action.indexOf("YOUR_FORM_ID") !== -1) {
+      var fallbackEmail = getContactFallbackEmail(form);
+      if (form.action.includes("YOUR_FORM_ID")) {
         e.preventDefault();
         showFormFallback(
           form,
           "This form isn't connected yet, so your message wasn't sent. Please email us directly at ",
-          "hello@yallternativeliving.com"
+          fallbackEmail
         );
         return;
       }
@@ -1593,6 +1698,7 @@
               focusConfirmation(col.querySelector(".contact-form-confirm"));
             }
             form.reset();
+            syncContactTopic(form);
             resetFormTurnstile(form);
             restoreBtn();
           } else {
@@ -1602,7 +1708,7 @@
               form,
               (body && body.error) ||
                 "Could not send your message right now. Please email us directly at ",
-              "hello@yallternativeliving.com"
+              fallbackEmail
             );
           }
         })
@@ -1612,7 +1718,7 @@
           showFormFallback(
             form,
             "Could not send your message right now. Please email us directly at ",
-            "hello@yallternativeliving.com"
+            fallbackEmail
           );
         });
     });
@@ -2383,7 +2489,7 @@
     )
       .toLowerCase()
       .replace(/\s+/g, "");
-    return text.indexOf(normQ) !== -1;
+    return text.includes(normQ);
   }
 
   function getMatchingVolumeRule(p, selectedVariantLabel) {
@@ -2649,7 +2755,7 @@
     var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
     var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
-    Array.from(radios).forEach(function (radio) {
+    [...radios].forEach(function (radio) {
       var opt = null;
       p.variants.options.forEach(function (o) {
         if (o && o.label === radio.value) opt = o;
@@ -2822,7 +2928,7 @@
       var p = map.get(id);
       if (!p) return;
       var cards = qsa('article.card[data-id="' + cssAttrEsc(id) + '"]');
-      Array.from(cards).forEach(function (old) {
+      [...cards].forEach(function (old) {
         var holder = document.createElement("div");
         holder.innerHTML = cardHTML(p, { eager: true });
         var fresh = holder.firstElementChild;
@@ -2848,7 +2954,7 @@
           } catch {
             again = null;
           }
-          if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
+          again?.focus?.({ preventScroll: true });
         }
       });
     });
@@ -2889,7 +2995,7 @@
       });
     }
     if (p.stock <= 0) {
-      Array.from(buttons).forEach(function (btn) {
+      [...buttons].forEach(function (btn) {
         var inert = document.createElement("button");
         inert.type = "button";
         inert.className = btn.className
@@ -2932,7 +3038,7 @@
          to be written onto the button as the line cap too, so a line added
          here stopped at 10 and the same line after a reload went to 173. */
       var cap = Math.min(left, 10);
-      Array.from(buttons).forEach(function (btn) {
+      [...buttons].forEach(function (btn) {
         btn.setAttribute("data-item-max-quantity", String(left));
         // The button carries its own quantity too; a stale 5 over a cap of 2
         // only worked because cart.js re-clamps -- keep them in step anyway.
@@ -3211,7 +3317,7 @@
         if (pdpSel && typeof pdpSel.value === "string") return pdpSel.value.trim();
       }
     }
-    var attr = typeof btn.getAttribute === "function" ? btn.getAttribute("data-variant") : "";
+    var attr = btn?.getAttribute?.("data-variant") ?? "";
     return attr ? attr.trim() : "";
   }
 
@@ -3392,7 +3498,7 @@
       wishUndoState = null;
       saveWishlist(list);
       syncWishButtons(cleanId);
-      if (typeof window.plausible === "function") {
+      if (window.plausible) {
         window.plausible("Wishlist Add", { props: { product: cleanId } });
       }
     } else {
@@ -3569,7 +3675,7 @@
     wishUndoState = null;
     sharedWishlist = snap.sharedItems.slice();
     sharedWishlistMeta = snap.sharedMeta;
-    wishStatusMessage = "Restored your saved list.";
+    wishStatusMessage = { k: "wish.restoredList", f: "Restored your saved list." };
     saveWishlist(snap.prevList);
     syncWishButtons();
     return true;
@@ -3600,7 +3706,9 @@
     ) {
       sharedWishlistMeta = null;
     }
-    wishStatusMessage = p ? "Saved " + p.name + " to your list." : "Saved item to your list.";
+    wishStatusMessage = p
+      ? { k: "tpl.wishSavedItem", v: { product: p.name }, f: "Saved " + p.name + " to your list." }
+      : { k: "wish.savedItemFallback", f: "Saved item to your list." };
     addWish(cleanId, cleanVariant);
     return true;
   }
@@ -3635,8 +3743,8 @@
       updateWishBadge();
       renderWishDrawer();
       syncWishButtons();
-    } else if (e.key === RECENTLY_VIEWED_KEY) {
-      recentlyViewedCache = null;
+    } else if (e.key === "yl-recently-viewed" && browsingExtras) {
+      browsingExtras._reset();
       getRecentlyViewed();
       renderRecentlyViewedCarousel();
     } else if (e.key === "yl-theme" && (e.newValue === "dark" || e.newValue === "light")) {
@@ -3724,8 +3832,8 @@
     var wishCopyTimer = null;
     var selectShareInput = function () {
       if (!wishShareInput) return;
-      if (typeof wishShareInput.focus === "function") wishShareInput.focus();
-      if (typeof wishShareInput.select === "function") wishShareInput.select();
+      wishShareInput?.focus?.();
+      wishShareInput?.select?.();
     };
     var copyViaClipboard = function (url, onOk, onFail) {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
@@ -3782,6 +3890,10 @@
         noteEl.__ylOriginalText = noteEn;
       }
       syncWishShareLabel();
+      var wishBodyEl = byId("wishBody");
+      if (wishBodyEl && (wishBodyEl.innerHTML || (drawer && drawer.classList.contains("open")))) {
+        renderWishDrawer();
+      }
     }
     syncWishDrawerChrome();
     document.addEventListener("yl-language-changed", syncWishDrawerChrome);
@@ -3829,7 +3941,7 @@
         copyViaClipboard(url, markCopied, function () {
           var ok = false;
           try {
-            ok = !!(typeof document.execCommand === "function" && document.execCommand("copy"));
+            ok = !!document.execCommand?.("copy");
           } catch {
             /* ignore */
           }
@@ -3863,26 +3975,25 @@
     var allFocusables = Array.from(container.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR));
     var focusables = allFocusables.filter(function (el) {
       if (!el) return false;
-      if (el.disabled || (typeof el.hasAttribute === "function" && el.hasAttribute("disabled"))) {
+      if (el.disabled || el?.hasAttribute?.("disabled")) {
         return false;
       }
       if (
         el.tagName === "INPUT" &&
-        (el.type === "hidden" ||
-          (typeof el.getAttribute === "function" && el.getAttribute("type") === "hidden"))
+        (el.type === "hidden" || el?.getAttribute?.("type") === "hidden")
       ) {
         return false;
       }
       if (
         el.hidden ||
-        (typeof el.hasAttribute === "function" && el.hasAttribute("hidden")) ||
-        (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true")
+        el?.hasAttribute?.("hidden") ||
+        el?.getAttribute?.("aria-hidden") === "true"
       ) {
         return false;
       }
       if (
         (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
-        (typeof el.getAttribute === "function" && el.getAttribute("tabindex") === "-1")
+        el?.getAttribute?.("tabindex") === "-1"
       ) {
         return false;
       }
@@ -3941,7 +4052,7 @@
     if (!kids || typeof kids.length !== "number") return;
     var drawer = document.getElementById("wishDrawer");
     var backdrop = document.getElementById("wishBackdrop");
-    Array.from(kids).forEach(function (el) {
+    [...kids].forEach(function (el) {
       if (!el || typeof el.setAttribute !== "function") return;
       if (el === drawer || el === backdrop) return;
       var tag = el.tagName;
@@ -4000,25 +4111,43 @@
     if (!meta) return "";
     var u = meta.unavailableCount || 0;
     var d = meta.defaultedVariantCount || 0;
-    var unavailMsg = function (prefix) {
-      return (
-        (prefix || "") +
+    var unavailMsg = function (all) {
+      if (all && u > 1) {
+        return tr(
+          "tpl.wishSharedAllUnavailableOther",
+          { count: u },
+          "All " + u + " items in this link are no longer available."
+        );
+      }
+      return tr(
+        u === 1 ? "tpl.wishSharedUnavailableOne" : "tpl.wishSharedUnavailableOther",
+        { count: u },
         u +
-        (u === 1 ? " item in this link is" : " items in this link are") +
-        " no longer available."
+          (u === 1 ? " item in this link is" : " items in this link are") +
+          " no longer available."
       );
     };
     if (!sharedCount) {
-      if (u > 0) return unavailMsg(u > 1 ? "All " : "");
-      return meta.emptyInvalid ? "The items in this shared link are no longer available." : "";
+      if (u > 0) return unavailMsg(true);
+      return meta.emptyInvalid
+        ? tr(
+            "wish.sharedAllUnavailable",
+            null,
+            "The items in this shared link are no longer available."
+          )
+        : "";
     }
     var parts = [];
-    if (u > 0) parts.push(unavailMsg(""));
+    if (u > 0) parts.push(unavailMsg(false));
     if (d > 0) {
       parts.push(
-        d +
-          (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
-          " unavailable and defaulted to the standard option."
+        tr(
+          d === 1 ? "tpl.wishSharedDefaultedOne" : "tpl.wishSharedDefaultedOther",
+          { count: d },
+          d +
+            (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
+            " unavailable and defaulted to the standard option."
+        )
       );
     }
     return parts.join(" ");
@@ -4043,20 +4172,32 @@
       : "";
     var itemLabel = v ? p.name + " (" + v + ")" : p.name;
     var secondaryBtn = isShared
-      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="Save ' +
-        attrEsc(itemLabel) +
-        ' to saved items" data-id="' +
+      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="' +
+        attrEsc(
+          tr("tpl.wishSaveToSaved", { product: itemLabel }, "Save " + itemLabel + " to saved items")
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Save</button>'
-      : '<button class="wish-remove" type="button" aria-label="Remove ' +
-        attrEsc(itemLabel) +
-        ' from saved items" data-id="' +
+        '">' +
+        attrEsc(tr("wish.save", null, "Save")) +
+        "</button>"
+      : '<button class="wish-remove" type="button" aria-label="' +
+        attrEsc(
+          tr(
+            "tpl.removeFromSaved",
+            { product: itemLabel },
+            "Remove " + itemLabel + " from saved items"
+          )
+        ) +
+        '" data-id="' +
         attrEsc(p.id) +
         '" data-variant="' +
         attrEsc(v) +
-        '">Remove</button>';
+        '">' +
+        attrEsc(tr("orders.claimRemovePhoto", null, "Remove")) +
+        "</button>";
     return (
       '<div class="wish-item">' +
       pictureHTML(p, { single: true, width: 64, height: 64 }) +
@@ -4091,6 +4232,12 @@
     var hasSharedSection = !!(sharedItems.length || noticeText);
     var hasUndoBar = !!wishUndoState;
 
+    var statusText = wishStatusMessage
+      ? typeof wishStatusMessage === "string"
+        ? wishStatusMessage
+        : tr(wishStatusMessage.k, wishStatusMessage.v || null, wishStatusMessage.f)
+      : "";
+
     if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
@@ -4100,15 +4247,25 @@
         /\/shop\.html$/.test(loc.pathname)
       );
       body.innerHTML =
-        (wishStatusMessage
+        (statusText
           ? '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-            attrEsc(wishStatusMessage) +
+            attrEsc(statusText) +
             "</p>"
           : "") +
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>Nothing saved yet. Tap the heart on anything in the shop to keep it here.</p>' +
+        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
+        attrEsc(
+          tr(
+            "wish.empty",
+            null,
+            "Nothing saved yet. Tap the heart on anything in the shop to keep it here."
+          )
+        ) +
+        "</p>" +
         (onShop
           ? ""
-          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">Browse shop</a>') +
+          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">' +
+            attrEsc(tr("wish.browseShop", null, "Browse shop")) +
+            "</a>") +
         "</div>";
       return;
     }
@@ -4116,13 +4273,14 @@
     if (foot) foot.hidden = !items.length;
     var html = "";
     if (hasSharedSection) {
-      var sharedHeading = sharedItems.length
-        ? "Shared With You (" +
-          sharedItems.length +
-          " " +
-          (sharedItems.length === 1 ? "item" : "items") +
-          ")"
-        : "Shared With You";
+      var sn = sharedItems.length;
+      var sharedHeading = sn
+        ? tr(
+            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther",
+            { count: sn },
+            "Shared With You (" + sn + " " + (sn === 1 ? "item" : "items") + ")"
+          )
+        : tr("wish.sharedWithYou", null, "Shared With You");
       html +=
         '<section class="wish-shared-card" aria-labelledby="wishSharedHeading">' +
         '<div class="wish-shared-head">' +
@@ -4130,17 +4288,21 @@
         attrEsc(sharedHeading) +
         "</h4>" +
         '<div class="wish-shared-actions">' +
-        (sharedItems.length
-          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">Save All to My List</button>'
+        (sn
+          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">' +
+            attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
+            "</button>"
           : "") +
-        '<button class="wish-text-btn wish-dismiss" type="button">Dismiss</button>' +
+        '<button class="wish-text-btn wish-dismiss" type="button">' +
+        attrEsc(tr("wish.dismiss", null, "Dismiss")) +
+        "</button>" +
         "</div></div>" +
         (noticeText
           ? '<p class="wish-notice" role="status" aria-live="polite">' +
             attrEsc(noticeText) +
             "</p>"
           : "") +
-        (sharedItems.length
+        (sn
           ? '<div class="wish-shared-list">' +
             sharedItems
               .map(function (item) {
@@ -4153,41 +4315,52 @@
         '<hr class="wish-divider">';
     }
     if (hasUndoBar) {
+      var ac = wishUndoState.addedCount;
       var undoText =
-        wishUndoState.addedCount > 0
-          ? "Saved " +
-            wishUndoState.addedCount +
-            " shared " +
-            (wishUndoState.addedCount === 1 ? "item" : "items") +
-            " to your list."
-          : "All shared items were already in your list.";
+        ac > 0
+          ? tr(
+              ac === 1 ? "tpl.wishSavedSharedOne" : "tpl.wishSavedSharedOther",
+              { count: ac },
+              "Saved " + ac + " shared " + (ac === 1 ? "item" : "items") + " to your list."
+            )
+          : tr("wish.allSharedAlreadySaved", null, "All shared items were already in your list.");
       html +=
         '<div class="wish-undo-bar" role="status" aria-live="polite">' +
         "<span>" +
         attrEsc(undoText) +
         "</span>" +
-        '<button class="wish-text-btn wish-undo" type="button">Undo</button>' +
+        '<button class="wish-text-btn wish-undo" type="button">' +
+        attrEsc(tr("cart.undo", null, "Undo")) +
+        "</button>" +
         "</div>";
-    } else if (wishStatusMessage) {
+    } else if (statusText) {
       html +=
         '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-        attrEsc(wishStatusMessage) +
+        attrEsc(statusText) +
         "</p>";
     }
 
     if (hasSharedSection || hasUndoBar) {
       html +=
         '<section class="wish-saved-section" aria-labelledby="wishSavedHeading">' +
-        '<h4 class="wish-section-label" id="wishSavedHeading">Your Saved Items (' +
-        items.length +
-        ")</h4>" +
+        '<h4 class="wish-section-label" id="wishSavedHeading">' +
+        attrEsc(
+          tr(
+            "tpl.wishYourSavedItems",
+            { count: items.length },
+            "Your Saved Items (" + items.length + ")"
+          )
+        ) +
+        "</h4>" +
         (items.length
           ? items
               .map(function (item) {
                 return wishItemHTML(item, false);
               })
               .join("")
-          : '<p class="wish-saved-empty muted">No personal items saved yet.</p>') +
+          : '<p class="wish-saved-empty muted">' +
+            attrEsc(tr("wish.noPersonalSaved", null, "No personal items saved yet.")) +
+            "</p>") +
         "</section>";
     } else {
       html += items
@@ -5025,7 +5198,7 @@
   }
 
   function restoreVariantSelection(control) {
-    var card = typeof control.closest === "function" ? control.closest(".card") : null;
+    var card = control?.closest?.(".card") ?? null;
     var addBtn = card ? card.querySelector(".yl-add-item") : null;
     var carried = addBtn ? addBtn.getAttribute("data-item-custom1-value") : null;
     if (control.options) {
@@ -5195,7 +5368,7 @@
      own menu, which is the only way to find out whether it is worth prompting. */
   if (typeof window.addEventListener === "function") {
     window.addEventListener("appinstalled", function () {
-      if (typeof window.plausible === "function") window.plausible("PWA Installed");
+      if (window.plausible) window.plausible("PWA Installed");
     });
   }
 
@@ -5205,7 +5378,7 @@
      alongside it is exactly what is needed to find the broken link. The path
      only: the query string is scrubbed before anything is sent. */
   if (document.body && document.body.getAttribute("data-yl-page") === "404") {
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("404", { props: { path: window.location.pathname } });
     }
   }
@@ -5432,7 +5605,7 @@
     if (
       tokens.length > 1 &&
       ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some(function (p) {
-        return p && (" " + medicalTokens(p.name).join(" ") + " ").indexOf(asName) !== -1;
+        return p && (" " + medicalTokens(p.name).join(" ") + " ").includes(asName);
       })
     ) {
       return null;
@@ -5452,7 +5625,7 @@
           }
         }
         if (!hit) continue;
-        if (found.indexOf(term) === -1) found.push(term);
+        if (!found.includes(term)) found.push(term);
         for (var k = 0; k < needle.length; k++) covered[i + k] = true;
       }
     });
@@ -5466,7 +5639,7 @@
     MEDICAL_QUERY_SHELVES.forEach(function (candidate) {
       if (shelf) return;
       var match = candidate.terms.some(function (term) {
-        return found.indexOf(term) !== -1;
+        return found.includes(term);
       });
       if (match) shelf = candidate;
     });
@@ -5657,15 +5830,13 @@
       return p && !p.comingSoon && !isSoldOutProduct(p);
     });
     var bestsellers = available.filter(function (p) {
-      return (
-        p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
-      );
+      return p.bestseller === true || (Array.isArray(p.tags) && p.tags.includes("bestseller"));
     });
     var featured = available.filter(function (p) {
-      return p.featured === true && bestsellers.indexOf(p) === -1;
+      return p.featured === true && !bestsellers.includes(p);
     });
     var rest = available.filter(function (p) {
-      return bestsellers.indexOf(p) === -1 && featured.indexOf(p) === -1;
+      return !bestsellers.includes(p) && !featured.includes(p);
     });
     return bestsellers.concat(featured, rest).slice(0, max);
   }
@@ -5819,7 +5990,7 @@
     if (!b || !Array.isArray(b.productIds)) return false;
     var scents = [];
     b.productIds.forEach(function (id) {
-      var p = pMap && typeof pMap.get === "function" ? pMap.get(id) : null;
+      var p = pMap?.get?.(id) ?? null;
       var sc = p && typeof p.scent === "string" ? p.scent.trim() : "";
       if (sc) scents.push(sc);
     });
@@ -5829,7 +6000,7 @@
         return sc === "Unscented";
       });
     }
-    return scents.indexOf(scent) !== -1;
+    return scents.includes(scent);
   }
 
   function matchList(arr, req, negate) {
@@ -5837,10 +6008,10 @@
     var list = arr || [];
     return negate
       ? !req.some(function (v) {
-          return list.indexOf(v) !== -1;
+          return list.includes(v);
         })
       : req.every(function (v) {
-          return list.indexOf(v) !== -1;
+          return list.includes(v);
         });
   }
 
@@ -5896,11 +6067,11 @@
           })
           .join(" ")
       ).toLowerCase();
-      if (haystack.indexOf(q) !== -1) return true;
+      if (haystack.includes(q)) return true;
       if (!expandedTokens) return false;
       var hasToken = false;
       expandedTokens.forEach(function (tok) {
-        if (haystack.indexOf(tok) !== -1) hasToken = true;
+        if (haystack.includes(tok)) hasToken = true;
       });
       return hasToken;
     });
@@ -6005,7 +6176,7 @@
     var missing = null;
     var missingFields = [];
     var deltaSum = 0;
-    Array.from(groups).forEach(function (grp) {
+    [...groups].forEach(function (grp) {
       var checked = grp.querySelector('input[type="radio"]:checked');
       if (!checked || !checked.value || checked.disabled) {
         if (!missing) missing = grp;
@@ -6078,7 +6249,7 @@
          disabling a button with no explanation. role="alert" on the notice
          means a screen reader hears it without moving focus off the set. */
       card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach(function (f) {
-        f.classList.toggle("is-missing", sel.missingFields.indexOf(f) !== -1);
+        f.classList.toggle("is-missing", sel.missingFields.includes(f));
       });
       var label = sel.missing.querySelector(".bundle-variant-label");
       if (err) {
@@ -6318,7 +6489,11 @@
        (2026-12 shop audit). styles.css hides it on a phone's two-column
        card, where three products side by side do not fit a screen anyway. */
     var compareHTML = "";
-    if (p.id !== "yallternative-gift-card") {
+    if (
+      p.id !== "yallternative-gift-card" &&
+      (productCompare ||
+        (typeof window !== "undefined" && typeof window.YL_PRODUCT_COMPARE === "function"))
+    ) {
       var comparing = isInCompare(p.id);
       compareHTML =
         '<button class="card-compare-btn' +
@@ -6514,7 +6689,7 @@
       if (!card) continue;
       var cBtn = card.querySelector(".card-compare-btn");
       if (cBtn) {
-        var cmp = compareIds.indexOf(p.id) !== -1;
+        var cmp = compareIds.includes(p.id);
         cBtn.classList.toggle("is-comparing", cmp);
         cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
         cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
@@ -6803,9 +6978,9 @@
               (i === 0 ? ' aria-current="true"' : "") +
               ' aria-label="Go to slide ' +
               (i + 1) +
-              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide" data-i18n-vars="' +
               i18nVarsAttr({ n: i + 1 }) +
-              ' data-index="' +
+              '" data-index="' +
               i +
               '"></button>'
             );
@@ -6821,9 +6996,9 @@
         btnContainer.style.textAlign = "center";
         btnContainer.style.marginTop = "32px";
         btnContainer.innerHTML =
-          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups" data-i18n-vars="' +
           i18nVarsAttr({ count: sortedPast.length }) +
-          ">See All Past Pop-ups (" +
+          '">See All Past Pop-ups (' +
           sortedPast.length +
           ")</button>";
         pastEl.appendChild(btnContainer);
@@ -7220,7 +7395,7 @@
     var dates = getCalendarDates(ev);
     var times = getCalendarTimes(ev);
     var title =
-      ev.name && ev.name.indexOf("Y'allternative") !== -1
+      ev.name && ev.name.includes("Y'allternative")
         ? ev.name
         : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
     var details =
@@ -7295,7 +7470,7 @@
     if (!ev) return "";
     var dates = getCalendarDates(ev);
     var title =
-      ev.name && ev.name.indexOf("Y'allternative") !== -1
+      ev.name && ev.name.includes("Y'allternative")
         ? ev.name
         : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
     var slug = (ev.id || ev.name || "event")
@@ -7378,23 +7553,19 @@
     if (ev.address) {
       var addr = String(ev.address).trim();
       var addrParts = [];
-      if (ev.venue && addr.indexOf(ev.venue) === -1) {
+      if (ev.venue && !addr.includes(ev.venue)) {
         addrParts.push(String(ev.venue).trim());
       }
       addrParts.push(addr);
-      if (ev.location && addr.indexOf(ev.location) === -1) {
+      if (ev.location && !addr.includes(ev.location)) {
         addrParts.push(ev.location);
       }
-      if (
-        ev.zip &&
-        addr.indexOf(ev.zip) === -1 &&
-        (!ev.location || ev.location.indexOf(ev.zip) === -1)
-      ) {
+      if (ev.zip && !addr.includes(ev.zip) && (!ev.location || !ev.location.includes(ev.zip))) {
         addrParts.push(ev.zip);
       }
       return addrParts.join(", ");
     }
-    if (ev.note && ev.zip && ev.note.indexOf(ev.zip) !== -1) {
+    if (ev.note && ev.zip && ev.note.includes(ev.zip)) {
       var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
       if (match) return match[1].trim();
     }
@@ -7405,7 +7576,7 @@
       parts.push(ev.name);
     }
     if (ev.location) parts.push(ev.location);
-    if (ev.zip && (!ev.location || ev.location.indexOf(ev.zip) === -1)) parts.push(ev.zip);
+    if (ev.zip && (!ev.location || !ev.location.includes(ev.zip))) parts.push(ev.zip);
     return parts.length ? parts.join(", ") : "Landrum, SC";
   }
 
@@ -7433,7 +7604,7 @@
     if (!ev || !ev.note || !ev.zip) return "";
     var note = String(ev.note);
     if (!/^\d/.test(note.trim())) return "";
-    if (note.indexOf(ev.zip) === -1) return "";
+    if (!note.includes(ev.zip)) return "";
     var match = note.match(/^([^.]+?\b\d{5}\b)/);
     if (!match) return "";
     var full = match[1].trim();
@@ -7808,7 +7979,7 @@
             /* Confirmed saves only -- never the honeypot branch, never a
                refusal. No properties: the only thing anyone could attach here
                is the address that was just typed in. */
-            if (typeof window.plausible === "function") {
+            if (window.plausible) {
               window.plausible("Market Alert Signup");
             }
           } else {
@@ -7862,7 +8033,7 @@
         label.toLowerCase() === decodedLower ||
         (decodedLower.length >= 4 &&
           ev.location &&
-          ev.location.toLowerCase().indexOf(decodedLower) !== -1)
+          ev.location.toLowerCase().includes(decodedLower))
       ) {
         return {
           event: ev,
@@ -8106,7 +8277,7 @@
           var cLower = c.toLowerCase();
           if (zipStr && c === zipStr) continue;
           if (/^[A-Z]{2}\s+\d{5}$/i.test(c)) continue;
-          if (locStr && (locStr.indexOf(cLower) !== -1 || cLower.indexOf(locStr) !== -1)) continue;
+          if (locStr && (locStr.includes(cLower) || cLower.includes(locStr))) continue;
           if (/^(?:NC|SC|GA|TN|VA)\b/i.test(c) && /\d{5}/.test(c)) continue;
           remaining.push(c);
         }
@@ -8132,7 +8303,7 @@
       var locParts = ev.location.split(/\s*,\s*/);
       for (var j = 0; j < locParts.length; j++) {
         var lp = locParts[j].trim();
-        if (lp && street.indexOf(lp) !== -1) {
+        if (lp && street.includes(lp)) {
           /* `(?!\w)`, not `\b`: after a piece ending in punctuation --
              "Asheville (NC)" -- `\b` needs a word character next, so at the
              end of the street it never matched and the city showed twice.
@@ -8213,7 +8384,9 @@
           '" data-item-categories="workshops"' +
           (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
           (priceText
-            ? ' data-i18n-tpl="tpl.buyTickets"' + i18nVarsAttr({ price: priceText })
+            ? ' data-i18n-tpl="tpl.buyTickets" data-i18n-vars="' +
+              i18nVarsAttr({ price: priceText }) +
+              '"'
             : "") +
           ">Buy Tickets — " +
           priceText +
@@ -8228,9 +8401,9 @@
           attrEsc(ticket.ticketUrl) +
           '" target="_blank" rel="noopener noreferrer">' +
           (priceText
-            ? '<span data-i18n-tpl="tpl.getTickets"' +
+            ? '<span data-i18n-tpl="tpl.getTickets" data-i18n-vars="' +
               i18nVarsAttr({ price: priceText }) +
-              ">Get Tickets — " +
+              '">Get Tickets — ' +
               priceText +
               "</span>"
             : "Get Tickets") +
@@ -8272,7 +8445,7 @@
   function shareEvent(ev, btn) {
     var url = eventShareUrl(ev);
     var text = eventShareText(ev);
-    if (typeof window.plausible === "function") {
+    if (window.plausible) {
       window.plausible("Event Shared", { props: { event: ev.id || "" } });
     }
     function copied() {
@@ -8597,15 +8770,15 @@
           attrEsc(gMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle"' +
+          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
+          '">Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
           attrEsc(appleMapsUrl) +
           '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
           attrEsc(ev.name) +
-          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple"' +
+          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple" data-i18n-vars="' +
           i18nVarsAttr({ event: ev.name }) +
-          '>Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
+          '">Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
       (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
       (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
       ticket.info +
@@ -8745,7 +8918,7 @@
         var s = (p.scent || "").trim();
         if (s) seenScents.add(s);
       });
-      var scents = Array.from(seenScents);
+      var scents = [...seenScents];
       scents.sort(function (a, b) {
         // "Unscented" is a fallback rather than a scent -- keep it last.
         if (a === b) return 0;
@@ -8877,15 +9050,12 @@
         if (p) {
           var cBtn = card.querySelector(".card-compare-btn");
           if (cBtn) {
-            var cmp = compareIds.indexOf(p.id) !== -1;
+            var cmp = compareIds.includes(p.id);
             var wasCmp = cBtn.classList.contains("is-comparing");
             if (cmp !== wasCmp) {
               cBtn.classList.toggle("is-comparing", cmp);
               cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-              cBtn.setAttribute(
-                "aria-label",
-                cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
-              );
+              cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
               var cSpan = cBtn.querySelector("span");
               if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
             }
@@ -9471,7 +9641,7 @@
         if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, t)) {
           SPANISH_SEARCH_ALIASES[t].split(" ").forEach(function (enTok) {
             expandedTokens.add(enTok);
-            if (directAndSpanishTokens.indexOf(enTok) === -1) directAndSpanishTokens.push(enTok);
+            if (!directAndSpanishTokens.includes(enTok)) directAndSpanishTokens.push(enTok);
           });
         }
       });
@@ -9487,7 +9657,7 @@
       });
 
       Object.keys(CATEGORY_TERMS).forEach(function (cat) {
-        if (effectiveQ.indexOf(cat) !== -1 || directAndSpanishTokens.includes(cat)) {
+        if (effectiveQ.includes(cat) || directAndSpanishTokens.includes(cat)) {
           CATEGORY_TERMS[cat].forEach(function (targetId) {
             hypernymTargets.add(targetId);
           });
@@ -9545,15 +9715,15 @@
       var onSale = !(p.comingSoon || p.stock === 0);
 
       // 1. Exact Substring Match Guarantee (Floored >= 2.0, Ranked Top)
-      if (haystack.indexOf(q) !== -1) {
+      if (haystack.includes(q)) {
         isExact = true;
         score += 2.0;
         /* More than any pile of synonyms can add: typing a product's own
            name put another product first (live audit 2026-12-11). One word
            of it only does that for something on sale today, so "spell" still
            leads with the one that can be bought. */
-        if (p.name && p.name.toLowerCase().indexOf(q) !== -1) {
-          score += onSale || q.indexOf(" ") !== -1 ? 20 : 3;
+        if (p.name && p.name.toLowerCase().includes(q)) {
+          score += onSale || q.includes(" ") ? 20 : 3;
         }
       }
 
@@ -9565,11 +9735,11 @@
       // 3. Token & Synonym Coverage
       var matchedTokens = 0;
       qContext.expandedTokens.forEach(function (tok) {
-        if (haystack.indexOf(tok) !== -1) {
+        if (haystack.includes(tok)) {
           matchedTokens++;
           score += 0.5;
-          if (p.name && p.name.toLowerCase().indexOf(tok) !== -1) score += 1.0;
-          if (keywordList.indexOf(tok) !== -1) score += 0.8;
+          if (p.name && p.name.toLowerCase().includes(tok)) score += 1.0;
+          if (keywordList.includes(tok)) score += 0.8;
         }
       });
 
@@ -10116,7 +10286,7 @@
     }
 
     function selectHasOption(select, value) {
-      return Array.from(select.options || []).some(function (o) {
+      return [...(select.options || [])].some(function (o) {
         return o.value === value;
       });
     }
@@ -10351,7 +10521,7 @@
           if (!raw || !root) return;
           raw.split(",").forEach(function (v) {
             v = v.trim();
-            if (v && root.querySelector("[" + attr + '="' + v + '"]') && dest.indexOf(v) === -1)
+            if (v && root.querySelector("[" + attr + '="' + v + '"]') && !dest.includes(v))
               dest.push(v);
           });
         };
@@ -10590,12 +10760,7 @@
         /* The phone triggers are display:none at desktop widths, so after a
            rotate-with-sheet-open the trigger cannot take focus; the search
            box (always visible) is the nearest sensible landing. */
-        if (
-          back &&
-          typeof back.focus === "function" &&
-          document.contains(back) &&
-          back.offsetParent !== null
-        ) {
+        if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
           /* preventScroll: handing focus back to the sticky Filter button
              walked the page 6px (scroll-padding) every time the sheet
              closed, changed or not. */
@@ -10935,7 +11100,7 @@
         } else {
           sSeg.textContent = seasonalMessage;
         }
-        if (typeof sSeg.insertBefore === "function") sSeg.insertBefore(sSep, sSeg.firstChild);
+        if (sSeg.insertBefore) sSeg.insertBefore(sSep, sSeg.firstChild);
         else existing.appendChild(sSep);
         existing.appendChild(sSeg);
       }
@@ -10955,7 +11120,7 @@
         }
         /* The separator travels with its segment so a wrap never strands it; a
            minimal test DOM may lack insertBefore, so fall back to the old order. */
-        if (typeof seg.insertBefore === "function") seg.insertBefore(sep, seg.firstChild);
+        if (seg.insertBefore) seg.insertBefore(sep, seg.firstChild);
         else existing.appendChild(sep);
         existing.appendChild(seg);
       }
@@ -11075,7 +11240,7 @@
           /* Umami sends with keepalive:true, so this survives the reload that
              follows on the very next line -- and the reload is not waiting on
              it either way. */
-          if (typeof window.plausible === "function") window.plausible("App Updated");
+          if (window.plausible) window.plausible("App Updated");
           window.location.reload();
         });
         toast.appendChild(updateBtn);
@@ -11427,6 +11592,34 @@
     });
   })();
   if (journalEngine.initJournalEngine) journalEngine.initJournalEngine();
+  if (!byId("journalApp") && typeof document !== "undefined" && document.querySelectorAll) {
+    var syncStaticJournalDates = () => {
+      var nodes = document.querySelectorAll("[data-post-date]");
+      if (!nodes.length) return;
+      var tx = window?.YL_TRANSLATOR;
+      var lang = tx?.getCurrentLanguage?.() || "en";
+      var loc = lang === "es" ? "es" : "en-US";
+      nodes.forEach((el) => {
+        var iso = el.getAttribute("data-post-date");
+        var d = iso && new Date(iso + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
+        if (!d || isNaN(d.getTime())) return;
+        el.setAttribute(
+          "data-i18n-vars",
+          JSON.stringify({
+            date: d.toLocaleDateString(loc, {
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+              timeZone: "UTC"
+            })
+          })
+        );
+        tx?.translateNode?.(el, lang);
+      });
+    };
+    syncStaticJournalDates();
+    document.addEventListener("yl-language-changed", syncStaticJournalDates);
+  }
 
   /* ---------- Speculation Rules (instant navigations) ----------
      Browser-level speculative prerender/prefetch based on user intent.
@@ -12230,11 +12423,11 @@
     normalizedTokens.forEach(function (norm) {
       if (!norm) return;
       expanded.add(norm);
-      if (seedTokens.indexOf(norm) === -1) seedTokens.push(norm);
+      if (!seedTokens.includes(norm)) seedTokens.push(norm);
       if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, norm)) {
         tokenizeQuery(SPANISH_SEARCH_ALIASES[norm]).forEach(function (enTok) {
           expanded.add(enTok);
-          if (seedTokens.indexOf(enTok) === -1) seedTokens.push(enTok);
+          if (!seedTokens.includes(enTok)) seedTokens.push(enTok);
         });
       }
     });
@@ -12290,7 +12483,7 @@
       matchReverse(autoMap, token);
     });
 
-    var result = Array.from(expanded);
+    var result = [...expanded];
     if (canCache && expandCache.size < 2000) {
       expandCache.set(cacheKey, result);
     }
@@ -12317,7 +12510,7 @@
         score += directWeight * 3;
       } else if (targetTokens.includes(tok)) {
         score += directWeight * 2;
-      } else if (tok.length > 2 && lower.indexOf(tok) !== -1) {
+      } else if (tok.length > 2 && lower.includes(tok)) {
         score += directWeight;
       }
     });
@@ -12328,7 +12521,7 @@
         score += synWeight * 3;
       } else if (targetTokens.includes(tok)) {
         score += synWeight * 2;
-      } else if (tok.length > 2 && lower.indexOf(tok) !== -1) {
+      } else if (tok.length > 2 && lower.includes(tok)) {
         score += synWeight;
       }
     });
@@ -12463,7 +12656,7 @@
 
       // "coming soon" / "preorder" / "waitlist" intent: the flag is a boolean, not text,
       // so give upcoming products a direct hit when the query is about what's next.
-      if (prod.comingSoon && expandedTokens.indexOf("soon") !== -1) {
+      if (prod.comingSoon && expandedTokens.includes("soon")) {
         score += 20;
       }
 
@@ -12605,7 +12798,7 @@
            (2026-12 audit). */
         var eventKeywords = "market booth pop-up festival in-person calendar craft show fair pride";
         var keywordHit = queryTokens.some(function (tok) {
-          return eventKeywords.split(" ").indexOf(tok) !== -1;
+          return eventKeywords.split(" ").includes(tok);
         });
         if (keywordHit) score += 16;
         /* ...and synonyms only rank an event, never qualify one: "deodorant"
@@ -14110,421 +14303,93 @@
   }
   initGlobalSearchModal();
 
-  /* ==================== SPECULATIVE HOVER PREFETCH CONTROLLER (M3) ==================== */
-  function initHoverPrefetch() {
-    if (typeof document === "undefined" || typeof window === "undefined") {
-      return {
-        prefetchUrl: function () {},
-        getPrefetchedUrls: function () {
-          return [];
-        },
-        isPrefetched: function () {
-          return false;
-        },
-        clearPrefetchCache: function () {},
-        _canPrefetch: function () {
-          return false;
-        },
-        _getCleanCandidateUrl: function () {
-          return null;
-        }
-      };
+  /* ---------- Speculative hover prefetch & Recently Viewed (assets/js/browsing-extras.js) ---------- */
+  var browsingExtras = null;
+  function ensureBrowsingExtras(fn) {
+    if (!browsingExtras && typeof fn === "function") {
+      browsingExtras = fn({
+        byId: byId,
+        qs: qs,
+        attrEsc: attrEsc,
+        formatMoney: formatMoney,
+        getProductMap: getProductMap,
+        safeImageSrc: safeImageSrc,
+        rootAbsImage: rootAbsImage
+      });
     }
-
-    var prefetchedUrls = new Set();
-    var hoverTimer = null;
-    var currentCandidateUrl = null;
-    var DEBOUNCE_MS = 65;
-
-    function canPrefetch() {
-      var conn = navigator.connection;
-      if (conn) {
-        if (conn.saveData === true) return false;
-        var et = String(conn.effectiveType || "").toLowerCase();
-        if (et === "slow-2g" || et === "2g" || et === "3g") return false;
-      }
-      return true;
-    }
-
-    function getCleanCandidateUrl(linkEl) {
-      if (!linkEl) return null;
-      var href = linkEl.getAttribute("href");
-      if (!href || typeof href !== "string") return null;
-      var trimmed = href.trim();
-      if (
-        !trimmed ||
-        trimmed.startsWith("#") ||
-        trimmed.startsWith("javascript:") ||
-        trimmed.startsWith("mailto:") ||
-        trimmed.startsWith("tel:") ||
-        trimmed.startsWith("blob:") ||
-        trimmed.startsWith("data:")
-      ) {
-        return null;
-      }
-      if (linkEl.getAttribute("rel") && linkEl.getAttribute("rel").includes("nofollow")) {
-        return null;
-      }
-      if (linkEl.hasAttribute("download") || linkEl.hasAttribute("data-no-prefetch")) {
-        return null;
-      }
-
-      try {
-        var resolved = new URL(linkEl.href, window.location.href);
-        if (resolved.origin !== window.location.origin) return null;
-        if (
-          resolved.pathname.startsWith("/api/") ||
-          resolved.pathname.startsWith("/admin") ||
-          resolved.pathname.startsWith("/.netlify/")
-        ) {
-          return null;
-        }
-        if (
-          resolved.pathname === window.location.pathname &&
-          resolved.search === window.location.search
-        ) {
-          return null;
-        }
-        return resolved.pathname + resolved.search;
-      } catch {
-        return null;
-      }
-    }
-
-    function prefetchUrl(url) {
-      if (!url || typeof url !== "string" || prefetchedUrls.has(url) || !canPrefetch()) {
-        return false;
-      }
-      prefetchedUrls.add(url);
-
-      try {
-        /* Always <link rel=prefetch>, never a per-URL inline speculationrules
-           script: the hash-based CSP refuses that (Chrome ignores
-           'inline-speculation-rules' once hashes are listed), every refusal
-           posted a CSP report -- one per hovered or focused link -- and the
-           prefetch never happened (2026-12 audit). The page's own hashed
-           document rules still cover speculation-capable browsers. */
-        var link = document.createElement("link");
-        link.rel = "prefetch";
-        link.href = url;
-        link.as = "document";
-        document.head.appendChild(link);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
-    function onPointerEnter(e) {
-      if (!e.target || typeof e.target.closest !== "function") return;
-      var link = e.target.closest("a[href]");
-      if (!link) return;
-      var url = getCleanCandidateUrl(link);
-      if (!url || prefetchedUrls.has(url)) return;
-
-      if (hoverTimer) {
-        clearTimeout(hoverTimer);
-        hoverTimer = null;
-      }
-      currentCandidateUrl = url;
-      hoverTimer = setTimeout(function () {
-        if (currentCandidateUrl === url) {
-          prefetchUrl(url);
-        }
-      }, DEBOUNCE_MS);
-    }
-
-    function onPointerLeave(e) {
-      if (!e.target || typeof e.target.closest !== "function") return;
-      var link = e.target.closest("a[href]");
-      if (link) {
-        if (hoverTimer) {
-          clearTimeout(hoverTimer);
-          hoverTimer = null;
-        }
-        currentCandidateUrl = null;
-      }
-    }
-
-    document.addEventListener("pointerenter", onPointerEnter, { capture: true, passive: true });
-    document.addEventListener("pointerleave", onPointerLeave, { capture: true, passive: true });
-    document.addEventListener("focusin", onPointerEnter, { capture: true, passive: true });
-    document.addEventListener("focusout", onPointerLeave, { capture: true, passive: true });
-
-    return {
-      prefetchUrl: prefetchUrl,
-      getPrefetchedUrls: function () {
-        return Array.from(prefetchedUrls);
-      },
-      isPrefetched: function (url) {
-        return prefetchedUrls.has(url);
-      },
-      clearPrefetchCache: function () {
-        prefetchedUrls.clear();
-        if (hoverTimer) {
-          clearTimeout(hoverTimer);
-          hoverTimer = null;
-        }
-        currentCandidateUrl = null;
-      },
-      _canPrefetch: canPrefetch,
-      _getCleanCandidateUrl: getCleanCandidateUrl
-    };
+    return browsingExtras;
   }
-
-  /* ---------- Recently Viewed Products (localStorage + scroll-snap carousel) ---------- */
-  var RECENTLY_VIEWED_KEY = "yl-recently-viewed";
-  var MAX_RECENTLY_VIEWED = 8;
-  var recentlyViewedCache = null;
-
-  /**
-   * Retrieves the current list of recently viewed product objects from cache / localStorage.
-   *
-   * @return {!Array<!Object>} Array of recently viewed product objects.
-   */
+  if (typeof window !== "undefined" && window.YL_BROWSING_EXTRAS) {
+    ensureBrowsingExtras(window.YL_BROWSING_EXTRAS);
+  } else if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+    ensureBrowsingExtras(require("./browsing-extras.js"));
+  }
   function getRecentlyViewed() {
-    if (recentlyViewedCache !== null) return recentlyViewedCache;
-    try {
-      var raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
-      recentlyViewedCache = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(recentlyViewedCache)) recentlyViewedCache = [];
-    } catch {
-      recentlyViewedCache = [];
-    }
-    return recentlyViewedCache;
+    return browsingExtras ? browsingExtras.getRecentlyViewed() : [];
   }
-
-  /**
-   * Records a product visit in localStorage["yl-recently-viewed"].
-   * Deduplicates by product ID, unshifts to index 0, caps at 8 items.
-   * Handles private browsing mode / storage quota errors safely.
-   *
-   * @param {!Object} product The product details to record.
-   * @return {!Array<!Object>} The updated list of recently viewed items.
-   */
   function recordRecentlyViewed(product) {
-    if (!product || typeof product !== "object" || !product.id) {
-      return getRecentlyViewed();
-    }
-    var list = getRecentlyViewed().slice();
-    list = list.filter(function (item) {
-      return item && item.id !== product.id;
-    });
-    var entry = {
-      id: String(product.id),
-      name: product.name ? String(product.name) : String(product.id),
-      price: typeof product.price === "number" ? product.price : parseFloat(product.price) || 0,
-      image: product.image ? String(product.image).replace(/^\.\.\//, "") : "",
-      category: product.category ? String(product.category) : "",
-      timestamp: typeof product.timestamp === "number" ? product.timestamp : Date.now()
-    };
-    if (product.priceRange) {
-      entry.priceRange = String(product.priceRange);
-    }
-    list.unshift(entry);
-    if (list.length > MAX_RECENTLY_VIEWED) {
-      list = list.slice(0, MAX_RECENTLY_VIEWED);
-    }
-    recentlyViewedCache = list;
-    try {
-      localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(list));
-    } catch {
-      /* storage unavailable or quota exceeded */
-    }
-    return list;
+    return browsingExtras ? browsingExtras.recordRecentlyViewed(product) : [];
   }
-
-  /**
-   * Renders the Recently Viewed Carousel into #recently-viewed-section (shop.html)
-   * or #pdpRecentlyViewedSection (PDP pages) if >= 2 items are available.
-   */
   function renderRecentlyViewedCarousel() {
-    var shopSection = byId("recently-viewed-section");
-    var pdpSection = byId("pdpRecentlyViewedSection");
-    if (!shopSection && !pdpSection) return;
-
+    if (browsingExtras) browsingExtras.renderRecentlyViewedCarousel();
+  }
+  function initHoverPrefetch() {
+    if (browsingExtras) return browsingExtras.initHoverPrefetch();
+    return {
+      prefetchUrl: function () {
+        return false;
+      },
+      getPrefetchedUrls: function () {
+        return [];
+      },
+      isPrefetched: function () {
+        return false;
+      },
+      clearPrefetchCache: function () {},
+      _canPrefetch: function () {
+        return false;
+      },
+      _getCleanCandidateUrl: function () {
+        return null;
+      }
+    };
+  }
+  function initRecentlyViewed() {
+    if (typeof document === "undefined") return;
     var isPdp =
-      (typeof document !== "undefined" &&
-        document.body &&
-        document.body.classList.contains("pdp-page")) ||
-      (!!pdpSection && !shopSection);
-    var currentPdpId = "";
+      (document.body && document.body.classList.contains("pdp-page")) || !!qs(".pdp-layout");
     if (
       isPdp &&
       typeof window !== "undefined" &&
       window.location &&
       typeof window.location.pathname === "string"
     ) {
-      currentPdpId = window.location.pathname
+      var pathId = window.location.pathname
         .split("/")
         .pop()
         .replace(".html", "")
         .replace(/^[#/]/, "");
-    }
-
-    /* Every id here becomes "products/<id>.html" below. The list comes out
-       of localStorage, which another script on the origin (or the visitor)
-       can write, so an id is only usable if it looks like the product slugs
-       the build actually emits. Anything else is dropped, not escaped into a
-       link that goes nowhere. */
-    var list = getRecentlyViewed().filter(function (item) {
-      return item && typeof item.id === "string" && /^[a-z0-9-]+$/.test(item.id);
-    });
-    var displayList = list;
-    if (isPdp && currentPdpId) {
-      displayList = list.filter(function (item) {
-        return item && item.id !== currentPdpId;
-      });
-    }
-
-    var targetSection = isPdp ? pdpSection || shopSection : shopSection;
-    if (!targetSection) return;
-
-    var track =
-      targetSection.querySelector(".recently-viewed-track") ||
-      targetSection.querySelector("#recentlyViewedTrack") ||
-      targetSection.querySelector("#pdpRecentlyViewedTrack");
-
-    if (displayList.length < 2) {
-      targetSection.hidden = true;
-      targetSection.setAttribute("hidden", "");
-      if (track) track.innerHTML = "";
-      return;
-    }
-
-    targetSection.hidden = false;
-    targetSection.removeAttribute("hidden");
-    if (!track) return;
-
-    var catLabels = {
-      apparel: "Apparel",
-      salves: "Salves & Balms",
-      body: "Body & Skin",
-      soaks: "Soaks",
-      potions: "Potions & Spellwork",
-      ritual: "Ritual & Home",
-      "gift-cards": "Gift Cards"
-    };
-
-    var html = displayList
-      .map(function (item) {
-        var cat = catLabels[item.category] || item.category || "Handmade";
-        var imgSrc = item.image || "assets/img/logo.png";
-        if (
-          isPdp &&
-          !imgSrc.startsWith("http") &&
-          !imgSrc.startsWith("../") &&
-          !imgSrc.startsWith("/")
-        ) {
-          imgSrc = "../" + imgSrc;
-        }
-        var pdpUrl = (isPdp ? "" : "products/") + attrEsc(item.id) + ".html";
-        var priceDisplay = item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price);
-
-        var liveRvMap = getProductMap();
-        var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
-        var trustedImg = liveRvProd && liveRvProd.image ? liveRvProd.image : safeImageSrc(imgSrc);
-        return (
-          '<div class="card recently-viewed-card" data-id="' +
-          attrEsc(item.id) +
-          '">' +
-          '  <div class="recently-viewed-media">' +
-          '    <a href="' +
-          pdpUrl +
-          '" tabindex="-1" aria-hidden="true">' +
-          '      <img class="recently-viewed-img" src="' +
-          attrEsc(rootAbsImage(trustedImg)) +
-          '" alt="' +
-          attrEsc(item.name) +
-          '" width="240" height="240" loading="lazy">' +
-          "    </a>" +
-          "  </div>" +
-          '  <div class="recently-viewed-body">' +
-          '    <span class="recently-viewed-cat">' +
-          attrEsc(cat) +
-          "</span>" +
-          '    <h3 class="recently-viewed-title"><a href="' +
-          pdpUrl +
-          '">' +
-          attrEsc(item.name) +
-          "</a></h3>" +
-          '    <div class="recently-viewed-foot">' +
-          '      <span class="price">' +
-          priceDisplay +
-          "</span>" +
-          '      <a href="' +
-          pdpUrl +
-          '" class="btn btn-outline btn-sm recently-viewed-btn">View</a>' +
-          "    </div>" +
-          "  </div>" +
-          "</div>"
-        );
-      })
-      .join("");
-
-    track.innerHTML = html;
-  }
-
-  /**
-   * Initializes recently viewed recording on PDP and renders carousels.
-   */
-  function initRecentlyViewed() {
-    if (typeof document === "undefined") return;
-
-    var isPdp =
-      (document.body && document.body.classList.contains("pdp-page")) || !!qs(".pdp-layout");
-
-    if (isPdp) {
-      var pathId = "";
-      if (
-        typeof window !== "undefined" &&
-        window.location &&
-        typeof window.location.pathname === "string"
-      ) {
-        pathId = window.location.pathname
-          .split("/")
-          .pop()
-          .replace(".html", "")
-          .replace(/^[#/]/, "");
-      }
-      /* Product View: fires once per PDP load, with the product id so a
-         real dashboard can build a "viewed but never added to cart" funnel
-         step alongside the existing Add to Cart / Checkout Start / Purchase
-         events. window.plausible is the Umami adapter defined at the top of
-         this file -- always present once main.js has run, guarded here the
-         same way every other call site is (absent under file://, or with an
-         ad/tracker blocker) so a missing adapter never throws or blocks the
-         page. */
       if (pathId && typeof window.plausible === "function") {
         window.plausible("Product View", { props: { product: pathId } });
       }
-
-      var pMap = getProductMap();
-      var prod = pMap.get(pathId);
-      if (!prod && window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.products)) {
-        prod = window.YL_SEARCH_INDEX.products.find(function (p) {
-          return p && p.id === pathId;
-        });
-      }
-      if (prod) {
-        recordRecentlyViewed(prod);
-      } else if (pathId) {
-        var titleEl = qs(".pdp-title") || qs("h1");
-        var priceEl = qs(".pdp-price");
-        var imgEl = qs(".pdp-main-image");
-        var catEl = qs(".pdp-details .eyebrow");
-        var domProduct = {
-          id: pathId,
-          name: titleEl ? titleEl.textContent.trim() : pathId,
-          price: priceEl ? parseFloat(priceEl.textContent.replace(/[^0-9.]/g, "")) || 0 : 0,
-          image: imgEl ? imgEl.getAttribute("src") : "",
-          category: catEl ? catEl.textContent.trim().toLowerCase() : ""
-        };
-        recordRecentlyViewed(domProduct);
-      }
     }
-
-    renderRecentlyViewedCarousel();
+    if (browsingExtras) {
+      browsingExtras.initRecentlyViewed();
+      return;
+    }
+    if (!qs("script[data-yl-browsing-extras]")) {
+      var s = document.createElement("script");
+      s.src = "/assets/js/browsing-extras.js?v=2.0";
+      s.async = true;
+      s.setAttribute("data-yl-browsing-extras", "1");
+      s.onload = function () {
+        if (ensureBrowsingExtras(window.YL_BROWSING_EXTRAS)) {
+          browsingExtras.initRecentlyViewed();
+          browsingExtras.initHoverPrefetch();
+        }
+      };
+      (document.head || document.body || document.documentElement).appendChild(s);
+    }
   }
 
   /**
@@ -14815,7 +14680,9 @@
       attrEsc(allIds) +
       '">' +
       '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>' +
-      '<span>Add All to Cart · <span class="ritual-btn-price">' +
+      "<span>" +
+      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+      ' · <span class="ritual-btn-price">' +
       formatMoney(total) +
       "</span></span>" +
       "</button>" +
@@ -14895,6 +14762,13 @@
   }
 
   var pdpRitualRefresh = null;
+  var modalRitualRefresh = null;
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", function () {
+      if (pdpRitualRefresh) pdpRitualRefresh();
+      if (modalRitualRefresh) modalRitualRefresh();
+    });
+  }
 
   function initPdpRitualSection(containerEl) {
     if (typeof document === "undefined") return;
@@ -14934,7 +14808,7 @@
        sold out leaves the block; if this product has, the block goes. */
     function priceItems() {
       var pMap = getProductMap();
-      checkboxes = Array.from(checkboxes).filter(function (cb) {
+      checkboxes = [...checkboxes].filter(function (cb) {
         var row = cb.closest(".pdp-ritual-item");
         var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
         if (!product) return true;
@@ -14984,30 +14858,25 @@
       if (addBtn) {
         var iconSvg =
           '<svg class="yl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>';
-        if (count === totalAvailable) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add All to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count > 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            "<span>Add Selected (" +
-            count +
-            ') to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else if (count === 1) {
-          addBtn.innerHTML =
-            iconSvg +
-            '<span>Add Item to Cart · <span class="ritual-btn-price">' +
-            formatMoney(sum) +
-            "</span></span>";
-        } else {
-          addBtn.innerHTML =
-            iconSvg + '<span>Select Items · <span class="ritual-btn-price">$0</span></span>';
-        }
+        var label =
+          count === totalAvailable
+            ? tr("pdp.addAllToCart", null, "Add All to Cart")
+            : count > 1
+              ? tr(
+                  "tpl.addSelectedToCart",
+                  { count: count },
+                  "Add Selected (" + count + ") to Cart"
+                )
+              : count === 1
+                ? tr("pdp.addItemToCart", null, "Add Item to Cart")
+                : tr("pdp.selectItems", null, "Select Items");
+        addBtn.innerHTML =
+          iconSvg +
+          "<span>" +
+          attrEsc(label) +
+          ' · <span class="ritual-btn-price">' +
+          (count > 0 ? formatMoney(sum) : "$0") +
+          "</span></span>";
         addBtn.disabled = count === 0;
       }
 
@@ -15066,6 +14935,10 @@
       qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
+    } else {
+      modalRitualRefresh = function () {
+        if (section.isConnected) updateTotals();
+      };
     }
 
     if (addBtn) {
@@ -15197,7 +15070,7 @@
           (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
           (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
           stickySheetClose;
-        if (target && typeof target.focus === "function") target.focus();
+        target?.focus?.();
       } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
         stickyTrigger.focus();
       }
@@ -15325,6 +15198,11 @@
           e.preventDefault();
           setStickySheetOpen(false, true);
         } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
+          e.preventDefault();
+          if (!e.target.disabled && !e.target.checked) {
+            e.target.checked = true;
+            syncVariant(e.target, stickyGroup, mainSelect);
+          }
           setStickySheetOpen(false, true);
         }
       });
@@ -15344,7 +15222,7 @@
       stickyGroup.addEventListener("click", function (e) {
         var opt = e.target && e.target.closest ? e.target.closest(".pdp-variant-option") : null;
         if (!opt || !stickySheet || stickySheet.hidden) return;
-        if (e.target && e.target.type === "radio") {
+        if (e.detail > 0 && e.target && e.target.type === "radio") {
           setStickySheetOpen(false, true);
         }
       });
@@ -15514,8 +15392,7 @@
       if (mainImgEl) mainImgEl.src = optImg;
     }
     syncPdpVariantActions(val, Boolean(soldOut));
-    var pdpWishBtn =
-      typeof doc.querySelector === "function" ? doc.querySelector(".pdp-wish-btn[data-id]") : null;
+    var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
     if (pdpWishBtn) syncWishButtons(pdpWishBtn.getAttribute("data-id"));
     if (updateUrl) syncPdpVariantUrl(val);
   }
@@ -15599,7 +15476,7 @@
     }
 
     if (mainSelect && mainSelect.options) {
-      var opts = Array.from(mainSelect.options);
+      var opts = [...mainSelect.options];
       var matchedOpt = matchVariantOption(opts, rawParam);
       if (matchedOpt) {
         mainSelect.value = matchedOpt.value;
@@ -15671,7 +15548,7 @@
       var link =
         e.target && e.target.closest ? e.target.closest(".card-title-link, .card-media a") : null;
       if (!link) return;
-      var card = typeof link.closest === "function" ? link.closest(".card") : null;
+      var card = link?.closest?.(".card") ?? null;
       var cardImg =
         card && typeof card.querySelector === "function"
           ? card.querySelector(".card-media img")
@@ -15697,7 +15574,7 @@
   function initPdpPage() {
     /* The PDP heart is static markup (aria-pressed="false"); reflect the
        saved state on load or the first tap silently un-saves the item. */
-    if (typeof syncWishButtons === "function") syncWishButtons();
+    syncWishButtons?.();
     if (typeof document === "undefined") return;
     var layout = qs(".pdp-layout");
     if (!layout) return;
@@ -16179,6 +16056,9 @@
       initPdpVariantDeepLink: initPdpVariantDeepLink,
       sanitizeOrderRef: sanitizeOrderRef,
       prefillContactOrderRef: prefillContactOrderRef,
+      normalizeContactTopic: normalizeContactTopic,
+      syncContactTopic: syncContactTopic,
+      getContactFallbackEmail: getContactFallbackEmail,
       getCompareIds: productCompare ? productCompare.getCompareIds : getCompareIds,
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
@@ -16223,9 +16103,9 @@
         wishUndoState = null;
         wishStatusMessage = "";
         cachedTheme = null;
-        if (typeof utils.resetProductMapCache === "function") utils.resetProductMapCache();
+        utils?.resetProductMapCache?.();
         searchIndexCache = null;
-        recentlyViewedCache = null;
+        if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
         if (tokenQueryCache) tokenQueryCache.clear();
         if (expandCache) expandCache.clear();
         if (searchResultCache) searchResultCache.clear();

@@ -10,7 +10,7 @@ Nothing in this dashboard touches customer credit card numbers or sensitive paym
 
 ## 1. Your Dashboard Overview: The Editor at `/admin`
 
-Whenever you want to make changes to the live site, open **yourdomain.com/admin** in any web browser and log in (see [How to Log In](#2-how-to-log-in) below).
+Whenever you want to make changes to the live site, open **yallternativeliving.com/admin** in any web browser and log in (see [How to Log In](#2-how-to-log-in) below).
 
 Your dashboard is organized into clean, partitioned sections in the left sidebar:
 
@@ -493,24 +493,25 @@ When traveling between pop-up markets, taking time off for the holidays, or expe
 1. Open **Site Settings → Switches & branding**.
 2. Scroll down to **Seasonal Hiatus & Shipping Delay Notice (Turn on/off)**.
 3. Check **Turn on seasonal notice** to make it visible.
-4. Configure where it appears:
-   - **Show in top header bar**: Puts the announcement directly in the top bar on every page (on the homepage it loops with the countdown ticker; on other pages it forms a prominent top banner).
-   - **Show in shopping cart drawer**: Displays an amber warning banner at the top of the slide-out cart so shoppers see it before checking out.
-5. Customize the wording:
-   - **Headline** (e.g. *Holiday Break & Shipping Notice*)
-   - **Message** (e.g. *Orders placed after Dec 18 will ship Jan 5...*)
-6. **When you return:** Uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
+4. Customize the wording and optional link:
+   - **Notice message** (e.g. *Orders placed after Dec 18 will ship Jan 5...*)
+   - **Notice link (optional)** (e.g. `events.html`, if you want shoppers to click through to a page)
+5. Configure where it appears:
+   - **Show in cart drawer**: Displays an amber warning banner at the top of the slide-out cart so shoppers see it before checking out.
+   - **Show banner at top of site**: Puts the announcement directly in the top bar on every page (on the homepage it loops with the countdown ticker; on other pages it forms a prominent top banner).
+6. When you return: uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
 
 #### G. Interactive Apothecary Product Quiz
 Shoppers on the Shop page can take a 3-step quiz to find their personalized product match.
 1. Open **Quiz** in the sidebar.
-2. Edit quiz headers:
-   - **Quiz eyebrow**, **Quiz headline**, and **Quiz subtitle**.
+2. Edit quiz banner headers:
+   - **Banner eyebrow**, **Banner title**, and **Banner subtitle**.
 3. Edit questions & options:
-   - For each option, you can easily select:
-     - **Hero Products (multi-select chips)**: Specific products to recommend when chosen.
-     - **Store Vibes (multi-select chips)**: Which vibe filters this choice boosts (e.g., Wind-Down & Relaxation, Sore Muscles).
-     - **Target Categories (multi-select chips)**: Boosts specific categories (e.g., salves, soaks).
+   - For each answer, you can select:
+     - **Shop shelf this answer opens**: Which vibe shelf the shop link opens (e.g., Wind-Down & Relaxation, Sore Muscles; used by the first question).
+     - **Recommended products**: Specific products to recommend when chosen.
+     - **Recommended gift sets**: Curated gift sets to recommend when chosen.
+     - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
 4. All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!
 
 ---

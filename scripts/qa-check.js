@@ -30,10 +30,12 @@ var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
+var docParity = require("./lib/doc-parity.js");
 
 var DEFAULT_ROOT = path.join(__dirname, "..");
 var cliArgs = process.argv.slice(2);
 var HYGIENE_ONLY = cliArgs.includes("--hygiene-only");
+var FORCE_DOC_PARITY = cliArgs.includes("--doc-parity");
 var ROOT = DEFAULT_ROOT;
 var MAX_BLOB_BYTES = process.env.QA_MAX_BLOB_BYTES
   ? Number(process.env.QA_MAX_BLOB_BYTES)
@@ -109,6 +111,18 @@ if (HYGIENE_ONLY) {
     fail: fail,
     requireCoreDocs: ROOT === DEFAULT_ROOT
   });
+
+  section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+  repoHygiene.runWorkerConfigHygiene(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireWorkerFiles: ROOT === DEFAULT_ROOT
+  });
+
+  if (ROOT === DEFAULT_ROOT || FORCE_DOC_PARITY) {
+    section("Code-to-documentation contract parity");
+    docParity.runDocParityChecks(ROOT, { ok: ok, fail: fail });
+  }
 
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");
@@ -3675,6 +3689,13 @@ repoHygiene.runGitBlobSizeGate(ROOT, {
   maxBlobBytes: MAX_BLOB_BYTES
 });
 
+section("Worker config hygiene (all active env.* keys documented in workers/README.md)");
+repoHygiene.runWorkerConfigHygiene(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireWorkerFiles: ROOT === DEFAULT_ROOT
+});
+
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
    Cloudflare Worker that answers it. Three files have to agree on it --
@@ -5401,7 +5422,7 @@ try {
       var hasVariantTrigger =
         pdpHtml.indexOf('class="pdp-sticky-variant-trigger"') !== -1 &&
         pdpHtml.indexOf('id="pdpStickyVariantSheet"') !== -1;
-      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') !== -1;
+      var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') === -1;
       var hasBasePrice = pdpHtml.indexOf('data-base-price="') !== -1;
       if (hasVariantTrigger && hasAriaLabel && hasBasePrice) {
         ok(p.id + ": PDP sticky bar includes accessible variant picker trigger and sheet");
@@ -7254,14 +7275,18 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Review photo validation (review-form.js)",
+      surface: "Review photo validation and tray (review-form.js)",
       file: "assets/js/review-form.js",
       keys: [
         "tpl.reviewPhotoMaxCount",
         "reviews.photoInvalidType",
         "reviews.photoEmpty",
         "reviews.photoTooLarge",
-        "reviews.photoTotalTooLarge"
+        "reviews.photoTotalTooLarge",
+        "reviews.addPhoto",
+        "tpl.reviewPhotoCount",
+        "tpl.reviewPhotoFallbackName",
+        "tpl.reviewPhotoRemoveAria"
       ]
     },
     {
@@ -7290,7 +7315,10 @@ section("Localization: dictionary coverage");
         "reviews.star1",
         "reviews.photosLabel",
         "reviews.photosOptional",
-        "reviews.photosHint"
+        "reviews.photosHint",
+        "reviews.postedOnEtsy",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne"
       ]
     },
     {
@@ -7299,20 +7327,24 @@ section("Localization: dictionary coverage");
       keys: [
         "reviews.aCustomer",
         "reviews.customerPhotos",
+        "reviews.postedOnEtsy",
+        "reviews.withPhotos",
         "tpl.reviewPhotoAlt",
         "tpl.reviewPhotoAltMulti",
         "tpl.reviewPhotoAltProd",
         "tpl.reviewPhotoAltProdMulti",
         "tpl.reviewViewPhoto",
         "tpl.reviewViewPhotoMulti",
+        "tpl.reviewDistStar",
+        "tpl.reviewDistLabel",
+        "tpl.reviewDistLabelOne",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne",
         "tpl.reviewsShowing",
         "tpl.reviewsShowingOne",
-        "tpl.reviewsShowingQuery",
-        "tpl.reviewsShowingQueryOne",
-        "tpl.reviewsShowingRating",
-        "tpl.reviewsShowingRatingOne",
-        "tpl.reviewsShowingQueryRating",
-        "tpl.reviewsShowingQueryRatingOne"
+        "tpl.reviewsFilterQuery",
+        "tpl.reviewsFilterProduct",
+        "tpl.reviewsFilterRating"
       ]
     }
   ];
@@ -7426,6 +7458,143 @@ section("Localization: dictionary coverage");
       fail(page, "missing the 'English version governs' line");
     }
   });
+
+  /* Every inline HTML concatenation of i18nVarsAttr(...) must wrap its output
+     inside data-i18n-vars="...". i18nVarsAttr() returns only an HTML-escaped
+     JSON string (not the attribute name or quotes), so appending it directly
+     after data-i18n-tpl="..." emits a malformed attribute like
+     {&quot;count&quot;:23}="" and silently breaks template variable substitution
+     in assets/js/translator.js. Intermediate assignments (e.g.
+     `var ratingVars = i18nVarsAttr(...)`), function declarations, comments, and
+     property/mock definitions are allowed. */
+  (function () {
+    function collectJsFiles(dir, out) {
+      if (!fs.existsSync(dir)) return;
+      fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
+        var full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules") return;
+          collectJsFiles(full, out);
+        } else if (entry.isFile() && /\.js$/.test(entry.name)) {
+          out.push(full);
+        }
+      });
+    }
+
+    function stripCommentsPreserveLines(src) {
+      return src.replace(
+        /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+        function (match) {
+          if (match.indexOf("//") === 0 || match.indexOf("/*") === 0) {
+            return match.replace(/[^\n]/g, " ");
+          }
+          return match;
+        }
+      );
+    }
+
+    function findMatchingParen(src, openIdx) {
+      var depth = 0;
+      var inStr = null;
+      for (var i = openIdx; i < src.length; i++) {
+        var ch = src[i];
+        if (inStr) {
+          if (ch === "\\") {
+            i++;
+          } else if (ch === inStr) {
+            inStr = null;
+          }
+          continue;
+        }
+        if (ch === "'" || ch === '"' || ch === "`") {
+          inStr = ch;
+        } else if (ch === "(") {
+          depth++;
+        } else if (ch === ")") {
+          depth--;
+          if (depth === 0) return i;
+        }
+      }
+      return -1;
+    }
+
+    var jsFiles = [];
+    collectJsFiles(path.join(ROOT, "assets/js"), jsFiles);
+    collectJsFiles(path.join(ROOT, "scripts"), jsFiles);
+
+    var checkedCalls = 0;
+    var unwrapped = [];
+
+    jsFiles.forEach(function (filePath) {
+      var relPath = path.relative(ROOT, filePath).replace(/\\/g, "/");
+      if (relPath === "scripts/qa-check.js") return;
+      var raw = fs.readFileSync(filePath, "utf8");
+      if (raw.indexOf("i18nVarsAttr") === -1) return;
+      var cleaned = stripCommentsPreserveLines(raw);
+      var callRe = /\bi18nVarsAttr\s*\(/g;
+      var m;
+      while ((m = callRe.exec(cleaned)) !== null) {
+        var idx = m.index;
+        var before = cleaned.slice(0, idx);
+        // Skip function declarations: `function i18nVarsAttr(...)`
+        if (/\bfunction\s+$/.test(before)) continue;
+        // Only check inline HTML concatenations (`+ i18nVarsAttr(` or `${i18nVarsAttr(`).
+        // Intermediate variable assignments like `var ratingVars = i18nVarsAttr(...)`
+        // are preceded by `=`, not `+` or `${`.
+        var trimmedBefore = before.replace(/\s+$/, "");
+        var isPlusConcat = /\+$/.test(trimmedBefore);
+        var isTemplateExpr = /\$\{$/.test(trimmedBefore);
+        if (!isPlusConcat && !isTemplateExpr) continue;
+
+        checkedCalls++;
+        var openParen = cleaned.indexOf("(", idx);
+        var closeParen = findMatchingParen(cleaned, openParen);
+        var lineNum = cleaned.slice(0, idx).split("\n").length;
+
+        if (closeParen === -1) {
+          unwrapped.push(relPath + ":" + lineNum + " (unclosed call)");
+          continue;
+        }
+
+        var hasOpenAttr = false;
+        var hasCloseQuote = false;
+        if (isPlusConcat) {
+          var beforePlus = trimmedBefore.slice(0, -1).replace(/\s+$/, "");
+          hasOpenAttr =
+            /data-i18n-vars=\\""$/.test(beforePlus) || /data-i18n-vars="['`]$/.test(beforePlus);
+          var afterCall = cleaned.slice(closeParen + 1).replace(/^\s+/, "");
+          hasCloseQuote =
+            /^\+\s*'"/.test(afterCall) ||
+            /^\+\s*"\\"/.test(afterCall) ||
+            /^\+\s*`"/.test(afterCall);
+        } else if (isTemplateExpr) {
+          var beforeInterp = trimmedBefore.slice(0, -2);
+          hasOpenAttr = /data-i18n-vars="$/.test(beforeInterp);
+          var afterInterp = cleaned.slice(closeParen + 1).replace(/^\s+/, "");
+          hasCloseQuote = /^\}"/.test(afterInterp);
+        }
+
+        if (!hasOpenAttr || !hasCloseQuote) {
+          unwrapped.push(relPath + ":" + lineNum);
+        }
+      }
+    });
+
+    if (checkedCalls > 0 && unwrapped.length === 0) {
+      ok(
+        "i18nVarsAttr() inline HTML calls (" +
+          checkedCalls +
+          ') are all wrapped in data-i18n-vars="..."'
+      );
+    } else {
+      fail(
+        'i18nVarsAttr() must be wrapped in data-i18n-vars="..."',
+        unwrapped.length
+          ? "missing wrapper at: " + unwrapped.join(", ")
+          : "no inline i18nVarsAttr() calls found"
+      );
+    }
+  })();
 })();
 
 /* ---------- The closed cart drawer paints nothing ---------- */

@@ -5810,6 +5810,95 @@ eq(
     );
   })();
 
+  // Wholesale & custom bulk topic-routed contact intake
+  (function testWholesaleContactIntake() {
+    eq(main.normalizeContactTopic("wholesale"), "wholesale", "normalizes wholesale topic");
+    eq(main.normalizeContactTopic("WHOLESALE"), "wholesale", "normalizes uppercase wholesale");
+    eq(main.normalizeContactTopic("custom"), "custom", "normalizes custom topic");
+    eq(main.normalizeContactTopic("bulk"), "custom", "maps bulk alias to custom topic");
+    eq(main.normalizeContactTopic("general"), "general", "normalizes general topic");
+    eq(
+      main.normalizeContactTopic("<script>alert(1)</script>"),
+      "general",
+      "falls back to general for unknown/hostile topic"
+    );
+
+    const topicSel = createMockElement("select");
+    topicSel.value = "general";
+    const orgInput = createMockElement("input");
+    const qtyInput = createMockElement("input");
+    const bulkWrap = createMockElement("fieldset");
+    bulkWrap.hidden = true;
+    bulkWrap.querySelectorAll = () => [orgInput, qtyInput];
+    const form = createMockElement("form");
+    form.querySelector = (sel) => {
+      if (sel.includes("topic")) return topicSel;
+      if (sel.includes("contactBulkFields")) return bulkWrap;
+      return null;
+    };
+
+    eq(
+      main.syncContactTopic(form, "?topic=wholesale"),
+      "wholesale",
+      "syncContactTopic selects wholesale from ?topic=wholesale"
+    );
+    eq(topicSel.value, "wholesale", "syncContactTopic updates topic select value");
+    eq(bulkWrap.hidden, false, "syncContactTopic expands bulk fields for wholesale");
+    eq(orgInput.disabled, false, "syncContactTopic enables bulk inputs when visible");
+    eq(
+      main.getContactFallbackEmail(form),
+      "wholesale@yallternativeliving.com",
+      "getContactFallbackEmail returns wholesale@ when wholesale topic is active"
+    );
+
+    eq(
+      main.syncContactTopic(form, "?topic=custom"),
+      "custom",
+      "syncContactTopic selects custom from ?topic=custom"
+    );
+    eq(bulkWrap.hidden, false, "syncContactTopic keeps bulk fields visible for custom");
+    eq(
+      main.getContactFallbackEmail(form),
+      "wholesale@yallternativeliving.com",
+      "getContactFallbackEmail returns wholesale@ when custom topic is active"
+    );
+
+    topicSel.value = "general";
+    eq(main.syncContactTopic(form), "general", "syncContactTopic returns general when switched");
+    eq(bulkWrap.hidden, true, "syncContactTopic hides bulk fields for general");
+    eq(orgInput.disabled, true, "syncContactTopic disables bulk inputs when hidden");
+    eq(
+      main.getContactFallbackEmail(form),
+      "hello@yallternativeliving.com",
+      "getContactFallbackEmail returns hello@ when general topic is active"
+    );
+
+    const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
+    const faqHtml = fsTest.readFileSync(pathTest.join(projectRoot, "faq.html"), "utf8");
+    assert(
+      shopHtml.includes('href="contact.html?topic=wholesale"') &&
+        shopHtml.includes("mailto:wholesale@yallternativeliving.com?subject="),
+      "shop.html CTA links primary button to contact.html?topic=wholesale and secondary link to mailto:wholesale@ with subject"
+    );
+    assert(
+      contactHtml.includes('id="topic"') &&
+        contactHtml.includes('id="contactBulkFields"') &&
+        contactHtml.includes('name="organization"') &&
+        contactHtml.includes('name="quantity"') &&
+        contactHtml.includes('name="target_date"') &&
+        contactHtml.includes('name="product_interest"') &&
+        contactHtml.includes("mailto:hello@yallternativeliving.com") &&
+        contactHtml.includes("mailto:wholesale@yallternativeliving.com?subject="),
+      "contact.html includes topic selector, optional bulk fields, and both hello@ and wholesale@ links"
+    );
+    assert(
+      faqHtml.includes('href="contact.html?topic=wholesale"') &&
+        faqHtml.includes("wholesale@yallternativeliving.com") &&
+        !faqHtml.includes("Instagram DMs"),
+      "faq.html routes custom/bulk buyers to contact.html?topic=wholesale and wholesale@ without Instagram DMs"
+    );
+  })();
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

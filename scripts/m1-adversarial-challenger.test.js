@@ -418,40 +418,48 @@ async function runMilestone1AdversarialSuite() {
   // 2.2: Negative, zero, NaN, infinite, float quantities
   runTest("2.2.1: parseSharedCartParam fuzzing on weird quantity tokens", () => {
     const testCases = [
-      { token: "frankincense-salve:-10", expectedQty: 1, desc: "negative quantity clamped to 1" },
       {
-        token: "frankincense-salve:-999999",
+        token: "frankincense-salve:-10:2 oz",
+        expectedQty: 1,
+        desc: "negative quantity clamped to 1"
+      },
+      {
+        token: "frankincense-salve:-999999:2 oz",
         expectedQty: 1,
         desc: "extreme negative clamped to 1"
       },
-      { token: "frankincense-salve:0", expectedQty: 1, desc: "zero quantity clamped to 1" },
-      { token: "frankincense-salve:000", expectedQty: 1, desc: "multiple zero clamped to 1" },
-      { token: "frankincense-salve:NaN", expectedQty: 1, desc: "NaN quantity clamped to 1" },
-      { token: "frankincense-salve:null", expectedQty: 1, desc: "null quantity clamped to 1" },
+      { token: "frankincense-salve:0:2 oz", expectedQty: 1, desc: "zero quantity clamped to 1" },
+      { token: "frankincense-salve:000:2 oz", expectedQty: 1, desc: "multiple zero clamped to 1" },
+      { token: "frankincense-salve:NaN:2 oz", expectedQty: 1, desc: "NaN quantity clamped to 1" },
+      { token: "frankincense-salve:null:2 oz", expectedQty: 1, desc: "null quantity clamped to 1" },
       {
-        token: "frankincense-salve:undefined",
+        token: "frankincense-salve:undefined:2 oz",
         expectedQty: 1,
         desc: "undefined quantity clamped to 1"
       },
       {
-        token: "frankincense-salve:Infinity",
+        token: "frankincense-salve:Infinity:2 oz",
         expectedQty: 1,
         desc: "Infinity string non-numeric fallback to 1"
       },
       {
-        token: "frankincense-salve:999999",
+        token: "frankincense-salve:999999:2 oz",
         expectedQty: 99,
         desc: "Huge integer clamped to default MAX_QTY ceiling (99)"
       },
-      { token: "frankincense-salve:-Infinity", expectedQty: 1, desc: "-Infinity clamped to 1" },
       {
-        token: "frankincense-salve:2.999",
+        token: "frankincense-salve:-Infinity:2 oz",
+        expectedQty: 1,
+        desc: "-Infinity clamped to 1"
+      },
+      {
+        token: "frankincense-salve:2.999:2 oz",
         expectedQty: 2,
         desc: "Float quantity integer truncated to 2"
       },
-      { token: "frankincense-salve:0.5", expectedQty: 1, desc: "Sub-1 float clamped to 1" },
+      { token: "frankincense-salve:0.5:2 oz", expectedQty: 1, desc: "Sub-1 float clamped to 1" },
       {
-        token: "frankincense-salve:1e5",
+        token: "frankincense-salve:1e5:2 oz",
         expectedQty: 1,
         desc: "Scientific notation integer parses 1"
       }
@@ -529,7 +537,7 @@ async function runMilestone1AdversarialSuite() {
       const tokens = [];
       for (let i = 0; i < 2500; i++) {
         tokens.push("frankincense-salve:1:2 oz");
-        tokens.push("lavender-soak:2");
+        tokens.push("lavender-soak:2:10 oz");
       }
       const hugeCartStr = tokens.join(",");
 

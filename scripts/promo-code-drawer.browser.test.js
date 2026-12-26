@@ -908,6 +908,138 @@ async function run() {
       );
       await pageDisabled.close();
     }
+
+    // ------------------------------------------------------------------
+    // 10. Storefront promo banner, persistent $20 minimum staging, and PDP Buy Now
+    // ------------------------------------------------------------------
+    console.log("\n[10] Storefront promo banner, $20 minimum persistence & PDP Buy Now");
+    {
+      state.promos.BDAY5 = { kind: "amount", amountOffCents: 500, minimumAmountCents: 2000 };
+      const page = await newPage(browser, base, state, 1280);
+      state.requests.length = 0;
+      await page.goto(base + "/shop.html?promo=BDAY5", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
+      const arrival = await page.evaluate(() => {
+        const b = document.getElementById("yl-promo-banner");
+        const drawer = document.getElementById("yl-cart-drawer");
+        return {
+          search: window.location.search,
+          staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+          role: b?.getAttribute("role"),
+          text: b?.textContent.replace(/\s+/g, " ").trim() || "",
+          hasRemove: !!b?.querySelector(".yl-promo-banner-remove"),
+          hasDismiss: !!b?.querySelector(".yl-promo-banner-dismiss"),
+          drawerOpen:
+            drawer?.getAttribute("data-open") === "true" || !!drawer?.matches?.(":popover-open")
+        };
+      });
+      check(
+        "10: /shop.html?promo=BDAY5 strips URL, keeps drawer closed, and shows accessible promo banner",
+        arrival.search === "" &&
+          arrival.staged === "BDAY5" &&
+          arrival.role === "status" &&
+          arrival.text.includes("BDAY5") &&
+          arrival.hasRemove &&
+          arrival.hasDismiss &&
+          !arrival.drawerOpen,
+        JSON.stringify(arrival)
+      );
+
+      // Add a $14 catalog item (under $20 minimum) -> BDAY5 stays staged, banner updates with $20 minimum + shortfall
+      await page.evaluate(() => {
+        window.YLCart.addItem({
+          id: "beard-salve",
+          name: "Bourbon Beard Salve",
+          price: 14,
+          qty: 1
+        });
+      });
+      await page.waitForFunction(
+        () => {
+          const b = document.getElementById("yl-promo-banner");
+          return b && b.getAttribute("data-state") === "minimum";
+        },
+        { timeout: 5000 }
+      );
+      const underMin = await page.evaluate(() => ({
+        staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+        minStored: sessionStorage.getItem("yl_pending_promo_min"),
+        bannerText:
+          document.getElementById("yl-promo-banner")?.textContent.replace(/\s+/g, " ").trim() || "",
+        applied: localStorage.getItem("yl_applied_promo")
+      }));
+      check(
+        "10: adding $14 item keeps BDAY5 staged and updates banner with $6 shortfall / $20 minimum",
+        underMin.staged === "BDAY5" &&
+          underMin.minStored === "2000" &&
+          underMin.applied === null &&
+          underMin.bannerText.includes("$6") &&
+          underMin.bannerText.includes("$20 minimum"),
+        JSON.stringify(underMin)
+      );
+
+      // Add second $14 item -> crosses $20 -> auto-applies BDAY5, updates cart totals and storefront banner
+      await page.evaluate(() => {
+        window.YLCart.addItem({
+          id: "beard-salve",
+          name: "Bourbon Beard Salve",
+          price: 14,
+          qty: 1
+        });
+      });
+      await page.waitForFunction(
+        () => {
+          const b = document.getElementById("yl-promo-banner");
+          return b && b.getAttribute("data-state") === "applied";
+        },
+        { timeout: 5000 }
+      );
+      const crossed = await page.evaluate(() => ({
+        staged: sessionStorage.getItem("yl_pending_welcome_promo"),
+        applied: JSON.parse(localStorage.getItem("yl_applied_promo") || "null"),
+        bannerText:
+          document.getElementById("yl-promo-banner")?.textContent.replace(/\s+/g, " ").trim() || "",
+        foot: document.getElementById("yl-cart-foot")?.textContent.replace(/\s+/g, " ") || ""
+      }));
+      check(
+        "10: adding second $14 item auto-applies BDAY5 and updates cart totals and banner",
+        crossed.staged === null &&
+          crossed.applied?.code === "BDAY5" &&
+          crossed.bannerText.includes("BDAY5") &&
+          crossed.bannerText.includes("$5 off") &&
+          crossed.foot.includes("-$5"),
+        JSON.stringify(crossed)
+      );
+
+      // Close drawer to return to storefront, then Dismiss hides banner without clearing code
+      await page.evaluate(() => window.YLCart.close());
+      await page.waitForFunction(
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return (
+            !d ||
+            (!d.matches?.(":popover-open") &&
+              d.getAttribute("data-open") !== "true" &&
+              getComputedStyle(d).visibility === "hidden")
+          );
+        },
+        { timeout: 3000 }
+      );
+      await page.click("#yl-promo-banner .yl-promo-banner-dismiss");
+      const afterDismiss = await page.evaluate(() => ({
+        bannerPresent: !!document.getElementById("yl-promo-banner"),
+        applied: JSON.parse(localStorage.getItem("yl_applied_promo") || "null")
+      }));
+      check(
+        "10: Dismiss hides storefront banner without removing the promo code",
+        !afterDismiss.bannerPresent && afterDismiss.applied?.code === "BDAY5",
+        JSON.stringify(afterDismiss)
+      );
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

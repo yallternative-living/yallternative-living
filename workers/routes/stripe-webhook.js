@@ -2330,8 +2330,11 @@ function isExpressPaymentIntent(pi) {
  * identically to Checkout Sessions.
  */
 function parseExpressLineItems(metadata) {
-  const raw = metadata && metadata.yl_items;
-  if (!raw || typeof raw !== "string") return [];
+  const m = metadata || {};
+  const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
+    .filter((v) => typeof v === "string" && v.length > 0)
+    .join("");
+  if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
