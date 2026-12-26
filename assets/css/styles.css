@@ -10859,7 +10859,7 @@ html[data-yl-lang="es"] {
    journal/*.html use these self-hosted files). The CSP in _headers and
    netlify.toml still retains https://fonts.googleapis.com in style-src and
    https://fonts.gstatic.com in font-src for /admin and legacy compatibility
-   -- see scripts/build-security-headers.js and docs/AUDIT-2026-09-01.md.
+   -- see scripts/build-security-headers.js and docs/archive/2026-09-01/AUDIT-2026-09-01.md.
 
    Metric-matched fallbacks: the size-adjust / ascent-override /
    descent-override numbers below are measured, not guessed.

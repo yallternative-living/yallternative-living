@@ -774,7 +774,7 @@ function resolveIngredientsLabel(p) {
    "</script" and treats "<!--" as the start of a comment-like state. So a
    product name, blurb or FAQ answer containing "</script>" -- all of them
    CMS-editable -- closes a JSON-LD block early and everything after it is
-   parsed as markup. That is finding C-4 in docs/AUDIT-2026-09-01.md, and it
+   parsed as markup. That is finding C-4 in docs/archive/2026-09-01/AUDIT-2026-09-01.md, and it
    applied to every JSON-LD block this script emits.
 
    The fix neutralizes those characters INSIDE the JSON source text using
