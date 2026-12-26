@@ -424,7 +424,16 @@ async function run() {
         },
         storeConfig: {
           shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
-          categories: [{ id: "soaks", label: "Soaks" }]
+          categories: [{ id: "soaks", label: "Soaks" }],
+          bundles: [
+            {
+              id: "fixture-savings-bundle",
+              name: "Fixture Savings Bundle",
+              price: 40,
+              discountPercent: 10,
+              productIds: ["fixture-salve-a", "fixture-scrub-b", "fixture-spray-c"]
+            }
+          ]
         },
         events: {
           upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
@@ -498,13 +507,35 @@ async function run() {
           !fullText.includes("ORD-2026-001")
         );
       };
+      const extractTreeText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(extractTreeText).join("");
+        if (node && node.props && node.props.children !== undefined) {
+          return extractTreeText(node.props.children);
+        }
+        return "";
+      };
 
       const results = {};
+      let storeConfigBundleText = "";
       for (const [key, data] of Object.entries(samples)) {
+        if (key === "storeConfig") {
+          previews.setCatalogData({
+            products: [
+              { id: "fixture-salve-a", name: "Fixture Salve", price: 18 },
+              { id: "fixture-scrub-b", name: "Fixture Scrub", price: 14 },
+              { id: "fixture-spray-c", name: "Fixture Spray", price: 12 }
+            ]
+          });
+        }
         const Comp = previews[key];
         const inst = new Comp({ entry: { data } });
         if (typeof inst.componentDidMount === "function") inst.componentDidMount();
         const darkTree = inst.render();
+        if (key === "storeConfig") {
+          storeConfigBundleText = extractTreeText(darkTree);
+        }
         inst.state = Object.assign({}, inst.state, { previewTheme: "light" });
         const lightTree = inst.render();
         if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
@@ -521,15 +552,26 @@ async function run() {
             (key !== "reviews" || checkReviewsTree(lightTree))
         };
       }
-      return results;
+      return { results, storeConfigBundleText };
     });
-    const failedTemplates = Object.entries(previewRenderCheck).filter(
+    const failedTemplates = Object.entries(previewRenderCheck.results).filter(
       ([, r]) => !r.darkOk || !r.lightOk
     );
     if (failedTemplates.length > 0) {
       throw new Error(`Preview template render check failed: ${JSON.stringify(failedTemplates)}`);
     }
-    console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
+    if (
+      !previewRenderCheck.storeConfigBundleText.includes("$40.00") ||
+      !previewRenderCheck.storeConfigBundleText.includes("Save 9%") ||
+      previewRenderCheck.storeConfigBundleText.includes("Save 10%")
+    ) {
+      throw new Error(
+        `StoreConfigPreview bundle savings mismatch in browser preview: ${previewRenderCheck.storeConfigBundleText}`
+      );
+    }
+    console.log(
+      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings)"
+    );
 
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
     // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
