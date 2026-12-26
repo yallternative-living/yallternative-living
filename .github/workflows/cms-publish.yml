@@ -1,4 +1,6 @@
 name: CMS Auto-Publisher
+run-name: >-
+  CMS Auto-Publisher (${{ ((github.event_name == 'repository_dispatch' && github.event.action == 'cms-publish-now') || inputs.immediate) && 'Immediate' || 'Batched' }})
 
 # Automatically batches and publishes content changes made in Sveltia CMS (/admin).
 #
@@ -352,6 +354,7 @@ jobs:
             echo "No CMS branches pending publication."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
             echo "has_stale=false" >> "$GITHUB_OUTPUT"
+            echo "noop_branches=" >> "$GITHUB_OUTPUT"
             echo "rejected=" >> "$GITHUB_OUTPUT"
             echo "base_head=" >> "$GITHUB_OUTPUT"
             echo "merged_branches=" >> "$GITHUB_OUTPUT"
@@ -367,6 +370,7 @@ jobs:
           rejected_branches=""
           admitted_branches=()
           merged_branches=()
+          noop_branches=()
           raw_diff=$(mktemp)
           prev_events=$(mktemp)
           qa_log=$(mktemp)
@@ -459,7 +463,9 @@ jobs:
 
             if [ "$path_count" -eq 0 ]; then
               abort_merge
-              echo "::notice title=CMS branch has no changes::$branch_clean adds nothing to main; skipping it (it is left in place until it is contained in main)."
+              echo "::notice title=CMS branch has no changes::$branch_clean adds nothing to main; scheduling it for cleanup."
+              noop_branches+=("$branch_clean")
+              stale_count=$((stale_count + 1))
               echo "::endgroup::"
               continue
             fi
@@ -695,6 +701,7 @@ jobs:
           else
             echo "has_stale=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "noop_branches=${noop_branches[*]:-}" >> "$GITHUB_OUTPUT"
 
           if [ "$merged_count" -eq 0 ]; then
             echo "No CMS branch passed the gate with changes; nothing to publish."
@@ -831,6 +838,7 @@ jobs:
         if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
         env:
           HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
+          NOOP_BRANCHES: ${{ steps.merge-cms.outputs.noop_branches }}
           # Token is scoped to this step only (explicit push auth + `gh pr close`).
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -859,36 +867,59 @@ jobs:
             echo "Pushing batched publication to origin/main..."
             git push origin main
           else
-            echo "Nothing new to publish; cleaning up CMS branches already in main."
+            echo "Nothing new to publish; cleaning up stale or no-op CMS branches."
           fi
 
-          echo "Cleaning up merged CMS remote branches..."
-          # Only a branch now contained in main is deleted (a rejected one was never
-          # merged, so it survives for the owner), and only while it still points at the
-          # commit this run fetched: --force-with-lease refuses the delete if a save
-          # landed on the branch mid-run, so that save is kept for the next run.
+          declare -A noop_branch_set=()
+          for nb in $NOOP_BRANCHES; do
+            [ -z "$nb" ] && continue
+            noop_branch_set["$nb"]=1
+          done
+          declare -A noop_branch_sha=()
+
+          echo "Cleaning up merged and no-op CMS remote branches..."
+          # Only a branch now contained in main (or confirmed no-op against main) is
+          # deleted (a rejected one was never merged, so it survives for the owner),
+          # and only while it still points at the commit this run fetched:
+          # --force-with-lease refuses the delete if a save landed on the branch
+          # mid-run, so that save is kept for the next run.
           CMS_REFS=$(git for-each-ref --format='%(refname:short) %(objectname)' refs/remotes/origin/cms/ || true)
           while read -r branch_clean fetched_sha; do
             [ -z "$branch_clean" ] && continue
-            if ! git merge-base --is-ancestor "$fetched_sha" HEAD; then
+            is_noop=false
+            if [ -n "${noop_branch_set["$branch_clean"]:-}" ]; then
+              is_noop=true
+              noop_branch_sha["${branch_clean#origin/}"]="$fetched_sha"
+            fi
+            if [ "$is_noop" != "true" ] && ! git merge-base --is-ancestor "$fetched_sha" HEAD; then
               echo "Skipping delete of $branch_clean: not merged into main."
               continue
             fi
             remote_name="${branch_clean#origin/}"
-            echo "Deleting remote branch: $remote_name"
+            if [ "$is_noop" = "true" ]; then
+              echo "Deleting no-op remote branch (no net diff against main): $remote_name"
+            else
+              echo "Deleting remote branch: $remote_name"
+            fi
             git push --force-with-lease="refs/heads/${remote_name}:${fetched_sha}" \
               origin --delete "$remote_name" </dev/null ||
               echo "Kept $remote_name: it changed after this run fetched it; the next run publishes it."
           done <<<"$CMS_REFS"
 
-          echo "Closing published CMS pull requests..."
-          # Only PRs whose head commit is now in main: not a rejected branch's PR, and
-          # not one whose branch moved on after the fetch (an unknown commit fails the
-          # ancestor test, so it is left open too).
+          echo "Closing published and no-op CMS pull requests..."
+          # Only PRs whose head commit is now in main, or whose headRefOid matches the
+          # exact fetched SHA of a confirmed no-op branch: not a rejected branch's PR,
+          # and not one whose branch moved on after the fetch.
           OPEN_PRS=$(gh pr list --base main --state open --limit 100 --json number,headRefName,headRefOid \
-            -q '.[] | select(.headRefName | startswith("cms/")) | "\(.number) \(.headRefOid)"' || true)
-          while read -r pr head_oid; do
+            -q '.[] | select(.headRefName | startswith("cms/")) | "\(.number) \(.headRefName) \(.headRefOid)"' || true)
+          while read -r pr head_ref head_oid; do
             [ -z "$pr" ] && continue
+            expected_noop_sha="${noop_branch_sha["$head_ref"]:-}"
+            if [ -n "$expected_noop_sha" ] && [ "$head_oid" = "$expected_noop_sha" ]; then
+              echo "Closing no-op PR #$pr (no net diff against main)..."
+              gh pr close "$pr" --comment "Closed automatically by CMS Auto-Publisher: branch had no net changes against main." </dev/null || true
+              continue
+            fi
             if ! git merge-base --is-ancestor "$head_oid" HEAD 2>/dev/null; then
               echo "Leaving PR #$pr open: its head commit is not in main."
               continue
