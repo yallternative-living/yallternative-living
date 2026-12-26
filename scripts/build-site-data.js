@@ -10274,7 +10274,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
         escapeHtml(r.name || "Customer") +
         "</cite>" +
         (dateLabel ? ' <span class="muted">&middot; ' + dateLabel + "</span>" : "") +
-        (fromEtsy ? ' <span class="muted">&middot; posted on Etsy</span>' : "") +
+        (fromEtsy
+          ? ' <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span>'
+          : "") +
         "</footer>\n" +
         ownerReplyHtml +
         "          </article>"
@@ -10331,7 +10333,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       if (v >= 1 && v <= 5) starCounts[v - 1]++;
     });
     let chipHtml =
-      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true">All ratings (' +
+      '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
+      i18nVarsAttr({ count: count }) +
+      '">All ratings (' +
       count +
       ")</button>";
     for (let star = 5; star >= 1; star--) {
@@ -10341,7 +10345,11 @@ function renderPdpReviewsHtml(p, reviews, options) {
         star +
         '" aria-pressed="false"' +
         (sc === 0 ? ' disabled aria-disabled="true"' : "") +
-        ' aria-label="' +
+        ' data-i18n-tpl-aria-label="' +
+        (sc === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria") +
+        '" data-i18n-vars="' +
+        i18nVarsAttr({ star: star, count: sc }) +
+        '" aria-label="' +
         star +
         " star, " +
         sc +
@@ -10353,7 +10361,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         ")</button>";
     }
     chipHtml +=
-      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false">With photos</button>';
+      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" data-i18n="reviews.withPhotos">With photos</button>';
 
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +

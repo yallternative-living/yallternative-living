@@ -978,4 +978,123 @@ console.log(
   );
 })();
 
+// 16. Spanish localization: Intl dates, fallback, card byline, distribution, composable banner, and mergeReviewPhotos
+(function testSpanishReviewLocalization() {
+  var esPhrases = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+  ).phrases;
+
+  function mockEsT(key, vars) {
+    var tpl = esPhrases[key];
+    if (!tpl) return key;
+    return tpl.replace(/\{(\w+)\}/g, function (_, k) {
+      return vars && vars[k] !== undefined ? String(vars[k]) : "{" + k + "}";
+    });
+  }
+
+  var prevTx = global.window.YL_TRANSLATOR;
+  var prevT = global.window.YL_T;
+  global.window.YL_TRANSLATOR = {
+    getCurrentLanguage: function () {
+      return "es";
+    }
+  };
+  global.window.YL_T = mockEsT;
+
+  try {
+    // 16a. Intl.DateTimeFormat in Spanish
+    var esJan = main.formatReviewDate("2026-01-15");
+    var esAug = main.formatReviewDate("2026-08-31");
+    var esDec = main.formatReviewDate("2026-12-25");
+    assert.ok(
+      esJan.toLowerCase().includes("ene") && esJan.includes("2026"),
+      "Spanish Jan: " + esJan
+    );
+    assert.ok(
+      esAug.toLowerCase().includes("ago") && esAug.includes("2026"),
+      "Spanish Aug: " + esAug
+    );
+    assert.ok(
+      esDec.toLowerCase().includes("dic") && esDec.includes("2026"),
+      "Spanish Dec: " + esDec
+    );
+
+    // 16b. Fallback to English month abbreviations when Intl throws
+    var origDtf = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = function () {
+      throw new Error("Intl unavailable");
+    };
+    try {
+      assert.strictEqual(
+        main.formatReviewDate("2026-08-31"),
+        "Aug 2026",
+        "Falls back to English month abbreviation when Intl.DateTimeFormat fails"
+      );
+    } finally {
+      Intl.DateTimeFormat = origDtf;
+    }
+
+    // 16c. renderReviewCardHtml in Spanish: fallback author + Etsy suffix + Spanish date
+    var esAnonCard = main.renderReviewCardHtml(
+      { rating: 5, text: "Muy bueno", date: "2026-12-01" },
+      null,
+      { isPdp: true }
+    );
+    assert.ok(esAnonCard.includes("Un cliente"), "Spanish fallback author: " + esAnonCard);
+    assert.ok(esAnonCard.toLowerCase().includes("dic"), "Spanish date on card: " + esAnonCard);
+
+    var esEtsyCard = main.renderReviewCardHtml(
+      { name: "Cassie (Etsy)", rating: 5, text: "Great", date: "2026-09-08" },
+      null,
+      { isPdp: true }
+    );
+    assert.ok(
+      esEtsyCard.includes("publicada en Etsy") && !esEtsyCard.includes("posted on Etsy"),
+      "Spanish Etsy attribution on PDP card: " + esEtsyCard
+    );
+
+    // 16d. reviewDistributionHTML in Spanish
+    var esDist = main.reviewDistributionHTML([{ rating: 5 }, { rating: 4 }]);
+    assert.ok(
+      esDist.includes("Desglose de calificaciones de 2 reseñas") &&
+        esDist.includes("1 de 5 estrellas"),
+      "Spanish distribution aria-label: " + esDist
+    );
+
+    // 16e. mergeReviewPhotos returns all 5 Spanish validation messages
+    var rType = main.mergeReviewPhotos([], [{ name: "a.gif", type: "image/gif", size: 100 }]);
+    assert.strictEqual(rType.error, esPhrases["reviews.photoInvalidType"]);
+    var rEmpty = main.mergeReviewPhotos([], [{ name: "a.jpg", type: "image/jpeg", size: 0 }]);
+    assert.strictEqual(rEmpty.error, esPhrases["reviews.photoEmpty"]);
+    var rSize = main.mergeReviewPhotos(
+      [],
+      [{ name: "a.jpg", type: "image/jpeg", size: 5 * 1024 * 1024 }]
+    );
+    assert.strictEqual(rSize.error, esPhrases["reviews.photoTooLarge"]);
+    var rMax = main.mergeReviewPhotos(
+      [
+        { name: "1.jpg", type: "image/jpeg", size: 100 },
+        { name: "2.jpg", type: "image/jpeg", size: 100 },
+        { name: "3.jpg", type: "image/jpeg", size: 100 }
+      ],
+      [{ name: "4.jpg", type: "image/jpeg", size: 100 }]
+    );
+    assert.strictEqual(rMax.error, mockEsT("tpl.reviewPhotoMaxCount", { max: 3 }));
+    var rTotal = main.mergeReviewPhotos(
+      [
+        { name: "1.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 },
+        { name: "2.jpg", type: "image/jpeg", size: 4 * 1024 * 1024 }
+      ],
+      [{ name: "3.jpg", type: "image/jpeg", size: 3 * 1024 * 1024 }]
+    );
+    assert.strictEqual(rTotal.error, esPhrases["reviews.photoTotalTooLarge"]);
+  } finally {
+    global.window.YL_TRANSLATOR = prevTx;
+    global.window.YL_T = prevT;
+  }
+  console.log(
+    "  ✓ Spanish localization formats Intl dates, falls back safely, localizes cards/distribution, and translates all 5 mergeReviewPhotos errors"
+  );
+})();
+
 console.log("\nAll reviews-engine unit tests passed successfully!");

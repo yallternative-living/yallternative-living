@@ -4833,54 +4833,6 @@
       ]
     },
     {
-      "key": "tpl.reviewsShowingQuery",
-      "text": "Showing {count} reviews matching \"{query}\"",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQuery"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryOne",
-      "text": "Showing {count} review matching \"{query}\"",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryOne"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryRating",
-      "text": "Showing {count} reviews matching \"{query}\" ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryRating"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingQueryRatingOne",
-      "text": "Showing {count} review matching \"{query}\" ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingQueryRatingOne"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingRating",
-      "text": "Showing {count} reviews ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingRating"
-      ]
-    },
-    {
-      "key": "tpl.reviewsShowingRatingOne",
-      "text": "Showing {count} review ({rating}★ only)",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewsShowingRatingOne"
-      ]
-    },
-    {
       "key": "tpl.reviewViewPhoto",
       "text": "View customer photo: {alt}",
       "source": "assets/js/reviews-engine.js",
@@ -5029,6 +4981,121 @@
       "source": "assets/js/orders.js",
       "verify": [
         "orders.giftSentOn"
+      ]
+    },
+    {
+      "key": "reviews.addPhoto",
+      "text": "Add photo",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "reviews.addPhoto",
+        "Add photo"
+      ]
+    },
+    {
+      "key": "reviews.postedOnEtsy",
+      "text": "posted on Etsy",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.postedOnEtsy",
+        "posted on Etsy"
+      ]
+    },
+    {
+      "key": "reviews.withPhotos",
+      "text": "With photos",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "reviews.withPhotos",
+        "With photos"
+      ]
+    },
+    {
+      "key": "tpl.reviewDistLabel",
+      "text": "Rating breakdown out of {total} reviews: {parts}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewDistLabel"
+      ]
+    },
+    {
+      "key": "tpl.reviewDistLabelOne",
+      "text": "Rating breakdown out of {total} review: {parts}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewDistLabelOne"
+      ]
+    },
+    {
+      "key": "tpl.reviewDistStar",
+      "text": "{count} {star}-star",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewDistStar"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoCount",
+      "text": "{count} of {max} photos",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "tpl.reviewPhotoCount"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoFallbackName",
+      "text": "Photo {index}",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "tpl.reviewPhotoFallbackName"
+      ]
+    },
+    {
+      "key": "tpl.reviewPhotoRemoveAria",
+      "text": "Remove {name}",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "tpl.reviewPhotoRemoveAria"
+      ]
+    },
+    {
+      "key": "tpl.reviewsFilterProduct",
+      "text": "for {product}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsFilterProduct"
+      ]
+    },
+    {
+      "key": "tpl.reviewsFilterQuery",
+      "text": "matching \"{query}\"",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsFilterQuery"
+      ]
+    },
+    {
+      "key": "tpl.reviewsFilterRating",
+      "text": "({rating}★ only)",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsFilterRating"
+      ]
+    },
+    {
+      "key": "tpl.reviewsStarAria",
+      "text": "{star} star, {count} reviews",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsStarAria"
+      ]
+    },
+    {
+      "key": "tpl.reviewsStarAriaOne",
+      "text": "{star} star, {count} review",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewsStarAriaOne"
       ]
     }
   ]
