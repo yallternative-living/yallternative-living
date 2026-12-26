@@ -3683,6 +3683,259 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "PDP Express Checkout rejects wallet confirm on requiresConfirmation, updates Elements to full price, allows confirmed retry, and resets on qty/variant/promo change",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const apiCalls = [];
+      const updatedAmounts = [];
+      let confirmPaymentCalls = 0;
+      let lastGate = null;
+      let confirmFullPriceFn = null;
+      let clearedCount = 0;
+      try {
+        global.fetch = async (url, init) => {
+          const body = JSON.parse((init && init.body) || "{}");
+          apiCalls.push({ url: String(url), body });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              clientSecret: "pi_confirmed_full_secret",
+              paymentIntentId: "pi_confirmed_full",
+              amountCents: 2400
+            })
+          };
+        };
+        const fakeEl = {
+          on(ev, fn) {
+            listeners[ev] = fn;
+          },
+          mount() {},
+          unmount() {}
+        };
+        const fakeElements = {
+          create: () => fakeEl,
+          update(u) {
+            if (u && typeof u.amount === "number") updatedAmounts.push(u.amount);
+          },
+          submit: async () => ({})
+        };
+        global.window = {
+          Stripe: () => ({
+            elements: () => fakeElements,
+            confirmPayment: async () => {
+              confirmPaymentCalls++;
+              return {};
+            }
+          }),
+          location: { origin: SITE, pathname: "/product.html" },
+          YL_CONTENT: { site: { checkoutApiUrl: SITE + "/api/checkout" } }
+        };
+        const mountEl = {
+          hidden: true,
+          innerHTML: "",
+          dataset: {},
+          classList: { toggle() {}, add() {}, remove() {} },
+          querySelector: () => null,
+          appendChild() {}
+        };
+        let qty = 1;
+        let variant = "1 oz";
+        let promoKey = "SAVE20:0|";
+        const buyNowBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: {
+            itemId: "frankincense-salve",
+            itemPrice: "20.00",
+            itemCustom1Options: "2 oz[+0.00]|1 oz[-6.00]",
+            itemCustom1Value: "1 oz",
+            itemQuantity: "1"
+          },
+          getAttribute: () => null
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: () => null,
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyNowBtn : null
+        };
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        const syncOpts = {
+          pk: "pk_test_pdp_gate",
+          mountEl,
+          buyNowBtn,
+          fallbackEl: { hidden: true },
+          readBuyNowItem: () => ({ id: "frankincense-salve", variantLabel: variant, qty }),
+          // Simulate initially discounted total (e.g. 20% off $14 = $11.20 + $10 ship = 2120c)
+          // vs undiscounted full price ($14 + $10 ship = 2400c when noPromo=true).
+          computeNetAmountCents: (_it, sub, ship, noPromo) =>
+            noPromo ? sub + ship : Math.round(sub * 0.8) + ship,
+          getPromoKey: () => promoKey,
+          buildBuyNowPayload: (it, opts) => ({
+            items: [{ id: it.id, qty: it.qty, variant: it.variantLabel }],
+            ...(opts && opts.discountCode ? { discountCode: opts.discountCode } : {})
+          }),
+          resolvePdpPromo: async () => ({
+            discountCode: null,
+            notice: "That code has expired.",
+            requiresConfirmation: true
+          }),
+          onPromoConfirmation: (gate, confirmFn) => {
+            lastGate = gate;
+            confirmFullPriceFn = confirmFn;
+          },
+          onClearNotice: () => {
+            clearedCount++;
+          }
+        };
+
+        await freshClient.syncPdp(syncOpts);
+
+        // 1. First confirm: rejected before create/confirmPayment, Elements updated to 2400c
+        let failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(failedReason, "fail", "rejects wallet sheet before confirmation");
+        assert.strictEqual(
+          apiCalls.length,
+          0,
+          "does not POST /api/express-checkout before confirm"
+        );
+        assert.strictEqual(confirmPaymentCalls, 0, "does not call stripe.confirmPayment");
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          2400,
+          "updates Stripe Elements amount to undiscounted 2400c total"
+        );
+        assert.ok(
+          lastGate && lastGate.promoRes.notice.includes("expired"),
+          "surfaces inline confirmation gate"
+        );
+        assert.strictEqual(
+          typeof confirmFullPriceFn,
+          "function",
+          "provides confirmFullPrice action"
+        );
+
+        // 2. Confirm full price -> retry confirm succeeds with discountCode omitted
+        confirmFullPriceFn();
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(failedReason, null, "confirmed retry does not fail wallet sheet");
+        assert.strictEqual(apiCalls.length, 1, "confirmed retry posts to /api/express-checkout");
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          undefined,
+          "confirmed retry omits discountCode"
+        );
+        assert.strictEqual(confirmPaymentCalls, 1, "confirmed retry calls stripe.confirmPayment");
+
+        // 3. Changing quantity resets confirmation state -> next confirm requires confirmation again
+        qty = 2;
+        buyNowBtn.dataset.itemQuantity = "2";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 1, "changing qty clears previous confirmation notice");
+        apiCalls.length = 0;
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing qty invalidates prior full-price confirmation"
+        );
+        assert.strictEqual(apiCalls.length, 0, "blocked until shopper confirms new total");
+
+        // 4. Confirm, then change variant -> resets confirmation state
+        confirmFullPriceFn();
+        variant = "2 oz";
+        buyNowBtn.dataset.itemCustom1Value = "2 oz";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 2, "changing variant clears previous confirmation notice");
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing variant invalidates prior full-price confirmation"
+        );
+
+        // 5. Confirm, then change active promo state -> resets confirmation state
+        confirmFullPriceFn();
+        promoKey = "OTHER10:4000|";
+        await freshClient.syncPdp(syncOpts);
+        assert.strictEqual(clearedCount, 3, "changing promo state clears confirmation notice");
+        failedReason = null;
+        listeners.confirm({
+          paymentFailed: (r) => {
+            failedReason = r && r.reason;
+          },
+          shippingAddress: {
+            name: "Alex",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          },
+          billingDetails: { email: "buyer@example.com" }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(
+          failedReason,
+          "fail",
+          "changing active promo state invalidates prior full-price confirmation"
+        );
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

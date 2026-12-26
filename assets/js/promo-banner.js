@@ -11,8 +11,18 @@
   var DISMISSED_KEY = "yl_promo_banner_dismissed";
   var MIN_KEY = "yl_pending_promo_min";
   var GIFT_CARD_ID = "yallternative-gift-card";
+  var PDP_CACHE_TTL_MS = 60000;
   var dismissedMem = "";
   var minMem = 0;
+  var pdpPreviewCache = {};
+  var pdpConfirmState = {
+    el: null,
+    observer: null,
+    qtyInput: null,
+    qtyHandler: null,
+    onInvalidate: null,
+    promoSig: ""
+  };
 
   function buyingGC(items) {
     return (items || []).some(function (it) {
@@ -155,7 +165,54 @@
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
+  function promoSigFor(ctx) {
+    if (!ctx || !ctx.state) return "";
+    var a = ctx.state.appliedPromo;
+    var p = typeof ctx.pendingPromo === "function" ? ctx.pendingPromo() : "";
+    return (a && a.code ? "a:" + a.code + ":" + (a.minimumAmountCents || 0) : "") + "|" + (p || "");
+  }
+
+  function disconnectConfirmWatchers() {
+    if (pdpConfirmState.observer) {
+      try {
+        pdpConfirmState.observer.disconnect();
+      } catch {
+        /* ignore */
+      }
+      pdpConfirmState.observer = null;
+    }
+    if (pdpConfirmState.qtyInput && pdpConfirmState.qtyHandler) {
+      if (typeof pdpConfirmState.qtyInput.removeEventListener === "function") {
+        pdpConfirmState.qtyInput.removeEventListener("input", pdpConfirmState.qtyHandler);
+        pdpConfirmState.qtyInput.removeEventListener("change", pdpConfirmState.qtyHandler);
+      }
+      pdpConfirmState.qtyInput = null;
+      pdpConfirmState.qtyHandler = null;
+    }
+  }
+
+  function clearPdpConfirm(notify) {
+    disconnectConfirmWatchers();
+    var el = pdpConfirmState.el;
+    pdpConfirmState.el = null;
+    if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
+      el.parentNode.removeChild(el);
+    }
+    var cb = pdpConfirmState.onInvalidate;
+    pdpConfirmState.onInvalidate = null;
+    pdpConfirmState.promoSig = "";
+    if (notify && typeof cb === "function") cb();
+  }
+
+  function clearPdpCache() {
+    pdpPreviewCache = {};
+  }
+
   function sync(ctx) {
+    var nextSig = promoSigFor(ctx);
+    if (pdpConfirmState.el && pdpConfirmState.promoSig && pdpConfirmState.promoSig !== nextSig) {
+      clearPdpConfirm(true);
+    }
     var model = buildBannerModel(ctx);
     if (!model) {
       writeDismissed("");
@@ -352,7 +409,68 @@
       });
   }
 
+  function singleItemSubtotalCents(item, ctx) {
+    if (!item || !item.id || !ctx || typeof ctx.subtotal !== "function") return 0;
+    var qty = Math.max(1, Number(item.qty) || 1);
+    var variant = item.variantLabel || item.variant || "";
+    if (Number(item.price) > 0 && typeof item.variantDelta === "number") {
+      return Math.max(0, Math.round(ctx.subtotal([item]) * 100));
+    }
+    var catalog = root && root.YL_PRODUCTS && root.YL_PRODUCTS.products;
+    var found = Array.isArray(catalog)
+      ? catalog.find(function (p) {
+          return p && String(p.id) === String(item.id);
+        })
+      : null;
+    if (found && Number(found.price) > 0) {
+      var delta = 0;
+      if (variant && found.variants && Array.isArray(found.variants.options)) {
+        var opt = found.variants.options.find(function (o) {
+          return o && String(o.label) === String(variant);
+        });
+        if (opt) delta = Number(opt.priceDelta) || 0;
+      }
+      var priced = {
+        id: String(item.id),
+        price: Number(found.price) || 0,
+        variantDelta: delta,
+        qty: qty,
+        variantLabel: variant
+      };
+      return Math.max(0, Math.round(ctx.subtotal([priced]) * 100));
+    }
+    if (Number(item.price) > 0) {
+      return Math.max(0, Math.round(ctx.subtotal([item]) * 100));
+    }
+    return 0;
+  }
+
+  function readPdpCache(key) {
+    var entry = pdpPreviewCache[key];
+    if (!entry) return null;
+    if (Date.now() - entry.at > PDP_CACHE_TTL_MS) {
+      delete pdpPreviewCache[key];
+      return null;
+    }
+    return entry.val;
+  }
+
+  function writePdpCache(key, val) {
+    pdpPreviewCache[key] = { at: Date.now(), val: val };
+    return val;
+  }
+
+  function isGlobalDeadPromo(reason) {
+    return (
+      reason === "expired" ||
+      reason === "unknown" ||
+      reason === "disabled" ||
+      reason === "malformed"
+    );
+  }
+
   function resolvePdpPromo(item, ctx) {
+    var empty = { discountCode: null, notice: "", requiresConfirmation: false };
     if (
       !item ||
       !item.id ||
@@ -360,41 +478,239 @@
       ctx.siteConf().enablePromoCodes === false ||
       String(item.id) === GIFT_CARD_ID
     ) {
-      return Promise.resolve({ discountCode: null, notice: "" });
+      return Promise.resolve(empty);
     }
     var s = ctx.state;
-    if (s.appliedPromo && s.appliedPromo.code) {
-      return Promise.resolve({ discountCode: s.appliedPromo.code, notice: "" });
+    var applied = s && s.appliedPromo && s.appliedPromo.code ? s.appliedPromo : null;
+    var staged = !applied ? ctx.pendingPromo() : "";
+    var code = applied ? applied.code : staged;
+    var source = applied ? "applied" : "staged";
+    if (!code) return Promise.resolve(empty);
+
+    var qty = Math.max(1, Number(item.qty) || 1);
+    var variant = item.variantLabel || item.variant || "";
+    var subCents = singleItemSubtotalCents(item, ctx);
+
+    // Local minimum check before hitting /api/promo-preview (saves 5 req/min/IP rate-limit slots).
+    var localMinCents = applied
+      ? Math.max(0, Math.round(Number(applied.minimumAmountCents) || 0))
+      : pendingMin();
+    if (localMinCents > 0 && subCents > 0 && subCents < localMinCents) {
+      return Promise.resolve({
+        discountCode: null,
+        notice: ctx.promoCopy("minimum_not_met", { minimumAmountCents: localMinCents }),
+        reason: "minimum_not_met",
+        code: code,
+        source: source,
+        requiresConfirmation: true
+      });
     }
-    var staged = ctx.pendingPromo();
-    if (!staged) return Promise.resolve({ discountCode: null, notice: "" });
+
+    var cacheKey = source + "|" + code + "|" + item.id + "|" + variant + "|" + qty + "|" + subCents;
+    var cached = readPdpCache(cacheKey);
+    if (cached) return Promise.resolve(cached);
+
     return ctx
-      .checkPromoCode(staged, [item])
+      .checkPromoCode(code, [item])
       .then(function (data) {
         if (data && data.valid) {
-          return {
-            discountCode: ctx.normalizePromoCode(data.code) || staged,
+          return writePdpCache(cacheKey, {
+            discountCode: ctx.normalizePromoCode(data.code) || code,
             notice: "",
+            requiresConfirmation: false,
             verdict: data
-          };
+          });
         }
         var reason = ctx.promoReasonClass(data && data.reason);
         if (reason === "minimum_not_met") {
           var minCents = Number(data && data.minimumAmountCents) || 0;
-          if (minCents > 0) pendingMin(minCents);
-          sync(ctx);
-          return { discountCode: null, notice: ctx.promoCopy(reason, data) };
+          if (applied) {
+            if (minCents > 0 && !applied.minimumAmountCents) {
+              applied.minimumAmountCents = Math.round(minCents);
+              ctx.save();
+            }
+          } else if (minCents > 0) {
+            pendingMin(minCents);
+            sync(ctx);
+          }
+          return writePdpCache(cacheKey, {
+            discountCode: null,
+            notice: ctx.promoCopy(reason, data),
+            reason: reason,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          });
+        }
+        if (applied) {
+          if (data && data.valid === false) {
+            if (isGlobalDeadPromo(reason)) {
+              s.appliedPromo = null;
+              if (typeof ctx.clearSig === "function") ctx.clearSig();
+              ctx.save();
+              sync(ctx);
+            }
+            if (ctx.isFatalPromoReason(reason) || reason === "first_order_only") {
+              return writePdpCache(cacheKey, {
+                discountCode: null,
+                notice: ctx.promoCopy(reason, data),
+                reason: reason,
+                code: code,
+                source: source,
+                requiresConfirmation: true
+              });
+            }
+          }
+          return { discountCode: applied.code, notice: "", requiresConfirmation: false };
         }
         if (isClearPending(reason, ctx.isFatalPromoReason)) {
           ctx.pendingPromo("");
           sync(ctx);
-          return { discountCode: null, notice: ctx.promoCopy(reason, data) };
+          return writePdpCache(cacheKey, {
+            discountCode: null,
+            notice: ctx.promoCopy(reason, data),
+            reason: reason,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          });
         }
-        return { discountCode: null, notice: "" };
+        if (reason === "gift_card_purchase") {
+          return writePdpCache(cacheKey, {
+            discountCode: null,
+            notice: ctx.promoCopy(reason, data),
+            reason: reason,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          });
+        }
+        return empty;
       })
       .catch(function () {
-        return { discountCode: null, notice: "" };
+        if (applied) {
+          return { discountCode: applied.code, notice: "", requiresConfirmation: false };
+        }
+        return empty;
       });
+  }
+
+  function showPdpConfirm(btn, promoRes, opts) {
+    opts = opts || {};
+    var ctx = opts.ctx;
+    var msg = (promoRes && promoRes.notice) || "";
+    if (!msg) return null;
+    clearPdpConfirm(false);
+    var parent = btn && btn.parentNode;
+    if (ctx && typeof ctx.announce === "function") {
+      ctx.announce(msg);
+    }
+    if (
+      !parent ||
+      typeof document === "undefined" ||
+      typeof document.createElement !== "function"
+    ) {
+      return null;
+    }
+    var existing =
+      typeof parent.querySelector === "function"
+        ? parent.querySelector(".yl-buy-now-promo-note")
+        : null;
+    if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+      existing.parentNode.removeChild(existing);
+    }
+
+    var wrap = document.createElement("div");
+    wrap.className = "yl-buy-now-promo-note";
+    wrap.setAttribute("role", "status");
+
+    var msgEl = document.createElement("p");
+    msgEl.className = "yl-buy-now-promo-msg";
+    msgEl.textContent = msg;
+    wrap.appendChild(msgEl);
+
+    var actionsEl = document.createElement("div");
+    actionsEl.className = "yl-buy-now-promo-actions";
+
+    var tr = function (key, fallback) {
+      return ctx && typeof ctx.tr === "function" ? ctx.tr(key, null, fallback) : fallback;
+    };
+
+    var confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-confirm";
+    confirmBtn.textContent =
+      opts.confirmLabel || tr("cart.continueFullPrice", "Continue at full price");
+    confirmBtn.addEventListener("click", function () {
+      if (opts.keepAfterConfirm) {
+        if (typeof opts.onConfirm === "function") opts.onConfirm(wrap, msgEl, confirmBtn);
+        return;
+      }
+      clearPdpConfirm(false);
+      if (typeof opts.onConfirm === "function") opts.onConfirm();
+    });
+    actionsEl.appendChild(confirmBtn);
+
+    var siblingAdd =
+      !opts.hideAddToCart && typeof parent.querySelector === "function"
+        ? parent.querySelector("#pdpAddToCart, .yl-add-item")
+        : null;
+    var hasItemAdd = !!(opts.item && ctx && typeof ctx.addItem === "function");
+    if (
+      !opts.hideAddToCart &&
+      (siblingAdd || typeof opts.onAddToCart === "function" || hasItemAdd)
+    ) {
+      var addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-add";
+      addBtn.textContent = opts.addLabel || tr("shop.addToCart", "Add to Cart");
+      addBtn.addEventListener("click", function () {
+        clearPdpConfirm(false);
+        if (siblingAdd && typeof siblingAdd.click === "function") {
+          siblingAdd.click();
+        } else if (typeof opts.onAddToCart === "function") {
+          opts.onAddToCart();
+        } else if (hasItemAdd) {
+          ctx.addItem(opts.item);
+        }
+      });
+      actionsEl.appendChild(addBtn);
+    }
+
+    wrap.appendChild(actionsEl);
+    parent.appendChild(wrap);
+
+    pdpConfirmState.el = wrap;
+    pdpConfirmState.onInvalidate =
+      typeof opts.onInvalidate === "function" ? opts.onInvalidate : null;
+    pdpConfirmState.promoSig = promoSigFor(ctx);
+
+    var onMutate = function () {
+      clearPdpConfirm(true);
+    };
+    if (typeof MutationObserver === "function" && btn && btn.nodeType === 1) {
+      pdpConfirmState.observer = new MutationObserver(onMutate);
+      pdpConfirmState.observer.observe(btn, {
+        attributes: true,
+        attributeFilter: [
+          "data-item-id",
+          "data-item-price",
+          "data-item-quantity",
+          "data-item-custom1-value"
+        ]
+      });
+    }
+    var qtyInput =
+      typeof document.getElementById === "function" ? document.getElementById("pdpQty") : null;
+    if (qtyInput && typeof qtyInput.addEventListener === "function") {
+      pdpConfirmState.qtyInput = qtyInput;
+      pdpConfirmState.qtyHandler = onMutate;
+      qtyInput.addEventListener("input", onMutate);
+      qtyInput.addEventListener("change", onMutate);
+    }
+
+    if (typeof confirmBtn.focus === "function") confirmBtn.focus();
+    return wrap;
   }
 
   function applyFromDrawer(code, ctx) {
@@ -432,6 +748,8 @@
     resetPending: function () {
       pendingMin(0);
       writeDismissed("");
+      clearPdpCache();
+      clearPdpConfirm(true);
     },
     stagedDetail: stagedDetail,
     revalidate: revalidate,
@@ -441,7 +759,10 @@
     },
     applyFromDrawer: applyFromDrawer,
     checkAndApply: checkAndApply,
-    resolvePdpPromo: resolvePdpPromo
+    resolvePdpPromo: resolvePdpPromo,
+    showPdpConfirm: showPdpConfirm,
+    clearPdpConfirm: clearPdpConfirm,
+    clearPdpCache: clearPdpCache
   };
 
   root.YL_PROMO_BANNER = api;

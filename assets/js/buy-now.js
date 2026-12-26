@@ -24,16 +24,16 @@
           ) || btn
         : btn;
     var d = srcBtn.dataset || {};
-    var getAttr = (k, a) => d[k] || srcBtn.getAttribute?.(a) || "";
-    var id = getAttr("itemId", "data-item-id");
+    var attr = (k, a) => d["item" + k] || srcBtn.getAttribute?.("data-item-" + a) || "";
+    var id = attr("Id", "id");
     if (!id) return null;
-    var parsedMax = parseInt(getAttr("itemMaxQuantity", "data-item-max-quantity"), 10);
+    var max = parseInt(attr("MaxQuantity", "max-quantity"), 10);
     return {
       id,
-      name: getAttr("itemName", "data-item-name") || id,
-      variantLabel: getAttr("itemCustom1Value", "data-item-custom1-value") || "",
-      qty: startQtyFromAttr(getAttr("itemQuantity", "data-item-quantity")),
-      maxQty: parsedMax > 0 ? parsedMax : null
+      name: attr("Name", "name") || id,
+      variantLabel: attr("Custom1Value", "custom1-value"),
+      qty: startQtyFromAttr(attr("Quantity", "quantity")),
+      maxQty: max > 0 ? max : null
     };
   };
 
@@ -60,11 +60,9 @@
   var openEmbeddedCheckout = (clientSecret, fallbackUrl, ctx) => {
     var pk = ctx.getStripePublishableKey();
     if (!pk || !clientSecret) {
-      if (fallbackUrl) {
-        window.location = fallbackUrl;
-        return Promise.resolve({ mode: "hosted" });
-      }
-      return Promise.reject(new Error("Checkout unavailable"));
+      return fallbackUrl
+        ? ((window.location = fallbackUrl), Promise.resolve({ mode: "hosted" }))
+        : Promise.reject(new Error("Checkout unavailable"));
     }
     return ctx
       .loadModule("embedded-checkout", "YL_EMBEDDED_CHECKOUT")
@@ -91,7 +89,7 @@
   };
 
   var networkCheckoutError = (err, ctx) =>
-    !err?.checkoutStatus && typeof navigator !== "undefined" && navigator?.onLine === false
+    !err?.checkoutStatus && typeof navigator !== "undefined" && navigator.onLine === false
       ? ctx.tr(
           "cart.checkoutOffline",
           null,
@@ -99,7 +97,21 @@
         )
       : ctx.genericCheckoutError();
 
-  var run = (itemOrBtn, btnEl, ctx) => {
+  var openOrRedirect = (res, data, pk, ctx, blocked, onDone) => {
+    if (!res?.ok) return;
+    ctx.rememberCheckoutSession?.(data);
+    if (blocked) return;
+    var cs = data?.clientSecret || data?.client_secret;
+    if (pk && cs) return openEmbeddedCheckout(cs, data.url || "", ctx).then((r) => (onDone(r), r));
+    if (data?.url)
+      return (
+        onDone({ mode: "hosted" }),
+        (window.location = data.url),
+        { mode: "hosted", url: data.url }
+      );
+  };
+
+  var run = (itemOrBtn, btnEl, ctx, skip) => {
     var isDomBtn = !!(itemOrBtn?.nodeType === 1 || itemOrBtn?.tagName || itemOrBtn?.getAttribute);
     var btn = btnEl || (isDomBtn ? itemOrBtn : null);
     var item = isDomBtn ? readItem(itemOrBtn, ctx.startQtyFromAttr) : itemOrBtn;
@@ -108,7 +120,7 @@
 
     ctx.setInFlight(true);
     ctx.clearRedirectGuard();
-    var origLabel = btn?.textContent || "";
+    var origLabel = btn?.textContent || "Buy Now";
     if (btn) {
       btn.disabled = true;
       btn.textContent = ctx.tr("cart.startingCheckout", null, "Starting checkout…");
@@ -126,7 +138,7 @@
       ctx.setInFlight(false);
       if (btn) {
         btn.disabled = false;
-        btn.textContent = origLabel || "Buy Now";
+        btn.textContent = origLabel;
       }
     };
 
@@ -139,33 +151,32 @@
     };
 
     var stripePk = ctx.getStripePublishableKey();
-    var promoStep = ctx.resolvePdpPromo?.(item) || Promise.resolve(null);
-
-    return promoStep
+    return (
+      skip
+        ? Promise.resolve({ discountCode: null })
+        : ctx.resolvePdpPromo?.(item) || Promise.resolve(null)
+    )
       .then((promoRes) => {
-        var sendPayload =
-          (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
-          payload;
+        if (promoRes?.requiresConfirmation) {
+          restoreBtn();
+          ctx.confirmPromo
+            ? ctx.confirmPromo(btn, promoRes, item, () => run(itemOrBtn, btnEl, ctx, 1))
+            : showError(btn, promoRes.notice, ctx, true);
+          return;
+        }
         promoRes?.notice && showError(btn, promoRes.notice, ctx, true);
-        return ctx.postCheckout(sendPayload);
+        return ctx.postCheckout(
+          (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
+            payload
+        );
       })
       .then((out) => {
-        var res = out.res;
-        var data = out.data;
-        var clientSecret = data?.clientSecret || data?.client_secret;
-        if (res?.ok) ctx.rememberCheckoutSession?.(data);
-        if (res?.ok && stripePk && clientSecret) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
-            /^hosted/.test(result?.mode) ? startBuyNowRedirect() : restoreBtn();
-            return result;
-          });
-        }
-        if (res?.ok && data?.url)
-          return (
-            startBuyNowRedirect(),
-            (window.location = data.url),
-            { mode: "hosted", url: data.url }
-          );
+        if (!out) return false;
+        var { res, data } = out;
+        var launched = openOrRedirect(res, data, stripePk, ctx, 0, (r) =>
+          /^hosted/.test(r?.mode) ? startBuyNowRedirect() : restoreBtn()
+        );
+        if (launched) return launched;
         throw checkoutRefusal(res, data, ctx);
       })
       .catch((err) => {
@@ -182,21 +193,21 @@
       status = err.checkoutStatus;
     if (status === 409) {
       err.clearGiftCard = true;
-      err.clearGiftCardCode = str(data?.giftCardCode);
+      err.gc = str(data?.giftCardCode);
       if (!err.shopperMessage) {
         err.shopperMessage = ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
       }
     }
     if (data?.promo?.applied === false && data.promo.reason) {
       err.promoReason = ctx.promoReasonClass(data.promo.reason);
-      err.clearPromo = status !== 0 && status < 500 && ctx.isFatalPromoReason(data.promo.reason);
+      err.dp = status !== 0 && status < 500 && ctx.isFatalPromoReason(data.promo.reason);
       err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
     }
-    if (status === 400 && data?.unavailable?.length && isArr(data.unavailable)) {
-      err.unavailable = data.unavailable;
-    }
-    if (status === 400 && data?.shortened?.length && isArr(data.shortened) && ctx.state) {
-      err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
+    if (status === 400) {
+      if (data?.unavailable?.length && isArr(data.unavailable)) err.unavailable = data.unavailable;
+      if (data?.shortened?.length && isArr(data.shortened) && ctx.state) {
+        err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
+      }
     }
     return err;
   };
@@ -204,8 +215,8 @@
   var reconcileCheckoutRefusal = (err, ctx) => {
     var state = ctx.state;
     if (state && err?.clearGiftCard) {
-      state.appliedGiftCards = err.clearGiftCardCode
-        ? state.appliedGiftCards.filter((c) => c.code !== err.clearGiftCardCode)
+      state.appliedGiftCards = err.gc
+        ? state.appliedGiftCards.filter((c) => c.code !== err.gc)
         : [];
       state.giftCardOpen = false;
       state.giftCardError = "";
@@ -213,7 +224,7 @@
     }
     if (err?.promoReason) {
       ctx.track("Promo Code Rejected", { reason: err.promoReason });
-      if (state && err.clearPromo) {
+      if (state && err.dp) {
         state.appliedPromo = null;
         state.promoOpen = true;
         state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
@@ -225,7 +236,7 @@
     if (dropped?.notice) {
       state.items = dropped.items;
       state.undoItem = null;
-      state.undoTimer && clearTimeout(state.undoTimer);
+      clearTimeout(state.undoTimer);
       ctx.save();
     }
     return (
@@ -245,25 +256,14 @@
     var state = ctx.state;
     return postPromise
       .then((out) => {
-        var res = out.res;
-        var data = out.data;
+        var { res, data } = out;
         var promoSkipped =
           state.appliedPromo && data?.promo?.applied === false && data.promo.reason;
-        var clientSecret = data?.clientSecret || data?.client_secret;
-        if (res?.ok) ctx.rememberCheckoutSession(data);
-        if (res?.ok && stripePk && clientSecret && !promoSkipped) {
-          return openEmbeddedCheckout(clientSecret, data.url || "", ctx).then((result) => {
-            ctx.settle();
-            /^hosted/.test(result?.mode) ? ctx.markRedirecting() : ctx.render();
-            return result;
-          });
-        }
-        if (res?.ok && data?.url && !promoSkipped) {
+        var launched = openOrRedirect(res, data, stripePk, ctx, promoSkipped, (r) => {
           ctx.settle();
-          ctx.markRedirecting();
-          window.location = data.url;
-          return;
-        }
+          /^hosted/.test(r?.mode) ? ctx.markRedirecting() : ctx.render();
+        });
+        if (launched) return launched;
         throw classifyCheckoutRefusal(res, data, ctx);
       })
       .catch((err) => {
@@ -279,11 +279,11 @@
       });
   };
 
-  var sameLineId = (a, b) => {
-    var x = String(a || "");
-    var y = String(b || "");
-    return x === y || "bundle-" + x === y || x === "bundle-" + y;
-  };
+  var sameLineId = (a, b) => (
+    (a = str(a)),
+    (b = str(b)),
+    a === b || "bundle-" + a === b || a === "bundle-" + b
+  );
 
   var removalNotice = (item, refusal, ctx) => {
     var name = lineLabel(item);
@@ -343,9 +343,8 @@
         notices.push(removalNotice(it, refusal, ctx));
       });
     });
-    if (!notices.length) return { items, notice: "" };
     return {
-      items: items.filter((it) => !removedKeys[ctx.lineKey(it)]),
+      items: notices.length ? items.filter((it) => !removedKeys[ctx.lineKey(it)]) : items,
       notice: notices.join(" ")
     };
   };
@@ -357,7 +356,7 @@
       if (!asked || asked.id !== short.id || !(short.qty > 0) || short.qty >= asked.qty) return;
       (items || []).forEach((it) => {
         if (it.id !== asked.id || it.qty !== asked.qty) return;
-        if (String(it.variantLabel || "") !== String(asked.variant || "")) return;
+        if (str(it.variantLabel) !== str(asked.variant)) return;
         it.qty = short.qty;
         var name = lineLabel(it);
         notices.push(

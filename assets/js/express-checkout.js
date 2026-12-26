@@ -23,6 +23,8 @@
   var mountSeq = {};
   var pdpObserver = null;
   var lastPdpOpts = null;
+  var pdpConfirmedKey = null;
+  var lastPdpKey = null;
   var themeObserver = null;
   var themeObservedEl = null;
   var lastTheme = null;
@@ -129,6 +131,9 @@
 
   function unmount(surface) {
     var key = surface || "cart";
+    if (key === "pdp") {
+      pdpConfirmedKey = null;
+    }
     mountSeq[key] = (mountSeq[key] || 0) + 1;
     var ctrl = controllers[key];
     if (!ctrl) return;
@@ -326,9 +331,9 @@
           }
         });
 
-        function resolvePayload(current) {
+        function resolvePayload(current, forConfirm) {
           return Promise.resolve(
-            typeof current.getPayload === "function" ? current.getPayload() : null
+            typeof current.getPayload === "function" ? current.getPayload(forConfirm) : null
           );
         }
 
@@ -447,8 +452,29 @@
           };
 
           var lastCreateBody = null;
-          resolvePayload(current)
+          resolvePayload(current, true)
             .then(function (payload) {
+              if (payload && payload.__promoGate) {
+                rejectPaymentSheet();
+                if (typeof current.onPromoConfirmation === "function") {
+                  current.onPromoConfirmation(payload, function (amt) {
+                    if (
+                      typeof amt === "number" &&
+                      amt >= STRIPE_MIN_CHARGE_CENTS &&
+                      ctrl.elements &&
+                      typeof ctrl.elements.update === "function"
+                    ) {
+                      ctrl.amountCents = amt;
+                      try {
+                        ctrl.elements.update({ amount: amt });
+                      } catch {
+                        /* ignore transient update error */
+                      }
+                    }
+                  });
+                }
+                return null;
+              }
               if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
                 fail("Your cart is empty.");
                 return null;
@@ -655,10 +681,34 @@
       subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
         ? 1000
         : 0;
-    var amountCents =
+    var fullPriceCents =
       typeof opts.computeNetAmountCents === "function"
-        ? Math.round(Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents)) || 0)
+        ? Math.round(
+            Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents, true)) || 0
+          )
         : subtotalCents + shippingCents;
+    var promoKey = typeof opts.getPromoKey === "function" ? opts.getPromoKey() : "";
+    var curKey =
+      String(item.id) + "|" + String(variantLabel || "") + "|" + qty + "|" + String(promoKey || "");
+    if (lastPdpKey !== null && lastPdpKey !== curKey) {
+      pdpConfirmedKey = null;
+      if (
+        root &&
+        root.YL_PROMO_BANNER &&
+        typeof root.YL_PROMO_BANNER.clearPdpConfirm === "function"
+      ) {
+        root.YL_PROMO_BANNER.clearPdpConfirm(false);
+      }
+      if (typeof opts.onClearNotice === "function") opts.onClearNotice();
+    }
+    lastPdpKey = curKey;
+
+    var amountCents =
+      pdpConfirmedKey && pdpConfirmedKey === curKey
+        ? fullPriceCents
+        : typeof opts.computeNetAmountCents === "function"
+          ? Math.round(Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents)) || 0)
+          : subtotalCents + shippingCents;
     if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
       unmount("pdp");
       setFallbackState(mountEl, fallbackEl, false);
@@ -674,23 +724,103 @@
       subtotalCents: subtotalCents,
       freeShippingThresholdCents: thresholdCents,
       hasPhysicalItems: !isDigital,
-      getPayload: function () {
+      getPayload: function (forConfirm) {
         var latestBtn =
           (typeof document !== "undefined" && document.getElementById("pdpBuyNow")) || buyBtn;
         var latestItem =
           typeof opts.readBuyNowItem === "function" ? opts.readBuyNowItem(latestBtn) : item;
+        var latestPromoKey = typeof opts.getPromoKey === "function" ? opts.getPromoKey() : "";
+        var latestKey =
+          String(latestItem.id) +
+          "|" +
+          String(latestItem.variantLabel || latestItem.variant || "") +
+          "|" +
+          Math.max(1, Number(latestItem.qty) || 1) +
+          "|" +
+          String(latestPromoKey || "");
+        if (pdpConfirmedKey && pdpConfirmedKey !== latestKey) {
+          pdpConfirmedKey = null;
+        }
         var build = function (extra) {
           return typeof opts.buildBuyNowPayload === "function"
             ? opts.buildBuyNowPayload(latestItem, extra)
             : { items: [{ id: latestItem.id, qty: latestItem.qty || 1 }] };
         };
+        if (pdpConfirmedKey && pdpConfirmedKey === latestKey) {
+          return build({ discountCode: null });
+        }
         if (typeof opts.resolvePdpPromo !== "function") return build();
         return opts.resolvePdpPromo(latestItem).then(function (promoRes) {
+          if (promoRes && promoRes.requiresConfirmation) {
+            if (forConfirm) {
+              return {
+                __promoGate: true,
+                promoRes: promoRes,
+                confirmKey: latestKey,
+                item: latestItem,
+                btn: latestBtn
+              };
+            }
+            if (promoRes.notice && typeof opts.onNotice === "function") {
+              opts.onNotice(promoRes.notice);
+            }
+            return build({ discountCode: null });
+          }
           if (promoRes && promoRes.notice && typeof opts.onNotice === "function") {
             opts.onNotice(promoRes.notice);
           }
           return build(promoRes ? { discountCode: promoRes.discountCode } : undefined);
         });
+      },
+      onPromoConfirmation: function (gate, updateAmount) {
+        updateAmount(fullPriceCents);
+        var confirmFullPrice = function () {
+          pdpConfirmedKey = gate.confirmKey;
+          updateAmount(fullPriceCents);
+        };
+        var invalidate = function () {
+          pdpConfirmedKey = null;
+        };
+        if (typeof opts.onPromoConfirmation === "function") {
+          opts.onPromoConfirmation(gate, confirmFullPrice, invalidate);
+          return;
+        }
+        var pb = root && root.YL_PROMO_BANNER;
+        if (pb && typeof pb.showPdpConfirm === "function") {
+          pb.showPdpConfirm(gate.btn, gate.promoRes, {
+            ctx: opts.promoUiCtx,
+            keepAfterConfirm: true,
+            onConfirm: function (wrap, msgEl, confirmBtn) {
+              confirmFullPrice();
+              var readyMsg =
+                opts.promoUiCtx && typeof opts.promoUiCtx.tr === "function"
+                  ? opts.promoUiCtx.tr(
+                      "cart.expressFullPriceReady",
+                      null,
+                      "Full price confirmed — tap Express Checkout again to complete payment."
+                    )
+                  : "Full price confirmed — tap Express Checkout again to complete payment.";
+              if (msgEl) msgEl.textContent = readyMsg;
+              if (confirmBtn && confirmBtn.parentNode) {
+                confirmBtn.parentNode.removeChild(confirmBtn);
+              }
+              if (opts.promoUiCtx && typeof opts.promoUiCtx.announce === "function") {
+                opts.promoUiCtx.announce(readyMsg);
+              }
+            },
+            onAddToCart: function () {
+              invalidate();
+              if (opts.promoUiCtx && typeof opts.promoUiCtx.addItem === "function") {
+                opts.promoUiCtx.addItem(gate.item);
+              }
+            },
+            onInvalidate: invalidate
+          });
+          return;
+        }
+        if (typeof opts.onNotice === "function") {
+          opts.onNotice(gate.promoRes.notice, confirmFullPrice);
+        }
       },
       formatError: opts.formatError,
       onRefusal: opts.onRefusal,
@@ -869,6 +999,8 @@
               );
             },
             resolvePdpPromo: buyNowCtx && buyNowCtx.resolvePdpPromo,
+            getPromoKey: buyNowCtx && buyNowCtx.getPromoKey,
+            promoUiCtx: buyNowCtx,
             onError: function (btn, msg) {
               buyNowMod.showError(btn, msg, buyNowCtx);
             },
@@ -898,6 +1030,8 @@
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,
       resolvePdpPromo: cfg.resolvePdpPromo,
+      getPromoKey: cfg.getPromoKey,
+      promoUiCtx: cfg.promoUiCtx,
       onNotice: function (msg) {
         if (typeof cfg.onNotice === "function") {
           cfg.onNotice(document.getElementById("pdpBuyNow") || buyBtn, msg);

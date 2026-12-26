@@ -4186,14 +4186,27 @@
         return buildBuyNowPayload(item, merged);
       },
       isPickup: () => !!state.isPickup,
-      computeNetAmountCents: (item, sub, ship) => {
+      computeNetAmountCents: (item, sub, ship, noPromo) => {
         if (item?.id === GIFT_CARD_ID) return sub + ship;
         var p =
-          siteConf().enablePromoCodes !== false && state.appliedPromo
+          !noPromo && siteConf().enablePromoCodes !== false && state.appliedPromo
             ? Math.round(promoDiscountFor(state.appliedPromo, sub / 100) * 100)
             : 0;
         return Math.max(0, Math.max(0, sub - p) + ship - gcBalanceCents());
       },
+      getPromoKey: () =>
+        (state.appliedPromo
+          ? state.appliedPromo.code + ":" + (state.appliedPromo.minimumAmountCents || 0)
+          : "") +
+        "|" +
+        pendingPromo(),
+      addItem,
+      confirmPromo: (b, r, it, fn) =>
+        root.YL_PROMO_BANNER?.showPdpConfirm?.(b, r, {
+          ctx: buyNowCtx(),
+          item: it,
+          onConfirm: fn
+        }),
       resolvePdpPromo: resolvePdpPromo,
       rememberCheckoutSession: rememberCheckoutSession,
       getStripePublishableKey: getStripePublishableKey,
