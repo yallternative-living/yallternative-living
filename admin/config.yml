@@ -1761,7 +1761,7 @@ singletons:
               name: verifiedBuyer,
               label: "Verified buyer?",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "Tick if they bought from you or were confirmed at a market."
             }

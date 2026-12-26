@@ -1600,6 +1600,16 @@ console.log("--- 6. Testing 7 consolidated CI content checks & client/CI parity 
     true,
     `Live quiz must pass validateEntry: ${JSON.stringify(liveQuizRes.errors)}`
   );
+  const liveReviewsRes = rules.validateEntry("reviews", liveReviews, liveCtx);
+  assert.strictEqual(
+    liveReviewsRes.valid,
+    true,
+    `Live site-reviews.json must pass validateEntry with zero errors: ${JSON.stringify(liveReviewsRes.errors)}`
+  );
+  assert(
+    liveReviewsRes.warnings.some((w) => w.ruleId === "review-verified-without-order-ref"),
+    "Live legacy Etsy reviews with verifiedBuyer: true and no orderRef should emit non-blocking warnings"
+  );
 }
 
 console.log("✓ All 7 consolidated CI content checks & live data parity verified");
@@ -2056,6 +2066,286 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
     "journal featuring unknown product must block"
   );
   assert(journalUnknownRes.errors.some((e) => e.ruleId === "journal-dangling-product"));
+}
+
+// ---------------------------------------------------------------------------
+// 20. Customer Reviews schema default (verifiedBuyer: false) & validateReviews
+// ---------------------------------------------------------------------------
+console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews ---");
+{
+  assert.strictEqual(
+    typeof rules.validateReviews,
+    "function",
+    "validateReviews must be exported on CmsValidationRules"
+  );
+
+  // admin/config.yml invariant: Customer Reviews verifiedBuyer defaults to false
+  const cfg = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+  const reviewsFile = (cfg.singletons || []).find((s) => s.name === "reviews");
+  assert(reviewsFile, "reviews singleton must exist in admin/config.yml");
+  const reviewsListField = (reviewsFile.fields || []).find((f) => f.name === "reviews");
+  assert(reviewsListField, "reviews list field must exist in admin/config.yml");
+  const verifiedBuyerField = (reviewsListField.fields || []).find(
+    (f) => f.name === "verifiedBuyer"
+  );
+  assert(verifiedBuyerField, "verifiedBuyer field must exist in Customer Reviews schema");
+  assert.strictEqual(
+    verifiedBuyerField.default,
+    false,
+    "Customer Reviews verifiedBuyer must default to false to match orderRef guidance"
+  );
+
+  const reviewCtx = {
+    productsById: {
+      "frankincense-salve": { id: "frankincense-salve", name: "Frankincense Salve" }
+    },
+    draftProductsById: {
+      "sleep-salve": { id: "sleep-salve", name: "Sleep Salve" }
+    },
+    liveDataUnavailable: false
+  };
+
+  // Whole-shop review (blank/omitted/null productId) passes with 0 errors and 0 warnings
+  const wholeShopRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "shop-1",
+          name: "Alex",
+          rating: 5,
+          text: "Love everything from this shop!",
+          productId: "",
+          date: "2026-11-12",
+          verifiedBuyer: false
+        },
+        {
+          id: "shop-2",
+          name: "Jamie",
+          rating: 5,
+          text: "Fast shipping and lovely packaging.",
+          productId: null
+        },
+        {
+          id: "shop-3",
+          name: "Morgan",
+          rating: 5,
+          text: "My favorite small business."
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(wholeShopRes.valid, true, "Whole-shop reviews must pass");
+  assert.strictEqual(wholeShopRes.errors.length, 0);
+  assert.strictEqual(wholeShopRes.warnings.length, 0);
+
+  // Valid product review with matched orderRef and valid date passes cleanly
+  const validProdReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "prod-1",
+          name: "Taylor",
+          rating: 5,
+          text: "Best salve I have used.",
+          productId: "frankincense-salve",
+          date: "2026-11-15",
+          verifiedBuyer: true,
+          orderRef: "cs_live_a1b2c3"
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(validProdReviewRes.valid, true);
+  assert.strictEqual(validProdReviewRes.errors.length, 0);
+  assert.strictEqual(validProdReviewRes.warnings.length, 0);
+
+  // Draft productId -> non-blocking warning (review-draft-product), 0 errors
+  const draftReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "draft-1",
+          name: "Sam",
+          rating: 5,
+          text: "Helped me rest.",
+          productId: "sleep-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(draftReviewRes.valid, true, "Review linking a draft product must not block");
+  assert.strictEqual(draftReviewRes.errors.length, 0);
+  assert(
+    draftReviewRes.warnings.some(
+      (w) =>
+        w.ruleId === "review-draft-product" &&
+        w.message.includes("Sleep Salve") &&
+        w.fieldPath === "reviews.0.productId"
+    ),
+    "Draft product review must emit review-draft-product warning"
+  );
+
+  // Unknown productId -> blocking error (review-dangling-product)
+  const unknownReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "bad-1",
+          name: "Casey",
+          rating: 5,
+          text: "Great product.",
+          productId: "deleted-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(
+    unknownReviewRes.valid,
+    false,
+    "Review referencing unknown productId must block"
+  );
+  assert(
+    unknownReviewRes.errors.some(
+      (e) => e.ruleId === "review-dangling-product" && e.fieldPath === "reviews.0.productId"
+    ),
+    "Unknown productId must emit review-dangling-product error"
+  );
+
+  // Offline downgrade: liveDataUnavailable: true downgrades unknown productId to warning
+  const offlineReviewRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "offline-1",
+          name: "Casey",
+          rating: 5,
+          text: "Great product.",
+          productId: "deleted-salve",
+          date: "2026-11-15",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    { productsById: {}, draftProductsById: {}, liveDataUnavailable: true }
+  );
+  assert.strictEqual(
+    offlineReviewRes.valid,
+    true,
+    "Offline mode must downgrade unknown review productId to a warning"
+  );
+  assert.strictEqual(offlineReviewRes.errors.length, 0);
+  assert(
+    offlineReviewRes.warnings.some((w) => w.ruleId === "review-dangling-product"),
+    "Offline mode must emit review-dangling-product as a warning"
+  );
+
+  // verifiedBuyer: true without orderRef -> non-blocking warning
+  const unrefVerifiedRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "etsy-legacy",
+          name: "Valerie (Etsy)",
+          rating: 5,
+          text: "Wonderful cream.",
+          productId: "frankincense-salve",
+          date: "2026-11-11",
+          verifiedBuyer: true,
+          orderRef: "   "
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(
+    unrefVerifiedRes.valid,
+    true,
+    "verifiedBuyer without orderRef must be a non-blocking warning"
+  );
+  assert.strictEqual(unrefVerifiedRes.errors.length, 0);
+  assert(
+    unrefVerifiedRes.warnings.some(
+      (w) =>
+        w.ruleId === "review-verified-without-order-ref" &&
+        w.fieldPath === "reviews.0.verifiedBuyer"
+    ),
+    "verifiedBuyer without orderRef must emit review-verified-without-order-ref warning"
+  );
+
+  // Malformed review date -> blocking error (review-date-format); blank date passes
+  const badDateRes = rules.validateEntry(
+    "reviews",
+    {
+      reviews: [
+        {
+          id: "bad-date-1",
+          name: "Riley",
+          rating: 5,
+          text: "Smells amazing.",
+          date: "11/15/2026",
+          verifiedBuyer: false
+        },
+        {
+          id: "bad-date-2",
+          name: "Jordan",
+          rating: 4,
+          text: "Nice texture.",
+          date: "2026-11",
+          verifiedBuyer: false
+        },
+        {
+          id: "blank-date",
+          name: "Quinn",
+          rating: 5,
+          text: "No date set.",
+          date: "",
+          verifiedBuyer: false
+        }
+      ]
+    },
+    reviewCtx
+  );
+  assert.strictEqual(badDateRes.valid, false, "Malformed review dates must block");
+  assert.strictEqual(badDateRes.errors.length, 2, "Both malformed dates must emit errors");
+  assert(
+    badDateRes.errors.every((e) => e.ruleId === "review-date-format"),
+    "Malformed dates must emit review-date-format errors"
+  );
+
+  // End-to-end handlePreSaveValidate wiring for reviews singleton
+  assert.throws(
+    () =>
+      cmsLabels.handlePreSaveValidate(
+        {
+          entry: {
+            collection: "_singletons",
+            slug: "reviews",
+            data: {
+              reviews: [{ name: "Bad", rating: 5, text: "Test", productId: "no-such-item" }]
+            }
+          }
+        },
+        { context: reviewCtx }
+      ),
+    /Save blocked/,
+    "handlePreSaveValidate must block saving a review with an unknown productId"
+  );
+
+  console.log("✓ Customer Reviews verifiedBuyer default & validateReviews verified");
 }
 
 // Verify loadValidationContext fetches all 8 data endpoints, handles missing product-draft-refs.json gracefully, and fails open on required errors
