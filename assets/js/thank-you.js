@@ -199,6 +199,8 @@
        never let them stand next to "Not confirmed yet" / "couldn't confirm
        this order". */
     var securePillEl = document.getElementById("thankYouSecurePill");
+    var loyaltyRowEl = document.getElementById("thankYouLoyaltyRow");
+    var loyaltyEarnedEl = document.getElementById("thankYouLoyaltyEarned");
     var timelineEl = document.getElementById("thankYouTimeline");
     var timelineStep1SubEl = document.getElementById("thankYouTimelineStep1Sub");
     var timelineLine1El = document.getElementById("thankYouTimelineLine1");
@@ -374,6 +376,7 @@
       }
       if (badgeText) badgeText.textContent = "Not confirmed yet";
       if (securePillEl) securePillEl.hidden = true;
+      if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
@@ -444,6 +447,7 @@
       }
       if (badgeWrapEl) badgeWrapEl.hidden = false;
       if (securePillEl) securePillEl.hidden = true;
+      if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
       /* Hidden only when focus is elsewhere: hiding the button someone just
@@ -606,6 +610,33 @@
               amountDisplay.textContent = money(summary.amountTotalCents / 100);
             }
             if (amountGroup) amountGroup.hidden = false;
+
+            /* Earned Alt-Points match workers/routes/retention-emails.js:
+               whole dollars * rate, shown only after /api/order-summary
+               confirms a paid order. */
+            if (loyaltyRowEl) {
+              var loyaltyCfg =
+                typeof utils.getLoyaltyConfig === "function"
+                  ? utils.getLoyaltyConfig()
+                  : {
+                      enabled: false,
+                      rate: 1,
+                      name: "Alt-Points",
+                      singular: "Alt-Point",
+                      emoji: "★"
+                    };
+              var earnedPts = loyaltyCfg.enabled
+                ? Math.floor(Math.floor(summary.amountTotalCents / 100) * loyaltyCfg.rate)
+                : 0;
+              if (earnedPts > 0 && loyaltyEarnedEl) {
+                var ptsUnit = earnedPts === 1 ? loyaltyCfg.singular : loyaltyCfg.name;
+                loyaltyEarnedEl.textContent =
+                  loyaltyCfg.emoji + " You earned " + earnedPts + " " + ptsUnit + " on this order";
+                loyaltyRowEl.hidden = false;
+              } else {
+                loyaltyRowEl.hidden = true;
+              }
+            }
 
             /* Nothing charged (a gift card covered it all): Stripe sends no
                  receipt for $0, and there was no payment to secure. The order

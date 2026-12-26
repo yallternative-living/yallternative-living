@@ -2426,7 +2426,7 @@
         { key: "enableRestockAlerts", label: "Launch Alerts", defaultOn: true },
         { key: "showLiveStock", label: "Live Stock Counts", defaultOn: true },
         { key: "enableSquareSync", label: "Square Stock Sync", defaultOn: true },
-        { key: "enableLoyaltyPoints", label: "Loyalty Points", defaultOn: false },
+        { key: "enableLoyaltyPoints", label: "Loyalty Points", defaultOn: true },
         { key: "enableOrderStatusLookup", label: "Order Lookup", defaultOn: true },
         { key: "enableOrderHistory", label: "Your Orders Page", defaultOn: true },
         { key: "enablePromoCodes", label: "Promo Codes", defaultOn: true }

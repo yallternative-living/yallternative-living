@@ -2016,7 +2016,7 @@ singletons:
               name: enableLoyaltyPoints,
               label: "Shop · Show Customer Rewards Points",
               widget: boolean,
-              default: false,
+              default: true,
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
