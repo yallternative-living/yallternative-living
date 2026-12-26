@@ -1010,7 +1010,7 @@
             "error",
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
-            "Volume pricing rule #" + idx + ": missing or invalid id.",
+            "Volume pricing rule #" + (idx + 1) + ": missing or invalid id.",
             "Fill in the Deal name and save again — Deal ID is generated automatically from the Deal name."
           )
         );
@@ -1021,7 +1021,7 @@
             "error",
             "Multi-buy deal #" + (idx + 1) + " -> Deal ID",
             pathPrefix + ".id",
-            "Volume pricing rule #" + idx + ": duplicate id '" + r.id + "'.",
+            "Volume pricing rule #" + (idx + 1) + ": duplicate id '" + r.id + "'.",
             "Give each multi-buy deal a unique Deal ID."
           )
         );
@@ -1036,7 +1036,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal name",
             pathPrefix + ".name",
-            "Volume pricing rule '" + (r.id || idx) + "': missing or empty name.",
+            "Volume pricing rule '" + tag + "': missing or empty name.",
             "Enter a descriptive name for this multi-buy deal."
           )
         );
@@ -1049,7 +1049,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Category",
             pathPrefix + ".category",
-            "Volume pricing rule '" + (r.id || idx) + "': invalid category '" + r.category + "'.",
+            "Volume pricing rule '" + tag + "': invalid category '" + r.category + "'.",
             "Select a valid product category."
           )
         );
@@ -1062,7 +1062,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Minimum quantity",
             pathPrefix + ".minQuantity",
-            "Volume pricing rule '" + (r.id || idx) + "': minQuantity must be a number >= 2.",
+            "Volume pricing rule '" + tag + "': minQuantity must be a number >= 2.",
             "Set Minimum quantity to 2 or more."
           )
         );
@@ -1075,7 +1075,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Discounted unit price",
             pathPrefix + ".unitPrice",
-            "Volume pricing rule '" + (r.id || idx) + "': unitPrice must be a positive number.",
+            "Volume pricing rule '" + tag + "': unitPrice must be a positive number.",
             "Enter a positive discounted unit price above $0."
           )
         );
@@ -1088,7 +1088,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal badge wording",
             pathPrefix + ".label",
-            "Volume pricing rule '" + (r.id || idx) + "': label must be a non-empty string.",
+            "Volume pricing rule '" + tag + "': label must be a non-empty string.",
             'Enter badge wording such as "2+ for $15 each".'
           )
         );
@@ -1101,7 +1101,7 @@
             "error",
             "Multi-buy deal (" + tag + ") -> Deal enabled",
             pathPrefix + ".enabled",
-            "Volume pricing rule '" + (r.id || idx) + "': enabled must be a boolean if specified.",
+            "Volume pricing rule '" + tag + "': enabled must be a boolean if specified.",
             "Use the Deal enabled toggle switch."
           )
         );
@@ -1117,7 +1117,7 @@
               "Multi-buy deal (" + tag + ") -> Qualifying variant",
               pathPrefix + ".qualifyingVariant",
               "Volume pricing rule '" +
-                (r.id || idx) +
+                tag +
                 "': qualifyingVariant cannot contain [, ], or |.",
               "Remove [, ], and | from Qualifying variant."
             )
@@ -1133,7 +1133,7 @@
                 "Multi-buy deal (" + tag + ") -> Qualifying variant",
                 pathPrefix + ".qualifyingVariant",
                 "Volume pricing rule '" +
-                  (r.id || idx) +
+                  tag +
                   '\': qualifyingVariant must use the "N oz" form (' +
                   JSON.stringify(r.qualifyingVariant) +
                   ").",

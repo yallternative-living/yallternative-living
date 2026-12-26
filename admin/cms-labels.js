@@ -3197,17 +3197,35 @@
     if (!isListLike(list)) return list;
     var items = getListItems(list);
     var used = new Set();
+    var keeperIndexById = new Map();
+    var keeperMatchesById = new Map();
     for (var i = 0; i < items.length; i++) {
+      if (!isRecordLike(items[i])) continue;
       var existing = getField(items[i], idKey);
-      if (typeof existing === "string" && existing.trim()) {
-        used.add(existing.trim());
+      if (typeof existing !== "string") continue;
+      var trimmed = existing.trim();
+      if (!trimmed) continue;
+      used.add(trimmed);
+      var matchesSlug = slugify(sourceFn(items[i], i)) === trimmed;
+      if (!keeperIndexById.has(trimmed)) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, matchesSlug);
+      } else if (!keeperMatchesById.get(trimmed) && matchesSlug) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, true);
       }
     }
+    var kept = new Set();
     return updateListItems(list, function (item, idx) {
       if (!isRecordLike(item)) return item;
       var current = getField(item, idKey);
-      if (typeof current === "string" && current.trim()) return item;
+      var trimmedCurrent = typeof current === "string" ? current.trim() : "";
+      if (trimmedCurrent && keeperIndexById.get(trimmedCurrent) === idx && !kept.has(trimmedCurrent)) {
+        kept.add(trimmedCurrent);
+        return item;
+      }
       var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      kept.add(nextId);
       return setField(item, idKey, nextId);
     });
   }
@@ -3255,11 +3273,11 @@
   }
 
   /**
-   * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
-   * categories, concerns, bundles, socialFeed.posts, and quiz.questions
-   * (and options) during preSave.
-   * Preserves existing non-empty IDs and returns the original reference when
-   * nothing changes.
+   * Auto-generates unique lowercase slugs for blank and duplicate IDs in
+   * volumePricing, categories, concerns, bundles, socialFeed.posts, and
+   * quiz.questions (and options) during preSave.
+   * Preserves existing unique non-empty IDs and returns the original reference
+   * when nothing changes.
    */
   function ensureAutoIdsInValue(data) {
     if (!isRecordLike(data)) return data;
