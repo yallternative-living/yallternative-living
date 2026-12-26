@@ -2473,7 +2473,7 @@
   function setBackgroundInert(on) {
     var kids = document.body?.children;
     if (!kids || typeof kids.length !== "number") return;
-    Array.prototype.forEach.call(kids, (el) => {
+    Array.from(kids).forEach((el) => {
       if (!el?.setAttribute || el === drawer || el === liveEl || el === dispatchLiveEl) return;
       var tag = el.tagName;
       if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
@@ -2766,7 +2766,7 @@
 
   function bindGcRemove(container, focusSel, inItems) {
     if (!container) return;
-    Array.prototype.forEach.call(container.querySelectorAll(GC_REMOVE), (btn) => {
+    Array.from(container.querySelectorAll(GC_REMOVE)).forEach((btn) => {
       btn.addEventListener("click", () => {
         var code = btn.getAttribute("data-gc-code");
         state.appliedGiftCards = code
