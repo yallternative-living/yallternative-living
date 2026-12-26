@@ -355,6 +355,7 @@ self-serve resends from `/orders.html`.
   `evaluateGiftCardDeliveryEligibility`, `withGiftCardDeliveryEligibility`,
   `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
   `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
+  `fulfillDigitalOrderIfAllGiftCardsSent`,
   `recordGiftCardDeliveryAttemptFailure`, `listGiftCardDeliveriesForOrders`,
   `findGiftCardDelivery`, `recordGiftCardResend`,
   `getSerializedGiftCardDelivery`, `cancelScheduledGiftCardDeliveries`,
