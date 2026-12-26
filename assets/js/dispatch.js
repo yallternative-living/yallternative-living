@@ -13,74 +13,50 @@
 
   /* ---------------- Dispatch Status calculation (Landrum, SC; default 2 PM ET cutoff) ---------------- */
 
+  var pad = (n) => (n < 10 ? "0" : "") + n;
+  var iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+
   function getPostalHolidays(year) {
     var holidays = {};
-    function add(y, m, d) {
-      var mm = m < 10 ? "0" + m : "" + m;
-      var dd = d < 10 ? "0" + d : "" + d;
-      holidays[y + "-" + mm + "-" + dd] = true;
-    }
-    function addObserved(y, m, d) {
+    var add = (y, m, d) => (holidays[y + "-" + pad(m) + "-" + pad(d)] = true);
+    var addObserved = (y, m, d) => {
       var dt = new Date(Date.UTC(y, m - 1, d));
       var day = dt.getUTCDay();
-      if (day === 0) {
-        var next = new Date(Date.UTC(y, m - 1, d + 1));
-        add(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
-      } else if (day === 6) {
-        var prev = new Date(Date.UTC(y, m - 1, d - 1));
-        add(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate());
-      } else {
-        add(y, m, d);
-      }
-    }
-    function getNthWeekdayOfMonth(y, m, weekday, n) {
-      var count = 0;
+      if (day === 0 || day === 6) dt.setUTCDate(dt.getUTCDate() + (day ? -1 : 1));
+      add(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+    };
+    var nthDay = (y, m, wd, n, last) => {
+      var count = 0,
+        hit = 1;
       for (var d = 1; d <= 31; d++) {
         var dt = new Date(Date.UTC(y, m - 1, d));
         if (dt.getUTCMonth() !== m - 1) break;
-        if (dt.getUTCDay() === weekday) {
-          count++;
-          if (count === n) return d;
+        if (dt.getUTCDay() === wd) {
+          hit = d;
+          if (!last && ++count === n) return d;
         }
       }
-      return 1;
-    }
-    function getLastWeekdayOfMonth(y, m, weekday) {
-      var last = 1;
-      for (var d = 1; d <= 31; d++) {
-        var dt = new Date(Date.UTC(y, m - 1, d));
-        if (dt.getUTCMonth() !== m - 1) break;
-        if (dt.getUTCDay() === weekday) last = d;
-      }
-      return last;
-    }
+      return hit;
+    };
 
     addObserved(year, 1, 1);
-    add(year, 1, getNthWeekdayOfMonth(year, 1, 1, 3));
-    add(year, 2, getNthWeekdayOfMonth(year, 2, 1, 3));
-    add(year, 5, getLastWeekdayOfMonth(year, 5, 1));
+    add(year, 1, nthDay(year, 1, 1, 3));
+    add(year, 2, nthDay(year, 2, 1, 3));
+    add(year, 5, nthDay(year, 5, 1, 0, 1));
     addObserved(year, 6, 19);
     addObserved(year, 7, 4);
-    add(year, 9, getNthWeekdayOfMonth(year, 9, 1, 1));
-    add(year, 10, getNthWeekdayOfMonth(year, 10, 1, 2));
+    add(year, 9, nthDay(year, 9, 1, 1));
+    add(year, 10, nthDay(year, 10, 1, 2));
     addObserved(year, 11, 11);
-    add(year, 11, getNthWeekdayOfMonth(year, 11, 4, 4));
+    add(year, 11, nthDay(year, 11, 4, 4));
     addObserved(year, 12, 25);
 
     return holidays;
   }
 
-  function isPostalHoliday(year, month, day) {
-    var holidays = getPostalHolidays(year);
-    var mm = month < 10 ? "0" + month : "" + month;
-    var dd = day < 10 ? "0" + day : "" + day;
-    return !!holidays[year + "-" + mm + "-" + dd];
-  }
+  var isPostalHoliday = (y, m, d) => !!getPostalHolidays(y)[y + "-" + pad(m) + "-" + pad(d)];
 
-  function isDispatchBusinessDay(year, month, day, weekday) {
-    if (weekday === 0 || weekday === 6) return false;
-    return !isPostalHoliday(year, month, day);
-  }
+  var isDispatchBusinessDay = (y, m, d, wd) => wd !== 0 && wd !== 6 && !isPostalHoliday(y, m, d);
 
   function getNyDateTime(dateObj) {
     var d = dateObj instanceof Date ? dateObj : new Date(dateObj || Date.now());

@@ -1250,7 +1250,7 @@
             variantDelta: 0,
             bundleVariants: bundleChoices,
             maxQty: null,
-            qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
+            qty: clampQty(rawQty, null)
           });
           return;
         }
@@ -1268,11 +1268,10 @@
           );
         }
         var maxQty = product.stock > 0 ? product.stock : null;
-        var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
-        var basePrice = Number(product.price) || 0;
+        var qty = clampQty(rawQty, maxQty);
         var variantDelta = 0;
         var opts = product.variants?.options;
-        if (isArr(opts) && opts.length) {
+        if (opts?.length) {
           var opt =
             variantLabel &&
             opts.find(
@@ -1293,7 +1292,7 @@
         items.push({
           id: product.id,
           name: product.name,
-          price: basePrice,
+          price: +product.price || 0,
           image: product.image || "",
           category: product.category || "",
           variantName: variantLabel ? product.variants?.name || "Option" : "",
@@ -1339,7 +1338,7 @@
         variantLabel: "",
         variantDelta: 0,
         boxProductIds: ids,
-        qty: clampQty(isNaN(rawQty) ? 1 : rawQty, null)
+        qty: clampQty(rawQty, null)
       };
       if (choices.choices) line.bundleVariants = choices.choices;
       return line;

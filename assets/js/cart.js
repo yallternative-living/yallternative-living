@@ -29,11 +29,7 @@
 
   var CART_SVGS = {
     gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
-    giftBox:
-      '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5Z"/>',
     info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
-    dTruck:
-      '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
     trash:
       '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     sparkle:
@@ -1596,7 +1592,7 @@
       }
       var liveBundle = catalogBundle(it.id);
       if (liveBundle) {
-        var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants);
+        var checkedBundle = checkBundleChoices(liveBundle, it.bundleVariants, true);
         if (!checkedBundle) return dropped++;
         if (checkedBundle.hasMembers) it.bundleVariants = checkedBundle.picked;
         else delete it.bundleVariants;
@@ -2376,7 +2372,7 @@
         setSlot(
           dispatchEl,
           '<div class="yl-cart-dispatch-badge">' +
-            cartSvg("dTruck", 13, "yl-icon") +
+            cartSvg("truck", 13, "yl-icon") +
             " <span>" +
             escapeHtml(dMsg) +
             "</span></div>"
@@ -2677,7 +2673,7 @@
       freeGiftHTML =
         '<div class="yl-cart-gift-line">' +
         '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
-        cartSvg("giftBox", 26, "", "1.6") +
+        cartSvg("gift", 26, "", "1.6") +
         "</span>" +
         '<div class="yl-cart-details">' +
         '<span class="yl-cart-name">' +
@@ -2713,7 +2709,7 @@
               (state.isPickup && (m.icon === "truck" || /shipping/i.test(rawReward))) ||
               physSub >= m.threshold;
             var pinIcon = cartSvg(
-              { gift: "giftBox", sparkle: "sparkle", heart: "heart" }[m.icon] || "truck",
+              { gift: "gift", sparkle: "sparkle", heart: "heart" }[m.icon] || "truck",
               12
             );
             var isFreeShip = /^Free\s+Tracked\s+Shipping$/i.test(rawReward);
@@ -2760,7 +2756,7 @@
         : milestoneStatus.isAllUnlocked
           ? cartSvg("check", 14)
           : milestoneStatus.nextMilestone?.icon === "gift"
-            ? cartSvg("giftBox", 14)
+            ? cartSvg("gift", 14)
             : cartSvg("truck", 14);
 
       shipHTML =
@@ -2801,42 +2797,29 @@
       var earnedPts = Math.floor(Math.floor(netGoods) * loyalty.rate);
       if (earnedPts > 0) {
         var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
-        var loyaltyLang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
-        var loyaltyLocAttr =
-          loyaltyLang && loyaltyLang !== "en"
-            ? ' data-yl-localized="' + escapeHtml(loyaltyLang) + '"'
-            : "";
-        var earnText = escapeHtml(
-          tr(
-            "tpl.cartLoyaltyEarn",
-            { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
-            loyalty.emoji + " This order earns __PTS__ " + ptsLabel
-          )
-        ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>");
-        var rateText = tr(
-          "tpl.cartLoyaltyRate",
-          { unit: loyalty.name },
-          "100 " + loyalty.name + " = $5 off code emailed automatically."
-        );
-        var checkBalText = tr("loyalty.checkBalance", null, "Check balance");
+        var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
         loyaltyHTML =
           '<div class="yl-cart-loyalty-card"' +
-          loyaltyLocAttr +
-          ">" +
-          '<div class="yl-cart-loyalty-earn">' +
-          '<span class="yl-cart-loyalty-earn-text">' +
-          earnText +
-          "</span>" +
-          "</div>" +
-          '<div class="yl-cart-loyalty-summary">' +
-          "<span>" +
-          escapeHtml(rateText) +
-          "</span> " +
-          '<a class="yl-cart-loyalty-link" href="/orders.html">' +
-          escapeHtml(checkBalText) +
-          "</a>" +
-          "</div>" +
-          "</div>";
+          (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
+          '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
+          escapeHtml(
+            tr(
+              "tpl.cartLoyaltyEarn",
+              { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+              loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+            )
+          ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
+          '</span></div><div class="yl-cart-loyalty-summary"><span>' +
+          escapeHtml(
+            tr(
+              "tpl.cartLoyaltyRate",
+              { unit: loyalty.name },
+              "100 " + loyalty.name + " = $5 off code emailed automatically."
+            )
+          ) +
+          '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
+          escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
+          "</a></div></div>";
       }
     }
 
@@ -3801,15 +3784,16 @@
 
   /* ---------------- Cart operations ---------------- */
 
-  function checkBundleChoices(liveBundle, bundleVariants) {
+  function checkBundleChoices(liveBundle, bundleVariants, strict) {
     if (!bundleMembersAvailable(liveBundle)) return null;
     var members = bundleVariantMembersFor(liveBundle);
     var picked = normalizeBundleVariants(bundleVariants) || {};
     if (
       members.some((m) => {
         var label = picked[m.productId];
-        var chosenOpt = label ? m.options.find((o) => o && o.label === label) : null;
-        return !chosenOpt || chosenOpt.soldOut;
+        if (!label) return strict || !m.options.some((o) => o && !isOptionSoldOut(o));
+        var chosenOpt = m.options.find((o) => o && o.label === label);
+        return !chosenOpt || isOptionSoldOut(chosenOpt);
       })
     ) {
       return null;
@@ -3819,7 +3803,7 @@
 
   var bundleAddBlocked = (item) => {
     var liveBundle = catalogBundle(item?.id);
-    if (!liveBundle || checkBundleChoices(liveBundle, item.bundleVariants)) return false;
+    if (!liveBundle || checkBundleChoices(liveBundle, item.bundleVariants, false)) return false;
     var label = liveBundle.name || item.name || "This set";
     ensureDrawer();
     openDrawer();
