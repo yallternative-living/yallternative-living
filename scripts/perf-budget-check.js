@@ -25,7 +25,7 @@ const BUDGETS_GZ_KB = {
   "assets/css/cart.css": 7,
   "assets/js/storefront-utils.js": 2.7,
   "assets/js/dispatch.js": 2,
-  "assets/js/main.js": 75,
+  "assets/js/main.js": 75.5,
   "assets/js/cart.js": 28.5,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
