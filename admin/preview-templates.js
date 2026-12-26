@@ -2332,6 +2332,72 @@
     };
   }
 
+  function diagnosePreviewWorkshopTicket(ev) {
+    if (!ev || typeof ev !== "object") return null;
+    var priceGiven =
+      typeof ev.price === "number" || (typeof ev.price === "string" && ev.price.trim() !== "");
+    var priceNum = Number(ev.price);
+    var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+
+    var spotsGiven =
+      sharedWorkshopUtils && typeof sharedWorkshopUtils.workshopSpotsGiven === "function"
+        ? sharedWorkshopUtils.workshopSpotsGiven(ev.spots)
+        : typeof ev.spots === "number" || (typeof ev.spots === "string" && ev.spots.trim() !== "");
+    var spotsNum = Number(ev.spots);
+    var validSpots =
+      spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
+
+    var rawUrl = typeof ev.ticketUrl === "string" ? ev.ticketUrl.trim() : "";
+    var hasUrl = rawUrl !== "";
+    var safeUrl = hasUrl ? sanitizeLinkUrl(rawUrl) : "";
+
+    var errorParts = [];
+    if (priceGiven && !validPrice) {
+      errorParts.push(
+        "Ticket price must be greater than 0 to enable on-site checkout. Enter a positive price or leave it blank."
+      );
+    }
+    if (spotsGiven && !validSpots) {
+      errorParts.push(
+        "Tickets available must be a whole number 0 or greater to enable on-site checkout. Fix the count or leave it blank."
+      );
+    }
+    if (hasUrl && !safeUrl) {
+      errorParts.push(
+        "Outside ticket link uses an unsupported URL scheme and is ignored on the storefront. Use an https:// link or clear it to sell on site."
+      );
+    }
+    if (errorParts.length > 0) {
+      return {
+        severity: "error",
+        text: "Editor note: " + errorParts.join(" ")
+      };
+    }
+
+    if (hasUrl && safeUrl && validSpots) {
+      return {
+        severity: "warning",
+        text: "Editor note: Outside ticket link overrides Tickets available, so on-site checkout is disabled. Clear Outside ticket link to sell on site, or clear Tickets available for external sales."
+      };
+    }
+
+    if (!hasUrl && validPrice && !spotsGiven) {
+      return {
+        severity: "warning",
+        text: "Editor note: On-site checkout is inactive because Tickets available is missing. Fill in Tickets available to enable on-site sales, or add an Outside ticket link."
+      };
+    }
+
+    if (!hasUrl && !priceGiven && validSpots) {
+      return {
+        severity: "warning",
+        text: "Editor note: On-site checkout is inactive because Ticket price is missing. Fill in Ticket price ($) to enable on-site sales."
+      };
+    }
+
+    return null;
+  }
+
   function renderEventCard(ev, idx, kind, getAsset) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
@@ -2383,6 +2449,7 @@
 
     var ticketNoticeEl = null;
     var ticketCtaEl = null;
+    var ticketDiagnosticEl = null;
     if (kind === "workshop") {
       if (ticket.state === "sold-out") {
         ticketNoticeEl = h("p", { className: "cms-event-spots is-sold-out" }, "Sold out");
@@ -2424,6 +2491,19 @@
       } else {
         ticketNoticeEl = h("p", { className: "cms-event-spots" }, "Tickets coming soon");
       }
+
+      var ticketDiag = diagnosePreviewWorkshopTicket(ev);
+      if (ticketDiag) {
+        ticketDiagnosticEl = h(
+          "div",
+          {
+            className:
+              "cms-event-ticket-diagnostic" + (ticketDiag.severity === "error" ? " is-error" : ""),
+            role: ticketDiag.severity === "error" ? "alert" : "status"
+          },
+          ticketDiag.text
+        );
+      }
     } else if (sanitizeLinkUrl(ev.ticketUrl)) {
       ticketCtaEl = h(
         "span",
@@ -2464,7 +2544,8 @@
         : null,
       goodToKnow ? h("p", { className: "cms-muted-note" }, goodToKnow) : null,
       ticketNoticeEl,
-      ticketCtaEl
+      ticketCtaEl,
+      ticketDiagnosticEl
     );
   }
 

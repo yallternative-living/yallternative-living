@@ -1552,7 +1552,7 @@ singletons:
               value_type: float,
               min: 0,
               required: false,
-              hint: "Per person, e.g. 60. Leave blank while tickets aren't on sale yet."
+              hint: "Per person, e.g. 60. On-site checkout requires both Ticket price and Tickets available (with Outside ticket link blank). Leave blank while tickets aren't on sale yet."
             }
           - {
               name: spots,
@@ -1561,7 +1561,7 @@ singletons:
               value_type: int,
               min: 0,
               required: false,
-              hint: "How many tickets the website can sell. It counts down by itself as people buy, so only change it to correct the number left (say, after selling some in person). Leave it blank while tickets aren't on sale yet -- the card says 'Tickets coming soon'. 0 means sold out."
+              hint: "How many tickets the website can sell (whole number; 0 means sold out). On-site checkout requires both Ticket price and Tickets available, and an Outside ticket link overrides on-site checkout. Counts down by itself as people buy; leave blank while tickets aren't on sale yet -- the card says 'Tickets coming soon'."
             }
           - {
               name: ticketUrl,
@@ -1569,7 +1569,7 @@ singletons:
               widget: string,
               type: url,
               required: false,
-              hint: "Only if you're selling tickets somewhere else (Square, Eventbrite). Leave blank to sell on the website."
+              hint: "Only if you're selling tickets somewhere else (Square, Eventbrite). Filling this in overrides Tickets available and disables on-site checkout; leave blank to sell on the website."
             }
           - { name: location, label: "Town", widget: string, hint: "e.g. Landrum, SC" }
           - {
