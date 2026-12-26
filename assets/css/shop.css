@@ -695,6 +695,14 @@ body.shop-sheet-open {
     scroll-margin-top: var(--sticky-top-offset, 144px);
     scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   }
+  /* scroll-margin-bottom does not inherit; apply it directly to focusable
+     descendants so keyboard Tab scrolling clears sticky .custom-box-foot
+     (WCAG 2.2 SC 2.4.11, Technique C43). Root html scroll-padding-bottom
+     handles .yl-compare-bar stacking without double-counting. */
+  .custom-box-option :is(input, button, select, textarea, a),
+  .custom-box-choice-group :is(input, button, select, textarea, a) {
+    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  }
   .custom-box-foot {
     position: sticky;
     bottom: 0;
