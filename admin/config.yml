@@ -362,7 +362,7 @@ collections:
                 pattern:
                   - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
                   - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
-                hint: "e.g. 8 oz or Lavender. Don't use [ ] or | — they break the cart."
+                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
                   label: "Price difference",
@@ -720,9 +720,17 @@ collections:
           e.g. lavender-soak) and it is matched automatically — one SKU
           per size is fine, written as lavender-soak/24-oz. Only list
           SKUs here if your Square items already have SKUs you'd rather
-          not retype. When a sale at the register can't be matched, you
+          not retype. Each SKU must be non-blank, unique across all
+          products and bundles, and must not match or start with another
+          product's ID. When a sale at the register can't be matched, you
           get an email saying which item.
-        field: { name: sku, label: "Square SKU", widget: string }
+        field:
+          name: sku
+          label: "Square SKU"
+          widget: string
+          pattern:
+            - "^.*\\S.*$"
+            - "Square SKU cannot be blank."
       # Optional Google Shopping MPN code; left declared as hidden so Sveltia
       # preserves any existing value instead of dropping it on save. Defaults
       # to the product ID at build time when blank.

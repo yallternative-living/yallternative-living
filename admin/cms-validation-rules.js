@@ -48,6 +48,7 @@
   var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
   var FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
+  var GIFT_CARD_OPTION_LABEL_RE = /^Preset \$\d+(?:\.\d{1,2})?$/;
   var ETSY_LISTING_RE = /\/listing\/(\d+)(?:\/|$)/;
 
   /* Words refused anywhere in search.extraSynonyms because they read as a
@@ -134,6 +135,13 @@
       .toLowerCase()
       .replace(/[^a-z0-9\s_]/g, "")
       .replace(/\s+/g, "_");
+  }
+
+  function normalizeSquareSku(value) {
+    return String(value == null ? "" : value)
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
   }
 
   /**
@@ -235,6 +243,8 @@
     var seenLabels = {};
     var hasZeroDelta = false;
     var countedOptions = [];
+    var productId = typeof product.id === "string" ? product.id.trim() : "";
+    var isGiftCard = productId === "yallternative-gift-card" || product.category === "gift-cards";
 
     for (var i = 0; i < v.options.length; i++) {
       var o = v.options[i] || {};
@@ -298,6 +308,21 @@
               )
             );
           }
+        }
+
+        if (isGiftCard && !GIFT_CARD_OPTION_LABEL_RE.test(optLabel)) {
+          issues.push(
+            makeIssue(
+              "variant-label-gift-card-preset",
+              "error",
+              'Option name ("' + optLabel + '")',
+              optPath + ".label",
+              'Gift card option name "' +
+                optLabel +
+                '" must start with "Preset $" followed by a dollar amount.',
+              'Rename the option to "Preset $" followed by the dollar amount (for example, "Preset $25" or "Preset $50").'
+            )
+          );
         }
       }
 
@@ -2593,6 +2618,160 @@
   }
 
   /**
+   * Square SKU validation: mirrors scripts/qa-check.js so blank/non-string
+   * entries, non-array lists, ID/prefix collisions, and cross-product or
+   * bundle duplicates are blocked before publish.
+   */
+  function validateProductSquareSkus(product, context) {
+    var issues = [];
+    if (!product || typeof product !== "object" || product.squareSkus === undefined) {
+      return issues;
+    }
+
+    if (!Array.isArray(product.squareSkus)) {
+      issues.push(
+        makeIssue(
+          "square-skus-array",
+          "error",
+          "Square SKUs (register)",
+          "squareSkus",
+          "Square SKUs must be a list of text entries.",
+          "Add one SKU per row in the Square SKUs list, or clear the list."
+        )
+      );
+      return issues;
+    }
+
+    if (!product.squareSkus.length) {
+      return issues;
+    }
+
+    var ctx = context || {};
+    var selfId = typeof product.id === "string" ? product.id.trim() : "";
+    var selfIdNorm = selfId ? normalizeSquareSku(selfId) : "";
+    var otherIdsNorm = {};
+    var otherAliasOwner = {};
+
+    function registerCatalogEntry(entry, fallbackId) {
+      if (!entry || typeof entry !== "object" || entry.draft === true) return;
+      var entryId =
+        typeof entry.id === "string" && entry.id.trim()
+          ? entry.id.trim()
+          : typeof fallbackId === "string" && fallbackId.trim()
+            ? fallbackId.trim()
+            : "";
+      if (!entryId) return;
+      var entryIdNorm = normalizeSquareSku(entryId);
+      if (selfIdNorm && entryIdNorm === selfIdNorm) return;
+      if (!otherIdsNorm[entryIdNorm]) {
+        otherIdsNorm[entryIdNorm] = entryId;
+      }
+      if (Array.isArray(entry.squareSkus)) {
+        for (var j = 0; j < entry.squareSkus.length; j++) {
+          var otherRaw = entry.squareSkus[j];
+          if (typeof otherRaw !== "string" || !otherRaw.trim()) continue;
+          var otherSku = normalizeSquareSku(otherRaw);
+          if (!otherAliasOwner[otherSku]) {
+            otherAliasOwner[otherSku] = entryId;
+          }
+        }
+      }
+    }
+
+    if (!ctx.liveDataUnavailable) {
+      if (Array.isArray(ctx.products)) {
+        for (var pIdx = 0; pIdx < ctx.products.length; pIdx++) {
+          registerCatalogEntry(ctx.products[pIdx]);
+        }
+      }
+      if (ctx.productsById && typeof ctx.productsById === "object") {
+        var productKeys = Object.keys(ctx.productsById);
+        for (var pk = 0; pk < productKeys.length; pk++) {
+          registerCatalogEntry(ctx.productsById[productKeys[pk]], productKeys[pk]);
+        }
+      }
+      if (Array.isArray(ctx.bundles)) {
+        for (var bIdx = 0; bIdx < ctx.bundles.length; bIdx++) {
+          registerCatalogEntry(ctx.bundles[bIdx]);
+        }
+      }
+      if (ctx.bundlesById && typeof ctx.bundlesById === "object") {
+        var bundleKeys = Object.keys(ctx.bundlesById);
+        for (var bk = 0; bk < bundleKeys.length; bk++) {
+          registerCatalogEntry(ctx.bundlesById[bundleKeys[bk]], bundleKeys[bk]);
+        }
+      }
+    }
+
+    for (var i = 0; i < product.squareSkus.length; i++) {
+      var raw = product.squareSkus[i];
+      if (typeof raw !== "string" || !raw.trim()) {
+        issues.push(
+          makeIssue(
+            "square-sku-blank",
+            "error",
+            "Square SKUs (register) (#" + (i + 1) + ")",
+            "squareSkus." + i,
+            "Square SKU #" + (i + 1) + " is blank or not text.",
+            "Enter a non-empty Square SKU or remove the blank entry."
+          )
+        );
+        continue;
+      }
+
+      if (ctx.liveDataUnavailable) continue;
+
+      var sku = normalizeSquareSku(raw);
+      var head = sku.split(/[/:|\s]/)[0];
+
+      if (otherIdsNorm[sku]) {
+        issues.push(
+          makeIssue(
+            "square-sku-matches-id",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' +
+              raw +
+              '" matches another product or bundle ID (' +
+              otherIdsNorm[sku] +
+              ").",
+            "Use a SKU that does not match another product or bundle ID."
+          )
+        );
+      } else if (head && head !== sku && otherIdsNorm[head]) {
+        issues.push(
+          makeIssue(
+            "square-sku-prefix-collision",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' +
+              raw +
+              '" starts with another product or bundle ID (' +
+              otherIdsNorm[head] +
+              ").",
+            "Use a SKU that does not start with another product or bundle ID before /, :, |, or whitespace."
+          )
+        );
+      } else if (otherAliasOwner[sku]) {
+        issues.push(
+          makeIssue(
+            "square-sku-duplicate",
+            "error",
+            'Square SKU ("' + raw.trim() + '")',
+            "squareSkus." + i,
+            'Square SKU "' + raw + '" is already listed on ' + otherAliasOwner[sku] + ".",
+            "Remove the duplicate SKU from one item or use a unique SKU."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Validates a single product entry, including cross-checking any bundles that
    * include this product (so lowering a product's price below a bundle price is
    * caught immediately at save time) and checking draft-mode protections and
@@ -2603,6 +2782,7 @@
     var issues = []
       .concat(validateProductPrice(product))
       .concat(validateProductVariants(product))
+      .concat(validateProductSquareSkus(product, ctx))
       .concat(validateProductSale(product))
       .concat(validateProductRating(product, ctx))
       .concat(validatePairsWithProduct(product, ctx))
@@ -2919,6 +3099,7 @@
     ISO_DAY_RE: ISO_DAY_RE,
     OZ_LABEL_RE: OZ_LABEL_RE,
     FORBIDDEN_VARIANT_CHARS_RE: FORBIDDEN_VARIANT_CHARS_RE,
+    GIFT_CARD_OPTION_LABEL_RE: GIFT_CARD_OPTION_LABEL_RE,
     SEARCH_SYNONYM_BANNED: SEARCH_SYNONYM_BANNED,
     BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
     BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
@@ -2926,9 +3107,11 @@
     malformedOzFragments: malformedOzFragments,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
+    normalizeSquareSku: normalizeSquareSku,
     bundlePricing: bundlePricing,
     validateProductPrice: validateProductPrice,
     validateProductVariants: validateProductVariants,
+    validateProductSquareSkus: validateProductSquareSkus,
     validateProductSale: validateProductSale,
     validateProductRating: validateProductRating,
     validatePairsWithProduct: validatePairsWithProduct,

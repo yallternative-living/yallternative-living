@@ -817,6 +817,29 @@ console.log(
   for (const badLabel of ["2oz", "2  oz", "2 OZ", "4 oz | promo", "4 oz [+$2]"]) {
     assert(!labelRe.test(badLabel), `Variant label pattern must reject "${badLabel}"`);
   }
+  assert(
+    typeof labelField.hint === "string" && labelField.hint.includes("Preset $"),
+    "products.variants.options.label hint must document the Preset $ format for gift cards"
+  );
+
+  // squareSkus non-whitespace pattern and uniqueness hint
+  const squareSkusField = productsCol.fields.find((f) => f.name === "squareSkus");
+  assert(squareSkusField, "products.squareSkus field must exist in admin/config.yml");
+  assert(
+    typeof squareSkusField.hint === "string" && /unique/i.test(squareSkusField.hint),
+    "products.squareSkus hint must document cross-catalog uniqueness"
+  );
+  assert(
+    squareSkusField.field && Array.isArray(squareSkusField.field.pattern),
+    "products.squareSkus.field must define a non-whitespace pattern"
+  );
+  const squareSkuRe = new RegExp(squareSkusField.field.pattern[0]);
+  for (const okSku of ["SQ-123", "lavender-soak/24-oz", " SKU-1 "]) {
+    assert(squareSkuRe.test(okSku), `squareSkus pattern must accept "${okSku}"`);
+  }
+  for (const badSku of ["", "   ", "\t\n"]) {
+    assert(!squareSkuRe.test(badSku), `squareSkus pattern must reject ${JSON.stringify(badSku)}`);
+  }
 
   const storeCfg = config.singletons.find((s) => s.name === "storeConfig");
   const volList = storeCfg.fields.find((f) => f.name === "volumePricing");
@@ -867,6 +890,14 @@ console.log(
   assert(
     buildSrc.includes("cmsRules.validateProductVeganConflict"),
     "scripts/build-site-data.js must invoke cmsRules.validateProductVeganConflict"
+  );
+  assert(
+    buildSrc.includes("cmsRules.GIFT_CARD_OPTION_LABEL_RE"),
+    "scripts/build-site-data.js must reuse cmsRules.GIFT_CARD_OPTION_LABEL_RE"
+  );
+  assert(
+    qaSrc.includes("cmsRules.normalizeSquareSku"),
+    "scripts/qa-check.js must reuse cmsRules.normalizeSquareSku"
   );
   for (const fnName of [
     "cmsRules.validateProductIngredients",
@@ -2682,6 +2713,342 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ Social Feed Backup validation verified");
+
+  // -------------------------------------------------------------------------
+  // Gift Card Option Label & Square SKU Pre-Save Validation
+  // -------------------------------------------------------------------------
+  console.log("--- Gift Card option labels & Square SKUs validation ---");
+  {
+    assert(
+      rules.GIFT_CARD_OPTION_LABEL_RE instanceof RegExp,
+      "GIFT_CARD_OPTION_LABEL_RE must be exported as a RegExp"
+    );
+    assert.strictEqual(
+      typeof rules.normalizeSquareSku,
+      "function",
+      "normalizeSquareSku must be exported as a function"
+    );
+    assert.strictEqual(
+      typeof rules.validateProductSquareSkus,
+      "function",
+      "validateProductSquareSkus must be exported as a function"
+    );
+
+    // 1. Gift card option labels
+    const validGiftCardById = {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "other",
+      price: 10,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "Preset $10", priceDelta: 0 },
+          { label: "Preset $25.50", priceDelta: 15.5 },
+          { label: "Preset $100", priceDelta: 90 }
+        ]
+      }
+    };
+    assert.strictEqual(
+      rules.validateProductVariants(validGiftCardById).length,
+      0,
+      "Valid Preset $ labels on yallternative-gift-card must pass"
+    );
+
+    const invalidGiftCardById = {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "gift-cards",
+      price: 10,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "Preset $10", priceDelta: 0 },
+          { label: "$75", priceDelta: 65 }
+        ]
+      }
+    };
+    const invalidGcIssues = rules.validateProduct(invalidGiftCardById, SAMPLE_CONTEXT);
+    assert(
+      invalidGcIssues.some(
+        (i) =>
+          i.ruleId === "variant-label-gift-card-preset" &&
+          i.severity === "error" &&
+          i.fieldPath === "variants.options.1.label"
+      ),
+      "Invalid '$75' gift card label must emit variant-label-gift-card-preset error"
+    );
+
+    const invalidGiftCardByCategory = {
+      id: "holiday-gift-card",
+      name: "Holiday Gift Card",
+      category: "gift-cards",
+      price: 25,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "preset $25", priceDelta: 0 },
+          { label: "50", priceDelta: 25 }
+        ]
+      }
+    };
+    const invalidCatGcIssues = rules.validateProductVariants(invalidGiftCardByCategory);
+    assert.strictEqual(
+      invalidCatGcIssues.filter((i) => i.ruleId === "variant-label-gift-card-preset").length,
+      2,
+      "Both malformed labels on category=gift-cards must emit variant-label-gift-card-preset"
+    );
+
+    // Non-gift-card product with "$75" or regular labels is unaffected
+    const nonGiftCardProduct = {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 20,
+      variants: {
+        name: "Option",
+        options: [
+          { label: "2 oz", priceDelta: 0 },
+          { label: "$75", priceDelta: 55 }
+        ]
+      }
+    };
+    assert.strictEqual(
+      rules
+        .validateProductVariants(nonGiftCardProduct)
+        .filter((i) => i.ruleId === "variant-label-gift-card-preset").length,
+      0,
+      "Non-gift-card products must not trigger gift card label validation"
+    );
+
+    // Live yallternative-gift-card.json passes
+    const liveGiftCard = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products/yallternative-gift-card.json"), "utf8")
+    );
+    const liveGcIssues = rules.validateProductVariants(liveGiftCard);
+    assert.strictEqual(
+      liveGcIssues.length,
+      0,
+      "Live yallternative-gift-card.json must pass validateProductVariants: " +
+        JSON.stringify(liveGcIssues)
+    );
+
+    // 2. normalizeSquareSku
+    assert.strictEqual(rules.normalizeSquareSku("  My   SKU-1  "), "my sku-1");
+    assert.strictEqual(rules.normalizeSquareSku(null), "");
+    assert.strictEqual(rules.normalizeSquareSku(undefined), "");
+
+    // 3. validateProductSquareSkus
+    const skuCtx = {
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["FS-MAIN", "FS-2OZ"]
+        },
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["SLEEP-REG"]
+        }
+      ],
+      productsById: {
+        "frankincense-salve": {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["FS-MAIN", "FS-2OZ"]
+        },
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          price: 20,
+          category: "salves",
+          squareSkus: ["SLEEP-REG"]
+        },
+        "beard-salve": {
+          id: "beard-salve",
+          name: "Beard Salve",
+          price: 14,
+          category: "salves",
+          squareSkus: ["BEARD-ONLY"]
+        }
+      },
+      draftProductsById: {
+        "draft-salve": {
+          id: "draft-salve",
+          name: "Draft Salve",
+          draft: true,
+          squareSkus: ["DRAFT-SKU"]
+        }
+      },
+      bundles: [
+        {
+          id: "salve-duo",
+          name: "Salve Duo",
+          productIds: ["frankincense-salve", "sleep-salve"],
+          price: 35,
+          squareSkus: ["BUNDLE-DUO"]
+        }
+      ]
+    };
+
+    // Omitted or empty squareSkus passes
+    assert.strictEqual(
+      rules.validateProductSquareSkus({ id: "frankincense-salve" }, skuCtx).length,
+      0,
+      "Product without squareSkus must pass"
+    );
+    assert.strictEqual(
+      rules.validateProductSquareSkus({ id: "frankincense-salve", squareSkus: [] }, skuCtx).length,
+      0,
+      "Product with empty squareSkus array must pass"
+    );
+
+    // Non-array squareSkus fails
+    for (const badList of ["SKU-1", null, 42, { a: 1 }]) {
+      const res = rules.validateProductSquareSkus(
+        { id: "frankincense-salve", squareSkus: badList },
+        skuCtx
+      );
+      assert(
+        res.some((i) => i.ruleId === "square-skus-array" && i.severity === "error"),
+        `Non-array squareSkus (${JSON.stringify(badList)}) must emit square-skus-array error`
+      );
+    }
+
+    // Blank and non-string entries fail
+    const blankRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["", "   ", 123, null] },
+      skuCtx
+    );
+    assert.strictEqual(
+      blankRes.filter((i) => i.ruleId === "square-sku-blank" && i.severity === "error").length,
+      4,
+      "Blank and non-string squareSkus entries must each emit square-sku-blank error"
+    );
+
+    // Exact ID collision (product and bundle, case/whitespace insensitive)
+    const exactIdRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["  SLEEP-SALVE  ", "salve-duo"] },
+      skuCtx
+    );
+    assert.strictEqual(
+      exactIdRes.filter((i) => i.ruleId === "square-sku-matches-id" && i.severity === "error")
+        .length,
+      2,
+      "Exact match to another product or bundle ID must emit square-sku-matches-id error"
+    );
+
+    // Prefix ID collision before /, :, |, and whitespace
+    const prefixRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: [
+          "sleep-salve/4oz",
+          "sleep-salve:large",
+          "sleep-salve|2oz",
+          "sleep-salve jar",
+          "SALVE-DUO/gift"
+        ]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      prefixRes.filter((i) => i.ruleId === "square-sku-prefix-collision" && i.severity === "error")
+        .length,
+      5,
+      "Prefix matching another product or bundle ID before /, :, |, or whitespace must emit square-sku-prefix-collision"
+    );
+
+    // Cross-product (products + productsById) and bundle duplicates
+    const dupRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["  sleep-reg ", "beard-only", "BUNDLE-DUO"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      dupRes.filter((i) => i.ruleId === "square-sku-duplicate" && i.severity === "error").length,
+      3,
+      "Duplicate SKUs from products, productsById, and bundles must emit square-sku-duplicate error"
+    );
+
+    // Self-matching product.id and own existing SKUs must NOT collide
+    const selfRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["frankincense-salve", "frankincense-salve/4-oz", "FS-MAIN", "NEW-UNIQUE-SKU"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      selfRes.length,
+      0,
+      "Self-matching product.id and own SKUs must not trigger collisions: " +
+        JSON.stringify(selfRes)
+    );
+
+    // Draft products in draftProductsById must NOT trigger false collisions
+    const draftRes = rules.validateProductSquareSkus(
+      {
+        id: "frankincense-salve",
+        squareSkus: ["draft-salve", "draft-salve/2oz", "DRAFT-SKU"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(
+      draftRes.length,
+      0,
+      "Draft products in draftProductsById must not trigger false collisions: " +
+        JSON.stringify(draftRes)
+    );
+
+    // Offline / missing catalog context still blocks non-array and blank entries, skips cross-catalog lookups
+    const offlineBlankRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["   ", "sleep-salve", "SLEEP-REG"] },
+      Object.assign({}, skuCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineBlankRes.length,
+      1,
+      "Offline mode must still block blank SKU and skip cross-catalog collisions"
+    );
+    assert.strictEqual(offlineBlankRes[0].ruleId, "square-sku-blank");
+
+    const noCtxRes = rules.validateProductSquareSkus(
+      { id: "frankincense-salve", squareSkus: ["", "sleep-salve"] },
+      {}
+    );
+    assert.strictEqual(noCtxRes.length, 1);
+    assert.strictEqual(noCtxRes[0].ruleId, "square-sku-blank");
+
+    // End-to-end via validateProduct / validateEntry("products", ...)
+    const entryRes = rules.validateEntry(
+      "products",
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        category: "salves",
+        ingredients: "Olive oil",
+        squareSkus: ["sleep-salve/2oz"]
+      },
+      skuCtx
+    );
+    assert.strictEqual(entryRes.valid, false, "validateEntry must block colliding squareSkus");
+    assert(
+      entryRes.errors.some((e) => e.ruleId === "square-sku-prefix-collision"),
+      "validateEntry must surface square-sku-prefix-collision error"
+    );
+  }
+  console.log("✓ Gift card option labels and Square SKUs validation verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

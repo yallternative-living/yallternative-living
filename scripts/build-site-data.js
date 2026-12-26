@@ -4637,7 +4637,7 @@ function buildSiteData() {
       : [];
   if (giftCardOptions.length) {
     giftCardOptions.forEach(function (o) {
-      if (!/^Preset \$\d+(?:\.\d{1,2})?$/.test(String(o.label))) {
+      if (!cmsRules.GIFT_CARD_OPTION_LABEL_RE.test(String(o.label))) {
         console.error(
           "\n[build] Gift card variant label '" +
             o.label +

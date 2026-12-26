@@ -5290,12 +5290,7 @@ section("Square SKUs (register) each map to exactly one product");
   var squareEntries = []
     .concat(Array.isArray(squareCatalog.products) ? squareCatalog.products : [])
     .concat(Array.isArray(squareCatalog.bundles) ? squareCatalog.bundles : []);
-  var normSku = function (v) {
-    return String(v == null ? "" : v)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ");
-  };
+  var normSku = cmsRules.normalizeSquareSku;
   var idsNorm = {};
   squareEntries.forEach(function (e) {
     if (e && typeof e.id === "string") idsNorm[normSku(e.id)] = e.id;
