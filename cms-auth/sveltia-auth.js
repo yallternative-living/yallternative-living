@@ -364,8 +364,10 @@ export async function outputHTML({
         revoked = true;
         const payload = JSON.stringify({ provider, token: content.token, ticket: revokeTicket, reason });
         try {
-          if (navigator.sendBeacon) {
-            navigator.sendBeacon("/revoke", new Blob([payload], { type: "application/json" }));
+          if (
+            navigator.sendBeacon &&
+            navigator.sendBeacon("/revoke", new Blob([payload], { type: "application/json" }))
+          ) {
             return;
           }
         } catch (e) { /* fall through to fetch */ }
@@ -523,7 +525,7 @@ export async function outputHTML({
 function handleAuth(request, env) {
   const { searchParams } = new URL(request.url);
   const provider = searchParams.get("provider") || "github";
-  const cfg = PROVIDERS[provider];
+  const cfg = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
 
   if (!cfg) {
     return outputHTML({
@@ -599,7 +601,7 @@ async function handleCallback(request, env) {
       .get("Cookie")
       ?.match(/(?:^|;\s*)csrf-token=([a-z-]+?)_([0-9a-f]{32})(?:\s*;|\s*$)/) ?? [];
 
-  const cfg = provider && PROVIDERS[provider];
+  const cfg = provider && Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
 
   const fail = (error, errorCode) =>
     outputHTML({
@@ -724,7 +726,7 @@ async function handleRevoke(request, env) {
   }
 
   const provider = typeof body.provider === "string" ? body.provider : "github";
-  const cfg = PROVIDERS[provider];
+  const cfg = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
   const token = typeof body.token === "string" ? body.token : "";
   const ticket = typeof body.ticket === "string" ? body.ticket : "";
   const reason =

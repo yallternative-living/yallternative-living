@@ -250,7 +250,7 @@ import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
-import { handleOrderChangeRequest } from "./routes/change-requests.js";
+import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
 import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
 import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
@@ -2063,7 +2063,7 @@ export function priceCart(catalog, items, availability) {
     catalog,
     availability instanceof Map ? availability : null
   );
-  const { lineItems } = buildLineItems(catalog, items, allocation, {}, {});
+  const { lineItems } = buildLineItems(catalog, items, allocation, {}, {}, availability);
   return {
     lineItems,
     subtotalCents: lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0)
@@ -2975,6 +2975,15 @@ async function handleCheckout(request, env, ctx, origin) {
         metadata.recovery_cart = recoveryCart;
       }
 
+      if (appliedPromotionCodeId && promoCodeMeta) {
+        metadata.promo_id = promoCodeMeta.promoId;
+        if (promoCodeMeta.couponId) {
+          metadata.promo_coupon_id = promoCodeMeta.couponId;
+        }
+        metadata.promo_via =
+          activeGiftCardRedemptions.length > 0 ? "ephemeral_coupon" : "promotion_code";
+      }
+
       // Stripe hard-caps a session at 50 metadata keys and silently rejects
       // the request past that. Refuse the order here, with a message the
       // shopper can act on, rather than letting a large multi-card order
@@ -3115,11 +3124,16 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
-      // Reserve stacked promo redemption in D1 before taking gift-card holds.
-      // Only needed when the promo was folded into an ephemeral coupon (Stripe
-      // does not increment promotion_code.times_redeemed on discounts[0][coupon]).
+      // Reserve promo redemption in D1 before taking gift-card holds.
+      // Track capped codes on ALL checkouts (including native Stripe promo
+      // sessions) so concurrent Express / stacked-GC checkouts cannot bypass
+      // max_redemptions before Stripe marks the session paid.
       let promoReservedInD1 = false;
-      if (activeGiftCardRedemptions.length > 0 && promoCodeMeta && env.STATE_DB) {
+      if (
+        promoCodeMeta &&
+        env.STATE_DB &&
+        (activeGiftCardRedemptions.length > 0 || hasPromoRedemptionCap(promoCodeMeta))
+      ) {
         const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
         let promoRes = { ok: true };
         let promoErrored = false;
@@ -3603,11 +3617,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       hasPhysicalItems &&
       (!shippingAddress ||
         shippingAddress.country !== "US" ||
-        !shippingAddress.state ||
-        !shippingAddress.postal_code)
+        !US_STATE_CODES.has(String(shippingAddress.state || "").toUpperCase()) ||
+        !/^\d{5}(?:-\d{4})?$/.test(String(shippingAddress.postal_code || "")) ||
+        String(shippingAddress.postal_code).slice(0, 5) === "00000")
     ) {
       throw new ClientError(
-        "A complete US shipping address (state and ZIP code) is required for express checkout.",
+        "A complete US shipping address (2-letter state and valid ZIP code) is required for express checkout.",
         400,
         { errorCode: "express_shipping_address_required" }
       );
@@ -3971,6 +3986,16 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (promoCodeMeta) {
       metadata.promo_id = promoCodeMeta.promoId;
       if (promoCodeMeta.couponId) metadata.promo_coupon_id = promoCodeMeta.couponId;
+      metadata.promo_via = "express_pi";
+    }
+    if (hasPhysicalItems && shippingAddress && shippingAddress.country === "US") {
+      metadata.yl_ship_country = shippingAddress.country;
+      if (shippingAddress.state) {
+        metadata.yl_ship_state = String(shippingAddress.state).toUpperCase();
+      }
+      if (shippingAddress.postal_code) {
+        metadata.yl_ship_zip5 = String(shippingAddress.postal_code).slice(0, 5);
+      }
     }
     if (taxCalculationId) metadata.yl_tax_calculation_id = truncate(taxCalculationId, 120);
     const serializedItems = serializeExpressItems(lineItems);
@@ -4484,7 +4509,28 @@ export default {
           [
             "inventory hold sweep",
             retrySweep("inventory hold sweep", async () =>
-              (await import("./state/inventory.js")).sweepStaleHolds(env.STATE_DB)
+              (await import("./state/inventory.js")).sweepStaleHolds(
+                env.STATE_DB,
+                undefined,
+                undefined,
+                {
+                  beforeRelease: async (sessionId) => {
+                    if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
+                      const canceled = await cancelPaymentIntent(env, sessionId);
+                      if (!canceled) {
+                        console.warn(
+                          `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
+                        );
+                        return false;
+                      }
+                    }
+                    if (env.STATE_DB) {
+                      await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
+                    }
+                    return true;
+                  }
+                }
+              )
             )
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
