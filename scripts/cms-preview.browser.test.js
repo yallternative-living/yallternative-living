@@ -1198,26 +1198,30 @@ async function run() {
               window.location.hash = hash;
               window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
+              const overlayDock = document.getElementById("cms-overlay-dock");
               const fulfillment = document.getElementById("fulfillment-toggle");
               const helpLink = document.getElementById("admin-help-link");
               const publishControl = document.getElementById("publish-now-control");
               const publishBtn = document.getElementById("publish-now-btn");
               const publishStatus = document.getElementById("publish-now-status");
               const bannerStack = document.querySelector(".cms-banner-stack");
+              const claimsBanner = document.getElementById("cms-claims-banner");
               const validationBanner = document.getElementById("cms-validation-banner");
 
               publishControl.hidden = pubMode === "hidden";
               publishStatus.hidden = pubMode !== "status";
               publishStatus.textContent =
                 pubMode === "status"
-                  ? "Changes saved — auto-publishing in ~3 min. Click Publish Now to publish right away."
+                  ? "Publish check failed: 2 products have missing priceDelta=0 options. Fix the highlighted fields and tap Publish Now again to re-run the site check."
                   : "";
+              claimsBanner.hidden = true;
               validationBanner.hidden = false;
               validationBanner.innerHTML =
-                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p></div>' +
+                '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p><button type="button" class="cms-error-card__dismiss">Dismiss</button></div>' +
                 '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Price must be greater than $0.</p></li></ul>';
 
               const rectOf = (el) => {
+                if (!el) return null;
                 const style = window.getComputedStyle(el);
                 if (el.hidden || style.display === "none") return null;
                 const r = el.getBoundingClientRect();
@@ -1244,27 +1248,39 @@ async function run() {
                   a.bottom > b.top
                 );
 
+              const dismissBtn = validationBanner.querySelector(".cms-error-card__dismiss");
+              const dockRect = rectOf(overlayDock);
               const fRect = rectOf(fulfillment);
               const hRect = rectOf(helpLink);
               const pRect = rectOf(publishControl);
+              const pBtnRect = rectOf(publishBtn);
               const bRect = rectOf(bannerStack);
               const vRect = rectOf(validationBanner);
+              const dRect = rectOf(dismissBtn);
 
               return {
+                dockView: overlayDock ? overlayDock.getAttribute("data-cms-view") : null,
                 bannerView: bannerStack.getAttribute("data-cms-view"),
+                dockPointerEvents: overlayDock
+                  ? window.getComputedStyle(overlayDock).pointerEvents
+                  : "",
                 controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
                 btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
+                dockRect,
                 fRect,
                 hRect,
                 pRect,
+                pBtnRect,
                 bRect,
                 vRect,
+                dRect,
                 fOverlapsH: overlaps(fRect, hRect),
                 fOverlapsP: overlaps(fRect, pRect),
                 fOverlapsB: overlaps(fRect, bRect),
                 hOverlapsP: overlaps(hRect, pRect),
                 hOverlapsB: overlaps(hRect, bRect),
                 pOverlapsB: overlaps(pRect, bRect),
+                bannerToPublishGap: pRect && bRect ? pRect.top - bRect.bottom : null,
                 bottomNavTop: vpHeight - 56
               };
             },
@@ -1272,14 +1288,18 @@ async function run() {
           );
 
           const label = `${vp.width}x${vp.height} ${vc.expectedView} publish=${mode}`;
-          if (check.bannerView !== vc.expectedView) {
+          if (check.dockView !== vc.expectedView || check.bannerView !== vc.expectedView) {
             throw new Error(
-              `[${label}] Expected .cms-banner-stack data-cms-view='${vc.expectedView}', got '${check.bannerView}'`
+              `[${label}] Expected dock/banner data-cms-view='${vc.expectedView}', got dock='${check.dockView}' banner='${check.bannerView}'`
             );
           }
-          if (check.controlPointerEvents !== "none" || check.btnPointerEvents !== "auto") {
+          if (
+            check.dockPointerEvents !== "none" ||
+            check.controlPointerEvents !== "none" ||
+            check.btnPointerEvents !== "auto"
+          ) {
             throw new Error(
-              `[${label}] Expected pointer-events none/auto on publish control/btn, got ${check.controlPointerEvents}/${check.btnPointerEvents}`
+              `[${label}] Expected pointer-events none/none/auto on dock/control/btn, got ${check.dockPointerEvents}/${check.controlPointerEvents}/${check.btnPointerEvents}`
             );
           }
           if (vc.expectFulfillmentVisible && !check.fRect) {
@@ -1291,6 +1311,18 @@ async function run() {
           if (!check.hRect) {
             throw new Error(`[${label}] Expected .admin-help-link to be visible`);
           }
+          for (const [ctrlName, ctrlRect] of [
+            ["#fulfillment-toggle", check.fRect],
+            ["#admin-help-link", check.hRect],
+            ["#publish-now-btn", mode !== "hidden" ? check.pBtnRect : null],
+            [".cms-error-card__dismiss", check.dRect]
+          ]) {
+            if (ctrlRect && (ctrlRect.width < 43.5 || ctrlRect.height < 43.5)) {
+              throw new Error(
+                `[${label}] Mobile tap target ${ctrlName} shrunk below 44x44px: ${ctrlRect.width.toFixed(1)}x${ctrlRect.height.toFixed(1)}`
+              );
+            }
+          }
           if (
             check.fOverlapsH ||
             check.fOverlapsP ||
@@ -1301,6 +1333,11 @@ async function run() {
           ) {
             throw new Error(
               `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
+            );
+          }
+          if (check.bannerToPublishGap !== null && check.bannerToPublishGap < 7.5) {
+            throw new Error(
+              `[${label}] Expected >=8px vertical gap between .cms-banner-stack and #publish-now-control, got ${check.bannerToPublishGap.toFixed(1)}px`
             );
           }
           if (vc.hasBottomNav) {
@@ -1326,13 +1363,106 @@ async function run() {
       }
     }
 
-    // Desktop editor specificity check: status visible must keep .cms-banner-stack at bottom: 58px
-    // and keep #admin-help-link visible as a compact bottom-left pill with zero overlap
+    // 8c. Mobile 375x812 multi-line publish error + BOTH validation banners + simulated visualViewport keyboard offset
+    await page.setViewport({ width: 375, height: 812 });
+    const mobileMultiLineAndKeyboard = await page.evaluate(() => {
+      window.location.hash = "#/collections/products/entries/sleep-salve";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+
+      const overlayDock = document.getElementById("cms-overlay-dock");
+      const helpLink = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const bannerStack = document.querySelector(".cms-banner-stack");
+      const claimsBanner = document.getElementById("cms-claims-banner");
+      const validationBanner = document.getElementById("cms-validation-banner");
+
+      publishControl.hidden = false;
+      publishStatus.hidden = false;
+      publishStatus.textContent =
+        "Site check stopped publishing: Sleep Salve has an invalid variant delta and a flagged wellness claim. Review both cards above, fix the fields, and tap Publish Now to retry.";
+      claimsBanner.hidden = false;
+      claimsBanner.innerHTML =
+        '<div class="cms-error-card__header"><p class="cms-error-card__title">Heads up on wording</p><button type="button" class="cms-error-card__dismiss">Dismiss</button></div>' +
+        '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">Avoid medical claims like "treats insomnia".</p></li></ul>';
+      validationBanner.hidden = false;
+      validationBanner.innerHTML =
+        '<div class="cms-error-card__header"><p class="cms-error-card__title">Check before saving</p><button type="button" class="cms-error-card__dismiss">Dismiss</button></div>' +
+        '<ul class="cms-error-card__list"><li class="cms-error-card__item"><p class="cms-error-card__msg">At least one option must have priceDelta = 0.</p></li></ul>';
+
+      const pRect = publishControl.getBoundingClientRect();
+      const bRect = bannerStack.getBoundingClientRect();
+      const hRect = helpLink.getBoundingClientRect();
+      const dockBefore = overlayDock.getBoundingClientRect();
+      const boxOverlaps = (a, b) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+      // Simulate on-screen keyboard shrinking visualViewport to 500px (312px keyboard)
+      const origDescriptor = Object.getOwnPropertyDescriptor(window, "visualViewport");
+      const listeners = {};
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: {
+          height: 500,
+          offsetTop: 0,
+          addEventListener: (ev, fn) => {
+            listeners[ev] = fn;
+          },
+          removeEventListener: (ev) => {
+            delete listeners[ev];
+          }
+        }
+      });
+      // Trigger the existing window resize fallback listener registered by initVisualViewportOffset()
+      window.dispatchEvent(new window.Event("resize"));
+      const keyboardOffsetCss = window
+        .getComputedStyle(document.documentElement)
+        .getPropertyValue("--cms-keyboard-offset")
+        .trim();
+      const dockAfter = overlayDock.getBoundingClientRect();
+      const helpAfter = helpLink.getBoundingClientRect();
+
+      // Restore original visualViewport and reset offset to 0px
+      if (origDescriptor) {
+        Object.defineProperty(window, "visualViewport", origDescriptor);
+      } else {
+        delete window.visualViewport;
+      }
+      window.dispatchEvent(new window.Event("resize"));
+      claimsBanner.hidden = true;
+
+      return {
+        gap: pRect.top - bRect.bottom,
+        overlaps:
+          boxOverlaps(pRect, bRect) || boxOverlaps(hRect, pRect) || boxOverlaps(hRect, bRect),
+        dockBeforeBottom: dockBefore.bottom,
+        dockAfterBottom: dockAfter.bottom,
+        dockAfterTop: dockAfter.top,
+        helpAfterBottom: helpAfter.bottom,
+        keyboardOffsetCss
+      };
+    });
+    if (
+      mobileMultiLineAndKeyboard.overlaps ||
+      mobileMultiLineAndKeyboard.gap < 7.5 ||
+      mobileMultiLineAndKeyboard.keyboardOffsetCss !== "312px" ||
+      mobileMultiLineAndKeyboard.dockAfterBottom >=
+        mobileMultiLineAndKeyboard.dockBeforeBottom - 250 ||
+      mobileMultiLineAndKeyboard.dockAfterTop < 0
+    ) {
+      throw new Error(
+        `Mobile 375x812 multi-line + keyboard offset check failed: ${JSON.stringify(mobileMultiLineAndKeyboard)}`
+      );
+    }
+
+    // Desktop editor dock check: status visible stacks .cms-banner-stack above #publish-now-control
+    // with >=8px vertical gap and keeps #admin-help-link visible bottom-left with zero overlap
     await page.setViewport({ width: 1280, height: 800 });
     const desktopEditor = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/sleep-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
+      const overlayDock = document.getElementById("cms-overlay-dock");
       const helpLink = document.getElementById("admin-help-link");
       const publishControl = document.getElementById("publish-now-control");
       const publishStatus = document.getElementById("publish-now-status");
@@ -1351,8 +1481,10 @@ async function run() {
       const boxOverlaps = (a, b) =>
         a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       return {
+        dockView: overlayDock ? overlayDock.getAttribute("data-cms-view") : null,
+        dockPointerEvents: overlayDock ? window.getComputedStyle(overlayDock).pointerEvents : "",
         bannerView: bannerStack.getAttribute("data-cms-view"),
-        bannerBottomCss: window.getComputedStyle(bannerStack).bottom,
+        bannerToPublishGap: pRect.top - bRect.bottom,
         helpDisplay: hStyle.display,
         helpHeight: hRect.height,
         helpLeft: hRect.left,
@@ -1361,19 +1493,19 @@ async function run() {
       };
     });
     if (
+      desktopEditor.dockView !== "editor" ||
+      desktopEditor.dockPointerEvents !== "none" ||
       desktopEditor.bannerView !== "editor" ||
-      desktopEditor.bannerBottomCss !== "58px" ||
+      desktopEditor.bannerToPublishGap < 7.5 ||
       desktopEditor.helpDisplay === "none" ||
       desktopEditor.helpHeight < 32 ||
       desktopEditor.helpLeft > 24 ||
       desktopEditor.overlaps
     ) {
-      throw new Error(
-        `Desktop editor banner specificity check failed: ${JSON.stringify(desktopEditor)}`
-      );
+      throw new Error(`Desktop editor dock check failed: ${JSON.stringify(desktopEditor)}`);
     }
     console.log(
-      "  ✓ Mobile overlay stacking (320x568, 375x812, 390x844) & desktop editor banner specificity verified"
+      "  ✓ Mobile unified dock (320x568, 375x812, 390x844), 44x44px tap targets, keyboard offset & desktop editor dock verified"
     );
 
     // 9. Zero unexpected console errors

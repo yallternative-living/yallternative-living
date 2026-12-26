@@ -915,6 +915,10 @@
       }
     });
     var publishView = resolvePublishNowViewState(location.hash);
+    var overlayDock = document.getElementById("cms-overlay-dock");
+    if (overlayDock && overlayDock.getAttribute("data-cms-view") !== publishView) {
+      overlayDock.setAttribute("data-cms-view", publishView);
+    }
     var publishControl = document.getElementById("publish-now-control");
     if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
       publishControl.setAttribute("data-cms-view", publishView);
@@ -923,6 +927,64 @@
     if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
       bannerStack.setAttribute("data-cms-view", publishView);
     }
+  }
+
+  /**
+   * Computes the non-negative virtual keyboard inset in CSS pixels from
+   * `window.visualViewport`, falling back to `0` on browsers without
+   * `window.visualViewport`.
+   */
+  function computeKeyboardOffset(win) {
+    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    if (!targetWin || !targetWin.visualViewport) return 0;
+    var vv = targetWin.visualViewport;
+    var layoutHeight = Number(targetWin.innerHeight);
+    var vvHeight = Number(vv.height);
+    var vvOffsetTop = Number(vv.offsetTop) || 0;
+    if (!isFinite(layoutHeight) || !isFinite(vvHeight)) return 0;
+    var rawOffset = layoutHeight - (vvHeight + vvOffsetTop);
+    if (!isFinite(rawOffset) || rawOffset <= 0) return 0;
+    return Math.round(rawOffset);
+  }
+
+  function syncKeyboardOffset(win, root) {
+    var targetRoot =
+      root || (typeof document !== "undefined" ? document.documentElement : null);
+    var offsetPx = computeKeyboardOffset(win);
+    if (targetRoot && targetRoot.style && typeof targetRoot.style.setProperty === "function") {
+      targetRoot.style.setProperty("--cms-keyboard-offset", offsetPx + "px");
+    }
+    return offsetPx;
+  }
+
+  function initVisualViewportOffset(win, root) {
+    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    var targetRoot =
+      root || (typeof document !== "undefined" ? document.documentElement : null);
+    syncKeyboardOffset(targetWin, targetRoot);
+    if (!targetWin) {
+      return function () {};
+    }
+    var handleViewportChange = function () {
+      syncKeyboardOffset(targetWin, targetRoot);
+    };
+    var vv = targetWin.visualViewport;
+    if (vv && typeof vv.addEventListener === "function") {
+      vv.addEventListener("resize", handleViewportChange);
+      vv.addEventListener("scroll", handleViewportChange);
+    }
+    if (typeof targetWin.addEventListener === "function") {
+      targetWin.addEventListener("resize", handleViewportChange);
+    }
+    return function cleanup() {
+      if (vv && typeof vv.removeEventListener === "function") {
+        vv.removeEventListener("resize", handleViewportChange);
+        vv.removeEventListener("scroll", handleViewportChange);
+      }
+      if (typeof targetWin.removeEventListener === "function") {
+        targetWin.removeEventListener("resize", handleViewportChange);
+      }
+    };
   }
 
   /* ========================================================================
@@ -4486,6 +4548,7 @@
     registerPostSaveLeaveHandler();
     loadValidationContext();
     syncFulfillmentLink();
+    initVisualViewportOffset();
     window.addEventListener("hashchange", syncFulfillmentLink);
     Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
       rename();
@@ -4536,6 +4599,9 @@
       resolveCmsViewState: resolveCmsViewState,
       resolvePublishNowViewState: resolvePublishNowViewState,
       syncFulfillmentLink: syncFulfillmentLink,
+      computeKeyboardOffset: computeKeyboardOffset,
+      syncKeyboardOffset: syncKeyboardOffset,
+      initVisualViewportOffset: initVisualViewportOffset,
       isEntryEditorRoute: isEntryEditorRoute,
       isProductEditorRoute: isProductEditorRoute,
       inspectProductVariantInputs: inspectProductVariantInputs,

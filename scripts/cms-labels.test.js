@@ -543,6 +543,34 @@ for (const tabBarHash of [
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
 assert(
+  /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*"/i.test(adminHtml),
+  "admin/index.html viewport meta tag must include viewport-fit=cover"
+);
+assert(
+  /<div\s+id="cms-overlay-dock"\s+class="cms-overlay-dock">[\s\S]*class="cms-banner-stack"[\s\S]*id="publish-now-control"[\s\S]*<\/div>/.test(
+    adminHtml
+  ),
+  "admin/index.html must unify .cms-banner-stack and #publish-now-control inside #cms-overlay-dock"
+);
+assert(
+  adminCss.includes(".cms-overlay-dock") &&
+    /\.cms-overlay-dock\s*\{[^}]*display\s*:\s*flex/i.test(adminCss) &&
+    /\.cms-overlay-dock\s*\{[^}]*flex-direction\s*:\s*column/i.test(adminCss) &&
+    /\.cms-overlay-dock\s*\{[^}]*pointer-events\s*:\s*none/i.test(adminCss),
+  "admin/admin.css must style .cms-overlay-dock as a flex-column container with pointer-events: none"
+);
+assert(
+  adminCss.includes("env(safe-area-inset-bottom") &&
+    adminCss.includes("env(safe-area-inset-left") &&
+    adminCss.includes("env(safe-area-inset-right") &&
+    adminCss.includes("var(--cms-keyboard-offset, 0px)"),
+  "admin/admin.css must apply safe-area insets and --cms-keyboard-offset to bottom overlays"
+);
+assert(
+  !/body:has\(#publish-now-control[^)]*\)[^{]*\.cms-banner-stack/i.test(adminCss),
+  "admin/admin.css must not hardcode body:has(#publish-now-control...) bottom offsets for .cms-banner-stack"
+);
+assert(
   adminCss.includes(
     'button[aria-controls][aria-label="Expand"]:not(.combobox button):not(.select button)'
   ),
@@ -900,8 +928,8 @@ assert(
 assert(
   adminCss.includes('.admin-help-link[data-cms-view="tab-bar"]') &&
     adminCss.includes('.publish-now-control[data-cms-view="tab-bar"]') &&
-    adminCss.includes('.cms-banner-stack[data-cms-view="tab-bar"]'),
-  "admin/admin.css must apply mobile tab-bar clearance rules to .admin-help-link, .publish-now-control, and .cms-banner-stack"
+    adminCss.includes('.cms-overlay-dock[data-cms-view="tab-bar"]'),
+  "admin/admin.css must apply mobile tab-bar clearance rules to .admin-help-link, .publish-now-control, and .cms-overlay-dock"
 );
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="collection-list"]'),
@@ -921,12 +949,28 @@ assert(
   "admin/admin.css must hide #publish-now-control only when [hidden] and keep it visible as a compact bar inside entry editors"
 );
 
-// 5b. Test syncFulfillmentLink() view-state syncing onto .cms-banner-stack
-const { syncFulfillmentLink } = cmsLabels;
+// 5b. Test syncFulfillmentLink() view-state syncing onto #cms-overlay-dock and .cms-banner-stack
+const { syncFulfillmentLink, computeKeyboardOffset, syncKeyboardOffset, initVisualViewportOffset } =
+  cmsLabels;
 assert.strictEqual(
   typeof syncFulfillmentLink,
   "function",
   "admin/cms-labels.js must export syncFulfillmentLink"
+);
+assert.strictEqual(
+  typeof computeKeyboardOffset,
+  "function",
+  "admin/cms-labels.js must export computeKeyboardOffset"
+);
+assert.strictEqual(
+  typeof syncKeyboardOffset,
+  "function",
+  "admin/cms-labels.js must export syncKeyboardOffset"
+);
+assert.strictEqual(
+  typeof initVisualViewportOffset,
+  "function",
+  "admin/cms-labels.js must export initVisualViewportOffset"
 );
 {
   const makeAttrEl = () => {
@@ -943,6 +987,7 @@ assert.strictEqual(
   try {
     const linkEl = makeAttrEl();
     const helpEl = makeAttrEl();
+    const dockEl = makeAttrEl();
     const publishEl = makeAttrEl();
     const bannerEl = makeAttrEl();
     let includeBanner = true;
@@ -954,7 +999,11 @@ assert.strictEqual(
         if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
         return null;
       },
-      getElementById: (id) => (id === "publish-now-control" ? publishEl : null)
+      getElementById: (id) => {
+        if (id === "cms-overlay-dock") return dockEl;
+        if (id === "publish-now-control") return publishEl;
+        return null;
+      }
     };
     global.location = { hash: "" };
 
@@ -1032,6 +1081,11 @@ assert.strictEqual(
         `syncFulfillmentLink(${tc.hash}) must set .admin-help-link data-cms-view='${tc.help}'`
       );
       assert.strictEqual(
+        dockEl.getAttribute("data-cms-view"),
+        tc.publish,
+        `syncFulfillmentLink(${tc.hash}) must set #cms-overlay-dock data-cms-view='${tc.publish}'`
+      );
+      assert.strictEqual(
         publishEl.getAttribute("data-cms-view"),
         tc.publish,
         `syncFulfillmentLink(${tc.hash}) must set #publish-now-control data-cms-view='${tc.publish}'`
@@ -1056,6 +1110,97 @@ assert.strictEqual(
     global.document = savedDocument;
     global.location = savedLocation;
   }
+}
+
+// 5c. Test visualViewport keyboard offset computation and listener lifecycle
+{
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812 }),
+    0,
+    "computeKeyboardOffset must fall back to 0 when visualViewport is absent"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 500, offsetTop: 0 } }),
+    312,
+    "computeKeyboardOffset must compute keyboard inset when visualViewport shrinks"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 500, offsetTop: 24 } }),
+    288,
+    "computeKeyboardOffset must account for visualViewport.offsetTop"
+  );
+  assert.strictEqual(
+    computeKeyboardOffset({ innerHeight: 812, visualViewport: { height: 840, offsetTop: 0 } }),
+    0,
+    "computeKeyboardOffset must clamp negative offsets to 0"
+  );
+
+  const props = {};
+  const mockRoot = {
+    style: {
+      setProperty: (k, v) => {
+        props[k] = v;
+      }
+    }
+  };
+  const vvListeners = {};
+  const winListeners = {};
+  const mockWin = {
+    innerHeight: 812,
+    visualViewport: {
+      height: 812,
+      offsetTop: 0,
+      addEventListener: (ev, fn) => {
+        vvListeners[ev] = fn;
+      },
+      removeEventListener: (ev) => {
+        delete vvListeners[ev];
+      }
+    },
+    addEventListener: (ev, fn) => {
+      winListeners[ev] = fn;
+    },
+    removeEventListener: (ev) => {
+      delete winListeners[ev];
+    }
+  };
+
+  const cleanup = initVisualViewportOffset(mockWin, mockRoot);
+  assert.strictEqual(
+    props["--cms-keyboard-offset"],
+    "0px",
+    "initVisualViewportOffset must initialize --cms-keyboard-offset to 0px"
+  );
+  assert.strictEqual(
+    typeof vvListeners.resize,
+    "function",
+    "initVisualViewportOffset must register visualViewport resize listener"
+  );
+  assert.strictEqual(
+    typeof vvListeners.scroll,
+    "function",
+    "initVisualViewportOffset must register visualViewport scroll listener"
+  );
+
+  mockWin.visualViewport.height = 512;
+  vvListeners.resize();
+  assert.strictEqual(
+    props["--cms-keyboard-offset"],
+    "300px",
+    "visualViewport resize must update --cms-keyboard-offset"
+  );
+
+  mockWin.visualViewport.offsetTop = 20;
+  vvListeners.scroll();
+  assert.strictEqual(
+    props["--cms-keyboard-offset"],
+    "280px",
+    "visualViewport scroll must update --cms-keyboard-offset"
+  );
+
+  cleanup();
+  assert.strictEqual(vvListeners.resize, undefined, "cleanup must remove visualViewport resize");
+  assert.strictEqual(vvListeners.scroll, undefined, "cleanup must remove visualViewport scroll");
 }
 
 // 6. Test Publish Now helpers & CMS tooltip application
@@ -2497,8 +2642,9 @@ assert(
 );
 const adminCssText = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 assert(
-  adminCssText.includes("#publish-now-status:not([hidden])"),
-  "admin/admin.css must clear #publish-now-status when stacking validation/claims banners"
+  adminCssText.includes(".cms-overlay-dock") &&
+    /\.cms-overlay-dock\s*\{[^}]*flex-direction\s*:\s*column/i.test(adminCssText),
+  "admin/admin.css must stack validation/claims banners above #publish-now-control inside .cms-overlay-dock"
 );
 console.log("✓ Newly exposed CMS fields and auto-publish allow-list verified");
 
