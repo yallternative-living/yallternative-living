@@ -2706,6 +2706,136 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "PDP Express Checkout validates staged promo via resolvePdpPromo (attaches when eligible, omits + notices when under minimum)",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const apiCalls = [];
+      const notices = [];
+      try {
+        global.fetch = async (url, init) => {
+          const body = JSON.parse((init && init.body) || "{}");
+          apiCalls.push({ url: String(url), body });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              amountCents: 2400,
+              shippingCents: 1000,
+              shippingRates: [{ id: "standard-shipping", displayName: "Standard", amount: 1000 }]
+            })
+          };
+        };
+        const fakeEl = {
+          on(ev, fn) {
+            listeners[ev] = fn;
+          },
+          mount() {},
+          unmount() {}
+        };
+        const fakeElements = {
+          create: () => fakeEl,
+          update() {},
+          submit: async () => ({})
+        };
+        global.window = {
+          Stripe: () => ({
+            elements: () => fakeElements,
+            confirmPayment: async () => ({})
+          }),
+          location: { origin: SITE, pathname: "/product.html" },
+          YL_CONTENT: { site: { checkoutApiUrl: SITE + "/api/checkout" } }
+        };
+        const mountEl = {
+          hidden: true,
+          innerHTML: "",
+          dataset: {},
+          classList: { toggle() {}, add() {}, remove() {} },
+          querySelector: () => null,
+          appendChild() {}
+        };
+        const buyNowBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemId: "beard-salve", itemPrice: "14.00", itemQuantity: "1" },
+          getAttribute: (k) =>
+            k === "data-item-price" ? "14.00" : k === "data-item-id" ? "beard-salve" : null
+        };
+        global.document = {
+          documentElement: { getAttribute: () => "dark" },
+          querySelector: () => null,
+          getElementById: (id) =>
+            id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyNowBtn : null
+        };
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        let promoMode = "under-min";
+        await freshClient.syncPdp({
+          pk: "pk_test_pdp_promo",
+          mountEl,
+          buyNowBtn,
+          fallbackEl: { hidden: true },
+          readBuyNowItem: () => ({ id: "beard-salve", qty: 1 }),
+          buildBuyNowPayload: (it, opts) => ({
+            items: [{ id: it.id, qty: it.qty }],
+            ...(opts && opts.discountCode ? { discountCode: opts.discountCode } : {})
+          }),
+          resolvePdpPromo: async () =>
+            promoMode === "eligible"
+              ? { discountCode: "BDAY5", notice: "" }
+              : {
+                  discountCode: "",
+                  notice: "BDAY5 needs a $20 minimum — continuing without it."
+                },
+          onNotice: (msg) => notices.push(msg)
+        });
+
+        // 1. Under minimum: quote omits discountCode and calls onNotice
+        await new Promise((done, fail) => {
+          listeners.shippingaddresschange({
+            address: { country: "US", state: "SC", postal_code: "29356" },
+            resolve: () => done(),
+            reject: () => fail(new Error("unexpected reject"))
+          });
+        });
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          undefined,
+          "under-minimum express quote omits discountCode"
+        );
+        assert.ok(
+          notices.some((m) => m.includes("$20 minimum")),
+          "under-minimum express quote reports inline notice"
+        );
+
+        // 2. Eligible: quote attaches validated discountCode
+        promoMode = "eligible";
+        apiCalls.length = 0;
+        await new Promise((done, fail) => {
+          listeners.shippingaddresschange({
+            address: { country: "US", state: "SC", postal_code: "29356" },
+            resolve: () => done(),
+            reject: () => fail(new Error("unexpected reject"))
+          });
+        });
+        assert.strictEqual(
+          apiCalls[0].body.discountCode,
+          "BDAY5",
+          "eligible express quote attaches validated discountCode"
+        );
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }
