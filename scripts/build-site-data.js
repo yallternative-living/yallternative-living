@@ -8942,9 +8942,88 @@ function renderRitualSectionHtml(
     return "";
   }
 
-  let totalBundlePrice = typeof product.price === "number" ? product.price : 0;
+  function defaultRitualOption(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return null;
+    }
+    return (
+      p.variants.options.find(function (o) {
+        return o && !o.soldOut;
+      }) || null
+    );
+  }
+
+  function ritualEffectivePrice(p) {
+    const base = typeof p.price === "number" ? p.price : 0;
+    const def = defaultRitualOption(p);
+    const delta = def && Number.isFinite(Number(def.priceDelta)) ? Number(def.priceDelta) : 0;
+    return Math.max(0, base + delta);
+  }
+
+  function renderRitualVariantHtml(p) {
+    if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+      return "";
+    }
+    const vName = p.variants.name || "Option";
+    const selectId = "ritual-variant-" + p.id;
+    let firstSelected = false;
+    const optionsHtml = p.variants.options
+      .map(function (o) {
+        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
+        const deltaSuffix =
+          delta > 0
+            ? " (+" + formatMoney(delta) + ")"
+            : delta < 0
+              ? " (-" + formatMoney(Math.abs(delta)) + ")"
+              : "";
+        let stateAttrs = "";
+        let soldOutSuffix = "";
+        if (o.soldOut) {
+          stateAttrs = " disabled";
+          soldOutSuffix = " \u2014 sold out";
+        } else if (!firstSelected) {
+          firstSelected = true;
+          stateAttrs = " selected";
+        }
+        return (
+          '              <option value="' +
+          escapeHtml(o.label) +
+          '" data-delta="' +
+          delta +
+          '"' +
+          stateAttrs +
+          ">" +
+          escapeHtml(o.label + deltaSuffix + soldOutSuffix) +
+          "</option>"
+        );
+      })
+      .join("\n");
+
+    return (
+      '          <div class="pdp-ritual-variant-wrap">\n' +
+      '            <label class="pdp-ritual-variant-label" for="' +
+      escapeHtml(selectId) +
+      '">' +
+      escapeHtml(vName) +
+      "</label>\n" +
+      '            <select class="pdp-ritual-variant-select" id="' +
+      escapeHtml(selectId) +
+      '" name="ritual_variant_' +
+      escapeHtml(p.id) +
+      '" data-product-id="' +
+      escapeHtml(p.id) +
+      '">\n' +
+      optionsHtml +
+      "\n" +
+      "            </select>\n" +
+      "          </div>\n"
+    );
+  }
+
+  const mainPrice = ritualEffectivePrice(product);
+  let totalBundlePrice = mainPrice;
   pairedProducts.forEach(function (p) {
-    totalBundlePrice += typeof p.price === "number" ? p.price : 0;
+    totalBundlePrice += ritualEffectivePrice(p);
   });
 
   const formattedTotal = formatMoney(totalBundlePrice);
@@ -8961,26 +9040,17 @@ function renderRitualSectionHtml(
 
   // Main product (checked by default, disabled checkbox)
   itemsHtml +=
-    '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-    escapeHtml(product.id) +
-    '" data-product-id="' +
+    '        <div class="pdp-ritual-item is-checked" data-product-id="' +
     escapeHtml(product.id) +
     '">\n' +
-    '          <input type="checkbox" id="ritual-item-' +
-    escapeHtml(product.id) +
-    '" name="ritual_item_' +
-    escapeHtml(product.id) +
-    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-    escapeHtml(product.name) +
-    ' (Current product)" data-price="' +
-    (typeof product.price === "number" ? product.price.toFixed(2) : "0.00") +
-    '">\n' +
-    '          <div class="pdp-ritual-item-thumb">\n' +
+    '          <div class="pdp-ritual-item-body">\n' +
+    '            <div class="pdp-ritual-item-head">\n' +
+    '              <div class="pdp-ritual-item-thumb">\n' +
     /* 54px thumb over the manifest's 480w variant, not the 1400px original
        (live audit 2026-09-02, H-2 -- the bare <img> here and the sticky-bar
        one were the whole reason every product page fetched a full-size JPEG
        it never displayed). */
-    "            " +
+    "                " +
     pictureFromManifest(String(product.image), manifest, {
       alt: "",
       width: 54,
@@ -8989,39 +9059,43 @@ function renderRitualSectionHtml(
       sizes: "54px"
     }) +
     "\n" +
-    "          </div>\n" +
-    '          <div class="pdp-ritual-item-details">\n' +
-    '            <span class="pdp-ritual-item-tag">This Item</span>\n' +
-    '            <span class="pdp-ritual-item-name">' +
+    "              </div>\n" +
+    '              <input type="checkbox" id="ritual-item-' +
+    escapeHtml(product.id) +
+    '" name="ritual_item_' +
+    escapeHtml(product.id) +
+    '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
+    escapeHtml(product.name) +
+    ' (Current product)" data-price="' +
+    mainPrice.toFixed(2) +
+    '">\n' +
+    "            </div>\n" +
+    '            <div class="pdp-ritual-item-details">\n' +
+    '              <span class="pdp-ritual-item-tag">This Item</span>\n' +
+    '              <span class="pdp-ritual-item-name">' +
     escapeHtml(product.name) +
     "</span>\n" +
-    '            <span class="pdp-ritual-item-price">' +
-    formatMoney(product.price) +
+    '              <span class="pdp-ritual-item-price">' +
+    formatMoney(mainPrice) +
     "</span>\n" +
+    "            </div>\n" +
     "          </div>\n" +
-    "        </label>\n";
+    renderRitualVariantHtml(product) +
+    "        </div>\n";
 
   // Paired products
   pairedProducts.forEach(function (paired, idx) {
     const pairedCatLabel = catMap[paired.category] || paired.category || "Pairing";
+    const pairedPrice = ritualEffectivePrice(paired);
     itemsHtml +=
       '        <span class="pdp-ritual-plus" aria-hidden="true">+</span>\n' +
-      '        <label class="pdp-ritual-item is-checked" for="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" data-product-id="' +
+      '        <div class="pdp-ritual-item is-checked" data-product-id="' +
       escapeHtml(paired.id) +
       '">\n' +
-      '          <input type="checkbox" id="ritual-item-' +
-      escapeHtml(paired.id) +
-      '" name="ritual_item_' +
-      escapeHtml(paired.id) +
-      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-      escapeHtml(paired.name) +
-      '" data-price="' +
-      (typeof paired.price === "number" ? paired.price.toFixed(2) : "0.00") +
-      '">\n' +
-      '          <div class="pdp-ritual-item-thumb">\n' +
-      "            " +
+      '          <div class="pdp-ritual-item-body">\n' +
+      '            <div class="pdp-ritual-item-head">\n' +
+      '              <div class="pdp-ritual-item-thumb">\n' +
+      "                " +
       pictureFromManifest(String(paired.image), manifest, {
         alt: "",
         width: 54,
@@ -9030,31 +9104,43 @@ function renderRitualSectionHtml(
         sizes: "54px"
       }) +
       "\n" +
-      "          </div>\n" +
-      '          <div class="pdp-ritual-item-details">\n' +
+      "              </div>\n" +
+      '              <input type="checkbox" id="ritual-item-' +
+      escapeHtml(paired.id) +
+      '" name="ritual_item_' +
+      escapeHtml(paired.id) +
+      '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
+      escapeHtml(paired.name) +
+      '" data-price="' +
+      pairedPrice.toFixed(2) +
+      '">\n' +
+      "            </div>\n" +
+      '            <div class="pdp-ritual-item-details">\n' +
       /* "Step 2: Body & Skin" -- the step number varies per product, so this
          needs its own template even though {category} (pairedCatLabel) is
          ALSO an ordinary dictionary phrase and gets translated on its own
          merits: renderTemplate() in translator.js runs every substituted var
          back through the normal phrase lookup, so the category comes back
          translated for free. */
-      '            <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
+      '              <span class="pdp-ritual-item-tag" data-i18n-tpl="tpl.ritualStepTag" data-i18n-vars="' +
       i18nVarsAttr({ n: idx + 2, category: pairedCatLabel }) +
       '">Step ' +
       (idx + 2) +
       ": " +
       escapeHtml(pairedCatLabel) +
       "</span>\n" +
-      '            <a href="' +
+      '              <a href="' +
       escapeHtml(paired.id) +
       '.html" class="pdp-ritual-item-name">' +
       escapeHtml(paired.name) +
       "</a>\n" +
-      '            <span class="pdp-ritual-item-price">' +
-      formatMoney(paired.price) +
+      '              <span class="pdp-ritual-item-price">' +
+      formatMoney(pairedPrice) +
       "</span>\n" +
+      "            </div>\n" +
       "          </div>\n" +
-      "        </label>\n";
+      renderRitualVariantHtml(paired) +
+      "        </div>\n";
   });
 
   const unlocksFreeShipping = totalBundlePrice >= 40;

@@ -14979,9 +14979,112 @@
       });
     if (!pairedItems.length) return "";
 
-    var total = typeof product.price === "number" ? product.price : 0;
-    pairedItems.forEach(function (it) {
-      total += typeof it.price === "number" ? it.price : 0;
+    function resolveModalOption(p, preferredLabel) {
+      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+        return null;
+      }
+      if (preferredLabel) {
+        var match = p.variants.options.find(function (o) {
+          return o && o.label === preferredLabel && !o.soldOut;
+        });
+        if (match) return match;
+      }
+      return (
+        p.variants.options.find(function (o) {
+          return o && !o.soldOut;
+        }) || null
+      );
+    }
+
+    function modalRitualVariantHtml(p, preferredLabel) {
+      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
+        return "";
+      }
+      var vName = p.variants.name || "Option";
+      var chosen = resolveModalOption(p, preferredLabel);
+      var chosenLabel = chosen ? chosen.label : null;
+      var optionsHtml = p.variants.options
+        .map(function (o) {
+          var delta = Number(o.priceDelta) || 0;
+          var deltaSuffix =
+            delta > 0
+              ? " (+" + formatMoney(delta) + ")"
+              : delta < 0
+                ? " (-" + formatMoney(Math.abs(delta)) + ")"
+                : "";
+          var stateAttrs = o.soldOut
+            ? " disabled"
+            : chosenLabel && o.label === chosenLabel
+              ? " selected"
+              : "";
+          var soldOutSuffix = o.soldOut ? " \u2014 sold out" : "";
+          return (
+            '<option value="' +
+            attrEsc(o.label) +
+            '" data-delta="' +
+            delta +
+            '"' +
+            stateAttrs +
+            ">" +
+            attrEsc(o.label + deltaSuffix + soldOutSuffix) +
+            "</option>"
+          );
+        })
+        .join("");
+
+      /* Enclosing <label> names the <select> without needing an id or for
+         attribute, preserving the zero-duplicate-ID invariant in the modal. */
+      return (
+        '<label class="pdp-ritual-variant-wrap">' +
+        '<span class="pdp-ritual-variant-label">' +
+        attrEsc(vName) +
+        "</span>" +
+        '<select class="pdp-ritual-variant-select" name="ritual_variant_' +
+        attrEsc(p.id) +
+        '" data-product-id="' +
+        attrEsc(p.id) +
+        '">' +
+        optionsHtml +
+        "</select>" +
+        "</label>"
+      );
+    }
+
+    var preferredMainLabel = null;
+    if (
+      typeof document !== "undefined" &&
+      document.body &&
+      document.body.classList &&
+      document.body.classList.contains("pdp-page")
+    ) {
+      var pageRitual = byId("pdpRitualSection");
+      var pageThisCb = pageRitual
+        ? pageRitual.querySelector(".pdp-ritual-checkbox[disabled]")
+        : null;
+      var pageThisRow =
+        pageThisCb && pageThisCb.closest ? pageThisCb.closest(".pdp-ritual-item") : null;
+      var pagePid = pageThisRow ? pageThisRow.getAttribute("data-product-id") : null;
+      if (pagePid === product.id) {
+        var pdpRadio = qs('.pdp-variant-group input[type="radio"]:checked');
+        if (pdpRadio && pdpRadio.value) preferredMainLabel = pdpRadio.value;
+      }
+    }
+
+    var mainOpt = resolveModalOption(product, preferredMainLabel);
+    var mainPrice = Math.max(
+      0,
+      (typeof product.price === "number" ? product.price : 0) +
+        (mainOpt ? Number(mainOpt.priceDelta) || 0 : 0)
+    );
+    var total = mainPrice;
+    var pairedPrices = pairedItems.map(function (it) {
+      var opt = resolveModalOption(it, null);
+      var pr = Math.max(
+        0,
+        (typeof it.price === "number" ? it.price : 0) + (opt ? Number(opt.priceDelta) || 0 : 0)
+      );
+      total += pr;
+      return pr;
     });
 
     var allIds = [product.id]
@@ -14998,20 +15101,16 @@
        the copies duplicated every id, and a lightbox label's `for` resolved
        to the FIRST match -- the hidden page checkbox -- so tapping an item in
        the lightbox toggled the page's box and left the lightbox total wrong
-       (red team, 2026-10-09). Each <input> sits inside its <label>, which
-       labels it without an id, and initPdpRitualSection() finds the total,
-       badge and button by class within the section it is given. */
+       (red team, 2026-10-09). Outer tiles are <div> containers so tapping
+       the inline <select> never toggles the checkbox, each checkbox carries
+       its own aria-label, each variant <select> is wrapped in its own <label>,
+       and initPdpRitualSection() finds controls by class within the section. */
     var itemsHtml =
-      '<label class="pdp-ritual-item is-checked" data-product-id="' +
+      '<div class="pdp-ritual-item is-checked" data-product-id="' +
       attrEsc(product.id) +
       '">' +
-      '<input type="checkbox" name="ritual_item_' +
-      attrEsc(product.id) +
-      '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-      attrEsc(product.name) +
-      ' (Current product)" data-price="' +
-      (typeof product.price === "number" ? product.price.toFixed(2) : "0.00") +
-      '">' +
+      '<div class="pdp-ritual-item-body">' +
+      '<div class="pdp-ritual-item-head">' +
       '<div class="pdp-ritual-item-thumb">' +
       /* Through the manifest, like every other photo on the site. A bare
          <img> here pointed at the 1400px original to paint a 44px square
@@ -15025,30 +15124,36 @@
         loading: "lazy"
       }) +
       "</div>" +
+      '<input type="checkbox" name="ritual_item_' +
+      attrEsc(product.id) +
+      '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
+      attrEsc(product.name) +
+      ' (Current product)" data-price="' +
+      mainPrice.toFixed(2) +
+      '">' +
+      "</div>" +
       '<div class="pdp-ritual-item-details">' +
       '<span class="pdp-ritual-item-tag">This Item</span>' +
       '<span class="pdp-ritual-item-name">' +
       attrEsc(product.name) +
       "</span>" +
       '<span class="pdp-ritual-item-price">' +
-      formatMoney(product.price) +
+      formatMoney(mainPrice) +
       "</span>" +
       "</div>" +
-      "</label>";
+      "</div>" +
+      modalRitualVariantHtml(product, preferredMainLabel) +
+      "</div>";
 
     pairedItems.forEach(function (p, idx) {
+      var pPrice = pairedPrices[idx];
       itemsHtml +=
         '<span class="pdp-ritual-plus" aria-hidden="true">+</span>' +
-        '<label class="pdp-ritual-item is-checked" data-product-id="' +
+        '<div class="pdp-ritual-item is-checked" data-product-id="' +
         attrEsc(p.id) +
         '">' +
-        '<input type="checkbox" name="ritual_item_' +
-        attrEsc(p.id) +
-        '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-        attrEsc(p.name) +
-        '" data-price="' +
-        (typeof p.price === "number" ? p.price.toFixed(2) : "0.00") +
-        '">' +
+        '<div class="pdp-ritual-item-body">' +
+        '<div class="pdp-ritual-item-head">' +
         '<div class="pdp-ritual-item-thumb">' +
         pictureHTML(p, {
           single: true,
@@ -15058,6 +15163,14 @@
           loading: "lazy"
         }) +
         "</div>" +
+        '<input type="checkbox" name="ritual_item_' +
+        attrEsc(p.id) +
+        '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
+        attrEsc(p.name) +
+        '" data-price="' +
+        pPrice.toFixed(2) +
+        '">' +
+        "</div>" +
         '<div class="pdp-ritual-item-details">' +
         '<span class="pdp-ritual-item-tag">Pairing ' +
         (idx + 1) +
@@ -15066,10 +15179,12 @@
         attrEsc(p.name) +
         "</span>" +
         '<span class="pdp-ritual-item-price">' +
-        formatMoney(p.price) +
+        formatMoney(pPrice) +
         "</span>" +
         "</div>" +
-        "</label>";
+        "</div>" +
+        modalRitualVariantHtml(p, null) +
+        "</div>";
     });
 
     var rawModalShip =
@@ -15133,12 +15248,10 @@
   /**
    * Initializes PDP and modal ritual sections, dynamic bundle pricing, and 1-click add to cart.
    */
-  /* A cart line for a ritual/cross-sell add. Products sold only as a
-     variant (size, scent, blend) used to land with no variant at all and the
-     Worker refused the whole checkout ("Product not purchasable"). The line
-     now carries the option the shopper is looking at (the checked radio on
-     the product's own page) or, for a partner, its first available option at
-     the base price -- the same default the product page pre-selects. */
+  /* A cart line for a ritual/cross-sell add. Reads the tile's inline variant
+     <select> first so shoppers confirm sizes, scents, or blends directly inside
+     the ritual card; falls back to the checked PDP variant radio on the
+     product's own page, or the first in-stock option. */
   function ritualCartLine(product, section) {
     var line = {
       id: product.id,
@@ -15154,15 +15267,34 @@
     var variants = product.variants;
     if (!variants || !Array.isArray(variants.options) || !variants.options.length) return line;
     var chosen = null;
-    var thisItem = section ? section.querySelector(".pdp-ritual-checkbox[disabled]") : null;
-    var thisRow = thisItem && thisItem.closest ? thisItem.closest(".pdp-ritual-item") : null;
-    var current = thisRow ? thisRow.getAttribute("data-product-id") : null;
-    var radio = qs('.pdp-variant-group input[type="radio"]:checked');
-    if (radio && document.body.classList.contains("pdp-page") && current === product.id) {
-      var radioLabel = radio.value;
+    var tileRow = null;
+    if (section && typeof section.querySelectorAll === "function") {
+      var rows = section.querySelectorAll(".pdp-ritual-item");
+      for (var ri = 0; ri < rows.length; ri++) {
+        if (rows[ri].getAttribute("data-product-id") === product.id) {
+          tileRow = rows[ri];
+          break;
+        }
+      }
+    }
+    var inlineSelect = tileRow ? tileRow.querySelector(".pdp-ritual-variant-select") : null;
+    if (inlineSelect && inlineSelect.value) {
+      var selectLabel = inlineSelect.value;
       chosen = variants.options.find(function (o) {
-        return o && o.label === radioLabel;
+        return o && o.label === selectLabel && !o.soldOut;
       });
+    }
+    if (!chosen) {
+      var thisItem = section ? section.querySelector(".pdp-ritual-checkbox[disabled]") : null;
+      var thisRow = thisItem && thisItem.closest ? thisItem.closest(".pdp-ritual-item") : null;
+      var current = thisRow ? thisRow.getAttribute("data-product-id") : null;
+      var radio = qs('.pdp-variant-group input[type="radio"]:checked');
+      if (radio && document.body.classList.contains("pdp-page") && current === product.id) {
+        var radioLabel = radio.value;
+        chosen = variants.options.find(function (o) {
+          return o && o.label === radioLabel && !o.soldOut;
+        });
+      }
     }
     if (!chosen) {
       chosen = variants.options.find(function (o) {
@@ -15188,6 +15320,7 @@
     if (!section) return;
 
     var checkboxes = section.querySelectorAll(".pdp-ritual-checkbox");
+    var variantSelects = section.querySelectorAll(".pdp-ritual-variant-select");
     var totalPriceEl =
       section.querySelector("#pdpRitualTotalPrice") ||
       section.querySelector(".pdp-ritual-total-price");
@@ -15197,6 +15330,18 @@
     var shippingBadge =
       section.querySelector("#pdpRitualShippingBadge") ||
       section.querySelector(".pdp-ritual-shipping-badge");
+
+    function syncThisItemSelectFromPdp() {
+      if (containerEl || !document.body.classList.contains("pdp-page")) return;
+      var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
+      var thisRow = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
+      var thisSelect = thisRow ? thisRow.querySelector(".pdp-ritual-variant-select") : null;
+      if (!thisSelect) return;
+      var radio = qs('.pdp-variant-group input[type="radio"]:checked');
+      if (radio && radio.value && thisSelect.value !== radio.value) {
+        thisSelect.value = radio.value;
+      }
+    }
 
     /* Prices come from the line Add All would put in the cart, so the size on
        screen is the size in the total: the block quoted $30 and added $38
@@ -15232,17 +15377,20 @@
     function updateTotals() {
       var sum = 0;
       var count = 0;
+      syncThisItemSelectFromPdp();
       priceItems();
       var totalAvailable = checkboxes.length;
       checkboxes.forEach(function (cb) {
+        var tile = cb.closest(".pdp-ritual-item");
+        var tileSelect = tile ? tile.querySelector(".pdp-ritual-variant-select") : null;
         if (cb.checked) {
           sum += parseFloat(cb.getAttribute("data-price")) || 0;
           count++;
-          var label = cb.closest(".pdp-ritual-item");
-          if (label) label.classList.add("is-checked");
+          if (tile) tile.classList.add("is-checked");
+          if (tileSelect) tileSelect.disabled = false;
         } else {
-          var labelUnchecked = cb.closest(".pdp-ritual-item");
-          if (labelUnchecked) labelUnchecked.classList.remove("is-checked");
+          if (tile) tile.classList.remove("is-checked");
+          if (tileSelect) tileSelect.disabled = true;
         }
       });
 
@@ -15302,6 +15450,32 @@
 
     checkboxes.forEach(function (cb) {
       cb.addEventListener("change", updateTotals);
+    });
+
+    variantSelects.forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var row = sel.closest ? sel.closest(".pdp-ritual-item") : null;
+        var isThisItem = Boolean(row && row.querySelector(".pdp-ritual-checkbox[disabled]"));
+        if (isThisItem && !containerEl && document.body.classList.contains("pdp-page")) {
+          var radios = qsa('.pdp-variant-group input[type="radio"]');
+          for (var i = 0; i < radios.length; i++) {
+            if (radios[i].value === sel.value) {
+              if (!radios[i].checked) {
+                radios[i].checked = true;
+                radios[i].dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              return;
+            }
+          }
+          var mainSelect = qs(".pdp-details .variant-select");
+          if (mainSelect && mainSelect.value !== sel.value) {
+            mainSelect.value = sel.value;
+            mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+          }
+        }
+        updateTotals();
+      });
     });
 
     /* The page's own block follows the size picker, the sticky bar's picker
