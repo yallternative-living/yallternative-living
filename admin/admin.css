@@ -1170,6 +1170,25 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-error-ink);
   font-size: 13px;
   font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.fulfillment-workspace .card-error[hidden] {
+  display: none;
+}
+
+.fulfillment-workspace .fulfillment-inline-error-text {
+  flex: 1 1 200px;
+}
+
+.fulfillment-workspace .fulfillment-inline-recovery-btn {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  flex-shrink: 0;
 }
 
 .fulfillment-workspace .empty-state {
@@ -1531,6 +1550,14 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .inventory-row-feedback--error {
   color: var(--fw-error-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.fulfillment-workspace .inventory-row-feedback[hidden] {
+  display: none;
 }
 
 /* Printable Packing Slip (hidden on screen, sole content when printing) */
