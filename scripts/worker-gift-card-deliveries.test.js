@@ -1,0 +1,707 @@
+/**
+ * @fileoverview Unit and end-to-end Worker tests for D1 scheduled gift card
+ * delivery and self-serve order resend:
+ *   - Date parsing & 9:00 AM America/New_York normalization (EST/EDT)
+ *   - POST /api/checkout gift_card_N_deliver_on metadata (future-only + validation)
+ *   - POST /api/stripe-webhook immediate vs scheduled issuance + D1 recording
+ *   - Hourly cron runScheduledGiftCardDeliveries (idempotency, suppression bypass, retries)
+ *   - GET /api/orders per-card giftCardDeliveries metadata (never leaks codes)
+ *   - POST /api/orders/gift-card-resend (auth, send-now, resend, cooldown, 5-resend cap)
+ *
+ * Run: node scripts/worker-gift-card-deliveries.test.js
+ */
+
+const nodeCrypto = require("crypto");
+const { DatabaseSync } = require("node:sqlite");
+const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition, label) {
+  if (condition) {
+    passed++;
+  } else {
+    failed++;
+    console.error(`  ✗ ${label}`);
+  }
+}
+
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) {
+    passed++;
+  } else {
+    failed++;
+    console.error(`  ✗ ${label}\n      expected ${e}\n      got      ${a}`);
+  }
+}
+
+const WEBHOOK_SECRET = "whsec_gift_delivery_suite";
+const SIGNING_SECRET = "gift-delivery-signing-secret";
+const SITE = "https://yallternativeliving.com";
+
+const mockCatalog = {
+  products: [
+    {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "gift-cards",
+      price: 10,
+      inStock: true
+    }
+  ],
+  bundles: [],
+  sales: [],
+  shop: { freeShippingThreshold: 40 }
+};
+
+let ipSeq = 1;
+function freshIp() {
+  ipSeq += 1;
+  return `203.0.113.${ipSeq % 250}`;
+}
+
+async function makeEnv(overrides = {}) {
+  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  resetSchemaMemo();
+  const db = makeD1(new DatabaseSync(":memory:"));
+  await applyMigrations(db);
+  return {
+    SITE_ORIGIN: SITE,
+    STRIPE_SECRET_KEY: "sk_test_gc",
+    STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    RESEND_API_KEY: "re_test_gc",
+    MAGIC_LINK_SECRET: SIGNING_SECRET,
+    ORDER_NOTIFY_EMAIL: "owner@yallternativeliving.com",
+    STATE_DB: db,
+    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
+    ...overrides
+  };
+}
+
+function signWebhookPayload(payloadStr, secret) {
+  const t = Math.floor(Date.now() / 1000);
+  const sig = nodeCrypto
+    .createHmac("sha256", secret)
+    .update(`${t}.${payloadStr}`, "utf8")
+    .digest("hex");
+  return `t=${t},v1=${sig}`;
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
+function futureIsoDate(daysAhead) {
+  const d = new Date(Date.now() + daysAhead * 86400 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+async function withMockFetch(handlers, fn) {
+  const orig = global.fetch;
+  const sentEmails = [];
+  const stripeSessions = [];
+  global.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes("/assets/data/products.json")) {
+      return jsonResponse(mockCatalog);
+    }
+    if (u.includes("/assets/data/content.json")) {
+      return jsonResponse({
+        site: { enableOrderHistory: true },
+        automations: { giftCardRecipientNote: "Enjoy your handmade goods!" }
+      });
+    }
+    if (u.includes("/assets/data/events.json")) {
+      return jsonResponse({ upcoming: [] });
+    }
+    if (u.includes("api.stripe.com/v1/checkout/sessions") && u.includes("/line_items")) {
+      return jsonResponse({
+        data: [
+          {
+            id: "li_gc_1",
+            description: "Digital Gift Card ($50.00)",
+            quantity: 1,
+            amount_subtotal: 5000,
+            amount_total: 5000,
+            price: {
+              unit_amount: 5000,
+              product: {
+                id: "prod_gc",
+                metadata: { yl_product_id: "yallternative-gift-card", yl_kind: "gift-card" }
+              }
+            }
+          }
+        ]
+      });
+    }
+    if (u.includes("api.stripe.com/v1/checkout/sessions") && init.method === "POST") {
+      const params = new URLSearchParams(String(init.body || ""));
+      stripeSessions.push(params);
+      return jsonResponse({ id: "cs_test_created", url: "https://checkout.stripe.com/c/test" });
+    }
+    if (u.includes("api.stripe.com/v1/tax/settings")) {
+      return jsonResponse({ status: "inactive" }, 404);
+    }
+    if (u.includes("api.resend.com/emails")) {
+      const body = JSON.parse(String(init.body || "{}"));
+      const idempotencyKey =
+        (init.headers && (init.headers["Idempotency-Key"] || init.headers["idempotency-key"])) ||
+        "";
+      sentEmails.push({ body, idempotencyKey });
+      if (typeof handlers.onResend === "function") {
+        return handlers.onResend(body, idempotencyKey, sentEmails.length);
+      }
+      return jsonResponse({ id: `em_${sentEmails.length}` }, 200);
+    }
+    return jsonResponse({}, 404);
+  };
+  try {
+    return await fn({ sentEmails, stripeSessions });
+  } finally {
+    global.fetch = orig;
+  }
+}
+
+async function testDateParsingAndValidation() {
+  console.log("\n1. Date parsing & 9:00 AM America/New_York normalization");
+  const { parseGiftCardDeliverOn, validateGiftCardDeliverOn, giftCardUnitsFrom } =
+    await import("../workers/routes/gift-cards.js");
+
+  const winter = parseGiftCardDeliverOn("2027-01-15");
+  eq(winter.deliverOn, "2027-01-15", "winter date keeps canonical ISO string");
+  eq(
+    new Date(winter.deliverAtMs).toISOString(),
+    "2027-01-15T14:00:00.000Z",
+    "winter date (EST, UTC-5) normalizes to 9:00 AM ET = 14:00 UTC"
+  );
+
+  const summer = parseGiftCardDeliverOn("2027-07-15");
+  eq(
+    new Date(summer.deliverAtMs).toISOString(),
+    "2027-07-15T13:00:00.000Z",
+    "summer date (EDT, UTC-4) normalizes to 9:00 AM ET = 13:00 UTC"
+  );
+
+  eq(parseGiftCardDeliverOn(""), null, "blank date returns null");
+  eq(parseGiftCardDeliverOn("2027-02-30"), null, "impossible calendar date returns null");
+  eq(parseGiftCardDeliverOn("07/15/2027"), null, "non-ISO format returns null");
+
+  const refNow = Date.parse("2027-01-10T16:00:00.000Z"); // 11:00 AM EST on 2027-01-10
+  eq(validateGiftCardDeliverOn("", refNow), null, "blank date validates as null (immediate)");
+  eq(
+    validateGiftCardDeliverOn("2027-01-09", refNow).valid,
+    false,
+    "yesterday in NY is rejected as past"
+  );
+  const todayAfterNine = validateGiftCardDeliverOn("2027-01-10", refNow);
+  eq(todayAfterNine.valid, true, "today is valid");
+  eq(todayAfterNine.isFuture, false, "today after 9:00 AM ET is not future (sends immediately)");
+
+  const okFuture = validateGiftCardDeliverOn("2027-02-14", refNow);
+  eq(okFuture.valid, true, "future date within 365 days is valid");
+  eq(okFuture.isFuture, true, "future date is marked isFuture=true");
+
+  const at365 = validateGiftCardDeliverOn("2028-01-10", refNow);
+  eq(at365.valid, true, "date exactly 365 days ahead is valid");
+
+  const past365 = validateGiftCardDeliverOn("2028-01-11", refNow);
+  eq(past365.valid, false, "date 366 days ahead is rejected");
+
+  const units = giftCardUnitsFrom({
+    gift_card_1_amount_cents: "5000",
+    gift_card_1_recipient: "friend@example.com",
+    gift_card_1_sender: "Alex",
+    gift_card_1_message: "Happy birthday!",
+    gift_card_1_deliver_on: "2027-07-15",
+    gift_card_2_amount_cents: "2500",
+    gift_card_2_recipient: "now@example.com"
+  });
+  eq(units.length, 2, "giftCardUnitsFrom parses both lines");
+  eq(units[0].deliverOn, "2027-07-15", "scheduled line carries deliverOn");
+  eq(
+    new Date(units[0].deliverAtMs).toISOString(),
+    "2027-07-15T13:00:00.000Z",
+    "scheduled line carries 9:00 AM ET deliverAtMs"
+  );
+  eq(units[1].deliverOn, null, "immediate line has deliverOn=null");
+  eq(units[1].deliverAtMs, null, "immediate line has deliverAtMs=null");
+}
+
+async function testCheckoutMetadata() {
+  console.log("\n2. POST /api/checkout gift_card_N_deliver_on metadata");
+  const { default: worker } = await import("../workers/checkout.js");
+  const env = await makeEnv();
+  const ctx = { waitUntil: (p) => Promise.resolve(p) };
+  const targetDate = futureIsoDate(30);
+
+  await withMockFetch({}, async ({ stripeSessions }) => {
+    const req1 = new Request(`${SITE}/api/checkout`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": freshIp()
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            id: "yallternative-gift-card",
+            variant: "Preset $50",
+            qty: 1,
+            giftRecipientEmail: "friend@example.com",
+            giftSenderName: "Alex",
+            giftDeliverOn: targetDate
+          },
+          {
+            id: "yallternative-gift-card",
+            variant: "Preset $25",
+            qty: 1,
+            giftRecipientEmail: "immediate@example.com",
+            giftSenderName: "Alex"
+          }
+        ]
+      })
+    });
+    const res1 = await worker.fetch(req1, env, ctx);
+    eq(res1.status, 200, "checkout accepts scheduled + immediate gift cards");
+    eq(
+      stripeSessions[0].get("metadata[gift_card_1_deliver_on]"),
+      targetDate,
+      "future gift card writes gift_card_1_deliver_on metadata"
+    );
+    eq(
+      stripeSessions[0].get("metadata[gift_card_2_deliver_on]"),
+      null,
+      "immediate gift card omits gift_card_2_deliver_on to save metadata keys"
+    );
+
+    const reqPast = new Request(`${SITE}/api/checkout`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": freshIp()
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            id: "yallternative-gift-card",
+            variant: "Preset $25",
+            qty: 1,
+            giftRecipientEmail: "friend@example.com",
+            giftDeliverOn: "2020-01-01"
+          }
+        ]
+      })
+    });
+    const resPast = await worker.fetch(reqPast, env, ctx);
+    eq(resPast.status, 400, "checkout rejects past gift card send date with 400");
+
+    const reqTooFar = new Request(`${SITE}/api/checkout`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": freshIp()
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            id: "yallternative-gift-card",
+            variant: "Preset $25",
+            qty: 1,
+            giftRecipientEmail: "friend@example.com",
+            giftDeliverOn: futureIsoDate(400)
+          }
+        ]
+      })
+    });
+    const resTooFar = await worker.fetch(reqTooFar, env, ctx);
+    eq(resTooFar.status, 400, "checkout rejects send date >365 days ahead with 400");
+  });
+}
+
+async function testWebhookCronOrdersAndResend() {
+  console.log("\n3. Webhook issuance, hourly cron, suppression bypass, GET /api/orders & Resend");
+  const { default: worker } = await import("../workers/checkout.js");
+  const { deriveGiftCardCode, parseGiftCardDeliverOn } =
+    await import("../workers/routes/gift-cards.js");
+  const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { runScheduledGiftCardDeliveries } =
+    await import("../workers/routes/gift-card-deliveries.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
+
+  const env = await makeEnv();
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(Promise.resolve(p)) };
+  const buyerEmail = "buyer@example.com";
+  const recipientScheduled = "suppressed-recipient@example.com";
+  const recipientImmediate = "immediate-recipient@example.com";
+  const futureDate = futureIsoDate(14);
+  const futureDeliverAt = parseGiftCardDeliverOn(futureDate).deliverAtMs;
+
+  // Put the scheduled recipient on marketing email_suppression to prove paid
+  // scheduled gift cards bypass marketing suppression!
+  await env.STATE_DB.prepare(
+    "INSERT INTO email_suppression (email, reason, created_at) VALUES (?, 'unsubscribe', ?)"
+  )
+    .bind(recipientScheduled, Date.now())
+    .run();
+
+  const sessionId = "cs_test_gcsched1";
+  const webhookEvent = {
+    id: "evt_gc_sched_1",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: sessionId,
+        payment_status: "paid",
+        status: "complete",
+        amount_total: 7500,
+        currency: "usd",
+        created: Math.floor(Date.now() / 1000),
+        payment_intent: "pi_gc_sched_1",
+        customer_details: { email: buyerEmail },
+        metadata: {
+          gift_card_1_amount_cents: "5000",
+          gift_card_1_recipient: recipientScheduled,
+          gift_card_1_sender: "Taylor",
+          gift_card_1_message: "Happy early birthday!",
+          gift_card_1_deliver_on: futureDate,
+          gift_card_2_amount_cents: "2500",
+          gift_card_2_recipient: recipientImmediate,
+          gift_card_2_sender: "Taylor"
+        }
+      }
+    }
+  };
+  const payloadStr = JSON.stringify(webhookEvent);
+
+  await withMockFetch({}, async ({ sentEmails }) => {
+    const req = new Request(`${SITE}/api/stripe-webhook`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Stripe-Signature": signWebhookPayload(payloadStr, WEBHOOK_SECRET)
+      },
+      body: payloadStr
+    });
+    const res = await worker.fetch(req, env, ctx);
+    await Promise.all(pending.splice(0));
+    eq(res.status, 200, "stripe-webhook processes mixed scheduled + immediate gift card order");
+
+    const toScheduled = sentEmails.filter((e) => e.body.to === recipientScheduled);
+    eq(toScheduled.length, 0, "scheduled recipient does NOT receive an email at checkout");
+
+    const toImmediate = sentEmails.filter((e) => e.body.to === recipientImmediate);
+    eq(toImmediate.length, 1, "immediate recipient receives email right away");
+
+    const buyerGiftEmails = sentEmails.filter(
+      (e) => e.body.to === buyerEmail && e.idempotencyKey.startsWith("gift-buyer-email-")
+    );
+    eq(buyerGiftEmails.length, 2, "buyer receives backup confirmations for both cards");
+    const scheduledBuyerEmail = buyerGiftEmails.find((e) =>
+      e.idempotencyKey.endsWith(`${sessionId}-1-1`)
+    );
+    assert(
+      scheduledBuyerEmail && scheduledBuyerEmail.body.subject.includes(futureDate),
+      "buyer confirmation subject for scheduled card states the scheduled date"
+    );
+    assert(
+      scheduledBuyerEmail && scheduledBuyerEmail.body.text.includes("9:00 AM ET"),
+      "buyer confirmation text mentions 9:00 AM ET scheduled delivery"
+    );
+
+    // Verify D1 rows never store plaintext gift card codes.
+    const expectedCode1 = await deriveGiftCardCode(sessionId, "1-1", WEBHOOK_SECRET);
+    const expectedCode2 = await deriveGiftCardCode(sessionId, "2-1", WEBHOOK_SECRET);
+    const rows = (
+      await env.STATE_DB.prepare(
+        "SELECT * FROM gift_card_deliveries WHERE session_id = ? ORDER BY unit_key ASC"
+      )
+        .bind(sessionId)
+        .all()
+    ).results;
+    eq(rows.length, 2, "two rows inserted into gift_card_deliveries");
+    eq(rows[0].status, "scheduled", "unit 1-1 is queued as scheduled");
+    eq(rows[0].deliver_on, futureDate, "unit 1-1 stores deliver_on date");
+    eq(rows[0].deliver_at, futureDeliverAt, "unit 1-1 stores 9:00 AM ET deliver_at");
+    eq(rows[1].status, "sent", "unit 2-1 is recorded as sent");
+    const rawDump = JSON.stringify(rows);
+    assert(!rawDump.includes(expectedCode1), "D1 row NEVER contains plaintext code 1");
+    assert(!rawDump.includes(expectedCode2), "D1 row NEVER contains plaintext code 2");
+
+    // Verify card 1 is ALREADY issued on GiftCardLedger at payment time.
+    const bal = await giftCardLedger(env, expectedCode1).getBalance();
+    eq(bal.balanceCents, 5000, "scheduled card balance is issued on GiftCardLedger at payment");
+
+    // Hourly cron BEFORE due time sends nothing.
+    const earlyCron = await runScheduledGiftCardDeliveries(env, ctx, futureDeliverAt - 60_000);
+    eq(earlyCron.processed, 0, "cron before deliver_at sends nothing");
+
+    // Hourly cron AT due time delivers scheduled card even though recipient is on email_suppression!
+    const beforeCount = sentEmails.length;
+    const dueCron = await runScheduledGiftCardDeliveries(env, ctx, futureDeliverAt);
+    eq(dueCron.sent, 1, "cron at deliver_at sends the due scheduled card");
+    const cronEmail = sentEmails[beforeCount];
+    eq(cronEmail.body.to, recipientScheduled, "cron delivers to suppressed recipient address");
+    eq(
+      cronEmail.idempotencyKey,
+      `gift-email-${sessionId}-1-1`,
+      "cron uses stable gift-email idempotency key"
+    );
+    assert(
+      cronEmail.body.text.includes(expectedCode1),
+      "cron re-derives exact gift card code via deriveGiftCardCode"
+    );
+    assert(
+      !(cronEmail.body.headers && cronEmail.body.headers["List-Unsubscribe"]),
+      "transactional gift card email has no marketing List-Unsubscribe header"
+    );
+
+    // Subsequent cron tick does not resend.
+    const secondTick = await runScheduledGiftCardDeliveries(env, ctx, futureDeliverAt + 3600_000);
+    eq(secondTick.processed, 0, "later cron tick does not resend already-sent card");
+  });
+
+  // Now test GET /api/orders and POST /api/orders/gift-card-resend (including Send Now!)
+  // Insert a second scheduled card on the same order to test Send Now.
+  const buyerHash = await hashEmail(buyerEmail);
+  await env.STATE_DB.prepare(
+    `INSERT INTO gift_card_deliveries
+       (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+        sender_name, personal_message, deliver_on, deliver_at, status,
+        attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+     VALUES (?, '3-1', ?, 3000, 'early@example.com', 'Taylor', '', ?, ?, 'scheduled', 0, NULL, 0, NULL, ?, ?)`
+  )
+    .bind(sessionId, buyerHash, futureDate, futureDeliverAt, Date.now(), Date.now())
+    .run();
+
+  const magic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+
+  await withMockFetch({}, async ({ sentEmails }) => {
+    const listRes = await worker.fetch(
+      new Request(`${SITE}/api/orders?token=${encodeURIComponent(magic.token)}`, {
+        method: "GET",
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+      }),
+      env,
+      ctx
+    );
+    eq(listRes.status, 200, "GET /api/orders succeeds");
+    const listData = await listRes.json();
+    const order = listData.orders.find((o) => o.sessionId === sessionId);
+    assert(order && order.giftCardDeliveries.length === 3, "order includes 3 giftCardDeliveries");
+    assert(
+      !JSON.stringify(listData).includes("YALL-"),
+      "GET /api/orders NEVER leaks any gift card code"
+    );
+    const claimToken = listData.claimToken;
+
+    // 1. Send-now on scheduled card 3-1
+    const sendNowRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "3-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(sendNowRes.status, 200, "POST /api/orders/gift-card-resend sends scheduled card early");
+    const sendNowBody = await sendNowRes.json();
+    eq(sendNowBody.action, "sent_now", "response reports action=sent_now");
+    eq(sendNowBody.delivery.status, "sent", "delivery status transitions to sent");
+    eq(sendNowBody.delivery.resendCount, 0, "early send-now does not consume resend count");
+    assert(!JSON.stringify(sendNowBody).includes("YALL-"), "send-now response never leaks code");
+    eq(
+      sentEmails[0].idempotencyKey,
+      `gift-email-${sessionId}-3-1`,
+      "send-now uses initial gift-email idempotency key so cron cannot duplicate"
+    );
+
+    // Cron tick afterwards must not send 3-1 again.
+    const cronAfterSendNow = await runScheduledGiftCardDeliveries(
+      env,
+      ctx,
+      futureDeliverAt + 7200_000
+    );
+    eq(cronAfterSendNow.processed, 0, "cron skips card already delivered via send-now");
+
+    // 2. Resend on already-sent card 2-1
+    const resend1 = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "2-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(resend1.status, 200, "first resend of sent card succeeds");
+    const resend1Body = await resend1.json();
+    eq(resend1Body.action, "resent", "response reports action=resent");
+    eq(resend1Body.delivery.resendCount, 1, "resendCount increments to 1");
+    assert(resend1Body.delivery.lastResentAt > 0, "lastResentAt is populated");
+    eq(
+      sentEmails[1].idempotencyKey,
+      `gift-resend-${sessionId}-2-1-1`,
+      "resend uses resend-specific idempotency key"
+    );
+
+    // 3. Immediate second resend hits 5-minute cooldown (429)
+    const cooldownRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "2-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(cooldownRes.status, 429, "second resend within 5 minutes is blocked with 429");
+    const cooldownBody = await cooldownRes.json();
+    eq(cooldownBody.code, "resend_cooldown", "cooldown response sets code=resend_cooldown");
+
+    // 4. Simulate 5 resends already used (outside cooldown) -> 429 resend_limit_reached
+    await env.STATE_DB.prepare(
+      "UPDATE gift_card_deliveries SET resend_count = 5, last_resent_at = ? WHERE session_id = ? AND unit_key = '2-1'"
+    )
+      .bind(Date.now() - 3600_000, sessionId)
+      .run();
+    const capRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "2-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(capRes.status, 429, "6th resend is blocked by 5-resend cap");
+    eq(
+      (await capRes.json()).code,
+      "resend_limit_reached",
+      "cap response sets resend_limit_reached"
+    );
+
+    // 5. Wrong buyer cannot resend another buyer's gift card
+    const otherHash = await hashEmail("other@example.com");
+    const otherToken = await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, otherHash),
+      purpose: "order_claim",
+      ttlSeconds: 3600
+    });
+    const wrongOwnerRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${otherToken.token}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "1-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(wrongOwnerRes.status, 403, "non-owner buyer is refused with 403");
+  });
+}
+
+async function testCronFailureAlert() {
+  console.log("\n4. Hourly cron repeated failure -> marks failed and alerts owner");
+  const { runScheduledGiftCardDeliveries } =
+    await import("../workers/routes/gift-card-deliveries.js");
+  const { MAX_DELIVERY_ATTEMPTS } = await import("../workers/state/gift-card-deliveries.js");
+  const env = await makeEnv();
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(Promise.resolve(p)) };
+  const now = Date.now();
+
+  await env.STATE_DB.prepare(
+    `INSERT INTO gift_card_deliveries
+       (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+        sender_name, personal_message, deliver_on, deliver_at, status,
+        attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+     VALUES ('cs_fail_1', '1-1', 'abc123', 2500, 'fail@example.com', 'Alex', '', '2026-12-25', ?, 'scheduled', 0, NULL, 0, NULL, ?, ?)`
+  )
+    .bind(now - 1000, now - 2000, now - 2000)
+    .run();
+
+  await withMockFetch(
+    {
+      onResend: (body) => {
+        if (body.to === "owner@yallternativeliving.com") {
+          return jsonResponse({ id: "em_alert" }, 200);
+        }
+        return jsonResponse({ error: "temporary_error" }, 500);
+      }
+    },
+    async ({ sentEmails }) => {
+      for (let i = 1; i <= MAX_DELIVERY_ATTEMPTS; i++) {
+        await runScheduledGiftCardDeliveries(env, ctx, now + i * 1000);
+      }
+      await Promise.all(pending.splice(0));
+      const row = await env.STATE_DB.prepare(
+        "SELECT status, attempts FROM gift_card_deliveries WHERE session_id = 'cs_fail_1' AND unit_key = '1-1'"
+      ).first();
+      eq(row.status, "failed", "row flips to failed after MAX_DELIVERY_ATTEMPTS");
+      eq(row.attempts, MAX_DELIVERY_ATTEMPTS, "attempt counter matches MAX_DELIVERY_ATTEMPTS");
+      const ownerAlerts = sentEmails.filter((e) => e.body.to === "owner@yallternativeliving.com");
+      eq(ownerAlerts.length, 1, "owner is alerted once when scheduled delivery fails permanently");
+      assert(
+        !JSON.stringify(ownerAlerts[0].body).includes("YALL-"),
+        "owner alert never leaks plaintext gift card code"
+      );
+    }
+  );
+}
+
+(async () => {
+  await testDateParsingAndValidation();
+  await testCheckoutMetadata();
+  await testWebhookCronOrdersAndResend();
+  await testCronFailureAlert();
+  console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

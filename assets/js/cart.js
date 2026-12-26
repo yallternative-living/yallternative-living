@@ -751,6 +751,7 @@
           if (it.giftRecipientEmail) o.giftRecipientEmail = it.giftRecipientEmail;
           if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
           if (it.giftMessage) o.giftMessage = it.giftMessage;
+          if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
         }
         return o;
       }),
@@ -2647,7 +2648,7 @@
                 "tpl.cartRecipient",
                 { email: it.giftRecipientEmail },
                 "For: " + it.giftRecipientEmail
-              )
+              ) + (it.giftDeliverOn ? " · " + it.giftDeliverOn : "")
             ) +
             "</span>"
           : "";
@@ -3969,6 +3970,7 @@
       item.giftRecipientEmail = d.itemCustom2Value || "";
       item.giftSenderName = d.itemCustom3Value || "";
       item.giftMessage = d.itemCustom4Value || "";
+      item.giftDeliverOn = d.itemCustom5Value || "";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
     applyOptionStock(item);

@@ -35,6 +35,7 @@
   var giftRecipientEmail = document.getElementById("giftRecipientEmail");
   var giftSenderName = document.getElementById("giftSenderName");
   var giftMessage = document.getElementById("giftMessage");
+  var giftDeliverOn = document.getElementById("giftDeliverOn");
 
   // Tab switcher elements
   var tabPurchase = document.getElementById("tabPurchaseGiftCard");
@@ -614,6 +615,66 @@
     });
   }
 
+  function isoLocalDate(dateObj) {
+    var y = dateObj.getFullYear();
+    var m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    var d = String(dateObj.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + d;
+  }
+
+  function deliverOnBounds() {
+    var now = new Date();
+    var minDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var maxDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 365);
+    return { min: isoLocalDate(minDate), max: isoLocalDate(maxDate) };
+  }
+
+  function validateDeliverOnInput(raw) {
+    var val = String(raw || "").trim();
+    if (!val) return "";
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+    if (!m) {
+      return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
+    }
+    var y = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    var da = parseInt(m[3], 10);
+    var probe = new Date(Date.UTC(y, mo - 1, da));
+    if (
+      probe.getUTCFullYear() !== y ||
+      probe.getUTCMonth() + 1 !== mo ||
+      probe.getUTCDate() !== da
+    ) {
+      return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
+    }
+    var bounds = deliverOnBounds();
+    if (val < bounds.min) {
+      return say("gift.pastDeliverOn", null, "Send date cannot be in the past.");
+    }
+    if (val > bounds.max) {
+      return say(
+        "gift.maxDeliverOn",
+        null,
+        "Gift cards can be scheduled up to 365 days in advance."
+      );
+    }
+    return "";
+  }
+
+  if (giftDeliverOn) {
+    var bounds = deliverOnBounds();
+    giftDeliverOn.setAttribute("min", bounds.min);
+    giftDeliverOn.setAttribute("max", bounds.max);
+    var syncDeliverOn = function () {
+      var err = document.getElementById("giftDeliverOnError");
+      if (err) err.hidden = true;
+      giftDeliverOn.removeAttribute("aria-invalid");
+      addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
+    };
+    giftDeliverOn.addEventListener("input", syncDeliverOn);
+    giftDeliverOn.addEventListener("change", syncDeliverOn);
+  }
+
   addGiftCardBtn.addEventListener("click", function (e) {
     if (giftRecipientEmail) {
       addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
@@ -623,6 +684,9 @@
     }
     if (giftMessage) {
       addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
+    }
+    if (giftDeliverOn) {
+      addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
     }
 
     var emailError = document.getElementById("giftRecipientEmailError");
@@ -659,6 +723,20 @@
       }
       giftSenderName.setAttribute("aria-invalid", "true");
       giftSenderName.focus();
+      e.stopPropagation();
+      e.preventDefault();
+      return;
+    }
+
+    var deliverError = document.getElementById("giftDeliverOnError");
+    var deliverMsg = giftDeliverOn ? validateDeliverOnInput(giftDeliverOn.value) : "";
+    if (giftDeliverOn && deliverMsg) {
+      if (deliverError) {
+        deliverError.textContent = deliverMsg;
+        deliverError.hidden = false;
+      }
+      giftDeliverOn.setAttribute("aria-invalid", "true");
+      giftDeliverOn.focus();
       e.stopPropagation();
       e.preventDefault();
       return;

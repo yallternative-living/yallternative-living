@@ -37,6 +37,7 @@
   var LIST_ENDPOINT = "/api/orders";
   var CLAIMS_ENDPOINT = "/api/orders/claims";
   var CHANGE_REQUEST_ENDPOINT = "/api/orders/change-request";
+  var GIFT_CARD_RESEND_ENDPOINT = "/api/orders/gift-card-resend";
   var US_STATES = [
     ["AL", "Alabama"],
     ["AK", "Alaska"],
@@ -612,6 +613,10 @@
         el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
       );
 
+    if (Array.isArray(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
+      card.appendChild(renderGiftCardDeliveries(order));
+    }
+
     var actions = el("div", "orders-actions");
     var track = renderedCarrierCard ? "" : safeLinkUrl(order.trackingUrl);
     if (track) {
@@ -1010,6 +1015,223 @@
       }
     }
     return "";
+  }
+
+  function formatDeliverOnDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
+    if (!m) return String(iso || "");
+    try {
+      var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+      return d.toLocaleDateString(inSpanish() ? "es" : undefined, {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric"
+      });
+    } catch {
+      return String(iso || "");
+    }
+  }
+
+  function submitGiftCardResend(sessionId, unitKey) {
+    var headers = { Accept: "application/json", "Content-Type": "application/json" };
+    if (claimSessionToken) headers.Authorization = "Bearer " + claimSessionToken;
+    return request(GIFT_CARD_RESEND_ENDPOINT, {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ session_id: sessionId, unit_key: unitKey })
+    });
+  }
+
+  function renderGiftCardDeliveries(order) {
+    var wrap = el("div", "orders-gift-cards");
+    wrap.appendChild(
+      el(
+        "h3",
+        "orders-gift-cards-heading",
+        tr("orders.giftCardsHeading", null, "Gift card delivery")
+      )
+    );
+
+    for (var i = 0; i < order.giftCardDeliveries.length; i++) {
+      (function (initialCard) {
+        var cardData = initialCard || {};
+        var row = el("div", "orders-gift-card-row");
+        row.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+
+        var info = el("div", "orders-gift-card-info");
+        var amt = money(cardData.amountCents, order.currency);
+        var titleText = amt
+          ? tr(
+              "orders.giftCardRecipient",
+              { amount: amt, email: cardData.recipientEmail || "" },
+              amt + " gift card · " + (cardData.recipientEmail || "")
+            )
+          : String(cardData.recipientEmail || "");
+        info.appendChild(el("p", "orders-gift-card-title", titleText));
+
+        var statusRow = el("div", "orders-gift-card-meta");
+        var badge = el("span", "orders-gift-status", "");
+        var resendMeta = el("span", "orders-gift-resend-meta", "");
+        statusRow.appendChild(badge);
+        statusRow.appendChild(resendMeta);
+        info.appendChild(statusRow);
+
+        var feedback = el("p", "orders-gift-feedback", "");
+        feedback.setAttribute("role", "status");
+        feedback.hidden = true;
+        info.appendChild(feedback);
+
+        var actionBtn = el("button", "btn btn-outline btn-sm orders-gift-resend-btn", "");
+        actionBtn.type = "button";
+        actionBtn.setAttribute("data-session-id", String(order.sessionId || ""));
+        actionBtn.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+
+        function paintState(state) {
+          var status = String(state.status || "scheduled").toLowerCase();
+          var maxResends = Number(state.maxResends) || 5;
+          var resendCount = Number(state.resendCount) || 0;
+          badge.className = "orders-gift-status is-" + status;
+
+          if (status === "scheduled") {
+            var schedLabel = state.deliverOn
+              ? formatDeliverOnDate(state.deliverOn)
+              : placedOn(state.deliverAt);
+            badge.textContent = schedLabel
+              ? tr("orders.giftScheduledFor", { date: schedLabel }, "Scheduled for " + schedLabel)
+              : tr("orders.giftScheduled", null, "Scheduled");
+            actionBtn.textContent = tr("orders.giftSendNow", null, "Send now");
+            actionBtn.disabled = false;
+            label(
+              actionBtn,
+              tr(
+                "orders.giftSendNowAria",
+                { email: state.recipientEmail || "" },
+                "Send gift card now to " + (state.recipientEmail || "")
+              )
+            );
+          } else if (status === "failed") {
+            badge.textContent = tr("orders.giftFailed", null, "Delivery issue");
+            actionBtn.textContent = tr("orders.giftResend", null, "Resend gift card");
+            actionBtn.disabled = false;
+            label(
+              actionBtn,
+              tr(
+                "orders.giftResendAria",
+                { email: state.recipientEmail || "" },
+                "Resend gift card to " + (state.recipientEmail || "")
+              )
+            );
+          } else {
+            var sentLabel = state.sentAt ? placedOn(state.sentAt) : "";
+            badge.textContent = sentLabel
+              ? tr("orders.giftSentOn", { date: sentLabel }, "Sent " + sentLabel)
+              : tr("orders.giftSent", null, "Sent");
+            if (resendCount >= maxResends) {
+              actionBtn.textContent = tr("orders.giftResendLimit", null, "Resend limit reached");
+              actionBtn.disabled = true;
+            } else {
+              actionBtn.textContent = tr("orders.giftResend", null, "Resend gift card");
+              actionBtn.disabled = false;
+            }
+            label(
+              actionBtn,
+              tr(
+                "orders.giftResendAria",
+                { email: state.recipientEmail || "" },
+                "Resend gift card to " + (state.recipientEmail || "")
+              )
+            );
+          }
+
+          if (resendCount > 0) {
+            var lastLabel = state.lastResentAt ? placedOn(state.lastResentAt) : "";
+            resendMeta.textContent = lastLabel
+              ? tr(
+                  "orders.giftResentCountDate",
+                  { count: resendCount, max: maxResends, date: lastLabel },
+                  "Resent " + resendCount + "/" + maxResends + " · last " + lastLabel
+                )
+              : tr(
+                  "orders.giftResentCount",
+                  { count: resendCount, max: maxResends },
+                  "Resent " + resendCount + "/" + maxResends
+                );
+            resendMeta.hidden = false;
+          } else {
+            resendMeta.textContent = "";
+            resendMeta.hidden = true;
+          }
+        }
+
+        paintState(cardData);
+
+        actionBtn.addEventListener("click", function () {
+          if (actionBtn.disabled) return;
+          actionBtn.disabled = true;
+          actionBtn.textContent = tr("orders.giftSending", null, "Sending...");
+          feedback.hidden = true;
+          feedback.className = "orders-gift-feedback";
+
+          submitGiftCardResend(order.sessionId, cardData.unitKey)
+            .then(function (res) {
+              var okStatus = res && res.status >= 200 && res.status < 300;
+              if (okStatus && res.data && res.data.ok) {
+                if (res.data.delivery) {
+                  cardData = res.data.delivery;
+                  order.giftCardDeliveries[i] = cardData;
+                }
+                paintState(cardData);
+                feedback.textContent =
+                  res.data.action === "sent_now"
+                    ? tr(
+                        "orders.giftSentNowConfirm",
+                        { email: cardData.recipientEmail || "" },
+                        "Gift card sent to " + (cardData.recipientEmail || "") + "."
+                      )
+                    : tr(
+                        "orders.giftResentConfirm",
+                        { email: cardData.recipientEmail || "" },
+                        "Gift card resent to " + (cardData.recipientEmail || "") + "."
+                      );
+                feedback.className = "orders-gift-feedback is-ok";
+                feedback.hidden = false;
+                return;
+              }
+              if (res && res.data && res.data.delivery) {
+                cardData = res.data.delivery;
+                order.giftCardDeliveries[i] = cardData;
+              }
+              paintState(cardData);
+              var errMsg =
+                (res && res.data && res.data.error) ||
+                tr(
+                  "orders.giftResendFailed",
+                  null,
+                  "We couldn't resend that gift card right now. Please try again in a moment."
+                );
+              feedback.textContent = errMsg;
+              feedback.className = "orders-gift-feedback is-error";
+              feedback.hidden = false;
+            })
+            .catch(function () {
+              paintState(cardData);
+              feedback.textContent = tr(
+                "orders.giftResendFailed",
+                null,
+                "We couldn't resend that gift card right now. Please try again in a moment."
+              );
+              feedback.className = "orders-gift-feedback is-error";
+              feedback.hidden = false;
+            });
+        });
+
+        row.appendChild(info);
+        row.appendChild(actionBtn);
+        wrap.appendChild(row);
+      })(order.giftCardDeliveries[i]);
+    }
+    return wrap;
   }
 
   function submitClaimRequest(formData) {
