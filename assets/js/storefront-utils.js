@@ -113,10 +113,8 @@
       };
     },
 
-    loyaltyPointsForPrice(p, q = 1, c) {
-      c = c || api.getLoyaltyConfig();
-      return c.enabled ? Math.floor(Math.floor(posNum(p) * posNum(q)) * (posNum(c.rate) || 1)) : 0;
-    },
+    loyaltyPointsForPrice: (p, q = 1, c = api.getLoyaltyConfig()) =>
+      c.enabled ? Math.floor(Math.floor(posNum(p) * posNum(q)) * (posNum(c.rate) || 1)) : 0,
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
 
@@ -127,10 +125,10 @@
           "&" + { "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "#39", "`": "#96" }[c] + ";"
       ),
 
-    safeLinkUrl(url) {
-      var s = str(url).replace(/[\0- \x7f]+/g, "");
-      return s && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(s) ? s : "";
-    },
+    safeLinkUrl: (u) =>
+      (u = str(u).replace(/[\0- \x7f]+/g, "")) && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(u)
+        ? u
+        : "",
 
     normalizeGiftCardCode(code) {
       var r = str(code)

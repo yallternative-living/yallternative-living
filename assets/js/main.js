@@ -14,7 +14,8 @@
     pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle>',
     cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
     bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
-    search: '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
+    search:
+      '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
     bag: '<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>',
     book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
@@ -91,18 +92,9 @@
       : null);
 
   function focusElementFallback(candidates, allowProgrammatic) {
-    if (a11y && a11y.focusFallback) {
-      return a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic });
-    }
-    var list = Array.isArray(candidates) ? candidates : [candidates];
-    for (var i = 0; i < list.length; i++) {
-      var item = typeof list[i] === "string" ? qs(list[i]) : list[i];
-      if (!item || !item.focus || item.isConnected === false || item.hidden) continue;
-      if (allowProgrammatic && item.tabIndex < 0) item.setAttribute("tabindex", "-1");
-      item.focus();
-      return true;
-    }
-    return false;
+    return a11y?.focusFallback
+      ? a11y.focusFallback(candidates, { allowProgrammatic: !!allowProgrammatic })
+      : false;
   }
 
   /* First three cards load eagerly when the grid is showing its default,
@@ -712,9 +704,13 @@
     }
     syncNavInert();
     var menuIconSVG =
-      '<svg class="yl-icon" width="20" height="20" ' + _S.a + '><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
+      '<svg class="yl-icon" width="20" height="20" ' +
+      _S.a +
+      '><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
     var closeIconSVG =
-      '<svg class="yl-icon" width="20" height="20" ' + _S.a + '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+      '<svg class="yl-icon" width="20" height="20" ' +
+      _S.a +
+      '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
     function closeNav() {
       navLinks.classList.remove("open");
@@ -1746,7 +1742,9 @@
      Etsy or anywhere else. */
   var WISH_KEY = "yl-wishlist";
   var wishHeartSVG =
-    '<svg class="yl-icon" width="16" height="16" ' + _S.b + '>' +
+    '<svg class="yl-icon" width="16" height="16" ' +
+    _S.b +
+    ">" +
     '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
 
   /* ---------- shared: today's date in the shop's own timezone ----------
@@ -1845,7 +1843,7 @@
 
   function i18nTr(k, v, fb) {
     var t = typeof window !== "undefined" ? window.YL_T : null;
-    var r = (t?.(k, v) || "");
+    var r = t?.(k, v) || "";
     return r && r !== k ? r : fb;
   }
 
@@ -3958,66 +3956,7 @@
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
 
   function trapDialogTabFocus(e, container) {
-    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
-      return;
-    }
-    var allFocusables = Array.from(container.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR));
-    var focusables = allFocusables.filter(function (el) {
-      if (!el) return false;
-      if (el.disabled || el?.hasAttribute?.("disabled")) {
-        return false;
-      }
-      if (
-        el.tagName === "INPUT" &&
-        (el.type === "hidden" || el?.getAttribute?.("type") === "hidden")
-      ) {
-        return false;
-      }
-      if (
-        el.hidden ||
-        el?.hasAttribute?.("hidden") ||
-        el?.getAttribute?.("aria-hidden") === "true"
-      ) {
-        return false;
-      }
-      if (
-        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
-        el?.getAttribute?.("tabindex") === "-1"
-      ) {
-        return false;
-      }
-      if (
-        typeof el.closest === "function" &&
-        el.closest("[hidden], [style*='display: none'], .is-hidden")
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (focusables.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    var first = focusables[0];
-    var last = focusables[focusables.length - 1];
-
-    if (focusables.length === 1) {
-      e.preventDefault();
-      first.focus();
-      return;
-    }
-
-    if (e.shiftKey) {
-      if (document.activeElement === first || !focusables.includes(document.activeElement)) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last || !focusables.includes(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
+    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -4036,26 +3975,7 @@
     }
   });
   function setWishBackgroundInert(on) {
-    var body = document.body;
-    var kids = body && body.children ? body.children : null;
-    if (!kids || typeof kids.length !== "number") return;
-    var drawer = document.getElementById("wishDrawer");
-    var backdrop = document.getElementById("wishBackdrop");
-    [...kids].forEach(function (el) {
-      if (!el || typeof el.setAttribute !== "function") return;
-      if (el === drawer || el === backdrop) return;
-      var tag = el.tagName;
-      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
-      if (on) {
-        if (!el.hasAttribute("inert")) {
-          el.setAttribute("inert", "");
-          el.setAttribute("data-wish-inert", "1");
-        }
-      } else if (el.getAttribute("data-wish-inert") === "1") {
-        el.removeAttribute("inert");
-        el.removeAttribute("data-wish-inert");
-      }
-    });
+    a11y?.setSiblingsInert?.(on, [byId("wishDrawer"), byId("wishBackdrop")], "data-wish-inert");
   }
   function openWishDrawer() {
     ensureWishDrawer();
@@ -4241,7 +4161,9 @@
             attrEsc(statusText) +
             "</p>"
           : "") +
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" ' + _S.b + '><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
+        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" ' +
+        _S.b +
+        '><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
         attrEsc(
           tr(
             "wish.empty",
@@ -4473,7 +4395,9 @@
     dialog.innerHTML =
       '<div class="lightbox-toolbar">' +
       '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
-      '    <svg class="yl-icon" width="18" height="18" ' + _S.a + '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+      '    <svg class="yl-icon" width="18" height="18" ' +
+      _S.a +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
       '    <span class="pdp-zoom-label">Zoom</span>' +
       "  </button>" +
       '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
@@ -6518,8 +6442,7 @@
     }
     if (!dispatch) return "";
     var status = dispatch.status();
-    var zapIcon =
-      '<svg class="yl-icon" width="13" height="13" ' + _S.a + '>' + _S.bolt + '</svg>';
+    var zapIcon = '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg>";
     var text = status.shipsToday
       ? "Order within " + status.hoursRemaining + "h " + status.minutesRemaining + "m to ship today"
       : "Ships " +
@@ -6599,7 +6522,9 @@
         '" aria-label="' +
         (comparing ? "Comparing " + attrEsc(p.name) : "Compare " + attrEsc(p.name)) +
         '">' +
-        '<svg class="yl-icon" width="14" height="14" ' + _S.a + '><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
+        '<svg class="yl-icon" width="14" height="14" ' +
+        _S.a +
+        '><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
         "<span>" +
         (comparing ? "Comparing" : "Compare") +
         "</span></button>";
@@ -6713,7 +6638,11 @@
            "we couldn't find anything" message was invisible. Only ever visible
            on a zero-result search, which is why it survived this long. */
         '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' + _S.b + ' style="color: var(--whiskey);">' + _S.search + '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
+        _S.b +
+        ' style="color: var(--whiskey);">' +
+        _S.search +
+        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
         '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
         '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
         '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
@@ -8182,7 +8111,11 @@
         notice.innerHTML =
           '<div class="container">' +
           '<div class="pickup-notice-inner">' +
-          '<span><svg class="yl-icon" width="16" height="16" ' + _S.a + ' style="vertical-align:-2px; margin-right:6px;">' + _S.pin + '</svg><strong>Pre-order booth pickup activated:</strong> ' +
+          '<span><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ' style="vertical-align:-2px; margin-right:6px;">' +
+          _S.pin +
+          "</svg><strong>Pre-order booth pickup activated:</strong> " +
           attrEsc(result.marketName) +
           " (Free Local Pickup pre-selected)</span>" +
           '<button type="button" class="btn btn-outline btn-sm" id="dismissPickupNotice" aria-label="Dismiss pickup notice">✕</button>' +
@@ -8783,7 +8716,11 @@
         ' btn-sm btn-block" href="shop.html?pickup_market=' +
         pickupParam +
         '#shop-catalog">' +
-        '<svg class="yl-icon" width="12" height="12" ' + _S.a + '>' + _S.cart + '</svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        ">" +
+        _S.cart +
+        "</svg> " +
         // A workshop has no booth: the order is picked up at the night itself.
         (ev.kind === "workshop"
           ? "Order Ahead / Pick Up Here"
@@ -8795,7 +8732,9 @@
         '<a class="event-cal-btn" href="' +
         attrEsc(gCalUrl) +
         '" target="_blank" rel="noopener noreferrer" title="Add to Google Calendar">' +
-        '<svg class="yl-icon" width="12" height="12" ' + _S.a + '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
         '<span class="cal-btn-visible" aria-hidden="true">Google Calendar</span>' +
         '<span class="sr-only">Add to Google Calendar<span class="sr-only"> (opens in new tab)</span></span>' +
         "</a>" +
@@ -8804,7 +8743,9 @@
         '" download="' +
         attrEsc(icsFilename) +
         '" title="iCal / Apple Calendar (.ics)">' +
-        '<svg class="yl-icon" width="12" height="12" ' + _S.a + '><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ' +
+        '<svg class="yl-icon" width="12" height="12" ' +
+        _S.a +
+        '><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ' +
         '<span class="cal-btn-visible" aria-hidden="true">Apple / iCal</span>' +
         '<span class="sr-only">iCal / Apple Calendar (.ics)</span>' +
         "</a>" +
@@ -8823,7 +8764,9 @@
         : '<button type="button" class="event-share-btn" data-share-event="' +
           attrEsc(ev.id || "") +
           '" title="Share">' +
-          '<svg class="yl-icon" width="16" height="16" ' + _S.a + '><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>' +
+          '<svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>' +
           '<span class="sr-only event-share-label">Share ' +
           attrEsc(ev.name || "this event") +
           "</span>" +
@@ -8838,11 +8781,17 @@
       '<p class="event-date"><time datetime="' +
       (attrEsc(ev.date) || "") +
       '">' +
-      '<svg class="yl-icon" width="13" height="13" ' + _S.a + '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
+      '<svg class="yl-icon" width="13" height="13" ' +
+      _S.a +
+      '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
       attrEsc(eventDateLabelWithTime(ev)) +
       "</time></p>" +
       (ev.location
-        ? '<p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" ' + _S.a + '>' + _S.pin + '</svg> ' +
+        ? '<p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" ' +
+          _S.a +
+          ">" +
+          _S.pin +
+          "</svg> " +
           attrEsc(ev.location) +
           "</span></p>"
         : "") +
@@ -9046,7 +8995,11 @@
       var wrap = document.createElement("div");
       wrap.innerHTML =
         '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' + _S.b + ' style="color: var(--whiskey);">' + _S.search + '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
+        _S.b +
+        ' style="color: var(--whiskey);">' +
+        _S.search +
+        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
         '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
         '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
         '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
@@ -11497,7 +11450,9 @@
               '" class="ugc-product-tag" aria-label="View ' +
               attrEsc(post.productName) +
               ' in shop">' +
-              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + _S.bag + '</svg> ' +
+              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              _S.bag +
+              "</svg> " +
               attrEsc(post.productName) +
               "</a>";
           }
@@ -12127,7 +12082,7 @@
         ? '<span class="ticker-emoji" aria-hidden="true" style="margin-right: 4px;">' +
           attrEsc(nextEvt.emoji) +
           "</span>"
-        : '<svg class="yl-icon" width="13" height="13" ' + _S.a + '>' + _S.bolt + '</svg> ';
+        : '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg> ";
 
       if (rem <= 0) {
         if (tickerContainer) {
@@ -12220,12 +12175,18 @@
           '  <p class="countdown-card-title">' +
           countdownCardName(nextEvt) +
           "</p>" +
-          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' + _S.a + '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
+          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
           timeStr +
           "</strong> until " +
           nextKindWord +
           "</p>" +
-          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' + _S.a + '>' + _S.pin + '</svg> ' +
+          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' +
+          _S.a +
+          ">" +
+          _S.pin +
+          "</svg> " +
           attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
           "</p>" +
           /* The day and hours, as the card below words them. The banner
@@ -13177,7 +13138,9 @@
         return (
           '<button type="button" class="search-chip" data-search-query="' +
           escapeSearchHtml(c.query) +
-          '"><svg class="yl-icon" width="16" height="16" ' + _S.a + '>' +
+          '"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
           SEARCH_CHIP_ICONS[c.icon] +
           "</svg><span>" +
           escapeSearchHtml(c.label) +
@@ -13194,7 +13157,9 @@
   function renderNoResultsHtml(query) {
     return (
       '<div class="search-empty-state">' +
-      '  <svg class="yl-icon search-empty-icon" width="36" height="36" ' + _S.b + '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+      '  <svg class="yl-icon search-empty-icon" width="36" height="36" ' +
+      _S.b +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
       '  <h3 class="search-empty-title">No potion found for &ldquo;' +
       escapeSearchHtml(query) +
       "&rdquo;</h3>" +
@@ -13571,7 +13536,11 @@
         html +=
           '  <div class="search-section-header" role="row" id="search-section-products-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' + _S.a + '>' + _S.bag + '</svg> Products</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.bag +
+          "</svg> Products</span>";
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.products.length +
@@ -13740,7 +13709,11 @@
         html +=
           '  <div class="search-section-header" role="row" id="search-section-journal-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' + _S.a + '>' + _S.book + '</svg> ' +
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.book +
+          "</svg> " +
           escapeSearchHtml(jTitle) +
           "</span>";
         html +=
@@ -13763,7 +13736,11 @@
           html += '  <div class="search-item-cell" role="gridcell">';
           html += '    <a href="' + attrEsc(rootAbsLink(art.url)) + '" class="search-item-main">';
           html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' + _S.a + '>' + _S.book + '</svg></div>';
+            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
+            _S.a +
+            ">" +
+            _S.book +
+            "</svg></div>";
           html += '    <div class="search-item-info">';
           html += '      <h4 class="search-item-title">' + escapeSearchHtml(art.title) + "</h4>";
           html += '      <div class="search-item-meta">';
@@ -13793,7 +13770,9 @@
         html += '<div class="search-results-section" role="rowgroup">';
         html += '  <div class="search-section-header" role="row" id="search-section-events-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' + _S.a + '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Markets &amp; Events</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Markets &amp; Events</span>';
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.events.length +
@@ -13855,7 +13834,11 @@
         html += '<div class="search-results-section" role="rowgroup">';
         html += '  <div class="search-section-header" role="row" id="search-section-faq-title">';
         html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' + _S.a + '>' + _S.help + '</svg> FAQ &amp; Help</span>';
+          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
+          _S.a +
+          ">" +
+          _S.help +
+          "</svg> FAQ &amp; Help</span>";
         html +=
           '    <span class="search-section-count" role="gridcell">' +
           results.faq.length +
@@ -13876,7 +13859,11 @@
           html += '  <div class="search-item-cell" role="gridcell">';
           html += '    <a href="' + attrEsc(rootAbsLink(f.url)) + '" class="search-item-main">';
           html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' + _S.a + '>' + _S.help + '</svg></div>';
+            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
+            _S.a +
+            ">" +
+            _S.help +
+            "</svg></div>";
           html += '    <div class="search-item-info">';
           html += '      <h4 class="search-item-title">' + escapeSearchHtml(f.question) + "</h4>";
           if (f.category) {
@@ -14590,8 +14577,7 @@
       var pageThisCb = pageRitual
         ? pageRitual.querySelector(".pdp-ritual-checkbox[disabled]")
         : null;
-      var pageThisRow =
-        pageThisCb?.closest?.(".pdp-ritual-item");
+      var pageThisRow = pageThisCb?.closest?.(".pdp-ritual-item");
       var pagePid = pageThisRow ? pageThisRow.getAttribute("data-product-id") : null;
       if (pagePid === product.id) {
         var pdpRadio = qs('.pdp-variant-group input[type="radio"]:checked');
@@ -14763,7 +14749,11 @@
       '<button type="button" class="btn btn-primary btn-sm pdp-ritual-add-btn" data-ritual-ids="' +
       attrEsc(allIds) +
       '">' +
-      '<svg class="yl-icon" width="16" height="16" ' + _S.a + '>' + _S.cart + '</svg>' +
+      '<svg class="yl-icon" width="16" height="16" ' +
+      _S.a +
+      ">" +
+      _S.cart +
+      "</svg>" +
       "<span>" +
       attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
       ' · <span class="ritual-btn-price">' +
@@ -14941,7 +14931,7 @@
 
       if (addBtn) {
         var iconSvg =
-          '<svg class="yl-icon" width="18" height="18" ' + _S.a + '>' + _S.cart + '</svg>';
+          '<svg class="yl-icon" width="18" height="18" ' + _S.a + ">" + _S.cart + "</svg>";
         var label =
           count === totalAvailable
             ? tr("pdp.addAllToCart", null, "Add All to Cart")
@@ -15679,8 +15669,7 @@
   function initViewTransitionTrigger() {
     if (typeof document === "undefined") return;
     document.addEventListener("click", function (e) {
-      var link =
-        e.target?.closest?.(".card-title-link, .card-media a");
+      var link = e.target?.closest?.(".card-title-link, .card-media a");
       if (!link) return;
       var card = link?.closest?.(".card") ?? null;
       var cardImg =

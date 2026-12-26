@@ -776,6 +776,158 @@
     };
   }
 
+  function markScrollGutter(win, isLocked) {
+    if (typeof document === "undefined") return;
+    var html = !isLocked ? document.documentElement : null;
+    if (!html || !html.setAttribute) return;
+    var w = win || (typeof window !== "undefined" ? window : null);
+    var gutter =
+      w && w.innerWidth > 0 && html.clientWidth > 0 ? w.innerWidth - html.clientWidth : 0;
+    if (gutter > 0) {
+      html.setAttribute("data-yl-scroll-gutter", "");
+      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
+    } else {
+      html.removeAttribute?.("data-yl-scroll-gutter");
+      html.style?.removeProperty?.("--yl-scroll-gutter");
+    }
+  }
+
+  function showPopoverOrAttr(el) {
+    if (!el) return;
+    try {
+      if (el.showPopover) el.showPopover();
+      else el.setAttribute("data-open", "true");
+    } catch {
+      el.setAttribute("data-open", "true");
+    }
+  }
+
+  function hidePopoverOrAttr(el) {
+    if (!el) return;
+    try {
+      if (el.hidePopover) el.hidePopover();
+      else el.removeAttribute("data-open");
+    } catch {
+      el.removeAttribute("data-open");
+    }
+  }
+
+  function bindPopoverDrawer(drawer, onOpen, onClose) {
+    if (!drawer || typeof drawer.addEventListener !== "function") return;
+    drawer.addEventListener("beforetoggle", function (e) {
+      if (e && e.newState === "closed" && onClose) onClose();
+    });
+    drawer.addEventListener("toggle", function (e) {
+      var next = e && e.newState;
+      if (next === "open" && onOpen) onOpen();
+      else if (next === "closed" && onClose) onClose();
+    });
+    drawer.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && onClose) onClose();
+      else if (e.key === "Tab") trapTabFocus(e, drawer);
+    });
+  }
+
+  function findActionControl(container, key, action) {
+    var nodes = container?.querySelectorAll?.("[data-cart-action]") || [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  function restoreActionFocus(container, key, action, orders) {
+    var list = (orders && orders[action]) || ["remove", "inc", "dec"];
+    for (var i = 0; i < list.length; i++) {
+      var el = findActionControl(container, key, list[i]);
+      if (isFocusable(el)) return focusQuietly(el);
+    }
+    return false;
+  }
+
+  function createDockHeightSync(maxShare) {
+    var share = typeof maxShare === "number" ? maxShare : 0.6;
+    var activeDrawer = null;
+    var activeDock = null;
+    var watch = createResizeWatcher(function () {
+      sync(activeDrawer, activeDock);
+    });
+    function sync(drawer, dock) {
+      activeDrawer = drawer;
+      activeDock = dock;
+      if (!drawer?.style?.setProperty || !dock) return;
+      watch([drawer, dock]);
+      var h = dock.offsetHeight || 0;
+      if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
+      else drawer.style.removeProperty("--yl-cart-dock-h");
+      drawer.toggleAttribute?.(
+        "data-yl-dock-tall",
+        h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * share
+      );
+    }
+    return sync;
+  }
+
+  function trapDialogTabFocus(e, container, selector) {
+    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
+      return;
+    }
+    var all = Array.from(container.querySelectorAll(selector));
+    var focusables = all.filter(function (el) {
+      if (!el || el.disabled || el.hasAttribute?.("disabled")) return false;
+      if (
+        el.tagName === "INPUT" &&
+        (el.type === "hidden" || el.getAttribute?.("type") === "hidden")
+      ) {
+        return false;
+      }
+      if (
+        el.hidden ||
+        el.hasAttribute?.("hidden") ||
+        el.getAttribute?.("aria-hidden") === "true"
+      ) {
+        return false;
+      }
+      if (
+        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
+        el.getAttribute?.("tabindex") === "-1"
+      ) {
+        return false;
+      }
+      if (
+        typeof el.closest === "function" &&
+        el.closest("[hidden], [style*='display: none'], .is-hidden")
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (!focusables.length) {
+      e.preventDefault();
+      return;
+    }
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (focusables.length === 1) {
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    var active = typeof document !== "undefined" ? document.activeElement : null;
+    if (e.shiftKey) {
+      if (active === first || !focusables.includes(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !focusables.includes(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   var api = {
     focusQuietly: focusQuietly,
     isFocusable: isFocusable,
@@ -793,6 +945,14 @@
     captureScroll: captureScroll,
     restoreScroll: restoreScroll,
     createResizeWatcher: createResizeWatcher,
+    markScrollGutter: markScrollGutter,
+    showPopoverOrAttr: showPopoverOrAttr,
+    hidePopoverOrAttr: hidePopoverOrAttr,
+    bindPopoverDrawer: bindPopoverDrawer,
+    findActionControl: findActionControl,
+    restoreActionFocus: restoreActionFocus,
+    createDockHeightSync: createDockHeightSync,
+    trapDialogTabFocus: trapDialogTabFocus,
     buildSelector: buildSelector,
     captureFocus: captureFocus,
     restoreFocus: restoreFocus,

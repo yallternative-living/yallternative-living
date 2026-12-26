@@ -937,7 +937,8 @@
      opens /shop.html (generateShareCartUrl), the one page that loads it.
      Null on any other page. */
   var parseSharedCartParam = (cartStr, catalog) => {
-    var make = root.YL_SHARED_CART || cjsReq("./shop-tools.js")?.sharedCart;
+    var make =
+      root.YL_SHARED_CART || cjsReq("./shared-cart.js") || cjsReq("./shop-tools.js")?.sharedCart;
     return isFn(make)
       ? make({
           GIFT_CARD_ID,
@@ -1867,21 +1868,7 @@
        in main.js caught up. `toggle` stays wired as the fallback
        (handleDrawerClosed() is idempotent), and it is still how an open is
        noticed. */
-    if (isFn(drawer.addEventListener)) {
-      drawer.addEventListener("beforetoggle", (e) => {
-        if (e && e.newState === "closed") handleDrawerClosed();
-      });
-      drawer.addEventListener("toggle", (e) => {
-        var next = e && e.newState;
-        if (next === "open") handleDrawerOpened();
-        else if (next === "closed") handleDrawerClosed();
-      });
-    }
-
-    drawer.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeDrawer();
-      else if (e.key === "Tab") a11y?.trapTabFocus?.(e, drawer);
-    });
+    a11y?.bindPopoverDrawer?.(drawer, handleDrawerOpened, handleDrawerClosed);
 
     /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
        lives in the footer (`.yl-cart-foot`), so an items-only listener never
@@ -1967,25 +1954,14 @@
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => focusQuietly(footQuery(sel));
 
-  var lineControl = (key, action) => {
-    return (
-      [...(itemsEl?.querySelectorAll?.("[data-cart-action]") || [])].find(
-        (n) =>
-          n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action
-      ) || null
-    );
-  };
-
-  var restoreLineFocus = (key, action) => {
-    var order = {
+  var lineControl = (key, action) => a11y?.findActionControl?.(itemsEl, key, action) || null;
+  var restoreLineFocus = (key, action) =>
+    !!a11y?.restoreActionFocus?.(itemsEl, key, action, {
       variant: ["variant", "inc", "dec", "remove"],
       "deliver-date": ["deliver-date", "deliver-now", "remove"],
       inc: ["inc", "dec", "remove"],
       dec: ["dec", "inc", "remove"]
-    }[action] || ["remove", "inc", "dec"];
-    var el = order.map((a) => lineControl(key, a)).find(isFocusable);
-    return el ? focusQuietly(el) : false;
-  };
+    });
 
   /* The .yl-cart-line a key belongs to. */
 
@@ -2006,22 +1982,8 @@
      its words after the fact, and Spanish runs longer (193px measured, 217px
      real, so focused controls sat 11px under it). Watch the footer and
      re-measure whenever its box changes. */
-  var DOCK_MAX_SHARE = 0.6;
-  var watchDock;
-
-  var syncDockHeight = () => {
-    if (!drawer?.style?.setProperty || !footEl) return;
-    var dock = footQuery(".yl-cart-foot-dock");
-    if (watchDock) watchDock([drawer, dock]);
-    var h = dock?.offsetHeight || 0;
-    if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
-    else drawer.style.removeProperty("--yl-cart-dock-h");
-    drawer.toggleAttribute?.(
-      "data-yl-dock-tall",
-      h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * DOCK_MAX_SHARE
-    );
-  };
-  watchDock = a11y?.createResizeWatcher?.(syncDockHeight);
+  var dockSync = a11y?.createDockHeightSync?.(0.6);
+  var syncDockHeight = () => dockSync?.(drawer, footQuery(".yl-cart-foot-dock"));
 
   /* render() rebuilds the footer with innerHTML, and the element that
      scrolls -- `.yl-cart-foot-scroll` -- is one of the nodes it replaces, so
@@ -2107,19 +2069,7 @@
      160+, Firefox and Safari, where scrollbar-gutter: stable stops reserving
      space once overflow becomes hidden). Where there was no scrollbar (phones,
      overlay scrollbars, short pages) nothing is reserved. */
-  var markScrollGutter = () => {
-    var html = !drawerIsOpen ? document.documentElement : null;
-    if (!html?.setAttribute) return;
-    var gutter =
-      root.innerWidth > 0 && html.clientWidth > 0 ? root.innerWidth - html.clientWidth : 0;
-    if (gutter > 0) {
-      html.setAttribute("data-yl-scroll-gutter", "");
-      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
-    } else {
-      html.removeAttribute?.("data-yl-scroll-gutter");
-      html.style?.removeProperty?.("--yl-scroll-gutter");
-    }
-  };
+  var markScrollGutter = () => a11y?.markScrollGutter?.(root, drawerIsOpen);
 
   var flashAdded = (b) => a11y?.flashInlineConfirm?.(b);
 
@@ -2133,24 +2083,14 @@
     if (p && h?.dialog?.contains?.(p)) p = h.opener || null;
     drawerOpener = p || drawerOpener;
     markScrollGutter();
-    try {
-      if (drawer.showPopover) drawer.showPopover();
-      else drawer.setAttribute("data-open", "true");
-    } catch {
-      drawer.setAttribute("data-open", "true");
-    }
+    a11y?.showPopoverOrAttr?.(drawer);
     handleDrawerOpened();
     return true;
   };
 
   var closeDrawer = () => {
     if (!drawer) return;
-    try {
-      if (drawer.hidePopover) drawer.hidePopover();
-      else drawer.removeAttribute("data-open");
-    } catch {
-      drawer.removeAttribute("data-open");
-    }
+    a11y?.hidePopoverOrAttr?.(drawer);
     handleDrawerClosed();
   };
 

@@ -289,7 +289,14 @@ async function run() {
     // Reload and confirm persistence
     await page2.reload({ waitUntil: "networkidle2" });
     await page2.evaluate(() => window.YLCart.open());
-    await page2.waitForSelector('[data-cart-action="deliver-date"]', { timeout: 5000 });
+    await page2.waitForFunction(
+      () => {
+        const btn = document.querySelector('[data-cart-action="deliver-now"]');
+        const r = btn?.getBoundingClientRect();
+        return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth;
+      },
+      { timeout: 5000 }
+    );
     const persistedVal = await page2.evaluate(
       () => document.querySelector('[data-cart-action="deliver-date"]')?.value || ""
     );

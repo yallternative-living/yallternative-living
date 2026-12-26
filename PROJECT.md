@@ -73,7 +73,8 @@
 - `assets/data/footer.html`: Canonical footer markup template.
 - `scripts/build-site-data.js`: Compiler pipeline.
 - `assets/js/main.js`: Core client controller.
-- `assets/js/shop-tools.js`: Shop-only tools (custom box builder, apothecary quiz engine, and shared cart parser).
+- `assets/js/shop-tools.js`: Shop-only tools (custom box builder and apothecary quiz engine).
+- `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
 - `assets/js/cart.js`: Cart drawer controller and notice rendering.
 - `assets/css/styles.css`: Sitewide styles, announcement accents, quiz styles.
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
