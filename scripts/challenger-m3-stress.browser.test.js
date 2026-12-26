@@ -211,7 +211,12 @@ async function runAdversarialStressTests() {
       p.variants &&
       Array.isArray(p.variants.options) &&
       p.variants.options.filter((o) => o && o.label).length > 1;
-    const expectedType = isMultiVariant ? "ProductGroup" : "Product";
+    const isProductGroup =
+      isMultiVariant &&
+      String((p.variants && p.variants.name) || "")
+        .trim()
+        .toLowerCase() !== "amount";
+    const expectedType = isProductGroup ? "ProductGroup" : "Product";
     const ldProducts = (
       html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || []
     )
@@ -236,7 +241,7 @@ async function runAdversarialStressTests() {
       [].concat(ldProduct.image || []).length > 0,
       `products/${p.id}.html JSON-LD ${expectedType} declares at least one image`
     );
-    const ldOffersList = isMultiVariant
+    const ldOffersList = isProductGroup
       ? (Array.isArray(ldProduct.hasVariant) ? ldProduct.hasVariant : []).map((v) => v && v.offers)
       : [ldProduct.offers];
     assert(

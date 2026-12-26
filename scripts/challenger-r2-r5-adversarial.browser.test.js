@@ -181,7 +181,12 @@ function testGoogleMerchantJsonLd() {
       Array.isArray(rawProd.variants.options) &&
       rawProd.variants.options.filter((o) => o && o.label).length > 1
     );
-    const expectedType = isMultiVariant ? "ProductGroup" : "Product";
+    const isProductGroup =
+      isMultiVariant &&
+      String((rawProd.variants && rawProd.variants.name) || "")
+        .trim()
+        .toLowerCase() !== "amount";
+    const expectedType = isProductGroup ? "ProductGroup" : "Product";
     const jsonLdRegex = /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi;
     const blocks = content.match(jsonLdRegex) || [];
     const types = blocks.map((b) => {

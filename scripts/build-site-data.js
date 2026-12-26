@@ -8382,6 +8382,122 @@ function generateProductReviewNodes(productReviews) {
     });
 }
 
+const VARIANT_ATTR_MAX_LEN = {
+  size: 100,
+  color: 100,
+  material: 200,
+  pattern: 100
+};
+
+const VARIANT_OVERRIDE_KEYS = ["size", "color", "material", "pattern"];
+
+const VARIANT_DIMENSION_REGISTRY = {
+  size: {
+    mode: "group",
+    feedTag: "size",
+    variesBy: "https://schema.org/size",
+    schemaProp: "size",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.size
+  },
+  color: {
+    mode: "group",
+    feedTag: "color",
+    variesBy: "https://schema.org/color",
+    schemaProp: "color",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.color
+  },
+  material: {
+    mode: "group",
+    feedTag: "material",
+    variesBy: "https://schema.org/material",
+    schemaProp: "material",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.material
+  },
+  pattern: {
+    mode: "group",
+    feedTag: "pattern",
+    variesBy: "https://schema.org/pattern",
+    schemaProp: "pattern",
+    emitProductDetail: false,
+    maxLength: VARIANT_ATTR_MAX_LEN.pattern
+  },
+  blend: {
+    mode: "group",
+    feedTag: "material",
+    variesBy: "https://schema.org/material",
+    schemaProp: "material",
+    emitProductDetail: true,
+    maxLength: VARIANT_ATTR_MAX_LEN.material
+  },
+  scent: {
+    mode: "group",
+    feedTag: "pattern",
+    variesBy: "https://schema.org/pattern",
+    schemaProp: "pattern",
+    emitProductDetail: true,
+    maxLength: VARIANT_ATTR_MAX_LEN.pattern
+  },
+  amount: {
+    mode: "aggregate-offer",
+    feedTag: null,
+    variesBy: null,
+    schemaProp: null,
+    emitProductDetail: false,
+    maxLength: null
+  }
+};
+
+function truncateFeedAttr(value, maxLen) {
+  const cleaned = String(value || "").trim();
+  if (!cleaned) return "";
+  if (typeof maxLen === "number" && maxLen > 0 && cleaned.length > maxLen) {
+    return cleaned.slice(0, maxLen).trim();
+  }
+  return cleaned;
+}
+
+function resolveVariantDimension(product, isApparel) {
+  const rawName = String((product && product.variants && product.variants.name) || "").trim();
+  const key = rawName.toLowerCase();
+  if (key && Object.prototype.hasOwnProperty.call(VARIANT_DIMENSION_REGISTRY, key)) {
+    return Object.assign({ key: key, rawName: rawName }, VARIANT_DIMENSION_REGISTRY[key]);
+  }
+  if (isApparel) {
+    return Object.assign(
+      { key: "size", rawName: rawName || "Size" },
+      VARIANT_DIMENSION_REGISTRY.size
+    );
+  }
+  return null;
+}
+
+function resolveVariantOptionAttrs(opt, dimension) {
+  const attrs = {
+    size: "",
+    color: "",
+    material: "",
+    pattern: ""
+  };
+  const label = String((opt && opt.label) || "").trim();
+  if (dimension && dimension.feedTag) {
+    const override =
+      opt && typeof opt[dimension.feedTag] === "string" ? opt[dimension.feedTag].trim() : "";
+    attrs[dimension.feedTag] = truncateFeedAttr(
+      override || label,
+      dimension.maxLength || VARIANT_ATTR_MAX_LEN[dimension.feedTag]
+    );
+  }
+  VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+    if (opt && typeof opt[attrKey] === "string" && opt[attrKey].trim()) {
+      attrs[attrKey] = truncateFeedAttr(opt[attrKey], VARIANT_ATTR_MAX_LEN[attrKey]);
+    }
+  });
+  return attrs;
+}
+
 function variantFeedId(sku, label) {
   const varSlug = String(label || "")
     .trim()
@@ -8544,20 +8660,88 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       : [];
   const isMultiVariant = variantOptions.length > 1;
   const isApparel = catSlug === "apparel" || catSlug === "wear";
-  const variantKind = String((product && product.variants && product.variants.name) || "")
-    .trim()
-    .toLowerCase();
-  const isSizeVariant = variantKind === "size" || isApparel;
+  const dimension = resolveVariantDimension(product, isApparel);
+  const isSizeVariant = Boolean(dimension && dimension.schemaProp === "size");
+  const isAggregateOfferVariant = Boolean(
+    isMultiVariant && dimension && dimension.mode === "aggregate-offer"
+  );
 
   let jsonLd;
-  if (isMultiVariant) {
-    const VARIES_BY_MAP = {
-      size: "https://schema.org/size",
-      color: "https://schema.org/color",
-      material: "https://schema.org/material",
-      pattern: "https://schema.org/pattern"
+  if (isAggregateOfferVariant) {
+    const subOffers = variantOptions.map(function (opt) {
+      const label = String(opt.label).trim();
+      const variantUrl = prodUrl + "?variant=" + encodeURIComponent(label);
+      const unitPrice = Math.max(
+        0,
+        Number((product && product.price) || 0) + (Number(opt.priceDelta) || 0)
+      );
+      const variantAvail = opt.soldOut ? "https://schema.org/OutOfStock" : availability;
+      const offer = {
+        "@type": "Offer",
+        name: prodName + " - " + label,
+        price: unitPrice.toFixed(2),
+        priceCurrency: "USD",
+        validFrom: "2026-01-01",
+        priceValidUntil: "2027-12-31",
+        itemCondition: "https://schema.org/NewCondition",
+        availability: variantAvail,
+        url: variantUrl,
+        seller: seller
+      };
+      // A digital gift card is emailed, never shipped or returned; advertising a
+      // shipping rate and a return window on it was audit finding DI-19.
+      if (prodId !== "yallternative-gift-card") {
+        offer.hasMerchantReturnPolicy = returnPolicy;
+        offer.shippingDetails = buildShippingDetails(unitPrice);
+      }
+      return offer;
+    });
+    const offerPrices = subOffers.map(function (o) {
+      return Number(o.price);
+    });
+    const lowPrice = offerPrices.length ? Math.min.apply(null, offerPrices) : 0;
+    const highPrice = offerPrices.length ? Math.max.apply(null, offerPrices) : lowPrice;
+
+    jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: prodName,
+      description: prodDesc,
+      image: images,
+      url: prodUrl,
+      sku: sku,
+      mpn: mpn,
+      category: catLabel,
+      brand: brand,
+      offers: {
+        "@type": "AggregateOffer",
+        lowPrice: lowPrice.toFixed(2),
+        highPrice: highPrice.toFixed(2),
+        priceCurrency: "USD",
+        offerCount: subOffers.length,
+        availability: availability,
+        url: prodUrl,
+        offers: subOffers
+      }
     };
-    const mappedVariesBy = VARIES_BY_MAP[variantKind];
+  } else if (isMultiVariant) {
+    const variesByList = [];
+    if (dimension && dimension.variesBy) {
+      variesByList.push(dimension.variesBy);
+    }
+
+    const resolvedPerOption = variantOptions.map(function (opt) {
+      const attrs = resolveVariantOptionAttrs(opt, dimension);
+      VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+        if (attrs[attrKey]) {
+          const uri = VARIANT_DIMENSION_REGISTRY[attrKey].variesBy;
+          if (uri && variesByList.indexOf(uri) === -1) {
+            variesByList.push(uri);
+          }
+        }
+      });
+      return { opt: opt, attrs: attrs };
+    });
 
     jsonLd = {
       "@context": "https://schema.org",
@@ -8570,11 +8754,13 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
       category: catLabel,
       brand: brand
     };
-    if (mappedVariesBy) {
-      jsonLd.variesBy = [mappedVariesBy];
+    if (variesByList.length > 0) {
+      jsonLd.variesBy = variesByList;
     }
 
-    jsonLd.hasVariant = variantOptions.map(function (opt) {
+    jsonLd.hasVariant = resolvedPerOption.map(function (item) {
+      const opt = item.opt;
+      const attrs = item.attrs;
       const label = String(opt.label).trim();
       const variantSku = variantFeedId(sku, label);
       const variantUrl = prodUrl + "?variant=" + encodeURIComponent(label);
@@ -8613,8 +8799,19 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
         category: catLabel,
         brand: brand
       };
-      if (isSizeVariant) {
-        variantNode.size = label;
+      VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
+        if (attrs[attrKey]) {
+          variantNode[attrKey] = attrs[attrKey];
+        }
+      });
+      if (dimension && dimension.emitProductDetail && dimension.rawName) {
+        variantNode.additionalProperty = [
+          {
+            "@type": "PropertyValue",
+            name: dimension.rawName,
+            value: label
+          }
+        ];
       }
       variantNode.offers = variantOffer;
       return variantNode;
@@ -13018,15 +13215,13 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
               return o && o.label;
             })
           : [];
-      const variantKind = String((product.variants && product.variants.name) || "")
-        .trim()
-        .toLowerCase();
-      const isSizeVariant = variantKind === "size" || isApparel;
+      const dimension = resolveVariantDimension(product, isApparel);
+      const isSizeVariant = Boolean(dimension && dimension.schemaProp === "size");
 
       // Spec-compliant Google Merchant Center variant modeling:
       // Multi-variant products emit one <item> per variant sharing <g:item_group_id>,
-      // with individual <g:size> (when Size or clothing apparel), exact variant price,
-      // and ?variant= deep-link URL.
+      // with mapped variant attribute tags (size/color/material/pattern) from the shared
+      // VARIANT_DIMENSION_REGISTRY, exact variant price, and ?variant= deep-link URL.
       const entries =
         opts.length > 1
           ? opts.map(function (opt) {
@@ -13036,6 +13231,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 Number(product.price || 0) + (Number(opt.priceDelta) || 0)
               );
               const varAvail = opt.soldOut ? "out_of_stock" : baseAvailability;
+              const attrs = resolveVariantOptionAttrs(opt, dimension);
               return {
                 id: variantFeedId(sku, label),
                 itemGroupId: prodId,
@@ -13044,7 +13240,14 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 link: baseLink + "?variant=" + encodeURIComponent(label),
                 availability: varAvail,
                 price: unitPrice,
-                size: isSizeVariant ? label : ""
+                size: attrs.size,
+                color: attrs.color,
+                material: attrs.material,
+                pattern: attrs.pattern,
+                productDetail:
+                  dimension && dimension.emitProductDetail && dimension.rawName
+                    ? { name: dimension.rawName, value: label }
+                    : null
               };
             })
           : [
@@ -13062,7 +13265,11 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
                 size:
                   isSizeVariant && opts.length === 1
                     ? String(opts[0].label).trim()
-                    : product.size || ""
+                    : product.size || "",
+                color: "",
+                material: "",
+                pattern: "",
+                productDetail: null
               }
             ];
 
@@ -13078,10 +13285,32 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
           variantTags +=
             "      <g:age_group>adult</g:age_group>\n" +
             "      <g:gender>unisex</g:gender>\n" +
-            "      <g:color>Black</g:color>\n";
+            "      <g:color>" +
+            xmlText(entry.color || "Black") +
+            "</g:color>\n";
+        } else if (entry.color) {
+          variantTags += "      <g:color>" + xmlText(entry.color) + "</g:color>\n";
         }
         if (entry.size) {
           variantTags += "      <g:size>" + xmlText(entry.size) + "</g:size>\n";
+        }
+        if (entry.material) {
+          variantTags += "      <g:material>" + xmlText(entry.material) + "</g:material>\n";
+        }
+        if (entry.pattern) {
+          variantTags += "      <g:pattern>" + xmlText(entry.pattern) + "</g:pattern>\n";
+        }
+        if (entry.productDetail) {
+          variantTags +=
+            "      <g:product_detail>\n" +
+            "        <g:section_name>Variant</g:section_name>\n" +
+            "        <g:attribute_name>" +
+            xmlText(entry.productDetail.name) +
+            "</g:attribute_name>\n" +
+            "        <g:attribute_value>" +
+            xmlText(entry.productDetail.value) +
+            "</g:attribute_value>\n" +
+            "      </g:product_detail>\n";
         }
 
         return (
@@ -13238,6 +13467,9 @@ if (typeof module !== "undefined" && module.exports) {
     JOURNAL_ID_RE: JOURNAL_ID_RE,
     renderSiteHeaderHtml: renderSiteHeaderHtml,
     generateProductJsonLd: generateProductJsonLd,
+    VARIANT_DIMENSION_REGISTRY: VARIANT_DIMENSION_REGISTRY,
+    resolveVariantDimension: resolveVariantDimension,
+    resolveVariantOptionAttrs: resolveVariantOptionAttrs,
     generateProductBreadcrumbJsonLd: generateProductBreadcrumbJsonLd,
     renderFreshnessBadgeHtml: renderFreshnessBadgeHtml,
     renderScentProfileHtml: renderScentProfileHtml,
