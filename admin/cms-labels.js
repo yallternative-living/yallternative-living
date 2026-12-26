@@ -303,7 +303,29 @@
     return GITHUB_API_DEFAULT;
   }
 
+  var cachedAdminSession = null;
+
+  function getAdminSession() {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    if (cachedAdminSession) return cachedAdminSession;
+    if (typeof require === "function") {
+      try {
+        cachedAdminSession = require("./admin-session.js");
+        return cachedAdminSession;
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   function readSveltiaToken(storage) {
+    var session = getAdminSession();
+    if (session && typeof session.readSveltiaToken === "function") {
+      return session.readSveltiaToken(storage);
+    }
     var store = storage;
     if (!store) {
       try {
@@ -374,7 +396,20 @@
     return true;
   }
 
-  function classifyActiveRunMode(jobs, fallbackMode) {
+  function isImmediatePublishRun(run) {
+    if (!run || typeof run !== "object") return false;
+    var label = String(run.display_title || "") + " " + String(run.name || "");
+    return /\bimmediate\b|cms-publish-now/i.test(label);
+  }
+
+  function classifyActiveRunMode(jobs, fallbackMode, activeRun) {
+    if (
+      isImmediatePublishRun(activeRun) ||
+      fallbackMode === "publishing" ||
+      fallbackMode === "dispatching"
+    ) {
+      return "publishing";
+    }
     if (Array.isArray(jobs) && jobs.length > 0) {
       var debounceActive = false;
       for (var i = 0; i < jobs.length; i++) {
@@ -935,23 +970,30 @@
   }
 
   function clearStaleSveltiaSession(storage) {
+    var session = getAdminSession();
+    if (session && typeof session.clearStaleSveltiaSession === "function") {
+      return session.clearStaleSveltiaSession(storage);
+    }
     var store = storage;
     if (!store) {
       try {
         store = typeof window !== "undefined" ? window.localStorage : null;
       } catch (e) {
-        return;
+        return false;
       }
     }
-    if (!store || typeof store.removeItem !== "function") return;
+    if (!store || typeof store.removeItem !== "function") return false;
     try {
       store.removeItem(USER_STORAGE_KEY);
+      return true;
     } catch (e) {
       /* Storage unavailable */
+      return false;
     }
   }
 
-  function enterExpiredSessionMode(token) {
+  function enterExpiredSessionMode(token, options) {
+    var opts = options || {};
     clearPublishTimers();
     publishState.mode = "expired";
     publishState.expiredToken = token || "";
@@ -959,9 +1001,24 @@
     publishState.statusMessage = EXPIRED_SESSION_MESSAGE;
     publishState.statusTone = "error";
     renderPublishControl();
+    if (!opts.fromEvent) {
+      var session = getAdminSession();
+      if (session && typeof session.notifySessionExpired === "function") {
+        session.notifySessionExpired({
+          source: "cms-labels",
+          status: 401,
+          token: token || ""
+        });
+      }
+    }
   }
 
   function handleExpiredSessionSignIn() {
+    var session = getAdminSession();
+    if (session && typeof session.resetSessionAndReload === "function") {
+      session.resetSessionAndReload({ beforeReload: clearPublishTimers });
+      return;
+    }
     clearPublishTimers();
     clearStaleSveltiaSession();
     if (typeof window === "undefined" || !window.location) return;
@@ -1159,11 +1216,22 @@
           scheduleNextPublishPoll();
           return true;
         }
+        writeLastAutoDispatchedFp("");
+        if (res.status === 401) {
+          enterExpiredSessionMode(token);
+          return false;
+        }
+        if (publishState.pendingCount > 0) {
+          publishState.saveTriggered = true;
+        }
         return false;
       })
       .catch(function () {
         /* Network blip: allow a future save/poll to try again */
         writeLastAutoDispatchedFp("");
+        if (publishState.pendingCount > 0) {
+          publishState.saveTriggered = true;
+        }
         return false;
       });
   }
@@ -1372,7 +1440,7 @@
           clearAutoDispatchTimer();
           return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
             if (seq !== publishState.pollSeq) return;
-            var activeMode = classifyActiveRunMode(jobs, publishState.mode);
+            var activeMode = classifyActiveRunMode(jobs, publishState.mode, activeRun);
             publishState.mode = activeMode;
             publishState.failedRunUrl = "";
             publishState.statusMessage =
@@ -1385,6 +1453,9 @@
         } else if (publishState.mode === "publishing" || publishState.mode === "waiting") {
           if (summary.count === 0) {
             invalidateValidationContext();
+            latestPendingRefs = [];
+            latestPendingRefsAt = Date.now();
+            loadValidationContext().catch(function () {});
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
@@ -1425,11 +1496,25 @@
               }
             );
           } else if (
+            (recentFinishedRun && recentFinishedRun.conclusion === "success") ||
+            (publishState.dispatchedAt === 0 &&
+              latestCompletedRun &&
+              latestCompletedRun.conclusion === "success")
+          ) {
+            invalidateValidationContext();
+            publishState.mode = "ready";
+            publishState.dispatchedAt = 0;
+            publishState.dispatchedCount = 0;
+            publishState.failedRunUrl = "";
+            publishState.statusMessage = "";
+            publishState.statusTone = "";
+          } else if (
             publishState.dispatchedAt > 0 &&
             Date.now() - publishState.dispatchedAt > DISPATCH_TIMEOUT_MS
           ) {
             publishState.mode = "ready";
             publishState.dispatchedAt = 0;
+            publishState.dispatchedCount = 0;
             publishState.failedRunUrl = "";
             publishState.statusMessage = "";
             publishState.statusTone = "";
@@ -1460,23 +1545,24 @@
             publishState.statusMessage = "";
             publishState.statusTone = "";
           }
-          if (
-            shouldAutoDispatchSave({
-              saveTriggered: publishState.saveTriggered,
-              count: summary.count,
-              fingerprint: fp,
-              lastDispatchedFp: readLastAutoDispatchedFp(),
-              activeRun: Boolean(activeRun),
-              mode: publishState.mode
-            })
-          ) {
-            scheduleAutoBatchDispatch();
-          }
         } else if (publishState.mode !== "success") {
           publishState.mode = "idle";
           publishState.failedRunUrl = "";
           publishState.statusMessage = "";
           publishState.statusTone = "";
+        }
+        if (
+          summary.count > 0 &&
+          shouldAutoDispatchSave({
+            saveTriggered: publishState.saveTriggered,
+            count: summary.count,
+            fingerprint: fp,
+            lastDispatchedFp: readLastAutoDispatchedFp(),
+            activeRun: Boolean(activeRun),
+            mode: publishState.mode
+          })
+        ) {
+          scheduleAutoBatchDispatch();
         }
         renderPublishControl();
       })
@@ -1554,6 +1640,32 @@
       });
   }
 
+  function isEditorSaveAction(target) {
+    if (!target || typeof target.closest !== "function") return false;
+    var clicked = target.closest('button, [role="menuitem"]');
+    if (!clicked || clicked.disabled) return false;
+    if (
+      typeof clicked.getAttribute === "function" &&
+      clicked.getAttribute("aria-disabled") === "true"
+    ) {
+      return false;
+    }
+    if (clicked.id === "unsaved-guard-save") return true;
+    if (clicked.id === "publish-now-btn") return false;
+    if (clicked.closest && clicked.closest("#unsaved-guard-dialog, #fulfillment-workspace")) {
+      return false;
+    }
+    if (!isEntryEditorRoute()) return false;
+    var text = (clicked.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+    var role = typeof clicked.getAttribute === "function" ? clicked.getAttribute("role") : "";
+    var isMenuItem =
+      role === "menuitem" || Boolean(clicked.closest && clicked.closest('[role="menuitem"]'));
+    if (isMenuItem) {
+      return /^Save(?:\s|$)/i.test(text);
+    }
+    return text === "Save";
+  }
+
   function initPublishNow() {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     var btn = document.getElementById("publish-now-btn");
@@ -1562,21 +1674,7 @@
       triggerImmediatePublish();
     });
     document.addEventListener("click", function (ev) {
-      var target = ev.target;
-      var clicked =
-        target && typeof target.closest === "function" ? target.closest("button") : null;
-      if (!clicked || clicked.disabled) return;
-      if (clicked.id === "unsaved-guard-save") {
-        publishState.saveTriggered = true;
-        schedulePostSaveRefresh();
-        return;
-      }
-      if (clicked.id === "publish-now-btn") return;
-      if (clicked.closest && clicked.closest("#unsaved-guard-dialog, #fulfillment-workspace")) {
-        return;
-      }
-      var text = (clicked.textContent || "").replace(ISOLATE, "").trim();
-      if (text === "Save" && isEntryEditorRoute()) {
+      if (isEditorSaveAction(ev && ev.target)) {
         publishState.saveTriggered = true;
         schedulePostSaveRefresh();
       }
@@ -1594,6 +1692,14 @@
         refreshPublishStatus();
       }
     });
+    var session = getAdminSession();
+    if (session && typeof session.onSessionExpired === "function") {
+      session.onSessionExpired(function (ev) {
+        var detail = ev && ev.detail ? ev.detail : {};
+        if (detail.source === "cms-labels") return;
+        enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
+      });
+    }
     window.addEventListener("hashchange", function () {
       var view = resolvePublishNowViewState(location.hash);
       if (view !== "editor") {
@@ -2477,6 +2583,45 @@
     );
   }
 
+  function pushCatalogSnapshotToPreviews(ctx) {
+    if (
+      !ctx ||
+      typeof window === "undefined" ||
+      !window.YL_CMS_PREVIEWS ||
+      typeof window.YL_CMS_PREVIEWS.setCatalogData !== "function"
+    ) {
+      return false;
+    }
+    var categories = Array.isArray(ctx.categories) ? ctx.categories : [];
+    var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
+    var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
+    var products = Array.isArray(ctx.products) ? ctx.products : [];
+    var hasVolumePricing = Array.isArray(ctx.volumePricing);
+    var volumePricing = hasVolumePricing ? ctx.volumePricing : [];
+    var hasSite = Boolean(ctx.site && typeof ctx.site === "object");
+    if (
+      ctx.liveDataUnavailable &&
+      !products.length &&
+      !categories.length &&
+      !sales.length &&
+      !bundles.length &&
+      !volumePricing.length &&
+      !hasSite
+    ) {
+      return false;
+    }
+    var payload = {
+      categories: categories,
+      sales: sales,
+      bundles: bundles,
+      products: products
+    };
+    if (hasVolumePricing) payload.volumePricing = volumePricing;
+    if (hasSite) payload.content = { site: ctx.site };
+    window.YL_CMS_PREVIEWS.setCatalogData(payload);
+    return true;
+  }
+
   function rebuildCachedValidationContext() {
     if (!cachedLivePayloads) return null;
     cachedValidationContext = mergePayloadsWithOverlays(
@@ -2484,6 +2629,7 @@
       pendingBranchOverlay,
       sessionValidationOverlay
     );
+    pushCatalogSnapshotToPreviews(cachedValidationContext);
     return cachedValidationContext;
   }
 
@@ -2660,6 +2806,18 @@
     var categories =
       (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
       (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
+    var sales =
+      (configJson && Array.isArray(configJson.sales) ? configJson.sales : null) ||
+      (productsJson && Array.isArray(productsJson.sales) ? productsJson.sales : []);
+    var volumePricing =
+      (configJson && Array.isArray(configJson.volumePricing) ? configJson.volumePricing : null) ||
+      (productsJson && Array.isArray(productsJson.volumePricing)
+        ? productsJson.volumePricing
+        : null);
+    var site =
+      contentJson && contentJson.site && typeof contentJson.site === "object"
+        ? contentJson.site
+        : null;
     var categoriesById = {};
     var categoryIds = [];
     for (var c = 0; c < categories.length; c++) {
@@ -2742,6 +2900,10 @@
       draftProductsById: draftProductsById,
       bundles: bundles,
       bundlesById: bundlesById,
+      categories: categories,
+      sales: sales,
+      volumePricing: volumePricing,
+      site: site,
       categoriesById: categoriesById,
       categoryIds: categoryIds,
       concernsById: concernsById,
@@ -2828,6 +2990,7 @@
       if (gen === validationContextGen) {
         cachedValidationContext = ctx;
         validationContextPromise = null;
+        pushCatalogSnapshotToPreviews(ctx);
       }
       return ctx;
     });
@@ -3197,17 +3360,35 @@
     if (!isListLike(list)) return list;
     var items = getListItems(list);
     var used = new Set();
+    var keeperIndexById = new Map();
+    var keeperMatchesById = new Map();
     for (var i = 0; i < items.length; i++) {
+      if (!isRecordLike(items[i])) continue;
       var existing = getField(items[i], idKey);
-      if (typeof existing === "string" && existing.trim()) {
-        used.add(existing.trim());
+      if (typeof existing !== "string") continue;
+      var trimmed = existing.trim();
+      if (!trimmed) continue;
+      used.add(trimmed);
+      var matchesSlug = slugify(sourceFn(items[i], i)) === trimmed;
+      if (!keeperIndexById.has(trimmed)) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, matchesSlug);
+      } else if (!keeperMatchesById.get(trimmed) && matchesSlug) {
+        keeperIndexById.set(trimmed, i);
+        keeperMatchesById.set(trimmed, true);
       }
     }
+    var kept = new Set();
     return updateListItems(list, function (item, idx) {
       if (!isRecordLike(item)) return item;
       var current = getField(item, idKey);
-      if (typeof current === "string" && current.trim()) return item;
+      var trimmedCurrent = typeof current === "string" ? current.trim() : "";
+      if (trimmedCurrent && keeperIndexById.get(trimmedCurrent) === idx && !kept.has(trimmedCurrent)) {
+        kept.add(trimmedCurrent);
+        return item;
+      }
       var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      kept.add(nextId);
       return setField(item, idKey, nextId);
     });
   }
@@ -3255,11 +3436,11 @@
   }
 
   /**
-   * Auto-generates unique lowercase slugs for blank IDs in volumePricing,
-   * categories, concerns, bundles, socialFeed.posts, and quiz.questions
-   * (and options) during preSave.
-   * Preserves existing non-empty IDs and returns the original reference when
-   * nothing changes.
+   * Auto-generates unique lowercase slugs for blank and duplicate IDs in
+   * volumePricing, categories, concerns, bundles, socialFeed.posts, and
+   * quiz.questions (and options) during preSave.
+   * Preserves existing unique non-empty IDs and returns the original reference
+   * when nothing changes.
    */
   function ensureAutoIdsInValue(data) {
     if (!isRecordLike(data)) return data;
@@ -3607,6 +3788,7 @@
       buildValidationContextFromPayloads: buildValidationContextFromPayloads,
       loadValidationContext: loadValidationContext,
       syncPendingBranchOverlayFromRefs: syncPendingBranchOverlayFromRefs,
+      recordSessionSave: recordSessionSave,
       invalidateValidationContext: invalidateValidationContext,
       resetValidationContextCache: invalidateValidationContext,
       renderValidationBanner: renderValidationBanner,
@@ -3628,6 +3810,7 @@
       summarizePendingRefs: summarizePendingRefs,
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
+      isImmediatePublishRun: isImmediatePublishRun,
       classifyActiveRunMode: classifyActiveRunMode,
       formatCmsBranchLabel: formatCmsBranchLabel,
       parsePublishAnnotations: parsePublishAnnotations,
@@ -3640,7 +3823,10 @@
       triggerImmediatePublish: triggerImmediatePublish,
       renderPublishControl: renderPublishControl,
       refreshPublishStatus: refreshPublishStatus,
+      initPublishNow: initPublishNow,
       handleExpiredSessionSignIn: handleExpiredSessionSignIn,
+      enterExpiredSessionMode: enterExpiredSessionMode,
+      clearStaleSveltiaSession: clearStaleSveltiaSession,
       clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
       EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,

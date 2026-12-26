@@ -986,31 +986,40 @@
     return [{ threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }];
   };
 
-  /* The free pocket salve. workers/checkout.js adds it to the order as a $0
-     line once the PHYSICAL subtotal reaches the gift milestone
-     (resolveFreeGiftThresholdCents: the first milestone, in CMS order, whose
-     icon is "gift" or whose reward names a salve or a gift; $60 when there
-     is none) -- on pick-up orders too. The drawer only ever mentioned it in
-     the meter's sentence, so the one free thing in the order was the one
-     thing missing from its list of lines. Same rule here, in cents like the
-     Worker, so the line can be shown the moment it is earned. Returns
-     {name, threshold} or null. */
+  /* Free gift line item. Reads shop.freeGift (threshold <= 0 disables it).
+     Falls back to legacy shippingMilestones scan + $60 default ONLY when
+     shop.freeGift is absent from an older products.json. */
   var DEFAULT_FREE_GIFT_THRESHOLD = 60;
   var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+  var normGiftName = (s) => {
+    var t = String(s || "").trim();
+    return !t ? DEFAULT_FREE_GIFT_NAME : /^free /i.test(t) ? t : "Free " + t;
+  };
   var freeGiftFor = (physSub) => {
     var shop = shopConfig();
-    var raw = isArr(shop.shippingMilestones) ? shop.shippingMilestones : [];
+    var fg = shop.freeGift;
     var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
     var name = DEFAULT_FREE_GIFT_NAME;
-    for (var i = 0; i < raw.length; i++) {
-      var m = raw[i];
-      if (!m) continue;
-      var reward = String(m.reward || "").trim();
-      var dollars = Number(m.threshold);
-      if ((m.icon === "gift" || /salve|gift/i.test(reward)) && isFinite(dollars) && dollars > 0) {
-        threshold = dollars;
-        if (reward) name = reward.toLowerCase().startsWith("free ") ? reward : "Free " + reward;
-        break;
+    if (fg === false) return null;
+    if (fg && typeof fg === "object") {
+      if (fg.enabled === false) return null;
+      var rawT = fg.threshold;
+      var n = rawT == null || rawT === "" ? NaN : Number(rawT);
+      threshold = isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_GIFT_THRESHOLD;
+      if (threshold <= 0) return null;
+      name = normGiftName(fg.name);
+    } else {
+      var raw = isArr(shop.shippingMilestones) ? shop.shippingMilestones : [];
+      for (var i = 0; i < raw.length; i++) {
+        var m = raw[i];
+        if (!m) continue;
+        var reward = String(m.reward || "").trim();
+        var dollars = Number(m.threshold);
+        if ((m.icon === "gift" || /salve|gift/i.test(reward)) && isFinite(dollars) && dollars > 0) {
+          threshold = dollars;
+          if (reward) name = normGiftName(reward);
+          break;
+        }
       }
     }
     var subCents = Math.round((Number(physSub) || 0) * 100);
@@ -2128,14 +2137,13 @@
     }
   };
 
-  var KEEP_OPEN_ATTR = "data-yl-keep-open-on-cart";
-  var flashAdded = (b) => a11y?.flashInlineConfirm?.(b, KEEP_OPEN_ATTR);
+  var flashAdded = (b) => a11y?.flashInlineConfirm?.(b);
 
   var openDrawer = (opener) => {
     ensureDrawer();
     render();
     if (state.items.length) root.YL_REFRESH_STOCK?.();
-    var h = a11y?.handoffModalDialog?.(drawer, KEEP_OPEN_ATTR);
+    var h = a11y?.handoffModalDialog?.(drawer);
     if (h?.blocked || a11y?.hasOtherModalDialog?.(drawer)) return false;
     var p = a11y?.pickOpener?.(opener || h?.opener, drawer) || h?.opener;
     if (p && h?.dialog?.contains?.(p)) p = h.opener || null;

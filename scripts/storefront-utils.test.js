@@ -67,7 +67,11 @@ const EXPECTED_HELPERS = [
   "getCardFlag",
   "cardHasPicker",
   "cardDefaultOptionIndex",
-  "cardDefaultOption"
+  "cardDefaultOption",
+  "normalizeVariantLabel",
+  "resolveVariantSalePricing",
+  "productQualifiesForVolumeRule",
+  "getMatchingVolumeRule"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
@@ -817,6 +821,68 @@ Promise.all([
     utils.bundlePriceFor({ price: 30 }, 40, NaN),
     30,
     "bundlePriceFor treats NaN delta as 0 instead of zeroing bundle price"
+  );
+
+  eq(
+    utils.normalizeVariantLabel("  2 OZ  "),
+    "2oz",
+    "normalizeVariantLabel trims, lowercases, and strips whitespace"
+  );
+  eq(
+    utils.resolveVariantSalePricing(16, 20, 0, true),
+    { price: 16, delta: 0, showStrike: true, originalPrice: 20 },
+    "resolveVariantSalePricing shows strikethrough when delta is 0 on active sale"
+  );
+  eq(
+    utils.resolveVariantSalePricing(16, 20, -6, true),
+    { price: 10, delta: -6, showStrike: false, originalPrice: null },
+    "resolveVariantSalePricing suppresses strikethrough when priceDelta is non-zero"
+  );
+  eq(
+    utils.resolveVariantSalePricing(10, 20, -50, true),
+    { price: 0, delta: -50, showStrike: false, originalPrice: null },
+    "resolveVariantSalePricing clamps negative effective price to $0 floor"
+  );
+  const volRules = [
+    {
+      id: "salves-2oz",
+      category: "salves",
+      qualifyingVariant: "2 oz",
+      minQuantity: 2,
+      unitPrice: 15,
+      label: "2+ for $15 each",
+      enabled: true
+    }
+  ];
+  const sampleSalve = {
+    id: "frankincense-salve",
+    category: "salves",
+    price: 20,
+    variants: { options: [{ label: "2 oz" }, { label: "1 oz", priceDelta: -6 }] }
+  };
+  assert(
+    utils.getMatchingVolumeRule(sampleSalve, volRules, "2 oz")?.id === "salves-2oz",
+    "getMatchingVolumeRule matches qualifying variant"
+  );
+  eq(
+    utils.getMatchingVolumeRule(sampleSalve, volRules, "1 oz"),
+    null,
+    "getMatchingVolumeRule excludes non-qualifying variant"
+  );
+  eq(
+    utils.getMatchingVolumeRule({ id: "miracle-balm", category: "salves", price: 20 }, volRules),
+    null,
+    "getMatchingVolumeRule excludes miracle-balm"
+  );
+  assert(
+    utils.getMatchingVolumeRule({ id: "sleep-salve", category: "salves", price: 20 }, volRules)
+      ?.id === "salves-2oz",
+    "getMatchingVolumeRule includes sleep-salve when price > unitPrice"
+  );
+  eq(
+    utils.getMatchingVolumeRule({ id: "sleep-salve", category: "salves", price: 15 }, volRules),
+    null,
+    "getMatchingVolumeRule skips rules when unitPrice >= product price"
   );
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);

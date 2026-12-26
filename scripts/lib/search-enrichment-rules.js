@@ -65,6 +65,21 @@
    Requiring the build script is free -- it only executes when run directly. */
 const { SEARCH_SYNONYM_BANNED } = require("../build-site-data.js");
 
+/* Shared browser + Node query-side policy (MEDICAL_QUERY_TERMS,
+   SUBSTANTIATION_WORDS, QUERY_SIDE_SUBSTANTIATION_WORDS, and whole-word
+   phrase matching). Single source of truth for both /admin pre-save validation
+   and CI build gates. */
+const {
+  MEDICAL_QUERY_TERMS,
+  medicalQueryTermList,
+  SUBSTANTIATION_WORDS,
+  QUERY_SIDE_SUBSTANTIATION_WORDS,
+  normalizeTerm,
+  wordsOf,
+  containsPhrase,
+  firstHit
+} = require("../../admin/search-query-policy.js");
+
 /** Bumped when a list below changes, so a regenerated entry is explainable. */
 const POLICY_VERSION = "2026-09-10";
 
@@ -127,156 +142,10 @@ const QUERY_SIDE_ALLOWED = [
 ];
 
 /* ---------------------------------------------------------------------------
-   THE ROUTER (surface 4). Named diseases and treatment / structure-function
-   words. Every one of these maps to NO PRODUCT: the client recognises the word,
-   strips it out of the matching query, and renders a fixed note saying we make
-   comfort products and not medicines, above whatever the shopper's remaining
-   ordinary words found on their own. That output is an explicit DENIAL of
-   intended use -- evidence for the seller under 21 CFR 201.128, not against.
-
-   That is also why this list is exempt from SEARCH_SYNONYM_BANNED: the gate
-   exists to stop a word being wired to a product, and nothing here is wired to
-   a product.
-
-   THE ONE CONSTRAINT THAT MATTERS (brief section 7(c)(5), the strongest
-   sentence in the brief): this list must NEVER be rendered as a browsable list,
-   a chip row, a "popular searches" module, a suggestion dropdown, a sitemap
-   entry or a static page. The moment the site PRESENTS these conditions rather
-   than RECOGNISING them, it becomes MHRA Appendix 9's "lists of adverse medical
-   conditions which take a consumer to a page displaying a product". It is
-   sourced from this file and never from content.json for exactly that reason:
-   the CMS must not be able to grow it into a feature.
-
-   `why` is the reason the word is here; `brief` is the section that put it
-   there. Sections cited are of the 2026-09-04 research brief. */
-const MEDICAL_QUERY_TERMS = [
-  {
-    term: "eczema",
-    why: "named disease; 21 CFR 347 reserves the indication to colloidal oatmeal",
-    brief: "7(b), 7(g)"
-  },
-  {
-    term: "psoriasis",
-    why: "named disease; 21 CFR 358 subpart H reserves it to coal tar / salicylic acid",
-    brief: "7(b), 7(g)"
-  },
-  { term: "dermatitis", why: "named disease; 21 CFR 358 subpart H", brief: "7(g)" },
-  { term: "rosacea", why: "named disease, with no OTC monograph in existence", brief: "7(g)" },
-  { term: "acne", why: "named disease; 21 CFR 333 subpart D", brief: "7(g)" },
-  {
-    term: "insomnia",
-    why: "named disease; FDA's aromatherapy guidance reads sleep claims as drug claims",
-    brief: "7(b), 7(g)"
-  },
-  {
-    term: "anxiety",
-    why: 'disease/structure-function; FDA quoted a product\'s "Tags: anxiety" as a claim',
-    brief: "7(g)"
-  },
-  { term: "migraine", why: "named disease", brief: "7(g)" },
-  {
-    term: "arthritis",
-    why: "named disease; FTC took a civil penalty on this exact word (Gravity Defyer)",
-    brief: "7(g)"
-  },
-  {
-    term: "wound",
-    why: "21 USC 321(g)(1)(B); wound care is a 21 CFR 347 skin-protectant indication",
-    brief: "7(b), 7(g)"
-  },
-  {
-    term: "infection",
-    why: "disease; antimicrobial territory, and on Amazon's disease list",
-    brief: "7(b), 7(g)"
-  },
-  { term: "pain", why: "an external-analgesic drug indication", brief: "7(g)" },
-  { term: "inflammation", why: "structure-function claim", brief: "7(g)" },
-  { term: "anti-inflammatory", why: "a drug claim on its face", brief: "7(g)" },
-  {
-    term: "antibacterial",
-    why: "drug or pesticide claim; on Amazon's disease list",
-    brief: "7(g)"
-  },
-  { term: "antiseptic", why: "drug claim", brief: "7(g)" },
-  { term: "antifungal", why: "drug claim; on Amazon's disease list", brief: "7(g)" },
-  {
-    term: "heal",
-    why: "21 USC 321(g)(1)(B) concept, in the statute's own vocabulary",
-    brief: "7(g)"
-  },
-  { term: "healing", why: "same as heal", brief: "7(g)" },
-  { term: "cure", why: "statutory verb, 21 USC 321(g)(1)(B)", brief: "7(b), 7(g)" },
-  { term: "cures", why: "statutory verb", brief: "7(b), 7(g)" },
-  {
-    term: "treat",
-    why: 'statutory verb; "intended to treat" is the line itself',
-    brief: "7(b), 7(g)"
-  },
-  { term: "treats", why: "statutory verb", brief: "7(b), 7(g)" },
-  { term: "treatment", why: "statutory noun", brief: "7(b), 7(g)" },
-  { term: "relief", why: "a 21 CFR 347 / 358 monograph verb", brief: "7(g)" },
-  { term: "relieve", why: "monograph verb", brief: "7(g)" },
-  { term: "relieves", why: "monograph verb", brief: "7(g)" },
-  { term: "diagnose", why: "diagnosis is a drug/device intended use", brief: "7(b), 7(g)" },
-  { term: "prescription", why: "asserts a regulated dispensing category", brief: "7(b), 7(g)" },
-  { term: "medicine", why: "positions the product as a medicine", brief: "7(b), 7(g)" },
-  { term: "medical", why: "asserts a medical category", brief: "7(b), 7(g)" },
-  {
-    term: "repel",
-    why: "7 USC 136(u): a repellency claim makes the article a pesticide",
-    brief: "7(g)"
-  },
-  {
-    term: "repellent",
-    why: '7 USC 136(u); 40 CFR 152.15 reaches claims made "by labeling or otherwise"',
-    brief: "7(g)"
-  },
-  /* THE PESTS, added 2026-09-04 with repel/repellent's own rationale.
-     A repellency claim is judged on the pest that is named, not on the verb:
-     40 CFR 152.25(f)(3)(ii) spells out that even the exempt minimum-risk
-     products may make a claim "only for the pest, as a pest", which is an
-     admission that naming the pest is the claim being regulated. "mosquito"
-     and "bites" were lay query vocabulary until now; the brief puts them, with
-     "tick", on all three ban surfaces AND in the router. Misspellings and
-     plurals are listed individually because containsPhrase() matches whole
-     words -- "mosquito" does not catch "mosquitoes". */
-  {
-    term: "mosquito",
-    why: "7 USC 136(u): naming the pest is the repellency claim",
-    brief: "7(g)"
-  },
-  { term: "mosquitos", why: "same, as commonly misspelled", brief: "7(g)" },
-  { term: "mosquitoes", why: "same, plural", brief: "7(g)" },
-  {
-    term: "tick",
-    why: "7 USC 136(u); 40 CFR 152.25(f)(3)(ii) also bans the Lyme-disease framing outright",
-    brief: "7(g)"
-  },
-  { term: "ticks", why: "same, plural", brief: "7(g)" },
-  {
-    term: "bite",
-    why: "7 USC 136(u): what a repellent is claimed to prevent",
-    brief: "7(g)"
-  },
-  { term: "bites", why: "same, plural", brief: "7(g)" }
-];
-
-/**
- * The router's words as a plain array of strings, in declaration order.
- *
- * This is what scripts/build-site-data.js emits into the search index bundle,
- * and it is deliberately the only shape that leaves this file: the client needs
- * to RECOGNISE these words, and it needs nothing else -- no reasons, no
- * citations, and above all no product ids. A list with no destinations attached
- * cannot become a browsable index of conditions by accident.
- *
- * @return {!Array<string>}
- */
-function medicalQueryTermList() {
-  return MEDICAL_QUERY_TERMS.map(function (entry) {
-    return entry.term;
-  });
-}
+   THE ROUTER (surface 4). MEDICAL_QUERY_TERMS and medicalQueryTermList() are
+   defined in admin/search-query-policy.js and imported above so the browser
+   CMS validator and the CI build gate share one list with zero drift.
+   --------------------------------------------------------------------------- */
 
 /* ---------------------------------------------------------------------------
    PRODUCT SIDE. The full list, grouped by the reason it is on it. Every group
@@ -432,57 +301,8 @@ const PESTICIDE_WORDS = [
   "buzz off"
 ];
 
-/* Substantiation claims. "Natural" beside a synthetic preservative is an FTC
-   problem (2016 consent orders), "organic" needs USDA certification, and the
-   rest are claims nobody here has tested. */
-const SUBSTANTIATION_WORDS = [
-  "natural",
-  "naturally",
-  "all natural",
-  "all-natural",
-  "organic",
-  "chemical free",
-  "chemical-free",
-  "non-toxic",
-  "non toxic",
-  "nontoxic",
-  "preservative free",
-  "preservative-free",
-  "hypoallergenic",
-  "dermatologist tested",
-  "dermatologist recommended",
-  "doctor recommended",
-  "clinically proven",
-  "clinically tested",
-  "fda approved",
-  "pharmaceutical",
-  "pharmaceutical grade"
-];
-
-/**
- * The substantiation words the BUILD refuses on the QUERY side, which is a
- * superset of SUBSTANTIATION_WORDS: "clean" and the "safe" family are not
- * enrichment vocabulary (nobody writes "natural" as a search word by mistake
- * the way they write "baby safe"), but the brief's matrix at 7(g) marks them
- * NEVER on the query side just the same, so a synonym entry carrying one is
- * refused. Defined HERE and imported by build-site-data.js's synonym gate, so
- * the policy the bot screens with and the gate that vetoes it are one list --
- * the same reason SEARCH_SYNONYM_BANNED is imported rather than copied.
- *
- * The gap this closes: these four words lived inline in the gate and in no
- * list the policy knew about, so the bot could not screen for them. On
- * 2026-09-10 the model proposed "baby safe balm", every other word in the
- * batch was fine, and the gate failed the whole run and restored the file --
- * twenty products' enrichment lost to one word. Now the bot drops the term
- * (one word costs one word, per screenSynonymEntry) and the gate stays the
- * last line of defence it was.
- */
-const QUERY_SIDE_SUBSTANTIATION_WORDS = SUBSTANTIATION_WORDS.concat([
-  "clean",
-  "safe",
-  "baby safe",
-  "baby-safe"
-]);
+/* Substantiation claims (SUBSTANTIATION_WORDS and QUERY_SIDE_SUBSTANTIATION_WORDS)
+   are defined in admin/search-query-policy.js and imported above. */
 
 /**
  * The whole product-side list, flattened with the reason each group is on it.
@@ -592,16 +412,9 @@ const LIMITS = {
 };
 
 /* ---------------------------------------------------------------------------
-   Matching. Everything below is mechanism; the policy is the arrays above.
+   Matching. normalizeTerm, wordsOf, containsPhrase, and firstHit are imported
+   from admin/search-query-policy.js above.
    --------------------------------------------------------------------------- */
-
-/** Lowercase, collapse whitespace, trim. The single normal form. */
-function normalizeTerm(value) {
-  return String(value === undefined || value === null ? "" : value)
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /**
  * The key normalisation buildSearchSynonyms() applies, reproduced exactly so a
@@ -614,43 +427,6 @@ function normalizeSynonymKey(value) {
     .toLowerCase()
     .replace(/[^a-z0-9\s_]/g, "")
     .replace(/\s+/g, "_");
-}
-
-/** A term's words, punctuation stripped. "post-hike" -> ["post", "hike"]. */
-function wordsOf(term) {
-  return normalizeTerm(term)
-    .split(/[^a-z0-9']+/)
-    .filter(Boolean);
-}
-
-/** True when `phrase` (one or more words) occurs as whole words inside `term`. */
-function containsPhrase(term, phrase) {
-  const words = wordsOf(term);
-  const needle = wordsOf(phrase);
-  if (!needle.length || needle.length > words.length) return false;
-  for (let i = 0; i + needle.length <= words.length; i++) {
-    let hit = true;
-    for (let j = 0; j < needle.length; j++) {
-      if (words[i + j] !== needle[j]) {
-        hit = false;
-        break;
-      }
-    }
-    if (hit) return true;
-  }
-  return false;
-}
-
-/** First entry of `list` that `term` contains, or null. Entries: string or {term, why}. */
-function firstHit(term, list) {
-  for (let i = 0; i < list.length; i++) {
-    const entry = list[i];
-    const word = typeof entry === "string" ? entry : entry.term;
-    if (containsPhrase(term, word)) {
-      return { term: word, why: typeof entry === "string" ? "" : entry.why || "" };
-    }
-  }
-  return null;
 }
 
 /**

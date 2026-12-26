@@ -399,10 +399,16 @@
     <script src="/assets/js/markdown.js" defer></script>
     <!-- Same-origin live preview templates for Sveltia CMS (CSP script-src 'self') -->
     <script src="preview-templates.js" defer></script>
-    <!-- Shared CMS + CI validation rules (CSP script-src 'self'), loaded
-         before cms-labels.js so preSave blocking uses the exact same checks
-         as scripts/qa-check.js and scripts/build-site-data.js. -->
+    <!-- Shared query-side search policy & CMS + CI validation rules
+         (CSP script-src 'self'), loaded before cms-labels.js so preSave
+         blocking uses the exact same checks as scripts/qa-check.js and
+         scripts/build-site-data.js. -->
+    <script src="search-query-policy.js" defer></script>
     <script src="cms-validation-rules.js" defer></script>
+    <!-- Shared same-origin session recovery helper (CSP script-src 'self'),
+         loaded before cms-labels.js and fulfillment.js so Publish Now and
+         Orders & Fulfillment share one stale-token reset contract. -->
+    <script src="admin-session.js" defer></script>
     <!-- Same-origin helper (allowed by the /admin CSP's script-src 'self'):
          renames Sveltia's hardcoded "Files" wording to the section's own
          label. Safe to remove; the stock UI just says "Files" again. -->

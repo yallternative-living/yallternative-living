@@ -102,18 +102,17 @@
           ? " (" + (n > 0 ? "+" : "-") + formatMoney(Math.abs(n)).replace(/\.00$/, "") + ")"
           : "";
       };
-      var fullPrice = () =>
+      var itemPrice = (p) => {
+          var open = boxOpenOptions(p);
+          return Math.max(
+            0,
+            (+p.price || 0) + optionDelta(p, open.length === 1 ? open[0].label : choices[p.id])
+          );
+        },
+        fullPrice = () =>
           chosen.reduce((sum, id) => {
             var p = eligibleMap.get(id);
-            if (!p) return sum;
-            var open = boxOpenOptions(p);
-            return (
-              sum +
-              Math.max(
-                0,
-                (+p.price || 0) + optionDelta(p, open.length === 1 ? open[0].label : choices[id])
-              )
-            );
+            return p ? sum + itemPrice(p) : sum;
           }, 0),
         boxPrice = () => discPrice(fullPrice(), pct);
 
@@ -323,8 +322,10 @@
                   : "") +
                 "</div>" +
                 '<div class="custom-box-option-meta">' +
-                '<span class="custom-box-option-price">' +
-                formatMoney(p.price) +
+                '<span class="custom-box-option-price" data-product-id="' +
+                attrEsc(p.id) +
+                '">' +
+                formatMoney(itemPrice(p)) +
                 "</span>" +
                 '<div class="custom-box-checkbox-wrap">' +
                 '<input type="checkbox" id="' +
@@ -365,10 +366,14 @@
       card.addEventListener("change", (e) => {
         var pick = e.target.closest(".custom-box-choice-radio");
         if (pick && pick.checked) {
-          // Update summary prices in place without re-rendering the card so
+          // Update row and summary prices in place without re-rendering the card so
           // keyboard focus stays on the radio pill and role="status" announces it.
           var pid = pick.getAttribute("data-product-id");
           choices[pid] = pick.value;
+          var prod = eligibleMap.get(pid);
+          var badge =
+            prod && qs(card, '.custom-box-option-price[data-product-id="' + cssAttrEsc(pid) + '"]');
+          badge && (badge.textContent = formatMoney(itemPrice(prod)));
           var grp = pick.closest(".custom-box-choice-group");
           grp?.classList.remove("is-missing");
           var summary = qs(card, ".custom-box-summary");

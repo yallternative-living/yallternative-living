@@ -153,6 +153,10 @@ const mockCatalog = {
       eligibleCategories: ["salves", "soaks", "body"]
     },
     freeShippingThreshold: 40,
+    freeGift: {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve"
+    },
     shippingMilestones: [
       { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
       { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
@@ -1318,19 +1322,140 @@ async function runWorkerCheckoutTests() {
       "Free gift line carries no tax code (tax is off in this harness anyway)"
     );
 
-    // The milestone is read from the catalog, not hardcoded: $54 clears a
-    // $50 milestone even though it is under the $60 default.
+    // Dedicated shop.freeGift drives threshold and Stripe line item name,
+    // ignoring unrelated/custom milestones even if they use icon: "gift".
+    const originalFreeGift = mockCatalog.shop.freeGift;
     const originalMilestones = mockCatalog.shop.shippingMilestones;
+    mockCatalog.shop.freeGift = { threshold: 50, name: "Free Lavender Lip Balm" };
+    mockCatalog.shop.shippingMilestones = [
+      { threshold: 30, reward: "Surprise Gift Badge", icon: "gift" }
+    ];
+    const cmsDriven = await executeCheckout({ items: [{ id: "lavender-soak", qty: 3 }] }); // $54
+    eq(
+      cmsDriven.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      "Free Lavender Lip Balm (gift)",
+      "Free gift line item name and threshold follow shop.freeGift (ignoring custom milestones)"
+    );
+    eq(
+      cmsDriven.sessionParams.get("metadata[free_gift]"),
+      "true",
+      "Free gift metadata is set when shop.freeGift threshold is met"
+    );
+
+    // Pick-up orders still receive the active free gift when physical subtotal meets threshold.
+    const pickupGift = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 3 }],
+      pickup: true,
+      pickupMarket: PICKUP_LABEL
+    });
+    eq(
+      pickupGift.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      "Free Lavender Lip Balm (gift)",
+      "Pick-up orders still receive the active free gift"
+    );
+
+    // Disabled freeGift (threshold: 0): omits $0 line item and metadata.free_gift
+    // even when physical subtotal is well above $60 and a gift-icon milestone exists.
+    mockCatalog.shop.freeGift = { threshold: 0, name: "Free Lavender Lip Balm" };
+    const giftDisabled = await executeCheckout({ items: [{ id: "lavender-soak", qty: 4 }] }); // $72
+    eq(giftDisabled.status, 200, "Disabled free gift checkout returns HTTP 200");
+    eq(
+      giftDisabled.sessionParams.get("metadata[free_gift]"),
+      null,
+      "Disabled free gift omits metadata[free_gift]"
+    );
+    eq(
+      giftDisabled.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      null,
+      "Disabled free gift omits $0 gift line item (no $60 fallback)"
+    );
+
+    // Legacy fallback: when shop.freeGift is completely absent, falls back to shippingMilestones.
+    delete mockCatalog.shop.freeGift;
     mockCatalog.shop.shippingMilestones = [
       { threshold: 50, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
     ];
-    const cmsDriven = await executeCheckout({ items: [{ id: "lavender-soak", qty: 3 }] }); // $54
-    mockCatalog.shop.shippingMilestones = originalMilestones;
+    const legacyFallback = await executeCheckout({ items: [{ id: "lavender-soak", qty: 3 }] }); // $54
     eq(
-      cmsDriven.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      legacyFallback.sessionParams.get("line_items[1][price_data][product_data][name]"),
       "Free Handcrafted Pocket Salve (gift)",
-      "Free gift milestone follows shop.shippingMilestones from the CMS"
+      "Legacy products.json without shop.freeGift retains shippingMilestones fallback"
     );
+
+    // Express checkout (/api/express-checkout) respects disabled and renamed shop.freeGift.
+    const runExpressCreate = async () => {
+      let capturedPiParams = null;
+      const origFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const s = String(url);
+        if (s.includes("/assets/data/products.json")) {
+          return new Response(JSON.stringify(mockCatalog), { status: 200 });
+        }
+        if (s.includes("/assets/data/content.json")) {
+          return new Response(JSON.stringify({ site: {} }), { status: 200 });
+        }
+        if (s.includes("/assets/data/events.json")) {
+          return new Response(JSON.stringify(mockEvents), { status: 200 });
+        }
+        if (s.includes("api.stripe.com/v1/payment_intents")) {
+          capturedPiParams = new URLSearchParams(opts.body);
+          return new Response(JSON.stringify({ id: "pi_test_gift", client_secret: "pi_secret" }), {
+            status: 200
+          });
+        }
+        throw new Error("Unexpected express fetch: " + s);
+      };
+      try {
+        const req = new Request(`${mockEnv.SITE_ORIGIN}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: mockEnv.SITE_ORIGIN },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: "lavender-soak", qty: 4 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const res = await worker.fetch(
+          req,
+          { ...mockEnv, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        return { status: res.status, piParams: capturedPiParams };
+      } finally {
+        global.fetch = origFetch;
+      }
+    };
+
+    mockCatalog.shop.freeGift = { threshold: 70, name: "Free Lavender Lip Balm" };
+    const expressRenamed = await runExpressCreate();
+    eq(expressRenamed.status, 200, "Express checkout with renamed freeGift returns HTTP 200");
+    eq(
+      expressRenamed.piParams.get("metadata[free_gift]"),
+      "true",
+      "Express checkout sets metadata[free_gift] when active freeGift threshold is met"
+    );
+    assert(
+      String(expressRenamed.piParams.get("metadata[yl_items]") || "").includes(
+        "Free Lavender Lip Balm (gift)"
+      ),
+      "Express checkout serializes renamed free gift line item name"
+    );
+
+    mockCatalog.shop.freeGift = { threshold: 0, name: "Free Lavender Lip Balm" };
+    const expressDisabled = await runExpressCreate();
+    eq(expressDisabled.status, 200, "Express checkout with disabled freeGift returns HTTP 200");
+    eq(
+      expressDisabled.piParams.get("metadata[free_gift]"),
+      null,
+      "Express checkout omits metadata[free_gift] when freeGift threshold is 0"
+    );
+    assert(
+      !String(expressDisabled.piParams.get("metadata[yl_items]") || "").includes("(gift)"),
+      "Express checkout omits $0 gift line item when freeGift threshold is 0"
+    );
+
+    mockCatalog.shop.freeGift = originalFreeGift;
+    mockCatalog.shop.shippingMilestones = originalMilestones;
   }
 
   /* ==========================================================

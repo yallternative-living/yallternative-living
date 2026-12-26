@@ -4940,6 +4940,35 @@ nav.page-index details[open] > summary::after {
 .contact-faq > [id] {
   scroll-margin-top: var(--space-4);
 }
+.contact-faq [data-faq-category] p + p,
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-top: 0.75em;
+}
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-bottom: 0.75em;
+  padding-left: 1.35em;
+}
+.contact-faq [data-faq-category] ul {
+  list-style: disc;
+}
+.contact-faq [data-faq-category] ol {
+  list-style: decimal;
+}
+.contact-faq [data-faq-category] li + li {
+  margin-top: 0.3em;
+}
+.contact-faq [data-faq-category] h3,
+.contact-faq [data-faq-category] h4 {
+  margin: 1em 0 0.35em;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.contact-faq [data-faq-category] > :last-child {
+  margin-bottom: 0;
+}
 
 /* Progressive-enhancement FAQ search and category filter toolbar (faq.html). */
 .faq-filters {
@@ -7493,12 +7522,45 @@ dialog.gift-modal::backdrop {
   padding-top: 16px;
 }
 
-.faq-accordion-content p {
+.faq-accordion-content p,
+.faq-accordion-content ul,
+.faq-accordion-content ol {
   margin: 0 0 0.8em;
 }
 
-.faq-accordion-content p:last-child {
-  margin: 0;
+.faq-accordion-content ul,
+.faq-accordion-content ol {
+  padding-left: 1.35em;
+}
+
+.faq-accordion-content ul {
+  list-style: disc;
+}
+
+.faq-accordion-content ol {
+  list-style: decimal;
+}
+
+.faq-accordion-content li + li {
+  margin-top: 0.3em;
+}
+
+.faq-accordion-content h3,
+.faq-accordion-content h4 {
+  margin: 1em 0 0.4em;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.faq-accordion-content hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 1em 0;
+}
+
+.faq-accordion-content > :last-child {
+  margin-bottom: 0;
 }
 
 .faq-accordion-content a {

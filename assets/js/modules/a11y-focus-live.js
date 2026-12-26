@@ -648,12 +648,13 @@
 
   function handoffModalDialog(container, keepOpenAttr) {
     try {
+      var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
       var dlg =
         typeof document !== "undefined" && typeof document.querySelector === "function"
           ? document.querySelector("dialog[open]")
           : null;
       if (!dlg || dlg === container) return { blocked: false, opener: null, dialog: null };
-      if (keepOpenAttr && dlg.hasAttribute && dlg.hasAttribute(keepOpenAttr)) {
+      if (dlg.hasAttribute && dlg.hasAttribute(attr)) {
         return { blocked: true, opener: null, dialog: dlg };
       }
       var saved = dlg._ylOpener;
@@ -687,12 +688,13 @@
   }
 
   function flashInlineConfirm(btn, keepOpenAttr) {
+    var attr = keepOpenAttr || "data-yl-keep-open-on-cart";
     var t = btn || (typeof document !== "undefined" ? document.activeElement : null);
     if (
       !t ||
       (t.tagName !== "BUTTON" && t.getAttribute?.("role") !== "button") ||
       t.classList?.contains("is-added") ||
-      (keepOpenAttr && t.closest?.("[" + keepOpenAttr + "]"))
+      t.closest?.("[" + attr + "]")
     ) {
       return false;
     }
