@@ -10,6 +10,8 @@
  *   5. Restock Alert form submit moves focus to #restockDoneBtn instead of document.body.
  *   6. Reviews empty-state reset moves focus to #reviewSearchInput instead of document.body.
  *   7. Bare `/` does not hijack focus into #globalSearchInput, while Ctrl+K / Cmd+K toggles search.
+ *   8. Review photo upload errors link #review_photos_error in aria-describedby and clear cleanly.
+ *   9. Lightbox exposes aria-current="true" on active .lightbox-dot and sets review vs product dialog aria-label.
  */
 
 const path = require("path");
@@ -377,6 +379,191 @@ async function run() {
       !reviewsFocus.isBody && reviewsFocus.activeId === "reviewSearchInput",
       JSON.stringify(reviewsFocus)
     );
+
+    /* 7. Review photo upload error aria-describedby linking (WCAG 3.3.1 & 1.3.1) */
+    console.log("\n[7] Review photo upload error aria-describedby linking (WCAG 3.3.1 & 1.3.1)");
+    const initialPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        exists: !!(input && err),
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null
+      };
+    });
+    check(
+      "#review_photos starts with aria-describedby='review_photos_hint' and hidden error",
+      initialPhotoAria.exists &&
+        initialPhotoAria.describedBy === "review_photos_hint" &&
+        initialPhotoAria.invalid === null &&
+        initialPhotoAria.errHidden === true,
+      JSON.stringify(initialPhotoAria)
+    );
+
+    await page.setInputFiles("#review_photos", {
+      name: "invalid-notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("not an image")
+    });
+    const invalidPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null,
+        errText: err ? err.textContent.trim() : ""
+      };
+    });
+    check(
+      "Invalid photo upload links #review_photos_error in aria-describedby and sets aria-invalid='true'",
+      invalidPhotoAria.invalid === "true" &&
+        invalidPhotoAria.describedBy === "review_photos_hint review_photos_error" &&
+        invalidPhotoAria.errHidden === false &&
+        invalidPhotoAria.errText.length > 0,
+      JSON.stringify(invalidPhotoAria)
+    );
+
+    await page.setInputFiles("#review_photos", {
+      name: "still-invalid.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("still not an image")
+    });
+    const repeatedInvalidDescribedBy = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      return input ? input.getAttribute("aria-describedby") : null;
+    });
+    check(
+      "Repeated invalid uploads do not duplicate review_photos_error in aria-describedby",
+      repeatedInvalidDescribedBy === "review_photos_hint review_photos_error",
+      JSON.stringify(repeatedInvalidDescribedBy)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.locator("#review_photos").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "/tmp/a11y-review-photo-error.png" });
+    }
+
+    const validPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64"
+    );
+    await page.setInputFiles("#review_photos", {
+      name: "valid-photo.png",
+      mimeType: "image/png",
+      buffer: validPng
+    });
+    const validPhotoAria = await page.evaluate(() => {
+      const input = document.getElementById("review_photos");
+      const err = document.getElementById("review_photos_error");
+      return {
+        describedBy: input ? input.getAttribute("aria-describedby") : null,
+        invalid: input ? input.getAttribute("aria-invalid") : null,
+        errHidden: err ? err.hidden : null
+      };
+    });
+    check(
+      "Valid photo upload removes review_photos_error from aria-describedby and preserves review_photos_hint",
+      validPhotoAria.invalid === null &&
+        validPhotoAria.describedBy === "review_photos_hint" &&
+        validPhotoAria.errHidden === true,
+      JSON.stringify(validPhotoAria)
+    );
+
+    /* 8. Lightbox aria-current on .lightbox-dot and dialog aria-label (WCAG 4.1.2, 1.3.1 & 2.4.6) */
+    console.log(
+      "\n[8] Lightbox aria-current on .lightbox-dot and dialog aria-label (WCAG 4.1.2, 1.3.1 & 2.4.6)"
+    );
+    await page.evaluate(() => {
+      const wrap = document.createElement("div");
+      wrap.id = "testReviewPhotosFixture";
+      wrap.className = "review-photos";
+      wrap.innerHTML =
+        '<button type="button" class="review-photo-btn" data-photo-src="assets/img/backroad-soak.jpg" aria-label="View review photo 1"><img src="assets/img/backroad-soak.jpg" alt="Customer review photo 1"></button>' +
+        '<button type="button" class="review-photo-btn" data-photo-src="assets/img/backroad-soak-alt1.jpg" aria-label="View review photo 2"><img src="assets/img/backroad-soak-alt1.jpg" alt="Customer review photo 2"></button>';
+      document.body.appendChild(wrap);
+    });
+
+    await page.click("#testReviewPhotosFixture .review-photo-btn");
+    await page.waitForSelector("#imageLightboxModal[open]");
+
+    const reviewLightboxState = await page.evaluate(() => {
+      const dialog = document.getElementById("imageLightboxModal");
+      const dots = Array.from(document.querySelectorAll("#lightboxDots .lightbox-dot")).map(
+        (d) => ({
+          active: d.classList.contains("active"),
+          ariaCurrent: d.getAttribute("aria-current"),
+          ariaLabel: d.getAttribute("aria-label")
+        })
+      );
+      return {
+        dialogLabel: dialog ? dialog.getAttribute("aria-label") : null,
+        dots
+      };
+    });
+    check(
+      "Review photo gallery sets #imageLightboxModal aria-label to 'Customer review photo viewer'",
+      reviewLightboxState.dialogLabel === "Customer review photo viewer",
+      JSON.stringify(reviewLightboxState)
+    );
+    check(
+      "Active .lightbox-dot exposes aria-current='true' while inactive dot omits aria-current",
+      reviewLightboxState.dots.length === 2 &&
+        reviewLightboxState.dots[0].active === true &&
+        reviewLightboxState.dots[0].ariaCurrent === "true" &&
+        reviewLightboxState.dots[0].ariaLabel === "Go to image 1" &&
+        reviewLightboxState.dots[1].active === false &&
+        reviewLightboxState.dots[1].ariaCurrent === null &&
+        reviewLightboxState.dots[1].ariaLabel === "Go to image 2",
+      JSON.stringify(reviewLightboxState.dots)
+    );
+    if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+      await page.screenshot({ path: "/tmp/a11y-review-lightbox.png" });
+    }
+
+    await page.click("#lightboxDots .lightbox-dot:nth-child(2)");
+    const afterDotSwitch = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("#lightboxDots .lightbox-dot")).map((d) => ({
+        active: d.classList.contains("active"),
+        ariaCurrent: d.getAttribute("aria-current")
+      }))
+    );
+    check(
+      "Selecting second .lightbox-dot moves aria-current='true' to the newly active dot",
+      afterDotSwitch.length === 2 &&
+        afterDotSwitch[0].active === false &&
+        afterDotSwitch[0].ariaCurrent === null &&
+        afterDotSwitch[1].active === true &&
+        afterDotSwitch[1].ariaCurrent === "true",
+      JSON.stringify(afterDotSwitch)
+    );
+
+    await page.click("#imageLightboxModal .lightbox-close");
+    await page.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
+
+    await page.evaluate(() => {
+      window.openLightbox(
+        ["assets/img/backroad-soak.jpg", "assets/img/backroad-soak-alt1.jpg"],
+        "assets/img/backroad-soak.jpg",
+        "backroad-soak"
+      );
+    });
+    await page.waitForSelector("#imageLightboxModal[open]");
+    const productLightboxState = await page.evaluate(() => {
+      const dialog = document.getElementById("imageLightboxModal");
+      const firstDot = document.querySelector("#lightboxDots .lightbox-dot");
+      return {
+        dialogLabel: dialog ? dialog.getAttribute("aria-label") : null,
+        firstDotCurrent: firstDot ? firstDot.getAttribute("aria-current") : null
+      };
+    });
+    check(
+      "Opening a product gallery after a review gallery resets aria-label to 'Product photo viewer'",
+      productLightboxState.dialogLabel === "Product photo viewer" &&
+        productLightboxState.firstDotCurrent === "true",
+      JSON.stringify(productLightboxState)
+    );
+    await page.click("#imageLightboxModal .lightbox-close");
   } finally {
     await browser.close();
     server.close();

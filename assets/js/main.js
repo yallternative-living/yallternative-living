@@ -1503,6 +1503,25 @@
     if (photoInput) {
       if (msg) photoInput.setAttribute("aria-invalid", "true");
       else photoInput.removeAttribute("aria-invalid");
+      var errId = errEl && errEl.id ? String(errEl.id).trim() : "";
+      if (errId) {
+        var describedBy = String(photoInput.getAttribute("aria-describedby") || "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (msg) {
+          if (describedBy.indexOf(errId) === -1) describedBy.push(errId);
+        } else {
+          describedBy = describedBy.filter(function (id) {
+            return id !== errId;
+          });
+        }
+        if (describedBy.length) {
+          photoInput.setAttribute("aria-describedby", describedBy.join(" "));
+        } else {
+          photoInput.removeAttribute("aria-describedby");
+        }
+      }
     }
   }
 
@@ -4708,13 +4727,14 @@
 
   /* ---------- Premium 2026 Lightbox Modal ---------- */
   (function initLightbox() {
+    var DEFAULT_LIGHTBOX_LABEL = "Product photo viewer";
     var dialog = document.createElement("dialog");
     dialog.id = "imageLightboxModal";
     dialog.className = "lightbox-modal";
     /* Without a name a screen reader announces this as just "dialog" -- the
        other two dialogs on the page both carry aria-labelledby, this one was
        missed. */
-    dialog.setAttribute("aria-label", "Product photo viewer");
+    dialog.setAttribute("aria-label", DEFAULT_LIGHTBOX_LABEL);
     dialog.setAttribute("closedby", "any");
     dialog.innerHTML =
       '<div class="lightbox-toolbar">' +
@@ -4852,7 +4872,13 @@
       // Update dots
       var dots = dotsContainer.querySelectorAll(".lightbox-dot");
       dots.forEach(function (dot, i) {
-        dot.classList.toggle("active", i === currentIndex);
+        var isActive = i === currentIndex;
+        dot.classList.toggle("active", isActive);
+        if (isActive) {
+          dot.setAttribute("aria-current", "true");
+        } else {
+          dot.removeAttribute("aria-current");
+        }
       });
     }
 
@@ -4946,7 +4972,7 @@
       }
     );
 
-    window.openLightbox = function (images, startSrc, productId, alts) {
+    window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
       currentImages = images || [];
       currentAlts = Array.isArray(alts) ? alts : [];
       currentProduct = null;
@@ -4967,6 +4993,11 @@
       // Nothing to enlarge: opening an empty viewer shows the reader a blank
       // modal they then have to dismiss.
       if (!currentImages.length) return;
+      var resolvedLabel =
+        typeof dialogLabel === "string" && dialogLabel.trim()
+          ? dialogLabel.trim()
+          : DEFAULT_LIGHTBOX_LABEL;
+      dialog.setAttribute("aria-label", resolvedLabel);
       var startIdx = currentImages.indexOf(startSrc);
       if (startIdx === -1) startIdx = 0;
 
@@ -6943,7 +6974,9 @@
       }
     }
     var startSrc = btn.getAttribute("data-photo-src") || srcs[0];
-    if (srcs.length) window.openLightbox(srcs, startSrc, null, alts);
+    if (srcs.length) {
+      window.openLightbox(srcs, startSrc, null, alts, "Customer review photo viewer");
+    }
   });
 
   var reviewsEngine = (function () {
