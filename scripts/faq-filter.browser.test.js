@@ -21,11 +21,18 @@
 
 /* global document, window */
 
+const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
+const productsData = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets", "data", "products.json"), "utf8")
+);
+const FAQ_LIST = Array.isArray(productsData.faq) ? productsData.faq : [];
+const EXPECTED_TOTAL = FAQ_LIST.length;
+const EXPECTED_SHIPPING = FAQ_LIST.filter((item) => item.category === "Shipping & Markets").length;
 
 let passed = 0;
 let failed = 0;
@@ -82,13 +89,15 @@ function check(desc, ok, extra = "") {
     );
     check("All pill starts with aria-pressed='true'", initState.allPressed === "true");
     check(
-      "All 24 FAQ blocks are visible initially",
-      initState.total === 24 && initState.visible === 24,
-      `${initState.visible}/${initState.total}`
+      `All ${EXPECTED_TOTAL} FAQ blocks are visible initially`,
+      EXPECTED_TOTAL >= 10 &&
+        initState.total === EXPECTED_TOTAL &&
+        initState.visible === EXPECTED_TOTAL,
+      `${initState.visible}/${initState.total} (expected ${EXPECTED_TOTAL})`
     );
     check(
-      "Live count announces 24 of 24 questions",
-      initState.countText === "Showing 24 of 24 questions",
+      `Live count announces ${EXPECTED_TOTAL} of ${EXPECTED_TOTAL} questions`,
+      initState.countText === `Showing ${EXPECTED_TOTAL} of ${EXPECTED_TOTAL} questions`,
       initState.countText
     );
     check("Empty state is hidden initially", initState.emptyHidden === true);
@@ -124,9 +133,11 @@ function check(desc, ok, extra = "") {
     });
 
     check(
-      "Shipping & Markets pill filters to 5 matching questions",
-      catState.visibleCount === 5 && catState.allCatsMatch,
-      `visible=${catState.visibleCount}, match=${catState.allCatsMatch}`
+      `Shipping & Markets pill filters to ${EXPECTED_SHIPPING} matching questions`,
+      EXPECTED_SHIPPING >= 1 &&
+        catState.visibleCount === EXPECTED_SHIPPING &&
+        catState.allCatsMatch,
+      `visible=${catState.visibleCount}, expected=${EXPECTED_SHIPPING}, match=${catState.allCatsMatch}`
     );
     check(
       "Visible <hr> dividers equal visibleCount - 1 with no trailing divider",
@@ -139,7 +150,7 @@ function check(desc, ok, extra = "") {
     );
     check(
       "Live count updates for filtered category",
-      catState.countText === "Showing 5 of 24 questions",
+      catState.countText === `Showing ${EXPECTED_SHIPPING} of ${EXPECTED_TOTAL} questions`,
       catState.countText
     );
 
@@ -153,7 +164,7 @@ function check(desc, ok, extra = "") {
     });
     check(
       "Search 'market' inside Shipping & Markets narrows results",
-      searchInCat >= 1 && searchInCat < 5,
+      searchInCat >= 1 && searchInCat < EXPECTED_SHIPPING,
       `visible=${searchInCat}`
     );
 
@@ -175,7 +186,7 @@ function check(desc, ok, extra = "") {
       emptyState.emptyVisible &&
         emptyState.visibleCount === 0 &&
         emptyState.hasContactLink &&
-        emptyState.countText === "Showing 0 of 24 questions",
+        emptyState.countText === `Showing 0 of ${EXPECTED_TOTAL} questions`,
       JSON.stringify(emptyState)
     );
 
@@ -191,10 +202,10 @@ function check(desc, ok, extra = "") {
         ?.getAttribute("aria-pressed")
     }));
     check(
-      "Show all questions button resets search, category, empty state, and restores all 24 questions",
+      `Show all questions button resets search, category, empty state, and restores all ${EXPECTED_TOTAL} questions`,
       afterReset.inputVal === "" &&
         afterReset.emptyHidden === true &&
-        afterReset.visibleCount === 24 &&
+        afterReset.visibleCount === EXPECTED_TOTAL &&
         afterReset.allPressed === "true",
       JSON.stringify(afterReset)
     );
@@ -223,7 +234,9 @@ function check(desc, ok, extra = "") {
     }));
     check(
       "Navigating to #faq-14 automatically resets filter and reveals #faq-14",
-      afterHash.faq14Visible && afterHash.allPressed === "true" && afterHash.visibleCount === 24,
+      afterHash.faq14Visible &&
+        afterHash.allPressed === "true" &&
+        afterHash.visibleCount === EXPECTED_TOTAL,
       JSON.stringify(afterHash)
     );
 
