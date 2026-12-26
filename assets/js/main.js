@@ -37,6 +37,10 @@
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var isSoldOutProduct = utils.isSoldOutProduct;
+  var getCardFlag = utils.getCardFlag;
+  var cardHasPicker = utils.cardHasPicker;
+  var cardDefaultOption = utils.cardDefaultOption;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -2400,41 +2404,13 @@
 
   var LOW_STOCK_THRESHOLD = 5;
 
-  /* Nothing of this product can be ordered right now: the count is zero, the
-     CMS switched it off, or every size is sold out. The same three tests
-     addToCartHTML() runs for its inert button, so the flag on the photo and
-     the button under it cannot disagree. */
-  function isSoldOutProduct(p) {
-    if (!p) return false;
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var everyVariantSoldOut =
-      options.length > 0 &&
-      !options.some(function (o) {
-        return o && !o.soldOut;
-      });
-    return p.stock === 0 || p.inStock === false || everyVariantSoldOut;
-  }
-
   /* The ONE badge a card wears on its photo, by priority: not for sale yet,
-     sold out, on sale, bestseller. A card used to stack up to three full-width
-     bars in its body (stock, multi-buy, sale) in the same fills as its
-     buttons, and they read as buttons (2026-12 shop audit). The sale label is
-     build-site-data.js's `sale: {label}`; bestseller comes from the CMS
-     boolean `bestseller` field (with a legacy fallback for the "bestseller"
-     tag in older product JSON or search bundles). Low stock is not here on
-     purpose: it follows the size the shopper has picked, so it sits by the
-     price (stockBadgeHTML below). */
+     sold out, on sale, bestseller. Priority resolution lives in
+     storefront-utils.js (getCardFlag) so storefront cards and Sveltia CMS
+     previews never drift. Low stock sits by the price (stockBadgeHTML). */
   function cardFlagHTML(p) {
-    if (!p) return "";
-    if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
-    if (isSoldOutProduct(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
-    if (p.sale && p.sale.label) {
-      return '<span class="card-flag card-flag-sale">' + attrEsc(p.sale.label) + "</span>";
-    }
-    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
-      return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
-    }
-    return "";
+    var flag = getCardFlag(p);
+    return flag ? '<span class="' + flag.className + '">' + attrEsc(flag.label) + "</span>" : "";
   }
 
   /* The stock line beside a card's price: "Only N left" when a tracked count
@@ -3040,28 +3016,9 @@
   }
 
   /* ---------- What a product CARD shows as its price ----------
-     A card with an option picker shows the price of the option it has
-     selected, from first paint: the frankincense card opened on "2 oz" with
-     "From $14" beside a button that added $20 (2026-12 shop audit). "From"
-     is for cards with nothing to pick on them: the gift card, and a product
-     that cannot be bought yet, whose card carries no picker. */
-  function cardHasPicker(p) {
-    if (!p || p.id === "yallternative-gift-card") return false;
-    if (p.comingSoon || isSoldOutProduct(p)) return false;
-    return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
-  }
-
-  /* The option a card's picker opens on: the first one that is not sold out
-     (the same one variantSelectHTML marks `selected` and addToCartHTML puts
-     in data-item-custom1-value). */
-  function cardDefaultOption(p) {
-    if (!cardHasPicker(p)) return null;
-    for (var i = 0; i < p.variants.options.length; i++) {
-      var o = p.variants.options[i];
-      if (o && !o.soldOut) return o;
-    }
-    return null;
-  }
+     Picker visibility (cardHasPicker) and default in-stock option selection
+     (cardDefaultOption) are shared from storefront-utils.js so storefront
+     cards and CMS previews agree. */
 
   /* The number a card prints, which is also the number the shop sorts on. */
   function cardDisplayPrice(p) {

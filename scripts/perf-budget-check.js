@@ -23,7 +23,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
   "assets/css/cart.css": 7,
-  "assets/js/storefront-utils.js": 2.5,
+  "assets/js/storefront-utils.js": 3,
   "assets/js/dispatch.js": 2,
   "assets/js/main.js": 75,
   "assets/js/cart.js": 28,
