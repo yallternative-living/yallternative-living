@@ -830,7 +830,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   background: var(--ink-3);
   color: var(--paper);
@@ -847,7 +847,7 @@
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 7px;
   background: var(--ink-2);
   color: var(--paper);
@@ -1119,7 +1119,7 @@
   gap: 10px;
   padding: 10px 14px;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   color: var(--paper);
   cursor: pointer;
