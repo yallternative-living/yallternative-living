@@ -77,6 +77,12 @@ button[data-label="Work with Local Repository"] + div + .spacer {
 
 /* Promote "Sign In with GitHub" to a primary action button */
 button[data-label*="Sign In with"] {
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 10px 20px !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  border-radius: 8px !important;
   background-color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color)) !important;
   color: var(--sui-button-primary-foreground-color, var(--sui-primary-accent-color-inverted, #fff)) !important;
   border-color: var(--sui-button-primary-border-color, var(--sui-primary-accent-color)) !important;
@@ -86,6 +92,56 @@ button[data-label*="Sign In with"]:hover,
 button[data-label*="Sign In with"]:focus-visible {
   background-color: var(--sui-button-primary-background-color-focus, var(--sui-primary-accent-color-light, #1a75ff)) !important;
   color: var(--sui-button-primary-foreground-color-focus, var(--sui-primary-accent-color-inverted, #fff)) !important;
+}
+
+/* Demote "Sign In Using Access Token" to a quiet secondary link while keeping a 44px touch target */
+button[data-label="Sign In Using Access Token"] {
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 8px 14px !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: var(--sui-secondary-foreground-color, #6b7280) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+}
+
+button[data-label="Sign In Using Access Token"]:hover,
+button[data-label="Sign In Using Access Token"]:focus-visible {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  color: var(--sui-primary-foreground-color, inherit) !important;
+  text-decoration: underline !important;
+}
+
+/* Size Sveltia's access token alertdialog input (>=16px font to prevent mobile Safari zoom,
+   >=44px height) and action buttons (>=44px height) for comfortable touch interaction. */
+[role="alertdialog"] .text-input {
+  height: auto !important;
+  min-height: 44px !important;
+}
+
+[role="alertdialog"] input[type="text"],
+[role="alertdialog"] input[type="password"],
+[role="alertdialog"] input[aria-label="Personal Access Token"] {
+  min-height: 44px !important;
+  height: auto !important;
+  font-size: 16px !important;
+  line-height: 1.4 !important;
+  padding: 8px 12px !important;
+}
+
+[role="alertdialog"] button[data-label="Sign In"],
+[role="alertdialog"] button[data-label="Cancel"] {
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 8px 18px !important;
+  font-size: 16px !important;
 }
 
 /* Keep the Orders & Fulfillment trigger anchored in the bottom-left corner
@@ -148,6 +204,10 @@ html[data-theme="light"] .fulfillment-link {
 }
 
 .fulfillment-link__badge[hidden] {
+  display: none !important;
+}
+
+.fulfillment-link[hidden] {
   display: none !important;
 }
 
