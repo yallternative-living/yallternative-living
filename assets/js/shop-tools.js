@@ -11,6 +11,10 @@
     sa = (el, k, v) => el.setAttribute(k, v),
     on = (el, ev, fn, cap) => el.addEventListener(ev, fn, cap),
     isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
+    prodImg = (p) => p?.image || (p?.images && imgItemSrc(p.images[0])) || "",
+    discPrice = (sum, pct) => Math.round(sum * (1 - (Number(pct) || 0) / 100) * 100) / 100,
+    CHECK_SVG =
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
     optStr = (opts) =>
       opts
         .filter((o) => o && !o.soldOut)
@@ -122,7 +126,7 @@
               )
             );
           }, 0),
-        boxPrice = () => Math.round(fullPrice() * (1 - pct / 100) * 100) / 100;
+        boxPrice = () => discPrice(fullPrice(), pct);
 
       /* One field per chosen product that comes in more than one open option: a
          <select> with "Choose size…" first and any non-zero priceDelta shown
@@ -193,30 +197,24 @@
         );
       };
 
-      /* The first chosen product still waiting on a pick, or null. */
-      var missingChoice = () => {
-        for (var i = 0; i < chosen.length; i++) {
-          var p = eligibleMap.get(chosen[i]);
-          if (!hasVariants(p) || boxOpenOptions(p).length === 1) continue;
-          var picked = choices[p.id];
-          var ok = boxOpenOptions(p).some((o) => o.label === picked);
-          if (!ok) return p;
-        }
-        return null;
-      };
-
-      /* Every pick that goes on the cart line, single-option members included. */
-      var boxChoices = () => {
-        var out = {};
-        chosen.forEach((id) => {
-          var p = eligibleMap.get(id);
-          if (!hasVariants(p)) return;
-          var open = boxOpenOptions(p);
-          if (open.length === 1) out[id] = open[0].label;
-          else if (choices[id]) out[id] = choices[id];
-        });
-        return out;
-      };
+      var missingChoice = () =>
+          chosen
+            .map((id) => eligibleMap.get(id))
+            .find((p) => {
+              var open = hasVariants(p) ? boxOpenOptions(p) : [];
+              return open.length > 1 && !open.some((o) => o.label === choices[p.id]);
+            }) || null,
+        boxChoices = () => {
+          var out = {};
+          chosen.forEach((id) => {
+            var p = eligibleMap.get(id);
+            if (!hasVariants(p)) return;
+            var open = boxOpenOptions(p);
+            if (open.length === 1) out[id] = open[0].label;
+            else if (choices[id]) out[id] = choices[id];
+          });
+          return out;
+        };
 
       var summaryHTML = () => {
         var count = chosen.length;
@@ -261,41 +259,28 @@
       };
 
       var render = () => {
-        var count = chosen.length;
-        var ready = count >= minItems && count <= maxItems;
-        var chosenSet = new Set(chosen);
+        var count = chosen.length,
+          ready = count >= minItems && count <= maxItems,
+          chosenSet = new Set(chosen),
+          pic = (p, w, path) =>
+            pictureHTML(p, { single: true, alt: "", width: w, height: w, imagePath: path });
 
-        // Build slot visualizer items
         var trackerHtml = "";
         for (var s = 0; s < maxItems; s++) {
-          var isFilled = s < count;
-          var isRequired = s < minItems;
-          if (isFilled) {
-            var chosenId = chosen[s];
-            var chosenProd = eligibleMap.get(chosenId);
-            var itemThumb =
-              (chosenProd &&
-                (chosenProd.image || (chosenProd.images && imgItemSrc(chosenProd.images[0])))) ||
-              "";
+          if (s < count) {
+            var chosenProd = eligibleMap.get(chosen[s]),
+              itemThumb = prodImg(chosenProd);
             trackerHtml +=
               '<span class="custom-box-slot is-filled">' +
-              (itemThumb
-                ? pictureHTML(chosenProd || { image: itemThumb }, {
-                    imagePath: itemThumb,
-                    alt: "",
-                    single: true,
-                    width: 20,
-                    height: 20
-                  }) + " "
-                : '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> ') +
+              (itemThumb ? pic(chosenProd, 20, itemThumb) + " " : CHECK_SVG + " ") +
               attrEsc(chosenProd ? chosenProd.name.split(" ")[0] : "Item") +
               "</span>";
           } else {
             trackerHtml +=
               '<span class="custom-box-slot' +
-              (isRequired ? " is-required" : " is-optional") +
+              (s < minItems ? " is-required" : " is-optional") +
               '">' +
-              (isRequired ? "+ Item " + (s + 1) : "+ Optional") +
+              (s < minItems ? "+ Item " + (s + 1) : "+ Optional") +
               "</span>";
           }
         }
@@ -325,7 +310,7 @@
             .map((p) => {
               var isOn = chosenSet.has(p.id);
               var atLimit = !isOn && count >= maxItems;
-              var imgUrl = p.image || (p.images && imgItemSrc(p.images[0])) || "";
+              var imgUrl = prodImg(p);
               var catLabel = p.category ? p.category.toUpperCase() : "";
               var boxItemId = "custom-box-item-" + attrEsc(p.id);
               return (
@@ -336,19 +321,8 @@
                 boxItemId +
                 '">' +
                 '<div class="custom-box-option-img-wrap">' +
-                /* These render at 46-48 CSS px. A bare <img src="*.jpg">
-                   pulled the 1000-1450px original for every one of the
-                   twelve options (live audit H5); pictureHTML's `single`
-                   mode serves the smallest AVIF/WebP variant in the
-                   manifest instead -- tens of KB rather than hundreds. */
                 (imgUrl
-                  ? pictureHTML(p, {
-                      imagePath: imgUrl,
-                      alt: "",
-                      single: true,
-                      width: 48,
-                      height: 48
-                    })
+                  ? pic(p, 48, imgUrl)
                   : '<div class="custom-box-option-img-placeholder" aria-hidden="true"></div>') +
                 "</div>" +
                 '<div class="custom-box-option-body">' +
@@ -375,7 +349,7 @@
                 (atLimit ? " disabled" : "") +
                 ">" +
                 '<span class="custom-box-check-badge" aria-hidden="true">' +
-                '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>' +
+                CHECK_SVG +
                 "</span>" +
                 "</div>" +
                 "</div>" +
@@ -404,7 +378,7 @@
         if (pick && pick.checked) {
           // Update summary prices in place without re-rendering the card so
           // keyboard focus stays on the radio pill and role="status" announces it.
-          var pid = pick.getAttribute("data-product-id");
+          var pid = ga(pick, "data-product-id");
           choices[pid] = pick.value;
           var grp = pick.closest(".custom-box-choice-group");
           if (grp) grp.classList.remove("is-missing");
@@ -442,9 +416,8 @@
             card,
             '.custom-box-choice-group[data-product-id="' + cssAttrEsc(waiting.id) + '"]'
           );
-          card.querySelectorAll(".custom-box-choice-group").forEach(function (g) {
-            var id = g.getAttribute("data-product-id");
-            g.classList.toggle("is-missing", !choices[id]);
+          qsa(card, ".custom-box-choice-group").forEach((g) => {
+            g.classList.toggle("is-missing", !choices[ga(g, "data-product-id")]);
           });
           if (err) {
             err.textContent =
@@ -511,70 +484,35 @@
      *     available: number}>}
      */
     var rankQuizItems = (questions, answers, items) => {
-      var chosen = questions.map((q, qIdx) => {
-        var given = answers ? answers[qIdx] : null;
-        var val =
-          given !== null && given !== undefined
-            ? given
-            : q.options && q.options[0]
-              ? q.options[0].value
-              : null;
-        return (q.options && q.options.find((o) => o.value === val)) || null;
+      var chosen = questions.map((q, i) => {
+        var v = answers?.[i] ?? q.options?.[0]?.value ?? null;
+        return q.options?.find((o) => o.value === v) || null;
       });
-      var scored = items.map((item) => {
-        var score = 0;
-        var fitsPurpose = 0;
-        chosen.forEach((opt, qIdx) => {
-          if (!opt) return;
-          var hasWeight = typeof opt.scoreWeight === "number";
-          var weight = hasWeight ? opt.scoreWeight : 5;
-          var fit = 0;
-          /* Products and gift sets an answer names. They are two lists because
-             the CMS picks them from two places (the product catalogue, and the
-             gift bundles under Shop & Catalog Settings); a set id in the
-             products list still counts, as it always has. */
-          if (
-            (isArr(opt.recommendedProductIds) && opt.recommendedProductIds.includes(item.id)) ||
-            (isArr(opt.recommendedBundleIds) && opt.recommendedBundleIds.includes(item.id))
-          ) {
-            fit = Math.max(fit, weight);
-          }
-          if (isArr(opt.categories) && opt.categories.includes(item.category)) {
-            fit = Math.max(fit, weight);
-          }
-          /* "Also suggest gift bundles" (admin/config.yml) means the gift
-             SETS. The gift card and the keychain used to be hard-wired in
-             here too; an answer that wants them lists them by id. */
-          if (opt.matchBundles && item.isBundle) fit = Math.max(fit, hasWeight ? weight : 6);
-          /* `item.featured` alone, never a hardcoded id: the CMS owns which
-             product is featured. A gift card is the one exception. It is
-             featured for the homepage, not as a self-care pick, so "also
-             suggest featured products" never suggests one: nobody treats
-             themself to a gift card. An answer that wants it lists it by id. */
-          if (opt.matchFeatured && item.featured && item.category !== "gift-cards") {
-            fit = Math.max(fit, hasWeight ? weight : 3);
-          }
-          score += fit;
-          // The last question is the shopper's purpose; it breaks a tie.
-          if (fit > 0 && qIdx === chosen.length - 1) fitsPurpose = 1;
-        });
-        return {
-          item: item,
-          score: score,
-          fitsPurpose: fitsPurpose,
-          available: isOff(item) ? 0 : 1
-        };
-      });
-      /* What cannot be bought today sorts after everything that can, whatever
-         the weights. It used to lose 20 points instead, which only held while
-         no three answers could add up to more than that; the CMS sets the
-         weights. Then equal scores go to the item that fits the purpose
-         answered last; the sort is stable, so what is still tied keeps
-         catalogue order (products before sets). */
-      scored.sort(
-        (x, y) => y.available - x.available || y.score - x.score || y.fitsPurpose - x.fitsPurpose
-      );
-      return scored;
+      return items
+        .map((item) => {
+          var score = 0,
+            fitsPurpose = 0;
+          chosen.forEach((opt, i) => {
+            if (!opt) return;
+            var hw = typeof opt.scoreWeight == "number",
+              w = hw ? opt.scoreWeight : 5,
+              fit =
+                (isArr(opt.recommendedProductIds) && opt.recommendedProductIds.includes(item.id)) ||
+                (isArr(opt.recommendedBundleIds) && opt.recommendedBundleIds.includes(item.id)) ||
+                (isArr(opt.categories) && opt.categories.includes(item.category))
+                  ? w
+                  : 0;
+            if (opt.matchBundles && item.isBundle) fit = Math.max(fit, hw ? w : 6);
+            if (opt.matchFeatured && item.featured && item.category !== "gift-cards")
+              fit = Math.max(fit, hw ? w : 3);
+            score += fit;
+            if (fit > 0 && i === chosen.length - 1) fitsPurpose = 1;
+          });
+          return { item, score, fitsPurpose, available: isOff(item) ? 0 : 1 };
+        })
+        .sort(
+          (x, y) => y.available - x.available || y.score - x.score || y.fitsPurpose - x.fitsPurpose
+        );
     };
 
     var initApothecaryQuiz = () => {
@@ -585,46 +523,23 @@
       var openBtn = byId("open-apothecary-quiz-btn");
       var closeBtn = byId("close-apothecary-quiz-modal");
 
-      var openQuizModal = () => {
-        if (typeof modal.showModal === "function") {
-          modal.showModal();
-        } else {
-          modal.setAttribute("open", "true");
-        }
-      };
-      var closeQuizModal = () => {
-        if (!modal) return;
-        if (typeof modal.close === "function") modal.close();
-        else modal.removeAttribute("open");
-      };
-      if (openBtn && modal) {
-        on(openBtn, "click", openQuizModal);
-      }
-      /* The link above the product grid. It is a real link to the quiz banner
-         (30 phone screens down), which is what it stays without this script;
-         with it, the quiz opens where the shopper already is. */
+      var openQuizModal = () =>
+          typeof modal.showModal == "function" ? modal.showModal() : sa(modal, "open", "true"),
+        closeQuizModal = () =>
+          modal &&
+          (typeof modal.close == "function" ? modal.close() : modal.removeAttribute("open"));
+      if (openBtn && modal) on(openBtn, "click", openQuizModal);
       var entryLink = byId("shop-quiz-entry-link");
       if (entryLink && modal) {
         on(entryLink, "click", (e) => {
-          if (e && typeof e.preventDefault === "function") e.preventDefault();
-          var filterSheet = byId("shopFilterSheet");
-          if (filterSheet?.open && typeof filterSheet.close === "function") {
-            filterSheet.close();
-          }
+          e?.preventDefault?.();
+          var fs = byId("shopFilterSheet");
+          if (fs?.open) fs.close?.();
           openQuizModal();
         });
       }
-      if (closeBtn && modal) {
-        on(closeBtn, "click", closeQuizModal);
-      }
-      if (modal) {
-        on(modal, "click", (e) => {
-          if (e.target === modal) {
-            if (typeof modal.close === "function") modal.close();
-            else modal.removeAttribute("open");
-          }
-        });
-      }
+      if (closeBtn && modal) on(closeBtn, "click", closeQuizModal);
+      if (modal) on(modal, "click", (e) => e.target === modal && closeQuizModal());
 
       var quizCfg = (window.YL_CONTENT && window.YL_CONTENT.quiz) || null;
       var quizQuestions = (quizCfg && (quizCfg.questions || quizCfg.steps)) || null;
@@ -960,73 +875,63 @@
 
         if (!allItems.length) return;
 
-        var scored;
-        if (isArr(quizQuestions) && quizQuestions.length > 0) {
-          var answers = quizQuestions.map((q, qIdx) => {
-            var checked = qs(
-              quizSection,
-              'input[name="' + cssAttrEsc(quizParamName(q, qIdx)) + '"]:checked'
-            );
-            return checked ? checked.value : null;
-          });
-          scored = rankQuizItems(quizQuestions, answers, allItems);
-        } else {
-          scored = allItems.map((item) => {
-            var score = 0;
-            // Backward Compatibility Fallback Sets
-            var vibe = qs(quizSection, 'input[name="quiz-vibe"]:checked')?.value || "gothic-calm",
-              need = qs(quizSection, 'input[name="quiz-need"]:checked')?.value || "hydration",
-              intent =
-                qs(quizSection, 'input[name="quiz-intent"]:checked')?.value || "treat-myself",
-              vibeSets = {
-                "gothic-calm": ["sleep-salve", "lavender-soak", "bath-tea", "night-ritual-set"],
-                "ritual-rest": ["shea-butter", "bath-tea", "cleansing-spray", "night-ritual-set"],
-                "hexing-energy": [
-                  "protection-keychain",
-                  "shimmer-oil",
-                  "porch-sweep-spray",
-                  "pride-set"
-                ],
-                "daily-soothe": ["frankincense-salve", "miracle-balm", "hand-scrub", "bug-spray"]
-              };
-
-            if (vibeSets[vibe]?.includes(item.id)) score += 5;
-
-            if (need === "hydration" && (item.category === "salves" || item.category === "body"))
-              score += 4;
-            if (need === "muscle-soak" && (item.category === "soaks" || item.id === "sleep-salve"))
-              score += 4;
-            if (need === "herbal-salve" && (item.category === "salves" || item.id === "bug-spray"))
-              score += 4;
-            if (
-              need === "apparel-lifestyle" &&
-              (item.category === "apparel" ||
-                item.category === "potions" ||
-                item.category === "ritual")
-            )
-              score += 4;
-
-            if (
-              intent === "gift-bestie" &&
-              (item.isBundle ||
-                item.id === "yallternative-gift-card" ||
-                item.id === "protection-keychain")
-            )
-              score += 6;
-            if (
-              intent === "ritual-bath" &&
-              (item.category === "soaks" || item.id === "bath-tea" || item.id === "cleansing-spray")
-            )
-              score += 5;
-            if (intent === "treat-myself" && (item.id === "shimmer-oil" || item.featured))
-              score += 3;
-
-            if (isOff(item)) score -= 20;
-            return { item: item, score: score, fitsPurpose: 0 };
-          });
-          // Stable, so equal scores keep catalogue order.
-          scored.sort((x, y) => y.score - x.score);
-        }
+        var scored =
+          isArr(quizQuestions) && quizQuestions.length
+            ? rankQuizItems(
+                quizQuestions,
+                quizQuestions.map((_, i) => quizAnswer(i)),
+                allItems
+              )
+            : allItems
+                .map((it) => {
+                  var qv = (n, d) =>
+                      qs(quizSection, 'input[name="quiz-' + n + '"]:checked')?.value || d,
+                    v = qv("vibe", "gothic-calm"),
+                    n = qv("need", "hydration"),
+                    t = qv("intent", "treat-myself"),
+                    id = it.id,
+                    c = it.category,
+                    hit = (m, k, s) => {
+                      var xs = s.split(" ");
+                      return m === k && (xs.includes(id) || xs.includes(c));
+                    },
+                    score =
+                      (hit(
+                        v,
+                        "gothic-calm",
+                        "sleep-salve lavender-soak bath-tea night-ritual-set"
+                      ) ||
+                      hit(
+                        v,
+                        "ritual-rest",
+                        "shea-butter bath-tea cleansing-spray night-ritual-set"
+                      ) ||
+                      hit(
+                        v,
+                        "hexing-energy",
+                        "protection-keychain shimmer-oil porch-sweep-spray pride-set"
+                      ) ||
+                      hit(v, "daily-soothe", "frankincense-salve miracle-balm hand-scrub bug-spray")
+                        ? 5
+                        : 0) +
+                      (hit(n, "hydration", "salves body") ||
+                      hit(n, "muscle-soak", "soaks sleep-salve") ||
+                      hit(n, "herbal-salve", "salves bug-spray") ||
+                      hit(n, "apparel-lifestyle", "apparel potions ritual")
+                        ? 4
+                        : 0) +
+                      (t === "gift-bestie" &&
+                      (it.isBundle ||
+                        id === "yallternative-gift-card" ||
+                        id === "protection-keychain")
+                        ? 6
+                        : 0) +
+                      (hit(t, "ritual-bath", "soaks bath-tea cleansing-spray") ? 5 : 0) +
+                      (t === "treat-myself" && (id === "shimmer-oil" || it.featured) ? 3 : 0) -
+                      (isOff(it) ? 20 : 0);
+                  return { item: it, score, fitsPurpose: 0 };
+                })
+                .sort((x, y) => y.score - x.score);
         var match = scored[0] ? scored[0].item : allItems[0];
 
         // Build human-readable rationale from actual option labels (never raw slugs).
@@ -1053,18 +958,10 @@
             : "Picked based on your answers.";
 
         var pMap = getProductMap();
-        var quizItemImage = (item) => {
-          var firstBundleProduct =
-            item.isBundle && isArr(item.productIds) && pMap.get(item.productIds[0]);
-          return (
-            item.image ||
-            (item.images && imgItemSrc(item.images[0])) ||
-            (firstBundleProduct &&
-              (firstBundleProduct.image ||
-                (firstBundleProduct.images && imgItemSrc(firstBundleProduct.images[0])))) ||
-            "assets/img/logo.png"
-          );
-        };
+        var quizItemImage = (item) =>
+          prodImg(item) ||
+          prodImg(item.isBundle && isArr(item.productIds) && pMap.get(item.productIds[0])) ||
+          "assets/img/logo.png";
         var itemImage = quizItemImage(match);
         /* A product has a page; a gift set lives in the sets section of this
            one. */
@@ -1418,7 +1315,7 @@
       var line = {
         id: "custom-box",
         name: "Build-Your-Own Box (" + ids.length + " items)",
-        price: Math.round(sum * (1 - (Number(cfg.discountPercent) || 0) / 100) * 100) / 100,
+        price: discPrice(sum, cfg.discountPercent),
         image: members[0].image || "",
         variantLabel: "",
         variantDelta: 0,
