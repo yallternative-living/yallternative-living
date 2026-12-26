@@ -486,6 +486,64 @@ const INTERACTIVE_STATES = [
       }
       return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links";
     `
+  },
+  {
+    /* .card-compare-btn is hidden via @container (max-width: 600px) on a
+       phone's two-column grid, so this state scans at a desktop viewport where
+       the button is visible and interactive. */
+    name: "compare active @1280",
+    pages: ["shop.html"],
+    viewport: { width: 1280, height: 800 },
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      var btn = assertPresent("#shopGrid .card-compare-btn", "a product compare button");
+      if (getComputedStyle(btn).display === "none" || btn.getBoundingClientRect().width <= 0) {
+        throw new Error("expected #shopGrid .card-compare-btn to be visible at 1280x800");
+      }
+      btn.click();
+      if (!btn.classList.contains("is-comparing") || btn.getAttribute("aria-pressed") !== "true") {
+        throw new Error("expected .card-compare-btn to become active after click");
+      }
+      var labelSpan = btn.querySelector("span");
+      var visibleText = (labelSpan ? labelSpan.textContent : btn.textContent || "").trim();
+      if (visibleText !== "Comparing") {
+        throw new Error("expected active compare button visible text 'Comparing', got " + JSON.stringify(visibleText));
+      }
+      var ariaLabel = btn.getAttribute("aria-label") || "";
+      if (ariaLabel.indexOf("Comparing ") !== 0) {
+        throw new Error("expected active compare button aria-label to start with 'Comparing ', got " + JSON.stringify(ariaLabel));
+      }
+      return "compare active (" + ariaLabel + ")";
+    `
+  },
+  {
+    name: "gift card custom amount @390",
+    pages: ["shop.html", "products/yallternative-gift-card.html"],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      if (window.location.pathname.indexOf("shop.html") !== -1) {
+        var modal = assertPresent("#giftCardModal", "the gift card modal");
+        if (!modal.open) {
+          var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
+          if (card) card.click();
+          else if (typeof modal.showModal === "function") modal.showModal();
+        }
+        assertPresent("#giftCardModal[open]", "the gift card modal, open");
+      }
+      var customBtn = assertPresent("#customPresetBtn", "the Custom gift card amount button");
+      customBtn.click();
+      var group = assertPresent("#customAmountGroup", "the custom gift card amount group");
+      var input = assertPresent("#customGiftAmount", "the custom gift card amount input");
+      if (group.hidden || getComputedStyle(group).display === "none") {
+        throw new Error("the custom gift card amount group did not become visible");
+      }
+      if (input.getBoundingClientRect().width <= 0) {
+        throw new Error("the custom gift card amount input is not visible");
+      }
+      return "gift card custom amount visible";
+    `
   }
 ];
 
@@ -582,7 +640,27 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   "shop.html [light] {spanish @390}": {
     base: 81,
     perElement: [{ selector: ".ugc-card", allowance: 1 }]
-  }
+  },
+  /* Measured 2026-12-25 at 1280x800 with the first .card-compare-btn active:
+     85 undecidable nodes in both dark and light themes with 3 UGC cards
+     (base 82 + 3 UGC cards; color-contrast and link-in-text-block; 0 violations). */
+  "shop.html [dark] {compare active @1280}": {
+    base: 82,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  "shop.html [light] {compare active @1280}": {
+    base: 82,
+    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+  },
+  /* Measured 2026-12-25 at 390x844 with #customGiftAmount revealed: 5 nodes on
+     shop.html (open #giftCardModal: × close glyph under
+     label-content-name-mismatch plus obscured/backdrop color-contrast and
+     link-in-text-block) and 5 nodes on products/yallternative-gift-card.html
+     (color-contrast); 0 violations in both themes. */
+  "shop.html [dark] {gift card custom amount @390}": 5,
+  "shop.html [light] {gift card custom amount @390}": 5,
+  "products/yallternative-gift-card.html [dark] {gift card custom amount @390}": 5,
+  "products/yallternative-gift-card.html [light] {gift card custom amount @390}": 5
 };
 const INTERACTIVE_INCOMPLETE_DEFAULT = 0;
 
@@ -1092,7 +1170,7 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
           const context = await browser.createBrowserContext();
           const page = await context.newPage();
           try {
-            await page.setViewport(INTERACTIVE_VIEWPORT);
+            await page.setViewport(state.viewport || INTERACTIVE_VIEWPORT);
             await page.evaluateOnNewDocument(
               (t, extraStorage) => {
                 try {

@@ -881,7 +881,6 @@
     "gift.checkBalanceTitle": "Consultar saldo de la tarjeta de regalo",
     "gift.configureCard": "Configurar tarjeta",
     "gift.custom": "Personalizado",
-    "gift.customAmountLabel": "Monto personalizado de la tarjeta de regalo",
     "gift.customAmountRange": "Monto personalizado ($10 - $500)",
     "gift.deliveredByEmail": "Se entrega por correo electrónico a los pocos minutos del pago. Nunca vence.",
     "gift.digitalDeliveryExpiration": "Entrega digital y vencimiento",
