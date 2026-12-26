@@ -23,6 +23,7 @@
         aria-haspopup="dialog"
         aria-controls="fulfillment-workspace"
         aria-expanded="false"
+        hidden
       >
         <span class="fulfillment-link__label">Orders &amp; Fulfillment</span>
         <span class="fulfillment-link__badge" id="fulfillment-badge" hidden>0</span>
@@ -414,6 +415,10 @@
          scripts/build-site-data.js. -->
     <script src="search-query-policy.js" defer></script>
     <script src="cms-validation-rules.js" defer></script>
+    <!-- Shared 68-rule copy-claims table (CSP script-src 'self'), loaded
+         before cms-labels.js so live authoring warnings stay in sync with
+         scripts/lib/copy-claims-rules.js. -->
+    <script src="copy-claims-rules.js" defer></script>
     <!-- Shared same-origin session recovery helper (CSP script-src 'self'),
          loaded before cms-labels.js and fulfillment.js so Publish Now and
          Orders & Fulfillment share one stale-token reset contract. -->

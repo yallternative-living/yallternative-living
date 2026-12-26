@@ -1346,6 +1346,121 @@ runTest(
 );
 
 runTest(
+  "EventsPreview shows editor-only diagnostic callouts for partial, overridden, and invalid workshop tickets",
+  () => {
+    const inst = new EventsPreview({
+      entry: {
+        data: {
+          workshops: [
+            {
+              name: "Price Only Workshop",
+              date: "2026-11-10",
+              price: 60,
+              spots: ""
+            },
+            {
+              name: "Spots Only Workshop",
+              date: "2026-11-11",
+              spots: 8
+            },
+            {
+              name: "External Override Workshop",
+              date: "2026-11-12",
+              price: 55,
+              spots: 10,
+              ticketUrl: "https://square.link/u/override"
+            },
+            {
+              name: "Invalid Values Workshop",
+              date: "2026-11-13",
+              price: 0,
+              spots: 2.5
+            },
+            {
+              name: "Unsafe Link Workshop",
+              date: "2026-11-14",
+              price: 40,
+              ticketUrl: "javascript:alert(1)"
+            },
+            {
+              name: "Intentional Draft Workshop",
+              date: "2026-11-15"
+            },
+            {
+              name: "Clean On-Site Workshop",
+              date: "2026-11-16",
+              price: 50,
+              spots: 12
+            },
+            {
+              name: "Clean External Workshop",
+              date: "2026-11-17",
+              price: 60,
+              ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/123"
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const cards = findNodesByClass(vdom, "cms-event-card");
+    const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
+    const diagOf = (needle) => findNodesByClass(cardByName(needle), "cms-event-ticket-diagnostic");
+
+    const priceOnlyDiag = diagOf("Price Only Workshop");
+    assert.strictEqual(priceOnlyDiag.length, 1, "Price without spots must render diagnostic note");
+    assert(
+      extractText(priceOnlyDiag[0]).includes("Tickets available is missing"),
+      "Price without spots diagnostic must explain Tickets available is missing"
+    );
+    assert.strictEqual(priceOnlyDiag[0].props.role, "status");
+
+    const spotsOnlyDiag = diagOf("Spots Only Workshop");
+    assert.strictEqual(spotsOnlyDiag.length, 1, "Spots without price must render diagnostic note");
+    assert(
+      extractText(spotsOnlyDiag[0]).includes("Ticket price is missing"),
+      "Spots without price diagnostic must explain Ticket price is missing"
+    );
+
+    const overrideDiag = diagOf("External Override Workshop");
+    assert.strictEqual(overrideDiag.length, 1, "External link + spots must render override note");
+    assert(
+      extractText(overrideDiag[0]).includes("Outside ticket link overrides Tickets available"),
+      "Override diagnostic must explain that external link disables on-site checkout"
+    );
+
+    const invalidDiag = diagOf("Invalid Values Workshop");
+    assert.strictEqual(invalidDiag.length, 1, "Invalid price/spots must render error diagnostic");
+    assert.strictEqual(invalidDiag[0].props.role, "alert");
+    assert(
+      String(invalidDiag[0].props.className).includes("is-error"),
+      "Invalid ticket values diagnostic must have is-error class"
+    );
+
+    const unsafeDiag = diagOf("Unsafe Link Workshop");
+    assert.strictEqual(unsafeDiag.length, 1, "Unsafe ticketUrl must render error diagnostic");
+    assert.strictEqual(unsafeDiag[0].props.role, "alert");
+
+    assert.strictEqual(
+      diagOf("Intentional Draft Workshop").length,
+      0,
+      "Intentional blank coming-soon workshop must not render diagnostic callout"
+    );
+    assert.strictEqual(
+      diagOf("Clean On-Site Workshop").length,
+      0,
+      "Active on-site workshop must not render diagnostic callout"
+    );
+    assert.strictEqual(
+      diagOf("Clean External Workshop").length,
+      0,
+      "External workshop without spots must not render diagnostic callout"
+    );
+  }
+);
+
+runTest(
   "JournalPreview renders Draft banner when data.draft is true and omits it otherwise",
   () => {
     const draftVdom = new JournalPreview({
