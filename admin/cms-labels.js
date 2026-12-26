@@ -2602,17 +2602,6 @@
     if (cachedLivePayloads) return Promise.resolve(cachedLivePayloads);
     if (livePayloadsPromise) return livePayloadsPromise;
     var gen = validationContextGen;
-    if (typeof fetch !== "function") {
-      cachedLivePayloads = {
-        productsJson: null,
-        configJson: null,
-        reviewsJson: null,
-        contentJson: null,
-        extraPayloads: null,
-        offline: true
-      };
-      return Promise.resolve(cachedLivePayloads);
-    }
     var anyFailed = false;
     function fetchJsonSafe(url, optional) {
       return fetch(url, { cache: "no-store" })
