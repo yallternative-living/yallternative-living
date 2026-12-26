@@ -587,6 +587,7 @@ CREATE TABLE IF NOT EXISTS email_topic_preferences (
 
 -- ---------------------------------------------------------------------------
 -- v17 (2026-12-25): gift_card_deliveries -- scheduled gift card delivery queue
+-- (v18 2026-12-26 adds 'cancelled' status for refunded/disputed orders)
 -- and self-serve resend state (workers/state/gift-card-deliveries.js,
 -- workers/routes/gift-card-deliveries.js).
 --
@@ -606,7 +607,7 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
   personal_message TEXT NOT NULL DEFAULT '',
   deliver_on       TEXT,
   deliver_at       INTEGER NOT NULL,
-  status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed')),
+  status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
   attempts         INTEGER NOT NULL DEFAULT 0,
   sent_at          INTEGER,
   resend_count     INTEGER NOT NULL DEFAULT 0,

@@ -11,7 +11,7 @@
     str = (v) => String(v ?? ""),
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
-    posNum = (v) => (v > 0 && isFinite(v) ? v : 0),
+    posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
     cents = (n) => Math.round((+n || 0) * 100),
     resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n],
     resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0),
@@ -77,12 +77,14 @@
       return isArr(r) ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
     },
 
-    bundlePriceFor: (b, base, d = 0) =>
+    bundlePriceFor: (b, base, d = 0) => (
+      (d = +d || 0),
       cents(
         posNum(b?.price)
-          ? posNum(b.price) + +d
-          : ((+base || 0) + +d) * (1 - (b?.discountPercent || 0) / 100)
-      ) / 100,
+          ? posNum(b.price) + d
+          : ((+base || 0) + d) * (1 - (b?.discountPercent || 0) / 100)
+      ) / 100
+    ),
 
     bundleMembersAvailable(b, map = api.getProductMap()) {
       return (

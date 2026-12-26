@@ -32,9 +32,11 @@ import { generateReferenceCode } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
 import {
-  assertPhotoRequestSize,
+  MAX_PHOTO_REQUEST_BYTES,
+  MAX_TEXT_FORM_BYTES,
   encodeValidatedPhotos,
-  isPhotoFormEntry
+  isPhotoFormEntry,
+  readBoundedRequest
 } from "./photo-uploads.js";
 
 export {
@@ -83,13 +85,16 @@ export function claimReference(getRandomValues) {
  * @returns {Promise<{fields: object, files: Array<File>}>}
  */
 async function parseClaimRequest(request) {
-  assertPhotoRequestSize(request);
-
   const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
+    const bounded = await readBoundedRequest(
+      request,
+      MAX_PHOTO_REQUEST_BYTES,
+      "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos."
+    );
     let form;
     try {
-      form = await request.formData();
+      form = await bounded.formData();
     } catch {
       throw new ClientError("Invalid form submission. Please try again.", 400);
     }
@@ -105,7 +110,12 @@ async function parseClaimRequest(request) {
     return { fields, files };
   }
 
-  const body = await readJson(request, "Invalid claim payload.");
+  const bounded = await readBoundedRequest(
+    request,
+    MAX_TEXT_FORM_BYTES,
+    "Invalid claim payload."
+  );
+  const body = await readJson(bounded, "Invalid claim payload.");
   return { fields: body, files: [] };
 }
 
