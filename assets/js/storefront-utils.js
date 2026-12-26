@@ -12,16 +12,17 @@
   "use strict";
 
   var G = globalThis;
+  var P = Promise;
   var isArr = Array.isArray;
   var assign = Object.assign;
+  var err = (m) => new Error(m);
+  var str = (v) => String(v ?? "");
   var isFn = (v) => typeof v === "function";
   var isNum = (v) => typeof v === "number";
   var posNum = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
-  var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n] || null;
-  var resolveFn = (n) => {
-    var f = resolveGlobal(n);
-    return isFn(f) ? f : null;
-  };
+  var cents = (n) => Math.round((+n || 0) * 100);
+  var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n];
+  var resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0);
   var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
   var ts = (n) => (isNum(n) ? n : Date.now());
 
@@ -41,12 +42,10 @@
   var DEFAULT_TIMEOUT_MS = 15000;
   var STRIPE_JS_URL = "https://js.stripe.com/v3/";
   var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
-  var CHECKOUT_SESSION_MAX_TTL_MS = 864e5;
-  var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" };
 
   var pMap, pRef, bRef, stripeJsPromise;
 
-  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id);
+  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_\w{6,255}$/.test(id);
   var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
 
   var api = {
@@ -54,7 +53,7 @@
     DEFAULT_TIMEOUT_MS,
 
     resetProductMapCache() {
-      pMap = pRef = bRef = null;
+      pMap = pRef = bRef = 0;
     },
 
     getProductMap(catalog) {
@@ -65,8 +64,8 @@
         pMap = new Map();
         pRef = ps;
         bRef = bs;
-        for (var p of ps) if (p?.id) pMap.set(p.id, p);
-        for (var b of bs) if (b?.id) pMap.set(b.id, b).set("bundle-" + b.id, b);
+        for (var p of ps) p?.id && pMap.set(p.id, p);
+        for (var b of bs) b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b);
       }
       return pMap;
     },
@@ -84,21 +83,14 @@
 
     getVolumePricingRules(catalog) {
       var c = catalog || resolveGlobal("YL_PRODUCTS");
-      var r = isArr(c?.volumePricing)
-        ? c.volumePricing
-        : isArr(c?.shop?.volumePricing)
-          ? c.shop.volumePricing
-          : null;
-      return r ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
+      var r = isArr(c?.volumePricing) ? c.volumePricing : c?.shop?.volumePricing;
+      return isArr(r) ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
     },
 
     bundlePriceFor(b, base, delta) {
       var d = +delta || 0;
       var f = posNum(b?.price);
-      return (
-        Math.round((f ? f + d : ((+base || 0) + d) * (1 - (b?.discountPercent || 0) / 100)) * 100) /
-        100
-      );
+      return cents(f ? f + d : ((+base || 0) + d) * (1 - (b?.discountPercent || 0) / 100)) / 100;
     },
 
     bundleMembersAvailable(b, map = api.getProductMap()) {
@@ -106,14 +98,14 @@
         !isArr(b?.productIds) ||
         b.productIds.every((id) => {
           var p = map?.get?.(id);
-          return !p || !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+          return !p || (p.comingSoon !== true && p.stock !== 0 && p.inStock !== false);
         })
       );
     },
 
     rootAbsImage(src) {
-      var s = String(src || "").trim();
-      return !s || /^([a-z]+:)?\/\/|^\/|^data:/i.test(s) ? s : "/" + s.replace(/^(\.\.?\/)+/, "");
+      var s = str(src || "").trim();
+      return !s || /^(\/|([a-z]+:)?\/\/|data:)/i.test(s) ? s : "/" + s.replace(/^(\.\.?\/)+/, "");
     },
 
     getLoyaltyConfig(content) {
@@ -127,22 +119,33 @@
       };
     },
 
-    escapeHtml: (str) => (str == null ? "" : String(str).replace(/[&<>"'`]/g, (c) => ESC[c])),
+    escapeHtml: (s) =>
+      str(s).replace(
+        /[&<>"'`]/g,
+        (c) =>
+          "&" + { "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "#39", "`": "#96" }[c] + ";"
+      ),
 
     safeLinkUrl(url) {
-      // eslint-disable-next-line no-control-regex
-      var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
-      var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
-      return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
+      var s = url ? str(url).replace(/[\0- \x7f]+/g, "") : "";
+      return s && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(s) ? s : "";
+    },
+
+    instagramPermalink(url) {
+      var s = api.safeLinkUrl(url);
+      return /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(s)
+        ? s
+        : "";
     },
 
     normalizeGiftCardCode(code) {
-      var r = String(code ?? "")
+      var r = str(code)
         .toUpperCase()
         .replace(/[^A-Z0-9]/g, "");
-      if (!r.startsWith("YALL") || r.length < 5) return r;
       var b = r.slice(4);
-      return "YALL-" + (b.length === 12 ? b.replace(/(.{4})(?=.)/g, "$1-") : b);
+      return r.startsWith("YALL") && b
+        ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
+        : r;
     },
 
     async readJsonWithFlag(res) {
@@ -156,42 +159,38 @@
       return { isJson: false, data: null };
     },
 
-    readJsonSafely: (res) => api.readJsonWithFlag(res).then((p) => (p.isJson ? p.data : null)),
+    readJsonSafely: (res) => api.readJsonWithFlag(res).then((p) => p.data),
 
     fetchWithTimeoutJson(url, options, timeoutMs) {
       var { timeoutMs: optMs, fetch: optFetch, ...init } = options || {};
-      var h = isFn(G.window?.fetch) ? G.window : isFn(root?.fetch) ? root : null;
-      var fetchFn = isFn(optFetch)
-        ? optFetch
-        : h
-          ? h.fetch.bind(h)
-          : isFn(G.fetch)
-            ? G.fetch
-            : null;
-      if (!fetchFn) return Promise.reject(new Error("fetch unavailable"));
+      var h = [G.window, root, G].find((x) => isFn(x?.fetch));
+      var fetchFn = isFn(optFetch) ? optFetch : h?.fetch.bind(h);
+      if (!fetchFn) return P.reject(err("fetch unavailable"));
 
       var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS;
       var AC = resolveFn("AbortController");
-      var ctrl = AC ? new AC() : null;
+      var ctrl = AC && new AC();
       var extSig = init.signal;
-      var onAbort = () => ctrl?.abort();
+      var onAbort = () => {
+        try {
+          ctrl?.abort();
+        } catch {
+          /* ignore */
+        }
+      };
 
       if (ctrl) {
         init.signal = ctrl.signal;
         if (extSig) extSig.aborted ? onAbort() : once(extSig, "abort", onAbort);
       }
 
-      return new Promise((resolve, reject) => {
+      return new P((resolve, reject) => {
         var done;
         var timer = G.setTimeout?.(() => {
-          try {
-            onAbort();
-          } catch {
-            /* ignore */
-          }
+          onAbort();
           finish(
             reject,
-            assign(new Error("Request timed out after " + ms + "ms"), {
+            assign(err("Request timed out after " + ms + "ms"), {
               name: "AbortError",
               isTimeout: true
             })
@@ -206,7 +205,7 @@
         };
 
         try {
-          Promise.resolve(fetchFn(url, init)).then(
+          P.resolve(fetchFn(url, init)).then(
             (res) =>
               api
                 .readJsonWithFlag(res)
@@ -216,7 +215,7 @@
                     assign({ res, ok: !!res?.ok, status: isNum(res?.status) ? res.status : 0 }, p)
                   )
                 ),
-            (err) => finish(reject, err)
+            (e) => finish(reject, e)
           );
         } catch (e) {
           finish(reject, e);
@@ -225,22 +224,20 @@
     },
 
     money(n) {
-      var c = Math.round((+n || 0) * 100);
+      var c = cents(n);
       return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
     },
 
     loadStripeJs() {
       var ctor = resolveFn("Stripe");
-      if (ctor) return Promise.resolve(ctor);
+      if (ctor) return P.resolve(ctor);
       if (stripeJsPromise) return stripeJsPromise;
       var doc = G.document;
-      if (!isFn(doc?.createElement)) {
-        return Promise.reject(new Error("Stripe.js requires a browser document"));
-      }
-      return (stripeJsPromise = new Promise((resolve, reject) => {
+      if (!isFn(doc?.createElement)) return P.reject(err("Stripe.js requires a browser document"));
+      return (stripeJsPromise = new P((resolve, reject) => {
         var fail = (msg) => {
-          stripeJsPromise = null;
-          reject(new Error(msg));
+          stripeJsPromise = 0;
+          reject(err(msg));
         };
         var ex = doc.querySelector?.('script[src="' + STRIPE_JS_URL + '"]');
         var el = ex || assign(doc.createElement("script"), { src: STRIPE_JS_URL, async: true });
@@ -254,12 +251,12 @@
     },
 
     readCheckoutSessions(ttlMs, now, storage) {
-      var ttl = posNum(ttlMs) || CHECKOUT_SESSION_MAX_TTL_MS;
+      var ttl = posNum(ttlMs) || 864e5;
       var at = ts(now);
       try {
         var list = JSON.parse(getStore(storage)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]");
         return isArr(list)
-          ? list.filter((e) => e && isSessId(e.id) && isNum(e.at) && at - e.at < ttl).slice(-3)
+          ? list.filter((e) => isSessId(e?.id) && isNum(e.at) && at - e.at < ttl).slice(-3)
           : [];
       } catch {
         return [];
@@ -275,7 +272,7 @@
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
             api
-              .readCheckoutSessions(CHECKOUT_SESSION_MAX_TTL_MS, at, s)
+              .readCheckoutSessions(0, at, s)
               .filter((e) => e.id !== id)
               .concat({ id, at })
               .slice(-3)
@@ -287,13 +284,12 @@
     }
   };
 
-  var fetchJsonApi = {
+  api.YL_FETCH_JSON = {
     DEFAULT_TIMEOUT_MS,
     fetchWithTimeoutJson: api.fetchWithTimeoutJson,
     readJsonSafely: api.readJsonWithFlag
   };
-  api.YL_FETCH_JSON = fetchJsonApi;
 
-  if (root) assign(root, { YL_UTILS: api, YL_FETCH_JSON: fetchJsonApi });
+  if (root) assign(root, { YL_UTILS: api, YL_FETCH_JSON: api.YL_FETCH_JSON });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis.window || globalThis.self || globalThis);

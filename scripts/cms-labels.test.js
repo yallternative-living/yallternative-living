@@ -2567,6 +2567,62 @@ assert(
       "reviews",
       "resolvePreSaveTarget must recognize reviews from hash"
     );
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "_singletons", slug: "socialFeed" } }),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize _singletons/socialFeed"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "socialFeed", slug: "socialFeed" } }),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize direct socialFeed collection"
+    );
+    assert.strictEqual(
+      resolvePreSaveTarget({}, "#/collections/_singletons/entries/socialFeed"),
+      "socialFeed",
+      "resolvePreSaveTarget must recognize socialFeed from hash"
+    );
+
+    // 9a-2. admin/config.yml socialFeed.posts[].url pattern validation
+    {
+      const cmsCfg = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+      const socialSingleton = (cmsCfg.singletons || []).find((s) => s && s.name === "socialFeed");
+      assert(socialSingleton, "socialFeed singleton must exist in admin/config.yml");
+      const postsField = (socialSingleton.fields || []).find((f) => f && f.name === "posts");
+      assert(postsField, "socialFeed.posts field must exist in admin/config.yml");
+      const urlField = (postsField.fields || []).find((f) => f && f.name === "url");
+      assert(
+        urlField && Array.isArray(urlField.pattern) && urlField.pattern.length === 2,
+        "socialFeed.posts[].url must define a [regex, message] pattern"
+      );
+      const urlRe = new RegExp(urlField.pattern[0]);
+      assert.strictEqual(urlRe.test(""), true, "socialFeed url pattern must allow empty string");
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/p/DF12345/"),
+        true,
+        "socialFeed url pattern must allow /p/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://instagram.com/reel/DF99999?igsh=abc"),
+        true,
+        "socialFeed url pattern must allow /reel/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/tv/XYZ_12-3/"),
+        true,
+        "socialFeed url pattern must allow /tv/ permalink"
+      );
+      assert.strictEqual(
+        urlRe.test("https://www.instagram.com/yallternativeliving"),
+        false,
+        "socialFeed url pattern must reject Instagram profile URL"
+      );
+      assert.strictEqual(
+        urlRe.test("http://www.instagram.com/p/DF12345/"),
+        false,
+        "socialFeed url pattern must reject http:// URL"
+      );
+    }
     assert.deepStrictEqual(resolvePendingBranchTarget("cms/products/moon-balm"), {
       kind: "products",
       slug: "moon-balm",

@@ -494,6 +494,18 @@ function dropRemovedProducts(source) {
     notes.push("journal post '" + (post.title || post.id) + "' features no product now");
     post.featuredProductId = "";
   });
+  (source.socialPosts || []).forEach(function (post, idx) {
+    if (!post || !post.productId || live[post.productId]) return;
+    notes.push(
+      "social feed post '" +
+        (post.id || post.productName || "post #" + (idx + 1)) +
+        "' drops its removed product tag (" +
+        post.productId +
+        ")"
+    );
+    post.productId = "";
+    post.productName = "";
+  });
   return { bundles: bundles, notes: notes };
 }
 
@@ -3139,7 +3151,8 @@ function buildSiteData() {
       categories: CATALOG.categories,
       concerns: CATALOG.concerns,
       reviews: SITE_REVIEWS,
-      posts: JOURNAL.posts
+      posts: JOURNAL.posts,
+      socialPosts: SOCIAL_FEED.posts
     }).notes
   );
   const BRAND_GLOSSARY = readJson("assets/data/brand-glossary.json");

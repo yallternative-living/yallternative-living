@@ -2072,7 +2072,8 @@
         slug === "events" ||
         slug === "content" ||
         slug === "quiz" ||
-        slug === "reviews"
+        slug === "reviews" ||
+        slug === "socialFeed"
       ) {
         return slug;
       }
@@ -2082,7 +2083,8 @@
       collection === "events" ||
       collection === "content" ||
       collection === "quiz" ||
-      collection === "reviews"
+      collection === "reviews" ||
+      collection === "socialFeed"
     ) {
       return collection;
     }

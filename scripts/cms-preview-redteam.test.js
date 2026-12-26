@@ -1360,6 +1360,98 @@ runTest(
   }
 );
 
+runTest(
+  "SocialFeedPreview mirrors storefront Instagram/Reel badges, View Post, Shop fallback, and invalid URL notice",
+  () => {
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Standard post",
+              handle: "@yallternativeliving",
+              productId: "shea-butter",
+              productName: "Lavender Shea Body Butter",
+              url: "https://www.instagram.com/p/DF12345/"
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Reel post",
+              handle: "@yallternativeliving",
+              url: "https://instagram.com/reel/DF99999?igsh=abc"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Spotlight post",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: ""
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Broken profile link",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: "https://www.instagram.com/yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Malicious URL",
+              handle: "@yallternativeliving",
+              url: "javascript:alert(1)"
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 5, "All 5 social preview cards should render");
+
+    // Card 0: valid /p/ permalink -> Instagram badge + View Post link, no warning
+    const pBadges = findNodesByClass(cards[0], "cms-social-badge");
+    assert.strictEqual(pBadges.length, 1, "Valid /p/ URL renders Instagram badge");
+    assert.strictEqual(pBadges[0].props["data-badge-type"], "instagram");
+    assert(extractText(pBadges[0]).includes("Instagram"));
+    const pLinks = findNodesByClass(cards[0], "cms-social-post-link");
+    assert.strictEqual(pLinks.length, 1, "Valid /p/ URL renders View Post link");
+    assert.strictEqual(pLinks[0].props.href, "https://www.instagram.com/p/DF12345/");
+    assert(extractText(pLinks[0]).includes("View Post"));
+    assert.strictEqual(findNodesByClass(cards[0], "cms-social-url-warning").length, 0);
+
+    // Card 1: valid /reel/ permalink -> Reel badge + View Post link
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "Valid /reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+    const reelLinks = findNodesByClass(cards[1], "cms-social-post-link");
+    assert.strictEqual(reelLinks.length, 1, "Valid /reel/ URL renders View Post link");
+
+    // Card 2: blank URL + product tag -> no badge, no warning, Shop <productName> link
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-url-warning").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-post-link").length, 0);
+    const shopLinks = findNodesByClass(cards[2], "cms-social-product-link");
+    assert.strictEqual(shopLinks.length, 1, "Blank URL with product tag renders Shop fallback");
+    assert(extractText(shopLinks[0]).includes("Shop Sleep Salve"));
+
+    // Card 3: invalid profile URL -> no badge, no View Post, inline warning + Shop fallback
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-post-link").length, 0);
+    const warnings = findNodesByClass(cards[3], "cms-social-url-warning");
+    assert.strictEqual(warnings.length, 1, "Invalid profile URL renders inline warning");
+    assert.strictEqual(warnings[0].props.role, "alert");
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-product-link").length, 1);
+
+    // Card 4: javascript: URL -> never placed in href, renders inline warning
+    assert.strictEqual(findNodesByType(cards[4], "a").length, 0);
+    assert.strictEqual(findNodesByClass(cards[4], "cms-social-url-warning").length, 1);
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
