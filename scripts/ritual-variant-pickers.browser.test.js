@@ -1,4 +1,3 @@
-/* global window, document */
 "use strict";
 
 /**
@@ -50,7 +49,8 @@ async function run() {
       const tiles = Array.from(sec.querySelectorAll(".pdp-ritual-item"));
       return {
         outerTags: tiles.map((t) => t.tagName),
-        selectIds: Array.from(sec.querySelectorAll(".pdp-ritual-variant-select")).map((s) =>
+        nativeSelects: sec.querySelectorAll("select").length,
+        selectIds: Array.from(sec.querySelectorAll(".pdp-ritual-variant-group")).map((s) =>
           s.getAttribute("data-product-id")
         ),
         total: sec.querySelector("#pdpRitualTotalPrice").textContent.trim(),
@@ -63,12 +63,14 @@ async function run() {
     });
 
     check(
-      "all ritual tiles use non-label DIV wrappers",
-      bugInitial.outerTags.length === 3 && bugInitial.outerTags.every((t) => t === "DIV"),
-      bugInitial.outerTags
+      "all ritual tiles use non-label DIV wrappers and zero native <select>",
+      bugInitial.outerTags.length === 3 &&
+        bugInitial.outerTags.every((t) => t === "DIV") &&
+        bugInitial.nativeSelects === 0,
+      bugInitial
     );
     check(
-      "paired multi-variant tiles render inline selects",
+      "paired multi-variant tiles render inline radio pill groups",
       bugInitial.selectIds.join(",") === "protection-keychain,backroad-soak",
       bugInitial.selectIds
     );
@@ -83,21 +85,32 @@ async function run() {
       bugInitial.overflow
     );
 
-    // Clicking the inline select must not uncheck its checkbox
-    await bugPage.click("#ritual-variant-backroad-soak");
+    // Clicking an inline pill must not uncheck its checkbox
+    await bugPage.click(
+      '#pdpRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] .pdp-variant-option'
+    );
     const stillChecked = await bugPage.$eval("#ritual-item-backroad-soak", (cb) => cb.checked);
     check(
-      "clicking inline <select> does not uncheck the tile checkbox",
+      "clicking inline variant pill does not uncheck the tile checkbox",
       stillChecked === true,
       stillChecked
     );
 
     // Select Black Lava Salt & Rosemary + 24 oz (+$8)
-    await bugPage.select(
-      "#ritual-variant-protection-keychain",
-      "Black Lava Salt & Rosemary (Protect + Purify)"
-    );
-    await bugPage.select("#ritual-variant-backroad-soak", "24 oz");
+    await bugPage.evaluate(() => {
+      const kc = Array.from(
+        document.querySelectorAll(
+          '#pdpRitualSection .pdp-ritual-variant-group[data-product-id="protection-keychain"] .pdp-ritual-variant-radio'
+        )
+      ).find((r) => r.value === "Black Lava Salt & Rosemary (Protect + Purify)");
+      if (kc) kc.click();
+      const soak = Array.from(
+        document.querySelectorAll(
+          '#pdpRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] .pdp-ritual-variant-radio'
+        )
+      ).find((r) => r.value === "24 oz");
+      if (soak) soak.click();
+    });
 
     const bugUpgraded = await bugPage.evaluate(() => {
       const sec = document.getElementById("pdpRitualSection");
@@ -153,23 +166,23 @@ async function run() {
     );
     check("cart subtotal equals $38", cartSubtotal === 38, cartSubtotal);
 
-    // Unchecking a tile dims and disables its inline select
+    // Unchecking a tile dims and disables its inline radio group
     await bugPage.evaluate(() => window.YLCart.close());
     await new Promise((r) => setTimeout(r, 350));
     await bugPage.click("#ritual-item-backroad-soak");
     const uncheckedState = await bugPage.evaluate(() => {
       const tile = document.querySelector('.pdp-ritual-item[data-product-id="backroad-soak"]');
-      const sel = document.getElementById("ritual-variant-backroad-soak");
+      const group = tile.querySelector(".pdp-ritual-variant-group");
       return {
         isCheckedClass: tile.classList.contains("is-checked"),
-        selectDisabled: sel.disabled,
+        groupDisabled: group ? group.disabled : false,
         total: document.getElementById("pdpRitualTotalPrice").textContent.trim()
       };
     });
     check(
-      "unchecking ritual tile removes is-checked, disables inline select, and updates total to $20",
+      "unchecking ritual tile removes is-checked, disables inline radio group, and updates total to $20",
       uncheckedState.isCheckedClass === false &&
-        uncheckedState.selectDisabled === true &&
+        uncheckedState.groupDisabled === true &&
         uncheckedState.total === "$20",
       uncheckedState
     );
@@ -178,17 +191,17 @@ async function run() {
     await bugPage.setViewport({ width: 390, height: 844 });
     await bugPage.click("#ritual-item-backroad-soak");
     const mobileMetrics = await bugPage.evaluate(() => {
-      const selects = Array.from(
-        document.querySelectorAll("#pdpRitualSection .pdp-ritual-variant-select")
+      const pills = Array.from(
+        document.querySelectorAll("#pdpRitualSection .pdp-ritual-variant-group .pdp-variant-option")
       );
       return {
         overflow: document.documentElement.scrollWidth > window.innerWidth,
-        minSelectHeight: Math.min(...selects.map((s) => s.getBoundingClientRect().height))
+        minPillHeight: Math.min(...pills.map((p) => p.getBoundingClientRect().height))
       };
     });
     check(
-      "390px mobile viewport has zero horizontal overflow and >=44px select height",
-      mobileMetrics.overflow === false && mobileMetrics.minSelectHeight >= 44,
+      "390px mobile viewport has zero horizontal overflow and >=44px pill height",
+      mobileMetrics.overflow === false && mobileMetrics.minPillHeight >= 44,
       mobileMetrics
     );
     await bugPage.close();
@@ -199,36 +212,52 @@ async function run() {
     await soakPage.setViewport({ width: 1280, height: 900 });
     await soakPage.goto(`${base}/products/backroad-soak.html`, { waitUntil: "networkidle2" });
 
-    // Main PDP radio -> This Item ritual select
+    // Main PDP radio -> This Item ritual radio
     await soakPage.evaluate(() => {
       const r = Array.from(
-        document.querySelectorAll('.pdp-variant-group input[type="radio"]')
+        document.querySelectorAll('.pdp-details .pdp-variant-group input[type="radio"]')
       ).find((el) => el.value === "24 oz");
       r.click();
     });
-    const syncedFromRadio = await soakPage.evaluate(() => ({
-      ritualVal: document.getElementById("ritual-variant-backroad-soak").value,
-      ritualPrice: document
-        .querySelector('.pdp-ritual-item[data-product-id="backroad-soak"] .pdp-ritual-item-price')
-        .textContent.trim()
-    }));
+    const syncedFromRadio = await soakPage.evaluate(() => {
+      const checked = document.querySelector(
+        '#pdpRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] input[type="radio"]:checked'
+      );
+      return {
+        ritualVal: checked ? checked.value : "",
+        ritualPrice: document
+          .querySelector('.pdp-ritual-item[data-product-id="backroad-soak"] .pdp-ritual-item-price')
+          .textContent.trim()
+      };
+    });
     check(
-      "switching main PDP radio to 24 oz updates This Item ritual select and tile price to $18",
+      "switching main PDP radio to 24 oz updates This Item ritual radio and tile price to $18",
       syncedFromRadio.ritualVal === "24 oz" && syncedFromRadio.ritualPrice === "$18",
       syncedFromRadio
     );
 
-    // This Item ritual select -> Main PDP radio & sticky bar select
-    await soakPage.select("#ritual-variant-backroad-soak", "10 oz");
+    // This Item ritual radio -> Main PDP radio & sticky bar trigger
+    await soakPage.evaluate(() => {
+      const r = Array.from(
+        document.querySelectorAll(
+          '#pdpRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] input[type="radio"]'
+        )
+      ).find((el) => el.value === "10 oz");
+      if (r) r.click();
+    });
     const syncedFromRitual = await soakPage.evaluate(() => ({
-      radioVal: document.querySelector('.pdp-variant-group input[type="radio"]:checked').value,
-      stickyVal: document.querySelector(".pdp-sticky-variant-select").value,
+      radioVal: document.querySelector(
+        '.pdp-details .pdp-variant-group input[type="radio"]:checked'
+      ).value,
+      stickyVal: document
+        .querySelector("#pdpStickyVariantTrigger .pdp-sticky-variant-value")
+        .textContent.trim(),
       ritualPrice: document
         .querySelector('.pdp-ritual-item[data-product-id="backroad-soak"] .pdp-ritual-item-price')
         .textContent.trim()
     }));
     check(
-      "switching This Item ritual select back to 10 oz updates main PDP radio and sticky bar",
+      "switching This Item ritual radio back to 10 oz updates main PDP radio and sticky bar trigger",
       syncedFromRitual.radioVal === "10 oz" &&
         syncedFromRitual.stickyVal === "10 oz" &&
         syncedFromRitual.ritualPrice === "$10",
@@ -248,35 +277,42 @@ async function run() {
         "backroad-soak"
       );
     });
-    await shopPage.waitForSelector("#modalRitualSection .pdp-ritual-variant-select", {
+    await shopPage.waitForSelector("#modalRitualSection .pdp-ritual-variant-group", {
       timeout: 5000
     });
 
     const modalCheck = await shopPage.evaluate(() => {
       const modal = document.getElementById("modalRitualSection");
-      const selects = Array.from(modal.querySelectorAll(".pdp-ritual-variant-select"));
+      const groups = Array.from(modal.querySelectorAll(".pdp-ritual-variant-group"));
       const innerIds = modal.querySelectorAll("[id]").length;
       const innerFors = modal.querySelectorAll("[for]").length;
+      const nativeSelects = modal.querySelectorAll("select").length;
       return {
-        selectPids: selects.map((s) => s.getAttribute("data-product-id")),
+        selectPids: groups.map((s) => s.getAttribute("data-product-id")),
         innerIds,
         innerFors,
+        nativeSelects,
         initialTotal: modal.querySelector(".pdp-ritual-total-price").textContent.trim()
       };
     });
     check(
-      "modal renders inline select on primary multi-variant product with zero inner ids/for attrs",
+      "modal renders inline radio pills on primary multi-variant product with zero inner ids/for attrs and zero <select>",
       modalCheck.selectPids.includes("backroad-soak") &&
         modalCheck.innerIds === 0 &&
-        modalCheck.innerFors === 0,
+        modalCheck.innerFors === 0 &&
+        modalCheck.nativeSelects === 0,
       modalCheck
     );
 
     // Upgrade primary item in modal from 10 oz to 24 oz (+$8)
-    await shopPage.select(
-      '#modalRitualSection .pdp-ritual-variant-select[data-product-id="backroad-soak"]',
-      "24 oz"
-    );
+    await shopPage.evaluate(() => {
+      const r = Array.from(
+        document.querySelectorAll(
+          '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] .pdp-ritual-variant-radio'
+        )
+      ).find((el) => el.value === "24 oz");
+      if (r) r.click();
+    });
     const modalAfter = await shopPage.evaluate(() => {
       const modal = document.getElementById("modalRitualSection");
       return {
@@ -307,18 +343,21 @@ async function run() {
       );
     });
     await shopPage.waitForSelector(
-      '#modalRitualSection .pdp-ritual-variant-select[data-product-id="backroad-soak"]',
+      '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"]',
       { timeout: 5000 }
     );
     const soldOutOpt = await shopPage.evaluate(() => {
-      const sel = document.querySelector(
-        '#modalRitualSection .pdp-ritual-variant-select[data-product-id="backroad-soak"]'
+      const grp = document.querySelector(
+        '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"]'
       );
-      const optFirst = sel.options[0];
+      const radios = Array.from(grp.querySelectorAll(".pdp-ritual-variant-radio"));
+      const optFirst = radios[0];
+      const optLabel = optFirst ? optFirst.closest(".pdp-variant-option") : null;
+      const checked = grp.querySelector(".pdp-ritual-variant-radio:checked");
       return {
         disabled: Boolean(optFirst && optFirst.disabled),
-        text: optFirst ? optFirst.textContent : "",
-        selectedVal: sel.value
+        text: optLabel ? optLabel.textContent : "",
+        selectedVal: checked ? checked.value : ""
       };
     });
     check(

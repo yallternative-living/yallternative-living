@@ -98,6 +98,14 @@
     },
     {
       "@type": "Question",
+      "name": "How do Alt-Points rewards work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on Your Orders with a one-time email link."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Where can I meet you in person?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -320,7 +328,9 @@
   <!-- PAGE HERO -->
   <div class="page-hero">
     <div class="container">
-      <p class="breadcrumb"><a href="index.html">Home</a> / FAQ</p>
+      <nav class="breadcrumb-nav" aria-label="Breadcrumb">
+        <p class="breadcrumb"><a href="index.html">Home</a> / <span aria-current="page">FAQ</span></p>
+      </nav>
 
       <h1><!--YL:faq.heroTitle-->Frequently Asked Questions<!--/YL:faq.heroTitle--></h1>
       <p class="lede"><!--YL:faq.heroIntro-->Got questions about shipping, returns, paying, gift cards, ingredients, custom orders, or where to find us? We have answers. Take a look below, and if you still need help, reach out on our contact page.<!--/YL:faq.heroIntro--></p>
@@ -340,26 +350,27 @@
             <li><a href="#faq-1">Do you offer free shipping?</a></li>
             <li><a href="#faq-2">How will I know when my order ships, and how do I check on it?</a></li>
             <li><a href="#faq-3">Can I pick up my order at a market instead?</a></li>
-            <li><a href="#faq-4">Where can I meet you in person?</a></li>
-            <li><a href="#faq-5">What&#39;s your return policy?</a></li>
-            <li><a href="#faq-6">How do refunds work?</a></li>
-            <li><a href="#faq-7">How do I pay, and is sales tax added?</a></li>
-            <li><a href="#faq-8">How do I use a promo code?</a></li>
-            <li><a href="#faq-9">How do I send someone a gift card?</a></li>
-            <li><a href="#faq-10">How do I use a gift card, or check what&#39;s left on it?</a></li>
-            <li><a href="#faq-11">How long does checkout hold my items?</a></li>
-            <li><a href="#faq-12">What do Coming Soon and Sold Out mean?</a></li>
-            <li><a href="#faq-13">Where are the ingredients listed, and what should I know if I have allergies?</a></li>
-            <li><a href="#faq-14">Something didn&#39;t agree with my skin. What do I do?</a></li>
-            <li><a href="#faq-15">Do you have unscented or sensitive-skin options?</a></li>
-            <li><a href="#faq-16">What is the shelf life of your salves and soaks?</a></li>
-            <li><a href="#faq-17">How do gift sets and the Build-Your-Own Box work?</a></li>
-            <li><a href="#faq-18">What are the shirts made of, what sizes do they come in, and how do I wash them?</a></li>
-            <li><a href="#faq-19">Who writes the reviews, and how do I leave one?</a></li>
-            <li><a href="#faq-20">How do I get the welcome code, and what&#39;s the Birthday Club?</a></li>
-            <li><a href="#faq-21">How do I find the right thing for me?</a></li>
-            <li><a href="#faq-22">Can I shop in another language or currency?</a></li>
-            <li><a href="#faq-23">Can I get something custom or in bulk?</a></li>
+            <li><a href="#faq-4">How do Alt-Points rewards work?</a></li>
+            <li><a href="#faq-5">Where can I meet you in person?</a></li>
+            <li><a href="#faq-6">What&#39;s your return policy?</a></li>
+            <li><a href="#faq-7">How do refunds work?</a></li>
+            <li><a href="#faq-8">How do I pay, and is sales tax added?</a></li>
+            <li><a href="#faq-9">How do I use a promo code?</a></li>
+            <li><a href="#faq-10">How do I send someone a gift card?</a></li>
+            <li><a href="#faq-11">How do I use a gift card, or check what&#39;s left on it?</a></li>
+            <li><a href="#faq-12">How long does checkout hold my items?</a></li>
+            <li><a href="#faq-13">What do Coming Soon and Sold Out mean?</a></li>
+            <li><a href="#faq-14">Where are the ingredients listed, and what should I know if I have allergies?</a></li>
+            <li><a href="#faq-15">Something didn&#39;t agree with my skin. What do I do?</a></li>
+            <li><a href="#faq-16">Do you have unscented or sensitive-skin options?</a></li>
+            <li><a href="#faq-17">What is the shelf life of your salves and soaks?</a></li>
+            <li><a href="#faq-18">How do gift sets and the Build-Your-Own Box work?</a></li>
+            <li><a href="#faq-19">What are the shirts made of, what sizes do they come in, and how do I wash them?</a></li>
+            <li><a href="#faq-20">Who writes the reviews, and how do I leave one?</a></li>
+            <li><a href="#faq-21">How do I get the welcome code, and what&#39;s the Birthday Club?</a></li>
+            <li><a href="#faq-22">How do I find the right thing for me?</a></li>
+            <li><a href="#faq-23">Can I shop in another language or currency?</a></li>
+            <li><a href="#faq-24">Can I get something custom or in bulk?</a></li>
           </ul>
         </details>
       </nav>
@@ -373,11 +384,11 @@
         <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">
           <button type="button" class="filter-pill active" data-faq-filter="all" aria-pressed="true" data-i18n="shop.all">All</button>
           <button type="button" class="filter-pill" data-faq-filter="Shipping &amp; Markets" aria-pressed="false" data-i18n="faq.catShippingMarkets">Shipping &amp; Markets</button>
-          <button type="button" class="filter-pill" data-faq-filter="Returns &amp; Orders" aria-pressed="false" data-i18n="faq.catReturnsOrders">Returns &amp; Orders</button>
           <button type="button" class="filter-pill" data-faq-filter="Payments &amp; Gift Cards" aria-pressed="false" data-i18n="faq.catPaymentsGiftCards">Payments &amp; Gift Cards</button>
+          <button type="button" class="filter-pill" data-faq-filter="Returns &amp; Orders" aria-pressed="false" data-i18n="faq.catReturnsOrders">Returns &amp; Orders</button>
           <button type="button" class="filter-pill" data-faq-filter="Products &amp; Ingredients" aria-pressed="false" data-i18n="faq.catProductsIngredients">Products &amp; Ingredients</button>
         </div>
-        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="tpl.faqShowing" data-i18n-vars="{&quot;visible&quot;:24,&quot;total&quot;:24}">Showing 24 of 24 questions</p>
+        <p class="faq-filter-count" id="faqFilterCount" aria-live="polite" aria-atomic="true" data-i18n-tpl="tpl.faqShowing" data-i18n-vars="{&quot;visible&quot;:25,&quot;total&quot;:25}">Showing 25 of 25 questions</p>
         <div class="faq-empty" id="faqEmptyState" hidden>
           <p data-i18n="faq.noMatch">No questions match your filter.</p>
           <div class="faq-empty-actions">
@@ -412,121 +423,127 @@
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-4" data-faq-category="Shipping &amp; Markets">
+        <div class="reveal" id="faq-4" data-faq-category="Payments &amp; Gift Cards">
+          <h2>How do Alt-Points rewards work?</h2>
+          <p>You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on <a href="orders.html">Your Orders</a> with a one-time email link.</p>
+        </div>
+        <hr class="rule">
+
+        <div class="reveal" id="faq-5" data-faq-category="Shipping &amp; Markets">
           <h2>Where can I meet you in person?</h2>
           <p>Farmers markets and Pride events around Upstate SC and beyond. Check out our <a href="events.html">events page</a> or follow our socials so you know exactly where and when we&#39;ll be set up next.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-5" data-faq-category="Returns &amp; Orders">
+        <div class="reveal" id="faq-6" data-faq-category="Returns &amp; Orders">
           <h2>What&#39;s your return policy?</h2>
           <p>Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal&#39;s broken, it&#39;s yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on <a href="orders.html">Your Orders</a> to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That&#39;s on us: submit a damage claim with photos on <a href="orders.html">Your Orders</a> (or email orders@yallternativeliving.com) within 7 days and we&#39;ll make it right with a replacement or a refund. The full wording is on our <a href="policies.html">shipping &amp; returns page</a>.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-6" data-faq-category="Returns &amp; Orders">
+        <div class="reveal" id="faq-7" data-faq-category="Returns &amp; Orders">
           <h2>How do refunds work?</h2>
           <p>Refunds go back to the way you paid, usually within 5–10 business days after we confirm the issue. If part of the order was paid with one of our gift cards and the whole order is refunded, that share lands right back on the card and we email you the new balance. On a partial refund only the card or bank portion comes back automatically, so if gift-card money is involved, email us and we&#39;ll square it up by hand.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-7" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-8" data-faq-category="Payments &amp; Gift Cards">
           <h2>How do I pay, and is sales tax added?</h2>
           <p>Checkout happens on Stripe&#39;s secure page, so your card number never touches our site. Cards work, and wallets like Apple Pay or Google Pay show up when your device offers them. If sales tax applies to your address, Stripe adds it right there, so the total on Stripe&#39;s page is the real total. Everything is in US dollars, and there&#39;s no account to make.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-8" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-9" data-faq-category="Payments &amp; Gift Cards">
           <h2>How do I use a promo code?</h2>
           <p>Open your cart, tap &quot;Add promo code&quot; and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can&#39;t be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-9" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-10" data-faq-category="Payments &amp; Gift Cards">
           <h2>How do I send someone a gift card?</h2>
           <p>Pick any whole-dollar amount from $10 to $500 on the <a href="shop.html#gift-cards">shop page</a>, add their email, your name and a note if you like, then check out like normal. Once the payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and they don&#39;t expire.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-10" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-11" data-faq-category="Payments &amp; Gift Cards">
           <h2>How do I use a gift card, or check what&#39;s left on it?</h2>
           <p>In your cart, tap &quot;Add gift card&quot; and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever&#39;s left stays on the code for next time; the card&#39;s owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the <a href="shop.html#gift-cards">shop page</a>. A gift card takes the order&#39;s one discount slot, so a promo code can&#39;t stack on top, and a gift card can&#39;t buy another gift card.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-11" data-faq-category="Returns &amp; Orders">
+        <div class="reveal" id="faq-12" data-faq-category="Returns &amp; Orders">
           <h2>How long does checkout hold my items?</h2>
           <p>When you click Checkout, your cart is set aside for about 30 minutes while you pay. If the timer runs out, the session closes and anything with a stock count goes back on the shelf for the next person. No harm done, just head back to the shop and try again.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-12" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-13" data-faq-category="Products &amp; Ingredients">
           <h2>What do Coming Soon and Sold Out mean?</h2>
           <p>Coming Soon means that batch hasn&#39;t been poured yet; the estimated batch date goes on the product page as soon as we&#39;ve set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it&#39;s back on the shelf we&#39;ll send you a heads-up, and you can unsubscribe any time.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-13" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-14" data-faq-category="Products &amp; Ingredients">
           <h2>Where are the ingredients listed, and what should I know if I have allergies?</h2>
           <p>Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn&#39;t vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-14" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-15" data-faq-category="Products &amp; Ingredients">
           <h2>Something didn&#39;t agree with my skin. What do I do?</h2>
           <p>Stop using it, and tell us on the <a href="safety.html">Report a Reaction</a> page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-15" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-16" data-faq-category="Products &amp; Ingredients">
           <h2>Do you have unscented or sensitive-skin options?</h2>
           <p>Yes! Our Y&#39;allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-16" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-17" data-faq-category="Products &amp; Ingredients">
           <h2>What is the shelf life of your salves and soaks?</h2>
           <p>Every product page has its own number under Storage &amp; Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything&#39;s made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it&#39;s right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-17" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-18" data-faq-category="Products &amp; Ingredients">
           <h2>How do gift sets and the Build-Your-Own Box work?</h2>
           <p>Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set&#39;s card before it goes in the cart. Want to choose your own mix? Scroll to Pick &amp; Mix Your Box on the <a href="shop.html">shop page</a>: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-18" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-19" data-faq-category="Products &amp; Ingredients">
           <h2>What are the shirts made of, what sizes do they come in, and how do I wash them?</h2>
           <p>The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever&#39;s in stock is on the size picker on each product page (a greyed-out size means we&#39;re out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don&#39;t iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-19" data-faq-category="Returns &amp; Orders">
+        <div class="reveal" id="faq-20" data-faq-category="Returns &amp; Orders">
           <h2>Who writes the reviews, and how do I leave one?</h2>
           <p>Real buyers. Reviews marked &quot;(Etsy)&quot; were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who&#39;s tried our goods can leave one on the <a href="reviews.html">reviews page</a> or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-20" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-21" data-faq-category="Payments &amp; Gift Cards">
           <h2>How do I get the welcome code, and what&#39;s the Birthday Club?</h2>
           <p>Drop your email in the Join The List box at the bottom of any page and confirm it from the email we send; you&#39;ll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Give us the month and day and we&#39;ll email you a $5 code on your birthday.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-21" data-faq-category="Products &amp; Ingredients">
+        <div class="reveal" id="faq-22" data-faq-category="Products &amp; Ingredients">
           <h2>How do I find the right thing for me?</h2>
           <p>A few ways. On the <a href="shop.html">shop page</a>, take the three-question quiz and it&#39;ll hand you a match. Or use the filters: by category, by what you&#39;re after (the concern buttons), or by scent. The search box in the header looks through products, the journal, events and this FAQ.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-22" data-faq-category="Payments &amp; Gift Cards">
+        <div class="reveal" id="faq-23" data-faq-category="Payments &amp; Gift Cards">
           <h2>Can I shop in another language or currency?</h2>
           <p>The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout and gift cards are all in US dollars, and for now we only ship within the US.</p>
         </div>
         <hr class="rule">
 
-        <div class="reveal" id="faq-23" data-faq-category="Returns &amp; Orders">
+        <div class="reveal" id="faq-24" data-faq-category="Returns &amp; Orders">
           <h2>Can I get something custom or in bulk?</h2>
           <p>Yep. Gifts, market swag, wedding favors, a wholesale order for your shop, whatever you&#39;re picturing. Send it through the <a href="contact.html">contact page</a>, email us, or slide into our Instagram DMs, and we&#39;ll figure it out together. We usually write back within two business days.</p>
         </div>
@@ -616,25 +633,21 @@
     </div>
 
     <!-- NEWSLETTER SIGNUP -- plain HTML form that still submits with JS
-         off. Provider: Kit (https://kit.com), chosen for its free
-         10k-subscriber tier and dashboard-configurable post-signup
-         redirect. The action URL comes from site.kitFormAction in
-         content.json (editable at /admin); it is not hand-written here.
+         off. Posts to our first-party Worker proxy (/api/newsletter-signup),
+         which subscribes the address in Kit via the v4 API and emails a
+         single-use welcome code + signed claim link in one step.
 
          Kit's own embed ships a ck.5.js script tag -- do not add it. It
          loads from f.kit.com (f.convertkit.com, the old host, no longer
          resolves at all), which is deliberately absent from script-src, and
-         it is only needed for Kit's own styled widget.
-         This form posts the field name Kit expects (email_address) to
-         the same endpoint, and app.kit.com is already allowed in both
-         connect-src and form-action. -->
+         it is only needed for Kit's own styled widget. -->
     <div class="footer-signup reveal" id="footerSignup">
       <div class="footer-signup-text">
         <h3>Get 10% Off Your First Order</h3>
         <p>Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.</p>
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
-      <form class="footer-signup-form" action="https://app.kit.com/forms/9867317/subscriptions" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
+      <form class="footer-signup-form" action="/api/newsletter-signup" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
         <div class="field">
           <label for="footer_email" class="sr-only">Email address</label>
           <input type="email" id="footer_email" name="email_address" placeholder="you@email.com" required autocomplete="email">
@@ -698,6 +711,7 @@
 <script src="assets/js/products-data.js?v=2.0" defer></script>
 <script src="assets/js/events-data.js?v=2.0" defer></script>
 <script src="assets/js/storefront-utils.js?v=2.0" defer></script>
+<script src="assets/js/product-card-utils.js?v=2.0" defer></script>
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>

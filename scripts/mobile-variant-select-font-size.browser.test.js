@@ -1,14 +1,13 @@
 /**
- * @fileoverview Browser regression suite enforcing the >=16px mobile font-size
- * floor on variant <select> controls (.variant-select, .bundle-variant-select,
- * .pdp-sticky-variant-select) so iOS Safari does not auto-zoom on tap, while
- * verifying zero horizontal overflow, single-row PDP sticky bar layout without
- * overlap, and unchanged desktop fine-pointer font sizes.
+ * @fileoverview Browser regression suite verifying that all storefront variant
+ * pickers (shop cards, featured cards, gift sets, custom box, and PDP sticky
+ * bar) use accessible radio-button pills or the anchored sticky-bar trigger
+ * instead of native <select> dropdowns, meet >=44px touch target height, keep
+ * the PDP sticky bar single-row with zero overlap, and have zero horizontal
+ * overflow across mobile (390/375/360px) and desktop (1280px) viewports.
  *
  * Run: node scripts/mobile-variant-select-font-size.browser.test.js
  */
-
-/* global window, document, getComputedStyle */
 
 const fs = require("fs");
 const path = require("path");
@@ -78,32 +77,35 @@ async function openPage(browser, base, urlPath, vp) {
   return { context, page };
 }
 
-function measureSelects(page, selector) {
-  return page.evaluate((sel) => {
-    const els = Array.from(document.querySelectorAll(sel));
-    const visible = els.filter((el) => {
-      const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
-    });
-    return {
-      total: els.length,
-      visible: visible.map((el) => {
-        const s = getComputedStyle(el);
+function measurePills(page, selector, scopeSelector) {
+  return page.evaluate(
+    (sel, scope) => {
+      const els = Array.from(document.querySelectorAll(sel));
+      const visible = els.filter((el) => {
         const r = el.getBoundingClientRect();
-        return {
-          id: el.id || "",
-          cls: el.className || "",
-          fontSize: parseFloat(s.fontSize) || 0,
-          height: r.height,
-          whiteSpace: s.whiteSpace,
-          textOverflow: s.textOverflow
-        };
-      }),
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth
-    };
-  }, selector);
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+      });
+      const root = scope ? document.querySelector(scope) : document;
+      const nativeSelects = root ? root.querySelectorAll("select").length : 0;
+      return {
+        total: els.length,
+        nativeSelects,
+        visible: visible.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            text: (el.textContent || "").trim().slice(0, 32),
+            width: r.width,
+            height: r.height
+          };
+        }),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    },
+    selector,
+    scopeSelector || ""
+  );
 }
 
 async function run() {
@@ -113,12 +115,12 @@ async function run() {
     .filter((f) => f.endsWith(".html"))
     .sort()
     .filter((f) =>
-      fs.readFileSync(path.join(productsDir, f), "utf8").includes('id="pdpStickyVariantSelect"')
+      fs.readFileSync(path.join(productsDir, f), "utf8").includes('id="pdpStickyVariantTrigger"')
     );
 
   console.log("\n0. Subject existence");
   check(
-    `Found generated product pages with #pdpStickyVariantSelect (${variantProductPages.length})`,
+    `Found generated product pages with #pdpStickyVariantTrigger (${variantProductPages.length})`,
     variantProductPages.length > 0
   );
   if (!variantProductPages.length) {
@@ -130,36 +132,39 @@ async function run() {
   let browser;
 
   try {
-    browser = await puppeteer.launch({
+    const launchOpts = {
       headless: true,
       args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    };
+    if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+      launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+    }
+    browser = await puppeteer.launch(launchOpts);
 
-    /* ---- 1. Home page (/) .variant-select on mobile viewports ---- */
-    console.log("\n1. Home page (/) .variant-select on mobile");
+    /* ---- 1. Home page (/) variant pills on mobile viewports ---- */
+    console.log("\n1. Home page (/) variant pills on mobile");
     for (const vp of MOBILE_VIEWPORTS) {
       const { context, page } = await openPage(browser, base, "/", vp);
       try {
         await page.waitForFunction(
-          () => document.querySelectorAll("#featuredGrid .variant-select").length > 0,
+          () => document.querySelectorAll("#featuredGrid .variant-pill-group").length > 0,
           { timeout: 15000 }
         );
-        const m = await measureSelects(page, "#featuredGrid .variant-select");
-        check(
-          `[${vp.name}] / renders visible .variant-select controls (${m.visible.length})`,
-          m.visible.length > 0
+        const m = await measurePills(
+          page,
+          "#featuredGrid .variant-pill-group .pdp-variant-option",
+          "#featuredGrid"
         );
-        const tooSmall = m.visible.filter((s) => s.fontSize < 16);
         check(
-          `[${vp.name}] / every visible .variant-select computes font-size >= 16px`,
-          m.visible.length > 0 && tooSmall.length === 0,
-          tooSmall.map((s) => `${s.id}:${s.fontSize}px`).join(", ")
+          `[${vp.name}] / renders visible variant pills (${m.visible.length}) with zero <select>`,
+          m.visible.length > 0 && m.nativeSelects === 0,
+          `selects=${m.nativeSelects}`
         );
         const tooShort = m.visible.filter((s) => s.height < 44);
         check(
-          `[${vp.name}] / every visible .variant-select has height >= 44px`,
+          `[${vp.name}] / every visible variant pill has height >= 44px`,
           m.visible.length > 0 && tooShort.length === 0,
-          tooShort.map((s) => `${s.id}:${Math.round(s.height)}px`).join(", ")
+          tooShort.map((s) => `${s.text}:${Math.round(s.height)}px`).join(", ")
         );
         check(
           `[${vp.name}] / has zero horizontal overflow`,
@@ -171,26 +176,31 @@ async function run() {
       }
     }
 
-    /* ---- 2. Shop page (/shop.html) .variant-select, gift sets, and custom box ---- */
-    console.log("\n2. Shop page (/shop.html) .variant-select and .bundle-variant-select on mobile");
+    /* ---- 2. Shop page (/shop.html) catalog pills, gift sets, and custom box ---- */
+    console.log("\n2. Shop page (/shop.html) catalog, gift-set, and custom-box pills on mobile");
     for (const vp of MOBILE_VIEWPORTS) {
       const { context, page } = await openPage(browser, base, "/shop.html", vp);
       try {
         await page.waitForFunction(
-          () => document.querySelectorAll("#shopGrid .variant-select").length > 0,
+          () => document.querySelectorAll("#shopGrid .variant-pill-group").length > 0,
           { timeout: 15000 }
         );
 
-        const catalog = await measureSelects(page, "#shopGrid .variant-select");
-        check(
-          `[${vp.name}] /shop.html renders visible .variant-select controls (${catalog.visible.length})`,
-          catalog.visible.length > 0
+        const catalog = await measurePills(
+          page,
+          "#shopGrid .variant-pill-group .pdp-variant-option",
+          "#shopGrid"
         );
-        const smallCatalog = catalog.visible.filter((s) => s.fontSize < 16);
         check(
-          `[${vp.name}] /shop.html every visible .variant-select computes font-size >= 16px`,
-          catalog.visible.length > 0 && smallCatalog.length === 0,
-          smallCatalog.map((s) => `${s.id}:${s.fontSize}px`).join(", ")
+          `[${vp.name}] /shop.html renders visible catalog variant pills (${catalog.visible.length}) with zero <select>`,
+          catalog.visible.length > 0 && catalog.nativeSelects === 0,
+          `selects=${catalog.nativeSelects}`
+        );
+        const shortCatalog = catalog.visible.filter((s) => s.height < 44);
+        check(
+          `[${vp.name}] /shop.html every catalog variant pill has height >= 44px`,
+          catalog.visible.length > 0 && shortCatalog.length === 0,
+          shortCatalog.map((s) => `${s.text}:${Math.round(s.height)}px`).join(", ")
         );
         check(
           `[${vp.name}] /shop.html catalog grid has zero horizontal overflow`,
@@ -198,7 +208,7 @@ async function run() {
           `scrollWidth=${catalog.scrollWidth} innerWidth=${catalog.innerWidth}`
         );
 
-        // Gift-set bundle variant selects
+        // Gift-set bundle variant pills
         await page.waitForSelector('#filterRow button[data-filter="gift-sets"]', {
           timeout: 10000
         });
@@ -209,19 +219,26 @@ async function run() {
             btn.click();
           }
         });
-        await page.waitForSelector(".bundle-card .bundle-variant-select", { timeout: 10000 });
+        await page.waitForSelector(".bundle-card .bundle-variant-field .pdp-variant-option", {
+          timeout: 10000
+        });
         await sleep(200);
 
-        const bundles = await measureSelects(page, ".bundle-card .bundle-variant-select");
-        check(
-          `[${vp.name}] /shop.html gift sets render visible .bundle-variant-select controls (${bundles.visible.length})`,
-          bundles.visible.length > 0
+        const bundles = await measurePills(
+          page,
+          ".bundle-card .bundle-variant-field .pdp-variant-option",
+          "#shopGrid"
         );
-        const smallBundles = bundles.visible.filter((s) => s.fontSize < 16);
         check(
-          `[${vp.name}] /shop.html every gift-set .bundle-variant-select computes font-size >= 16px`,
-          bundles.visible.length > 0 && smallBundles.length === 0,
-          smallBundles.map((s) => `${s.id}:${s.fontSize}px`).join(", ")
+          `[${vp.name}] /shop.html gift sets render visible variant pills (${bundles.visible.length}) with zero <select>`,
+          bundles.visible.length > 0 && bundles.nativeSelects === 0,
+          `selects=${bundles.nativeSelects}`
+        );
+        const shortBundles = bundles.visible.filter((s) => s.height < 44);
+        check(
+          `[${vp.name}] /shop.html every gift-set variant pill has height >= 44px`,
+          bundles.visible.length > 0 && shortBundles.length === 0,
+          shortBundles.map((s) => `${s.text}:${Math.round(s.height)}px`).join(", ")
         );
         check(
           `[${vp.name}] /shop.html gift sets view has zero horizontal overflow`,
@@ -229,7 +246,7 @@ async function run() {
           `scrollWidth=${bundles.scrollWidth} innerWidth=${bundles.innerWidth}`
         );
 
-        // Custom box builder variant selects
+        // Custom box builder variant pills
         const customBoxActivated = await page.evaluate(() => {
           const section = document.getElementById("custom-box-section");
           if (!section || section.hidden) return false;
@@ -252,24 +269,29 @@ async function run() {
           const target = checkboxes.find((cb) => multiOptionIds.has(cb.value));
           if (!target) return false;
           if (!target.checked) target.click();
-          return section.querySelectorAll(".custom-box-choice-select").length > 0;
+          return section.querySelectorAll(".custom-box-choice-group").length > 0;
         });
         await sleep(150);
 
         check(
-          `[${vp.name}] /shop.html custom box renders .custom-box-choice-select for multi-option item`,
+          `[${vp.name}] /shop.html custom box renders .custom-box-choice-group for multi-option item`,
           customBoxActivated === true
         );
-        const customBox = await measureSelects(page, "#custom-box-section .bundle-variant-select");
-        check(
-          `[${vp.name}] /shop.html custom box renders visible .bundle-variant-select controls (${customBox.visible.length})`,
-          customBox.visible.length > 0
+        const customBox = await measurePills(
+          page,
+          "#custom-box-section .custom-box-choice-group .pdp-variant-option",
+          "#custom-box-section"
         );
-        const smallCustom = customBox.visible.filter((s) => s.fontSize < 16);
         check(
-          `[${vp.name}] /shop.html every custom-box .bundle-variant-select computes font-size >= 16px`,
-          customBox.visible.length > 0 && smallCustom.length === 0,
-          smallCustom.map((s) => `${s.id}:${s.fontSize}px`).join(", ")
+          `[${vp.name}] /shop.html custom box renders visible variant pills (${customBox.visible.length}) with zero <select>`,
+          customBox.visible.length > 0 && customBox.nativeSelects === 0,
+          `selects=${customBox.nativeSelects}`
+        );
+        const shortCustom = customBox.visible.filter((s) => s.height < 44);
+        check(
+          `[${vp.name}] /shop.html every custom-box variant pill has height >= 44px`,
+          customBox.visible.length > 0 && shortCustom.length === 0,
+          shortCustom.map((s) => `${s.text}:${Math.round(s.height)}px`).join(", ")
         );
         check(
           `[${vp.name}] /shop.html custom box has zero horizontal overflow`,
@@ -282,9 +304,9 @@ async function run() {
     }
 
     /* ---- 3. Product detail pages (products/*.html) sticky bar on mobile ---- */
-    console.log("\n3. Product pages (products/*.html) #pdpStickyVariantSelect on mobile");
+    console.log("\n3. Product pages (products/*.html) #pdpStickyVariantTrigger on mobile");
     for (const vp of MOBILE_VIEWPORTS) {
-      const fontFails = [];
+      const selectFails = [];
       const overflowFails = [];
       const layoutFails = [];
       let checkedCount = 0;
@@ -301,22 +323,21 @@ async function run() {
 
           const m = await page.evaluate(() => {
             const bar = document.getElementById("pdpStickyBar");
-            const sel = document.getElementById("pdpStickyVariantSelect");
+            const trig = document.getElementById("pdpStickyVariantTrigger");
             const price = bar ? bar.querySelector(".pdp-sticky-price") : null;
             const btn = bar ? bar.querySelector(".pdp-sticky-add-btn") : null;
-            if (!bar || !sel || !price || !btn) {
+            if (!bar || !trig || !price || !btn) {
               return { missing: true };
             }
-            const sStyle = getComputedStyle(sel);
             const barRect = bar.getBoundingClientRect();
-            const selRect = sel.getBoundingClientRect();
+            const trigRect = trig.getBoundingClientRect();
             const priceRect = price.getBoundingClientRect();
             const btnRect = btn.getBoundingClientRect();
             return {
               missing: false,
+              nativeSelects: bar.querySelectorAll("select").length,
               barVisible: bar.classList.contains("is-visible") && barRect.height > 0,
-              fontSize: parseFloat(sStyle.fontSize) || 0,
-              selHeight: selRect.height,
+              trigHeight: trigRect.height,
               barHeight: barRect.height,
               priceRect: {
                 left: priceRect.left,
@@ -324,11 +345,11 @@ async function run() {
                 top: priceRect.top,
                 bottom: priceRect.bottom
               },
-              selRect: {
-                left: selRect.left,
-                right: selRect.right,
-                top: selRect.top,
-                bottom: selRect.bottom
+              trigRect: {
+                left: trigRect.left,
+                right: trigRect.right,
+                top: trigRect.top,
+                bottom: trigRect.bottom
               },
               btnRect: {
                 left: btnRect.left,
@@ -346,31 +367,31 @@ async function run() {
             layoutFails.push(`${slug}: sticky bar missing or hidden`);
             continue;
           }
-          if (m.fontSize < 16) {
-            fontFails.push(`${slug}:${m.fontSize}px`);
+          if (m.nativeSelects > 0) {
+            selectFails.push(`${slug}:selects=${m.nativeSelects}`);
           }
           if (m.scrollWidth > m.innerWidth) {
             overflowFails.push(`${slug}:${m.scrollWidth}>${m.innerWidth}`);
           }
-          // Single-row check and non-overlap check between price, selector, and add button
+          // Single-row check and non-overlap check between price, trigger, and add button
           const priceRight = m.priceRect.right;
-          const selLeft = m.selRect.left;
-          const selRight = m.selRect.right;
+          const trigLeft = m.trigRect.left;
+          const trigRight = m.trigRect.right;
           const btnLeft = m.btnRect.left;
           const priceMidY = (m.priceRect.top + m.priceRect.bottom) / 2;
-          const selMidY = (m.selRect.top + m.selRect.bottom) / 2;
+          const trigMidY = (m.trigRect.top + m.trigRect.bottom) / 2;
           const btnMidY = (m.btnRect.top + m.btnRect.bottom) / 2;
 
-          const overlapsHoriz = priceRight > selLeft + 1 || selRight > btnLeft + 1;
+          const overlapsHoriz = priceRight > trigLeft + 1 || trigRight > btnLeft + 1;
           const multiRow =
             m.barHeight > 88 ||
-            Math.abs(priceMidY - selMidY) > 24 ||
-            Math.abs(selMidY - btnMidY) > 16;
-          if (overlapsHoriz || multiRow || m.selHeight < 44) {
+            Math.abs(priceMidY - trigMidY) > 24 ||
+            Math.abs(trigMidY - btnMidY) > 16;
+          if (overlapsHoriz || multiRow || m.trigHeight < 44) {
             layoutFails.push(
-              `${slug}: barH=${Math.round(m.barHeight)} selH=${Math.round(m.selHeight)} ` +
-                `priceR=${Math.round(priceRight)} selL=${Math.round(selLeft)} ` +
-                `selR=${Math.round(selRight)} btnL=${Math.round(btnLeft)}`
+              `${slug}: barH=${Math.round(m.barHeight)} trigH=${Math.round(m.trigHeight)} ` +
+                `priceR=${Math.round(priceRight)} trigL=${Math.round(trigLeft)} ` +
+                `trigR=${Math.round(trigRight)} btnL=${Math.round(btnLeft)}`
             );
           }
         } finally {
@@ -379,9 +400,9 @@ async function run() {
       }
 
       check(
-        `[${vp.name}] all ${checkedCount} variant product pages have #pdpStickyVariantSelect font-size >= 16px`,
-        checkedCount === variantProductPages.length && fontFails.length === 0,
-        fontFails.join(", ")
+        `[${vp.name}] all ${checkedCount} variant product pages have zero <select> in sticky bar`,
+        checkedCount === variantProductPages.length && selectFails.length === 0,
+        selectFails.join(", ")
       );
       check(
         `[${vp.name}] all ${checkedCount} variant product pages have zero horizontal overflow`,
@@ -389,42 +410,50 @@ async function run() {
         overflowFails.join(", ")
       );
       check(
-        `[${vp.name}] all ${checkedCount} variant product pages keep sticky bar single-row with zero overlap`,
+        `[${vp.name}] all ${checkedCount} variant product pages keep sticky bar single-row (>=44px trigger, zero overlap)`,
         checkedCount === variantProductPages.length && layoutFails.length === 0,
         layoutFails.join("; ")
       );
     }
 
-    /* ---- 4. Desktop fine-pointer (>768px) preserves original compact font sizes ---- */
-    console.log("\n4. Desktop fine-pointer (1280x800) preserves original font sizes");
+    /* ---- 4. Desktop (1280x800) renders pills with zero overflow and zero <select> ---- */
+    console.log("\n4. Desktop (1280x800) variant pills and zero overflow");
     {
       const { context, page } = await openPage(browser, base, "/shop.html", DESKTOP_VIEWPORT);
       try {
         await page.waitForFunction(
-          () => document.querySelectorAll("#shopGrid .variant-select").length > 0,
+          () => document.querySelectorAll("#shopGrid .variant-pill-group").length > 0,
           { timeout: 15000 }
         );
-        const catalog = await measureSelects(page, "#shopGrid .variant-select");
+        const catalog = await measurePills(
+          page,
+          "#shopGrid .variant-pill-group .pdp-variant-option",
+          "#shopGrid"
+        );
         check(
-          `[1280x800] /shop.html .variant-select keeps compact desktop size (< 16px)`,
-          catalog.visible.length > 0 && catalog.visible.every((s) => s.fontSize < 16),
-          catalog.visible
-            .slice(0, 3)
-            .map((s) => `${s.fontSize}px`)
-            .join(", ")
+          `[1280x800] /shop.html catalog renders variant pills (${catalog.visible.length}) with zero <select> and zero overflow`,
+          catalog.visible.length > 0 &&
+            catalog.nativeSelects === 0 &&
+            catalog.scrollWidth <= catalog.innerWidth,
+          `selects=${catalog.nativeSelects} scroll=${catalog.scrollWidth}/${catalog.innerWidth}`
         );
 
         await page.click('#filterRow button[data-filter="gift-sets"]');
-        await page.waitForSelector(".bundle-card .bundle-variant-select", { timeout: 10000 });
+        await page.waitForSelector(".bundle-card .bundle-variant-field .pdp-variant-option", {
+          timeout: 10000
+        });
         await sleep(200);
-        const bundles = await measureSelects(page, ".bundle-card .bundle-variant-select");
+        const bundles = await measurePills(
+          page,
+          ".bundle-card .bundle-variant-field .pdp-variant-option",
+          "#shopGrid"
+        );
         check(
-          `[1280x800] /shop.html .bundle-variant-select keeps compact desktop size (< 16px)`,
-          bundles.visible.length > 0 && bundles.visible.every((s) => s.fontSize < 16),
-          bundles.visible
-            .slice(0, 3)
-            .map((s) => `${s.fontSize}px`)
-            .join(", ")
+          `[1280x800] /shop.html gift sets render variant pills (${bundles.visible.length}) with zero <select> and zero overflow`,
+          bundles.visible.length > 0 &&
+            bundles.nativeSelects === 0 &&
+            bundles.scrollWidth <= bundles.innerWidth,
+          `selects=${bundles.nativeSelects} scroll=${bundles.scrollWidth}/${bundles.innerWidth}`
         );
       } finally {
         await context.close();
@@ -434,14 +463,25 @@ async function run() {
       const samplePdp = "/products/" + variantProductPages[0];
       const { context, page } = await openPage(browser, base, samplePdp, DESKTOP_VIEWPORT);
       try {
-        const fontSize = await page.evaluate(() => {
-          const sel = document.getElementById("pdpStickyVariantSelect");
-          return sel ? parseFloat(getComputedStyle(sel).fontSize) : 0;
+        const pdpCheck = await page.evaluate(() => {
+          const trig = document.getElementById("pdpStickyVariantTrigger");
+          const sheet = document.getElementById("pdpStickyVariantSheet");
+          const bar = document.getElementById("pdpStickyBar");
+          return {
+            hasTrigger: Boolean(trig),
+            hasSheet: Boolean(sheet),
+            barSelects: bar ? bar.querySelectorAll("select").length : -1,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth
+          };
         });
         check(
-          `[1280x800] ${samplePdp} #pdpStickyVariantSelect keeps compact desktop size (< 16px)`,
-          fontSize > 0 && fontSize < 16,
-          `${fontSize}px`
+          `[1280x800] ${samplePdp} renders sticky trigger + sheet with zero <select> and zero overflow`,
+          pdpCheck.hasTrigger &&
+            pdpCheck.hasSheet &&
+            pdpCheck.barSelects === 0 &&
+            pdpCheck.scrollWidth <= pdpCheck.innerWidth,
+          JSON.stringify(pdpCheck)
         );
       } finally {
         await context.close();

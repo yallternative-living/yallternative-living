@@ -441,10 +441,33 @@ export async function restockInventoryForRefund(charge, env, ctx) {
       ? charge.payment_intent.id
       : charge.payment_intent;
   if (!paymentIntentId) return { restocked: [], reason: "no-payment-intent" };
-  const session = await findSessionByPaymentIntent(env, paymentIntentId);
-  if (!session || !session.id) return { restocked: [], reason: "no-session" };
+  let session = await findSessionByPaymentIntent(env, paymentIntentId);
+  let targetSessionId = session && session.id ? session.id : null;
+  if (!targetSessionId) {
+    // Express Checkout charges directly against a PaymentIntent with no
+    // Checkout Session behind it; holds are recorded under pi.id.
+    const piRes = await fetch(
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+          "Stripe-Version": "2026-06-24.dahlia"
+        }
+      }
+    );
+    if (!piRes || (!piRes.ok && piRes.status !== 404)) {
+      throw new Error(`Could not look up the payment intent ${paymentIntentId} for restock`);
+    }
+    if (piRes.status !== 404) {
+      const pi = await piRes.json();
+      if (pi && pi.id && pi.metadata && pi.metadata.yl_checkout_flow === "express") {
+        targetSessionId = pi.id;
+      }
+    }
+  }
+  if (!targetSessionId) return { restocked: [], reason: "no-session" };
   await ensureSchema(env.STATE_DB);
-  const out = await restockInventory(env.STATE_DB, session.id);
+  const out = await restockInventory(env.STATE_DB, targetSessionId);
   // A hold voided while still active gave its reservation back, so its
   // available count moved too (workers/state/inventory.js restockInventory).
   tellRegister(env, ctx, [

@@ -136,7 +136,7 @@ function postJson(body, headers = {}) {
     headers: {
       "Content-Type": "application/json",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: JSON.stringify(body)
@@ -155,7 +155,7 @@ function postForm(fields, headers = {}) {
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       Origin: SITE,
-      "X-Forwarded-For": freshIp(),
+      "CF-Connecting-IP": freshIp(),
       ...headers
     },
     body: params.toString()
@@ -468,7 +468,7 @@ async function testRateLimit() {
     const ip = "203.0.113.77"; // one bucket for the whole burst
     const statuses = [];
     for (let i = 0; i < SAFETY_REPORT_RATE_LIMIT.limit + 2; i++) {
-      const res = await worker.fetch(postJson(BASE_REPORT, { "X-Forwarded-For": ip }), env, noCtx);
+      const res = await worker.fetch(postJson(BASE_REPORT, { "CF-Connecting-IP": ip }), env, noCtx);
       statuses.push(res.status);
     }
     eq(

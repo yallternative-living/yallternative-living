@@ -19,8 +19,6 @@
  * Run: node scripts/shop-hydration-lcp.browser.test.js
  */
 
-/* global window, document */
-
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");
@@ -184,9 +182,8 @@ async function run() {
       const wishToggledOff =
         !wishBtn.classList.contains("active") && wishBtn.getAttribute("aria-pressed") === "false";
 
-      const select = card.querySelector(".variant-select");
-      select.value = "1 oz";
-      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      const radio = card.querySelector('.variant-pill-group input[type="radio"][value="1 oz"]');
+      radio.click();
       const addBtn = card.querySelector(".yl-add-item");
       const updatedVariant = addBtn.getAttribute("data-item-custom1-value");
       const updatedPrice = card.querySelector(".price").textContent.trim();

@@ -1,14 +1,13 @@
 /**
  * @fileoverview Build-time Social Feed Verification & Syndication Script.
- * Validates images, urls, and handles in assets/data/social-feed.json
- * during npm run build-data.
+ * Invoked by scripts/build-site-data.js during npm run build-data and Netlify
+ * builds to validate images, URLs, and handles in assets/data/social-feed.json.
  */
 const fs = require("fs");
 const path = require("path");
+const { instagramPermalink } = require("../assets/js/storefront-utils.js");
 
 const INSTAGRAM_HOST_RE = /^https?:\/\/(?:www\.)?instagram\.com\//i;
-const INSTAGRAM_POST_PERMALINK_RE =
-  /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i;
 
 function syncSocialFeed() {
   const feedPath = path.join(__dirname, "..", "assets", "data", "social-feed.json");
@@ -31,11 +30,7 @@ function syncSocialFeed() {
       // than an individual /p/, /reel/, or /tv/ post permalink.
       if (post.url) {
         const trimmedUrl = String(post.url).trim();
-        if (
-          trimmedUrl &&
-          INSTAGRAM_HOST_RE.test(trimmedUrl) &&
-          !INSTAGRAM_POST_PERMALINK_RE.test(trimmedUrl)
-        ) {
+        if (trimmedUrl && INSTAGRAM_HOST_RE.test(trimmedUrl) && !instagramPermalink(trimmedUrl)) {
           console.warn(
             `[social-feed-sync] Warning: post "${post.id}" url points to a profile root instead of a specific /p/ or /reel/ post permalink: ${trimmedUrl}`
           );

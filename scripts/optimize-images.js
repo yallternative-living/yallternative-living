@@ -125,13 +125,11 @@ const AVIF_QUALITY = 55;
 const AVIF_EFFORT = 2;
 
 /* Small/UI images that don't need the responsive treatment -- they really
-   ARE tiny. logo.jpg is the 5.7KB artwork source scripts/make-logo.js reads;
-   nothing on the site links to it. logo.png is deliberately NOT here any
-   more: the comment that justified skipping it ("already tiny") was false
-   for the 201KB file the repo actually shipped. Favicons stay skipped
-   because <link rel=icon> and the webmanifest need real PNGs, not AVIF --
-   their size problem is fixed by re-encoding in scripts/make-logo.js
-   instead. */
+   ARE tiny. logo.jpg is the 5.7KB source artwork; nothing on the site links
+   to it. logo.png is deliberately NOT here any more: the comment that
+   justified skipping it ("already tiny") was false for the 201KB file the
+   repo actually shipped. Favicons stay skipped because <link rel=icon> and
+   the webmanifest need real PNGs, not AVIF. */
 const SKIP_EXACT = ["logo.jpg"];
 
 const SOURCE_EXT_RE = /\.(jpe?g|png|webp)$/i;
@@ -271,14 +269,16 @@ function variantPrefixMatches(entry, expectedPrefix) {
 
 async function optimizeOne(filename, opts) {
   const options = opts || {};
+  const imgDir = options.imgDir || IMG_DIR;
+  const optDir = options.optDir || OPT_DIR;
   const extMatch = SOURCE_EXT_RE.exec(filename);
   const ext = extMatch ? extMatch[1].toLowerCase() : "";
   const rawBase = filename.replace(SOURCE_EXT_RE, "");
   const base = options.variantPrefix || (options.includeExt ? rawBase + "-" + ext : rawBase);
   const isWebpSource = ext === "webp";
-  const srcPath = path.join(IMG_DIR, filename);
-  if (!fs.existsSync(OPT_DIR)) {
-    fs.mkdirSync(OPT_DIR, { recursive: true });
+  const srcPath = path.join(imgDir, filename);
+  if (!fs.existsSync(optDir)) {
+    fs.mkdirSync(optDir, { recursive: true });
   }
   const meta = await sharp(srcPath).metadata();
   const srcWidth = meta.width || 1200;
@@ -299,7 +299,7 @@ async function optimizeOne(filename, opts) {
       sharp(srcPath)
         .resize({ width: w })
         .webp({ quality: WEBP_QUALITY })
-        .toFile(path.join(OPT_DIR, webpOut))
+        .toFile(path.join(optDir, webpOut))
     );
     webpVariants.push({ width: w, file: OPT_REL_PREFIX + webpOut });
 
@@ -308,7 +308,7 @@ async function optimizeOne(filename, opts) {
       sharp(srcPath)
         .resize({ width: w })
         .avif({ quality: AVIF_QUALITY, effort: AVIF_EFFORT })
-        .toFile(path.join(OPT_DIR, avifOut))
+        .toFile(path.join(optDir, avifOut))
     );
     avifVariants.push({ width: w, file: OPT_REL_PREFIX + avifOut });
   }
@@ -325,7 +325,7 @@ async function optimizeOne(filename, opts) {
     } else {
       const fullWebp = base + ".webp";
       tasks.push(
-        sharp(srcPath).webp({ quality: WEBP_QUALITY }).toFile(path.join(OPT_DIR, fullWebp))
+        sharp(srcPath).webp({ quality: WEBP_QUALITY }).toFile(path.join(optDir, fullWebp))
       );
       webpVariants.push({ width: srcWidth, file: OPT_REL_PREFIX + fullWebp });
     }
@@ -334,7 +334,7 @@ async function optimizeOne(filename, opts) {
     tasks.push(
       sharp(srcPath)
         .avif({ quality: AVIF_QUALITY, effort: AVIF_EFFORT })
-        .toFile(path.join(OPT_DIR, fullAvif))
+        .toFile(path.join(optDir, fullAvif))
     );
     avifVariants.push({ width: srcWidth, file: OPT_REL_PREFIX + fullAvif });
   }
@@ -367,8 +367,10 @@ async function optimizeOne(filename, opts) {
  * makes both pipelines emit the exact same bytes.
  *
  * @param {!Object} manifest The manifest object containing image details and responsive sizes.
+ * @param {string=} manifestPath Optional path override (defaults to MANIFEST_PATH).
  */
-async function writeManifest(manifest) {
+async function writeManifest(manifest, manifestPath) {
+  const targetPath = manifestPath || MANIFEST_PATH;
   const header =
     "/**\n" +
     " * @fileoverview Auto-generated image manifest mapping original product photos\n" +
@@ -380,8 +382,11 @@ async function writeManifest(manifest) {
   let output = header + body;
   if (prettier) {
     try {
-      const config = (await prettier.resolveConfig(MANIFEST_PATH)) || {};
-      output = await prettier.format(output, { ...config, filepath: MANIFEST_PATH });
+      const config =
+        (await prettier.resolveConfig(targetPath)) ||
+        (await prettier.resolveConfig(MANIFEST_PATH)) ||
+        {};
+      output = await prettier.format(output, { ...config, filepath: targetPath });
     } catch (err) {
       console.warn(
         "[optimize-images] prettier formatting failed -- writing an unformatted manifest: " +
@@ -389,17 +394,18 @@ async function writeManifest(manifest) {
       );
     }
   }
-  const dir = path.dirname(MANIFEST_PATH);
+  const dir = path.dirname(targetPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(MANIFEST_PATH, output);
+  fs.writeFileSync(targetPath, output);
 }
 
-function loadExistingManifest() {
-  if (!fs.existsSync(MANIFEST_PATH)) return {};
+function loadExistingManifest(manifestPath) {
+  const targetPath = manifestPath || MANIFEST_PATH;
+  if (!fs.existsSync(targetPath)) return {};
   try {
-    const raw = fs.readFileSync(MANIFEST_PATH, "utf8");
+    const raw = fs.readFileSync(targetPath, "utf8");
     const match = /window\.YL_IMAGES\s*=\s*(\{[\s\S]*\})\s*;?\s*$/.exec(raw);
     if (!match) return {};
     // Prettier formats generated JS with unquoted identifier keys (e.g. `width: 480`).
@@ -417,9 +423,169 @@ function loadExistingManifest() {
   }
 }
 
-async function run() {
-  if (IS_CHECK_MODE) {
-    const report = validateImageDir(IMG_DIR);
+/**
+ * Removes manifest entries whose source files are no longer present in assets/img/.
+ *
+ * @param {!Object} manifest Mutable manifest object loaded from image-manifest.js.
+ * @param {!Array<{filename: string}>} sources Live source records from validateImageDir().
+ * @return {!Array<string>} Sorted list of pruned manifest keys.
+ */
+function pruneManifestKeys(manifest, sources) {
+  const liveKeys = new Set(
+    (sources || []).map(function (s) {
+      return "assets/img/" + s.filename;
+    })
+  );
+  const pruned = [];
+  Object.keys(manifest)
+    .sort()
+    .forEach(function (key) {
+      if (!liveKeys.has(key)) {
+        delete manifest[key];
+        pruned.push(key);
+      }
+    });
+  return pruned;
+}
+
+/**
+ * Collects all variant filenames under assets/img-optimized/ referenced by the manifest.
+ *
+ * @param {!Object} manifest Image manifest object.
+ * @return {!Set<string>} Set of basenames inside assets/img-optimized/.
+ */
+function collectReferencedVariants(manifest) {
+  const referenced = new Set();
+  Object.keys(manifest || {}).forEach(function (key) {
+    const entry = manifest[key];
+    if (!entry || !entry.variants) return;
+    const allVariants = (entry.variants.avif || []).concat(entry.variants.webp || []);
+    allVariants.forEach(function (variant) {
+      if (variant && typeof variant.file === "string" && variant.file.startsWith(OPT_REL_PREFIX)) {
+        referenced.add(variant.file.slice(OPT_REL_PREFIX.length));
+      }
+    });
+  });
+  return referenced;
+}
+
+/**
+ * Finds .avif and .webp files in assets/img-optimized/ not referenced by the manifest.
+ *
+ * @param {!Object} manifest Image manifest object.
+ * @param {string=} optDir Directory to inspect (defaults to OPT_DIR).
+ * @return {!Array<string>} Sorted list of orphaned variant filenames inside optDir.
+ */
+function findOrphanedVariants(manifest, optDir) {
+  const dir = optDir || OPT_DIR;
+  if (!fs.existsSync(dir)) return [];
+  const referenced = collectReferencedVariants(manifest);
+  return fs
+    .readdirSync(dir)
+    .filter(function (f) {
+      if (!/\.(avif|webp)$/i.test(f)) return false;
+      try {
+        if (fs.statSync(path.join(dir, f)).isDirectory()) return false;
+      } catch (e) {
+        return false;
+      }
+      return !referenced.has(f);
+    })
+    .sort();
+}
+
+/**
+ * Deletes unreferenced .avif and .webp files from assets/img-optimized/.
+ * Never deletes files outside optDir (assets/img/ is never touched).
+ *
+ * @param {!Object} manifest Image manifest object.
+ * @param {string=} optDir Directory to prune (defaults to OPT_DIR).
+ * @return {!Array<string>} Sorted list of deleted variant filenames.
+ */
+function pruneOrphanedVariants(manifest, optDir) {
+  const dir = optDir || OPT_DIR;
+  const orphaned = findOrphanedVariants(manifest, dir);
+  orphaned.forEach(function (filename) {
+    fs.unlinkSync(path.join(dir, filename));
+  });
+  return orphaned;
+}
+
+/**
+ * Validates assets/img/ and checks for manifest or optimized-variant drift without encoding.
+ * Fails if image-manifest.js contains keys missing from assets/img/ or if
+ * assets/img-optimized/ contains .avif/.webp files unreferenced by the manifest.
+ *
+ * @param {{imgDir?: string, optDir?: string, manifestPath?: string}=} opts Optional path overrides.
+ * @return {{sources: !Array<!Object>, collidingPairs: !Array<string>, staleKeys: !Array<string>, orphanedVariants: !Array<string>}}
+ */
+function checkImageSync(opts) {
+  const options = opts || {};
+  const imgDir = options.imgDir || IMG_DIR;
+  const optDir = options.optDir || OPT_DIR;
+  const manifestPath = options.manifestPath || MANIFEST_PATH;
+
+  const report = validateImageDir(imgDir);
+  const manifest = loadExistingManifest(manifestPath);
+  const liveKeys = new Set(
+    report.sources.map(function (s) {
+      return "assets/img/" + s.filename;
+    })
+  );
+  const staleKeys = Object.keys(manifest)
+    .filter(function (k) {
+      return !liveKeys.has(k);
+    })
+    .sort();
+  const orphanedVariants = findOrphanedVariants(manifest, optDir);
+
+  if (staleKeys.length || orphanedVariants.length) {
+    const problems = [];
+    if (staleKeys.length) {
+      problems.push("stale manifest key(s) missing from assets/img/: " + staleKeys.join(", "));
+    }
+    if (orphanedVariants.length) {
+      problems.push(
+        "unreferenced variant file(s) in assets/img-optimized/: " + orphanedVariants.join(", ")
+      );
+    }
+    throw new Error(
+      "[optimize-images] --check failed: " +
+        problems.join("; ") +
+        ". Run `node scripts/optimize-images.js` to reconcile."
+    );
+  }
+
+  return {
+    sources: report.sources,
+    collidingPairs: report.collidingPairs,
+    staleKeys: staleKeys,
+    orphanedVariants: orphanedVariants
+  };
+}
+
+async function run(opts) {
+  const options = opts || {};
+  const rootDir = options.rootDir || ROOT;
+  const imgDir =
+    options.imgDir || (options.rootDir ? path.join(rootDir, "assets", "img") : IMG_DIR);
+  const optDir =
+    options.optDir || (options.rootDir ? path.join(rootDir, "assets", "img-optimized") : OPT_DIR);
+  const manifestPath =
+    options.manifestPath ||
+    (options.rootDir ? path.join(rootDir, "assets", "js", "image-manifest.js") : MANIFEST_PATH);
+  const cliArgs = Array.isArray(options.argv) ? options.argv : process.argv.slice(2);
+  const checkMode =
+    options.checkMode !== undefined
+      ? Boolean(options.checkMode)
+      : cliArgs.indexOf("--check") !== -1;
+
+  if (checkMode) {
+    const report = checkImageSync({
+      imgDir: imgDir,
+      optDir: optDir,
+      manifestPath: manifestPath
+    });
     console.log(
       "[optimize-images] --check passed (" +
         report.sources.length +
@@ -432,21 +598,16 @@ async function run() {
     return;
   }
 
-  if (!fs.existsSync(IMG_DIR)) {
-    console.log("Creating missing image directory: " + IMG_DIR);
-    fs.mkdirSync(IMG_DIR, { recursive: true });
+  if (!fs.existsSync(imgDir)) {
+    console.log("Creating missing image directory: " + imgDir);
+    fs.mkdirSync(imgDir, { recursive: true });
   }
-  if (!fs.existsSync(OPT_DIR)) {
-    fs.mkdirSync(OPT_DIR, { recursive: true });
+  if (!fs.existsSync(optDir)) {
+    fs.mkdirSync(optDir, { recursive: true });
   }
 
-  const validation = validateImageDir(IMG_DIR);
+  const validation = validateImageDir(imgDir);
   let sources = validation.sources;
-
-  if (!sources.length) {
-    console.log("No source product photos found in assets/img/ -- nothing to do.");
-    return;
-  }
 
   // Optional: `node scripts/optimize-images.js tank-top,unisex-tshirt`
   // restricts this run to just those base filenames (no extension) --
@@ -456,12 +617,14 @@ async function run() {
   // Every run merges into whatever manifest already exists (and writes
   // it after EACH photo, not just at the end) so a batch that gets
   // interrupted partway never loses previously-finished work.
-  const force = process.argv.indexOf("--force") !== -1 || process.argv.indexOf("-f") !== -1;
-  const args = process.argv.slice(2).filter(function (arg) {
+  const force = cliArgs.indexOf("--force") !== -1 || cliArgs.indexOf("-f") !== -1;
+  const args = cliArgs.filter(function (arg) {
     return !arg.startsWith("-");
   });
   const onlyArg = args.join(",");
-  if (onlyArg) {
+  const isFullRun = !onlyArg;
+
+  if (!isFullRun) {
     const wanted = onlyArg.split(",").map(function (s) {
       return s.trim();
     });
@@ -474,7 +637,17 @@ async function run() {
     }
   }
 
-  const manifest = loadExistingManifest();
+  const manifest = loadExistingManifest(manifestPath);
+  let prunedKeys = [];
+  if (isFullRun) {
+    prunedKeys = pruneManifestKeys(manifest, sources);
+    if (prunedKeys.length) {
+      console.log(
+        "Pruned " + prunedKeys.length + " deleted source key(s): " + prunedKeys.join(", ")
+      );
+    }
+  }
+
   let optimizedCount = 0;
   let beforeTotal = 0;
   let avifSmallestTotal = 0; // what an AVIF-capable phone actually downloads
@@ -496,7 +669,7 @@ async function run() {
   for (let i = 0; i < sources.length; i++) {
     const source = sources[i];
     const filename = source.filename;
-    const fullPath = path.join(IMG_DIR, filename);
+    const fullPath = path.join(imgDir, filename);
     const currentSize = fs.statSync(fullPath).size;
     let entry = manifest["assets/img/" + filename];
 
@@ -510,7 +683,7 @@ async function run() {
       // Check if all variant files actually exist on disk
       let allExist = true;
       const checkVariant = function (v) {
-        if (getSize(path.join(ROOT, v.file)) === 0) allExist = false;
+        if (getSize(path.join(rootDir, v.file)) === 0) allExist = false;
       };
       entry.variants.avif.forEach(checkVariant);
       entry.variants.webp.forEach(checkVariant);
@@ -520,10 +693,10 @@ async function run() {
         beforeSize = entry.size || currentSize;
         beforeTotal += beforeSize;
         avifSizes = entry.variants.avif.map(function (v) {
-          return getSize(path.join(ROOT, v.file));
+          return getSize(path.join(rootDir, v.file));
         });
         webpSizes = entry.variants.webp.map(function (v) {
-          return getSize(path.join(ROOT, v.file));
+          return getSize(path.join(rootDir, v.file));
         });
         avifSmallestTotal += Math.min.apply(null, avifSizes);
         avifFullTotal += avifSizes[avifSizes.length - 1];
@@ -532,19 +705,23 @@ async function run() {
       }
     }
 
-    entry = await optimizeOne(filename, { variantPrefix: source.variantPrefix });
+    entry = await optimizeOne(filename, {
+      variantPrefix: source.variantPrefix,
+      imgDir: imgDir,
+      optDir: optDir
+    });
     manifest[entry.key] = entry;
     optimizedCount++;
-    await writeManifest(manifest); // persist after every photo, not just at the end
+    await writeManifest(manifest, manifestPath); // persist after every photo, not just at the end
 
     beforeSize = entry.size || currentSize;
     beforeTotal += beforeSize;
 
     avifSizes = entry.variants.avif.map(function (v) {
-      return fs.statSync(path.join(ROOT, v.file)).size;
+      return fs.statSync(path.join(rootDir, v.file)).size;
     });
     webpSizes = entry.variants.webp.map(function (v) {
-      return fs.statSync(path.join(ROOT, v.file)).size;
+      return fs.statSync(path.join(rootDir, v.file)).size;
     });
     avifSmallestTotal += Math.min.apply(null, avifSizes);
     avifFullTotal += avifSizes[avifSizes.length - 1];
@@ -572,14 +749,34 @@ async function run() {
     );
   }
 
-  if (optimizedCount > 0 || !fs.existsSync(MANIFEST_PATH)) {
-    await writeManifest(manifest);
+  if (isFullRun) {
+    const prunedVariants = pruneOrphanedVariants(manifest, optDir);
+    if (prunedVariants.length) {
+      console.log(
+        "Deleted " +
+          prunedVariants.length +
+          " orphaned variant file(s) from assets/img-optimized/: " +
+          prunedVariants.join(", ")
+      );
+    }
+  }
+
+  if (optimizedCount > 0 || prunedKeys.length > 0 || !fs.existsSync(manifestPath)) {
+    await writeManifest(manifest, manifestPath);
     console.log("");
     console.log("wrote assets/js/image-manifest.js (" + sources.length + " photos)");
   } else {
     console.log("");
     console.log("assets/js/image-manifest.js is up to date (" + sources.length + " photos)");
   }
+
+  if (!sources.length || beforeTotal === 0) {
+    if (!sources.length) {
+      console.log("No source product photos found in assets/img/.");
+    }
+    return;
+  }
+
   console.log(
     "A browser only ever downloads ONE variant per image (whichever format+\n" +
       "size its <picture> pick lands on), never all of them -- so the real\n" +
@@ -630,6 +827,11 @@ if (typeof module !== "undefined" && module.exports) {
     optimizeOne,
     writeManifest,
     loadExistingManifest,
+    pruneManifestKeys,
+    collectReferencedVariants,
+    findOrphanedVariants,
+    pruneOrphanedVariants,
+    checkImageSync,
     run
   };
 }

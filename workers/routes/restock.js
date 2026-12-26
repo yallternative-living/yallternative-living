@@ -65,6 +65,8 @@ import {
   pendingRestockSignups
 } from "../state/restock-signups.js";
 import { withD1Retry } from "../state/job-state.js";
+import { ensureSchema } from "../state/migrations.js";
+import { enableEmailTopic } from "../state/retention.js";
 
 export const RESTOCK_RATE_LIMIT = { limit: 5, period: 60 };
 export const DEFAULT_NOTIFY_EMAIL = CANONICAL_SHOP_EMAIL;
@@ -419,11 +421,13 @@ export async function handleRestock(request, env, origin) {
     console.warn("restock: no usable product id on the request; signup not stored");
   } else {
     try {
+      await ensureSchema(env.STATE_DB);
       const stored = await addRestockSignup(env.STATE_DB, {
         productId,
         variant: canonicalVariant,
         email
       });
+      await enableEmailTopic(env.STATE_DB, email, "restock");
       alreadyStored = Boolean(stored && stored.duplicate);
       console.log(
         `restock: signup for ${productId}${canonicalVariant ? ` (${canonicalVariant})` : ""} ${alreadyStored ? "already on file" : "stored"}`
@@ -583,6 +587,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
       try {
         result = await sendMarketingEmail(env, db, {
           to: signup.email,
+          topic: "restock",
           subject: message.subject,
           html: message.html,
           text: message.text,

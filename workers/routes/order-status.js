@@ -38,6 +38,7 @@ import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./clai
 import { retentionConfig } from "./retention-emails.js";
 
 export const ORDER_STATUS_RATE_LIMIT = { limit: 5, period: 60 };
+export const ORDER_STATUS_TARGET_RATE_LIMIT = { limit: 10, period: 60 };
 
 const NOT_FOUND_BODY = {
   found: false,
@@ -48,6 +49,17 @@ function mergeOrderItems(stripeItems, d1Items) {
   const sItems = Array.isArray(stripeItems) ? stripeItems : [];
   const dItems = Array.isArray(d1Items) ? d1Items : [];
   if (!dItems.length) return sItems;
+  if (!sItems.length) {
+    return dItems.map((match) => ({
+      name: match.name,
+      quantity: match.quantity,
+      productId: match.productId,
+      variant: match.variant,
+      kind: match.kind,
+      unitCents: match.unitCents,
+      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+    }));
+  }
   const used = new Set();
   return sItems.map((item, idx) => {
     let match = null;
@@ -96,6 +108,52 @@ export async function handleOrderStatus(request, env, origin) {
   }
 
   const body = await readJson(request, "Please enter your order number and email.");
+  const rawOrderRef = String(body.sessionId || body.session_id || "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 255);
+  let emailHash = "";
+  try {
+    emailHash = await hashEmail(normalizeEmail(body.email));
+  } catch {
+    // Invalid email cannot match a D1 order row; leave emailHash empty.
+  }
+  if (emailHash) {
+    const emailLimit = await checkRateLimit(env, `order-status:e:${emailHash}`, {
+      ...ORDER_STATUS_TARGET_RATE_LIMIT,
+      failOpen: true
+    });
+    if (!emailLimit.success) {
+      return json(
+        {
+          found: false,
+          error: "rate_limited",
+          message: "Too many lookups. Please try again in a minute."
+        },
+        429,
+        origin,
+        env
+      );
+    }
+  }
+  if (rawOrderRef) {
+    const refLimit = await checkRateLimit(env, `order-status:o:${rawOrderRef}`, {
+      ...ORDER_STATUS_TARGET_RATE_LIMIT,
+      failOpen: true
+    });
+    if (!refLimit.success) {
+      return json(
+        {
+          found: false,
+          error: "rate_limited",
+          message: "Too many lookups. Please try again in a minute."
+        },
+        429,
+        origin,
+        env
+      );
+    }
+  }
   const order = await lookupOrder(env, {
     sessionId: body.sessionId || body.session_id,
     email: body.email
@@ -103,13 +161,6 @@ export async function handleOrderStatus(request, env, origin) {
 
   if (!order || !order.found) {
     return json({ ...NOT_FOUND_BODY }, 404, origin, env);
-  }
-
-  let emailHash = "";
-  try {
-    emailHash = await hashEmail(normalizeEmail(body.email));
-  } catch {
-    // Invalid email cannot match a D1 order row; leave emailHash empty.
   }
 
   const config = retentionConfig(env);
@@ -127,6 +178,7 @@ export async function handleOrderStatus(request, env, origin) {
       const claimSession = await signToken(config.signingSecret, {
         subject: await sealSubject(config.signingSecret, emailHash),
         purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+        scope: order.sessionId,
         ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
       });
       claimToken = claimSession.token;
@@ -139,7 +191,16 @@ export async function handleOrderStatus(request, env, origin) {
       const hasTracking = Boolean(
         d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
       );
-      changeRequestEligible = d1Order.status === "processing" && !hasTracking;
+      const isShipped = Boolean(
+        order.fulfilment &&
+          /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
+      );
+      changeRequestEligible =
+        d1Order.status === "processing" &&
+        !hasTracking &&
+        !isShipped &&
+        !order.refund &&
+        order.disputed !== true;
     }
   }
 

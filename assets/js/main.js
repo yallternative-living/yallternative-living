@@ -17,6 +17,11 @@
   function qsa(s) {
     return document.querySelectorAll(s);
   }
+  function compareAscii(a, b) {
+    var la = String(a || "").toLowerCase();
+    var lb = String(b || "").toLowerCase();
+    return la < lb ? -1 : la > lb ? 1 : 0;
+  }
 
   var utils =
     (typeof window !== "undefined" && window.YL_UTILS) ||
@@ -26,12 +31,38 @@
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
+  var instagramPermalink = utils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
+  var cardUtils =
+    (typeof window !== "undefined" && window.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : utils);
+  var isSoldOutProduct =
+    cardUtils.isSoldOutProduct ||
+    function () {
+      return false;
+    };
+  var getCardFlag =
+    cardUtils.getCardFlag ||
+    function () {
+      return null;
+    };
+  var cardHasPicker =
+    cardUtils.cardHasPicker ||
+    function () {
+      return false;
+    };
+  var cardDefaultOption =
+    cardUtils.cardDefaultOption ||
+    function () {
+      return null;
+    };
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -60,12 +91,12 @@
     return false;
   }
 
-  /* First-card-eager applies only when the grid is showing its default,
+  /* First three cards load eagerly when the grid is showing its default,
      unfiltered order (state.filter === "all" in buildFilters, or the plain
-     renderCards(shopGrid, data.products) call with no filter UI at all) --
-     restricting fetchpriority="high" to card 1 prevents cards 2..N from
-     competing with the mobile LCP image. */
-  var EAGER_CARD_COUNT = 1;
+     renderCards(shopGrid, data.products) call with no filter UI at all);
+     fetchpriority="high" stays restricted to card 1 so cards 2..3 do not
+     compete with the primary LCP image. */
+  var EAGER_CARD_COUNT = 3;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -1160,10 +1191,19 @@
         button.textContent = buttonLabel;
       };
 
-      callFetchWithTimeoutJson(form.action, {
+      var emailInput = form.querySelector('input[name="email_address"], input[type="email"]');
+      var payload = {
+        email_address: emailInput ? emailInput.value.trim() : "",
+        footer_website: hp ? hp.value : ""
+      };
+
+      callFetchWithTimeoutJson(form.getAttribute("action") || "/api/newsletter-signup", {
         method: "POST",
-        body: new FormData(form),
-        headers: { Accept: "application/json" }
+        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        }
       })
         .then(function (result) {
           var data = result.data;
@@ -1356,27 +1396,9 @@
     }
   }
 
-  /* ---------- Review form (shop.html, reviews.html, PDPs): first-party AJAX submit ----------
-     Submits to /api/review (workers/routes/contact.js -> Resend -> shop@yallternativeliving.com)
-     so every review is delivered directly from our own domain and sends the reviewer an
-     automatic confirmation (when they give an email). Nothing publishes automatically;
-     Savanna reviews each email and publishes approved ones via /admin. If fetch fails or the
-     Worker reports sent === false (e.g. a tripped honeypot), show an honest mailto fallback
-     instead of claiming success. */
-  var reviewForms = qsa(".review-form");
-  if (window.location.search.indexOf("review-sent=1") !== -1) {
-    reviewForms.forEach(function (form) {
-      var wrap = form.closest(".review-form-wrap");
-      if (wrap) wrap.classList.add("is-submitted");
-    });
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
-    }
-  }
+  /* ---------- Review form (extracted to assets/js/review-form.js) ----------
+     Loaded only on reviews.html and product detail pages before main.js. */
   var MAX_REVIEW_PHOTOS = 3;
-  var MAX_REVIEW_PHOTO_BYTES = 4 * 1024 * 1024;
-  var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
-  var ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
   function tr(key, vars, fallbackEn) {
     var t = typeof window !== "undefined" ? window.YL_T : null;
@@ -1390,395 +1412,24 @@
     return typeof out === "string" && out && out !== key ? out : fallbackEn;
   }
 
-  function validateReviewPhotos(files) {
-    var list = files && typeof files.length === "number" ? Array.from(files) : [];
-    if (list.length === 0) return "";
-    if (list.length > MAX_REVIEW_PHOTOS) {
-      return tr(
-        "tpl.reviewPhotoMaxCount",
-        { max: MAX_REVIEW_PHOTOS },
-        "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review."
-      );
+  var reviewForm = (function () {
+    var make = window.YL_REVIEW_FORM;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./review-form.js");
     }
-    var total = 0;
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i];
-      var mime = String((f && f.type) || "")
-        .trim()
-        .toLowerCase();
-      if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-        return tr("reviews.photoInvalidType", null, "Photos must be JPEG, PNG, or WebP images.");
-      }
-      var size = Number(f && f.size) || 0;
-      if (size <= 0) {
-        return tr("reviews.photoEmpty", null, "One of the selected photos is empty.");
-      }
-      if (size > MAX_REVIEW_PHOTO_BYTES) {
-        return tr("reviews.photoTooLarge", null, "Each photo must be 4 MB or smaller.");
-      }
-      total += size;
-      if (total > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-        return tr("reviews.photoTotalTooLarge", null, "Total photo size must be 10 MB or smaller.");
-      }
-    }
-    return "";
-  }
-
-  function formatReviewPhotoSize(bytes) {
-    var n = Number(bytes) || 0;
-    if (n <= 0) return "0 MB";
-    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-    return Math.max(1, Math.round(n / 1024)) + " KB";
-  }
-
-  function mergeReviewPhotos(existingFiles, incomingFiles) {
-    var existing = Array.isArray(existingFiles) ? existingFiles.slice() : [];
-    var incoming =
-      incomingFiles && typeof incomingFiles.length === "number"
-        ? Array.prototype.slice.call(incomingFiles)
-        : [];
-    var total = 0;
-    for (var k = 0; k < existing.length; k++) {
-      total += Number(existing[k] && existing[k].size) || 0;
-    }
-    var added = [];
-    var firstError = "";
-    for (var i = 0; i < incoming.length; i++) {
-      var f = incoming[i];
-      var mime = String((f && f.type) || "")
-        .trim()
-        .toLowerCase();
-      var size = Number(f && f.size) || 0;
-      var err = "";
-      if (ALLOWED_REVIEW_PHOTO_TYPES.indexOf(mime) === -1) {
-        err = "Photos must be JPEG, PNG, or WebP images.";
-      } else if (size <= 0) {
-        err = "One of the selected photos is empty.";
-      } else if (size > MAX_REVIEW_PHOTO_BYTES) {
-        err = "Each photo must be 4 MB or smaller.";
-      } else if (existing.length >= MAX_REVIEW_PHOTOS) {
-        err = "You can attach up to " + MAX_REVIEW_PHOTOS + " photos per review.";
-      } else if (total + size > MAX_REVIEW_TOTAL_PHOTO_BYTES) {
-        err = "Total photo size must be 10 MB or smaller.";
-      }
-      if (err) {
-        if (!firstError) firstError = err;
-        continue;
-      }
-      existing.push(f);
-      added.push(f);
-      total += size;
-    }
-    return { files: existing, added: added, error: firstError };
-  }
-
-  function buildReviewFormData(form, managedFiles) {
-    var fd = new FormData(form);
-    if (typeof fd.delete === "function") fd.delete("photos");
-    var list = Array.isArray(managedFiles) ? managedFiles : [];
-    for (var i = 0; i < list.length; i++) {
-      fd.append("photos", list[i]);
-    }
-    return fd;
-  }
-
-  function revokeReviewPhotoUrl(entry) {
-    if (
-      entry &&
-      entry.url &&
-      typeof URL !== "undefined" &&
-      typeof URL.revokeObjectURL === "function"
-    ) {
-      URL.revokeObjectURL(entry.url);
-      entry.url = "";
-    }
-  }
-
-  function setReviewPhotoError(form, photoInput, msg) {
-    var errEl = form.querySelector(".review-photo-error");
-    if (errEl) {
-      errEl.textContent = msg || "";
-      errEl.hidden = !msg;
-    }
-    if (photoInput) {
-      if (msg) photoInput.setAttribute("aria-invalid", "true");
-      else photoInput.removeAttribute("aria-invalid");
-    }
-  }
-
-  var activeReviewPhotoPools = [];
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("pagehide", function () {
-      for (var p = 0; p < activeReviewPhotoPools.length; p++) {
-        var pool = activeReviewPhotoPools[p];
-        for (var q = 0; q < pool.length; q++) {
-          revokeReviewPhotoUrl(pool[q]);
-        }
-      }
+    if (typeof make !== "function") return null;
+    return make({
+      qsa: qsa,
+      tr: tr,
+      focusConfirmation: focusConfirmation,
+      waitForFormTurnstile: waitForFormTurnstile,
+      resetFormTurnstile: resetFormTurnstile,
+      callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+      showFormFallback: showFormFallback,
+      MAX_REVIEW_PHOTOS: MAX_REVIEW_PHOTOS
     });
-  }
-
-  reviewForms.forEach(function (form) {
-    var textarea = form.querySelector('textarea[name="review"]');
-    var charCounter = null;
-    var maxLen = textarea ? Number(textarea.getAttribute("maxlength")) || 0 : 0;
-    function updateCharCount() {
-      if (charCounter && textarea && maxLen > 0) {
-        charCounter.textContent = textarea.value.length + " / " + maxLen;
-      }
-    }
-    if (textarea && maxLen > 0 && textarea.parentNode) {
-      charCounter = document.createElement("div");
-      charCounter.className = "review-char-count";
-      charCounter.setAttribute("aria-live", "off");
-      textarea.parentNode.appendChild(charCounter);
-      updateCharCount();
-      textarea.addEventListener("input", updateCharCount);
-    }
-
-    var photoInput = form.querySelector('input[type="file"][name="photos"]');
-    var selectedPhotos = [];
-    activeReviewPhotoPools.push(selectedPhotos);
-    var statusCountEl = null;
-    var statusSizeEl = null;
-    var trayEl = null;
-    var hintId = photoInput ? photoInput.getAttribute("aria-describedby") || "" : "";
-
-    function clearSelectedPhotos() {
-      for (var i = 0; i < selectedPhotos.length; i++) {
-        revokeReviewPhotoUrl(selectedPhotos[i]);
-      }
-      selectedPhotos.length = 0;
-      if (photoInput) photoInput.value = "";
-      renderPhotoTray();
-    }
-
-    function renderPhotoTray() {
-      if (!trayEl) return;
-      var totalBytes = 0;
-      for (var i = 0; i < selectedPhotos.length; i++) {
-        totalBytes += Number(selectedPhotos[i].file && selectedPhotos[i].file.size) || 0;
-      }
-      if (statusCountEl) {
-        statusCountEl.textContent = selectedPhotos.length + " of " + MAX_REVIEW_PHOTOS + " photos";
-      }
-      if (statusSizeEl) {
-        statusSizeEl.textContent = formatReviewPhotoSize(totalBytes) + " / 10 MB";
-      }
-      while (trayEl.firstChild) trayEl.removeChild(trayEl.firstChild);
-
-      selectedPhotos.forEach(function (entry, idx) {
-        var file = entry.file;
-        var fileName = (file && file.name) || "Photo " + (idx + 1);
-        var sizeLabel = formatReviewPhotoSize(file && file.size);
-
-        var slot = document.createElement("div");
-        slot.className = "review-photo-slot";
-
-        var thumb = document.createElement("div");
-        thumb.className = "review-photo-thumb";
-
-        var img = document.createElement("img");
-        img.className = "review-photo-img";
-        img.alt = fileName;
-        if (entry.url) img.src = entry.url;
-        thumb.appendChild(img);
-
-        var removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.className = "review-photo-remove";
-        removeBtn.setAttribute("aria-label", "Remove " + fileName);
-        var glyph = document.createElement("span");
-        glyph.className = "review-photo-remove-glyph";
-        glyph.setAttribute("aria-hidden", "true");
-        glyph.textContent = "\u00d7";
-        removeBtn.appendChild(glyph);
-        removeBtn.addEventListener("click", function () {
-          var removed = selectedPhotos.splice(idx, 1)[0];
-          revokeReviewPhotoUrl(removed);
-          setReviewPhotoError(form, photoInput, "");
-          renderPhotoTray();
-          var focusTarget =
-            trayEl.querySelectorAll(".review-photo-remove")[idx] ||
-            trayEl.querySelectorAll(".review-photo-remove")[idx - 1] ||
-            trayEl.querySelector(".review-photo-add");
-          if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
-        });
-        thumb.appendChild(removeBtn);
-        slot.appendChild(thumb);
-
-        var meta = document.createElement("span");
-        meta.className = "review-photo-meta";
-        meta.title = fileName + " \u00b7 " + sizeLabel;
-        var nameSpan = document.createElement("span");
-        nameSpan.className = "review-photo-name";
-        nameSpan.textContent = fileName;
-        var sizeSpan = document.createElement("span");
-        sizeSpan.className = "review-photo-size";
-        sizeSpan.textContent = "\u00b7 " + sizeLabel;
-        meta.appendChild(nameSpan);
-        meta.appendChild(sizeSpan);
-        slot.appendChild(meta);
-
-        trayEl.appendChild(slot);
-      });
-
-      if (selectedPhotos.length < MAX_REVIEW_PHOTOS) {
-        var addSlot = document.createElement("div");
-        addSlot.className = "review-photo-slot";
-        var addBtn = document.createElement("button");
-        addBtn.type = "button";
-        addBtn.className = "review-photo-add";
-        if (hintId) addBtn.setAttribute("aria-describedby", hintId);
-        addBtn.innerHTML =
-          '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Add photo</span>';
-        addBtn.addEventListener("click", function () {
-          if (photoInput && typeof photoInput.click === "function") photoInput.click();
-        });
-        addSlot.appendChild(addBtn);
-        trayEl.appendChild(addSlot);
-      }
-    }
-
-    if (photoInput && photoInput.parentNode) {
-      photoInput.classList.add("review-photo-native-input");
-      photoInput.setAttribute("tabindex", "-1");
-
-      var statusRow = document.createElement("div");
-      statusRow.className = "review-photo-status";
-      statusRow.setAttribute("aria-live", "polite");
-      statusCountEl = document.createElement("span");
-      statusSizeEl = document.createElement("span");
-      statusRow.appendChild(statusCountEl);
-      statusRow.appendChild(statusSizeEl);
-
-      trayEl = document.createElement("div");
-      trayEl.className = "review-photo-tray";
-
-      photoInput.parentNode.insertBefore(statusRow, photoInput.nextSibling);
-      photoInput.parentNode.insertBefore(trayEl, statusRow.nextSibling);
-      renderPhotoTray();
-
-      photoInput.addEventListener("change", function () {
-        var existingFiles = selectedPhotos.map(function (entry) {
-          return entry.file;
-        });
-        var merged = mergeReviewPhotos(existingFiles, photoInput.files);
-        for (var i = 0; i < merged.added.length; i++) {
-          var f = merged.added[i];
-          var url =
-            typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
-              ? URL.createObjectURL(f)
-              : "";
-          selectedPhotos.push({ file: f, url: url });
-        }
-        photoInput.value = "";
-        setReviewPhotoError(form, photoInput, merged.error);
-        renderPhotoTray();
-      });
-    }
-
-    form.addEventListener("reset", function () {
-      clearSelectedPhotos();
-      setReviewPhotoError(form, photoInput, "");
-      if (charCounter && maxLen > 0) {
-        charCounter.textContent = "0 / " + maxLen;
-      }
-    });
-
-    form.addEventListener("submit", function (e) {
-      if (form.action.indexOf("YOUR_FORMSPREE_FORM_ID") !== -1) {
-        e.preventDefault();
-        showFormFallback(
-          form,
-          "Review submissions aren't connected yet, so this wasn't sent. Please email your review to ",
-          "shop@yallternativeliving.com"
-        );
-        return;
-      }
-
-      var managedFiles = selectedPhotos.map(function (entry) {
-        return entry.file;
-      });
-      if (photoInput) {
-        var photoErr = validateReviewPhotos(managedFiles);
-        setReviewPhotoError(form, photoInput, photoErr);
-        if (photoErr) {
-          e.preventDefault();
-          var focusEl =
-            (trayEl && trayEl.querySelector(".review-photo-add")) ||
-            (trayEl && trayEl.querySelector(".review-photo-remove")) ||
-            photoInput;
-          if (focusEl && typeof focusEl.focus === "function") focusEl.focus();
-          return;
-        }
-      }
-
-      if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
-      e.preventDefault();
-      var wrap = form.closest(".review-form-wrap");
-      var submitBtn = form.querySelector('button[type="submit"]');
-      var submitLabel = submitBtn ? submitBtn.textContent : "";
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Sending…";
-      }
-      var restoreBtn = function () {
-        if (!submitBtn) return;
-        submitBtn.disabled = false;
-        submitBtn.textContent = submitLabel;
-      };
-      waitForFormTurnstile(form)
-        .then(function () {
-          return callFetchWithTimeoutJson(form.action, {
-            method: "POST",
-            body: buildReviewFormData(form, managedFiles),
-            headers: { Accept: "application/json" }
-          });
-        })
-        .then(function (result) {
-          var body = result.isJson ? result.data : null;
-          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-             merely a 200: a proxy or edge page that answers 200 with
-             HTML used to wipe the form and thank the shopper for a
-             message that went nowhere. */
-          if (result.ok && body && body.sent === true) {
-            var oldFallback = form.querySelector(".form-fallback-note");
-            if (oldFallback) oldFallback.remove();
-            setReviewPhotoError(form, photoInput, "");
-            if (wrap) {
-              wrap.classList.add("is-submitted");
-              if (typeof wrap.scrollIntoView === "function") {
-                wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-              }
-              focusConfirmation(wrap.querySelector(".review-form-confirm"));
-            }
-            clearSelectedPhotos();
-            form.reset();
-            resetFormTurnstile(form);
-            restoreBtn();
-          } else {
-            resetFormTurnstile(form);
-            restoreBtn();
-            showFormFallback(
-              form,
-              (body && body.error) ||
-                "Could not send your review right now. Please email it directly to ",
-              "shop@yallternativeliving.com"
-            );
-          }
-        })
-        .catch(function () {
-          resetFormTurnstile(form);
-          restoreBtn();
-          showFormFallback(
-            form,
-            "Could not send your review right now. Please email it directly to ",
-            "shop@yallternativeliving.com"
-          );
-        });
-    });
-  });
+  })();
+  if (reviewForm) reviewForm.initReviewForms();
 
   /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
   function callFetchWithTimeoutJson(url, options) {
@@ -2098,26 +1749,9 @@
   }
 
   /* ---------- shared: a Behold feed permalink must point at Instagram ----------
-     safeUrl() accepts any http(s) or protocol-relative host because the
-     event/social JSON in this repo is trusted CMS content. A Behold feed is a
-     third-party response, so its "View Post" link is held to the one host it
-     can legitimately be: instagram.com. Anything else is dropped. */
-
-  /**
-   * Accepts a permalink only when it is an https Instagram post/reel/tv URL.
-   * Rejects profile-root URLs (e.g. https://www.instagram.com/yallternativeliving).
-   * @param {?string} url Candidate permalink from the feed.
-   * @return {string} The URL, or empty string when it is not an individual Instagram post URL.
-   */
-  function instagramPermalink(url) {
-    var cleaned = safeLinkUrl(url);
-    if (!cleaned) return "";
-    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
-      cleaned
-    )
-      ? cleaned
-      : "";
-  }
+     Canonical implementation lives in assets/js/storefront-utils.js
+     (utils.instagramPermalink) so storefront, CMS validation, preview, and
+     build scripts share one permalink rule. */
 
   /* ---------- shared: only allow an image path into src= ----------
      safeUrl() above is deliberately narrow -- absolute http(s), or a path
@@ -2386,11 +2020,17 @@
 
   function cardGalleryHTML(p, opts) {
     opts = opts || {};
-    // eager: true is only passed for the first card on an initial,
-    // unfiltered load (see renderCards) so only the LCP candidate gets
-    // fetchpriority="high" and loading="eager".
+    // eager: true is passed for the first three above-the-fold cards on an
+    // initial, unfiltered load (see renderCards); highPriority: true is passed
+    // only for the first card so only the primary LCP candidate gets
+    // fetchpriority="high".
     var firstSlideOpts = opts.eager
-      ? { width: 600, height: 510, loading: "eager", fetchpriority: "high" }
+      ? {
+          width: 600,
+          height: 510,
+          loading: "eager",
+          fetchpriority: opts.highPriority ? "high" : undefined
+        }
       : { width: 600, height: 510 };
     firstSlideOpts.sizes = CARD_IMAGE_SIZES;
     var extra = Array.isArray(p.images) ? p.images : [];
@@ -2769,41 +2409,13 @@
 
   var LOW_STOCK_THRESHOLD = 5;
 
-  /* Nothing of this product can be ordered right now: the count is zero, the
-     CMS switched it off, or every size is sold out. The same three tests
-     addToCartHTML() runs for its inert button, so the flag on the photo and
-     the button under it cannot disagree. */
-  function isSoldOutProduct(p) {
-    if (!p) return false;
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var everyVariantSoldOut =
-      options.length > 0 &&
-      !options.some(function (o) {
-        return o && !o.soldOut;
-      });
-    return p.stock === 0 || p.inStock === false || everyVariantSoldOut;
-  }
-
   /* The ONE badge a card wears on its photo, by priority: not for sale yet,
-     sold out, on sale, bestseller. A card used to stack up to three full-width
-     bars in its body (stock, multi-buy, sale) in the same fills as its
-     buttons, and they read as buttons (2026-12 shop audit). The sale label is
-     build-site-data.js's `sale: {label}`; bestseller comes from the CMS
-     boolean `bestseller` field (with a legacy fallback for the "bestseller"
-     tag in older product JSON or search bundles). Low stock is not here on
-     purpose: it follows the size the shopper has picked, so it sits by the
-     price (stockBadgeHTML below). */
+     sold out, on sale, bestseller. Priority resolution lives in
+     storefront-utils.js (getCardFlag) so storefront cards and Sveltia CMS
+     previews never drift. Low stock sits by the price (stockBadgeHTML). */
   function cardFlagHTML(p) {
-    if (!p) return "";
-    if (p.comingSoon) return '<span class="card-flag card-flag-soon">Coming Soon</span>';
-    if (isSoldOutProduct(p)) return '<span class="card-flag card-flag-sold-out">Sold out</span>';
-    if (p.sale && p.sale.label) {
-      return '<span class="card-flag card-flag-sale">' + attrEsc(p.sale.label) + "</span>";
-    }
-    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
-      return '<span class="card-flag card-flag-bestseller">Bestseller</span>';
-    }
-    return "";
+    var flag = getCardFlag(p);
+    return flag ? '<span class="' + flag.className + '">' + attrEsc(flag.label) + "</span>" : "";
   }
 
   /* The stock line beside a card's price: "Only N left" when a tracked count
@@ -3034,7 +2646,7 @@
   function syncPdpSoldOutOptions(p) {
     var group = qs(".pdp-details .pdp-variant-group");
     if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
-    var stickySelect = document.querySelector("#pdpStickyBar .pdp-sticky-variant-select");
+    var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
     var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
     Array.from(radios).forEach(function (radio) {
@@ -3044,9 +2656,25 @@
       });
       if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
       radio.setAttribute("data-sold-out", "true");
-      if (stickySelect) {
-        Array.from(stickySelect.options).forEach(function (sOpt) {
-          if (sOpt.value === radio.value) sOpt.setAttribute("data-sold-out", "true");
+      if (stickyGroup) {
+        Array.from(stickyGroup.querySelectorAll('input[type="radio"]')).forEach(function (sRadio) {
+          if (sRadio.value !== radio.value) return;
+          sRadio.setAttribute("data-sold-out", "true");
+          var sLabel = sRadio.closest ? sRadio.closest("label") : null;
+          if (sLabel) {
+            sLabel.classList.add("is-sold-out");
+            var sSmall = sLabel.querySelector("small");
+            if (!sSmall) {
+              sSmall = document.createElement("small");
+              var sText = sLabel.querySelector("span");
+              if (sText) {
+                sText.appendChild(document.createTextNode(" "));
+                sText.appendChild(sSmall);
+              }
+            }
+            sSmall.textContent = "sold out";
+            sSmall.classList.remove("pdp-variant-price");
+          }
         });
       }
       var label = radio.closest ? radio.closest("label") : null;
@@ -3409,28 +3037,9 @@
   }
 
   /* ---------- What a product CARD shows as its price ----------
-     A card with an option picker shows the price of the option it has
-     selected, from first paint: the frankincense card opened on "2 oz" with
-     "From $14" beside a button that added $20 (2026-12 shop audit). "From"
-     is for cards with nothing to pick on them: the gift card, and a product
-     that cannot be bought yet, whose card carries no picker. */
-  function cardHasPicker(p) {
-    if (!p || p.id === "yallternative-gift-card") return false;
-    if (p.comingSoon || isSoldOutProduct(p)) return false;
-    return !!(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
-  }
-
-  /* The option a card's picker opens on: the first one that is not sold out
-     (the same one variantSelectHTML marks `selected` and addToCartHTML puts
-     in data-item-custom1-value). */
-  function cardDefaultOption(p) {
-    if (!cardHasPicker(p)) return null;
-    for (var i = 0; i < p.variants.options.length; i++) {
-      var o = p.variants.options[i];
-      if (o && !o.soldOut) return o;
-    }
-    return null;
-  }
+     Picker visibility (cardHasPicker) and default in-stock option selection
+     (cardDefaultOption) are shared from storefront-utils.js so storefront
+     cards and CMS previews agree. */
 
   /* The number a card prints, which is also the number the shop sorts on. */
   function cardDisplayPrice(p) {
@@ -3460,77 +3069,58 @@
   function variantSelectHTML(p) {
     if (p.id === "yallternative-gift-card") return "";
     if (!p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) return "";
-    /* A sold-out option stays visible but disabled -- honest "S — sold out"
-       beats the option silently vanishing (which reads as "we don't make S").
-       `selected` goes explicitly on the first available option: per the HTML
-       spec the browser's default is the first non-disabled option anyway,
-       but being explicit keeps that guaranteed when the first option in the
-       list is the sold-out one. */
     var firstAvailableSelected = false;
-    var selectedLabel = "";
-    var longestLabel = 0;
-    /* The option's own PRICE in its label ("2 oz · $20"), as the product
-       page's size pills have it -- never the delta: "1oz (-$6.00)" read as a
-       mystery discount. Only where the options differ in price; four tee
-       sizes at one price say it once, under the picker. */
+    var basePrice = typeof p.price === "number" ? p.price : 0;
     var pricesDiffer = p.variants.options.some(function (o) {
       return o && Number(o.priceDelta);
     });
+    var radioName = "variant-" + attrEsc(p.id);
     var options = p.variants.options
       .map(function (o) {
-        var delta = o.priceDelta || 0;
-        var priceSuffix = "";
+        var delta = Number(o.priceDelta) || 0;
         var stateAttrs = "";
-        longestLabel = Math.max(longestLabel, String(o.label || "").length);
+        var suffixHtml = "";
         if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true"';
-          priceSuffix = " — sold out";
+          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
+          suffixHtml = " <small>sold out</small>";
         } else {
           if (pricesDiffer && typeof p.price === "number") {
-            priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+            suffixHtml =
+              ' <small class="pdp-variant-price">&middot; ' +
+              formatMoney(basePrice + delta) +
+              "</small>";
           }
           if (!firstAvailableSelected) {
             firstAvailableSelected = true;
-            selectedLabel = String(o.label || "");
-            stateAttrs = " selected";
+            stateAttrs = " checked";
           }
         }
         return (
-          '<option value="' +
+          '<label class="pdp-variant-option' +
+          (o.soldOut ? " is-sold-out" : "") +
+          '">' +
+          '<input type="radio" class="variant-pill-input" name="' +
+          radioName +
+          '" value="' +
           attrEsc(o.label) +
           '" data-delta="' +
           delta +
           '"' +
           stateAttrs +
           ">" +
+          "<span>" +
           attrEsc(o.label) +
-          priceSuffix +
-          "</option>"
+          suffixHtml +
+          "</span>" +
+          "</label>"
         );
       })
       .join("");
-    var selectId = "variant-select-" + attrEsc(p.id);
     return (
-      '<label class="variant-select-wrap" for="' +
-      selectId +
-      '">' +
-      /* Visible, not sr-only -- a bare unlabeled <select> made it easy
-         for a sighted shopper to add to cart without ever noticing a
-         Size/Scent/Blend choice existed at all. aria-label stays on the
-         <select> itself since it's more specific ("Size for Tank Top")
-         than the short visible caption alone would convey out of context. */
-      '<span class="variant-select-label">' +
-      attrEsc(p.variants.name) +
-      "</span>" +
-      /* aria-label carries both the variant name and the product name, so no
-         single English phrase matches every product's version of it --
-         tpl.variantFor fills it in, and re-translates {variant} for free
-         since "Size"/"Scent"/"Blend"/"Amount" are themselves ordinary
-         dictionary phrases (see renderTemplate() in translator.js). */
-      '<select class="variant-select" id="' +
-      selectId +
-      '" name="variant" data-base-price="' +
+      '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
       p.price +
+      '" data-product-id="' +
+      attrEsc(p.id) +
       '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
       i18nVarsAttr({ variant: p.variants.name, product: p.name }) +
       '" aria-label="' +
@@ -3538,22 +3128,13 @@
       " for " +
       attrEsc(p.name) +
       '">' +
+      '<legend class="variant-select-label">' +
+      attrEsc(p.variants.name) +
+      "</legend>" +
       options +
-      "</select>" +
-      /* A closed <select> shows one line and clips the rest: the keychain's
-         "Black Lava & Pink Himalayan Salt (Protection + Self Love)" read
-         "Black Lava & Pink Himalayan Sa" on a phone. Options that long get
-         the chosen one spelled out under the control (syncVariantSelection
-         keeps it current). aria-hidden: the select already announces it. */
-      (longestLabel > VARIANT_LABEL_MIRROR_CHARS
-        ? '<span class="variant-selected-full" aria-hidden="true">' +
-          attrEsc(selectedLabel) +
-          "</span>"
-        : "") +
-      "</label>"
+      "</fieldset>"
     );
   }
-  var VARIANT_LABEL_MIRROR_CHARS = 20;
 
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
@@ -3610,6 +3191,8 @@
     if (typeof btn.closest === "function") {
       var card = btn.closest(".card");
       if (card && typeof card.querySelector === "function") {
+        var pill = card.querySelector('.variant-pill-group input[type="radio"]:checked');
+        if (pill && typeof pill.value === "string") return pill.value.trim();
         var sel = card.querySelector(".variant-select");
         if (sel && typeof sel.value === "string") return sel.value.trim();
       }
@@ -4127,6 +3710,9 @@
       "</div>";
     document.body.appendChild(backdrop);
     document.body.appendChild(drawer);
+    if (a11y && typeof a11y.announce === "function") {
+      a11y.announce("", { container: drawer });
+    }
     backdrop.addEventListener("click", closeWishDrawer);
     byId("wishClose").addEventListener("click", closeWishDrawer);
     var wishShareBtn = byId("wishShareBtn");
@@ -4213,6 +3799,11 @@
               syncWishShareLabel();
             }, 3000);
             syncWishShareLabel();
+            if (a11y && typeof a11y.announce === "function") {
+              a11y.announce(tr("wish.linkCopied", null, "Wishlist link copied to clipboard"), {
+                container: drawer
+              });
+            }
           },
           function () {
             showShareFallback(url);
@@ -4708,13 +4299,14 @@
 
   /* ---------- Premium 2026 Lightbox Modal ---------- */
   (function initLightbox() {
+    var DEFAULT_LIGHTBOX_LABEL = "Product photo viewer";
     var dialog = document.createElement("dialog");
     dialog.id = "imageLightboxModal";
     dialog.className = "lightbox-modal";
     /* Without a name a screen reader announces this as just "dialog" -- the
        other two dialogs on the page both carry aria-labelledby, this one was
        missed. */
-    dialog.setAttribute("aria-label", "Product photo viewer");
+    dialog.setAttribute("aria-label", DEFAULT_LIGHTBOX_LABEL);
     dialog.setAttribute("closedby", "any");
     dialog.innerHTML =
       '<div class="lightbox-toolbar">' +
@@ -4852,7 +4444,13 @@
       // Update dots
       var dots = dotsContainer.querySelectorAll(".lightbox-dot");
       dots.forEach(function (dot, i) {
-        dot.classList.toggle("active", i === currentIndex);
+        var isActive = i === currentIndex;
+        dot.classList.toggle("active", isActive);
+        if (isActive) {
+          dot.setAttribute("aria-current", "true");
+        } else {
+          dot.removeAttribute("aria-current");
+        }
       });
     }
 
@@ -4946,7 +4544,7 @@
       }
     );
 
-    window.openLightbox = function (images, startSrc, productId, alts) {
+    window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
       currentImages = images || [];
       currentAlts = Array.isArray(alts) ? alts : [];
       currentProduct = null;
@@ -4967,6 +4565,11 @@
       // Nothing to enlarge: opening an empty viewer shows the reader a blank
       // modal they then have to dismiss.
       if (!currentImages.length) return;
+      var resolvedLabel =
+        typeof dialogLabel === "string" && dialogLabel.trim()
+          ? dialogLabel.trim()
+          : DEFAULT_LIGHTBOX_LABEL;
+      dialog.setAttribute("aria-label", resolvedLabel);
       var startIdx = currentImages.indexOf(startSrc);
       if (startIdx === -1) startIdx = 0;
 
@@ -5406,7 +5009,13 @@
      data-item-custom1-value up to date before the shopper can click
      Add to Cart. */
   document.addEventListener("change", function (e) {
-    var select = e.target.closest(".variant-select");
+    var pill = e.target && e.target.closest ? e.target.closest(".variant-pill-input") : null;
+    if (pill) {
+      var group = pill.closest(".variant-pill-group");
+      if (group) syncVariantSelection(group, pill);
+      return;
+    }
+    var select = e.target && e.target.closest ? e.target.closest(".variant-select") : null;
     if (!select) return;
     syncVariantSelection(select);
   });
@@ -5415,54 +5024,59 @@
     return !!opt && (opt.disabled || opt.getAttribute("aria-disabled") === "true");
   }
 
-  /* Puts a <select> back on the option its card's Add button will actually
-     add (the first available one if the button carries none), so what the
-     shopper sees selected is what the cart gets. Setting selectedIndex fires
-     no change event, so this cannot loop back into the handler. */
-  function restoreVariantSelection(select) {
-    var card = typeof select.closest === "function" ? select.closest(".card") : null;
+  function restoreVariantSelection(control) {
+    var card = typeof control.closest === "function" ? control.closest(".card") : null;
     var addBtn = card ? card.querySelector(".yl-add-item") : null;
     var carried = addBtn ? addBtn.getAttribute("data-item-custom1-value") : null;
-    var opts = select.options || [];
-    var firstAvailable = -1;
-    for (var i = 0; i < opts.length; i++) {
-      if (isDisabledOption(opts[i])) continue;
-      if (carried !== null && opts[i].value === carried) {
-        select.selectedIndex = i;
+    if (control.options) {
+      var opts = control.options || [];
+      var firstAvailable = -1;
+      for (var i = 0; i < opts.length; i++) {
+        if (isDisabledOption(opts[i])) continue;
+        if (carried !== null && opts[i].value === carried) {
+          control.selectedIndex = i;
+          return;
+        }
+        if (firstAvailable === -1) firstAvailable = i;
+      }
+      if (firstAvailable !== -1) control.selectedIndex = firstAvailable;
+      return;
+    }
+    var radios = control.querySelectorAll ? control.querySelectorAll('input[type="radio"]') : [];
+    var firstRadio = null;
+    for (var j = 0; j < radios.length; j++) {
+      if (isDisabledOption(radios[j])) continue;
+      if (carried !== null && radios[j].value === carried) {
+        radios[j].checked = true;
         return;
       }
-      if (firstAvailable === -1) firstAvailable = i;
+      if (!firstRadio) firstRadio = radios[j];
     }
-    if (firstAvailable !== -1) select.selectedIndex = firstAvailable;
+    if (firstRadio) firstRadio.checked = true;
   }
 
   /**
-   * Applies the option a variant <select> now shows to its card: visible
-   * price, loyalty points, the Add button's variant, and the multi-buy badge.
-   * @param {!Element} select A `.variant-select` inside a product card.
+   * Applies the chosen variant option to its card: visible price, loyalty
+   * points, Add button's variant, stock badge, and multi-buy note.
+   * @param {!Element} control A `.variant-pill-group` or legacy `.variant-select`.
+   * @param {Element=} chosenRadio The checked radio input when using pills.
    */
-  function syncVariantSelection(select) {
-    var opt = select.options[select.selectedIndex];
+  function syncVariantSelection(control, chosenRadio) {
+    var opt =
+      chosenRadio ||
+      (control.options
+        ? control.options[control.selectedIndex]
+        : control.querySelector('input[type="radio"]:checked'));
     if (!opt) return;
-    /* A sold-out size is rendered `disabled`, so a mouse or keyboard user
-       cannot choose it -- but script can (`select.value = "S"`), and this
-       handler is what copies the choice onto the Add button's
-       data-item-custom1-value. Without this guard that path put a sold-out
-       variant in the cart (live audit, 2026-09-16). The options list the
-       button advertises already omits it; this makes the two agree. Just
-       returning left the select SHOWING the sold-out size while the button
-       still added the previous one, so the select is put back as well. */
     if (isDisabledOption(opt)) {
-      restoreVariantSelection(select);
+      restoreVariantSelection(control);
       return;
     }
     var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-    var basePrice = parseFloat(select.getAttribute("data-base-price")) || 0;
+    var basePrice = parseFloat(control.getAttribute("data-base-price")) || 0;
     var newPrice = basePrice + delta;
-    var card = select.closest(".card");
+    var card = control.closest(".card");
     if (!card) return;
-    // Visible price only -- purely informational, shown to the shopper
-    // before they click Add to Cart.
     var priceEl = card.querySelector(".card-foot .price");
     if (priceEl) priceEl.textContent = formatMoney(newPrice);
     var loyalty = getLoyaltyConfig();
@@ -5480,8 +5094,6 @@
     if (addBtn) {
       addBtn.setAttribute("data-item-custom1-value", opt.value);
     }
-    var fullLabel = card.querySelector(".variant-selected-full");
-    if (fullLabel) fullLabel.textContent = opt.value;
     /* Sizes counted separately: the badge and the cap follow the size. */
     var sizedProduct = card.getAttribute("data-id")
       ? getProductMap().get(card.getAttribute("data-id"))
@@ -6006,7 +5618,7 @@
       });
     else if (mode === "name-asc")
       arr.sort(function (a, b) {
-        return a.name.localeCompare(b.name);
+        return compareAscii(a.name, b.name);
       });
     else if (mode === "rating-desc") {
       arr.sort(function (a, b) {
@@ -6121,60 +5733,63 @@
      in scripts/build-site-data.js run the identical rule and the four MUST
      agree -- the Worker is what actually charges, so a mismatch means the
      card advertises a price the customer is not billed. */
-  function bundleVariantSelectId(bundleId, productId) {
-    return "bundle-variant-" + bundleId + "-" + productId;
-  }
-
   function bundleVariantPickerHTML(bundle, members) {
     if (!members.length) return "";
     var fields = members
       .map(function (m) {
-        var selectId = bundleVariantSelectId(bundle.id, m.productId);
+        var radioName = "bundle-variant-" + bundle.id + "-" + m.productId;
+        var memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
+        var pricesDiffer = m.options.some(function (o) {
+          return o && Number(o.priceDelta);
+        });
         var options = m.options
           .map(function (o) {
             var delta = Number(o.priceDelta) || 0;
-            var suffix = o.soldOut ? " \u2014 sold out" : "";
+            var suffixHtml = o.soldOut
+              ? " <small>sold out</small>"
+              : pricesDiffer && memberBase > 0
+                ? ' <small class="pdp-variant-price">&middot; ' +
+                  formatMoney(memberBase + delta) +
+                  "</small>"
+                : "";
             return (
-              '<option value="' +
+              '<label class="pdp-variant-option' +
+              (o.soldOut ? " is-sold-out" : "") +
+              '">' +
+              '<input type="radio" class="bundle-variant-radio" name="' +
+              attrEsc(radioName) +
+              '" value="' +
               attrEsc(o.label) +
               '" data-delta="' +
               delta +
+              '" data-product-id="' +
+              attrEsc(m.productId) +
               '"' +
-              (o.soldOut ? " disabled" : "") +
+              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
               ">" +
-              attrEsc(o.label + suffix) +
-              "</option>"
+              "<span>" +
+              attrEsc(o.label) +
+              suffixHtml +
+              "</span>" +
+              "</label>"
             );
           })
           .join("");
         return (
-          '<div class="bundle-variant-field">' +
-          /* "Sleep Salve \u2014 Size": the product name varies per bundle member,
-             so it needs tpl.bundleVariantLabel (see translator.js's file
-             header) -- {variant} is re-translated for free since
-             "Size"/"Scent"/"Blend" are ordinary dictionary phrases too. */
-          '<label class="bundle-variant-label" for="' +
-          attrEsc(selectId) +
-          '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+          '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
+          attrEsc(m.productId) +
+          '" data-variant-name="' +
+          attrEsc(m.variantName) +
+          '" data-required="true">' +
+          '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
           i18nVarsAttr({ product: m.product.name, variant: m.variantName }) +
           '">' +
           attrEsc(m.product.name) +
           " \u2014 " +
           attrEsc(m.variantName) +
-          "</label>" +
-          '<select class="bundle-variant-select" id="' +
-          attrEsc(selectId) +
-          '" data-product-id="' +
-          attrEsc(m.productId) +
-          '" data-variant-name="' +
-          attrEsc(m.variantName) +
-          '" required aria-required="true">' +
-          '<option value="">Choose ' +
-          attrEsc(m.variantName.toLowerCase()) +
-          "\u2026</option>" +
+          "</legend>" +
           options +
-          "</select>" +
-          "</div>"
+          "</fieldset>"
         );
       })
       .join("");
@@ -6385,21 +6000,28 @@
   /* Read every option picker on one gift-set card: what has been chosen,
      what is still missing, and what the choices add to the full price. */
   function bundleCardSelection(card) {
-    var selects = card.querySelectorAll(".bundle-variant-select");
+    var groups = card.querySelectorAll(".bundle-variant-field[data-product-id]");
     var chosen = {};
     var missing = null;
+    var missingFields = [];
     var deltaSum = 0;
-    Array.from(selects).forEach(function (sel) {
-      var val = sel.value;
-      if (!val) {
-        if (!missing) missing = sel;
+    Array.from(groups).forEach(function (grp) {
+      var checked = grp.querySelector('input[type="radio"]:checked');
+      if (!checked || !checked.value || checked.disabled) {
+        if (!missing) missing = grp;
+        missingFields.push(grp);
         return;
       }
-      chosen[sel.getAttribute("data-product-id")] = val;
-      var opt = sel.options[sel.selectedIndex];
-      deltaSum += (opt && Number(opt.getAttribute("data-delta"))) || 0;
+      chosen[grp.getAttribute("data-product-id")] = checked.value;
+      deltaSum += Number(checked.getAttribute("data-delta")) || 0;
     });
-    return { chosen: chosen, missing: missing, deltaSum: deltaSum, total: selects.length };
+    return {
+      chosen: chosen,
+      missing: missing,
+      missingFields: missingFields,
+      deltaSum: deltaSum,
+      total: groups.length
+    };
   }
 
   /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
@@ -6428,13 +6050,15 @@
   }
 
   document.addEventListener("change", function (e) {
-    var sel = e.target && e.target.closest ? e.target.closest(".bundle-variant-select") : null;
-    if (!sel) return;
-    var card = sel.closest(".bundle-card");
+    var radio = e.target && e.target.closest ? e.target.closest(".bundle-variant-radio") : null;
+    if (!radio) return;
+    var field = radio.closest(".bundle-variant-field");
+    if (field) field.classList.remove("is-missing");
+    var card = radio.closest(".bundle-card");
     if (!card) return;
-    refreshBundleCardPrice(card);
+    var sel = refreshBundleCardPrice(card);
     var err = card.querySelector(".bundle-variant-error");
-    if (err && sel.value) {
+    if (err && sel && !sel.missing) {
       err.textContent = "";
       err.hidden = true;
     }
@@ -6453,14 +6077,17 @@
       /* Refuse the add and say which choice is outstanding, rather than
          disabling a button with no explanation. role="alert" on the notice
          means a screen reader hears it without moving focus off the set. */
-      var field = sel.missing.closest(".bundle-variant-field");
-      var label = field ? field.querySelector(".bundle-variant-label") : null;
+      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach(function (f) {
+        f.classList.toggle("is-missing", sel.missingFields.indexOf(f) !== -1);
+      });
+      var label = sel.missing.querySelector(".bundle-variant-label");
       if (err) {
         err.textContent =
           "Choose " + (label ? label.textContent : "an option") + " before adding this set.";
         err.hidden = false;
       }
-      sel.missing.focus();
+      var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
+      if (firstRadio) firstRadio.focus();
       return;
     }
     if (err) {
@@ -6485,6 +6112,7 @@
     if (!bundlesList) return;
     if (!data.bundles || !data.bundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
@@ -6501,11 +6129,25 @@
 
     if (!filteredBundles.length) {
       bundlesList.innerHTML = "";
+      bundlesList.removeAttribute("data-yl-bundles");
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
     if (bundlesSection) bundlesSection.style.display = "";
+    var bundleSig = filteredBundles
+      .map(function (b) {
+        return b.id;
+      })
+      .join("|");
+    if (
+      bundlesList.getAttribute("data-yl-bundles") === bundleSig &&
+      bundlesList.children &&
+      bundlesList.children.length === filteredBundles.length
+    ) {
+      return;
+    }
     bundlesList.innerHTML = bundlesHTML(filteredBundles, pMap);
+    bundlesList.setAttribute("data-yl-bundles", bundleSig);
     wireReveal(bundlesList);
   }
 
@@ -6517,7 +6159,7 @@
 
      Threshold used to be 3+ reviews, which hid the star row on most of the
      catalog (a 1-2 review product showed nothing at all despite having real
-     Etsy history to draw on -- see docs/research-2026-09-01/research-K-
+     Etsy history to draw on -- see docs/archive/2026-09-01/research/research-K-
      reviews-ugc.md §3/§5: the steep conversion lift is 0->a few reviews,
      not 12->32, so hiding social proof at exactly the volume this shop
      actually has was the wrong call). Now shows from 1 review, with the
@@ -6688,9 +6330,7 @@
         '" aria-pressed="' +
         (comparing ? "true" : "false") +
         '" aria-label="' +
-        (comparing
-          ? "Remove " + attrEsc(p.name) + " from comparison"
-          : "Compare " + attrEsc(p.name)) +
+        (comparing ? "Comparing " + attrEsc(p.name) : "Compare " + attrEsc(p.name)) +
         '">' +
         '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
         "<span>" +
@@ -6729,7 +6369,7 @@
       attrEsc(p.category) +
       '">' +
       '<div class="card-media">' +
-      cardGalleryHTML(p, { eager: !!opts.eager }) +
+      cardGalleryHTML(p, { eager: !!opts.eager, highPriority: !!opts.highPriority }) +
       cardFlagHTML(p) +
       /* aria-label carries the product name in the middle, so it needs the
          tpl mechanism (see translator.js's file header); syncWishButtons()
@@ -6838,7 +6478,10 @@
     }
     container.innerHTML = products
       .map(function (p, i) {
-        return cardHTML(p, { eager: eagerFirst && i < EAGER_CARD_COUNT });
+        return cardHTML(p, {
+          eager: eagerFirst && i < EAGER_CARD_COUNT,
+          highPriority: eagerFirst && i === 0
+        });
       })
       .join("");
     wireReveal(container, eagerFirst);
@@ -6874,10 +6517,7 @@
         var cmp = compareIds.indexOf(p.id) !== -1;
         cBtn.classList.toggle("is-comparing", cmp);
         cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-        cBtn.setAttribute(
-          "aria-label",
-          cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
-        );
+        cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
         var cSpan = cBtn.querySelector("span");
         if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
       }
@@ -6943,7 +6583,9 @@
       }
     }
     var startSrc = btn.getAttribute("data-photo-src") || srcs[0];
-    if (srcs.length) window.openLightbox(srcs, startSrc, null, alts);
+    if (srcs.length) {
+      window.openLightbox(srcs, startSrc, null, alts, "Customer review photo viewer");
+    }
   });
 
   var reviewsEngine = (function () {
@@ -7112,102 +6754,125 @@
           return x.ev;
         });
 
-      function renderPastEventsCarousel() {
-        // Slice to top 3 most recent appearances
-        var displayPast = sortedPast.slice(0, 3);
+      renderPastEventsCarousel(pastEl, sortedPast);
+    }
+  }
 
-        if (displayPast.length) {
+  function renderPastEventsCarousel(pastEl, sortedPast, opts) {
+    // Slice to top 3 most recent appearances
+    var displayPast = sortedPast.slice(0, 3);
+
+    if (displayPast.length) {
+      pastEl.innerHTML =
+        '<div class="events-carousel-inner">' +
+        displayPast
+          .map(function (ev, index) {
+            var cardHtml = eventCardHTML(ev, { past: true })
+              .replace(/^<article\b/, "<div")
+              .replace(/<\/article>$/, "</div>");
+            var slideAttrs =
+              ' role="group" aria-roledescription="slide" aria-label="' +
+              (index + 1) +
+              " of " +
+              displayPast.length +
+              '"';
+            if (index === 0) {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card active"' + slideAttrs
+              );
+            } else {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card"' + slideAttrs
+              );
+            }
+          })
+          .join("") +
+        "</div>" +
+        '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>' +
+        '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
+        '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
+        '<div class="carousel-dots">' +
+        displayPast
+          .map(function (_, i) {
+            return (
+              '<button type="button" class="carousel-dot' +
+              (i === 0 ? " active" : "") +
+              '"' +
+              (i === 0 ? ' aria-current="true"' : "") +
+              ' aria-label="Go to slide ' +
+              (i + 1) +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              i18nVarsAttr({ n: i + 1 }) +
+              ' data-index="' +
+              i +
+              '"></button>'
+            );
+          })
+          .join("") +
+        '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+        "</div>";
+
+      var toggleBtn = null;
+      if (sortedPast.length > 3) {
+        var btnContainer = document.createElement("div");
+        btnContainer.className = "past-events-footer";
+        btnContainer.style.textAlign = "center";
+        btnContainer.style.marginTop = "32px";
+        btnContainer.innerHTML =
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          i18nVarsAttr({ count: sortedPast.length }) +
+          ">See All Past Pop-ups (" +
+          sortedPast.length +
+          ")</button>";
+        pastEl.appendChild(btnContainer);
+
+        toggleBtn = btnContainer.querySelector("#toggleAllPastEvents");
+        toggleBtn.addEventListener("click", function () {
+          if (pastEventsActiveAutoplay) {
+            pastEventsActiveAutoplay.stop();
+            pastEventsActiveAutoplay = null;
+          }
+          pastEl.removeAttribute("aria-roledescription");
+
+          // Destroy carousel layout and replace with full grid
           pastEl.innerHTML =
-            '<div class="events-carousel-inner">' +
-            displayPast
-              .map(function (ev, index) {
-                var cardHtml = eventCardHTML(ev, { past: true });
-                if (index === 0) {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card active"'
-                  );
-                } else {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card"'
-                  );
-                }
+            '<div class="grid grid-3">' +
+            sortedPast
+              .map(function (ev) {
+                return eventCardHTML(ev, { past: true });
               })
               .join("") +
             "</div>" +
-            '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-            '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
-            '<div class="carousel-dots">' +
-            displayPast
-              .map(function (_, i) {
-                return (
-                  '<button type="button" class="carousel-dot' +
-                  (i === 0 ? " active" : "") +
-                  '"' +
-                  (i === 0 ? ' aria-current="true"' : "") +
-                  ' aria-label="Go to slide ' +
-                  (i + 1) +
-                  '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
-                  i18nVarsAttr({ n: i + 1 }) +
-                  ' data-index="' +
-                  i +
-                  '"></button>'
-                );
-              })
-              .join("") +
-            '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+            '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
+            '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
             "</div>";
 
-          if (sortedPast.length > 3) {
-            var btnContainer = document.createElement("div");
-            btnContainer.className = "past-events-footer";
-            btnContainer.style.textAlign = "center";
-            btnContainer.style.marginTop = "32px";
-            btnContainer.innerHTML =
-              '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
-              i18nVarsAttr({ count: sortedPast.length }) +
-              ">See All Past Pop-ups (" +
-              sortedPast.length +
-              ")</button>";
-            pastEl.appendChild(btnContainer);
-
-            btnContainer
-              .querySelector("#toggleAllPastEvents")
-              .addEventListener("click", function () {
-                // Destroy carousel layout and replace with full grid
-                pastEl.innerHTML =
-                  '<div class="grid grid-3">' +
-                  sortedPast
-                    .map(function (ev) {
-                      return eventCardHTML(ev, { past: true });
-                    })
-                    .join("") +
-                  "</div>" +
-                  '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
-                  '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
-                  "</div>";
-
-                // Bind event to go back to carousel
-                pastEl.querySelector("#toggleAllPastEvents").addEventListener("click", function () {
-                  renderPastEventsCarousel();
-                });
-
-                // Wire up scroll reveal for the new grid cards
-                wireReveal(pastEl);
-              });
+          // Bind event to go back to carousel and restore focus to the replacement toggle
+          var showCarouselBtn = pastEl.querySelector("#toggleAllPastEvents");
+          if (showCarouselBtn) {
+            showCarouselBtn.addEventListener("click", function () {
+              renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
+            });
+            if (typeof showCarouselBtn.focus === "function") {
+              showCarouselBtn.focus();
+            }
           }
 
-          setupPastEventsRotation(pastEl);
-        } else {
-          pastEl.innerHTML =
-            '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
-        }
-        markReveal(pastEl);
+          // Wire up scroll reveal for the new grid cards
+          wireReveal(pastEl);
+        });
       }
 
-      renderPastEventsCarousel();
+      setupPastEventsRotation(pastEl);
+      if (opts && opts.restoreFocus && toggleBtn && typeof toggleBtn.focus === "function") {
+        toggleBtn.focus();
+      }
+    } else {
+      pastEl.innerHTML = '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
     }
+    markReveal(pastEl);
   }
 
   function getWrappedIndex(index, length) {
@@ -7280,6 +6945,7 @@
     var cards = container.querySelectorAll(".event-card");
     var dots = container.querySelectorAll(".carousel-dot");
     var pauseBtn = container.querySelector(".carousel-pause");
+    var statusEl = container.querySelector(".carousel-status");
     if (!inner || cards.length <= 1) return;
 
     if (pastEventsActiveAutoplay) {
@@ -7335,15 +7001,29 @@
       }
     }
 
-    function goToIndex(index) {
+    function goToIndex(index, announce) {
       if (!container.querySelector(".events-carousel-inner")) return;
       currentIndex = getWrappedIndex(index, cards.length);
       syncSlideState();
       inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
+      if (announce && statusEl) {
+        var activeCard = cards[currentIndex];
+        var headingEl =
+          activeCard && activeCard.querySelector ? activeCard.querySelector("h3") : null;
+        var title = headingEl && headingEl.textContent ? headingEl.textContent.trim() : "";
+        statusEl.textContent =
+          "Slide " + (currentIndex + 1) + " of " + cards.length + (title ? ": " + title : "");
+      }
     }
 
     function enterCarouselMode() {
       currentIndex = 0;
+      container.setAttribute("aria-roledescription", "carousel");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].setAttribute("role", "group");
+        cards[i].setAttribute("aria-roledescription", "slide");
+        cards[i].setAttribute("aria-label", i + 1 + " of " + cards.length);
+      }
       inner.style.transform = "translateX(0)";
       syncSlideState();
       if (!userPaused) {
@@ -7355,16 +7035,24 @@
 
     function exitCarouselMode() {
       autoplay.stop();
+      container.removeAttribute("aria-roledescription");
       inner.style.transform = "";
       for (var i = 0; i < cards.length; i++) {
         cards[i].classList.remove("active");
         cards[i].removeAttribute("inert");
         cards[i].removeAttribute("aria-hidden");
+        cards[i].removeAttribute("role");
+        cards[i].removeAttribute("aria-roledescription");
+        cards[i].removeAttribute("aria-label");
+      }
+      if (statusEl) {
+        statusEl.textContent = "";
       }
     }
 
     var mql = window.matchMedia("(max-width: 768px)");
     pastEventsMqlHandler = function () {
+      if (!container.querySelector(".events-carousel-inner")) return;
       if (mql.matches) {
         enterCarouselMode();
       } else {
@@ -7406,17 +7094,19 @@
       dots,
       inner,
       function (delta) {
-        goToIndex(currentIndex + delta);
+        goToIndex(currentIndex + delta, true);
         if (!userPaused) autoplay.start();
       },
       function (index) {
-        goToIndex(index);
+        goToIndex(index, true);
         if (!userPaused) autoplay.start();
       }
     );
 
     if (mql.matches) {
       enterCarouselMode();
+    } else {
+      exitCarouselMode();
     }
   }
 
@@ -7809,7 +7499,7 @@
 
   /* location as a schema.org Place/PostalAddress -- never an `organizer`
      (Y'allternative Living is a vendor/exhibitor at these markets, not the
-     host: see docs/research-2026-09-01/research-E-local-discovery.md §3 on
+     host: see docs/archive/2026-09-01/research/research-E-local-discovery.md §3 on
      why marking this shop as `organizer` of a market it doesn't run is
      against Google's own content policy) and never an `offers` block
      (there is no ticket to buy) -- for a MARKET. A workshop is the shop's own
@@ -7834,7 +7524,7 @@
   }
 
   /* One Event JSON-LD object for one upcoming market -- see
-     docs/research-2026-09-01/research-E-local-discovery.md §3/§6 for the
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §3/§6 for the
      eligibility fields and the organizer/offers omissions. endDate is only
      included for a genuine multi-day event (ev.endDate set, same rule the
      CMS field itself documents: "only for multi-day events") -- a
@@ -7967,7 +7657,7 @@
   /* "Invite us to your market" -- a plain mailto line under the upcoming
      events list, for market/Pride organizers browsing the page (a
      different audience than shoppers). See
-     docs/research-2026-09-01/research-E-local-discovery.md §6 checklist
+     docs/archive/2026-09-01/research/research-E-local-discovery.md §6 checklist
      item 8. */
   function eventInviteOrganizerHTML() {
     return (
@@ -9058,9 +8748,10 @@
       var scents = Array.from(seenScents);
       scents.sort(function (a, b) {
         // "Unscented" is a fallback rather than a scent -- keep it last.
+        if (a === b) return 0;
         if (a === "Unscented") return 1;
         if (b === "Unscented") return -1;
-        return a.localeCompare(b);
+        return compareAscii(a, b);
       });
 
       if (siteCfg.enableScentFilter === false || scents.length < 2) {
@@ -9077,6 +8768,7 @@
             .join("");
 
         scentSelect.addEventListener("change", function () {
+          if (scentSelect.value === state.scent) return;
           state.scent = scentSelect.value;
           renderFromUser();
         });
@@ -9087,6 +8779,218 @@
     // render after that was triggered by a deliberate filter/sort click,
     // well after LCP, so it should always load lazily.
     var isFirstRender = true;
+    var cardCache = new Map();
+    var noResultsEl = null;
+
+    function getNoResultsEl() {
+      if (noResultsEl) return noResultsEl;
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        return null;
+      }
+      var wrap = document.createElement("div");
+      wrap.innerHTML =
+        '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
+        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--whiskey);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
+        '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
+        '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
+        '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
+        "</div>";
+      noResultsEl = wrap.firstElementChild;
+      return noResultsEl;
+    }
+
+    function canReconcileGrid(container) {
+      return (
+        !!container &&
+        typeof container.insertBefore === "function" &&
+        typeof container.removeChild === "function" &&
+        typeof document !== "undefined" &&
+        typeof document.createDocumentFragment === "function" &&
+        typeof document.createElement === "function"
+      );
+    }
+
+    function seedCardCacheFromStatic(container, products) {
+      if (!canReconcileGrid(container) || !canHydrateStaticCards(container, products)) {
+        return false;
+      }
+      hydrateStaticCards(container, products);
+      directStaticCards(container).forEach(function (card) {
+        var id = card.getAttribute("data-id");
+        if (id) cardCache.set(id, card);
+      });
+      return true;
+    }
+
+    function getOrCreateCardNode(p, eager) {
+      var cached = cardCache.get(p.id);
+      if (cached) return cached;
+      var tpl = document.createElement("div");
+      tpl.innerHTML = cardHTML(p, { eager: eager });
+      var node = tpl.firstElementChild;
+      if (node) cardCache.set(p.id, node);
+      return node;
+    }
+
+    function clearGridChildren(container) {
+      while (container.firstChild) {
+        container.removeChild(container.firstChild);
+      }
+    }
+
+    function showNoResultsInGrid(container) {
+      if (!canReconcileGrid(container)) {
+        renderCards(container, []);
+        return;
+      }
+      var panel = getNoResultsEl();
+      if (!panel) {
+        renderCards(container, []);
+        return;
+      }
+      if (
+        container.children &&
+        container.children.length === 1 &&
+        container.firstElementChild === panel
+      ) {
+        return;
+      }
+      clearGridChildren(container);
+      container.appendChild(panel);
+    }
+
+    function syncReattachedCardState(cards, pMap) {
+      if (!cards.length) return;
+      var compareIds = getCompareIds();
+      var wishList = getWishlist();
+      var wishIds = new Set();
+      for (var w = 0; w < wishList.length; w++) {
+        var entry = wishList[w];
+        if (typeof entry === "string") wishIds.add(entry.split("::")[0]);
+        else if (entry && entry.id) wishIds.add(entry.id);
+      }
+      var needWishSync = false;
+      for (var i = 0; i < cards.length; i++) {
+        var card = cards[i];
+        var id = card.getAttribute("data-id");
+        var p = pMap && id ? pMap.get(id) : null;
+        if (p) {
+          var cBtn = card.querySelector(".card-compare-btn");
+          if (cBtn) {
+            var cmp = compareIds.indexOf(p.id) !== -1;
+            var wasCmp = cBtn.classList.contains("is-comparing");
+            if (cmp !== wasCmp) {
+              cBtn.classList.toggle("is-comparing", cmp);
+              cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
+              cBtn.setAttribute(
+                "aria-label",
+                cmp ? "Remove " + p.name + " from comparison" : "Compare " + p.name
+              );
+              var cSpan = cBtn.querySelector("span");
+              if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
+            }
+          }
+        }
+        var wBtn = card.querySelector(".wish-btn[data-id]");
+        if (wBtn) {
+          var hasWish = wishIds.has(id);
+          if (hasWish || wBtn.classList.contains("active")) {
+            var active = isWished(id, getActiveVariantForWishBtn(wBtn));
+            if (active !== wBtn.classList.contains("active")) {
+              needWishSync = true;
+            }
+          }
+        }
+      }
+      if (needWishSync) syncWishButtons();
+    }
+
+    function reconcileShopGrid(container, products, opts) {
+      opts = opts || {};
+      if (!canReconcileGrid(container)) {
+        if (opts.medicalOnly) {
+          container.innerHTML = "";
+        } else {
+          renderCards(container, products, { eagerFirst: opts.eagerFirst });
+        }
+        return;
+      }
+      if (opts.medicalOnly) {
+        clearGridChildren(container);
+        return;
+      }
+      if (!products || !products.length) {
+        showNoResultsInGrid(container);
+        return;
+      }
+      var eagerFirst = opts.eagerFirst === true;
+      var desired = [];
+      var desiredSet = new Set();
+      for (var i = 0; i < products.length; i++) {
+        var node = getOrCreateCardNode(products[i], eagerFirst && i < EAGER_CARD_COUNT);
+        if (node) {
+          desired.push(node);
+          desiredSet.add(node);
+        }
+      }
+      // Remove any non-matching cards, bundle tiles, or empty-state nodes without
+      // destroying cached product card elements held in cardCache.
+      var child = container.firstChild;
+      while (child) {
+        var next = child.nextSibling;
+        if (!desiredSet.has(child)) {
+          container.removeChild(child);
+        }
+        child = next;
+      }
+      var reattached = [];
+      var children = container.children;
+      for (var idx = 0; idx < desired.length; idx++) {
+        var want = desired[idx];
+        var current = children[idx];
+        if (current === want) continue;
+        if (!current) {
+          var tailFrag = document.createDocumentFragment();
+          for (var j = idx; j < desired.length; j++) {
+            var tailNode = desired[j];
+            if (tailNode.parentNode !== container) reattached.push(tailNode);
+            tailFrag.appendChild(tailNode);
+          }
+          container.appendChild(tailFrag);
+          break;
+        }
+        if (want.parentNode !== container) {
+          var batchFrag = document.createDocumentFragment();
+          while (
+            idx < desired.length &&
+            desired[idx] !== current &&
+            desired[idx].parentNode !== container
+          ) {
+            reattached.push(desired[idx]);
+            batchFrag.appendChild(desired[idx]);
+            idx++;
+          }
+          container.insertBefore(batchFrag, current);
+          idx--;
+          continue;
+        }
+        container.insertBefore(want, current);
+      }
+      if (reattached.length) {
+        syncReattachedCardState(reattached, opts.pMap);
+        var needsReveal = false;
+        for (var r = 0; r < reattached.length; r++) {
+          if (
+            reattached[r].classList.contains("reveal") &&
+            !reattached[r].classList.contains("in")
+          ) {
+            needsReveal = true;
+            break;
+          }
+        }
+        if (needsReveal) wireReveal(container, false);
+      }
+    }
 
     // 2-Tier FLIR-Style Semantic & Intent Search Ontology
     var STOPWORDS = new Set([
@@ -9742,6 +9646,10 @@
          catalogue that is never coming. */
       if (grid && grid.classList) grid.classList.toggle("yl-grid-answered", medicalOnly);
 
+      if (isFirstRender) {
+        seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
+      }
+
       if (state.filter === "gift-sets") {
         var filteredBundles = filterBundlesList(
           window.YL_PRODUCTS.bundles,
@@ -9778,8 +9686,9 @@
         } else {
           /* Nothing was drawn here, so the empty grid went on shimmering
              like a page still loading (live audit 2026-12-11). */
-          renderCards(grid, []);
+          showNoResultsInGrid(grid);
         }
+        isFirstRender = false;
         state.lastResultCount = filteredBundles.length;
 
         if (bundlesSection) bundlesSection.style.display = "none";
@@ -9854,29 +9763,11 @@
           sortedProducts = sortProducts(matchedProds, state.sort);
         }
 
-        if (medicalOnly) {
-          /* Zero tiles, and NOT the "No Apothecary Items Found" panel: that
-             panel is the right answer to a search that failed, and this search
-             did not fail. It was answered, by the note directly above the
-             empty grid. matchesQuery() has already returned nothing for every
-             product, so this branch exists for the grid markup, not the list. */
-          grid.innerHTML = "";
-        } else if (
-          isFirstRender &&
-          state.filter === "all" &&
-          state.concern === "all" &&
-          state.scent === "all" &&
-          !state.tags.length &&
-          !state.excl.length &&
-          !state.inStock &&
-          !q &&
-          (!state.sort || state.sort === "featured" || state.sort === "default") &&
-          canHydrateStaticCards(grid, sortedProducts)
-        ) {
-          hydrateStaticCards(grid, sortedProducts);
-        } else {
-          renderCards(grid, sortedProducts, { eagerFirst: isFirstRender });
-        }
+        reconcileShopGrid(grid, sortedProducts, {
+          eagerFirst: isFirstRender,
+          medicalOnly: medicalOnly,
+          pMap: pMap
+        });
         isFirstRender = false;
         state.lastResultCount = sortedProducts.length;
 
@@ -9977,6 +9868,7 @@
 
     function anchorResults() {
       if (!grid || typeof grid.getBoundingClientRect !== "function") return;
+      if (typeof window !== "undefined" && window.scrollY <= 0) return;
       var stack = stickyStackBottom();
       if (grid.getBoundingClientRect().top >= stack) return;
       var chips = byId("shopActiveFilters");
@@ -10040,6 +9932,17 @@
         n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther",
         { count: n }
       );
+      var filterSheet = byId("shopFilterSheet");
+      var sheetOpen = !!(filterSheet && (filterSheet.open || filterSheet.hasAttribute("open")));
+      if (sheetOpen && a11y && typeof a11y.announce === "function") {
+        var announcement = (sheetApplyCount.textContent || "")
+          .trim()
+          .replace(/^\((.*)\)$/, "$1")
+          .trim();
+        if (announcement) {
+          a11y.announce(announcement, { container: filterSheet });
+        }
+      }
     }
 
     /* ---------- Active-filter chips + phone Filter badge ----------
@@ -10168,7 +10071,9 @@
     row.addEventListener("click", function (e) {
       var btn = e.target.closest(".filter-pill");
       if (!btn) return;
-      state.filter = btn.getAttribute("data-filter");
+      var nextFilter = btn.getAttribute("data-filter");
+      if (nextFilter === state.filter) return;
+      state.filter = nextFilter;
       syncBtns(row, "data-filter", [state.filter]);
       renderFromUser();
     });
@@ -10177,7 +10082,9 @@
       concernRow.addEventListener("click", function (e) {
         var btn = e.target.closest(".concern-pill");
         if (!btn) return;
-        state.concern = btn.getAttribute("data-concern");
+        var nextConcern = btn.getAttribute("data-concern");
+        if (nextConcern === state.concern) return;
+        state.concern = nextConcern;
         syncBtns(concernRow, "data-concern", [state.concern]);
         renderFromUser();
       });
@@ -10297,6 +10204,7 @@
 
     if (sortSelect) {
       sortSelect.addEventListener("change", function () {
+        if (sortSelect.value === state.sort) return;
         state.sort = sortSelect.value;
         renderFromUser();
       });
@@ -10523,10 +10431,11 @@
       render();
     });
 
-    /* #set-<id>: one gift set, from a quiz match. The link used to open the
-       whole list of sets and leave the shopper to find theirs. */
+    /* #set-<id> or #bundle-<id>: one gift set, from a quiz match, PDP link, or
+       search result. The link used to open the whole list of sets and leave
+       the shopper to find theirs. */
     function showSetFromHash() {
-      var wanted = /^#set-([a-z0-9-]+)$/.exec(window.location.hash);
+      var wanted = /^#(?:set|bundle)-([a-z0-9-]+)$/.exec(window.location.hash);
       if (!wanted) return;
       var find = function () {
         return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter(function (el) {
@@ -10545,7 +10454,8 @@
       card.focus({ preventScroll: true });
       card.scrollIntoView({ block: "center" });
     }
-    window.addEventListener("load", showSetFromHash);
+    if (document.readyState === "complete") showSetFromHash();
+    else window.addEventListener("load", showSetFromHash);
 
     /* ---------- Phone bottom sheet (<=767px) ----------
        The toolbar above the grid was a 520px wall of pills at 375px wide,
@@ -10643,6 +10553,9 @@
           if (!sheet.open) sheet.showModal();
         } else {
           sheet.setAttribute("open", "");
+        }
+        if (a11y && typeof a11y.announce === "function") {
+          a11y.announce("", { container: sheet });
         }
         isOpen = true;
         noteSheetOpened();
@@ -11377,6 +11290,18 @@
               "    </div>";
           }
 
+          var ugcImgSrc = safeImageSrc(post.image);
+          var ugcMediaHtml = pictureHTML(
+            { image: ugcImgSrc },
+            {
+              alt: altText,
+              width: 400,
+              height: 400,
+              loading: "lazy",
+              sizes: "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px"
+            }
+          );
+
           return (
             /* A <div>, not an <article>: role="listitem" is not a valid role
                override for <article>, so each card announced itself as a
@@ -11384,11 +11309,8 @@
                role="list" feed (axe aria-allowed-role). */
             '<div class="ugc-card reveal" role="listitem">' +
             '  <div class="ugc-card-media">' +
-            '    <img src="' +
-            attrEsc(safeImageSrc(post.image)) +
-            '" alt="' +
-            attrEsc(altText) +
-            '" loading="lazy" decoding="async" width="400" height="400">' +
+            "    " +
+            ugcMediaHtml +
             badgeHtml +
             productTagHtml +
             "  </div>" +
@@ -14650,52 +14572,61 @@
         return "";
       }
       var vName = p.variants.name || "Option";
+      var basePrice = typeof p.price === "number" ? p.price : 0;
+      var pricesDiffer = p.variants.options.some(function (o) {
+        return o && Number(o.priceDelta);
+      });
       var chosen = resolveModalOption(p, preferredLabel);
       var chosenLabel = chosen ? chosen.label : null;
+      var radioName = "modal_ritual_variant_" + attrEsc(p.id);
       var optionsHtml = p.variants.options
         .map(function (o) {
           var delta = Number(o.priceDelta) || 0;
-          var deltaSuffix =
-            delta > 0
-              ? " (+" + formatMoney(delta) + ")"
-              : delta < 0
-                ? " (-" + formatMoney(Math.abs(delta)) + ")"
-                : "";
           var stateAttrs = o.soldOut
-            ? " disabled"
+            ? ' disabled aria-disabled="true" data-sold-out="true"'
             : chosenLabel && o.label === chosenLabel
-              ? " selected"
+              ? " checked"
               : "";
-          var soldOutSuffix = o.soldOut ? " \u2014 sold out" : "";
+          var suffixHtml = o.soldOut
+            ? " <small>sold out</small>"
+            : pricesDiffer && typeof p.price === "number"
+              ? ' <small class="pdp-variant-price">&middot; ' +
+                formatMoney(basePrice + delta) +
+                "</small>"
+              : "";
           return (
-            '<option value="' +
+            '<label class="pdp-variant-option' +
+            (o.soldOut ? " is-sold-out" : "") +
+            '">' +
+            '<input type="radio" class="pdp-ritual-variant-radio" name="' +
+            radioName +
+            '" value="' +
             attrEsc(o.label) +
             '" data-delta="' +
             delta +
+            '" data-product-id="' +
+            attrEsc(p.id) +
             '"' +
             stateAttrs +
             ">" +
-            attrEsc(o.label + deltaSuffix + soldOutSuffix) +
-            "</option>"
+            "<span>" +
+            attrEsc(o.label) +
+            suffixHtml +
+            "</span>" +
+            "</label>"
           );
         })
         .join("");
 
-      /* Enclosing <label> names the <select> without needing an id or for
-         attribute, preserving the zero-duplicate-ID invariant in the modal. */
       return (
-        '<label class="pdp-ritual-variant-wrap">' +
-        '<span class="pdp-ritual-variant-label">' +
-        attrEsc(vName) +
-        "</span>" +
-        '<select class="pdp-ritual-variant-select" name="ritual_variant_' +
-        attrEsc(p.id) +
-        '" data-product-id="' +
+        '<fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
         attrEsc(p.id) +
         '">' +
+        '<legend class="pdp-ritual-variant-label">' +
+        attrEsc(vName) +
+        "</legend>" +
         optionsHtml +
-        "</select>" +
-        "</label>"
+        "</fieldset>"
       );
     }
 
@@ -14926,11 +14857,13 @@
         }
       }
     }
-    var inlineSelect = tileRow ? tileRow.querySelector(".pdp-ritual-variant-select") : null;
-    if (inlineSelect && inlineSelect.value) {
-      var selectLabel = inlineSelect.value;
+    var inlineRadio = tileRow
+      ? tileRow.querySelector('.pdp-ritual-variant-group input[type="radio"]:checked')
+      : null;
+    if (inlineRadio && inlineRadio.value) {
+      var radioVal = inlineRadio.value;
       chosen = variants.options.find(function (o) {
-        return o && o.label === selectLabel && !o.soldOut;
+        return o && o.label === radioVal && !o.soldOut;
       });
     }
     if (!chosen) {
@@ -14969,7 +14902,7 @@
     if (!section) return;
 
     var checkboxes = section.querySelectorAll(".pdp-ritual-checkbox");
-    var variantSelects = section.querySelectorAll(".pdp-ritual-variant-select");
+    var variantRadios = section.querySelectorAll(".pdp-ritual-variant-radio");
     var totalPriceEl =
       section.querySelector("#pdpRitualTotalPrice") ||
       section.querySelector(".pdp-ritual-total-price");
@@ -14984,11 +14917,13 @@
       if (containerEl || !document.body.classList.contains("pdp-page")) return;
       var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
       var thisRow = thisCb && thisCb.closest ? thisCb.closest(".pdp-ritual-item") : null;
-      var thisSelect = thisRow ? thisRow.querySelector(".pdp-ritual-variant-select") : null;
-      if (!thisSelect) return;
-      var radio = qs('.pdp-variant-group input[type="radio"]:checked');
-      if (radio && radio.value && thisSelect.value !== radio.value) {
-        thisSelect.value = radio.value;
+      var thisGroup = thisRow ? thisRow.querySelector(".pdp-ritual-variant-group") : null;
+      if (!thisGroup) return;
+      var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
+      if (radio && radio.value) {
+        Array.from(thisGroup.querySelectorAll('input[type="radio"]')).forEach(function (r) {
+          if (r.value === radio.value && !r.checked && !r.disabled) r.checked = true;
+        });
       }
     }
 
@@ -15031,15 +14966,15 @@
       var totalAvailable = checkboxes.length;
       checkboxes.forEach(function (cb) {
         var tile = cb.closest(".pdp-ritual-item");
-        var tileSelect = tile ? tile.querySelector(".pdp-ritual-variant-select") : null;
+        var tileGroup = tile ? tile.querySelector(".pdp-ritual-variant-group") : null;
         if (cb.checked) {
           sum += parseFloat(cb.getAttribute("data-price")) || 0;
           count++;
           if (tile) tile.classList.add("is-checked");
-          if (tileSelect) tileSelect.disabled = false;
+          if (tileGroup) tileGroup.disabled = false;
         } else {
           if (tile) tile.classList.remove("is-checked");
-          if (tileSelect) tileSelect.disabled = true;
+          if (tileGroup) tileGroup.disabled = true;
         }
       });
 
@@ -15101,26 +15036,21 @@
       cb.addEventListener("change", updateTotals);
     });
 
-    variantSelects.forEach(function (sel) {
-      sel.addEventListener("change", function () {
-        var row = sel.closest ? sel.closest(".pdp-ritual-item") : null;
+    variantRadios.forEach(function (rad) {
+      rad.addEventListener("change", function () {
+        if (!rad.checked) return;
+        var row = rad.closest ? rad.closest(".pdp-ritual-item") : null;
         var isThisItem = Boolean(row && row.querySelector(".pdp-ritual-checkbox[disabled]"));
         if (isThisItem && !containerEl && document.body.classList.contains("pdp-page")) {
-          var radios = qsa('.pdp-variant-group input[type="radio"]');
+          var radios = qsa('.pdp-details .pdp-variant-group input[type="radio"]');
           for (var i = 0; i < radios.length; i++) {
-            if (radios[i].value === sel.value) {
+            if (radios[i].value === rad.value) {
               if (!radios[i].checked) {
                 radios[i].checked = true;
                 radios[i].dispatchEvent(new Event("change", { bubbles: true }));
               }
               return;
             }
-          }
-          var mainSelect = qs(".pdp-details .variant-select");
-          if (mainSelect && mainSelect.value !== sel.value) {
-            mainSelect.value = sel.value;
-            mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
-            return;
           }
         }
         updateTotals();
@@ -15133,7 +15063,7 @@
     if (!containerEl) {
       pdpRitualRefresh = updateTotals;
       stockListeners.push(updateTotals);
-      qsa('.pdp-variant-group input[type="radio"]').forEach(function (radio) {
+      qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
     }
@@ -15252,12 +15182,34 @@
     var ctaObserver = null;
     var observedHeaderBottom = -1;
 
+    var stickyTrigger = stickyBar.querySelector(".pdp-sticky-variant-trigger");
+    var stickySheet = stickyBar.querySelector(".pdp-sticky-variant-sheet");
+    var stickySheetClose = stickyBar.querySelector(".pdp-sticky-variant-sheet-close");
+    var stickyGroup = stickyBar.querySelector(".pdp-sticky-variant-group");
+    var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
+
+    function setStickySheetOpen(open, restoreFocus) {
+      if (!stickySheet || !stickyTrigger) return;
+      stickySheet.hidden = !open;
+      stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        var target =
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
+          stickySheetClose;
+        if (target && typeof target.focus === "function") target.focus();
+      } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
+        stickyTrigger.focus();
+      }
+    }
+
     function setStickyVisible(show) {
       if (show) {
         stickyBar.classList.add("is-visible");
         syncStickyReserve();
         stickyBar.setAttribute("aria-hidden", "false");
       } else {
+        setStickySheetOpen(false, false);
         stickyBar.classList.remove("is-visible");
         stickyBar.setAttribute("aria-hidden", "true");
       }
@@ -15323,9 +15275,6 @@
       { passive: true }
     );
 
-    var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
-    /* The page's own picker is a radio group (buttons beat a <select> for
-       size/scent on a phone); older markup used a <select>. Both sync. */
     var mainSelect = qs(".pdp-details .variant-select");
     var mainGroup = qs(".pdp-details .pdp-variant-group");
     var variantCurrent = byId("pdpVariantCurrent");
@@ -15345,6 +15294,11 @@
           if (r.value === val && !r.checked) r.checked = true;
         });
       }
+      if (stickyGroup) {
+        stickyGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+          if (r.value === val && !r.checked) r.checked = true;
+        });
+      }
       updatePdpVariantDom(
         val,
         newPrice,
@@ -15355,6 +15309,45 @@
       );
       if (pdpStockRefresh) pdpStockRefresh();
       if (pdpRitualRefresh) pdpRitualRefresh();
+    }
+
+    if (stickyTrigger && stickySheet) {
+      stickyTrigger.addEventListener("click", function () {
+        setStickySheetOpen(stickySheet.hidden, false);
+      });
+      if (stickySheetClose) {
+        stickySheetClose.addEventListener("click", function () {
+          setStickySheetOpen(false, true);
+        });
+      }
+      stickySheet.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setStickySheetOpen(false, true);
+        } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
+          setStickySheetOpen(false, true);
+        }
+      });
+      document.addEventListener("click", function (e) {
+        if (stickySheet.hidden) return;
+        if (stickyBar.contains(e.target)) return;
+        setStickySheetOpen(false, false);
+      });
+    }
+
+    if (stickyGroup) {
+      stickyGroup.addEventListener("change", function (e) {
+        var radio = e.target;
+        if (!radio || radio.type !== "radio" || !radio.checked) return;
+        syncVariant(radio, stickyGroup, mainSelect);
+      });
+      stickyGroup.addEventListener("click", function (e) {
+        var opt = e.target && e.target.closest ? e.target.closest(".pdp-variant-option") : null;
+        if (!opt || !stickySheet || stickySheet.hidden) return;
+        if (e.target && e.target.type === "radio") {
+          setStickySheetOpen(false, true);
+        }
+      });
     }
 
     if (stickySelect) {
@@ -15496,6 +15489,14 @@
     if (stickyPrice) stickyPrice.textContent = formattedPrice;
     var stickySelect = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-select");
     if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
+    var stickyValEl = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-value");
+    if (stickyValEl) stickyValEl.textContent = val;
+    var stickySheetGroup = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-group");
+    if (stickySheetGroup && typeof stickySheetGroup.querySelectorAll === "function") {
+      stickySheetGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+        if (r.value === val && !r.checked) r.checked = true;
+      });
+    }
     var mainAddBtn =
       doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
     var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
@@ -15646,6 +15647,7 @@
       rootAbsImage: rootAbsImage,
       getProductMap: getProductMap,
       priceHTML: priceHTML,
+      cardPriceHTML: cardPriceHTML,
       a11y: a11y,
       focusElementFallback: focusElementFallback
     });
@@ -16028,6 +16030,17 @@
   }
   ensureWebMcpLoaded();
 
+  if (typeof window !== "undefined") {
+    window.YL_EVENT_HELPERS = {
+      calendarLocation: calendarLocation,
+      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
+      generateIcsDataUri: generateIcsDataUri,
+      getEventIcsFilename: getEventIcsFilename,
+      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
+      generateAppleMapsDirUrl: generateAppleMapsDirUrl
+    };
+  }
+
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
@@ -16133,6 +16146,7 @@
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
       isStripeSessionId: orderStatus.isStripeSessionId,
+      isOrderReceiptId: orderStatus.isOrderReceiptId,
       isLookupEmail: orderStatus.isLookupEmail,
       validateOrderLookup: orderStatus.validateOrderLookup,
       orderStatusPlainWords: orderStatus.orderStatusPlainWords,
@@ -16193,10 +16207,11 @@
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: setupPastEventsRotation,
-      validateReviewPhotos: validateReviewPhotos,
-      formatReviewPhotoSize: formatReviewPhotoSize,
-      mergeReviewPhotos: mergeReviewPhotos,
-      buildReviewFormData: buildReviewFormData,
+      renderPastEventsCarousel: renderPastEventsCarousel,
+      validateReviewPhotos: reviewForm.validateReviewPhotos,
+      formatReviewPhotoSize: reviewForm.formatReviewPhotoSize,
+      mergeReviewPhotos: reviewForm.mergeReviewPhotos,
+      buildReviewFormData: reviewForm.buildReviewFormData,
       renderReviewPhotosHtml: reviewsEngine.renderReviewPhotosHtml,
       pickNotFoundPopular: pickNotFoundPopular,
       renderNotFoundPopular: renderNotFoundPopular,

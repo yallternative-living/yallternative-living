@@ -578,19 +578,19 @@ assert(partialBtn.includes("Add to Cart"), "addToCartHTML stays buyable with siz
 
 const partialSelect = main.variantSelectHTML(partialSoldOut);
 assert(
-  /<option value="S"[^>]*disabled/.test(partialSelect),
+  /<input type="radio"[^>]*value="S"[^>]*disabled/.test(partialSelect),
   "variantSelectHTML disables a sold-out option"
 );
 assert(
-  partialSelect.includes("S — sold out"),
+  partialSelect.includes("S <small>sold out</small>"),
   "variantSelectHTML labels a sold-out option as sold out"
 );
 assert(
-  /<option value="M"[^>]*selected/.test(partialSelect),
+  /<input type="radio"[^>]*value="M"[^>]*checked/.test(partialSelect),
   "variantSelectHTML pre-selects the first available option"
 );
 assert(
-  !/<option value="L"[^>]*(disabled|selected)/.test(partialSelect),
+  !/<input type="radio"[^>]*value="L"[^>]*(disabled|checked)/.test(partialSelect),
   "variantSelectHTML leaves later available options plain"
 );
 
@@ -990,26 +990,30 @@ eq(
   /* Option labels carry each option's own price, never the delta. */
   const frankSelect = main.variantSelectHTML(frank);
   assert(
-    frankSelect.includes(">2 oz \u00b7 $20</option>") &&
-      frankSelect.includes(">1 oz \u00b7 $14</option>"),
+    frankSelect.includes('2 oz <small class="pdp-variant-price">&middot; $20</small>') &&
+      frankSelect.includes('1 oz <small class="pdp-variant-price">&middot; $14</small>'),
     "variantSelectHTML prints each option's own price where the options differ in price"
   );
   assert(
-    /<option value="2 oz" data-delta="0" selected>/.test(frankSelect) &&
-      /<option value="1 oz" data-delta="-6">/.test(frankSelect),
+    /<input type="radio"[^>]*value="2 oz" data-delta="0" checked>/.test(frankSelect) &&
+      /<input type="radio"[^>]*value="1 oz" data-delta="-6">/.test(frankSelect),
     "...and leaves value and data-delta as the cart contract has them"
   );
   assert(
     main
       .variantSelectHTML(partialSoldOut)
       .includes(
-        '<option value="S" data-delta="0" disabled aria-disabled="true">S — sold out</option>'
+        'value="S" data-delta="0" disabled aria-disabled="true" data-sold-out="true"><span>S <small>sold out</small></span>'
       ),
     "a sold-out option keeps its sold-out label and takes no price"
   );
   assert(
-    main.variantSelectHTML(partialSoldOut).includes(">M \u00b7 $30</option>") &&
-      main.variantSelectHTML(partialSoldOut).includes(">L \u00b7 $32</option>"),
+    main
+      .variantSelectHTML(partialSoldOut)
+      .includes('M <small class="pdp-variant-price">&middot; $30</small>') &&
+      main
+        .variantSelectHTML(partialSoldOut)
+        .includes('L <small class="pdp-variant-price">&middot; $32</small>'),
     "...while the options still on sale each say what they cost"
   );
   const samePrice = main.variantSelectHTML({
@@ -1019,7 +1023,7 @@ eq(
     variants: { name: "Size", options: [{ label: "S" }, { label: "M" }] }
   });
   assert(
-    samePrice.includes(">S</option>") && samePrice.includes(">M</option>"),
+    samePrice.includes("<span>S</span>") && samePrice.includes("<span>M</span>"),
     "options that all cost the same are not given a price each"
   );
   assert(
@@ -1035,9 +1039,9 @@ eq(
   });
   assert(
     longSelect.includes(
-      '<span class="variant-selected-full" aria-hidden="true">Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>'
-    ),
-    "an option too long for a closed select is spelled out under it, escaped"
+      "<span>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</span>"
+    ) && !longSelect.includes("variant-selected-full"),
+    "long option labels render directly inside wrapping pills with no mirror span"
   );
 
   /* The card itself. */
@@ -1174,8 +1178,8 @@ eq(
   );
 }
 
-/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/research-
-   2026-09-01/research-K-reviews-ugc.md §3/§5). */
+/* 1c. ratingHTML -- shows from 1 real review now, not 3+ (docs/archive/
+   2026-09-01/research/research-K-reviews-ugc.md §3/§5). */
 assert(
   main.ratingHTML({ id: "x", rating: { value: 5, count: 3 } }) !== "",
   "ratingHTML renders at 3 reviews (the old threshold still works)"
@@ -3375,8 +3379,9 @@ assert(
   "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
 );
 assert(
-  mainJsSource.indexOf("attrEsc(safeImageSrc(post.image))") !== -1,
-  "the UGC feed image src goes through safeImageSrc"
+  mainJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
+    mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
+  "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
 /* rootAbsLink() sanitises through safeLinkUrl() and then makes the path
    root-absolute, because the modal also renders on /products/<id>.html where

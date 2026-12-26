@@ -21,7 +21,9 @@
  *   GET  /api/inventory              live stock counts           (routes/inventory.js)
  *   POST /api/market-alerts          "email me the next market date" (routes/market-alerts.js)
  *   GET/POST /api/unsubscribe        opt out of marketing email  (routes/retention.js)
- *   POST /api/welcome-code           mint a single-use welcome code
+ *   POST /api/newsletter-signup      subscribe in Kit + email welcome code
+ *   POST /api/kit-webhook            Kit subscriber.subscriber_activate webhook
+ *   POST /api/welcome-code           mint/email or claim (signed token) welcome code
  *   POST /api/birthday-club          store an MM/DD birthday
  *   GET/POST /api/birthday-club/confirm  confirm a birthday change
  *   POST /api/loyalty-balance        read a points balance (token required)
@@ -29,6 +31,7 @@
  *   GET  /api/orders?token=          the orders behind that link, once
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
+ *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -247,7 +250,9 @@ import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
-import { handleOrderChangeRequest } from "./routes/change-requests.js";
+import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
+import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
+import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -261,7 +266,9 @@ import {
   handleBirthdayClub,
   handleBirthdayConfirm,
   handleBirthdayConfirmGet,
+  handleKitWebhook,
   handleLoyaltyBalance,
+  handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
   handleWelcomeCode
@@ -866,11 +873,10 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
 
 /**
  * The members of a build-your-own box that are sold in sizes/scents/blends,
- * each with the options a box may hold: only the ones that cost the same as
- * the product's base price, because resolveCustomBoxCents() prices a box from
- * base prices alone. An upgrade (the 8 oz shea, the 24 oz soak) in a box
- * would be billed at the small size's price. cart.js's boxChoiceMembers()
- * holds the identical rule and the two MUST agree.
+ * with all valid catalog options eligible. Each chosen option's catalog
+ * priceDelta is folded into the box subtotal before the box discount in
+ * resolveCustomBoxCents(). cart.js's boxChoiceMembers() holds the identical
+ * rule and the two MUST agree.
  */
 function boxVariantMembers(catalog, productIds) {
   const productMap = productMapOf(catalog);
@@ -883,7 +889,7 @@ function boxVariantMembers(catalog, productIds) {
     const p = productMap.get(id);
     if (!hasVariantOptions(p)) continue;
     const boxable = p.variants.options.filter(
-      (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
+      (o) => o && typeof o.label === "string" && o.label
     );
     members.push({ productId: id, product: p, boxable, open: boxable.filter((o) => !o.soldOut) });
   }
@@ -989,7 +995,8 @@ function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
       productId: m.productId,
       productName: m.product.name,
       variantName,
-      label: opt.label
+      label: opt.label,
+      priceDelta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0
     });
   }
   return resolved;
@@ -1518,7 +1525,7 @@ function resolveFreeGiftThresholdCents(catalog) {
 // Any failure throws, which the caller turns into a 400 -- fail closed.
 const CUSTOM_BOX_ID = "custom-box";
 
-function resolveCustomBoxCents(catalog, productIds, live) {
+function resolveCustomBoxCents(catalog, productIds, live, rawChoices) {
   const cfg = (catalog.shop && catalog.shop.customBox) || null;
   if (!cfg) {
     throw new ClientError("Custom boxes are not enabled.", 400, {
@@ -1541,7 +1548,7 @@ function resolveCustomBoxCents(catalog, productIds, live) {
   const eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : null;
   const productMap = productMapOf(catalog);
 
-  let fullPrice = 0;
+  const products = [];
   for (const rawId of productIds) {
     const p = productMap.get(String(rawId));
     if (!p || typeof p.price !== "number") {
@@ -1571,8 +1578,27 @@ function resolveCustomBoxCents(catalog, productIds, live) {
         errorParams: { item: String(rawId) }
       });
     }
-    fullPrice += p.price;
+    products.push(p);
   }
+
+  // Resolve variant choices against the catalog so priceDelta is always
+  // derived server-side and never trusted from client payloads.
+  const choiceMapInput = Array.isArray(rawChoices)
+    ? Object.fromEntries(
+        rawChoices
+          .filter((c) => c && typeof c.productId === "string" && typeof c.label === "string")
+          .map((c) => [c.productId, c.label])
+      )
+    : rawChoices;
+  const resolvedChoices = resolveBoxVariantChoices(catalog, productIds, choiceMapInput);
+  const deltaById = new Map(resolvedChoices.map((c) => [c.productId, Number(c.priceDelta) || 0]));
+
+  let fullPrice = 0;
+  for (const p of products) {
+    const delta = deltaById.get(String(p.id)) || 0;
+    fullPrice += Math.max(0, p.price + delta);
+  }
+  fullPrice = Math.max(0, fullPrice);
 
   const pct = Number.isFinite(cfg.discountPercent) ? cfg.discountPercent : 0;
   // Clamp the discount defensively: a mis-typed 500 in the CMS shouldn't be
@@ -1664,7 +1690,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     // which would (correctly) fail to find "custom-box" in the catalog.
     if (item.id === CUSTOM_BOX_ID) {
       const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      const unitAmount = resolveCustomBoxCents(catalog, ids, availability);
+      const unitAmount = resolveCustomBoxCents(catalog, ids, availability, item.bundleVariants);
       const boxChoices = resolveBoxVariantChoices(catalog, ids, item.bundleVariants);
       // Boxes are capped by their scarcest tracked content, after the
       // lines before this one took their share (allocateStock). Nothing
@@ -1912,6 +1938,22 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         const giftNote = stripControlChars(item.giftMessage);
         if (giftNote) metadata[`${prefix}_message`] = truncate(giftNote, MAX_GIFT_TEXT_LEN);
       }
+      const rawDeliverOn =
+        item.giftDeliverOn !== undefined ? item.giftDeliverOn : item.gift_deliver_on;
+      if (rawDeliverOn !== undefined && rawDeliverOn !== null && String(rawDeliverOn).trim() !== "") {
+        const deliverCheck = validateGiftCardDeliverOn(rawDeliverOn);
+        if (!deliverCheck || !deliverCheck.valid) {
+          throw new ClientError(
+            (deliverCheck && deliverCheck.error) || "Invalid gift card send date.",
+            400
+          );
+        }
+        // Only write deliver_on metadata when a future date was selected so
+        // immediate gift cards do not consume an extra Stripe metadata key.
+        if (deliverCheck.isFuture) {
+          metadata[`${prefix}_deliver_on`] = deliverCheck.deliverOn;
+        }
+      }
     }
 
     // Bundles have no category of their own, but every current bundle is
@@ -2021,7 +2063,7 @@ export function priceCart(catalog, items, availability) {
     catalog,
     availability instanceof Map ? availability : null
   );
-  const { lineItems } = buildLineItems(catalog, items, allocation, {}, {});
+  const { lineItems } = buildLineItems(catalog, items, allocation, {}, {}, availability);
   return {
     lineItems,
     subtotalCents: lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0)
@@ -2079,6 +2121,8 @@ const ROUTES = {
   // Retention (workers/routes/retention.js). Every one of these needs STATE_DB
   // and answers 503 without it rather than pretending to have stored anything.
   "/unsubscribe": handleUnsubscribe,
+  "/newsletter-signup": handleNewsletterSignup,
+  "/kit-webhook": handleKitWebhook,
   "/welcome-code": handleWelcomeCode,
   "/birthday-club": handleBirthdayClub,
   // The link a member's "change my birthday" email carries. GET renders a
@@ -2091,6 +2135,7 @@ const ROUTES = {
   "/orders": handleOrdersList,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
+  "/orders/gift-card-resend": handleGiftCardResend,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
@@ -2930,6 +2975,15 @@ async function handleCheckout(request, env, ctx, origin) {
         metadata.recovery_cart = recoveryCart;
       }
 
+      if (appliedPromotionCodeId && promoCodeMeta) {
+        metadata.promo_id = promoCodeMeta.promoId;
+        if (promoCodeMeta.couponId) {
+          metadata.promo_coupon_id = promoCodeMeta.couponId;
+        }
+        metadata.promo_via =
+          activeGiftCardRedemptions.length > 0 ? "ephemeral_coupon" : "promotion_code";
+      }
+
       // Stripe hard-caps a session at 50 metadata keys and silently rejects
       // the request past that. Refuse the order here, with a message the
       // shopper can act on, rather than letting a large multi-card order
@@ -3070,11 +3124,16 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
-      // Reserve stacked promo redemption in D1 before taking gift-card holds.
-      // Only needed when the promo was folded into an ephemeral coupon (Stripe
-      // does not increment promotion_code.times_redeemed on discounts[0][coupon]).
+      // Reserve promo redemption in D1 before taking gift-card holds.
+      // Track capped codes on ALL checkouts (including native Stripe promo
+      // sessions) so concurrent Express / stacked-GC checkouts cannot bypass
+      // max_redemptions before Stripe marks the session paid.
       let promoReservedInD1 = false;
-      if (activeGiftCardRedemptions.length > 0 && promoCodeMeta && env.STATE_DB) {
+      if (
+        promoCodeMeta &&
+        env.STATE_DB &&
+        (activeGiftCardRedemptions.length > 0 || hasPromoRedemptionCap(promoCodeMeta))
+      ) {
         const promoHasCap = hasPromoRedemptionCap(promoCodeMeta);
         let promoRes = { ok: true };
         let promoErrored = false;
@@ -3533,11 +3592,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       hasPhysicalItems &&
       (!shippingAddress ||
         shippingAddress.country !== "US" ||
-        !shippingAddress.state ||
-        !shippingAddress.postal_code)
+        !US_STATE_CODES.has(String(shippingAddress.state || "").toUpperCase()) ||
+        !/^\d{5}(?:-\d{4})?$/.test(String(shippingAddress.postal_code || "")) ||
+        String(shippingAddress.postal_code).slice(0, 5) === "00000")
     ) {
       throw new ClientError(
-        "A complete US shipping address (state and ZIP code) is required for express checkout.",
+        "A complete US shipping address (2-letter state and valid ZIP code) is required for express checkout.",
         400
       );
     }
@@ -3893,6 +3953,16 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (promoCodeMeta) {
       metadata.promo_id = promoCodeMeta.promoId;
       if (promoCodeMeta.couponId) metadata.promo_coupon_id = promoCodeMeta.couponId;
+      metadata.promo_via = "express_pi";
+    }
+    if (hasPhysicalItems && shippingAddress && shippingAddress.country === "US") {
+      metadata.yl_ship_country = shippingAddress.country;
+      if (shippingAddress.state) {
+        metadata.yl_ship_state = String(shippingAddress.state).toUpperCase();
+      }
+      if (shippingAddress.postal_code) {
+        metadata.yl_ship_zip5 = String(shippingAddress.postal_code).slice(0, 5);
+      }
     }
     if (taxCalculationId) metadata.yl_tax_calculation_id = truncate(taxCalculationId, 120);
     const serializedItems = serializeExpressItems(lineItems);
@@ -4401,7 +4471,28 @@ export default {
           [
             "inventory hold sweep",
             retrySweep("inventory hold sweep", async () =>
-              (await import("./state/inventory.js")).sweepStaleHolds(env.STATE_DB)
+              (await import("./state/inventory.js")).sweepStaleHolds(
+                env.STATE_DB,
+                undefined,
+                undefined,
+                {
+                  beforeRelease: async (sessionId) => {
+                    if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
+                      const canceled = await cancelPaymentIntent(env, sessionId);
+                      if (!canceled) {
+                        console.warn(
+                          `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
+                        );
+                        return false;
+                      }
+                    }
+                    if (env.STATE_DB) {
+                      await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
+                    }
+                    return true;
+                  }
+                }
+              )
             )
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
@@ -4439,6 +4530,15 @@ export default {
           [
             "reaction export",
             async () => (await import("./routes/reaction-export.js")).runReactionExport(env, ctx)
+          ],
+          [
+            "scheduled gift cards",
+            async () =>
+              (await import("./routes/gift-card-deliveries.js")).runScheduledGiftCardDeliveries(
+                env,
+                ctx,
+                now
+              )
           ],
           ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]
         ];

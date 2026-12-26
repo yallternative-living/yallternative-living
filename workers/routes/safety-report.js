@@ -176,16 +176,30 @@ async function hashIp(env, ip) {
  *
  * @returns {Promise<{data: object, outcomes: string[], isForm: boolean}>}
  */
+import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
+
 async function readBody(request) {
   const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-  if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
-    const form = await request.formData();
+  const isForm =
+    type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data");
+  const bounded = await readBoundedRequest(
+    request,
+    MAX_TEXT_FORM_BYTES,
+    "Report submission is too large. Please shorten your description and try again."
+  );
+  if (isForm) {
+    let form;
+    try {
+      form = await bounded.formData();
+    } catch (err) {
+      throw new ClientError("Invalid request payload.", 400, undefined, { cause: err });
+    }
     const data = {};
     for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
     const outcomes = form.getAll("outcomes").filter((v) => typeof v === "string");
     return { data, outcomes, isForm: true };
   }
-  const data = await readJson(request, "Invalid request payload.");
+  const data = await readJson(bounded, "Invalid request payload.");
   const outcomes = Array.isArray(data.outcomes) ? data.outcomes : [];
   return { data, outcomes, isForm: false };
 }
@@ -369,9 +383,13 @@ export function reporterEmailBody(reference) {
 }
 
 export async function handleSafetyReport(request, env, origin) {
-  const { data, outcomes: rawOutcomes, isForm } = await readBody(request);
+  const ctHeader = String(request.headers.get("Content-Type") || "").toLowerCase();
+  const initialIsForm =
+    ctHeader.includes("application/x-www-form-urlencoded") ||
+    ctHeader.includes("multipart/form-data");
   const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
 
+  let isForm = initialIsForm;
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
     // No-JS fallback: a 303 back to the page carries the outcome in the query
@@ -399,6 +417,30 @@ export async function handleSafetyReport(request, env, origin) {
       }
     });
   };
+
+  const ip = await clientIp(request, env);
+  const limit = await checkRateLimit(env, `safety-report:${ip}`, {
+    ...SAFETY_REPORT_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!limit.success) {
+    return done(
+      { error: "Too many reports from this connection. Please wait a minute and try again." },
+      429
+    );
+  }
+
+  let bodyParsed;
+  try {
+    bodyParsed = await readBody(request);
+  } catch (err) {
+    if (err instanceof ClientError && isForm) {
+      return done({ error: err.message }, err.status || 400);
+    }
+    throw err;
+  }
+  const { data, outcomes: rawOutcomes } = bodyParsed;
+  isForm = bodyParsed.isForm;
 
   /* Honeypot. Everywhere else on this site a caught bot gets the same answer
      a person gets, because a bot that can tell it was caught stops filling
@@ -436,17 +478,6 @@ export async function handleSafetyReport(request, env, origin) {
     throw err;
   }
 
-  const ip = await clientIp(request, env);
-  const limit = await checkRateLimit(env, `safety-report:${ip}`, {
-    ...SAFETY_REPORT_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!limit.success) {
-    return done(
-      { error: "Too many reports from this connection. Please wait a minute and try again." },
-      429
-    );
-  }
   const recipientHash = await hashEmail(row.reporter_email);
   const recipientLimit = await checkRateLimit(env, `safety-report:r:${recipientHash}`, {
     ...SAFETY_REPORT_RECIPIENT_LIMIT,

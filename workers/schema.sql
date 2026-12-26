@@ -566,3 +566,57 @@ CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_request
 CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at);
 CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at);
 
+-- ---------------------------------------------------------------------------
+-- v16 (2026-12-25): email_topic_preferences -- per-topic opt-in / opt-out
+-- state behind the GET/POST /api/unsubscribe preference center
+-- (workers/state/retention.js, workers/routes/retention.js).
+--
+-- Topics: 'lifecycle' (post-purchase, recovery, loyalty, welcome), 'restock'
+-- (back-in-stock alerts), 'market' (local market reminders), and 'birthday'
+-- (birthday club rewards). Hard bounces in `email_suppression` (reason =
+-- 'bounce') always outrank rows here and cannot be re-enabled by topic toggles
+-- or fresh signups.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS email_topic_preferences (
+  email      TEXT NOT NULL,
+  topic      TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')),
+  subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (email, topic)
+);
+
+-- ---------------------------------------------------------------------------
+-- v17 (2026-12-25): gift_card_deliveries -- scheduled gift card delivery queue
+-- (v18 2026-12-26 adds 'cancelled' status for refunded/disputed orders)
+-- and self-serve resend state (workers/state/gift-card-deliveries.js,
+-- workers/routes/gift-card-deliveries.js).
+--
+-- NEVER stores plaintext gift card codes. Every code is re-derived on demand
+-- from (session_id, unit_key) via deriveGiftCardCode so D1 reads never expose
+-- bearer balances. Kept separate from email_queue / email_suppression because
+-- paid digital gift cards are transactional and must never be blocked by
+-- marketing opt-outs.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS gift_card_deliveries (
+  session_id       TEXT NOT NULL,
+  unit_key         TEXT NOT NULL,
+  buyer_email_hash TEXT NOT NULL,
+  amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0),
+  recipient_email  TEXT NOT NULL,
+  sender_name      TEXT NOT NULL DEFAULT '',
+  personal_message TEXT NOT NULL DEFAULT '',
+  deliver_on       TEXT,
+  deliver_at       INTEGER NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  sent_at          INTEGER,
+  resend_count     INTEGER NOT NULL DEFAULT 0,
+  last_resent_at   INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (session_id, unit_key)
+);
+CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at);
+CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id);
+
+

@@ -396,7 +396,7 @@ a {
 .policy-prose a:not(.btn),
 .contact-faq a:not(.btn),
 .safety-form-desc a:not(.btn),
-main p:not(.breadcrumb) > a:not([class]),
+main p > a:not([class]),
 .safety-next a,
 .footer-bottom a {
   text-decoration: underline;
@@ -2033,36 +2033,22 @@ section {
 }
 
 .bundle-variant-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  margin: 0;
+  gap: 8px;
 }
 
 .bundle-variant-label {
+  width: 100%;
+  margin-bottom: 4px;
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  text-transform: none;
   color: var(--paper);
 }
 
-.bundle-variant-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--control-border);
-  background: var(--ink-2);
-  color: var(--paper);
-  font-family: inherit;
-  font-size: 0.86rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.bundle-variant-select:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 1px;
+.bundle-variant-field.is-missing .pdp-variant-option:not(.is-sold-out) {
+  border-color: var(--whiskey);
 }
 
 /* Shown only when Add Set is pressed with a choice still outstanding. */
@@ -2355,69 +2341,21 @@ section {
    listing actually sells more than one option (see variantSelectHTML()
    in main.js). Same visual language as .shop-sort select, just smaller
    and full-width so it sits naturally above the price/Add to Cart row. */
-.variant-select-wrap {
-  display: block;
-  margin-bottom: 2px;
-}
-
-/* The chosen option spelled out, for options too long for a closed select
-   (variantSelectHTML): the keychain's blend read "Black Lava & Pink Himalayan
-   Sa" at 375px. */
-.variant-selected-full {
-  display: block;
-  margin-top: 4px;
-  font-size: 0.74rem;
-  line-height: 1.35;
-  color: var(--paper-dim);
-  overflow-wrap: anywhere;
+.variant-pill-group {
+  margin: 2px 0 4px;
+  gap: 8px;
+  max-width: 100%;
 }
 
 .variant-select-label {
   display: block;
-  margin-bottom: 4px;
+  width: 100%;
+  margin-bottom: 6px;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
   color: var(--paper-dim);
-}
-
-.variant-select {
-  width: 100%;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none; /* Standard unprefixed appearance */
-  background: var(--ink-2)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
-    no-repeat right 12px center;
-  background-size: 10px 6px;
-  border: 1px solid var(--control-border);
-  color: var(--paper);
-  min-height: 44px;
-  padding: 8px 30px 8px 12px;
-  border-radius: var(--radius);
-  font-family: var(--font-body);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--whiskey);
-    outline-offset: 1px;
-    border-color: var(--whiskey);
-  }
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .variant-select,
-  .bundle-variant-select,
-  .pdp-sticky-variant-select {
-    /* 16px floor prevents iOS Safari from auto-zooming the viewport on focus. */
-    font-size: max(16px, 1rem);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
 }
 
 /* =============== TESTIMONIALS =============== */
@@ -5091,9 +5029,18 @@ section.policy-glance {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   margin-bottom: 18px;
+  & a {
+    color: var(--whiskey);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   & a:hover {
     color: var(--whiskey);
+    text-decoration: underline;
   }
+}
+.page-hero .breadcrumb {
+  font-size: 0.78rem;
 }
 
 /* =============== UTILS =============== */
@@ -7775,6 +7722,38 @@ dialog.restock-alert-modal {
   white-space: nowrap;
   max-width: 360px;
 }
+.thank-you-loyalty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  font-size: 0.84rem;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.thank-you-loyalty-row[hidden] {
+  display: none;
+}
+.thank-you-loyalty-earned {
+  color: var(--paper);
+  font-weight: 600;
+}
+.thank-you-loyalty-link {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.thank-you-loyalty-link:hover,
+.thank-you-loyalty-link:focus-visible {
+  color: var(--paper);
+}
 .thank-you-retry {
   display: flex;
   flex-direction: column;
@@ -7811,6 +7790,84 @@ dialog.restock-alert-modal {
   border-color: var(--whiskey);
   color: var(--whiskey);
   background: var(--ink-3);
+}
+
+.thank-you-pickup {
+  padding: 14px 16px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.pickup-card-label {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.pickup-card-name {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+.pickup-card-meta,
+.pickup-card-venue {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+.pickup-card-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pickup-directions-links {
+  justify-content: flex-start;
+  margin: 0;
+  width: auto;
+  text-align: left;
+}
+.pickup-calendar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pickup-calendar-pills .event-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.pickup-calendar-pills .event-cal-btn:hover,
+.pickup-calendar-pills .event-cal-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+.thank-you-pickup-fallback {
+  margin: 0 0 18px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.thank-you-pickup-fallback a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Timeline Tracker inside Receipt Card */
@@ -8055,6 +8112,9 @@ dialog.restock-alert-modal {
 .breadcrumb-nav {
   margin-bottom: 1.5rem;
 }
+.page-hero .breadcrumb-nav {
+  margin-bottom: 0;
+}
 
 /* The product-page breadcrumb is one line at every width, and each link in it
    is a 44px target. It used to wrap to two lines on a phone (45px of the
@@ -8092,7 +8152,7 @@ dialog.restock-alert-modal {
   text-overflow: ellipsis;
 }
 
-.breadcrumb-nav .breadcrumb {
+:where(.breadcrumb-nav) .breadcrumb {
   font-size: 0.85rem;
   color: var(--paper-dim);
 }
@@ -8100,6 +8160,7 @@ dialog.restock-alert-modal {
 .breadcrumb-nav .breadcrumb a {
   color: var(--whiskey);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .breadcrumb-nav .breadcrumb a:hover {
@@ -8780,6 +8841,7 @@ dialog.global-search-modal {
   width: min(680px, 94vw);
   max-width: 680px;
   max-height: min(85vh, 760px);
+  max-height: min(85dvh, 760px);
   z-index: 1000;
   color: var(--paper);
   box-sizing: border-box;
@@ -9033,6 +9095,7 @@ dialog.global-search-modal::backdrop {
 /* --- Results Listbox & Sections --- */
 .global-search-results-wrapper {
   max-height: min(56vh, 480px);
+  max-height: min(56dvh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -9853,13 +9916,21 @@ dialog.global-search-modal::backdrop {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 16px;
+  max-width: 100%;
+  padding: 8px 14px;
   border: 1.5px solid var(--control-border);
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--ink-2);
   color: var(--paper);
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
   cursor: pointer;
   transition:
     border-color 0.2s ease,
@@ -9890,6 +9961,11 @@ dialog.global-search-modal::backdrop {
   color: var(--paper-dim);
   cursor: pointer;
   text-decoration: line-through;
+  text-decoration-style: dashed;
+}
+.pdp-variant-option.is-sold-out:has(input:disabled) {
+  opacity: 0.62;
+  cursor: not-allowed;
 }
 .pdp-variant-option.is-sold-out:has(input:checked) {
   border-style: solid;
@@ -10859,7 +10935,7 @@ html[data-yl-lang="es"] {
    journal/*.html use these self-hosted files). The CSP in _headers and
    netlify.toml still retains https://fonts.googleapis.com in style-src and
    https://fonts.gstatic.com in font-src for /admin and legacy compatibility
-   -- see scripts/build-security-headers.js and docs/AUDIT-2026-09-01.md.
+   -- see scripts/build-security-headers.js and docs/archive/2026-09-01/AUDIT-2026-09-01.md.
 
    Metric-matched fallbacks: the size-adjust / ascent-override /
    descent-override numbers below are measured, not guessed.
@@ -11080,14 +11156,11 @@ html[data-yl-lang="es"] {
   flex: 0 0 auto;
   min-width: 0;
 }
-.pdp-sticky-variant-select {
-  max-width: 132px;
+.pdp-sticky-variant-trigger {
+  max-width: 148px;
 }
 @media (max-width: 360px) {
-  /* One row. This used to wrap the select onto a row of its own, which made
-     the bar 152px tall (27% of a 568px screen) on every product with
-     options -- and the bar is now up from the first paint. The product's
-     name is the page's own heading; the price, the option and Add stay. */
+  /* One row. Keep price, trigger button, and Add to Cart on a single compact row. */
   .pdp-sticky-title {
     display: none;
   }
@@ -11097,8 +11170,9 @@ html[data-yl-lang="es"] {
   }
   .pdp-sticky-variant-wrap {
     flex: 1 1 0;
+    min-width: 0;
   }
-  .pdp-sticky-variant-select {
+  .pdp-sticky-variant-trigger {
     width: 100%;
     max-width: 100%;
   }
@@ -11783,6 +11857,114 @@ dialog.yl-compare-modal::backdrop {
   border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
   margin-bottom: var(--space-2);
+}
+
+.yl-compare-variant-select {
+  width: 100%;
+  max-width: 220px;
+  min-height: 38px;
+  padding: 6px 26px 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background-color: var(--ink-3);
+  color: var(--paper);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.yl-compare-variant-select:hover {
+  border-color: var(--whiskey);
+}
+
+.yl-compare-variant-select:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+  border-color: var(--whiskey);
+}
+
+.yl-compare-badges,
+.yl-compare-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yl-compare-allergen-badge,
+.yl-compare-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.yl-compare-allergen-badge {
+  background: rgba(185, 68, 56, 0.18);
+  border: 1px solid rgba(224, 114, 102, 0.45);
+  color: #f7c5be;
+}
+
+:root[data-theme="light"] .yl-compare-allergen-badge {
+  background: rgba(164, 42, 34, 0.1);
+  border-color: rgba(164, 42, 34, 0.35);
+  color: #7c1d17;
+}
+
+.yl-compare-tag-pill {
+  background: rgba(224, 138, 60, 0.14);
+  border: 1px solid rgba(224, 138, 60, 0.38);
+  color: var(--paper);
+}
+
+:root[data-theme="light"] .yl-compare-tag-pill {
+  background: rgba(164, 88, 24, 0.1);
+  border-color: rgba(164, 88, 24, 0.32);
+  color: var(--paper);
+}
+
+.yl-compare-none {
+  color: var(--paper-dim);
+  font-style: italic;
+}
+
+.yl-compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pdp-actions .pdp-compare-btn {
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border-width: 1.5px;
+  font-size: var(--font-size-sm);
+  gap: var(--space-2);
+}
+
+.pdp-actions .pdp-compare-btn:not([aria-pressed="true"]) {
+  background: var(--ink-2);
+}
+
+.pdp-actions .pdp-compare-btn::after {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .pdp-actions .pdp-compare-btn {
+    flex: 1 0 100%;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .yl-compare-variant-select {
+    min-height: 44px;
+    font-size: max(16px, 1rem);
+  }
 }
 
 @media (max-width: 600px) {

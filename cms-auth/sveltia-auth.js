@@ -289,6 +289,10 @@ export async function outputHTML({
       const content = ${serialize(content)};
       const revokeTicket = ${serialize(revokeTicket || "")};
       const trustedPatterns = ${serialize(domainPatternSources(allowedDomains))};
+      const HANDSHAKE_TIMEOUT_MS = 10000;
+      let settled = false;
+      let revoked = false;
+      let handshakeTimer = null;
 
       const isTrusted = (origin) => {
         // Fail CLOSED: with no ALLOWED_DOMAINS configured, trust NO origin
@@ -306,18 +310,64 @@ export async function outputHTML({
         return trustedPatterns.some((p) => new RegExp(p).test(originUrl.origin));
       };
 
+      const hasOpener = () => {
+        try {
+          return Boolean(window.opener && !window.opener.closed);
+        } catch (e) {
+          return false;
+        }
+      };
+
+      const showFailure = (message) => {
+        if (typeof document === "undefined") return;
+        document.title = "Sign-in failed";
+        const headingEl = document.getElementById("auth-heading");
+        const messageEl = document.getElementById("auth-message");
+        const recoveryEl = document.getElementById("auth-recovery");
+        if (headingEl) {
+          headingEl.textContent = "Sign-in couldn't finish";
+          headingEl.hidden = false;
+        }
+        if (messageEl) {
+          messageEl.textContent = message;
+        }
+        if (recoveryEl) {
+          recoveryEl.hidden = false;
+        }
+      };
+
+      const showSuccess = () => {
+        if (typeof document === "undefined") return;
+        document.title = "Signed in";
+        const headingEl = document.getElementById("auth-heading");
+        const messageEl = document.getElementById("auth-message");
+        const recoveryEl = document.getElementById("auth-recovery");
+        if (headingEl) {
+          headingEl.hidden = true;
+        }
+        if (messageEl) {
+          messageEl.textContent = "Signed in. You can close this window.";
+        }
+        if (recoveryEl) {
+          recoveryEl.hidden = true;
+        }
+      };
+
       /**
        * Hand the token back to GitHub. The token is minted before this page
-       * can know who opened the popup, so an untrusted opener means a live
-       * token exists that must never be usable -- withholding the
-       * postMessage is not enough on its own.
+       * can know who opened the popup, so an untrusted, detached, or
+       * unresponsive opener means a live token exists that must never stay
+       * usable -- withholding the postMessage is not enough on its own.
        */
       const revoke = (reason) => {
-        if (status !== "success" || !content || !content.token || !revokeTicket) return;
+        if (revoked || status !== "success" || !content || !content.token || !revokeTicket) return;
+        revoked = true;
         const payload = JSON.stringify({ provider, token: content.token, ticket: revokeTicket, reason });
         try {
-          if (navigator.sendBeacon) {
-            navigator.sendBeacon("/revoke", new Blob([payload], { type: "application/json" }));
+          if (
+            navigator.sendBeacon &&
+            navigator.sendBeacon("/revoke", new Blob([payload], { type: "application/json" }))
+          ) {
             return;
           }
         } catch (e) { /* fall through to fetch */ }
@@ -336,21 +386,79 @@ export async function outputHTML({
         );
       };
 
-      window.addEventListener("message", ({ data, origin, source }) => {
+      const cleanup = () => {
+        if (handshakeTimer !== null) {
+          clearTimeout(handshakeTimer);
+          handshakeTimer = null;
+        }
+        if (typeof window.removeEventListener === "function") {
+          window.removeEventListener("message", onMessage);
+        }
+      };
+
+      const failHandshake = (reason, message) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        revoke(reason);
+        showFailure(message);
+      };
+
+      const onMessage = ({ data, origin, source }) => {
+        if (settled) return;
         if (window.opener && source !== window.opener) return;
         if (data !== "authorizing:" + provider) return;
         // Only hand a real token to an origin we trust. Errors carry no token,
         // so they may go back to whoever opened the popup for a clear message.
         if (status === "success" && !isTrusted(origin)) {
-          revoke("untrusted_origin:" + origin);
+          failHandshake(
+            "untrusted_origin:" + origin,
+            "Sign-in was blocked because this request did not come from an authorized admin page. Return to /admin and try again."
+          );
           return;
         }
+        settled = true;
+        cleanup();
         send(origin);
+        if (status === "success") {
+          showSuccess();
+        }
         window.close();
-      });
+      };
+
+      if (!hasOpener()) {
+        if (status === "success") {
+          failHandshake(
+            "missing_opener",
+            "Sign-in couldn't finish because this window disconnected from the admin page. Return to /admin and try again."
+          );
+        }
+        return;
+      }
+
+      window.addEventListener("message", onMessage);
 
       // Announce readiness; the opener replies with the same string.
-      window.opener?.postMessage("authorizing:" + provider, "*");
+      try {
+        window.opener.postMessage("authorizing:" + provider, "*");
+      } catch (e) {
+        if (status === "success") {
+          failHandshake(
+            "missing_opener",
+            "Sign-in couldn't finish because this window disconnected from the admin page. Return to /admin and try again."
+          );
+        }
+        return;
+      }
+
+      if (status === "success") {
+        handshakeTimer = setTimeout(() => {
+          failHandshake(
+            "handshake_timeout",
+            "Sign-in timed out before the admin page could receive your session. Return to /admin and try again."
+          );
+        }, HANDSHAKE_TIMEOUT_MS);
+      }
     })();
   `;
 
@@ -359,13 +467,16 @@ export async function outputHTML({
     content && typeof content.error === "string" && content.error.trim()
       ? `<p>${escapeHtml(content.error)}</p>`
       : "<p>You can close this window and try again.</p>";
-  const adminUrl = status === "success" ? null : primaryAdminUrl(allowedDomains);
+  const adminUrl = primaryAdminUrl(allowedDomains);
   const adminLink = adminUrl
     ? `\n    <p><a href="${escapeHtml(adminUrl)}">Return to /admin to try again</a></p>`
     : "";
+  const hiddenAdminLink = adminUrl
+    ? `\n    <p id="auth-recovery" hidden><a href="${escapeHtml(adminUrl)}">Return to /admin to try again</a></p>`
+    : "";
   const pageBody =
     status === "success"
-      ? "<p>Signed in. You can close this window.</p>"
+      ? `<h1 id="auth-heading" hidden></h1>\n    <p id="auth-message">Completing sign-in&hellip;</p>${hiddenAdminLink}`
       : `<h1>Sign-in failed</h1>\n    ${errorMessage}${adminLink}`;
   const body = `<!DOCTYPE html>
 <html lang="en">
@@ -414,7 +525,7 @@ export async function outputHTML({
 function handleAuth(request, env) {
   const { searchParams } = new URL(request.url);
   const provider = searchParams.get("provider") || "github";
-  const cfg = PROVIDERS[provider];
+  const cfg = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
 
   if (!cfg) {
     return outputHTML({
@@ -490,7 +601,7 @@ async function handleCallback(request, env) {
       .get("Cookie")
       ?.match(/(?:^|;\s*)csrf-token=([a-z-]+?)_([0-9a-f]{32})(?:\s*;|\s*$)/) ?? [];
 
-  const cfg = provider && PROVIDERS[provider];
+  const cfg = provider && Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
 
   const fail = (error, errorCode) =>
     outputHTML({
@@ -615,7 +726,7 @@ async function handleRevoke(request, env) {
   }
 
   const provider = typeof body.provider === "string" ? body.provider : "github";
-  const cfg = PROVIDERS[provider];
+  const cfg = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : null;
   const token = typeof body.token === "string" ? body.token : "";
   const ticket = typeof body.ticket === "string" ? body.ticket : "";
   const reason =

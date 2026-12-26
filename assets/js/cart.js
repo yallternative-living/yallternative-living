@@ -1,15 +1,4 @@
-/**
- * @fileoverview On-site shopping cart engine and slide-out drawer backed by Stripe Checkout.
- *
- * Provides a self-contained, vanilla JavaScript cart implementation with zero runtime
- * dependencies. Handles local persistence in localStorage, cross-tab synchronization,
- * promotional code previews, volume discount pricing, gift card balances, and checkout
- * session handoff to the Cloudflare Worker at `workers/checkout.js`.
- *
- * Backward Compatibility:
- * Reads existing `data-item-*` button attributes (the legacy Snipcart attribute schema;
- * see `docs/STRIPE-MIGRATION.md`), so static HTML markup requires no modifications.
- */
+/** @fileoverview On-site cart engine & drawer backed by Stripe Checkout (reads data-item-* attrs). */
 /* global module, require */
 (function (root) {
   "use strict";
@@ -226,9 +215,7 @@
         seen[id] = 1;
         var p = byId.get(id);
         if (!p?.variants?.options?.length) return null;
-        var options = p.variants.options.filter(
-          (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
-        );
+        var options = p.variants.options.filter((o) => o && typeof o.label === "string" && o.label);
         return {
           productId: id,
           product: p,
@@ -751,6 +738,7 @@
           if (it.giftRecipientEmail) o.giftRecipientEmail = it.giftRecipientEmail;
           if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
           if (it.giftMessage) o.giftMessage = it.giftMessage;
+          if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
         }
         return o;
       }),
@@ -1615,19 +1603,23 @@
         if (!opt || opt.soldOut) return dropped++;
       }
       if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
-        var boxOk = true;
-        var boxSum = 0;
-        it.boxProductIds.forEach((bid) => {
-          var bp = catalogProduct(bid);
-          if (!bp || isUnavailableProduct(bp)) {
-            boxOk = false;
-            return;
-          }
-          boxSum += Number(bp.price) || 0;
-        });
-        if (!boxOk) return dropped++;
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
         if (boxChoices.missing.length) return dropped++;
+        var boxSum = 0;
+        var pickedChoices = boxChoices.choices || {};
+        var boxOk = it.boxProductIds.every((bid) => {
+          var bp = catalogProduct(bid);
+          if (!bp || isUnavailableProduct(bp)) return false;
+          var opt =
+            pickedChoices[String(bid)] &&
+            bp.variants?.options?.find((o) => o?.label === pickedChoices[String(bid)]);
+          boxSum += Math.max(
+            0,
+            (Number(bp.price) || 0) + (typeof opt?.priceDelta === "number" ? opt.priceDelta : 0)
+          );
+          return true;
+        });
+        if (!boxOk) return dropped++;
         if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
         else delete it.bundleVariants;
         var boxFirst = catalogProduct(it.boxProductIds[0]);
@@ -2647,7 +2639,7 @@
                 "tpl.cartRecipient",
                 { email: it.giftRecipientEmail },
                 "For: " + it.giftRecipientEmail
-              )
+              ) + (it.giftDeliverOn ? " · " + it.giftDeliverOn : "")
             ) +
             "</span>"
           : "";
@@ -2731,10 +2723,22 @@
         }
         var canSave = !!(prod && it.id !== GIFT_CARD_ID && it.id !== "custom-box");
         var saveLbl = canSave ? tr("cart.saveForLater", null, "Save for later") : "";
+        var activeLang =
+          typeof window !== "undefined" &&
+          window.YL_TRANSLATOR &&
+          typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+            ? window.YL_TRANSLATOR.getCurrentLanguage()
+            : "en";
+        var saveLocalizedAttr =
+          activeLang && activeLang !== "en"
+            ? ' data-yl-localized="' + escapeAttr(activeLang) + '"'
+            : "";
         var saveBtnHTML = canSave
           ? '<button type="button" class="yl-cart-save-btn" data-cart-action="save" data-key="' +
             escapeAttr(key) +
-            '" aria-label="' +
+            '"' +
+            saveLocalizedAttr +
+            ' aria-label="' +
             escapeAttr(saveLbl + ": " + it.name) +
             '">' +
             escapeHtml(saveLbl) +
@@ -2930,30 +2934,32 @@
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
-    /* Nothing credits Alt-Points and nothing redeems them: the earn promise
-       ("You'll earn 36 Alt-Points with this order!") was never kept, and the
-       redeem buttons called an endpoint that has been deleted. Both are gone.
-       The wallet balance stays visible so anyone holding points can still see
-       them, and the helpers stay exported. */
+    /* Alt-Points credit server-side on paid orders; show whole-dollar preview. */
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
     if (loyalty.enabled) {
-      var walletBalance = getWalletPoints();
-      loyaltyHTML =
-        '<div class="yl-cart-loyalty-card">' +
-        '<div class="yl-cart-wallet-block">' +
-        '<div class="yl-cart-wallet-header">' +
-        '<span class="yl-cart-wallet-title">' +
-        escapeHtml(loyalty.name) +
-        " Wallet:</span>" +
-        '<span class="yl-cart-wallet-balance" id="yl-loyalty-wallet-balance"><strong>' +
-        walletBalance +
-        "</strong> " +
-        escapeHtml(loyalty.name) +
-        "</span>" +
-        "</div>" +
-        "</div>" +
-        "</div>";
+      var earnedPts = Math.floor(Math.floor(sub) * loyalty.rate);
+      if (earnedPts > 0) {
+        var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+        loyaltyHTML =
+          '<div class="yl-cart-loyalty-card">' +
+          '<div class="yl-cart-loyalty-earn">' +
+          '<span class="yl-cart-loyalty-earn-text">' +
+          escapeHtml(loyalty.emoji) +
+          ' This order earns <strong id="yl-cart-earn-points">' +
+          earnedPts +
+          "</strong> " +
+          escapeHtml(ptsLabel) +
+          "</span>" +
+          "</div>" +
+          '<div class="yl-cart-loyalty-summary">' +
+          "<span>100 " +
+          escapeHtml(loyalty.name) +
+          " = $5 off code emailed automatically.</span> " +
+          '<a class="yl-cart-loyalty-link" href="/orders.html">Check balance</a>' +
+          "</div>" +
+          "</div>";
+      }
     }
 
     var pickupHTML = "";
@@ -3394,10 +3400,10 @@
 
     var savedFootScroll = captureFootScroll();
     var scrollHTML =
+      loyaltyHTML +
       orderOptionsHTML +
       volumeNudgesHTML +
       upsellHTML() +
-      loyaltyHTML +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
     var dockHeadHTML =
       storageNoticeHTML +
@@ -3832,8 +3838,10 @@
       '<p class="yl-cart-upsell-title">' +
       cartSvg("star", 12, "yl-icon") +
       " You Might Also Like</p>" +
+      '<div class="yl-cart-upsell-track">' +
       '<div class="yl-cart-upsell-list">' +
       cards +
+      "</div>" +
       "</div>" +
       "</div>"
     );
@@ -3969,6 +3977,7 @@
       item.giftRecipientEmail = d.itemCustom2Value || "";
       item.giftSenderName = d.itemCustom3Value || "";
       item.giftMessage = d.itemCustom4Value || "";
+      item.giftDeliverOn = d.itemCustom5Value || "";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
     applyOptionStock(item);

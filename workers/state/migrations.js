@@ -72,8 +72,16 @@
  * `digital`) to `orders` via additive SCHEMA_ALTERS so /orders.html renders
  * the same mode-aware fulfillment stepper and shipped date across both lookup
  * views without losing existing v14 rows.
+ * v16 (2026-12-25) added `email_topic_preferences` -- per-topic opt-in /
+ * opt-out state (`lifecycle`, `restock`, `market`, `birthday`) behind the
+ * preference center while preserving `email_suppression` for hard bounces and
+ * global opt-outs.
+ * v17 (2026-12-25) added `gift_card_deliveries` -- scheduled digital gift card
+ * delivery queue and self-serve resend tracking (never stores plaintext codes).
+ * v18 (2026-12-26) added `'cancelled'` to `gift_card_deliveries.status` CHECK
+ * constraint so refunded/disputed orders cancel scheduled deliveries.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 18;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -322,7 +330,37 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
-  `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`
+  `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`,
+  // v16: per-topic email preferences (see workers/schema.sql and workers/state/retention.js)
+  `CREATE TABLE IF NOT EXISTS email_topic_preferences (
+  email      TEXT NOT NULL,
+  topic      TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')),
+  subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (email, topic)
+)`,
+  // v17: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS gift_card_deliveries (
+  session_id       TEXT NOT NULL,
+  unit_key         TEXT NOT NULL,
+  buyer_email_hash TEXT NOT NULL,
+  amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0),
+  recipient_email  TEXT NOT NULL,
+  sender_name      TEXT NOT NULL DEFAULT '',
+  personal_message TEXT NOT NULL DEFAULT '',
+  deliver_on       TEXT,
+  deliver_at       INTEGER NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  sent_at          INTEGER,
+  resend_count     INTEGER NOT NULL DEFAULT 0,
+  last_resent_at   INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (session_id, unit_key)
+)`,
+  `CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at)`,
+  `CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id)`
 ];
 
 /**
@@ -410,6 +448,53 @@ export async function applyMigrations(db, now = Date.now()) {
       .run();
     await db.prepare("DROP TABLE restock_signups").run();
     await db.prepare("ALTER TABLE restock_signups_v11 RENAME TO restock_signups").run();
+  }
+
+  // v18 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v18 gift_card_deliveries table lacking the 'cancelled' status.
+  const gcTableRow = await db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'"
+    )
+    .first();
+  if (gcTableRow && typeof gcTableRow.sql === "string" && !gcTableRow.sql.includes("'cancelled'")) {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS gift_card_deliveries_v18 (
+  session_id       TEXT NOT NULL,
+  unit_key         TEXT NOT NULL,
+  buyer_email_hash TEXT NOT NULL,
+  amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0),
+  recipient_email  TEXT NOT NULL,
+  sender_name      TEXT NOT NULL DEFAULT '',
+  personal_message TEXT NOT NULL DEFAULT '',
+  deliver_on       TEXT,
+  deliver_at       INTEGER NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  sent_at          INTEGER,
+  resend_count     INTEGER NOT NULL DEFAULT 0,
+  last_resent_at   INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (session_id, unit_key)
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO gift_card_deliveries_v18
+           (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+            sender_name, personal_message, deliver_on, deliver_at, status,
+            attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+         SELECT session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+                sender_name, personal_message, deliver_on, deliver_at, status,
+                attempts, sent_at, resend_count, last_resent_at, created_at, updated_at
+           FROM gift_card_deliveries`
+      )
+      .run();
+    await db.prepare("DROP TABLE gift_card_deliveries").run();
+    await db.prepare("ALTER TABLE gift_card_deliveries_v18 RENAME TO gift_card_deliveries").run();
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

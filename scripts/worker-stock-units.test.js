@@ -452,24 +452,52 @@ async function run() {
       "...and not touching the size it did not choose"
     );
 
-    /* A box is priced from base prices, so it may only hold a size that
-       costs the base price. The salve's base-price size is switched off and
-       its other size is $4 cheaper: the box used to hold the cheap size and
-       charge for the dear one (2026-12 audit). It is refused instead. */
+    /* A box may hold any in-stock size and prices it with its catalog delta.
+       The salve's 2 oz size is soldOut, leaving only 1 oz (-$4, stock 2):
+       the box auto-selects 1 oz, holds 2 units on sized-salve::1 oz, and
+       applies the 10% box discount to (12 - 4) + 12 + 12 = 32 -> 2880 cents. */
     const boxEnv = await makeEnv();
     const box = await checkout(
       boxEnv,
       [{ id: "custom-box", qty: 5, boxProductIds: ["sized-salve", "plain-soak", "plain-body"] }],
       "cs_box"
     );
-    eq(box.status, 400, "a box whose sized member has no base-price size on sale is refused");
-    eq(box.data.error, "Sold out: Sized Salve", "...by the member's name");
+    eq(box.status, 200, "a box whose sized member has one non-zero-delta size on sale checks out");
     eq(
-      box.data.unavailable,
+      await holdsOf(boxEnv, "cs_box"),
+      [
+        ["plain-body", 2, "active"],
+        ["plain-soak", 2, "active"],
+        ["sized-salve::1-oz", 2, "active"]
+      ],
+      "...capped by the 2 units on the 1 oz shelf"
+    );
+    eq(
+      workerModule.resolveCustomBoxCents(catalog, ["sized-salve", "plain-soak", "plain-body"]),
+      2880,
+      "...and priced with the -$4 delta folded in before the 10% box discount"
+    );
+
+    /* When every size of a member is soldOut, the box is refused with 400. */
+    const soldOutSalveCatalog = JSON.parse(JSON.stringify(catalog));
+    soldOutSalveCatalog.products[1].variants.options.forEach((o) => {
+      o.soldOut = true;
+    });
+    const soldOutBoxEnv = await makeEnv();
+    const soldOutBox = await checkout(
+      soldOutBoxEnv,
+      [{ id: "custom-box", qty: 5, boxProductIds: ["sized-salve", "plain-soak", "plain-body"] }],
+      "cs_box_soldout",
+      soldOutSalveCatalog
+    );
+    eq(soldOutBox.status, 400, "a box whose sized member has no open sizes is refused");
+    eq(soldOutBox.data.error, "Sold out: Sized Salve", "...by the member's name");
+    eq(
+      soldOutBox.data.unavailable,
       [{ id: "custom-box", reason: "member_unavailable", member: "sized-salve" }],
       "...in the shape the drawer acts on"
     );
-    eq(await holdsOf(boxEnv, "cs_box"), [], "...holding nothing");
+    eq(await holdsOf(soldOutBoxEnv, "cs_box_soldout"), [], "...holding nothing");
 
     /* A member in two scents at one price, counted separately (Rose 1,
        Sage 3): the box must say which, and holds the one it says. */

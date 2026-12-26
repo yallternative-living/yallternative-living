@@ -660,6 +660,83 @@ async function testRestockAlerts() {
     );
   });
 
+  // --- fresh restock signup re-enables ONLY restock for non-bounced, blocks bounced, anti-enumeration ---
+  await withMocks(async (calls) => {
+    const env = await makeEnv();
+    const { isSuppressed, suppressEmail, suppressionReason } =
+      await import("../workers/state/retention.js");
+    const worker = (await import("../workers/checkout.js")).default;
+    await suppressEmail(env.STATE_DB, "unsub-restock@example.com", "unsubscribe");
+    await suppressEmail(env.STATE_DB, "bounce-restock@example.com", "bounce");
+
+    const { value: resUnsub, lines: l1 } = await withConsole(() =>
+      worker.fetch(
+        post("/api/restock", { email: "unsub-restock@example.com", product_id: "sleep-salve" }),
+        env,
+        noCtx
+      )
+    );
+    const { value: resBounce, lines: l2 } = await withConsole(() =>
+      worker.fetch(
+        post("/api/restock", { email: "bounce-restock@example.com", product_id: "sleep-salve" }),
+        env,
+        noCtx
+      )
+    );
+    allLogLines.push(...l1, ...l2);
+    const bodyUnsub = await resUnsub.json();
+    const bodyBounce = await resBounce.json();
+    eq(resUnsub.status, 200, "previously unsubscribed restock signup returns 200");
+    eq(resBounce.status, 200, "hard-bounced restock signup returns 200 (anti-enumeration)");
+    eq(bodyUnsub.success, true, "unsubscribed signup reports success");
+    eq(bodyBounce.success, true, "hard-bounced signup reports same success shape");
+    assert(
+      !/suppressed|bounced|unsubscribed/i.test(`${bodyUnsub.message} ${bodyBounce.message}`),
+      "restock signup responses never disclose prior suppression or bounce status"
+    );
+
+    eq(
+      await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "restock"),
+      false,
+      "fresh restock signup re-enables restock topic for non-bounced address"
+    );
+    eq(
+      await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "lifecycle"),
+      true,
+      "fresh restock signup leaves lifecycle opted out"
+    );
+    eq(
+      await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "market"),
+      true,
+      "fresh restock signup leaves market opted out"
+    );
+    eq(
+      await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "birthday"),
+      true,
+      "fresh restock signup leaves birthday opted out"
+    );
+    eq(
+      await isSuppressed(env.STATE_DB, "bounce-restock@example.com", "restock"),
+      true,
+      "hard-bounced address stays blocked for restock"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, "bounce-restock@example.com"),
+      "bounce",
+      "hard-bounce row stays intact"
+    );
+
+    const beforeAlerts = calls.resend.length;
+    const { value: summary, lines: l3 } = await withConsole(() =>
+      mod.runRestockAlerts(env, noCtx, NINE_AM_NY)
+    );
+    allLogLines.push(...l3);
+    const alertRecipients = calls.resend.slice(beforeAlerts).map((c) => c.message.to);
+    eq(summary.sent, 1, "runRestockAlerts delivers to the re-opted-in shopper");
+    eq(summary.skipped, 1, "and skips the hard-bounced address");
+    eq(alertRecipients, ["unsub-restock@example.com"], "only the non-bounced shopper is emailed");
+  });
+
   // --- the batch bound -----------------------------------------------------
   await withMocks(async (calls) => {
     const env = await makeEnv();

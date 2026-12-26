@@ -67,6 +67,7 @@ import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import { listChangeRequestsForOrders } from "../state/change-requests.js";
+import { listGiftCardDeliveriesForOrders } from "../state/gift-card-deliveries.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
@@ -298,9 +299,10 @@ export async function handleOrdersList(request, env, origin, ctx) {
   // spend the link on the page's "try again" -- which would then be a 403.
   const orders = await listOrders(env.STATE_DB, emailHash, MAX_ORDERS_LISTED);
   const sessionIds = orders.map((o) => o.sessionId);
-  const [claims, changeRequests] = await Promise.all([
+  const [claims, changeRequests, giftCardDeliveries] = await Promise.all([
     listClaimsForOrders(env.STATE_DB, emailHash, sessionIds),
-    listChangeRequestsForOrders(env.STATE_DB, emailHash, sessionIds)
+    listChangeRequestsForOrders(env.STATE_DB, emailHash, sessionIds),
+    listGiftCardDeliveriesForOrders(env.STATE_DB, emailHash, sessionIds)
   ]);
   const claimsBySession = new Map();
   for (const claim of claims) {
@@ -314,10 +316,17 @@ export async function handleOrdersList(request, env, origin, ctx) {
     if (bucket) bucket.push(req);
     else changeRequestsBySession.set(req.sessionId, [req]);
   }
+  const giftCardsBySession = new Map();
+  for (const card of giftCardDeliveries) {
+    const bucket = giftCardsBySession.get(card.sessionId);
+    if (bucket) bucket.push(card);
+    else giftCardsBySession.set(card.sessionId, [card]);
+  }
   const ordersWithClaims = orders.map((order) => ({
     ...order,
     claims: claimsBySession.get(order.sessionId) || [],
-    changeRequests: changeRequestsBySession.get(order.sessionId) || []
+    changeRequests: changeRequestsBySession.get(order.sessionId) || [],
+    giftCardDeliveries: giftCardsBySession.get(order.sessionId) || []
   }));
 
   let loyalty = null;
@@ -358,6 +367,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     loyalty,
     claims,
     changeRequests,
+    giftCardDeliveries,
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };

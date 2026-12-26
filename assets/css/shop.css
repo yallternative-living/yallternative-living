@@ -1,3 +1,42 @@
+/* =============== ALT-POINTS CALLOUT (shop page) =============== */
+.shop-loyalty-callout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 24px 0 0;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+.shop-loyalty-icon {
+  color: var(--whiskey);
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.shop-loyalty-text {
+  margin: 0;
+}
+.shop-loyalty-text strong {
+  color: var(--paper);
+}
+.shop-loyalty-text a {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.shop-loyalty-text a:hover,
+.shop-loyalty-text a:focus-visible {
+  color: var(--paper);
+}
+
 /* =============== SEARCH (shop page) =============== */
 .shop-search {
   position: relative;
@@ -629,6 +668,23 @@ body.shop-sheet-open {
   .shop-mobile-btn {
     padding: 0 12px;
   }
+  /* Reserve the single-line count row before initShopFilterSheet() moves
+     #shopCount into #shopMobileCountSlot so #shopGrid never shifts down. */
+  #shopMobileCountSlot {
+    min-height: 22px;
+  }
+  #shopMobileCountSlot:empty {
+    display: flex;
+  }
+}
+/* Isolate layout/style recalculations without collapsing off-screen geometry
+   (content-visibility: auto on variable-height sections causes overlap blind spots in axe). */
+#shopGrid > .card,
+#gift-sets,
+#custom-box-section,
+#apothecary-quiz-section,
+#shopSocialFeed {
+  contain: layout style;
 }
 @media (max-width: 359px) {
   /* 320px: the row must stay on one line; the labels stay (an icon-only

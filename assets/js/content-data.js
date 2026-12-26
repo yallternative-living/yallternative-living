@@ -70,7 +70,7 @@ window.YL_CONTENT = {
     "enableCountdownTicker": true,
     "enableOrderStatusLookup": true,
     "enableOrderHistory": true,
-    "enableLoyaltyPoints": false,
+    "enableLoyaltyPoints": true,
     "enableEventJsonLd": true,
     "loyaltyPointsName": "Alt-Points",
     "loyaltyPointsSingular": "Alt-Point",

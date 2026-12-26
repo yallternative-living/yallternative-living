@@ -32,7 +32,6 @@
  * Run: node scripts/shop-grid-ux.browser.test.js
  */
 
-/* global window, document, getComputedStyle, location, requestAnimationFrame */
 // (inside page.evaluate callbacks, which run in the browser)
 
 const fs = require("fs");
@@ -466,7 +465,10 @@ async function run() {
         if (a) a.scrollIntoView({ block: "center", behavior: "instant" });
         return a;
       });
-      await sleep(400);
+      /* Blink throttles session-history scroll-offset IPC updates (PageState)
+         on a 1000ms timer after history.replaceState; wait past it before
+         clicking away so Chromium commits the scrolled offset rather than 0. */
+      await sleep(1200);
       const beforeNav = await page.evaluate(() => Math.round(window.scrollY));
       const linkEl = link.asElement();
       check("a product title link is on screen to follow", linkEl !== null);
@@ -1071,44 +1073,43 @@ async function run() {
         };
         cards.forEach((c) => {
           const id = c.getAttribute("data-id");
-          const sel = c.querySelector(".variant-select");
+          const grp = c.querySelector(".variant-pill-group");
           const price = c.querySelector(".card-foot .price");
           const mentions = (c.textContent.match(/\d\+ for \$/g) || []).length;
           if (mentions > 0) {
             out.volumeCards++;
             if (mentions === 1) out.volumeOnce++;
           }
-          if (!sel) return;
+          if (!grp) return;
           if (!c.querySelector(".yl-add-item")) out.pickerOnUnbuyable++;
           out.withPicker++;
           if (!price) {
             out.mismatch.push(id + ": no price");
             return;
           }
-          const base = Number(sel.getAttribute("data-base-price"));
-          const opt = sel.options[sel.selectedIndex];
+          const base = Number(grp.getAttribute("data-base-price"));
+          const radios = Array.from(grp.querySelectorAll('input[type="radio"]'));
+          const opt = grp.querySelector('input[type="radio"]:checked') || radios[0];
           const charged = base + (Number(opt.getAttribute("data-delta")) || 0);
           const shown = money(price.textContent);
           if (/from/i.test(price.textContent)) out.from.push(id);
           if (shown !== null && Math.abs(shown - charged) < 0.005) out.agree++;
           else
             out.mismatch.push(id + ": shows " + price.textContent.trim() + ", charges " + charged);
-          const deltas = Array.from(sel.options).map(
-            (o) => Number(o.getAttribute("data-delta")) || 0
-          );
+          const deltas = radios.map((o) => Number(o.getAttribute("data-delta")) || 0);
           const differ = deltas.some((d) => d !== 0);
-          Array.from(sel.options).forEach((o, i) => {
+          radios.forEach((o, i) => {
             if (o.disabled) return;
-            const labelPrice = money(o.textContent);
+            const pill = o.closest(".pdp-variant-option");
+            const txt = pill ? pill.textContent : "";
+            const labelPrice = money(txt);
             if (differ) {
               out.pricedLabels++;
               if (labelPrice === null || Math.abs(labelPrice - (base + deltas[i])) > 0.005) {
-                out.labelMismatch.push(id + ": " + o.textContent);
+                out.labelMismatch.push(id + ": " + txt);
               }
             } else if (labelPrice !== null && !/\$/.test(o.value)) {
-              out.labelMismatch.push(
-                id + ": priced though all options cost the same: " + o.textContent
-              );
+              out.labelMismatch.push(id + ": priced though all options cost the same: " + txt);
             }
           });
         });
@@ -1147,26 +1148,26 @@ async function run() {
       const priced = await page.evaluate(() => {
         const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
           (c) => {
-            const sel = c.querySelector(".variant-select");
+            const grp = c.querySelector(".variant-pill-group");
             return (
-              sel &&
+              grp &&
               c.querySelector(".yl-add-item") &&
-              Array.from(sel.options).filter(
+              Array.from(grp.querySelectorAll('input[type="radio"]')).filter(
                 (o) => !o.disabled && Number(o.getAttribute("data-delta"))
               ).length > 0
             );
           }
         );
         if (!card) return null;
-        const sel = card.querySelector(".variant-select");
-        const other = Array.from(sel.options).find(
+        const grp = card.querySelector(".variant-pill-group");
+        const other = Array.from(grp.querySelectorAll('input[type="radio"]')).find(
           (o) => !o.disabled && Number(o.getAttribute("data-delta"))
         );
         return {
           id: card.getAttribute("data-id"),
           value: other.value,
           expect:
-            Number(sel.getAttribute("data-base-price")) + Number(other.getAttribute("data-delta"))
+            Number(grp.getAttribute("data-base-price")) + Number(other.getAttribute("data-delta"))
         };
       });
       check("a product whose options differ in price is on sale", priced !== null);
@@ -1176,7 +1177,16 @@ async function run() {
           (s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }),
           cardSel
         );
-        await page.select(cardSel + " .variant-select", priced.value);
+        await page.evaluate(
+          (s, val) => {
+            const r = Array.from(
+              document.querySelectorAll(s + ' .variant-pill-group input[type="radio"]')
+            ).find((el) => el.value === val);
+            if (r) r.click();
+          },
+          cardSel,
+          priced.value
+        );
         await sleep(300);
         const shown = await page.evaluate((s) => {
           const m = /\$(\d+(?:\.\d+)?)/.exec(
@@ -1414,7 +1424,7 @@ async function run() {
             const r = el.getBoundingClientRect();
             return [Math.round(r.width), Math.round(r.height)];
           };
-          Array.from(c.querySelectorAll(".variant-select"))
+          Array.from(c.querySelectorAll(".variant-pill-group .pdp-variant-option"))
             .filter(shown)
             .forEach((el) => out.selects.push(size(el)));
           Array.from(c.querySelectorAll(".card-foot-row .btn:not(.yl-notify-toggle)"))
@@ -1424,7 +1434,9 @@ async function run() {
             .filter(shown)
             .forEach((el) => out.notifies.push(size(el)));
           Array.from(
-            c.querySelectorAll(".variant-select, .card-foot-row .btn, .card-gallery-dot, .wish-btn")
+            c.querySelectorAll(
+              ".variant-pill-group .pdp-variant-option, .card-foot-row .btn, .card-gallery-dot, .wish-btn"
+            )
           )
             .filter(shown)
             .forEach((el) => {

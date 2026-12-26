@@ -2238,7 +2238,16 @@ async function runWorkerCheckoutTests() {
       "...naming the unreleased product"
     );
 
-    const boxFine = await box(["lavender-soak", "frankincense-salve", "last-three-balm"]);
+    const boxFine = await executeCheckout({
+      items: [
+        {
+          id: "custom-box",
+          qty: 1,
+          boxProductIds: ["lavender-soak", "frankincense-salve", "last-three-balm"],
+          bundleVariants: { "frankincense-salve": "2oz" }
+        }
+      ]
+    });
     eq(boxFine.status, 200, "a box of available products still checks out");
     eq(
       boxFine.sessionParams.get("line_items[0][price_data][unit_amount]"),
@@ -2246,11 +2255,8 @@ async function runWorkerCheckoutTests() {
       "...priced from the real product prices less the box discount ($46.99 - 10%)"
     );
 
-    /* A box member sold in sizes records the size on the order (2026-12
-       audit: a box used to carry names only). The salve has ONE size a box
-       may hold -- the one at the base price the box is priced from -- so it
-       needs no pick; a pick of a size at another price is refused, because
-       the box would bill it at the base price. */
+    /* A box member sold in sizes records the size on the order and folds its
+       catalog priceDelta into the box subtotal before the box discount. */
     assert(
       !/[(—]/.test(String(boxFine.sessionParams.get("metadata[custom_box_1]"))) &&
         String(boxFine.sessionParams.get("metadata[custom_box_1]")).split(", ").length === 3,
@@ -2278,16 +2284,31 @@ async function runWorkerCheckoutTests() {
           }
         ]
       });
-    const boxSameSize = await boxPicked({ "frankincense-salve": "2oz" });
-    eq(boxSameSize.status, 200, "a box naming the base-price size checks out");
-    const boxUpgrade = await boxPicked({ "frankincense-salve": "1oz" });
-    eq(boxUpgrade.status, 400, "a box naming a size at another price is refused");
+    const boxMissing = await boxPicked(undefined);
+    eq(boxMissing.status, 400, "a box missing a required size choice is refused");
+    const boxSmaller = await boxPicked({ "frankincense-salve": "1oz" });
+    eq(boxSmaller.status, 200, "a box naming the 1oz (-$6) size checks out");
     eq(
-      boxUpgrade.data.error,
+      boxSmaller.sessionParams.get("line_items[0][price_data][unit_amount]"),
+      "3689",
+      "...applying the 10% box discount to the -$6 adjusted subtotal ($40.99 - 10%)"
+    );
+    eq(
+      boxSmaller.sessionParams.get("metadata[custom_box_1_choices]"),
+      "Frankincense Salve — Size: 1oz",
+      "...and records the 1oz size in metadata"
+    );
+    const boxSoldOutVariant = await boxPicked({ "frankincense-salve": "4oz" });
+    eq(boxSoldOutVariant.status, 400, "a box naming a sold-out size is refused");
+    eq(boxSoldOutVariant.sessionParams, null, "...before Stripe is called");
+    const boxUnknown = await boxPicked({ "frankincense-salve": "8oz" });
+    eq(boxUnknown.status, 400, "a box naming an unknown size is refused");
+    eq(
+      boxUnknown.data.error,
       "That size of the Frankincense Salve can't go in a box.",
       "...saying which member"
     );
-    eq(boxUpgrade.sessionParams, null, "...before Stripe is called");
+    eq(boxUnknown.sessionParams, null, "...before Stripe is called");
     const boxStray = await boxPicked({ "lavender-soak": "Large" });
     eq(boxStray.status, 400, "a pick for a member with no options is a tampered payload");
   }
@@ -2658,7 +2679,8 @@ async function runWorkerCheckoutTests() {
         {
           id: "custom-box",
           qty: 5,
-          boxProductIds: ["lavender-soak", "frankincense-salve", "last-one-salve"]
+          boxProductIds: ["lavender-soak", "frankincense-salve", "last-one-salve"],
+          bundleVariants: { "frankincense-salve": "2oz" }
         }
       ]
     });
@@ -2671,7 +2693,8 @@ async function runWorkerCheckoutTests() {
         {
           id: "custom-box",
           qty: 3,
-          boxProductIds: ["lavender-soak", "frankincense-salve", "last-three-balm"]
+          boxProductIds: ["lavender-soak", "frankincense-salve", "last-three-balm"],
+          bundleVariants: { "frankincense-salve": "2oz" }
         }
       ]
     });
@@ -2685,7 +2708,8 @@ async function runWorkerCheckoutTests() {
         {
           id: "custom-box",
           qty: 1,
-          boxProductIds: ["lavender-soak", "frankincense-salve", "last-one-salve"]
+          boxProductIds: ["lavender-soak", "frankincense-salve", "last-one-salve"],
+          bundleVariants: { "frankincense-salve": "2oz" }
         }
       ]
     });

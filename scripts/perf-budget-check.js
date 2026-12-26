@@ -46,13 +46,16 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
   "assets/js/order-status.js": 5,
+  "assets/js/order-fulfillment.js": 5,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
   "assets/js/faq-filter.js": 2,
   "assets/js/reviews-engine.js": 4,
+  "assets/js/review-form.js": 3.5,
   "assets/js/journal-engine.js": 4,
   "assets/js/product-compare.js": 3.5,
-  "assets/js/workshop-utils.js": 1
+  "assets/js/workshop-utils.js": 1,
+  "assets/js/product-card-utils.js": 1.2
 };
 
 async function measureAsset(rel) {

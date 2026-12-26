@@ -21,6 +21,30 @@
 (function (root) {
   "use strict";
 
+  var sharedUtils =
+    (root && root.YL_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/storefront-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
+  function instagramPermalink(url) {
+    if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
+      return sharedUtils.instagramPermalink(url);
+    }
+    var cleaned = url ? String(url).trim() : "";
+    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
+      cleaned
+    )
+      ? cleaned
+      : "";
+  }
+
   var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
   var FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
@@ -1867,6 +1891,25 @@
   }
 
   /**
+   * Returns true if a string has unmatched or improperly ordered parentheses
+   * (for example, an ingredient blend split across rows at commas).
+   */
+  function hasUnbalancedParentheses(text) {
+    if (typeof text !== "string") return false;
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === "(") {
+        depth += 1;
+      } else if (ch === ")") {
+        depth -= 1;
+        if (depth < 0) return true;
+      }
+    }
+    return depth !== 0;
+  }
+
+  /**
    * Rule 13: Product ingredients required for non-exempt categories, plus
    * format/type validation for ingredients, ingredientsLabel, and ingredientsNote.
    */
@@ -1930,6 +1973,30 @@
             "ingredients",
             "Every item in the Ingredients list must be non-empty text.",
             "Remove any blank rows and enter a valid ingredient name for each item."
+          )
+        );
+      }
+      var unbalancedItems = [];
+      for (var i = 0; i < ingredients.length; i++) {
+        if (typeof ingredients[i] === "string" && hasUnbalancedParentheses(ingredients[i])) {
+          unbalancedItems.push(ingredients[i].trim());
+        }
+      }
+      if (unbalancedItems.length > 0) {
+        issues.push(
+          makeIssue(
+            "product-ingredients-unbalanced-parens",
+            "error",
+            "Ingredients",
+            "ingredients",
+            "Ingredient entries have unbalanced parentheses (" +
+              unbalancedItems
+                .map(function (item) {
+                  return '"' + item + '"';
+                })
+                .join(", ") +
+              ").",
+            "Combine any split parenthetical blend fragments back into a single ingredient row with matching opening and closing parentheses."
           )
         );
       }
@@ -2609,8 +2676,191 @@
   }
 
   /**
+   * Validates the Customer Reviews singleton (assets/data/site-reviews.json).
+   * - Draft productId -> warning (review-draft-product)
+   * - Unknown productId -> error (or warning when liveDataUnavailable) (review-dangling-product)
+   * - Blank productId -> valid whole-shop review (no issues)
+   * - verifiedBuyer === true without orderRef -> non-blocking warning (review-verified-without-order-ref)
+   * - Non-empty date failing ISO_DAY_RE -> error (review-date-format)
+   */
+  function validateReviews(reviewsData, context) {
+    var issues = [];
+    if (!reviewsData || typeof reviewsData !== "object") return issues;
+    var ctx = context || {};
+    var list = Array.isArray(reviewsData)
+      ? reviewsData
+      : Array.isArray(reviewsData.reviews)
+        ? reviewsData.reviews
+        : [];
+
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || typeof r !== "object") continue;
+      var label = r.name || r.id || "#" + (i + 1);
+      var pathPrefix = "reviews." + i;
+
+      if (!isBlankValue(r.productId) && ctx.productsById) {
+        var pid = String(r.productId).trim();
+        if (!ctx.productsById[pid]) {
+          var draftProd = getDraftProduct(ctx, pid);
+          if (draftProd) {
+            var draftLabel = draftProd.name || pid;
+            issues.push(
+              makeIssue(
+                "review-draft-product",
+                "warning",
+                'Review "' + label + '" -> Product',
+                pathPrefix + ".productId",
+                'Review "' +
+                  label +
+                  "\" references '" +
+                  draftLabel +
+                  "' (" +
+                  pid +
+                  "), which is currently saved as a draft.",
+                "The live storefront hides this product link automatically while '" +
+                  draftLabel +
+                  "' is a draft (showing it as a whole-shop review) — keep this selection so it restores automatically when you publish it again."
+              )
+            );
+          } else {
+            issues.push(
+              makeIssue(
+                "review-dangling-product",
+                ctx.liveDataUnavailable ? "warning" : "error",
+                'Review "' + label + '" -> Product',
+                pathPrefix + ".productId",
+                'Review "' +
+                  label +
+                  "\" has productId '" +
+                  pid +
+                  "', which is not a product in products.json.",
+                "Pick an existing product in Product, or leave it blank for a whole-shop review."
+              )
+            );
+          }
+        }
+      }
+
+      if (r.verifiedBuyer === true && isBlankValue(r.orderRef)) {
+        issues.push(
+          makeIssue(
+            "review-verified-without-order-ref",
+            "warning",
+            'Review "' + label + '" -> Verified buyer?',
+            pathPrefix + ".verifiedBuyer",
+            'Review "' +
+              label +
+              '" is marked as a Verified buyer without a Matched order reference.',
+            "Add the matched order reference in Matched order reference (which shows the Verified buyer badge automatically), or turn off Verified buyer? unless confirmed via Etsy or an in-person market."
+          )
+        );
+      }
+
+      if (!isBlankValue(r.date) && (typeof r.date !== "string" || !ISO_DAY_RE.test(r.date))) {
+        issues.push(
+          makeIssue(
+            "review-date-format",
+            "error",
+            'Review "' + label + '" -> Review date',
+            pathPrefix + ".date",
+            'Review "' +
+              label +
+              '" has an invalid Review date ("' +
+              String(r.date) +
+              '"). Expected YYYY-MM-DD format.',
+            "Pick a date using the Review date calendar (YYYY-MM-DD), or clear the field."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 12d: Social Feed Backup URL permalink and productId referential integrity.
+   */
+  function validateSocialFeed(socialFeed, context) {
+    var issues = [];
+    if (!socialFeed || typeof socialFeed !== "object") return issues;
+    var posts = Array.isArray(socialFeed.posts)
+      ? socialFeed.posts
+      : Array.isArray(socialFeed)
+        ? socialFeed
+        : [];
+    var ctx = context || {};
+
+    for (var i = 0; i < posts.length; i++) {
+      var post = posts[i];
+      if (!post || typeof post !== "object") continue;
+      var postLabel = post.id || post.productName || "Social post #" + (i + 1);
+
+      if (!isBlankValue(post.url) && !instagramPermalink(post.url)) {
+        issues.push(
+          makeIssue(
+            "social-feed-invalid-url",
+            "error",
+            "Instagram post link",
+            "posts." + i + ".url",
+            "Social feed post '" +
+              postLabel +
+              "' has an invalid Instagram post link ('" +
+              String(post.url).trim() +
+              "').",
+            "Paste an https://instagram.com /p/, /reel/, or /tv/ post link, or leave the field blank for a product spotlight."
+          )
+        );
+      }
+
+      var pid = typeof post.productId === "string" ? post.productId.trim() : "";
+      if (pid && ctx.productsById && !ctx.productsById[pid]) {
+        var draftProduct = getDraftProduct(ctx, pid);
+        if (draftProduct) {
+          var draftLabel = draftProduct.name || pid;
+          issues.push(
+            makeIssue(
+              "social-feed-draft-product",
+              "warning",
+              "Tagged product",
+              "posts." + i + ".productId",
+              "Social feed post '" +
+                postLabel +
+                "' tags '" +
+                draftLabel +
+                "' (" +
+                pid +
+                "), which is currently saved as a draft.",
+              "The live storefront pauses this product tag automatically while '" +
+                draftLabel +
+                "' is a draft — keep this selection so it restores automatically when you publish it again."
+            )
+          );
+        } else {
+          issues.push(
+            makeIssue(
+              "social-feed-dangling-product",
+              ctx.liveDataUnavailable ? "warning" : "error",
+              "Tagged product",
+              "posts." + i + ".productId",
+              "Social feed post '" +
+                postLabel +
+                "' has productId '" +
+                pid +
+                "', which is not a product in products.json.",
+              "Pick an existing product in Tagged product, or clear the field."
+            )
+          );
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Unified entry-point for Sveltia CMS preSave validation.
-   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz"
+   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
    * @param {Object} data - Plain JS entry data object
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
@@ -2628,6 +2878,10 @@
       issues = validateJournalPost(data, context);
     } else if (target === "quiz") {
       issues = [].concat(validateQuizCopy(data)).concat(validateQuizReferences(data, context));
+    } else if (target === "reviews") {
+      issues = validateReviews(data, context);
+    } else if (target === "socialFeed") {
+      issues = validateSocialFeed(data, context);
     }
 
     var errors = issues.filter(function (item) {
@@ -2673,6 +2927,7 @@
     validateEventDateRanges: validateEventDateRanges,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
+    validateSocialFeed: validateSocialFeed,
     validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,
     validateProductDraftReferences: validateProductDraftReferences,
@@ -2682,6 +2937,7 @@
     validateProduct: validateProduct,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
+    validateReviews: validateReviews,
     validateEntry: validateEntry
   };
 

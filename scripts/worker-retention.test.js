@@ -150,7 +150,8 @@ async function withMocks(fn, options = {}) {
     promoBodies: [],
     sessionBodies: [],
     sessionLookups: [],
-    kit: []
+    kit: [],
+    kitForm: []
   };
   let promoSeq = 0;
   global.fetch = async (url, opts) => {
@@ -225,14 +226,49 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.kit.com")) {
       // `options.kit`: {address: state} Kit knows. Absent from the map = not
       // on the list at all. `options.kitDown`: Kit answers 500.
-      calls.kit.push({ url: u, headers: (opts && opts.headers) || {} });
+      const method = (opts && opts.method) || "GET";
+      calls.kit.push({
+        url: u,
+        method,
+        body: body ? JSON.parse(body) : null,
+        headers: (opts && opts.headers) || {}
+      });
       if (options.kitDown) return { ok: false, status: 500, json: async () => ({}) };
+      if (method === "POST") {
+        const parsed = body ? JSON.parse(body) : {};
+        const addr = String(parsed.email_address || "").toLowerCase();
+        const state = options.kitSubscribeState || "active";
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ subscriber: { id: 42, email_address: addr, state } })
+        };
+      }
       const wanted = new URL(u).searchParams.get("email_address");
       const known = options.kit || {};
       const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
         ? [{ id: 1, email_address: wanted, state: known[wanted] }]
         : [];
       return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
+    }
+    if (u.includes("app.kit.com/forms/")) {
+      const method = (opts && opts.method) || "POST";
+      const params = new URLSearchParams(body);
+      calls.kitForm.push({
+        url: u,
+        method,
+        email: params.get("email_address"),
+        headers: (opts && opts.headers) || {}
+      });
+      if (options.kitDown) return { ok: false, status: 500, json: async () => ({}) };
+      if (options.kitFormError) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ status: "error", errors: ["Invalid email"] })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ status: "success" }) };
     }
     if (u.includes("api.resend.com")) {
       calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
@@ -1247,6 +1283,8 @@ async function testRoutes() {
   const state = await import("../workers/state/retention.js");
   const {
     handleBirthdayClub,
+    NEWSLETTER_SIGNUP_RATE_LIMIT,
+    NEWSLETTER_SIGNED_UP_MESSAGE,
     WELCOME_EMAILED_MESSAGE,
     WELCOME_CODE_EMAIL_RATE_LIMIT,
     BIRTHDAY_SAVED_MESSAGE
@@ -1524,6 +1562,362 @@ async function testRoutes() {
     );
     eq(calls.promoBodies.length, 0, "nothing is minted");
   });
+
+  // --- /api/newsletter-signup + signed-token /api/welcome-code -----------
+  const signupEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    KIT_FORM_ID: "9867317"
+  });
+  let claimTokenFromEmail = "";
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", {
+        email_address: "FirstTime@Example.com",
+        footer_website: ""
+      }),
+      signupEnv,
+      noCtx
+    );
+    const body = await res.json();
+    eq(res.status, 200, "newsletter-signup accepts a new subscriber");
+    eq(
+      body,
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "newsletter-signup returns the neutral confirmation message with no code"
+    );
+    assert(!JSON.stringify(body).includes("MINTED1"), "promo code is never in signup response");
+    eq(calls.kit.length, 2, "Kit subscribes the address and attaches it to KIT_FORM_ID");
+    eq(calls.kit[0].method, "POST", "Kit subscriber call uses POST");
+    assert(calls.kit[0].url.endsWith("/subscribers"), "posts to Kit v4 /subscribers");
+    assert(
+      calls.kit[1].url.endsWith("/forms/9867317/subscribers"),
+      "posts to Kit v4 /forms/:id/subscribers when KIT_FORM_ID is set"
+    );
+    eq(calls.promoBodies.length, 1, "mints one single-use Stripe Promotion Code");
+    eq(calls.resend.length, 1, "sends one welcome email");
+    const html = calls.resend[0].message.html;
+    const text = calls.resend[0].message.text;
+    assert(html.includes("MINTED1"), "welcome email HTML includes the minted code");
+    assert(text.includes("MINTED1"), "welcome email text includes the minted code");
+    const linkMatch = /welcome\.html\?t=([A-Za-z0-9._%-]+)/.exec(html);
+    assert(linkMatch !== null, "welcome email includes a signed welcome.html?t=<token> link");
+    claimTokenFromEmail = linkMatch ? decodeURIComponent(linkMatch[1]) : "";
+    assert(
+      text.includes("welcome.html?t="),
+      "plain-text welcome email also includes the signed claim link"
+    );
+
+    // Exchange the signed token on POST /api/welcome-code -> returns the code!
+    const claimed = await worker.fetch(
+      post("/api/welcome-code", { token: claimTokenFromEmail }),
+      signupEnv,
+      noCtx
+    );
+    const claimedBody = await claimed.json();
+    eq(claimed.status, 200, "valid signed token claims the welcome code with 200");
+    eq(claimedBody.configured, true, "token claim reports configured: true");
+    eq(claimedBody.code, "MINTED1", "token claim returns the stored promo code");
+
+    // Tampered token -> 403, no code revealed
+    const tampered = await worker.fetch(
+      post("/api/welcome-code", { token: `${claimTokenFromEmail}x` }),
+      signupEnv,
+      noCtx
+    );
+    const tamperedBody = await tampered.json();
+    eq(tampered.status, 403, "tampered token is rejected with 403");
+    assert(!("code" in tamperedBody), "tampered token reveals no promo code");
+
+    // Wrong-purpose token (e.g. a points token) -> 403, no code revealed
+    const pointsToken = await signToken(SIGNING_SECRET, {
+      email: "firsttime@example.com",
+      purpose: "points"
+    });
+    const wrongPurpose = await worker.fetch(
+      post("/api/welcome-code", { token: pointsToken.token }),
+      signupEnv,
+      noCtx
+    );
+    eq(wrongPurpose.status, 403, "wrong-purpose token is rejected with 403");
+    assert(!("code" in (await wrongPurpose.json())), "wrong-purpose token reveals no code");
+
+    // Unconfigured STRIPE_WELCOME_COUPON_ID with a token -> configured: false
+    const unconfTokenRes = await worker.fetch(
+      post("/api/welcome-code", { token: claimTokenFromEmail }),
+      unconfigured,
+      noCtx
+    );
+    eq(
+      (await unconfTokenRes.json()).configured,
+      false,
+      "token claim still reports configured: false when STRIPE_WELCOME_COUPON_ID is unset"
+    );
+
+    // Repeat signup reuses existing code (idempotent) and returns identical neutral message
+    const repeat = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "firsttime+alias@example.com" }),
+      signupEnv,
+      noCtx
+    );
+    eq(
+      await repeat.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "repeat signup returns the exact same neutral message"
+    );
+    eq(calls.promoBodies.length, 1, "repeat signup does not mint a second code");
+    eq(calls.resend.length, 2, "repeat signup re-emails the existing code");
+  });
+
+  // Plain HTML form POST progressive enhancement on /api/newsletter-signup
+  const formSignupEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async (calls) => {
+    const formReq = new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Forwarded-For": freshIp()
+      },
+      body: new URLSearchParams({ email_address: "nojs@example.com", footer_website: "" })
+    });
+    const res = await worker.fetch(formReq, formSignupEnv, noCtx);
+    eq(res.status, 200, "plain-HTML form signup returns 200");
+    assert(
+      (res.headers.get("Content-Type") || "").includes("text/html"),
+      "plain-HTML form signup answers with an HTML confirmation page"
+    );
+    eq(calls.promoBodies.length, 1, "plain-HTML form signup still mints a welcome code");
+    eq(calls.resend.length, 1, "plain-HTML form signup still sends the welcome email");
+  });
+
+  // Returning customer on /api/newsletter-signup -> neutral 200, no code minted or emailed
+  const returningSignupEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await recordOrderRow(returningSignupEnv.STATE_DB, {
+    sessionId: "cs_prior_newsletter",
+    email: "Returning@Example.com",
+    amountTotal: 2500,
+    items: []
+  });
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "returning@example.com" }),
+      returningSignupEnv,
+      noCtx
+    );
+    eq(res.status, 200, "returning customer signup answers 200");
+    eq(
+      await res.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "returning customer receives the exact same neutral confirmation"
+    );
+    eq(calls.kit.length, 1, "returning customer is still subscribed in Kit");
+    eq(calls.promoBodies.length, 0, "no welcome code is minted for a returning customer");
+    eq(calls.resend.length, 0, "no welcome email is sent to a returning customer");
+  });
+
+  // Honeypot rejection + IP rate limit on /api/newsletter-signup
+  const abuseEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+  await withMocks(async (calls) => {
+    const bot = await worker.fetch(
+      post("/api/newsletter-signup", {
+        email_address: "bot@example.com",
+        footer_website: "https://spam.invalid"
+      }),
+      abuseEnv,
+      noCtx
+    );
+    eq(bot.status, 400, "non-empty footer_website honeypot is rejected with 400");
+    eq(
+      calls.kit.length + calls.promoBodies.length + calls.resend.length,
+      0,
+      "honeypot calls nothing"
+    );
+
+    const sameIp = freshIp();
+    let lastStatus = 200;
+    for (let i = 0; i < NEWSLETTER_SIGNUP_RATE_LIMIT.limit + 1; i++) {
+      const r = await worker.fetch(
+        post(
+          "/api/newsletter-signup",
+          { email_address: `ip${i}@example.com` },
+          { "X-Forwarded-For": sameIp }
+        ),
+        abuseEnv,
+        noCtx
+      );
+      lastStatus = r.status;
+    }
+    eq(lastStatus, 429, "IP rate limit blocks excessive newsletter signups with 429");
+  });
+
+  // Kit double opt-in deferral + authenticated /api/kit-webhook
+  const doubleOptInEnv = await makeEnv({
+    KIT_API_KEY: "kit_test_key",
+    KIT_DOUBLE_OPT_IN: "true",
+    KIT_WEBHOOK_SECRET: "kit_webhook_secret_for_tests_32chars_long"
+  });
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "doubleopt@example.com" }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(res.status, 200, "double opt-in signup still returns neutral 200");
+      eq(calls.kit.length, 1, "subscribes address in Kit");
+      eq(calls.promoBodies.length, 0, "does NOT mint welcome code before confirmation");
+      eq(calls.resend.length, 0, "does NOT email welcome code before confirmation");
+
+      // Unconfigured webhook returns 404
+      const noSecretEnv = await makeEnv();
+      const unconfHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, { method: "POST", body: "{}" }),
+        noSecretEnv,
+        noCtx
+      );
+      eq(unconfHook.status, 404, "/api/kit-webhook answers 404 when KIT_WEBHOOK_SECRET is unset");
+
+      // Bad signature returns 401
+      const badHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Kit-Signature": "deadbeef" },
+          body: JSON.stringify({
+            event: "subscriber.subscriber_activate",
+            subscriber: { email_address: "doubleopt@example.com" }
+          })
+        }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(badHook.status, 401, "/api/kit-webhook rejects invalid signatures with 401");
+
+      // Valid HMAC-SHA256 signature on subscriber.subscriber_activate mints + emails welcome code
+      const { bytesToHex, hmacSha256 } = await import("../workers/state/crypto.js");
+      const webhookPayload = JSON.stringify({
+        event: "subscriber.subscriber_activate",
+        subscriber: { email_address: "doubleopt@example.com", state: "active" }
+      });
+      const sig = bytesToHex(await hmacSha256(doubleOptInEnv.KIT_WEBHOOK_SECRET, webhookPayload));
+      const goodHook = await worker.fetch(
+        new Request(`${SITE}/api/kit-webhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Kit-Signature": sig },
+          body: webhookPayload
+        }),
+        doubleOptInEnv,
+        noCtx
+      );
+      eq(goodHook.status, 200, "authenticated subscriber.subscriber_activate webhook answers 200");
+      eq(calls.promoBodies.length, 1, "webhook mints the welcome code on activation");
+      eq(calls.resend.length, 1, "webhook emails the welcome code + signed link");
+      assert(
+        calls.resend[0].message.html.includes("welcome.html?t="),
+        "webhook welcome email includes the signed claim link"
+      );
+    },
+    { kitSubscribeState: "inactive" }
+  );
+
+  // Public Kit form fallback when KIT_API_KEY is unset and KIT_FORM_ID is set
+  const fallbackEnv = await makeEnv({ KIT_FORM_ID: "9867317" });
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "fallback@example.com" }),
+      fallbackEnv,
+      noCtx
+    );
+    eq(
+      res.status,
+      200,
+      "newsletter-signup succeeds via public Kit form fallback when KIT_API_KEY is unset"
+    );
+    eq(
+      await res.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "fallback signup returns the same neutral confirmation"
+    );
+    eq(calls.kit.length, 0, "does not call Kit v4 API without KIT_API_KEY");
+    eq(calls.kitForm.length, 1, "posts to Kit public form endpoint when KIT_FORM_ID is set");
+    eq(
+      calls.kitForm[0].url,
+      "https://app.kit.com/forms/9867317/subscriptions",
+      "uses the configured KIT_FORM_ID public subscriptions URL"
+    );
+    eq(
+      calls.kitForm[0].email,
+      "fallback@example.com",
+      "passes normalized email_address to Kit form"
+    );
+    eq(calls.promoBodies.length, 1, "still mints welcome code after public form fallback succeeds");
+    eq(calls.resend.length, 1, "still emails welcome code + signed claim link");
+  });
+
+  // Public Kit form fallback fails closed when Kit returns an error body or 500
+  const fallbackErrEnv = await makeEnv({ KIT_FORM_ID: "9867317" });
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "badform@example.com" }),
+        fallbackErrEnv,
+        noCtx
+      );
+      eq(res.status, 503, "public Kit form JSON error returns 503");
+      eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit form rejects signup");
+      eq(calls.resend.length, 0, "does not email welcome code when Kit form rejects signup");
+    },
+    { kitFormError: true }
+  );
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "downform@example.com" }),
+        fallbackErrEnv,
+        noCtx
+      );
+      eq(res.status, 503, "public Kit form 500 outage returns 503");
+      eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit form is down");
+      eq(calls.resend.length, 0, "does not email welcome code when Kit form is down");
+    },
+    { kitDown: true }
+  );
+
+  // Neither KIT_API_KEY nor KIT_FORM_ID configured -> fail closed with 503 (never silently drop signup)
+  const unconfiguredKitSignupEnv = await makeEnv();
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "unconfigured@example.com" }),
+      unconfiguredKitSignupEnv,
+      noCtx
+    );
+    eq(
+      res.status,
+      503,
+      "newsletter-signup fails closed with 503 when neither KIT_API_KEY nor KIT_FORM_ID is set"
+    );
+    eq(calls.kit.length + calls.kitForm.length, 0, "makes no Kit requests when unconfigured");
+    eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit is unconfigured");
+    eq(calls.resend.length, 0, "does not email welcome code when Kit is unconfigured");
+  });
+
+  // workers/wrangler.toml KIT_FORM_ID stays in sync with assets/data/content.json site.kitFormAction
+  const wranglerToml = fs.readFileSync(path.join(ROOT, "workers", "wrangler.toml"), "utf8");
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets", "data", "content.json"), "utf8")
+  );
+  const wranglerKitFormMatch = /^KIT_FORM_ID\s*=\s*"([^"]+)"/m.exec(wranglerToml);
+  const contentKitFormMatch = /\/forms\/([^/]+)\/subscriptions/.exec(
+    String((contentJson.site && contentJson.site.kitFormAction) || "")
+  );
+  assert(
+    wranglerKitFormMatch !== null && contentKitFormMatch !== null,
+    "KIT_FORM_ID is configured in workers/wrangler.toml and site.kitFormAction in content.json"
+  );
+  eq(
+    wranglerKitFormMatch && wranglerKitFormMatch[1],
+    contentKitFormMatch && contentKitFormMatch[1],
+    "workers/wrangler.toml KIT_FORM_ID matches site.kitFormAction form ID"
+  );
 
   // --- /api/unsubscribe --------------------------------------------------
   const unsubEnv = await makeEnv();
@@ -2694,10 +3088,10 @@ async function testFrontEnd() {
   assert(!/app\.kit\.com/.test(formHtml), "no Kit endpoint is left on the birthday form");
   assert(!/name="[^"]*year[^"]*"/i.test(formHtml), "the form has no year field -- MM/DD only");
   assert(/name="website_hp"/.test(formHtml), "it carries the same honeypot the restock form uses");
-  // The FOOTER Kit form is not ours and must be untouched.
+  // The footer newsletter form now proxies through the first-party Worker.
   assert(
-    /class="footer-signup-form"[^>]*action="https:\/\/app\.kit\.com/.test(thankYouHtml),
-    "the footer newsletter form still posts to Kit, unchanged"
+    /class="footer-signup-form"[^>]*action="\/api\/newsletter-signup"/.test(thankYouHtml),
+    "the footer newsletter form posts to the first-party /api/newsletter-signup proxy"
   );
 
   const welcomeHtml = fs.readFileSync(path.join(ROOT, "welcome.html"), "utf8");
@@ -3733,8 +4127,513 @@ async function testReplenishmentFlow() {
 }
 
 /* ==========================================================================
+   14. Topic-based email preference center & scoped suppression
+   ========================================================================== */
+
+async function testTopicPreferenceCenter() {
+  console.log("\n14. Topic-based email preference center & scoped suppression");
+  const state = await import("../workers/state/retention.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const orders = await import("../workers/routes/orders.js");
+  const ordersState = await import("../workers/state/orders.js");
+  const worker = (await import("../workers/checkout.js")).default;
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+
+  // --- state layer: 4 topics, selective opt-out, per-topic re-opt-in, bounce precedence ---
+  eq(
+    state.EMAIL_TOPICS,
+    ["lifecycle", "restock", "market", "birthday"],
+    "four distinct email topics are defined"
+  );
+  eq(
+    (await state.getEmailPreferences(db, "fresh@example.com")).topics,
+    { lifecycle: true, restock: true, market: true, birthday: true },
+    "new address defaults to subscribed on all four topics"
+  );
+
+  // Opt out of lifecycle only; restock, market, birthday remain enabled.
+  await state.setEmailPreferences(db, "selective@example.com", {
+    lifecycle: false,
+    restock: true,
+    market: true,
+    birthday: true
+  });
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "lifecycle"),
+    true,
+    "lifecycle is suppressed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "restock"),
+    false,
+    "restock stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "market"),
+    false,
+    "market stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "birthday"),
+    false,
+    "birthday stays allowed"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com"),
+    false,
+    "not globally suppressed when topics remain on"
+  );
+
+  // Global opt-out suppresses all four topics, then re-enabling one topic leaves the other three off.
+  await state.suppressEmail(db, "global@example.com", "unsubscribe");
+  for (const t of state.EMAIL_TOPICS) {
+    eq(await state.isSuppressed(db, "global@example.com", t), true, `global opt-out blocks ${t}`);
+  }
+  await state.enableEmailTopic(db, "global@example.com", "restock");
+  eq(
+    await state.isSuppressed(db, "global@example.com", "restock"),
+    false,
+    "enableEmailTopic re-enables restock"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "lifecycle"),
+    true,
+    "lifecycle remains opted out"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "market"),
+    true,
+    "market remains opted out"
+  );
+  eq(
+    await state.isSuppressed(db, "global@example.com", "birthday"),
+    true,
+    "birthday remains opted out"
+  );
+
+  // Hard bounce outranks everything and cannot be re-enabled by topic toggles or signups.
+  await state.suppressEmail(db, "bounced@example.com", "bounce");
+  const bounceSet = await state.setEmailPreferences(db, "bounced@example.com", {
+    lifecycle: true,
+    restock: true,
+    market: true,
+    birthday: true
+  });
+  eq(bounceSet.bounced, true, "setEmailPreferences reports bounced");
+  eq(bounceSet.updated, false, "setEmailPreferences does not modify hard-bounced rows");
+  const bounceEnable = await state.enableEmailTopic(db, "bounced@example.com", "birthday");
+  eq(bounceEnable.enabled, false, "enableEmailTopic refuses hard-bounced address");
+  eq(
+    await state.suppressionReason(db, "bounced@example.com"),
+    "bounce",
+    "hard-bounce reason preserved"
+  );
+  for (const t of state.EMAIL_TOPICS) {
+    eq(await state.isSuppressed(db, "bounced@example.com", t), true, `hard bounce blocks ${t}`);
+  }
+
+  // --- sendMarketingEmail requires a valid topic and gates on it ---
+  await withMocks(async (calls) => {
+    let threwMissing = false;
+    try {
+      await emails.sendMarketingEmail(env, db, {
+        to: "fresh@example.com",
+        subject: "Test",
+        html: "<p>Hi</p>",
+        text: "Hi",
+        idempotencyKey: "missing-topic-1"
+      });
+    } catch (err) {
+      threwMissing = err instanceof TypeError;
+    }
+    eq(threwMissing, true, "sendMarketingEmail throws TypeError when topic is missing");
+
+    let threwInvalid = false;
+    try {
+      await emails.sendMarketingEmail(env, db, {
+        to: "fresh@example.com",
+        topic: "unknown-topic",
+        subject: "Test",
+        html: "<p>Hi</p>",
+        text: "Hi",
+        idempotencyKey: "bad-topic-1"
+      });
+    } catch (err) {
+      threwInvalid = err instanceof TypeError;
+    }
+    eq(threwInvalid, true, "sendMarketingEmail throws TypeError when topic is invalid");
+
+    const skippedLifecycle = await emails.sendMarketingEmail(env, db, {
+      to: "selective@example.com",
+      topic: "lifecycle",
+      subject: "Lifecycle",
+      html: "<p>Lifecycle</p>",
+      text: "Lifecycle",
+      idempotencyKey: "sel-lifecycle-1"
+    });
+    eq(skippedLifecycle.skipped, true, "sendMarketingEmail skips opted-out topic");
+    eq(skippedLifecycle.reason, "suppressed", "skip reason is suppressed");
+
+    const sentRestock = await emails.sendMarketingEmail(env, db, {
+      to: "selective@example.com",
+      topic: "restock",
+      subject: "Restock",
+      html: "<p>Restock</p>",
+      text: "Restock",
+      idempotencyKey: "sel-restock-1"
+    });
+    eq(sentRestock.ok, true, "sendMarketingEmail sends when requested topic is allowed");
+    eq(calls.resend.length, 1, "exactly one email left Resend");
+
+    const skippedBounce = await emails.sendMarketingEmail(env, db, {
+      to: "bounced@example.com",
+      topic: "restock",
+      subject: "Restock",
+      html: "<p>Restock</p>",
+      text: "Restock",
+      idempotencyKey: "bounce-restock-1"
+    });
+    eq(skippedBounce.skipped, true, "sendMarketingEmail skips hard-bounced address");
+  });
+
+  // --- GET /api/unsubscribe?t=<token>: preference center HTML, saved state, strict CSP, no JS ---
+  const prefEmail = "shopper-prefs@example.com";
+  const prefToken = await state.unsubscribeToken(SIGNING_SECRET, prefEmail);
+  await state.rememberContact(db, await state.unsubscribeId(SIGNING_SECRET, prefEmail), prefEmail);
+  await state.setEmailPreferences(db, prefEmail, {
+    lifecycle: false,
+    restock: true,
+    market: false,
+    birthday: true
+  });
+
+  await withMocks(async () => {
+    const getRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    eq(getRes.status, 200, "GET /api/unsubscribe with valid token returns 200");
+    const csp = getRes.headers.get("Content-Security-Policy") || "";
+    assert(csp.includes("default-src 'none'"), "strict CSP default-src 'none' preserved");
+    assert(csp.includes("form-action 'self'"), "strict CSP form-action 'self' preserved");
+    const html = await getRes.text();
+    assert(!/<script\b/i.test(html), "preference page contains no JavaScript");
+    assert(!html.includes(prefEmail), "preference page never leaks raw email address");
+    assert(
+      html.includes('name="topics" value="lifecycle"') &&
+        !html.includes('value="lifecycle" checked'),
+      "lifecycle checkbox renders unchecked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="restock" checked'),
+      "restock checkbox renders checked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="market"') && !html.includes('value="market" checked'),
+      "market checkbox renders unchecked to match saved state"
+    );
+    assert(
+      html.includes('name="topics" value="birthday" checked'),
+      "birthday checkbox renders checked to match saved state"
+    );
+    assert(html.includes('name="action" value="save"'), "Save preferences submit button present");
+    assert(
+      html.includes('name="action" value="unsubscribe_all"'),
+      "Global unsubscribe submit button present"
+    );
+
+    // POST action=save updates selected topics without JS
+    const saveRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock&topics=market"
+      }),
+      env,
+      noCtx
+    );
+    eq(saveRes.status, 200, "POST /api/unsubscribe action=save returns 200");
+    const saveHtml = await saveRes.text();
+    assert(
+      saveHtml.includes("Preferences saved"),
+      "HTML confirmation acknowledges saved preferences"
+    );
+    eq(
+      (await state.getEmailPreferences(db, prefEmail)).topics,
+      { lifecycle: false, restock: true, market: true, birthday: false },
+      "D1 reflects newly saved topic selections"
+    );
+
+    // Next GET reflects updated checkboxes
+    const getAfter = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, { method: "GET" }),
+      env,
+      noCtx
+    );
+    const htmlAfter = await getAfter.text();
+    assert(htmlAfter.includes('value="market" checked'), "re-fetched page reflects market checked");
+    assert(
+      !htmlAfter.includes('value="birthday" checked'),
+      "re-fetched page reflects birthday unchecked"
+    );
+
+    // POST action=unsubscribe_all suppresses all four topics even if checkboxes were checked
+    const unsubAllRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=unsubscribe_all&topics=restock&topics=market"
+      }),
+      env,
+      noCtx
+    );
+    eq(unsubAllRes.status, 200, "POST action=unsubscribe_all returns 200");
+    for (const t of state.EMAIL_TOPICS) {
+      eq(await state.isSuppressed(db, prefEmail, t), true, `unsubscribe_all blocks ${t}`);
+    }
+
+    // Re-enable one topic via save, then verify RFC 8058 One-Click still suppresses all four
+    await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=restock"
+      }),
+      env,
+      noCtx
+    );
+    eq(await state.isSuppressed(db, prefEmail, "restock"), false, "restock re-enabled via save");
+
+    const oneClickRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(prefToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "List-Unsubscribe=One-Click"
+      }),
+      env,
+      noCtx
+    );
+    eq(oneClickRes.status, 200, "RFC 8058 one-click returns 200");
+    for (const t of state.EMAIL_TOPICS) {
+      eq(await state.isSuppressed(db, prefEmail, t), true, `RFC 8058 one-click blocks ${t}`);
+    }
+
+    // Hard-bounced address posting preference update via /api/unsubscribe does NOT clear bounce
+    const bounceToken = await state.unsubscribeToken(SIGNING_SECRET, "bounced@example.com");
+    await state.rememberContact(
+      db,
+      await state.unsubscribeId(SIGNING_SECRET, "bounced@example.com"),
+      "bounced@example.com"
+    );
+    const bouncePost = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(bounceToken)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Forwarded-For": freshIp()
+        },
+        body: "action=save&topics=lifecycle&topics=restock&topics=market&topics=birthday"
+      }),
+      env,
+      noCtx
+    );
+    eq(bouncePost.status, 200, "hard-bounced preference POST still responds 200");
+    eq(
+      await state.suppressionReason(db, "bounced@example.com"),
+      "bounce",
+      "hard-bounce row in email_suppression is untouched by preference POST"
+    );
+    for (const t of state.EMAIL_TOPICS) {
+      eq(
+        await state.isSuppressed(db, "bounced@example.com", t),
+        true,
+        `hard bounce still blocks ${t}`
+      );
+    }
+  });
+
+  // --- Birthday club signup re-enables only birthday for non-bounced, blocks bounced, anti-enumeration ---
+  const bdayEnv = await makeEnv();
+  const bdayDb = bdayEnv.STATE_DB;
+  const morning = Date.UTC(2026, 5, 14, 14, 0, 0);
+  await state.suppressEmail(bdayDb, "returning-bday@example.com", "unsubscribe", morning - 5000);
+  await state.suppressEmail(bdayDb, "bounced-bday@example.com", "bounce", morning - 5000);
+  // Seed an order for bounced-bday so we can also verify transactional order-link stays blocked
+  const bouncedHash = await state.hashEmail("bounced-bday@example.com");
+  await ordersState.recordOrderRow(bdayDb, {
+    sessionId: "cs_bounced_order",
+    email: "bounced-bday@example.com",
+    paymentIntent: "pi_bounced",
+    created: morning - 10000,
+    amountTotal: 2500,
+    currency: "usd",
+    status: "paid",
+    lineItems: [
+      {
+        kind: "product",
+        productId: "sleep-salve",
+        name: "Sleep Salve",
+        quantity: 1,
+        unitAmount: 2500
+      }
+    ]
+  });
+
+  await withMocks(async (calls) => {
+    const resNormal = await worker.fetch(
+      post("/api/birthday-club", { email: "returning-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyNormal = await resNormal.json();
+    const resBounced = await worker.fetch(
+      post("/api/birthday-club", { email: "bounced-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyBounced = await resBounced.json();
+    eq(resNormal.status, 200, "previously unsubscribed birthday signup returns 200");
+    eq(resBounced.status, 200, "hard-bounced birthday signup returns 200 (anti-enumeration)");
+    eq(
+      bodyNormal,
+      bodyBounced,
+      "birthday signup response is identical for unsubscribed and hard-bounced addresses"
+    );
+
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "birthday"),
+      false,
+      "birthday re-enabled"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "lifecycle"),
+      true,
+      "lifecycle stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "restock"),
+      true,
+      "restock stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "returning-bday@example.com", "market"),
+      true,
+      "market stays off"
+    );
+    eq(
+      await state.isSuppressed(bdayDb, "bounced-bday@example.com", "birthday"),
+      true,
+      "hard-bounced stays blocked"
+    );
+
+    // Scheduled birthday run mints + drains ONLY for returning-bday, never bounced-bday
+    const bdayRun = await emails.runBirthdayClub(bdayEnv, noCtx, morning);
+    eq(bdayRun.queued, 1, "runBirthdayClub queues birthday reward for re-opted-in member only");
+    const drained = await emails.drainEmailQueue(bdayEnv, noCtx, morning + 1000, 10);
+    eq(drained.sent, 1, "birthday reward email is delivered");
+    eq(
+      calls.resend.map((c) => c.message.to),
+      ["returning-bday@example.com"],
+      "only the non-bounced re-opted-in member receives the birthday reward"
+    );
+
+    // Transactional order link remains blocked for hard-bounced address
+    const orderLinkOutcome = await orders.sendOrderLink(
+      bdayEnv,
+      "bounced-bday@example.com",
+      bouncedHash,
+      morning
+    );
+    eq(
+      orderLinkOutcome,
+      { sent: false, reason: "suppressed" },
+      "hard-bounced address remains blocked for transactional order-history links"
+    );
+  });
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
+
+async function testRedTeamSuppressionAndLoyalty() {
+  console.log("\n15. Red-team: Gmail canonical suppression, manual lock, and payOutLoyalty guard");
+  const retention = await import("../workers/state/retention.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const loyalty = await import("../workers/state/loyalty.js");
+  const env = await makeEnv({ STRIPE_LOYALTY_COUPON_ID: "coupon_loyalty_test" });
+  const now = Date.now();
+
+  // Dotted Gmail + +tag unsubscribe blocks canonical birthday email address
+  await retention.suppressEmail(env.STATE_DB, "jane.doe+shop@gmail.com", "unsubscribe", now);
+  eq(
+    await retention.isSuppressed(env.STATE_DB, "janedoe@gmail.com", "birthday"),
+    true,
+    "canonical Gmail address is suppressed when dotted/+tag alias unsubscribes"
+  );
+
+  // manual suppression is non-overridable like bounce
+  await retention.suppressEmail(env.STATE_DB, "manual-lock@example.com", "manual", now);
+  const manualSet = await retention.setEmailPreferences(
+    env.STATE_DB,
+    "manual-lock@example.com",
+    { lifecycle: true, restock: true, market: true, birthday: true },
+    now
+  );
+  eq(manualSet.updated, false, "setEmailPreferences cannot override manual suppression");
+  const manualEnable = await retention.enableEmailTopic(
+    env.STATE_DB,
+    "manual-lock@example.com",
+    "restock",
+    now
+  );
+  eq(manualEnable.enabled, false, "enableEmailTopic cannot override manual suppression");
+
+  // payOutLoyalty refuses to debit Alt-Points when lifecycle topic is suppressed
+  await loyalty.credit(env.STATE_DB, {
+    email: "no-lifecycle@example.com",
+    orderId: "cs_pts_seed",
+    points: 120
+  });
+  await retention.setEmailPreferences(
+    env.STATE_DB,
+    "no-lifecycle@example.com",
+    { lifecycle: false, restock: true, market: false, birthday: false },
+    now
+  );
+  const payout = await emails.payOutLoyalty(
+    env,
+    env.STATE_DB,
+    { email: "no-lifecycle@example.com", orderId: "cs_pts_payout" },
+    now
+  );
+  eq(
+    payout,
+    { paid: false, reason: "suppressed" },
+    "payOutLoyalty skips lifecycle-suppressed user"
+  );
+  eq(
+    await loyalty.balance(env.STATE_DB, "no-lifecycle@example.com"),
+    120,
+    "lifecycle-suppressed user retains full Alt-Points balance"
+  );
+}
 
 (async () => {
   await testRetentionState();
@@ -3750,6 +4649,8 @@ async function testReplenishmentFlow() {
   await testShipNotice();
   await testUsageGuideControls();
   await testReplenishmentFlow();
+  await testTopicPreferenceCenter();
+  await testRedTeamSuppressionAndLoyalty();
   testConfig();
   await testFrontEnd();
 

@@ -23,17 +23,18 @@
  * -- if you change one, change the other.
  *
  * THE REMINDER IS A MARKETING SEND
- * It goes through `sendMarketingEmail`, like every other one, so it is checked
- * against `email_suppression` at send time and carries `List-Unsubscribe` +
- * `List-Unsubscribe-Post` (RFC 8058) and the visible opt-out line. There is no
- * separate unsubscribe list for market alerts: one opt-out stops everything.
+ * It goes through `sendMarketingEmail` with topic `"market"`, so it is checked
+ * against hard bounces and the `"market"` topic preference at send time and
+ * carries `List-Unsubscribe` + `List-Unsubscribe-Post` (RFC 8058) and the
+ * visible preference-center / opt-out line. A fresh signup here re-enables
+ * only `"market"` for non-bounced addresses without altering other topics.
  */
 
 import { clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
-import { hashEmail, normalizeEmail } from "../state/retention.js";
+import { enableEmailTopic, hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
 import { emailP, renderEmailButton, renderEmailShell } from "./email-shell.js";
@@ -173,6 +174,7 @@ export async function handleMarketAlerts(request, env, origin) {
     )
       .bind(email, Date.now(), CONSENT_TEXT)
       .run();
+    await enableEmailTopic(env.STATE_DB, email, "market");
   } catch (err) {
     // The SQLite message, never the address.
     console.error("market-alerts: could not store the signup:", err && err.message);
@@ -367,6 +369,7 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
         try {
           outcome = await sendMarketingEmail(env, db, {
             to: row.email,
+            topic: "market",
             subject: message.subject,
             html: message.html,
             text: message.text,
