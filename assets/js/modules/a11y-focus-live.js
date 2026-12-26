@@ -283,12 +283,11 @@
     if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
       return false;
     }
-    var focusables = Array.prototype.filter.call(
+    var focusables = Array.from(
       container.querySelectorAll(
         'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      ),
-      isFocusable
-    );
+      )
+    ).filter(isFocusable);
     if (!focusables.length) return false;
     var first = focusables[0];
     var last = focusables[focusables.length - 1];

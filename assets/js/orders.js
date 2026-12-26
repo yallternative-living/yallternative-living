@@ -1121,7 +1121,7 @@
     photoInput.addEventListener("change", function () {
       if (!activeClaimState) return;
       clearClaimError(errorBox);
-      var incoming = photoInput.files ? Array.prototype.slice.call(photoInput.files) : [];
+      var incoming = photoInput.files ? Array.from(photoInput.files) : [];
       var combined = activeClaimState.files.concat(incoming);
       var checkErr = validateClaimPhotos(combined, "exchange");
       if (checkErr) {

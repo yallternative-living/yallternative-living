@@ -35,6 +35,7 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { emitWorkflowError } = require("./lib/gh-annotations.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -325,11 +326,42 @@ async function run() {
   if (failed > 0) {
     console.error("\nFAILURES:");
     errors.forEach((e) => console.error(e));
+    const affectedPages = Array.from(
+      new Set(
+        clipped
+          .concat(orphans.length > ORPHAN_BUDGET ? orphans : [])
+          .map((item) => String(item.page || "").replace(/^\/+/, ""))
+          .filter(Boolean)
+      )
+    ).slice(0, 3);
+    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+    const parts = [];
+    if (clipped.length > 0) {
+      const firstClip = clipped[0];
+      parts.push(
+        `${clipped.length} clipped text item(s), e.g. ${String(firstClip.page).replace(/^\/+/, "")} @${firstClip.viewport}px ("${firstClip.text}")`
+      );
+    }
+    if (orphans.length > ORPHAN_BUDGET) {
+      const examples = orphans
+        .slice(0, 2)
+        .map((o) => `${String(o.page).replace(/^\/+/, "")} @${o.viewport}px ("${o.text}")`)
+        .join(", ");
+      parts.push(`orphaned last lines ${orphans.length}/${ORPHAN_BUDGET} budget (${examples})`);
+    }
+    emitWorkflowError(
+      "Text-layout gate failed",
+      `Page: ${pageLabel} - ${parts.length ? parts.join("; ") : errors.slice(0, 2).join("; ")}`
+    );
     process.exit(1);
   }
 }
 
 run().catch((err) => {
   console.error("FATAL ERROR IN text-layout.browser.test.js:", err);
+  emitWorkflowError(
+    "Text-layout gate failed",
+    `Page: site-wide - Fatal error: ${err && err.message ? err.message : String(err)}`
+  );
   process.exit(1);
 });

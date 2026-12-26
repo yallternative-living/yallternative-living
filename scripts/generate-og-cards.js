@@ -15,6 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
+const { productImageSrc } = require("./lib/site-metadata.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "assets/img/og");
@@ -52,16 +53,8 @@ function wrapLines(text, maxChars, maxLines) {
   return lines;
 }
 
-function extractImagePath(item) {
-  if (typeof item === "string") return item.trim();
-  if (item && typeof item === "object" && typeof item.photo === "string") {
-    return item.photo.trim();
-  }
-  return "";
-}
-
 function resolveProductImage(p) {
-  const firstGallery = p && Array.isArray(p.images) ? extractImagePath(p.images[0]) : "";
+  const firstGallery = p && Array.isArray(p.images) ? productImageSrc(p.images[0]) : "";
   const primary = p && typeof p.image === "string" ? p.image.trim() : "";
   return firstGallery || primary || "assets/img/og-image.jpg";
 }
@@ -246,7 +239,7 @@ module.exports = {
   generateAllOgCards,
   composeCard,
   wrapLines,
-  extractImagePath,
+  extractImagePath: productImageSrc,
   resolveProductImage,
   resolveRasterPath
 };

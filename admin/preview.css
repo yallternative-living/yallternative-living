@@ -745,6 +745,145 @@ body {
   border-color: rgba(214, 155, 92, 0.45);
 }
 
+.cms-banner-draft {
+  background: rgba(214, 155, 92, 0.2);
+  color: var(--paper);
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  padding: 12px 18px;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-banner-draft {
+  background: #fff3dc;
+  color: #4a2e08;
+  border-color: #d69b5c;
+}
+
+.cms-section-tabs {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.cms-section-tab {
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.cms-section-tab:hover {
+  color: var(--paper);
+  border-color: var(--whiskey);
+}
+
+.cms-section-tab.is-active {
+  background: #7a263a;
+  border-color: #7a263a;
+  color: #ffffff;
+}
+
+.cms-content-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cms-flag-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cms-flag-group-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  margin-bottom: 6px;
+}
+
+.cms-event-thumb {
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  display: block;
+  border: 1px solid var(--hide);
+}
+
+.cms-event-spots {
+  margin: 10px 0 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+
+.cms-event-spots.is-low-stock {
+  color: var(--whiskey);
+}
+
+.cms-event-spots.is-sold-out {
+  color: #e06c75;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-event-spots.is-sold-out {
+  color: var(--error, #a82424);
+}
+
+.cms-preview-inert-btn.is-disabled {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+
+.cms-about-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.cms-about-thumb {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--hide);
+  display: block;
+}
+
+.cms-brand-logo-thumb {
+  max-height: 44px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.cms-quote-box {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--whiskey);
+  background: var(--ink-2);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-style: italic;
+  color: var(--paper-dim);
+}
+
 .cms-hero-img {
   width: 100%;
   max-height: 210px;

@@ -45,6 +45,23 @@ export const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const CODE_LENGTH = 12;
 export const CODE_PREFIX = "YALL";
 
+/**
+ * Generates an 8-symbol Crockford base32 reference (`YL-<PREFIX>-XXXX-XXXX`)
+ * over `CODE_ALPHABET` (32^8 ~= 1.1e12 combinations, no I/L/O/U).
+ *
+ * @param {string} prefix two-letter domain prefix (e.g. "CR", "RC", "AE")
+ * @param {(array: Uint8Array) => Uint8Array} [getRandomValues] optional CSPRNG for tests
+ * @returns {string}
+ */
+export function generateReferenceCode(prefix, getRandomValues) {
+  const rng = getRandomValues || ((array) => crypto.getRandomValues(array));
+  const bytes = new Uint8Array(8);
+  rng(bytes);
+  let out = "";
+  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return `YL-${prefix}-${out.slice(0, 4)}-${out.slice(4, 8)}`;
+}
+
 /** Accepts the canonical grouped form and the same 12 characters typed flat. */
 const GROUPED_RE = /^YALL-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
 const FLAT_RE = /^YALL-([0-9A-Z]{12})$/;

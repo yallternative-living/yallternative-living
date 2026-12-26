@@ -6,20 +6,11 @@
  * Raw photo bytes and raw customer email addresses are NEVER written here.
  */
 
-import { normalizeLineItems } from "./orders.js";
+import { findOrderForEmailHash, text, whole } from "./orders.js";
 
 export const CLAIM_TYPES = ["damaged", "wrong_item", "exchange"];
 export const CLAIM_RESOLUTIONS = ["replacement", "refund", "exchange"];
 export const CLOSED_CLAIM_STATUSES = ["resolved", "closed", "rejected"];
-
-function text(value, max) {
-  return typeof value === "string" ? value.slice(0, max) : "";
-}
-
-function whole(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.round(n) : fallback;
-}
 
 /**
  * Looks up an order row verifying that it belongs to `emailHash`.
@@ -30,34 +21,17 @@ function whole(value, fallback = 0) {
  * @returns {Promise<object|null>}
  */
 export async function findOrderForClaim(db, sessionId, emailHash) {
-  const sid = text(sessionId, 255).trim();
-  const hash = text(emailHash, 128).trim();
-  if (!db || !sid || !hash) return null;
-  const row = await db
-    .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status, line_items_json
-         FROM orders
-        WHERE session_id = ? AND email_hash = ?
-        LIMIT 1`
-    )
-    .bind(sid, hash)
-    .first();
-  if (!row) return null;
-  let items;
-  try {
-    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
-  } catch {
-    items = [];
-  }
+  const order = await findOrderForEmailHash(db, sessionId, emailHash);
+  if (!order) return null;
   return {
-    sessionId: row.session_id,
-    emailHash: row.email_hash,
-    created: whole(row.created),
-    placedAt: Math.floor(Number(row.created) / 1000) || null,
-    amountTotalCents: whole(row.amount_total),
-    currency: row.currency || "usd",
-    status: row.status || "processing",
-    items
+    sessionId: order.sessionId,
+    emailHash: order.emailHash,
+    created: order.created,
+    placedAt: order.placedAt,
+    amountTotalCents: order.amountTotalCents,
+    currency: order.currency,
+    status: order.status,
+    items: order.items
   };
 }
 

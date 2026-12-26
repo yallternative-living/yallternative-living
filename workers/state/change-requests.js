@@ -7,19 +7,10 @@
  * free-text notes are NEVER written here.
  */
 
-import { normalizeLineItems } from "./orders.js";
+import { findOrderForEmailHash, text } from "./orders.js";
 
 export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
-
-function text(value, max) {
-  return typeof value === "string" ? value.slice(0, max) : "";
-}
-
-function whole(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.round(n) : fallback;
-}
 
 function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
@@ -35,37 +26,13 @@ function isNoSuchTable(err) {
  * @returns {Promise<object|null>}
  */
 export async function findOrderForChangeRequest(db, sessionId, emailHash) {
-  const sid = text(sessionId, 255).trim();
-  const hash = text(emailHash, 128).trim();
-  if (!db || !sid || !hash) return null;
-  const row = await db
-    .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url
-         FROM orders
-        WHERE session_id = ? AND email_hash = ?
-        LIMIT 1`
-    )
-    .bind(sid, hash)
-    .first();
-  if (!row) return null;
-  let items;
-  try {
-    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
-  } catch {
-    items = [];
-  }
+  const order = await findOrderForEmailHash(db, sessionId, emailHash);
+  if (!order) return null;
   return {
-    sessionId: row.session_id,
-    emailHash: row.email_hash,
-    created: whole(row.created),
-    placedAt: Math.floor(Number(row.created) / 1000) || null,
-    amountTotalCents: whole(row.amount_total),
-    currency: row.currency || "usd",
-    status: String(row.status || "processing")
+    ...order,
+    status: String(order.status || "processing")
       .trim()
-      .toLowerCase(),
-    trackingUrl: text(row.tracking_url, 500).trim() || null,
-    items
+      .toLowerCase()
   };
 }
 

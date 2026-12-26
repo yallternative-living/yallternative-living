@@ -1018,6 +1018,7 @@ async function run() {
               window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
               const fulfillment = document.getElementById("fulfillment-toggle");
+              const helpLink = document.getElementById("admin-help-link");
               const publishControl = document.getElementById("publish-now-control");
               const publishBtn = document.getElementById("publish-now-btn");
               const publishStatus = document.getElementById("publish-now-status");
@@ -1063,6 +1064,7 @@ async function run() {
                 );
 
               const fRect = rectOf(fulfillment);
+              const hRect = rectOf(helpLink);
               const pRect = rectOf(publishControl);
               const bRect = rectOf(bannerStack);
               const vRect = rectOf(validationBanner);
@@ -1072,11 +1074,15 @@ async function run() {
                 controlPointerEvents: window.getComputedStyle(publishControl).pointerEvents,
                 btnPointerEvents: window.getComputedStyle(publishBtn).pointerEvents,
                 fRect,
+                hRect,
                 pRect,
                 bRect,
                 vRect,
+                fOverlapsH: overlaps(fRect, hRect),
                 fOverlapsP: overlaps(fRect, pRect),
                 fOverlapsB: overlaps(fRect, bRect),
+                hOverlapsP: overlaps(hRect, pRect),
+                hOverlapsB: overlaps(hRect, bRect),
                 pOverlapsB: overlaps(pRect, bRect),
                 bottomNavTop: vpHeight - 56
               };
@@ -1101,7 +1107,17 @@ async function run() {
           if (!vc.expectFulfillmentVisible && check.fRect) {
             throw new Error(`[${label}] Expected .fulfillment-link to be hidden`);
           }
-          if (check.fOverlapsP || check.fOverlapsB || check.pOverlapsB) {
+          if (!check.hRect) {
+            throw new Error(`[${label}] Expected .admin-help-link to be visible`);
+          }
+          if (
+            check.fOverlapsH ||
+            check.fOverlapsP ||
+            check.fOverlapsB ||
+            check.hOverlapsP ||
+            check.hOverlapsB ||
+            check.pOverlapsB
+          ) {
             throw new Error(
               `[${label}] Overlay bounding-box overlap detected: ${JSON.stringify(check)}`
             );
@@ -1109,6 +1125,7 @@ async function run() {
           if (vc.hasBottomNav) {
             for (const [name, rect] of [
               ["fulfillment", check.fRect],
+              ["helpLink", check.hRect],
               ["publishControl", check.pRect],
               ["bannerStack", check.bRect]
             ]) {
@@ -1129,11 +1146,13 @@ async function run() {
     }
 
     // Desktop editor specificity check: status visible must keep .cms-banner-stack at bottom: 58px
+    // and keep #admin-help-link visible as a compact bottom-left pill with zero overlap
     await page.setViewport({ width: 1280, height: 800 });
     const desktopEditor = await page.evaluate(() => {
       window.location.hash = "#/collections/products/entries/sleep-salve";
       window.dispatchEvent(new window.HashChangeEvent("hashchange"));
 
+      const helpLink = document.getElementById("admin-help-link");
       const publishControl = document.getElementById("publish-now-control");
       const publishStatus = document.getElementById("publish-now-status");
       const bannerStack = document.querySelector(".cms-banner-stack");
@@ -1144,21 +1163,28 @@ async function run() {
       publishStatus.textContent = "Changes saved — auto-publishing in ~3 min.";
       validationBanner.hidden = false;
 
+      const hStyle = window.getComputedStyle(helpLink);
+      const hRect = helpLink.getBoundingClientRect();
       const pRect = publishControl.getBoundingClientRect();
       const bRect = bannerStack.getBoundingClientRect();
+      const boxOverlaps = (a, b) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       return {
         bannerView: bannerStack.getAttribute("data-cms-view"),
         bannerBottomCss: window.getComputedStyle(bannerStack).bottom,
+        helpDisplay: hStyle.display,
+        helpHeight: hRect.height,
+        helpLeft: hRect.left,
         overlaps:
-          pRect.left < bRect.right &&
-          pRect.right > bRect.left &&
-          pRect.top < bRect.bottom &&
-          pRect.bottom > bRect.top
+          boxOverlaps(pRect, bRect) || boxOverlaps(hRect, pRect) || boxOverlaps(hRect, bRect)
       };
     });
     if (
       desktopEditor.bannerView !== "editor" ||
       desktopEditor.bannerBottomCss !== "58px" ||
+      desktopEditor.helpDisplay === "none" ||
+      desktopEditor.helpHeight < 32 ||
+      desktopEditor.helpLeft > 24 ||
       desktopEditor.overlaps
     ) {
       throw new Error(

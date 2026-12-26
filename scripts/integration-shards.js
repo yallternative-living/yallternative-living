@@ -112,9 +112,7 @@ function shardFrom(argv, env, envName) {
 }
 
 function secondsFor(file) {
-  return Object.prototype.hasOwnProperty.call(SUITE_SECONDS, file)
-    ? SUITE_SECONDS[file]
-    : DEFAULT_SUITE_SECONDS;
+  return Object.hasOwn(SUITE_SECONDS, file) ? SUITE_SECONDS[file] : DEFAULT_SUITE_SECONDS;
 }
 
 /**
