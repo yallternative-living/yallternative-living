@@ -6893,6 +6893,80 @@ section("Localization: dictionary coverage");
     fail("dictionary coverage", err.message);
   }
 
+  /* Reverse check: every static tr("...") / tr('...') key referenced in shipped
+     assets/js/*.js files must exist with a non-empty value in en.json and es.json.
+     Browserless and static so it runs cleanly in CI with PUPPETEER_SKIP_DOWNLOAD. */
+  (function checkShippedJsTrKeys() {
+    var jsDir = path.join(ROOT, "assets/js");
+    var jsFiles = fs
+      .readdirSync(jsDir)
+      .filter(function (f) {
+        return f.endsWith(".js");
+      })
+      .sort();
+    var trPattern = /\btr\(\s*(["'])([^"']+)\1/g;
+    var scannedFilesWithTr = 0;
+    var distinctKeys = new Set();
+    var missingEntries = [];
+
+    jsFiles.forEach(function (fileName) {
+      var src = fs.readFileSync(path.join(jsDir, fileName), "utf8");
+      var fileKeys = new Set();
+      var match;
+      trPattern.lastIndex = 0;
+      while ((match = trPattern.exec(src)) !== null) {
+        fileKeys.add(match[2]);
+        distinctKeys.add(match[2]);
+      }
+      if (!fileKeys.size) return;
+      scannedFilesWithTr++;
+      Array.from(fileKeys)
+        .sort()
+        .forEach(function (key) {
+          var missingLangs = LANGS.filter(function (lang) {
+            var val = locales[lang] && locales[lang].phrases && locales[lang].phrases[key];
+            return typeof val !== "string" || !val.trim();
+          });
+          if (missingLangs.length) {
+            missingEntries.push(
+              "assets/js/" +
+                fileName +
+                ": '" +
+                key +
+                "' missing/empty in " +
+                missingLangs.join(", ")
+            );
+          }
+        });
+    });
+
+    if (scannedFilesWithTr < 1 || distinctKeys.size < 50) {
+      fail(
+        "JS tr() key coverage",
+        "only found " +
+          distinctKeys.size +
+          " tr() key(s) across " +
+          scannedFilesWithTr +
+          " file(s) in assets/js/ -- expected at least 50 keys"
+      );
+    } else if (missingEntries.length) {
+      fail(
+        "JS tr() key coverage",
+        missingEntries.length +
+          " missing or empty locale key(s) referenced via tr():\n      " +
+          missingEntries.join("\n      ")
+      );
+    } else {
+      ok(
+        "all " +
+          distinctKeys.size +
+          " static tr() key(s) across " +
+          scannedFilesWithTr +
+          " shipped JS file(s) exist in en.json and es.json"
+      );
+    }
+  })();
+
   /* The three keys the audit found identical in all five locales
      (pdp.completeTheRitual, pdp.botanicalPairing, quiz.title). They were dead
      entries -- none of those English strings existed on the site -- so they are

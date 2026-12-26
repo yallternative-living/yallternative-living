@@ -58,6 +58,8 @@
     "order.emailUsed",
     "orderStatus.emailUsedColon",
     "orderStatus.eyebrow",
+    "orders.changeBtn",
+    "orders.claimRemovePhoto",
     "pdp.customerReviews",
     "pdp.essentialOilsWarning",
     "pdp.externalUseOnly",
