@@ -1894,9 +1894,12 @@ function testDocsAndPages() {
   const sitemap = fs.readFileSync(path.join(ROOT, "sitemap.xml"), "utf8");
   assert(!sitemap.includes("orders.html"), "sitemap.xml does not list the token page");
   const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  const swAssetsMatch = sw.match(/const ASSETS_TO_CACHE = \[([\s\S]*?)\];/);
+  assert(swAssetsMatch, "sw.js defines ASSETS_TO_CACHE");
   assert(
-    sw.includes("'/orders.html'") && sw.includes("'/assets/js/orders.js'"),
-    "sw.js precaches the page and its script"
+    !swAssetsMatch[1].includes("'/orders.html'") &&
+      !swAssetsMatch[1].includes("'/assets/js/orders.js'"),
+    "sw.js does not precache the no-store orders page or its page-only script"
   );
   const footer = fs.readFileSync(path.join(ROOT, "assets/data/footer.html"), "utf8");
   assert(/href="\/orders\.html"[^>]*orders-history-link/.test(footer), "the footer links the page");
