@@ -989,8 +989,6 @@
     "nav.selectLanguage": "Seleccionar idioma",
     "nav.shop": "Tienda",
     "nav.skipToContent": "Saltar al contenido principal",
-    "nav.slashFaq": "/ Preguntas frecuentes",
-    "nav.slashShop": "/ Tienda",
     "nav.toggleTheme": "Alternar modo claro y oscuro",
     "nav.viewCart": "Ver tu carrito",
     "notFound.backHome": "Volver al inicio",

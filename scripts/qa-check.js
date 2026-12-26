@@ -7474,6 +7474,60 @@ section("JSON-LD: every node with review[] also carries aggregateRating");
   }
 })();
 
+/* ---------- Secondary page breadcrumb landmarks ---------- */
+section("Secondary Page Breadcrumb Landmarks");
+(function () {
+  var secondaryPages = [
+    "about.html",
+    "contact.html",
+    "events.html",
+    "faq.html",
+    "journal.html",
+    "policies.html",
+    "privacy.html",
+    "reviews.html",
+    "safety.html",
+    "shop.html",
+    "terms.html"
+  ];
+  secondaryPages.forEach(function (file) {
+    var html = fs.readFileSync(path.join(ROOT, file), "utf8");
+    var navMatch = html.match(
+      /<nav\s+class="breadcrumb-nav"\s+aria-label="Breadcrumb">([\s\S]*?)<\/nav>/
+    );
+    if (!navMatch) {
+      fail(
+        file + ": Breadcrumb landmark",
+        'Missing <nav class="breadcrumb-nav" aria-label="Breadcrumb">'
+      );
+      return;
+    }
+    var inner = navMatch[1];
+    var pMatch = inner.match(/<p class="breadcrumb">([\s\S]*?)<\/p>/);
+    if (!pMatch) {
+      fail(
+        file + ": Breadcrumb paragraph",
+        'Missing <p class="breadcrumb"> inside nav.breadcrumb-nav'
+      );
+      return;
+    }
+    var crumbHtml = pMatch[1];
+    var hasHome = crumbHtml.indexOf('<a href="index.html">Home</a>') !== -1;
+    var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
+    if (hasHome && hasCurrent) {
+      ok(
+        file +
+          ': nav.breadcrumb-nav[aria-label="Breadcrumb"] with Home link and aria-current="page"'
+      );
+    } else {
+      fail(
+        file + ": Breadcrumb landmark contents",
+        'Expected Home link and <span aria-current="page">, got: ' + crumbHtml.trim()
+      );
+    }
+  });
+})();
+
 /* ---------- Summary ---------- */
 console.log("\n" + "=".repeat(50));
 console.log(passCount + " checks passed, " + failures.length + " failed.");

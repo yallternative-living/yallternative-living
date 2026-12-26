@@ -396,7 +396,7 @@ a {
 .policy-prose a:not(.btn),
 .contact-faq a:not(.btn),
 .safety-form-desc a:not(.btn),
-main p:not(.breadcrumb) > a:not([class]),
+main p > a:not([class]),
 .safety-next a,
 .footer-bottom a {
   text-decoration: underline;
@@ -5091,9 +5091,18 @@ section.policy-glance {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   margin-bottom: 18px;
+  & a {
+    color: var(--whiskey);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   & a:hover {
     color: var(--whiskey);
+    text-decoration: underline;
   }
+}
+.page-hero .breadcrumb {
+  font-size: 0.78rem;
 }
 
 /* =============== UTILS =============== */
@@ -8055,6 +8064,9 @@ dialog.restock-alert-modal {
 .breadcrumb-nav {
   margin-bottom: 1.5rem;
 }
+.page-hero .breadcrumb-nav {
+  margin-bottom: 0;
+}
 
 /* The product-page breadcrumb is one line at every width, and each link in it
    is a 44px target. It used to wrap to two lines on a phone (45px of the
@@ -8092,7 +8104,7 @@ dialog.restock-alert-modal {
   text-overflow: ellipsis;
 }
 
-.breadcrumb-nav .breadcrumb {
+:where(.breadcrumb-nav) .breadcrumb {
   font-size: 0.85rem;
   color: var(--paper-dim);
 }
@@ -8100,6 +8112,7 @@ dialog.restock-alert-modal {
 .breadcrumb-nav .breadcrumb a {
   color: var(--whiskey);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .breadcrumb-nav .breadcrumb a:hover {
