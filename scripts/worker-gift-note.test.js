@@ -889,6 +889,145 @@ function stripeStub(body, status) {
     assert.deepStrictEqual(notice, { emailed: "savanna@example.com", ok: true, lines: null });
   });
 
+  console.log("\n--- Express Checkout PaymentIntent (pi_...) gift notes ---");
+  const PI_ID = "pi_test_a1B2c3D4e5F6g7H8";
+  const expressPi = (metadata, extra) =>
+    Object.assign(
+      {
+        id: PI_ID,
+        status: "succeeded",
+        shipping: { name: "Jordan Express" },
+        latest_charge: { billing_details: { name: "Billing Fallback" } },
+        metadata: Object.assign({ yl_checkout_flow: "express" }, metadata || {})
+      },
+      extra || {}
+    );
+
+  await it("giftNoteLink mints valid HMAC links for pi_... and rejects malformed pi_ ids", async () => {
+    const piLink = await giftNoteLink(SECRET, PI_ID, ORIGIN, { now: 1_800_000_000_000 });
+    const u = new URL(piLink);
+    assert.strictEqual(u.origin + u.pathname, ORIGIN + "/api/gift-note");
+    assert.strictEqual(u.searchParams.get("session_id"), PI_ID);
+    assert.ok(/^\d+\.[A-Za-z0-9_-]{20,}$/.test(u.searchParams.get("t")));
+    await assert.rejects(() => giftNoteLink(SECRET, "pi_short", ORIGIN), TypeError);
+  });
+
+  await it("handleGiftNote fetches PaymentIntent with expand[]=latest_charge and renders 4x6 card", async () => {
+    const piLink = await giftNoteLink(SECRET, PI_ID, ORIGIN);
+    const fetchedUrls = [];
+    const res = await handleGiftNote(
+      new Request(piLink),
+      env({
+        fetchImpl: async (url) => {
+          fetchedUrls.push(String(url));
+          return {
+            ok: true,
+            status: 200,
+            json: async () =>
+              expressPi({
+                is_gift_order: "true",
+                gift_message: "Happy solstice, friend!"
+              })
+          };
+        }
+      })
+    );
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(fetchedUrls.length, 1);
+    assert.ok(
+      fetchedUrls[0].includes(`/payment_intents/${PI_ID}?expand[]=latest_charge`),
+      "fetches /v1/payment_intents/{id}?expand[]=latest_charge"
+    );
+    const html = await res.text();
+    assert.ok(html.includes("Happy solstice, friend!"), "renders gift message");
+    assert.ok(html.includes("&mdash; Jordan"), "reads buyer first name from pi.shipping.name");
+    assert.ok(html.includes(`order ${PI_ID}`), "shows pi_... order id in toolbar");
+  });
+
+  await it("handleGiftNote falls back to latest_charge.billing_details.name when shipping.name is absent", async () => {
+    const piLink = await giftNoteLink(SECRET, PI_ID, ORIGIN);
+    const res = await handleGiftNote(
+      new Request(piLink),
+      env({
+        fetchImpl: stripeStub(
+          expressPi(
+            { is_gift_order: "true", gift_message: "For you" },
+            { shipping: null, latest_charge: { billing_details: { name: "Alex Billing" } } }
+          )
+        )
+      })
+    );
+    assert.strictEqual(res.status, 200);
+    const html = await res.text();
+    assert.ok(
+      html.includes("&mdash; Alex"),
+      "reads buyer first name from latest_charge.billing_details.name"
+    );
+  });
+
+  await it("handleGiftNote rejects non-express PaymentIntents with 404 and tampered tokens with 403", async () => {
+    const piLink = await giftNoteLink(SECRET, PI_ID, ORIGIN);
+    const nonExpressRes = await handleGiftNote(
+      new Request(piLink),
+      env({
+        fetchImpl: stripeStub({
+          id: PI_ID,
+          metadata: { is_gift_order: "true", gift_message: "Should not render" }
+        })
+      })
+    );
+    assert.strictEqual(nonExpressRes.status, 404, "non-express PaymentIntent is rejected with 404");
+
+    let called = 0;
+    const tampered = piLink.slice(0, -4) + (piLink.endsWith("AAAA") ? "BBBB" : "AAAA");
+    const badTokenRes = await handleGiftNote(
+      new Request(tampered),
+      env({
+        fetchImpl: async () => {
+          called++;
+          return { ok: true, status: 200, json: async () => expressPi({}) };
+        }
+      })
+    );
+    assert.strictEqual(badTokenRes.status, 403, "tampered pi_... token is rejected with 403");
+    assert.strictEqual(called, 0, "never calls Stripe on invalid token");
+  });
+
+  await it("webhook emailGiftNoteLink emails a valid pi_... gift-note link without throwing TypeError", async () => {
+    const sent = [];
+    const realFetch = global.fetch;
+    global.fetch = async (url, init) => {
+      sent.push({ url: String(url), init });
+      return { ok: true, status: 200, json: async () => ({ id: "email_pi_gift" }) };
+    };
+    try {
+      const out = await webhook.emailGiftNoteLink(
+        {
+          id: PI_ID,
+          customer_details: { name: "Jordan Express", email: "jordan@example.com" },
+          metadata: {
+            yl_checkout_flow: "express",
+            is_gift_order: "true",
+            gift_message: "Enjoy!"
+          }
+        },
+        {
+          MAGIC_LINK_SECRET: SECRET,
+          SITE_ORIGIN: ORIGIN,
+          ORDER_NOTIFY_EMAIL: "savanna@example.com",
+          RESEND_API_KEY: "re_test"
+        }
+      );
+      assert.strictEqual(out && out.emailed, "savanna@example.com");
+      const resend = sent.filter((s) => /resend\.com/.test(s.url));
+      assert.strictEqual(resend.length, 1);
+      const body = JSON.parse(resend[0].init.body);
+      assert.ok(body.text.includes(`${ORIGIN}/api/gift-note?session_id=${PI_ID}&t=`));
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+
   console.log(`\nworker-gift-note.test.js: ${passed} passed, ${failed} failed`);
   if (failed) {
     console.log("FAILED:\n  " + failures.join("\n  "));
