@@ -2,14 +2,28 @@
 /**
  * @fileoverview Shared storefront utility helpers for Y'allternative Living.
  *
- * Consolidates catalog, pricing, date, gift card, formatting, and escaping
- * helpers shared across main.js, cart.js, gift-card.js, markdown.js,
- * thank-you.js. Loaded with `defer` before all consumer scripts in the browser
- * (publishing `window.YL_UTILS` and `window.YL_FETCH_JSON`), and `require()`d
- * in Node with zero DOM side effects on load.
+ * Consolidates catalog, pricing, date, gift card, formatting, escaping,
+ * timeout-fetch, Stripe.js loader, and checkout session helpers shared across
+ * storefront scripts. Loaded with `defer` before all consumer scripts in the
+ * browser (publishing `window.YL_UTILS` and `window.YL_FETCH_JSON`), and
+ * `require()`d in Node with zero DOM side effects on load.
  */
 (function (root) {
   "use strict";
+
+  var G = globalThis;
+  var isArr = Array.isArray;
+  var assign = Object.assign;
+  var isFn = (v) => typeof v === "function";
+  var isNum = (v) => typeof v === "number";
+  var posNum = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n] || null;
+  var resolveFn = (n) => {
+    var f = resolveGlobal(n);
+    return isFn(f) ? f : null;
+  };
+  var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
+  var ts = (n) => (isNum(n) ? n : Date.now());
 
   var DEFAULT_VOLUME_PRICING = [
     {
@@ -24,349 +38,313 @@
     }
   ];
 
-  function isFn(x) {
-    return typeof x === "function";
-  }
-
-  function resolveGlobal(name) {
-    return (
-      (typeof window !== "undefined" && window && window[name]) ||
-      (root && root[name]) ||
-      (typeof globalThis !== "undefined" && globalThis[name]) ||
-      null
-    );
-  }
-
-  /* ---------- Catalog & pricing helpers ---------- */
-
-  var mapCache = null;
-
-  function resetProductMapCache() {
-    mapCache = null;
-  }
-
-  function getProductMap(catalog) {
-    var cat = catalog || resolveGlobal("YL_PRODUCTS");
-    var products = (cat && cat.products) || [];
-    var bundles = (cat && cat.bundles) || [];
-    if (
-      !mapCache ||
-      mapCache.p !== products ||
-      mapCache.b !== bundles ||
-      mapCache.m.size !== products.length + bundles.length * 2
-    ) {
-      var m = new Map();
-      products.forEach((p) => p && p.id && m.set(p.id, p));
-      bundles.forEach((b) => {
-        if (b && b.id) {
-          m.set(b.id, b);
-          m.set("bundle-" + b.id, b);
-        }
-      });
-      mapCache = { p: products, b: bundles, m: m };
-    }
-    return mapCache.m;
-  }
-
-  function todayInEastern() {
-    var d = new Date();
-    try {
-      var s = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    } catch {
-      /* fallback below */
-    }
-    return d.toISOString().slice(0, 10);
-  }
-
-  function getVolumePricingRules(catalog) {
-    var cat = catalog || resolveGlobal("YL_PRODUCTS");
-    var list = cat && (cat.volumePricing || (cat.shop && cat.shop.volumePricing));
-    return Array.isArray(list)
-      ? list.filter((r) => r && r.enabled !== false)
-      : DEFAULT_VOLUME_PRICING;
-  }
-
-  function bundlePriceFor(bundle, baseSum, deltaSum) {
-    var d = Number(deltaSum) || 0;
-    var f = bundle && bundle.price;
-    var raw =
-      typeof f === "number" && isFinite(f) && f > 0
-        ? f + d
-        : ((Number(baseSum) || 0) + d) * (1 - ((bundle && bundle.discountPercent) || 0) / 100);
-    return Math.round(raw * 100) / 100;
-  }
-
-  function bundleMembersAvailable(bundle, pMap) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return true;
-    var map = pMap === undefined ? getProductMap() : pMap;
-    return bundle.productIds.every((id) => {
-      var p = map && isFn(map.get) ? map.get(id) : null;
-      return !p || (p.comingSoon !== true && p.stock !== 0 && p.inStock !== false);
-    });
-  }
-
-  function rootAbsImage(src) {
-    var s = String(src || "").trim();
-    return !s || /^(?:[a-z]+:\/\/|\/|data:)/i.test(s) ? s : "/" + s.replace(/^(?:\.\.?\/)+/, "");
-  }
-
-  function getLoyaltyConfig(content) {
-    var src = content || resolveGlobal("YL_CONTENT");
-    var site = (src && src.site) || {};
-    var rate = Number(site.loyaltyPointsPerDollar);
-    return {
-      name: site.loyaltyPointsName || "Alt-Points",
-      singular: site.loyaltyPointsSingular || "Alt-Point",
-      rate: rate > 0 ? rate : 1,
-      emoji: site.loyaltyBadgeEmoji || "★",
-      enabled: site.enableLoyaltyPoints !== false
-    };
-  }
-
-  /* ---------- Formatting, parsing & safety helpers ---------- */
-
-  var HTML_ESC = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-    "`": "&#96;"
-  };
-
-  function escapeHtml(str) {
-    return str == null ? "" : String(str).replace(/[&<>"'`]/g, (c) => HTML_ESC[c]);
-  }
-
-  function safeLinkUrl(url) {
-    // eslint-disable-next-line no-control-regex
-    var cleaned = url ? String(url).replace(/[\x00-\x20\x7f]/g, "") : "";
-    var scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned);
-    return !cleaned || (scheme && !/^(?:https?|mailto)$/i.test(scheme[1])) ? "" : cleaned;
-  }
-
-  function normalizeGiftCardCode(code) {
-    var raw = String(code == null ? "" : code)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "");
-    if (!raw || raw.indexOf("YALL") !== 0) return raw;
-    var body = raw.slice(4);
-    return body ? "YALL-" + (body.length === 12 ? body.replace(/(.{4})(?=.)/g, "$1-") : body) : raw;
-  }
-
   var DEFAULT_TIMEOUT_MS = 15000;
+  var STRIPE_JS_URL = "https://js.stripe.com/v3/";
+  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
+  var CHECKOUT_SESSION_MAX_TTL_MS = 864e5;
+  var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" };
 
-  /**
-   * Safely parses a Fetch Response body as JSON without throwing, reporting
-   * whether the body was actually valid JSON (`isJson: true`) so callers can
-   * reject HTTP 200 HTML proxy/captive-portal responses.
-   */
-  function readJsonWithFlag(res) {
-    var bad = () => ({ isJson: false, data: null });
-    var ok = (data) => ({ isJson: true, data });
-    try {
-      if (res && isFn(res.json)) return Promise.resolve(res.json()).then(ok, bad);
-      if (res && isFn(res.text)) {
-        return Promise.resolve(res.text())
-          .then((raw) => (typeof raw === "string" && raw.trim() ? ok(JSON.parse(raw)) : bad()))
-          .catch(bad);
+  var pMap, pRef, bRef, stripeJsPromise;
+
+  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id);
+  var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
+
+  var api = {
+    DEFAULT_VOLUME_PRICING,
+    DEFAULT_TIMEOUT_MS,
+
+    resetProductMapCache() {
+      pMap = pRef = bRef = null;
+    },
+
+    getProductMap(catalog) {
+      var cat = catalog || resolveGlobal("YL_PRODUCTS");
+      var ps = cat?.products || [];
+      var bs = cat?.bundles || [];
+      if (!pMap || pRef !== ps || bRef !== bs || pMap.size !== ps.length + bs.length * 2) {
+        pMap = new Map();
+        pRef = ps;
+        bRef = bs;
+        for (var p of ps) if (p?.id) pMap.set(p.id, p);
+        for (var b of bs) if (b?.id) pMap.set(b.id, b).set("bundle-" + b.id, b);
       }
-    } catch {
-      /* fall through */
-    }
-    return Promise.resolve(bad());
-  }
+      return pMap;
+    },
 
-  function fetchWithTimeoutJson(url, options, timeoutMs) {
-    var srcOpts = options && typeof options === "object" ? options : {};
-    var host =
-      (typeof window !== "undefined" && window && isFn(window.fetch) && window) ||
-      (root && isFn(root.fetch) && root);
-    var fetchFn = isFn(srcOpts.fetch)
-      ? srcOpts.fetch
-      : host
-        ? host.fetch.bind(host)
-        : resolveGlobal("fetch");
-    if (!isFn(fetchFn)) return Promise.reject(new Error("fetch unavailable"));
-
-    var rawMs = timeoutMs > 0 && isFinite(timeoutMs) ? timeoutMs : srcOpts.timeoutMs;
-    var ms = rawMs > 0 && isFinite(rawMs) ? +rawMs : DEFAULT_TIMEOUT_MS;
-
-    var init = Object.assign({}, srcOpts);
-    delete init.timeoutMs;
-    delete init.fetch;
-
-    var AbortCtrl = resolveGlobal("AbortController");
-    var ctrl = isFn(AbortCtrl) ? new AbortCtrl() : null;
-    var sig = init.signal;
-    var onAbort = null;
-
-    if (ctrl) {
-      init.signal = ctrl.signal;
-      if (sig) {
-        if (sig.aborted) ctrl.abort();
-        else if (isFn(sig.addEventListener)) {
-          onAbort = () => ctrl.abort();
-          sig.addEventListener("abort", onAbort, { once: true });
-        }
+    todayInEastern() {
+      var d = new Date();
+      try {
+        var s = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+        if (s.length === 10 && s[4] === "-") return s;
+      } catch {
+        /* fallback below */
       }
-    }
+      return d.toISOString().slice(0, 10);
+    },
 
-    return new Promise(function (resolve, reject) {
-      var settled = false;
-      var timer = null;
-      var setT = resolveGlobal("setTimeout");
-      var clrT = resolveGlobal("clearTimeout");
+    getVolumePricingRules(catalog) {
+      var c = catalog || resolveGlobal("YL_PRODUCTS");
+      var r = isArr(c?.volumePricing)
+        ? c.volumePricing
+        : isArr(c?.shop?.volumePricing)
+          ? c.shop.volumePricing
+          : null;
+      return r ? r.filter((x) => x && x.enabled !== false) : DEFAULT_VOLUME_PRICING;
+    },
 
-      function done(fn, val) {
-        if (settled) return;
-        settled = true;
-        if (timer !== null && isFn(clrT)) clrT(timer);
-        if (sig && onAbort && isFn(sig.removeEventListener)) {
-          sig.removeEventListener("abort", onAbort);
-        }
-        fn(val);
+    bundlePriceFor(b, base, delta) {
+      var d = +delta || 0;
+      var f = posNum(b?.price);
+      return (
+        Math.round((f ? f + d : ((+base || 0) + d) * (1 - (b?.discountPercent || 0) / 100)) * 100) /
+        100
+      );
+    },
+
+    bundleMembersAvailable(b, map = api.getProductMap()) {
+      return (
+        !isArr(b?.productIds) ||
+        b.productIds.every((id) => {
+          var p = map?.get?.(id);
+          return !p || !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+        })
+      );
+    },
+
+    rootAbsImage(src) {
+      var s = String(src || "").trim();
+      return !s || /^([a-z]+:)?\/\/|^\/|^data:/i.test(s) ? s : "/" + s.replace(/^(\.\.?\/)+/, "");
+    },
+
+    getLoyaltyConfig(content) {
+      var s = (content || resolveGlobal("YL_CONTENT"))?.site || {};
+      return {
+        name: s.loyaltyPointsName || "Alt-Points",
+        singular: s.loyaltyPointsSingular || "Alt-Point",
+        rate: posNum(+s.loyaltyPointsPerDollar) || 1,
+        emoji: s.loyaltyBadgeEmoji || "★",
+        enabled: s.enableLoyaltyPoints !== false
+      };
+    },
+
+    escapeHtml: (str) => (str == null ? "" : String(str).replace(/[&<>"'`]/g, (c) => ESC[c])),
+
+    safeLinkUrl(url) {
+      // eslint-disable-next-line no-control-regex
+      var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
+      var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+      return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
+    },
+
+    normalizeGiftCardCode(code) {
+      var r = String(code ?? "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
+      if (!r.startsWith("YALL") || r.length < 5) return r;
+      var b = r.slice(4);
+      return "YALL-" + (b.length === 12 ? b.replace(/(.{4})(?=.)/g, "$1-") : b);
+    },
+
+    async readJsonWithFlag(res) {
+      try {
+        if (isFn(res?.json)) return { isJson: true, data: await res.json() };
+        var raw = isFn(res?.text) && (await res.text());
+        if (typeof raw === "string" && raw.trim()) return { isJson: true, data: JSON.parse(raw) };
+      } catch {
+        /* ignore parse errors */
+      }
+      return { isJson: false, data: null };
+    },
+
+    readJsonSafely: (res) => api.readJsonWithFlag(res).then((p) => (p.isJson ? p.data : null)),
+
+    fetchWithTimeoutJson(url, options, timeoutMs) {
+      var { timeoutMs: optMs, fetch: optFetch, ...init } = options || {};
+      var h = isFn(G.window?.fetch) ? G.window : isFn(root?.fetch) ? root : null;
+      var fetchFn = isFn(optFetch)
+        ? optFetch
+        : h
+          ? h.fetch.bind(h)
+          : isFn(G.fetch)
+            ? G.fetch
+            : null;
+      if (!fetchFn) return Promise.reject(new Error("fetch unavailable"));
+
+      var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS;
+      var AC = resolveFn("AbortController");
+      var ctrl = AC ? new AC() : null;
+      var extSig = init.signal;
+      var onAbort = () => ctrl?.abort();
+
+      if (ctrl) {
+        init.signal = ctrl.signal;
+        if (extSig) extSig.aborted ? onAbort() : once(extSig, "abort", onAbort);
       }
 
-      if (isFn(setT)) {
-        timer = setT(function () {
+      return new Promise((resolve, reject) => {
+        var done;
+        var timer = G.setTimeout?.(() => {
           try {
-            if (ctrl) ctrl.abort();
+            onAbort();
           } catch {
             /* ignore */
           }
-          done(
+          finish(
             reject,
-            Object.assign(new Error("Request timed out after " + ms + "ms"), {
+            assign(new Error("Request timed out after " + ms + "ms"), {
               name: "AbortError",
               isTimeout: true
             })
           );
         }, ms);
-      }
+        var finish = (fn, val) => {
+          if (done) return;
+          done = 1;
+          G.clearTimeout?.(timer);
+          extSig?.removeEventListener?.("abort", onAbort);
+          fn(val);
+        };
 
+        try {
+          Promise.resolve(fetchFn(url, init)).then(
+            (res) =>
+              api
+                .readJsonWithFlag(res)
+                .then((p) =>
+                  finish(
+                    resolve,
+                    assign({ res, ok: !!res?.ok, status: isNum(res?.status) ? res.status : 0 }, p)
+                  )
+                ),
+            (err) => finish(reject, err)
+          );
+        } catch (e) {
+          finish(reject, e);
+        }
+      });
+    },
+
+    money(n) {
+      var c = Math.round((+n || 0) * 100);
+      return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
+    },
+
+    loadStripeJs() {
+      var ctor = resolveFn("Stripe");
+      if (ctor) return Promise.resolve(ctor);
+      if (stripeJsPromise) return stripeJsPromise;
+      var doc = G.document;
+      if (!isFn(doc?.createElement)) {
+        return Promise.reject(new Error("Stripe.js requires a browser document"));
+      }
+      return (stripeJsPromise = new Promise((resolve, reject) => {
+        var fail = (msg) => {
+          stripeJsPromise = null;
+          reject(new Error(msg));
+        };
+        var ex = doc.querySelector?.('script[src="' + STRIPE_JS_URL + '"]');
+        var el = ex || assign(doc.createElement("script"), { src: STRIPE_JS_URL, async: true });
+        once(el, "load", () => {
+          var fn = resolveFn("Stripe");
+          fn ? resolve(fn) : fail("Stripe.js loaded without Stripe global");
+        });
+        once(el, "error", () => fail("Failed to load Stripe.js"));
+        if (!ex) (doc.head || doc.body || doc.documentElement).appendChild(el);
+      }));
+    },
+
+    readCheckoutSessions(ttlMs, now, storage) {
+      var ttl = posNum(ttlMs) || CHECKOUT_SESSION_MAX_TTL_MS;
+      var at = ts(now);
       try {
-        Promise.resolve(fetchFn(url, init)).then(
-          (res) =>
-            readJsonWithFlag(res).then((parsed) =>
-              done(resolve, {
-                res,
-                ok: !!(res && res.ok),
-                status: res && typeof res.status === "number" ? res.status : 0,
-                data: parsed.data,
-                isJson: parsed.isJson
-              })
-            ),
-          (err) => done(reject, err)
-        );
-      } catch (err) {
-        done(reject, err);
+        var list = JSON.parse(getStore(storage)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]");
+        return isArr(list)
+          ? list.filter((e) => e && isSessId(e.id) && isNum(e.at) && at - e.at < ttl).slice(-3)
+          : [];
+      } catch {
+        return [];
       }
-    });
-  }
+    },
 
-  function readJsonSafely(res) {
-    return readJsonWithFlag(res).then((p) => (p.isJson ? p.data : null));
-  }
+    rememberCheckoutSession(id, storage, now) {
+      if (!isSessId(id)) return;
+      try {
+        var s = getStore(storage);
+        var at = ts(now);
+        s?.setItem?.(
+          CHECKOUT_SESSIONS_KEY,
+          JSON.stringify(
+            api
+              .readCheckoutSessions(CHECKOUT_SESSION_MAX_TTL_MS, at, s)
+              .filter((e) => e.id !== id)
+              .concat({ id, at })
+              .slice(-3)
+          )
+        );
+      } catch {
+        /* ignore private-mode storage failures */
+      }
+    },
 
-  function money(n) {
-    var cents = Math.round((Number(n) || 0) * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
-  }
+    workshopSpotsGiven(v) {
+      return isNum(v) || (typeof v === "string" && v.trim() !== "");
+    },
 
-  function workshopSpotsGiven(v) {
-    return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
-  }
+    workshopSellsOnSite(w) {
+      if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
+        return false;
+      }
+      var p = +w.price;
+      var s = +w.spots;
+      return api.workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
+    },
 
-  function workshopSellsOnSite(w) {
-    if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
-      return false;
+    classifyWorkshopTicket(ev, opts) {
+      var e = ev || {};
+      var o = opts || {};
+      var p = +e.price;
+      var ok = isFinite(p) && p > 0;
+      var onSite = o.requireId
+        ? Boolean(e.ticketId && ok && api.workshopSpotsGiven(e.spots))
+        : api.workshopSellsOnSite(e);
+      var s = +e.spots;
+      var intS = Number.isInteger(s) ? s : null;
+      var left = onSite
+        ? isNum(e.liveSpots)
+          ? e.liveSpots
+          : s === 0
+            ? 0
+            : o.useCms
+              ? intS
+              : null
+        : null;
+      var url = !onSite && e.ticketUrl ? (o.safeUrl || api.safeLinkUrl)(e.ticketUrl) : "";
+      return {
+        state: onSite
+          ? left === 0
+            ? "sold-out"
+            : left !== null && left <= (o.lowStock > 0 ? o.lowStock : 5)
+              ? "low-stock"
+              : "available"
+          : url
+            ? "external"
+            : "coming-soon",
+        price: p,
+        priceText: ok ? api.money(p) : "",
+        left,
+        maxQty: onSite ? (left !== null ? left : intS) : null,
+        ticketUrl: url || ""
+      };
     }
-    var p = +w.price;
-    var s = +w.spots;
-    return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
-  }
-
-  function classifyWorkshopTicket(ev, opts) {
-    var e = ev || {};
-    var o = opts || {};
-    var p = +e.price;
-    var ok = isFinite(p) && p > 0;
-    var onSite = o.requireId
-      ? Boolean(e.ticketId && ok && workshopSpotsGiven(e.spots))
-      : workshopSellsOnSite(e);
-    var s = +e.spots;
-    var intS = Number.isInteger(s) ? s : null;
-    var left = onSite
-      ? typeof e.liveSpots === "number"
-        ? e.liveSpots
-        : s === 0
-          ? 0
-          : o.useCms
-            ? intS
-            : null
-      : null;
-    var url = !onSite && e.ticketUrl ? (o.safeUrl || safeLinkUrl)(e.ticketUrl) : "";
-    return {
-      state: onSite
-        ? left === 0
-          ? "sold-out"
-          : left !== null && left <= (o.lowStock > 0 ? o.lowStock : 5)
-            ? "low-stock"
-            : "available"
-        : url
-          ? "external"
-          : "coming-soon",
-      price: p,
-      priceText: ok ? money(p) : "",
-      left,
-      maxQty: onSite ? (left !== null ? left : intS) : null,
-      ticketUrl: url || ""
-    };
-  }
+  };
 
   var fetchJsonApi = {
     DEFAULT_TIMEOUT_MS,
-    fetchWithTimeoutJson,
-    readJsonSafely: readJsonWithFlag
+    fetchWithTimeoutJson: api.fetchWithTimeoutJson,
+    readJsonSafely: api.readJsonWithFlag
   };
+  api.YL_FETCH_JSON = fetchJsonApi;
 
-  var api = {
-    DEFAULT_VOLUME_PRICING,
-    DEFAULT_TIMEOUT_MS,
-    resetProductMapCache,
-    getProductMap,
-    todayInEastern,
-    getVolumePricingRules,
-    bundlePriceFor,
-    bundleMembersAvailable,
-    rootAbsImage,
-    getLoyaltyConfig,
-    escapeHtml,
-    safeLinkUrl,
-    normalizeGiftCardCode,
-    readJsonSafely,
-    readJsonWithFlag,
-    fetchWithTimeoutJson,
-    money,
-    workshopSpotsGiven,
-    workshopSellsOnSite,
-    classifyWorkshopTicket,
-    YL_FETCH_JSON: fetchJsonApi
-  };
-
-  if (root) {
-    root.YL_UTILS = api;
-    root.YL_FETCH_JSON = fetchJsonApi;
-  }
+  if (root) assign(root, { YL_UTILS: api, YL_FETCH_JSON: fetchJsonApi });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-})(
-  typeof window !== "undefined"
-    ? window
-    : typeof self !== "undefined"
-      ? self
-      : typeof globalThis !== "undefined"
-        ? globalThis
-        : this
-);
+})(globalThis.window || globalThis.self || globalThis);
