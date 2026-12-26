@@ -4144,7 +4144,12 @@ try {
           })
         : [];
     var isMultiVariant = prodOpts.length > 1;
-    var expectedSchemaType = isMultiVariant ? "ProductGroup" : "Product";
+    var variantKind = String((prod.variants && prod.variants.name) || "")
+      .trim()
+      .toLowerCase();
+    var isAggregateOfferMulti = isMultiVariant && variantKind === "amount";
+    var isProductGroup = isMultiVariant && !isAggregateOfferMulti;
+    var expectedSchemaType = isProductGroup ? "ProductGroup" : "Product";
     var productLd = pdpLd.find(function (ld) {
       return ld["@type"] === "Product" || ld["@type"] === "ProductGroup";
     });
@@ -4161,12 +4166,22 @@ try {
         prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
         "got @type " + productLd["@type"]
       );
-    } else if (isMultiVariant) {
+    } else if (isProductGroup) {
       var groupUrlOk =
         productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
       var groupIdOk = productLd.productGroupID === prod.id;
+      var variesByArr = Array.isArray(productLd.variesBy) ? productLd.variesBy : [];
+      var variesByProps = variesByArr
+        .map(function (uri) {
+          var m = String(uri || "").match(/\/([^/]+)$/);
+          return m ? m[1] : "";
+        })
+        .filter(Boolean);
+      var variesByOk = variesByArr.length > 0 && variesByProps.length === variesByArr.length;
       var variantsArr = Array.isArray(productLd.hasVariant) ? productLd.hasVariant : [];
       var digitalGroup = prod.id === "yallternative-gift-card";
+      var seenVariantTuples = {};
+      var variantAttrsUnique = true;
       var allVariantsOk =
         variantsArr.length === prodOpts.length &&
         variantsArr.every(function (v) {
@@ -4174,6 +4189,17 @@ try {
           var vShippingOk = digitalGroup
             ? !o.shippingDetails && !o.hasMerchantReturnPolicy
             : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          var propVals = variesByProps.map(function (propName) {
+            return typeof (v && v[propName]) === "string" ? v[propName].trim() : "";
+          });
+          var hasProps = propVals.length > 0 && propVals.every(Boolean);
+          var tupleKey = propVals.join("|").toLowerCase();
+          if (hasProps) {
+            if (seenVariantTuples[tupleKey]) {
+              variantAttrsUnique = false;
+            }
+            seenVariantTuples[tupleKey] = true;
+          }
           return (
             v &&
             v["@type"] === "Product" &&
@@ -4184,15 +4210,18 @@ try {
             o["@type"] === "Offer" &&
             typeof o.price === "string" &&
             !!o.availability &&
-            vShippingOk
+            vShippingOk &&
+            hasProps
           );
         });
-      if (groupUrlOk && groupIdOk && allVariantsOk) {
+      if (groupUrlOk && groupIdOk && variesByOk && variantAttrsUnique && allVariantsOk) {
         ok(
           prod.id +
-            ": PDP ProductGroup JSON-LD has productGroupID and " +
+            ": PDP ProductGroup JSON-LD has productGroupID, variesBy [" +
+            variesByProps.join(",") +
+            "], and " +
             variantsArr.length +
-            " priced hasVariant offers"
+            " unique priced hasVariant offers"
         );
       } else {
         fail(
@@ -4200,9 +4229,73 @@ try {
           JSON.stringify({
             url: productLd.url,
             productGroupID: productLd.productGroupID,
+            variesBy: productLd.variesBy,
+            variesByOk: variesByOk,
+            variantAttrsUnique: variantAttrsUnique,
             hasVariantCount: variantsArr.length,
             expectedVariants: prodOpts.length,
             allVariantsOk: allVariantsOk
+          })
+        );
+      }
+    } else if (isAggregateOfferMulti) {
+      var aggOffers = productLd.offers || {};
+      var subOffers = Array.isArray(aggOffers.offers) ? aggOffers.offers : [];
+      var aggUrlOk =
+        productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var digitalAgg = prod.id === "yallternative-gift-card";
+      var aggTopShippingOk = digitalAgg
+        ? !aggOffers.shippingDetails && !aggOffers.hasMerchantReturnPolicy
+        : true;
+      var subOffersOk =
+        subOffers.length === prodOpts.length &&
+        subOffers.every(function (o) {
+          var oShipOk = digitalAgg
+            ? !o.shippingDetails && !o.hasMerchantReturnPolicy
+            : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          return (
+            o &&
+            o["@type"] === "Offer" &&
+            typeof o.price === "string" &&
+            o.priceCurrency === "USD" &&
+            !!o.availability &&
+            typeof o.url === "string" &&
+            o.url.indexOf("?variant=") !== -1 &&
+            oShipOk
+          );
+        });
+      var aggOk =
+        aggUrlOk &&
+        aggOffers["@type"] === "AggregateOffer" &&
+        typeof aggOffers.lowPrice === "string" &&
+        typeof aggOffers.highPrice === "string" &&
+        aggOffers.priceCurrency === "USD" &&
+        aggOffers.offerCount === prodOpts.length &&
+        !!aggOffers.availability &&
+        aggTopShippingOk &&
+        subOffersOk;
+      if (aggOk) {
+        ok(
+          prod.id +
+            ": PDP Product JSON-LD has AggregateOffer ($" +
+            aggOffers.lowPrice +
+            "-$" +
+            aggOffers.highPrice +
+            ") across " +
+            aggOffers.offerCount +
+            " offers"
+        );
+      } else {
+        fail(
+          prod.id + ": PDP Product AggregateOffer JSON-LD incomplete",
+          JSON.stringify({
+            url: productLd.url,
+            offerType: aggOffers["@type"],
+            lowPrice: aggOffers.lowPrice,
+            highPrice: aggOffers.highPrice,
+            offerCount: aggOffers.offerCount,
+            expectedOffers: prodOpts.length,
+            subOffersOk: subOffersOk
           })
         );
       }
@@ -6695,6 +6788,58 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
         block.indexOf("<g:size>") !== -1
       );
     });
+    var extractFeedTag = function (block, tag) {
+      var m = block.match(new RegExp("<g:" + tag + ">([^<]*)</g:" + tag + ">"));
+      if (!m) return "";
+      return m[1]
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&apos;/g, "'")
+        .trim();
+    };
+    var groupTuples = {};
+    var emptyVariantGroupItems = [];
+    var duplicateVariantGroupItems = [];
+    var overLengthVariantAttrs = [];
+    itemBlocks.forEach(function (block) {
+      var groupId = extractFeedTag(block, "item_group_id");
+      var itemId = extractFeedTag(block, "id");
+      var sizeVal = extractFeedTag(block, "size");
+      var colorVal = extractFeedTag(block, "color");
+      var patternVal = extractFeedTag(block, "pattern");
+      var materialVal = extractFeedTag(block, "material");
+      var ageGroupVal = extractFeedTag(block, "age_group");
+      var genderVal = extractFeedTag(block, "gender");
+      if (materialVal.length > 200) {
+        overLengthVariantAttrs.push(itemId + ":material(" + materialVal.length + ")");
+      }
+      if (patternVal.length > 100) {
+        overLengthVariantAttrs.push(itemId + ":pattern(" + patternVal.length + ")");
+      }
+      if (!groupId) return;
+      var tupleValues = [sizeVal, colorVal, patternVal, materialVal, ageGroupVal, genderVal];
+      if (
+        tupleValues.every(function (v) {
+          return !v;
+        })
+      ) {
+        emptyVariantGroupItems.push(groupId + "/" + itemId);
+      }
+      var tupleKey = tupleValues
+        .map(function (v) {
+          return v.toLowerCase();
+        })
+        .join("|");
+      if (!groupTuples[groupId]) groupTuples[groupId] = {};
+      if (groupTuples[groupId][tupleKey]) {
+        duplicateVariantGroupItems.push(groupId + "/" + itemId);
+      } else {
+        groupTuples[groupId][tupleKey] = itemId;
+      }
+    });
     if (
       merchantFeedContent.indexOf('xmlns:g="http://base.google.com/ns/1.0"') !== -1 &&
       itemBlocks.length >= 21 &&
@@ -6702,12 +6847,17 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
       !hasCombinedSizes &&
       apparelMissingAttrs.length === 0 &&
       keychainWithSize.length === 0 &&
+      emptyVariantGroupItems.length === 0 &&
+      duplicateVariantGroupItems.length === 0 &&
+      overLengthVariantAttrs.length === 0 &&
       merchantFeedContent.indexOf("yallternative-gift-card") === -1
     ) {
       ok(
         "merchant-feed.xml emits " +
           itemBlocks.length +
-          " spec-compliant per-variant items with item_group_id, apparel attributes, and excludes the digital gift card"
+          " spec-compliant per-variant items across " +
+          Object.keys(groupTuples).length +
+          " unique item_group_id groups with apparel attributes, and excludes the digital gift card"
       );
     } else {
       fail(
@@ -6722,6 +6872,12 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
           apparelMissingAttrs.length +
           ", keychainWithSize=" +
           keychainWithSize.length +
+          ", emptyVariantGroupItems=" +
+          emptyVariantGroupItems.join(",") +
+          ", duplicateVariantGroupItems=" +
+          duplicateVariantGroupItems.join(",") +
+          ", overLengthVariantAttrs=" +
+          overLengthVariantAttrs.join(",") +
           ")"
       );
     }

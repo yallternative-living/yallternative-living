@@ -946,7 +946,8 @@ eq(
   "generateProductJsonLd attaches AggregateRating at the ProductGroup level"
 );
 
-// Non-Size multi-variant (e.g., Gift Card with Amount) omits variesBy, size, shippingDetails, and returnPolicy
+// Amount multi-variant (e.g., Digital Gift Card) emits Product with AggregateOffer,
+// omitting shippingDetails and hasMerchantReturnPolicy on both AggregateOffer and sub-offers.
 const giftCardGroupLd = buildScript.generateProductJsonLd(
   {
     id: "yallternative-gift-card",
@@ -965,14 +966,216 @@ const giftCardGroupLd = buildScript.generateProductJsonLd(
   "https://yallternativeliving.com",
   "Gift Cards"
 );
-eq(giftCardGroupLd["@type"], "ProductGroup", "Gift card with multiple amounts emits ProductGroup");
-eq(giftCardGroupLd.variesBy, undefined, "Amount variant omits unsupported variesBy property");
-eq(giftCardGroupLd.hasVariant[0].size, undefined, "Amount variant omits size property");
+eq(giftCardGroupLd["@type"], "Product", "Gift card with Amount variants emits Product schema");
+eq(giftCardGroupLd.variesBy, undefined, "Amount variant Product has no variesBy");
+eq(giftCardGroupLd.hasVariant, undefined, "Amount variant Product has no hasVariant");
+eq(giftCardGroupLd.offers["@type"], "AggregateOffer", "Amount variant Product uses AggregateOffer");
+eq(giftCardGroupLd.offers.lowPrice, "10.00", "AggregateOffer lowPrice matches min amount");
+eq(giftCardGroupLd.offers.highPrice, "50.00", "AggregateOffer highPrice matches max amount");
+eq(giftCardGroupLd.offers.offerCount, 2, "AggregateOffer offerCount matches option count");
+eq(giftCardGroupLd.offers.offers.length, 2, "AggregateOffer carries individual Offer entries");
+eq(
+  giftCardGroupLd.offers.offers[0].url,
+  "https://yallternativeliving.com/products/yallternative-gift-card.html?variant=Preset%20%2410",
+  "AggregateOffer sub-offer url includes encoded ?variant= parameter"
+);
 assert(
-  giftCardGroupLd.hasVariant.every(
-    (v) => !v.offers.shippingDetails && !v.offers.hasMerchantReturnPolicy
+  !giftCardGroupLd.offers.shippingDetails &&
+    !giftCardGroupLd.offers.hasMerchantReturnPolicy &&
+    giftCardGroupLd.offers.offers.every((o) => !o.shippingDetails && !o.hasMerchantReturnPolicy),
+  "Gift card omits shippingDetails and hasMerchantReturnPolicy on AggregateOffer and every sub-offer"
+);
+
+// Scent multi-variant (e.g., Shimmer Body Oil) maps to pattern + additionalProperty
+const scentProd = {
+  id: "shimmer-oil",
+  name: "Shimmer Body Oil",
+  category: "body",
+  price: 19,
+  image: "assets/img/shimmer-oil.jpg",
+  inStock: true,
+  variants: {
+    name: "Scent",
+    options: [
+      { label: "Seduction", priceDelta: 0 },
+      { label: "Y'all Means All", priceDelta: 0 },
+      {
+        label: "Coconut Barefoot & Dangerous",
+        priceDelta: 0,
+        pattern: "Coconut Barefoot & Dangerous Override"
+      }
+    ]
+  }
+};
+const scentLd = buildScript.generateProductJsonLd(
+  scentProd,
+  "https://yallternativeliving.com",
+  "Body Care"
+);
+eq(scentLd["@type"], "ProductGroup", "Scent multi-variant product emits ProductGroup");
+eq(
+  scentLd.variesBy,
+  ["https://schema.org/pattern"],
+  "Scent variant maps variesBy to https://schema.org/pattern"
+);
+eq(scentLd.hasVariant[0].pattern, "Seduction", "Scent variant sets pattern on hasVariant");
+eq(
+  scentLd.hasVariant[2].pattern,
+  "Coconut Barefoot & Dangerous Override",
+  "Per-option pattern override takes precedence over label"
+);
+eq(
+  scentLd.hasVariant[0].additionalProperty,
+  [{ "@type": "PropertyValue", name: "Scent", value: "Seduction" }],
+  "Scent variant preserves customer-facing label in additionalProperty"
+);
+
+// Blend multi-variant (e.g., Protection Potion Keychain) maps to material + additionalProperty
+const blendProd = {
+  id: "protection-keychain",
+  name: "Protection Potion Keychain",
+  category: "potions",
+  price: 8,
+  image: "assets/img/protection-keychain.jpg",
+  inStock: true,
+  variants: {
+    name: "Blend",
+    options: [
+      { label: "Black Lava & Pink Himalayan Salt (Protection + Self Love)", priceDelta: 0 },
+      {
+        label: "Black Lava Salt & Rosemary (Protect + Purify)",
+        priceDelta: 0,
+        material: "Black Lava Salt & Rosemary"
+      }
+    ]
+  }
+};
+const blendLd = buildScript.generateProductJsonLd(
+  blendProd,
+  "https://yallternativeliving.com",
+  "Potions & Mists"
+);
+eq(blendLd["@type"], "ProductGroup", "Blend multi-variant product emits ProductGroup");
+eq(
+  blendLd.variesBy,
+  ["https://schema.org/material"],
+  "Blend variant maps variesBy to https://schema.org/material"
+);
+eq(
+  blendLd.hasVariant[0].material,
+  "Black Lava & Pink Himalayan Salt (Protection + Self Love)",
+  "Blend variant sets material on hasVariant"
+);
+eq(
+  blendLd.hasVariant[1].material,
+  "Black Lava Salt & Rosemary",
+  "Per-option material override takes precedence over label"
+);
+eq(
+  blendLd.hasVariant[1].additionalProperty,
+  [
+    {
+      "@type": "PropertyValue",
+      name: "Blend",
+      value: "Black Lava Salt & Rosemary (Protect + Purify)"
+    }
+  ],
+  "Blend variant preserves exact label in additionalProperty even when material is overridden"
+);
+
+// generateMerchantFeed handles Scent, Blend, Amount (excluded), overrides, and GMC length limits
+const longPattern = "P".repeat(140);
+const longMaterial = "M".repeat(250);
+const feedXml = buildScript.generateMerchantFeed(
+  [
+    scentProd,
+    blendProd,
+    {
+      id: "yallternative-gift-card",
+      name: "Digital Gift Card",
+      category: "gift-cards",
+      price: 10,
+      variants: {
+        name: "Amount",
+        options: [
+          { label: "Preset $10", priceDelta: 0 },
+          { label: "Preset $50", priceDelta: 40 }
+        ]
+      }
+    },
+    {
+      id: "long-attr-test",
+      name: "Long Attribute Test",
+      category: "body",
+      price: 15,
+      inStock: true,
+      variants: {
+        name: "Scent",
+        options: [
+          { label: "Short", priceDelta: 0, pattern: longPattern, material: longMaterial },
+          { label: "Other", priceDelta: 0, color: "Deep Plum" }
+        ]
+      }
+    }
+  ],
+  { body: "Body Care", potions: "Potions & Mists", "gift-cards": "Gift Cards" },
+  "https://yallternativeliving.com",
+  { freeShippingThreshold: 40 }
+);
+const feedItems = feedXml.match(/<item>[\s\S]*?<\/item>/g) || [];
+eq(
+  feedItems.length,
+  7,
+  "generateMerchantFeed emits 3 scent + 2 blend + 2 long-attr items and excludes gift card"
+);
+assert(
+  feedXml.indexOf("yallternative-gift-card") === -1,
+  "generateMerchantFeed excludes yallternative-gift-card"
+);
+const scentFeedItems = feedItems.filter((it) =>
+  it.includes("<g:item_group_id>shimmer-oil</g:item_group_id>")
+);
+eq(scentFeedItems.length, 3, "shimmer-oil emits 3 feed items");
+assert(
+  scentFeedItems[0].includes("<g:pattern>Seduction</g:pattern>") &&
+    scentFeedItems[0].includes("<g:attribute_name>Scent</g:attribute_name>") &&
+    scentFeedItems[0].includes("<g:attribute_value>Seduction</g:attribute_value>") &&
+    scentFeedItems[2].includes("<g:pattern>Coconut Barefoot &amp; Dangerous Override</g:pattern>"),
+  "Scent feed items emit g:pattern (with override support) and g:product_detail"
+);
+const blendFeedItems = feedItems.filter((it) =>
+  it.includes("<g:item_group_id>protection-keychain</g:item_group_id>")
+);
+eq(blendFeedItems.length, 2, "protection-keychain emits 2 feed items");
+assert(
+  blendFeedItems.every(
+    (it) =>
+      it.includes("<g:age_group>adult</g:age_group>") &&
+      it.includes("<g:gender>unisex</g:gender>") &&
+      it.includes("<g:color>Black</g:color>") &&
+      it.includes("<g:material>") &&
+      it.includes("<g:attribute_name>Blend</g:attribute_name>") &&
+      !it.includes("<g:size>")
   ),
-  "Gift card omits shippingDetails and hasMerchantReturnPolicy on every variant Offer"
+  "Blend keychain feed items emit unique g:material and g:product_detail alongside required apparel tags"
+);
+const longItem = feedItems.find((it) => it.includes("<g:id>long-attr-test-short</g:id>"));
+const longPatternMatch = longItem && longItem.match(/<g:pattern>([^<]+)<\/g:pattern>/);
+const longMaterialMatch = longItem && longItem.match(/<g:material>([^<]+)<\/g:material>/);
+eq(
+  longPatternMatch ? longPatternMatch[1].length : 0,
+  100,
+  "generateMerchantFeed clamps g:pattern to 100 characters"
+);
+eq(
+  longMaterialMatch ? longMaterialMatch[1].length : 0,
+  200,
+  "generateMerchantFeed clamps g:material to 200 characters"
+);
+const colorOverrideItem = feedItems.find((it) => it.includes("<g:id>long-attr-test-other</g:id>"));
+assert(
+  colorOverrideItem && colorOverrideItem.includes("<g:color>Deep Plum</g:color>"),
+  "generateMerchantFeed emits per-option color override"
 );
 
 // Out of stock product
