@@ -225,6 +225,29 @@
     return { fullPrice: fullPrice, bundlePrice: bundlePrice };
   }
 
+  function formatDisplayValue(value) {
+    if (value === null || value === undefined) return "blank";
+    if (typeof value === "string") {
+      var trimmed = value.trim();
+      return trimmed ? '"' + trimmed + '"' : "blank";
+    }
+    if (typeof value === "number") {
+      if (Number.isNaN(value)) return "not a number";
+      if (!Number.isFinite(value)) return "not a valid number";
+      return String(value);
+    }
+    if (typeof value === "boolean") {
+      return String(value);
+    }
+    if (Array.isArray(value)) {
+      return value.length === 0 ? "blank" : "a list";
+    }
+    if (typeof value === "object") {
+      return "an unexpected value";
+    }
+    return String(value);
+  }
+
   /**
    * Rule 1: Positive product price.
    */
@@ -239,7 +262,7 @@
           "error",
           "Price",
           "price",
-          "Product price must be greater than $0 (currently " + JSON.stringify(price) + ").",
+          "Product price must be greater than $0 (currently " + formatDisplayValue(price) + ").",
           "Enter a positive dollar amount in Price, such as 16 or 16.50."
         )
       );
@@ -534,8 +557,8 @@
           "error",
           "Sale -> Sale price",
           "sale.price",
-          "Sale price (" +
-            JSON.stringify(s.price) +
+          "Sale price (currently " +
+            formatDisplayValue(s.price) +
             ") must be a positive number lower than the regular Price ($" +
             (Number.isFinite(regularPrice) ? regularPrice.toFixed(2) : "?") +
             ").",
@@ -683,7 +706,7 @@
             "error",
             "Pairs well with",
             "pairsWith",
-            "Product '" + id + "' pairsWith must be an array.",
+            "Product '" + id + "' Pairs well with must be a list of products.",
             "Pick paired products from the list or leave it empty."
           )
         );
@@ -697,7 +720,7 @@
                 "error",
                 "Pairs well with",
                 "pairsWith." + i,
-                "Product '" + id + "' pairsWith contains an empty or invalid product ID.",
+                "Product '" + id + "' Pairs well with contains an empty or invalid product selection.",
                 "Remove the blank entry and select an existing product."
               )
             );
@@ -708,7 +731,7 @@
                 "error",
                 "Pairs well with",
                 "pairsWith." + i,
-                "Product '" + id + "' cannot pair with itself in pairsWith.",
+                "Product '" + id + "' cannot pair with itself in Pairs well with.",
                 "Remove this product from its own Pairs well with list."
               )
             );
@@ -724,7 +747,7 @@
                   "pairsWith." + i,
                   "Product '" +
                     id +
-                    "' pairsWith references '" +
+                    "' Pairs well with references '" +
                     draftPairedLabel +
                     "' (" +
                     pairedId +
@@ -741,7 +764,7 @@
                   ctx.liveDataUnavailable ? "warning" : "error",
                   "Pairs well with",
                   "pairsWith." + i,
-                  "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
+                  "Product '" + id + "' Pairs well with references an unknown product: '" + pairedId + "'.",
                   "Remove '" + pairedId + "' and select an existing product."
                 )
               );
@@ -763,7 +786,7 @@
             "error",
             "Ritual section headline",
             "ritualTitle",
-            "Product '" + id + "' ritualTitle must be a non-empty string or left blank.",
+            "Product '" + id + "' Ritual section headline must be a non-empty text value or left blank.",
             "Enter a heading for the paired products section, or clear the field to use the default."
           )
         );
@@ -796,7 +819,7 @@
           "error",
           "Expected launch or restock",
           "estimatedBatchDate",
-          "Product '" + id + "' estimatedBatchDate must be a non-empty text string or left blank.",
+          "Product '" + id + "' Expected launch or restock must be a non-empty text value or left blank.",
           "Enter an expected launch or restock date (e.g. Early Autumn 2026), or clear the field."
         )
       );
@@ -974,7 +997,7 @@
             "error",
             "Social profile links -> " + label,
             "site.social." + key,
-            "Social link '" + label + "' must start with https:// (found " + JSON.stringify(val) + ").",
+            "Social link '" + label + "' must start with https:// (currently " + formatDisplayValue(val) + ").",
             "Enter a full https:// URL for " + label + ", or leave the field blank to hide it."
           )
         );
@@ -1197,9 +1220,9 @@
               "error",
               "Multi-buy deal (" + tag + ") -> Qualifying variant",
               pathPrefix + ".qualifyingVariant",
-              "Volume pricing rule '" +
+              "Multi-buy deal '" +
                 tag +
-                "': qualifyingVariant cannot contain [, ], or |.",
+                "': Qualifying variant cannot contain [, ], or |.",
               "Remove [, ], and | from Qualifying variant."
             )
           );
@@ -1213,10 +1236,10 @@
                 "error",
                 "Multi-buy deal (" + tag + ") -> Qualifying variant",
                 pathPrefix + ".qualifyingVariant",
-                "Volume pricing rule '" +
+                "Multi-buy deal '" +
                   tag +
-                  '\': qualifyingVariant must use the "N oz" form (' +
-                  JSON.stringify(r.qualifyingVariant) +
+                  '\': Qualifying variant must use the "N oz" form (currently ' +
+                  formatDisplayValue(r.qualifyingVariant) +
                   ").",
                 'Write ounce sizes with one space and lowercase "oz" (for example, "2 oz").'
               )
@@ -1804,8 +1827,8 @@
             pathPrefix + ".price",
             'Workshop "' +
               label +
-              '" has an invalid Ticket price (' +
-              JSON.stringify(w.price) +
+              '" has an invalid Ticket price (currently ' +
+              formatDisplayValue(w.price) +
               "). Ticket price must be greater than 0.",
             "Enter a price above 0 (for example, 60), or leave Ticket price blank while tickets are not on sale yet."
           )
@@ -1821,8 +1844,8 @@
             pathPrefix + ".spots",
             'Workshop "' +
               label +
-              '" has an invalid Tickets available count (' +
-              JSON.stringify(w.spots) +
+              '" has an invalid Tickets available count (currently ' +
+              formatDisplayValue(w.spots) +
               "). Tickets available must be a whole number 0 or greater.",
             "Enter a whole number 0 or greater (0 means sold out), or leave Tickets available blank while tickets are not on sale yet."
           )
@@ -1838,8 +1861,8 @@
             pathPrefix + ".ticketUrl",
             'Workshop "' +
               label +
-              '" has an unsupported Outside ticket link (' +
-              JSON.stringify(rawUrl) +
+              '" has an unsupported Outside ticket link (currently ' +
+              formatDisplayValue(rawUrl) +
               "). Only https://, http://, or mailto: links are allowed.",
             "Use a full https:// link (for example, https://checkout.square.site/...), or clear Outside ticket link to sell tickets on this website."
           )
@@ -4454,6 +4477,7 @@
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
+    formatDisplayValue: formatDisplayValue,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
     normalizeSquareSku: normalizeSquareSku,

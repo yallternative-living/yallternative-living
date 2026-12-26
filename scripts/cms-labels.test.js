@@ -287,6 +287,220 @@ function makeMockDialog({ open, text, buttons }) {
 
 console.log("✓ dismissSendForReviewDialog dismisses only the open Send for Review modal");
 
+// 2c. Test auto-dismissing Sveltia's generic save-failure dialog for preSave validation blocks
+console.log("--- 2c. Testing dismissPreSaveErrorDialog ---");
+
+const {
+  dismissPreSaveErrorDialog,
+  preSaveBannerState,
+  PRE_SAVE_BLOCKED_PREFIX,
+  handlePreSaveValidate
+} = cmsLabels;
+
+{
+  let okClicks = 0;
+  let bannerFocusCount = 0;
+  let bannerScrollCount = 0;
+  const mockBanner = {
+    id: "cms-validation-banner",
+    hidden: false,
+    attributes: {},
+    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(mockBanner.attributes, k),
+    setAttribute: (k, v) => {
+      mockBanner.attributes[k] = v;
+    },
+    scrollIntoView: () => {
+      bannerScrollCount += 1;
+    },
+    focus: () => {
+      bannerFocusCount += 1;
+    }
+  };
+
+  const preSaveErrorDlg = makeMockDialog({
+    open: true,
+    text: `Error There was an error while saving the entry. Please try again later. ${PRE_SAVE_BLOCKED_PREFIX}Price: Product price must be greater than $0 (currently blank). OK`,
+    buttons: [
+      {
+        textContent: "OK",
+        click: () => {
+          okClicks += 1;
+          preSaveErrorDlg.open = false;
+        }
+      }
+    ]
+  });
+
+  let networkOkClicks = 0;
+  const networkErrorDlg = makeMockDialog({
+    open: true,
+    text: "Error There was an error while saving the entry. Please try again later. GitHub API returned 503 Service Unavailable. OK",
+    buttons: [
+      {
+        textContent: "OK",
+        click: () => {
+          networkOkClicks += 1;
+          networkErrorDlg.open = false;
+        }
+      }
+    ]
+  });
+
+  let deleteClicks = 0;
+  const deleteDlg = makeMockDialog({
+    open: true,
+    text: "Delete Entry Are you sure you want to delete this entry? Delete Cancel",
+    buttons: [
+      { textContent: "Delete", click: () => (deleteClicks += 1) },
+      { textContent: "Cancel", click: () => (deleteClicks += 1) }
+    ]
+  });
+
+  const mockRoot = {
+    querySelectorAll: () => [preSaveErrorDlg, networkErrorDlg, deleteDlg],
+    getElementById: (id) => (id === "cms-validation-banner" ? mockBanner : null)
+  };
+
+  // When suppressErrorDialog is false, even a dialog containing the sentinel must NOT be dismissed
+  preSaveBannerState.active = false;
+  preSaveBannerState.suppressErrorDialog = false;
+  assert.strictEqual(
+    dismissPreSaveErrorDialog(mockRoot),
+    false,
+    "Pre-save error dialog must not be dismissed when suppressErrorDialog is false"
+  );
+  assert.strictEqual(okClicks, 0, "OK button must not be clicked while suppression is inactive");
+
+  // When suppressErrorDialog is true, only the pre-save error dialog is suppressed
+  preSaveBannerState.active = true;
+  preSaveBannerState.suppressErrorDialog = true;
+  assert.strictEqual(
+    dismissPreSaveErrorDialog(mockRoot),
+    true,
+    "Open pre-save error dialog must be dismissed when suppression is active"
+  );
+  assert.strictEqual(okClicks, 1, "OK button on pre-save error dialog must be clicked once");
+  assert.strictEqual(
+    preSaveErrorDlg.style.visibility,
+    "hidden",
+    "Pre-save error dialog must be hidden before paint"
+  );
+  assert.strictEqual(
+    preSaveBannerState.suppressErrorDialog,
+    false,
+    "Suppression flag must be cleared after dismissing the pre-save error dialog"
+  );
+  assert.strictEqual(
+    networkOkClicks,
+    0,
+    "Genuine network/GitHub error dialog must remain open and untouched"
+  );
+  assert.strictEqual(deleteClicks, 0, "Delete Entry dialog must remain open and untouched");
+  assert.strictEqual(
+    mockBanner.attributes.tabindex,
+    "-1",
+    "Validation banner must receive tabindex=-1 before focus"
+  );
+  assert.strictEqual(bannerFocusCount, 1, "Validation banner must receive focus after dismissal");
+  assert.strictEqual(
+    bannerScrollCount,
+    1,
+    "Validation banner must be scrolled into view after dismissal"
+  );
+
+  // Closing pass restores visibility and resets dismissal guard even after suppressErrorDialog is cleared
+  assert.strictEqual(
+    dismissPreSaveErrorDialog({ querySelectorAll: () => [preSaveErrorDlg] }),
+    false,
+    "Closed dialog pass must return false"
+  );
+  assert.strictEqual(
+    preSaveErrorDlg.style.visibility,
+    "",
+    "Closed dialog visibility must be restored so reused Sveltia dialogs stay visible for genuine errors"
+  );
+
+  // Re-opening the same mounted <dialog> with a genuine network error must stay visible
+  preSaveErrorDlg.open = true;
+  preSaveErrorDlg.textContent =
+    "Error There was an error while saving the entry. Please try again later. Failed to fetch. OK";
+  assert.strictEqual(
+    dismissPreSaveErrorDialog({ querySelectorAll: () => [preSaveErrorDlg] }),
+    false,
+    "Reused dialog showing a genuine network error must not be dismissed"
+  );
+  assert.strictEqual(okClicks, 1, "OK button must not be clicked for genuine network error");
+
+  // handlePreSaveValidate sets suppressErrorDialog=true on blocking errors and clears it on valid saves
+  const fakeBanner = {
+    hidden: true,
+    firstChild: null,
+    textContent: "",
+    attributes: {},
+    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(fakeBanner.attributes, k),
+    setAttribute: (k, v) => {
+      fakeBanner.attributes[k] = v;
+    },
+    focus: () => {},
+    scrollIntoView: () => {}
+  };
+  let blockedErr = null;
+  try {
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          data: {
+            id: "new-salve",
+            name: "New Salve",
+            price: null,
+            category: "salves",
+            ingredients: []
+          }
+        }
+      },
+      { banner: fakeBanner, hash: "#/collections/products/new", context: {} }
+    );
+  } catch (err) {
+    blockedErr = err;
+  }
+  assert(blockedErr, "handlePreSaveValidate must throw on blocking validation errors");
+  assert(
+    blockedErr.message.startsWith(PRE_SAVE_BLOCKED_PREFIX),
+    "Thrown preSave error must start with PRE_SAVE_BLOCKED_PREFIX"
+  );
+  assert.strictEqual(
+    preSaveBannerState.suppressErrorDialog,
+    true,
+    "Blocking preSave validation must activate suppressErrorDialog"
+  );
+
+  // Valid save clears suppressErrorDialog
+  handlePreSaveValidate(
+    {
+      entry: {
+        collection: "products",
+        data: {
+          id: "valid-salve",
+          name: "Valid Salve",
+          price: 16,
+          category: "salves",
+          ingredients: ["Olive oil", "Beeswax"]
+        }
+      }
+    },
+    { banner: fakeBanner, hash: "#/collections/products/new", context: {} }
+  );
+  assert.strictEqual(
+    preSaveBannerState.suppressErrorDialog,
+    false,
+    "Valid preSave validation must clear suppressErrorDialog"
+  );
+  preSaveBannerState.active = false;
+}
+
+console.log("✓ dismissPreSaveErrorDialog suppresses only pre-save validation error modals");
+
 // 3. Test admin/config.yml invariants
 console.log("--- 3. Testing admin/config.yml invariants ---");
 
