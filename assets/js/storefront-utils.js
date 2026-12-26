@@ -16,14 +16,13 @@
   var assign = Object.assign;
   var isFn = (v) => typeof v === "function";
   var isNum = (v) => typeof v === "number";
-  var posNum = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  var isStr = (v) => typeof v === "string";
+  var isFin = Number.isFinite;
+  var posNum = (v) => (isFin(v) && v > 0 ? v : 0);
   var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n] || null;
-  var resolveFn = (n) => {
-    var f = resolveGlobal(n);
-    return isFn(f) ? f : null;
-  };
+  var resolveFn = (n) => ((n = resolveGlobal(n)), isFn(n) ? n : null);
   var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
-  var ts = (n) => (isNum(n) ? n : Date.now());
+  var ts = (n) => (n?.getTime ? +n : isNum(n) ? n : Date.now());
 
   var DEFAULT_VOLUME_PRICING = [
     {
@@ -56,56 +55,57 @@
 
   var pMap, pRef, bRef, stripeJsPromise;
 
-  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id);
+  var isSessId = (id) => isStr(id) && /^(cs|pi)_\w{6,255}$/.test(id);
   var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
   var isObj = (v) => !!(v && typeof v === "object");
-  var finLe0 = (v) => isNum(v) && Number.isFinite(v) && v <= 0;
+  var finLe0 = (v) => isFin(v) && v <= 0;
   var mkFlag = (type, label) => ({ type, className: "card-flag card-flag-" + type, label });
-  var optsOf = (p) => (isArr(p?.variants?.options) ? p.variants.options.filter(isObj) : []);
+  var isOptionSoldOut = (o) => isObj(o) && (o.soldOut === true || finLe0(o.stock));
+  var isSoldOutProduct = (p) => {
+    var o;
+    return (
+      isObj(p) &&
+      (p.inStock === false ||
+        finLe0(p.stock) ||
+        (isArr(p.variants?.options) &&
+          (o = p.variants.options.filter(isObj)).length > 0 &&
+          o.every(isOptionSoldOut)))
+    );
+  };
+  var getCardFlag = (p, sl) => {
+    if (!isObj(p)) return null;
+    sl = (isStr(sl) && sl) || (isStr(p.sale?.label) && p.sale.label);
+    return p.comingSoon
+      ? mkFlag("soon", "Coming Soon")
+      : isSoldOutProduct(p)
+        ? mkFlag("sold-out", "Sold out")
+        : sl
+          ? mkFlag("sale", sl)
+          : p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
+            ? mkFlag("bestseller", "Bestseller")
+            : null;
+  };
+  var cardDefaultOptionIndex = (p) =>
+    isObj(p) &&
+    p.id !== "yallternative-gift-card" &&
+    !p.comingSoon &&
+    !isSoldOutProduct(p) &&
+    isArr(p.variants?.options)
+      ? p.variants.options.findIndex((o) => isObj(o) && !isOptionSoldOut(o))
+      : -1;
+  var cardHasPicker = (p) => cardDefaultOptionIndex(p) >= 0;
+  var cardDefaultOption = (p) => p?.variants?.options?.[cardDefaultOptionIndex(p)] || null;
 
   var api = {
     DEFAULT_VOLUME_PRICING,
     DEFAULT_TIMEOUT_MS,
     ALLERGEN_MAP,
-
-    isOptionSoldOut: (o) => isObj(o) && (o.soldOut === true || finLe0(o.stock)),
-
-    isSoldOutProduct(p) {
-      if (!isObj(p)) return false;
-      var o = optsOf(p);
-      return (
-        p.inStock === false || finLe0(p.stock) || (o.length > 0 && o.every(api.isOptionSoldOut))
-      );
-    },
-
-    getCardFlag(p, saleLabel) {
-      if (!isObj(p)) return null;
-      if (p.comingSoon) return mkFlag("soon", "Coming Soon");
-      if (api.isSoldOutProduct(p)) return mkFlag("sold-out", "Sold out");
-      var sl = typeof saleLabel === "string" && saleLabel ? saleLabel : p.sale?.label;
-      if (typeof sl === "string" && sl) return mkFlag("sale", sl);
-      return p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
-        ? mkFlag("bestseller", "Bestseller")
-        : null;
-    },
-
-    cardHasPicker: (p) =>
-      isObj(p) &&
-      p.id !== "yallternative-gift-card" &&
-      !p.comingSoon &&
-      !api.isSoldOutProduct(p) &&
-      optsOf(p).length > 0,
-
-    cardDefaultOptionIndex(p) {
-      return api.cardHasPicker(p)
-        ? p.variants.options.findIndex((o) => isObj(o) && !api.isOptionSoldOut(o))
-        : -1;
-    },
-
-    cardDefaultOption(p) {
-      var i = api.cardDefaultOptionIndex(p);
-      return i < 0 ? null : p.variants.options[i];
-    },
+    isOptionSoldOut,
+    isSoldOutProduct,
+    getCardFlag,
+    cardHasPicker,
+    cardDefaultOptionIndex,
+    cardDefaultOption,
 
     resetProductMapCache() {
       pMap = pRef = bRef = null;
@@ -125,15 +125,14 @@
       return pMap;
     },
 
-    todayInEastern() {
-      var d = new Date();
-      try {
-        var s = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-        if (s.length === 10 && s[4] === "-") return s;
-      } catch {
-        /* fallback below */
-      }
-      return d.toISOString().slice(0, 10);
+    todayInEastern(now) {
+      var t = ts(now);
+      var u = Date.UTC;
+      var y = +new Date(t).toISOString().slice(0, 4);
+      var d = new Date(u(y, 2, 7)).getUTCDay();
+      return new Date(t - (t >= u(y, 2, 14 - d, 7) && t < u(y, 10, 7 - d, 6) ? 4 : 5) * 36e5)
+        .toISOString()
+        .slice(0, 10);
     },
 
     getVolumePricingRules(catalog) {
@@ -203,7 +202,7 @@
       try {
         if (isFn(res?.json)) return { isJson: true, data: await res.json() };
         var raw = isFn(res?.text) && (await res.text());
-        if (typeof raw === "string" && raw.trim()) return { isJson: true, data: JSON.parse(raw) };
+        if (raw?.trim?.()) return { isJson: true, data: JSON.parse(raw) };
       } catch {
         /* ignore parse errors */
       }
@@ -215,13 +214,7 @@
     fetchWithTimeoutJson(url, options, timeoutMs) {
       var { timeoutMs: optMs, fetch: optFetch, ...init } = options || {};
       var h = isFn(G.window?.fetch) ? G.window : isFn(root?.fetch) ? root : null;
-      var fetchFn = isFn(optFetch)
-        ? optFetch
-        : h
-          ? h.fetch.bind(h)
-          : isFn(G.fetch)
-            ? G.fetch
-            : null;
+      var fetchFn = isFn(optFetch) ? optFetch : h ? h.fetch.bind(h) : isFn(G.fetch) ? G.fetch : 0;
       if (!fetchFn) return Promise.reject(new Error("fetch unavailable"));
 
       var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS;
@@ -252,11 +245,12 @@
           );
         }, ms);
         var finish = (fn, val) => {
-          if (done) return;
-          done = 1;
-          G.clearTimeout?.(timer);
-          extSig?.removeEventListener?.("abort", onAbort);
-          fn(val);
+          if (!done) {
+            done = 1;
+            G.clearTimeout?.(timer);
+            extSig?.removeEventListener?.("abort", onAbort);
+            fn(val);
+          }
         };
 
         try {
@@ -329,7 +323,7 @@
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
             api
-              .readCheckoutSessions(CHECKOUT_SESSION_MAX_TTL_MS, at, s)
+              .readCheckoutSessions(0, at, s)
               .filter((e) => e.id !== id)
               .concat({ id, at })
               .slice(-3)

@@ -1093,10 +1093,46 @@ assert(
     mainSource.indexOf("(prefers-reduced-motion: reduce)") !== -1,
   "carousel markup sets initial aria-current='true' and checks prefers-reduced-motion"
 );
+assert(
+  mainSource.indexOf(
+    '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>'
+  ) !== -1,
+  "renderPastEventsCarousel emits a visually hidden polite live region (.carousel-status)"
+);
+assert(
+  mainSource.indexOf(
+    '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"'
+  ) !== -1 &&
+    mainSource.indexOf(
+      '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>'
+    ) !== -1,
+  "both #toggleAllPastEvents buttons declare explicit type='button'"
+);
+
+const eventsHtmlSource = fs.readFileSync(path.join(__dirname, "..", "events.html"), "utf8");
+assert(
+  eventsHtmlSource.indexOf('<h2 id="recentAppearancesHeading">') !== -1 &&
+    eventsHtmlSource.indexOf(
+      '<div id="pastEvents" class="events-carousel" role="region" aria-labelledby="recentAppearancesHeading">'
+    ) !== -1,
+  "events.html defines #recentAppearancesHeading and labels #pastEvents as a region"
+);
+assert(
+  eventsHtmlSource.indexOf('role="group" aria-roledescription="slide" aria-label="1 of 3"') !==
+    -1 &&
+    eventsHtmlSource.indexOf(
+      '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>'
+    ) !== -1,
+  "events.html prerendered past events include slide ARIA attributes and polite live region"
+);
 
 function createInteractiveMockEl(tagName) {
   const el = createMockElement(tagName);
   const listeners = new Map();
+  el.focusCalls = 0;
+  el.focus = () => {
+    el.focusCalls++;
+  };
   el.addEventListener = (type, fn) => {
     if (!listeners.has(type)) listeners.set(type, []);
     listeners.get(type).push(fn);
@@ -1120,7 +1156,14 @@ function createInteractiveMockEl(tagName) {
 function buildCarouselFixture() {
   const container = createInteractiveMockEl("div");
   const inner = createInteractiveMockEl("div");
-  const cards = [0, 1, 2].map(() => createInteractiveMockEl("article"));
+  const titles = ["Christmas Market", "Merry Little Market", "Yuletide Gathering"];
+  const cards = titles.map((title) => {
+    const card = createInteractiveMockEl("article");
+    const heading = createInteractiveMockEl("h3");
+    heading.textContent = title;
+    card.querySelector = (sel) => (sel === "h3" ? heading : null);
+    return card;
+  });
   const dots = [0, 1, 2].map((i) => {
     const dot = createInteractiveMockEl("button");
     dot.setAttribute("data-index", String(i));
@@ -1130,6 +1173,7 @@ function buildCarouselFixture() {
   const prevBtn = createInteractiveMockEl("button");
   const nextBtn = createInteractiveMockEl("button");
   const pauseBtn = createInteractiveMockEl("button");
+  const statusEl = createInteractiveMockEl("div");
   pauseBtn.setAttribute("aria-pressed", "false");
   pauseBtn.setAttribute("aria-label", "Pause slide rotation");
 
@@ -1138,6 +1182,7 @@ function buildCarouselFixture() {
     if (sel === ".carousel-prev") return prevBtn;
     if (sel === ".carousel-next") return nextBtn;
     if (sel === ".carousel-pause") return pauseBtn;
+    if (sel === ".carousel-status") return statusEl;
     return null;
   };
   container.querySelectorAll = (sel) => {
@@ -1145,7 +1190,7 @@ function buildCarouselFixture() {
     if (sel === ".carousel-dot") return dots;
     return [];
   };
-  return { container, inner, cards, dots, prevBtn, nextBtn, pauseBtn };
+  return { container, inner, cards, dots, prevBtn, nextBtn, pauseBtn, statusEl };
 }
 
 {
@@ -1154,8 +1199,10 @@ function buildCarouselFixture() {
   const origClearInterval = global.clearInterval;
   let activeIntervals = 0;
   let nextTimerId = 1;
-  global.setInterval = () => {
+  let lastIntervalCallback = null;
+  global.setInterval = (cb) => {
     activeIntervals++;
+    lastIntervalCallback = cb;
     return nextTimerId++;
   };
   global.clearInterval = () => {
@@ -1183,6 +1230,20 @@ function buildCarouselFixture() {
     const fx = buildCarouselFixture();
     main.setupPastEventsRotation(fx.container);
 
+    eq(
+      fx.container.getAttribute("aria-roledescription"),
+      "carousel",
+      "mobile mode sets aria-roledescription='carousel' on #pastEvents"
+    );
+    eq(fx.cards[0].getAttribute("role"), "group", "slide 0 gets role='group' in mobile mode");
+    eq(
+      fx.cards[0].getAttribute("aria-roledescription"),
+      "slide",
+      "slide 0 gets aria-roledescription='slide' in mobile mode"
+    );
+    eq(fx.cards[0].getAttribute("aria-label"), "1 of 3", "slide 0 gets aria-label='1 of 3'");
+    eq(fx.cards[2].getAttribute("aria-label"), "3 of 3", "slide 2 gets aria-label='3 of 3'");
+    eq(fx.statusEl.textContent, "", "live region starts empty on initial mobile enter");
     eq(fx.cards[0].hasAttribute("inert"), false, "active slide 0 is not inert in mobile mode");
     eq(
       fx.cards[0].getAttribute("aria-hidden"),
@@ -1201,6 +1262,23 @@ function buildCarouselFixture() {
     eq(fx.pauseBtn.getAttribute("aria-pressed"), "false", "pause button starts unpressed");
     eq(activeIntervals, 1, "autoplay starts on mobile when reduced motion is off");
 
+    // Automatic timer tick advances slide silently without announcing in live region
+    lastIntervalCallback();
+    eq(fx.cards[1].hasAttribute("inert"), false, "autoplay tick advances to slide 1");
+    eq(
+      fx.statusEl.textContent,
+      "",
+      "autoplay tick keeps .carousel-status silent so screen readers are not interrupted"
+    );
+
+    // Return to slide 0 via prev button -> announces politely
+    fx.prevBtn.dispatch("click");
+    eq(
+      fx.statusEl.textContent,
+      "Slide 1 of 3: Christmas Market",
+      "manual prev click announces active slide number and title in .carousel-status"
+    );
+
     // Toggle pause -> stops autoplay and updates ARIA state
     fx.pauseBtn.dispatch("click");
     eq(fx.pauseBtn.getAttribute("aria-pressed"), "true", "clicking pause sets aria-pressed='true'");
@@ -1211,7 +1289,7 @@ function buildCarouselFixture() {
     );
     eq(activeIntervals, 0, "clicking pause stops the autoplay interval");
 
-    // Manual navigation while userPaused keeps autoplay stopped and syncs inert + aria-current
+    // Manual navigation while userPaused keeps autoplay stopped, syncs inert + aria-current, and announces
     fx.nextBtn.dispatch("click");
     eq(activeIntervals, 0, "clicking next while userPaused does not restart autoplay");
     eq(fx.cards[0].hasAttribute("inert"), true, "slide 0 becomes inert after advancing to slide 1");
@@ -1228,19 +1306,42 @@ function buildCarouselFixture() {
       "true",
       "dot 1 gains aria-current='true' when active"
     );
+    eq(
+      fx.statusEl.textContent,
+      "Slide 2 of 3: Merry Little Market",
+      "manual next click announces active slide in .carousel-status"
+    );
 
-    // Dot click while userPaused also keeps autoplay stopped
+    // Dot click while userPaused also keeps autoplay stopped and announces
     fx.dots[2].dispatch("click");
     eq(activeIntervals, 0, "clicking a dot while userPaused does not restart autoplay");
     eq(fx.cards[2].hasAttribute("inert"), false, "slide 2 is active after clicking dot 2");
     eq(fx.dots[2].getAttribute("aria-current"), "true", "dot 2 has aria-current='true'");
+    eq(
+      fx.statusEl.textContent,
+      "Slide 3 of 3: Yuletide Gathering",
+      "manual dot click announces active slide in .carousel-status"
+    );
 
-    // Leaving mobile mode strips inert and aria-hidden from all cards
+    // Leaving mobile mode strips carousel/slide ARIA attributes, inert, aria-hidden, and live status
     mobileMatches = false;
     mqlListeners.forEach((fn) => fn());
+    eq(
+      fx.container.getAttribute("aria-roledescription"),
+      null,
+      "exiting mobile mode removes aria-roledescription from #pastEvents"
+    );
+    eq(fx.statusEl.textContent, "", "exiting mobile mode clears .carousel-status");
     assert(
-      fx.cards.every((c) => !c.hasAttribute("inert") && c.getAttribute("aria-hidden") === null),
-      "exiting mobile mode strips inert and aria-hidden from all event cards"
+      fx.cards.every(
+        (c) =>
+          !c.hasAttribute("inert") &&
+          c.getAttribute("aria-hidden") === null &&
+          c.getAttribute("role") === null &&
+          c.getAttribute("aria-roledescription") === null &&
+          c.getAttribute("aria-label") === null
+      ),
+      "exiting mobile mode strips inert, aria-hidden, and slide ARIA attributes from all event cards"
     );
 
     // Case B: prefers-reduced-motion: reduce starts paused
@@ -1265,6 +1366,140 @@ function buildCarouselFixture() {
       true,
       "prefers-reduced-motion still marks off-screen slides inert in mobile mode"
     );
+
+    // Case C: #toggleAllPastEvents focus retention across both toggle directions
+    main._resetState();
+    mobileMatches = true;
+    reducedMotionMatches = false;
+    activeIntervals = 0;
+
+    const origCreateElement = mockDocument.createElement;
+    const toggleButtons = [];
+    let currentPastEl = null;
+
+    function makePastElHarness() {
+      const el = createInteractiveMockEl("div");
+      const cards = [0, 1, 2].map(() => createInteractiveMockEl("article"));
+      const inner = createInteractiveMockEl("div");
+      const statusEl = createInteractiveMockEl("div");
+      el._toggleBtn = null;
+      el.appendChild = (child) => {
+        if (child._toggleBtn) el._toggleBtn = child._toggleBtn;
+        return child;
+      };
+      el.querySelector = (sel) => {
+        if (sel === "#toggleAllPastEvents") {
+          if (el.innerHTML.indexOf("Show Carousel") !== -1) {
+            const btn = createInteractiveMockEl("button");
+            btn._label = "Show Carousel";
+            el._toggleBtn = btn;
+            toggleButtons.push(btn);
+            return btn;
+          }
+          return el._toggleBtn;
+        }
+        if (sel === ".events-carousel-inner") {
+          return el.innerHTML.indexOf("events-carousel-inner") !== -1 ? inner : null;
+        }
+        if (sel === ".carousel-status") return statusEl;
+        return null;
+      };
+      el.querySelectorAll = (sel) => {
+        if (sel === ".event-card") return cards;
+        return [];
+      };
+      return el;
+    }
+
+    mockDocument.createElement = (tag) => {
+      const node = createInteractiveMockEl(tag);
+      node.querySelector = (sel) => {
+        if (sel === "#toggleAllPastEvents") {
+          const btn = createInteractiveMockEl("button");
+          btn._label = "See All Past Pop-ups";
+          node._toggleBtn = btn;
+          if (currentPastEl) currentPastEl._toggleBtn = btn;
+          toggleButtons.push(btn);
+          return btn;
+        }
+        return null;
+      };
+      return node;
+    };
+
+    try {
+      const samplePast = [1, 2, 3, 4].map((n) => ({
+        id: "past-" + n,
+        date: "2026-0" + n + "-01",
+        dateLabel: "Date " + n,
+        name: "Past Event " + n,
+        type: "Pop-Up Market",
+        location: "Greenville, SC"
+      }));
+
+      // Initial render: must NOT steal focus on page load
+      currentPastEl = makePastElHarness();
+      main.renderPastEventsCarousel(currentPastEl, samplePast);
+      const initialToggleBtn = toggleButtons[toggleButtons.length - 1];
+      eq(
+        initialToggleBtn.focusCalls,
+        0,
+        "initial renderPastEventsCarousel does not call focus() on #toggleAllPastEvents"
+      );
+      eq(
+        currentPastEl.getAttribute("aria-roledescription"),
+        "carousel",
+        "initial mobile render sets aria-roledescription='carousel'"
+      );
+      eq(activeIntervals, 1, "initial mobile render starts autoplay");
+
+      // Toggle to full grid: stops autoplay, removes aria-roledescription, focuses Show Carousel
+      initialToggleBtn.dispatch("click");
+      eq(activeIntervals, 0, "toggling to full grid stops active autoplay");
+      eq(
+        currentPastEl.getAttribute("aria-roledescription"),
+        null,
+        "toggling to full grid removes aria-roledescription from #pastEvents"
+      );
+      const showCarouselBtn = toggleButtons[toggleButtons.length - 1];
+      eq(
+        showCarouselBtn._label,
+        "Show Carousel",
+        "toggling to full grid creates replacement Show Carousel button"
+      );
+      eq(
+        showCarouselBtn.focusCalls,
+        1,
+        "toggling to full grid calls focus() on the replacement #toggleAllPastEvents button"
+      );
+
+      // Toggle back to carousel: focuses replacement See All Past Pop-ups button
+      showCarouselBtn.dispatch("click");
+      const restoredToggleBtn = toggleButtons[toggleButtons.length - 1];
+      eq(
+        restoredToggleBtn._label,
+        "See All Past Pop-ups",
+        "toggling back to carousel creates replacement See All Past Pop-ups button"
+      );
+      eq(
+        restoredToggleBtn.focusCalls,
+        1,
+        "toggling back to carousel calls focus() on the replacement #toggleAllPastEvents button"
+      );
+
+      // Edge case: <= 3 past events emits no toggle button and performs no focus restoration
+      const countBeforeShort = toggleButtons.length;
+      currentPastEl = makePastElHarness();
+      main.renderPastEventsCarousel(currentPastEl, samplePast.slice(0, 3), { restoreFocus: true });
+      eq(
+        toggleButtons.length,
+        countBeforeShort,
+        "sortedPast.length <= 3 renders no #toggleAllPastEvents button and does not restore focus"
+      );
+    } finally {
+      mockDocument.createElement = origCreateElement;
+    }
+
     main._resetState();
   } finally {
     mockWindow.matchMedia = origMatchMedia;

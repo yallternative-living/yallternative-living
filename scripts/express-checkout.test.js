@@ -2051,7 +2051,9 @@ async function run() {
       const origDoc = global.document;
       const listeners = {};
       let mountHiddenAtCall = null;
+      let mountInertAtCall = null;
       let mountLoadingAttrAtCall = null;
+      let mountAriaHiddenAtCall = null;
       let mountCount = 0;
       let destroyCount = 0;
       const updates = [];
@@ -2069,7 +2071,9 @@ async function run() {
                 mount: (el) => {
                   mountCount++;
                   mountHiddenAtCall = el.hidden;
+                  mountInertAtCall = el.inert;
                   mountLoadingAttrAtCall = el.getAttribute("data-express-loading");
+                  mountAriaHiddenAtCall = el.getAttribute("aria-hidden");
                 },
                 unmount: () => {},
                 destroy: () => {
@@ -2086,6 +2090,7 @@ async function run() {
         const attrs = new Map();
         const mountEl = {
           hidden: true,
+          inert: false,
           setAttribute: (k, v) => attrs.set(k, String(v)),
           getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
           removeAttribute: (k) => attrs.delete(k)
@@ -2102,10 +2107,16 @@ async function run() {
 
         assert.strictEqual(mountCount, 1, "mounted once");
         assert.strictEqual(mountHiddenAtCall, false, "mountEl.hidden is false during mount()");
+        assert.strictEqual(mountInertAtCall, true, "mountEl.inert is true during mount()");
         assert.strictEqual(
           mountLoadingAttrAtCall,
           "true",
           "mountEl has data-express-loading='true' during mount()"
+        );
+        assert.strictEqual(
+          mountAriaHiddenAtCall,
+          "true",
+          "mountEl has aria-hidden='true' during mount()"
         );
         assert.strictEqual(fallbackEl.hidden, false, "fallback remains visible while loading");
 
@@ -2121,21 +2132,52 @@ async function run() {
         assert.strictEqual(destroyCount, 0, "did not destroy on amount update");
         assert.deepStrictEqual(updates, [{ amount: 4500 }]);
         assert.strictEqual(mountEl.hidden, false, "remains unhidden while awaiting ready");
+        assert.strictEqual(mountEl.inert, true, "remains inert while awaiting ready");
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
 
-        // ready with wallet -> visible, loading cleared, fallback hidden
+        // ready with wallet -> visible, loading/inert/aria-hidden cleared, fallback hidden
         listeners.ready({ availablePaymentMethods: { googlePay: true } });
         assert.strictEqual(mountEl.hidden, false);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, true);
 
-        // loaderror -> hidden, loading cleared, fallback visible
-        listeners.loaderror();
+        // ready with no wallets -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.ready({ availablePaymentMethods: {} });
         assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
         assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
         assert.strictEqual(fallbackEl.hidden, false);
 
+        // loaderror -> hidden, loading/inert/aria-hidden cleared, fallback visible
+        listeners.loaderror();
+        assert.strictEqual(mountEl.hidden, true);
+        assert.strictEqual(mountEl.inert, false);
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false);
+
+        // unmount while still loading -> hidden, loading/inert/aria-hidden cleared, fallback visible
         freshClient.unmount("cart");
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_loading",
+          mountEl,
+          fallbackEl,
+          amountCents: 4500
+        });
+        assert.strictEqual(mountEl.inert, true, "re-mounted slot is inert while loading");
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), "true");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), "true");
+        freshClient.unmount("cart");
+        assert.strictEqual(mountEl.hidden, true, "unmount hides mountEl");
+        assert.strictEqual(mountEl.inert, false, "unmount clears inert");
+        assert.strictEqual(mountEl.getAttribute("data-express-loading"), null);
+        assert.strictEqual(mountEl.getAttribute("aria-hidden"), null);
+        assert.strictEqual(fallbackEl.hidden, false, "unmount restores fallback");
       } finally {
         global.window = origWindow;
         global.document = origDoc;
@@ -2561,6 +2603,105 @@ async function run() {
         global.window = origWindow;
         global.document = origDoc;
         global.MutationObserver = origMO;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Express Checkout payment_intent.succeeded gift order emails valid pi_... gift-note link without TypeError",
+    async () => {
+      const origFetch = global.fetch;
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const giftNoteMod = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/gift-note.js")).href
+      );
+      const piId = "pi_test_express_gift_e2e";
+      const secret = "test-magic-link-secret-long-enough";
+      const sent = [];
+
+      const piObj = {
+        id: piId,
+        status: "succeeded",
+        amount: 2500,
+        amount_received: 2500,
+        currency: "usd",
+        created: 1700000000,
+        receipt_email: "gifter@example.com",
+        shipping: {
+          name: "Taylor Gifter",
+          address: { city: "Landrum", state: "SC", country: "US" }
+        },
+        metadata: {
+          yl_checkout_flow: "express",
+          yl_has_physical: "true",
+          is_gift_order: "true",
+          gift_message: "With love from Landrum!",
+          yl_items: JSON.stringify([{ id: sampleProduct.id, n: sampleProduct.name, q: 1, a: 2500 }])
+        }
+      };
+
+      try {
+        global.fetch = async (url, init) => {
+          const u = String(url);
+          if (u.includes("api.resend.com")) {
+            sent.push({
+              body: JSON.parse((init && init.body) || "{}"),
+              headers: (init && init.headers) || {}
+            });
+            return { ok: true, status: 200, json: async () => ({ id: "em_gift_1" }) };
+          }
+          if (u.includes(`/payment_intents/${piId}`)) {
+            return { ok: true, status: 200, json: async () => piObj };
+          }
+          return { ok: false, status: 404, json: async () => ({}) };
+        };
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          MAGIC_LINK_SECRET: secret,
+          ORDER_NOTIFY_EMAIL: "savanna@example.com",
+          RESEND_API_KEY: "re_test_gift"
+        };
+        const out = await webhookModLocal.processStripeEvent(
+          { id: "evt_pi_gift_1", type: "payment_intent.succeeded", data: { object: piObj } },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(
+          out.giftNote && out.giftNote.emailed,
+          "savanna@example.com",
+          "webhook emailed gift-note link for Express Checkout gift order"
+        );
+        const giftMail = sent.find(
+          (m) => m.headers["Idempotency-Key"] === `gift-note-email-${piId}`
+        );
+        assert.ok(giftMail, "Resend received gift-note email for pi_...");
+        const linkMatch = /https:\/\/[^\s"<]+\/api\/gift-note\?session_id=[^\s"<]+/.exec(
+          giftMail.body.text
+        );
+        assert.ok(linkMatch, "gift-note email contains signed /api/gift-note link");
+
+        const printRes = await giftNoteMod.handleGiftNote(new Request(linkMatch[0]), {
+          MAGIC_LINK_SECRET: secret,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          fetchImpl: global.fetch
+        });
+        assert.strictEqual(
+          printRes.status,
+          200,
+          "handleGiftNote renders 200 for signed pi_... link"
+        );
+        const html = await printRes.text();
+        assert.ok(html.includes("With love from Landrum!"), "rendered gift note contains message");
+        assert.ok(
+          html.includes("&mdash; Taylor"),
+          "rendered gift note signs with buyer first name"
+        );
+      } finally {
+        global.fetch = origFetch;
       }
     }
   );

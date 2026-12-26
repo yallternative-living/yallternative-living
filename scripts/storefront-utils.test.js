@@ -158,10 +158,58 @@ eq(
 eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc", "keeps data URI");
 
 /* 7. todayInEastern */
-assert(
-  /^\d{4}-\d{2}-\d{2}$/.test(utils.todayInEastern()),
-  "todayInEastern returns YYYY-MM-DD format"
-);
+(function testTodayInEastern() {
+  assert(
+    /^\d{4}-\d{2}-\d{2}$/.test(utils.todayInEastern()),
+    "todayInEastern returns YYYY-MM-DD format"
+  );
+  const nyFmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const samples = [
+    // Winter EST & New Year midnight boundaries
+    ["2026-01-01T04:59:59Z", "2025-12-31", "New Year Eve 23:59:59 EST"],
+    ["2026-01-01T05:00:00Z", "2026-01-01", "New Year Day 00:00:00 EST"],
+    ["2026-01-15T12:00:00Z", "2026-01-15", "Mid-winter EST"],
+    // Spring-forward 2026 (2nd Sunday in March: Mar 8) & midnight boundaries
+    ["2026-03-08T04:59:59Z", "2026-03-07", "Before spring-forward midnight EST"],
+    ["2026-03-08T05:00:00Z", "2026-03-08", "Spring-forward midnight EST"],
+    ["2026-03-08T06:59:59Z", "2026-03-08", "1s before spring-forward (01:59:59 EST)"],
+    ["2026-03-08T07:00:00Z", "2026-03-08", "At spring-forward (03:00:00 EDT)"],
+    ["2026-03-09T03:59:59Z", "2026-03-08", "Night after spring-forward 23:59:59 EDT"],
+    ["2026-03-09T04:00:00Z", "2026-03-09", "Day after spring-forward 00:00:00 EDT"],
+    // Summer EDT & midnight boundaries
+    ["2026-07-04T03:59:59Z", "2026-07-03", "Summer EDT 23:59:59"],
+    ["2026-07-04T04:00:00Z", "2026-07-04", "Summer EDT 00:00:00"],
+    // Fall-back 2026 (1st Sunday in November: Nov 1) & midnight boundaries
+    ["2026-11-01T03:59:59Z", "2026-10-31", "Halloween 23:59:59 EDT"],
+    ["2026-11-01T04:00:00Z", "2026-11-01", "Fall-back midnight EDT"],
+    ["2026-11-01T05:59:59Z", "2026-11-01", "1s before fall-back (01:59:59 EDT)"],
+    ["2026-11-01T06:00:00Z", "2026-11-01", "At fall-back (01:00:00 EST)"],
+    ["2026-11-02T04:59:59Z", "2026-11-01", "Night after fall-back 23:59:59 EST"],
+    ["2026-11-02T05:00:00Z", "2026-11-02", "Day after fall-back 00:00:00 EST"],
+    // Additional years with different 2nd-Sun-Mar / 1st-Sun-Nov dates (2025: Mar 9 / Nov 2; 2027: Mar 14 / Nov 7)
+    ["2025-03-10T04:30:00Z", "2025-03-10", "2025 EDT after Mar 9 spring-forward"],
+    ["2025-11-03T04:30:00Z", "2025-11-02", "2025 EST after Nov 2 fall-back"],
+    ["2027-03-14T04:30:00Z", "2027-03-13", "2027 EST before Mar 14 spring-forward"],
+    ["2027-03-15T04:30:00Z", "2027-03-15", "2027 EDT after Mar 14 spring-forward"],
+    ["2027-11-07T04:30:00Z", "2027-11-07", "2027 EDT before Nov 7 fall-back"],
+    ["2027-11-08T04:30:00Z", "2027-11-07", "2027 EST after Nov 7 fall-back"]
+  ];
+  for (const [iso, expected, label] of samples) {
+    const d = new Date(iso);
+    eq(utils.todayInEastern(d), expected, `todayInEastern(Date): ${label}`);
+    eq(utils.todayInEastern(d.getTime()), expected, `todayInEastern(ms): ${label}`);
+    eq(
+      utils.todayInEastern(d),
+      nyFmt.format(d),
+      `todayInEastern matches America/New_York: ${label}`
+    );
+  }
+})();
 
 /* 8. getLoyaltyConfig (standardized on canonical star fallback emoji) */
 (function testLoyaltyConfig() {

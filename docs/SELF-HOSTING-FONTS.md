@@ -1,6 +1,6 @@
 # Self-hosting the fonts (Reference Guide)
 
-> **Note**: Self-hosting is fully active sitewide using **Fraunces** (display serif) and **Figtree** (humanist sans) vendored in `assets/fonts/` (see `docs/DEVELOPMENT.md` §3 and §15). Google Fonts is completely removed from the runtime path. This document is preserved as the reference guide on font self-hosting principles, metric-matched fallback overrides, and layout stability.
+> **Note**: Self-hosting is fully active sitewide using **Gloock** (display serif) and **DM Sans** (sans-serif) vendored in `assets/fonts/` (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-700.woff2`; see `docs/DEVELOPMENT.md` §3 and §15). Google Fonts is completely removed from the runtime path. This document is preserved as the reference guide on font self-hosting principles, metric-matched fallback overrides, and layout stability.
 
 ## 1. Download the fonts
 

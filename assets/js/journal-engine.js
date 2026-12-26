@@ -87,7 +87,7 @@
           '<img src="' +
           attrEsc(image.src) +
           '" alt="" width="400" height="340"' +
-          (index === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+          (index === 0 ? ' fetchpriority="high"' : index < 3 ? "" : ' loading="lazy"') +
           ' decoding="async">' +
           "</picture></div>";
       }
