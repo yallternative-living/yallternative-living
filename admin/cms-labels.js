@@ -374,7 +374,20 @@
     return true;
   }
 
-  function classifyActiveRunMode(jobs, fallbackMode) {
+  function isImmediatePublishRun(run) {
+    if (!run || typeof run !== "object") return false;
+    var label = String(run.display_title || "") + " " + String(run.name || "");
+    return /\bimmediate\b|cms-publish-now/i.test(label);
+  }
+
+  function classifyActiveRunMode(jobs, fallbackMode, activeRun) {
+    if (
+      isImmediatePublishRun(activeRun) ||
+      fallbackMode === "publishing" ||
+      fallbackMode === "dispatching"
+    ) {
+      return "publishing";
+    }
     if (Array.isArray(jobs) && jobs.length > 0) {
       var debounceActive = false;
       for (var i = 0; i < jobs.length; i++) {
@@ -1159,11 +1172,22 @@
           scheduleNextPublishPoll();
           return true;
         }
+        writeLastAutoDispatchedFp("");
+        if (res.status === 401) {
+          enterExpiredSessionMode(token);
+          return false;
+        }
+        if (publishState.pendingCount > 0) {
+          publishState.saveTriggered = true;
+        }
         return false;
       })
       .catch(function () {
         /* Network blip: allow a future save/poll to try again */
         writeLastAutoDispatchedFp("");
+        if (publishState.pendingCount > 0) {
+          publishState.saveTriggered = true;
+        }
         return false;
       });
   }
@@ -1372,7 +1396,7 @@
           clearAutoDispatchTimer();
           return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
             if (seq !== publishState.pollSeq) return;
-            var activeMode = classifyActiveRunMode(jobs, publishState.mode);
+            var activeMode = classifyActiveRunMode(jobs, publishState.mode, activeRun);
             publishState.mode = activeMode;
             publishState.failedRunUrl = "";
             publishState.statusMessage =
@@ -1428,11 +1452,25 @@
               }
             );
           } else if (
+            (recentFinishedRun && recentFinishedRun.conclusion === "success") ||
+            (publishState.dispatchedAt === 0 &&
+              latestCompletedRun &&
+              latestCompletedRun.conclusion === "success")
+          ) {
+            invalidateValidationContext();
+            publishState.mode = "ready";
+            publishState.dispatchedAt = 0;
+            publishState.dispatchedCount = 0;
+            publishState.failedRunUrl = "";
+            publishState.statusMessage = "";
+            publishState.statusTone = "";
+          } else if (
             publishState.dispatchedAt > 0 &&
             Date.now() - publishState.dispatchedAt > DISPATCH_TIMEOUT_MS
           ) {
             publishState.mode = "ready";
             publishState.dispatchedAt = 0;
+            publishState.dispatchedCount = 0;
             publishState.failedRunUrl = "";
             publishState.statusMessage = "";
             publishState.statusTone = "";
@@ -1463,23 +1501,24 @@
             publishState.statusMessage = "";
             publishState.statusTone = "";
           }
-          if (
-            shouldAutoDispatchSave({
-              saveTriggered: publishState.saveTriggered,
-              count: summary.count,
-              fingerprint: fp,
-              lastDispatchedFp: readLastAutoDispatchedFp(),
-              activeRun: Boolean(activeRun),
-              mode: publishState.mode
-            })
-          ) {
-            scheduleAutoBatchDispatch();
-          }
         } else if (publishState.mode !== "success") {
           publishState.mode = "idle";
           publishState.failedRunUrl = "";
           publishState.statusMessage = "";
           publishState.statusTone = "";
+        }
+        if (
+          summary.count > 0 &&
+          shouldAutoDispatchSave({
+            saveTriggered: publishState.saveTriggered,
+            count: summary.count,
+            fingerprint: fp,
+            lastDispatchedFp: readLastAutoDispatchedFp(),
+            activeRun: Boolean(activeRun),
+            mode: publishState.mode
+          })
+        ) {
+          scheduleAutoBatchDispatch();
         }
         renderPublishControl();
       })
@@ -1557,6 +1596,32 @@
       });
   }
 
+  function isEditorSaveAction(target) {
+    if (!target || typeof target.closest !== "function") return false;
+    var clicked = target.closest('button, [role="menuitem"]');
+    if (!clicked || clicked.disabled) return false;
+    if (
+      typeof clicked.getAttribute === "function" &&
+      clicked.getAttribute("aria-disabled") === "true"
+    ) {
+      return false;
+    }
+    if (clicked.id === "unsaved-guard-save") return true;
+    if (clicked.id === "publish-now-btn") return false;
+    if (clicked.closest && clicked.closest("#unsaved-guard-dialog, #fulfillment-workspace")) {
+      return false;
+    }
+    if (!isEntryEditorRoute()) return false;
+    var text = (clicked.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+    var role = typeof clicked.getAttribute === "function" ? clicked.getAttribute("role") : "";
+    var isMenuItem =
+      role === "menuitem" || Boolean(clicked.closest && clicked.closest('[role="menuitem"]'));
+    if (isMenuItem) {
+      return /^Save(?:\s|$)/i.test(text);
+    }
+    return text === "Save";
+  }
+
   function initPublishNow() {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     var btn = document.getElementById("publish-now-btn");
@@ -1565,21 +1630,7 @@
       triggerImmediatePublish();
     });
     document.addEventListener("click", function (ev) {
-      var target = ev.target;
-      var clicked =
-        target && typeof target.closest === "function" ? target.closest("button") : null;
-      if (!clicked || clicked.disabled) return;
-      if (clicked.id === "unsaved-guard-save") {
-        publishState.saveTriggered = true;
-        schedulePostSaveRefresh();
-        return;
-      }
-      if (clicked.id === "publish-now-btn") return;
-      if (clicked.closest && clicked.closest("#unsaved-guard-dialog, #fulfillment-workspace")) {
-        return;
-      }
-      var text = (clicked.textContent || "").replace(ISOLATE, "").trim();
-      if (text === "Save" && isEntryEditorRoute()) {
+      if (isEditorSaveAction(ev && ev.target)) {
         publishState.saveTriggered = true;
         schedulePostSaveRefresh();
       }
@@ -3688,6 +3739,7 @@
       summarizePendingRefs: summarizePendingRefs,
       fingerprintPendingRefs: fingerprintPendingRefs,
       shouldAutoDispatchSave: shouldAutoDispatchSave,
+      isImmediatePublishRun: isImmediatePublishRun,
       classifyActiveRunMode: classifyActiveRunMode,
       formatCmsBranchLabel: formatCmsBranchLabel,
       parsePublishAnnotations: parsePublishAnnotations,
@@ -3700,6 +3752,7 @@
       triggerImmediatePublish: triggerImmediatePublish,
       renderPublishControl: renderPublishControl,
       refreshPublishStatus: refreshPublishStatus,
+      initPublishNow: initPublishNow,
       handleExpiredSessionSignIn: handleExpiredSessionSignIn,
       clearPublishTimers: clearPublishTimers,
       PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,

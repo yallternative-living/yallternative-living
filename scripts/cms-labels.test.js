@@ -2694,6 +2694,44 @@ assert(
       cmsPublishParsed.jobs["batch-and-publish"].needs.includes("debounce")),
   "cms-publish.yml batch-and-publish job must depend on debounce"
 );
+assert.strictEqual(
+  cmsPublishParsed.name,
+  "CMS Auto-Publisher",
+  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher' for workflow_run listeners"
+);
+assert(
+  typeof cmsPublishParsed["run-name"] === "string" &&
+    cmsPublishParsed["run-name"].includes("cms-publish-now") &&
+    cmsPublishParsed["run-name"].includes("inputs.immediate") &&
+    /Immediate/.test(cmsPublishParsed["run-name"]) &&
+    /Batched/.test(cmsPublishParsed["run-name"]),
+  "cms-publish.yml must declare a dynamic run-name distinguishing immediate runs from batched runs"
+);
+const mergeStep = cmsPublishParsed.jobs["batch-and-publish"].steps.find(
+  (s) => s && s.id === "merge-cms"
+);
+const cleanupStep = cmsPublishParsed.jobs["batch-and-publish"].steps.find(
+  (s) => s && s.name === "Push to Main & Clean Up CMS Branches"
+);
+assert(
+  mergeStep &&
+    typeof mergeStep.run === "string" &&
+    mergeStep.run.includes("noop_branches+=(") &&
+    mergeStep.run.includes("noop_branches=${noop_branches[*]:-}") &&
+    mergeStep.run.includes("stale_count=$((stale_count + 1))"),
+  "cms-publish.yml merge-cms step must track path_count == 0 branches in noop_branches and trigger has_stale"
+);
+assert(
+  cleanupStep &&
+    cleanupStep.env &&
+    String(cleanupStep.env.NOOP_BRANCHES || "").includes("steps.merge-cms.outputs.noop_branches") &&
+    typeof cleanupStep.run === "string" &&
+    cleanupStep.run.includes("noop_branch_set") &&
+    cleanupStep.run.includes("noop_branch_sha") &&
+    cleanupStep.run.includes('--force-with-lease="refs/heads/${remote_name}:${fetched_sha}"') &&
+    cleanupStep.run.includes('"$head_oid" = "$expected_noop_sha"'),
+  "cms-publish.yml cleanup step must delete no-op branches with --force-with-lease against fetched SHA and close PRs only when headRefOid matches"
+);
 
 // 8c. workflow_run triggers in claims-review.yml and search-enrich.yml
 for (const wfFile of ["claims-review.yml", "search-enrich.yml"]) {
@@ -2741,6 +2779,54 @@ assert.strictEqual(
   ),
   "publishing",
   "In-progress batch-and-publish job must classify as 'publishing'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "ready",
+    {
+      name: "CMS Auto-Publisher (Batched)",
+      display_title: "CMS Auto-Publisher (Batched)"
+    }
+  ),
+  "waiting",
+  "Active debounce job on a batched run must classify as 'waiting'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "ready",
+    {
+      name: "CMS Auto-Publisher (Immediate)",
+      display_title: "CMS Auto-Publisher (Immediate)"
+    }
+  ),
+  "publishing",
+  "Active debounce job on an immediate run must classify as 'publishing'"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "waiting",
+    {
+      name: "CMS Auto-Publisher (Immediate)",
+      display_title: "CMS Auto-Publisher (Immediate)"
+    }
+  ),
+  "publishing",
+  "Immediate run metadata must override 'waiting' fallback mode"
+);
+assert.strictEqual(
+  classifyActiveRunMode(
+    [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }],
+    "publishing",
+    {
+      name: "CMS Auto-Publisher (Batched)",
+      display_title: "CMS Auto-Publisher (Batched)"
+    }
+  ),
+  "publishing",
+  "Active 'publishing' state must never downgrade back to 'waiting'"
 );
 assert.strictEqual(
   shouldAutoDispatchSave({
@@ -3226,6 +3312,291 @@ assert(
       "Publish Now",
       "Recovered session must restore 'Publish Now' button label"
     );
+
+    // 8h. Immediate publish stays in 'publishing' mode while debounce job starts up
+    clearPublishTimers();
+    publishState.mode = "publishing";
+    publishState.inFlight = false;
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@abc123";
+    publishState.dispatchedAt = Date.now();
+    publishState.dispatchedCount = 1;
+    publishState.saveTriggered = false;
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "abc123" } }]
+        };
+      }
+      if (url.includes("/actions/runs/501/jobs")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            jobs: [{ name: "Debounce Window (Batching Consecutive Saves)", status: "in_progress" }]
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          workflow_runs: [
+            {
+              id: 501,
+              name: "CMS Auto-Publisher (Immediate)",
+              display_title: "CMS Auto-Publisher (Immediate)",
+              status: "in_progress",
+              created_at: new Date().toISOString()
+            }
+          ]
+        })
+      };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "publishing",
+      "Immediate publish must stay in 'publishing' mode while debounce job checks branches"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      true,
+      "#publish-now-btn must stay disabled during immediate publish startup"
+    );
+
+    // 8i. Partial-completion recovery: successful run with remaining cms/* branches exits
+    // publishing/waiting into 'ready' on the next poll and schedules auto-dispatch for mid-run save
+    clearPublishTimers();
+    store["yl.cms.lastAutoDispatchFp"] = "cms/products/salve@old111";
+    publishState.mode = "publishing";
+    publishState.inFlight = false;
+    publishState.dispatchedAt = Date.now() - 10000;
+    publishState.dispatchedCount = 1;
+    publishState.saveTriggered = true;
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "new222" } }]
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          workflow_runs: [
+            {
+              id: 502,
+              name: "CMS Auto-Publisher (Immediate)",
+              status: "completed",
+              conclusion: "success",
+              created_at: new Date(publishState.dispatchedAt + 1000).toISOString()
+            }
+          ]
+        })
+      };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "Completed successful run with remaining branches must exit 'publishing' into 'ready' immediately"
+    );
+    assert.strictEqual(
+      publishState.dispatchedAt,
+      0,
+      "Partial-completion recovery must reset dispatchedAt"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      false,
+      "#publish-now-btn must unlock on the next poll after partial completion"
+    );
+    assert(
+      publishState.autoDispatchTimer !== null,
+      "Partial-completion recovery must schedule auto-batch dispatch when a mid-run save is pending"
+    );
+
+    // Also verify exiting 'waiting' into 'ready' when a recent run completes with success
+    clearPublishTimers();
+    publishState.mode = "waiting";
+    publishState.inFlight = false;
+    publishState.dispatchedAt = Date.now() - 10000;
+    publishState.saveTriggered = false;
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "Completed successful run with remaining branches must also exit 'waiting' into 'ready'"
+    );
+
+    // 8j. triggerAutoBatchDispatch non-2xx HTTP rollback & HTTP 401 expired-session handling
+    clearPublishTimers();
+    delete store["yl.cms.lastAutoDispatchFp"];
+    publishState.mode = "ready";
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@fp503";
+    publishState.saveTriggered = true;
+    global.fetch = async () => ({ ok: false, status: 503 });
+
+    const failedAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(failedAuto, false, "HTTP 503 auto-dispatch must return false");
+    assert.strictEqual(
+      store["yl.cms.lastAutoDispatchFp"],
+      undefined,
+      "Non-2xx auto-dispatch must clear AUTO_DISPATCH_FP_KEY"
+    );
+    assert.strictEqual(
+      publishState.saveTriggered,
+      true,
+      "Non-2xx auto-dispatch must restore saveTriggered so later polls retry"
+    );
+
+    // Subsequent retry succeeds once GitHub recovers
+    global.fetch = async () => ({ ok: true, status: 204 });
+    const retriedAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(
+      retriedAuto,
+      true,
+      "Cleared fingerprint and restored saveTriggered must allow retry to succeed"
+    );
+    assert.strictEqual(publishState.mode, "waiting", "Successful retry must enter 'waiting' mode");
+
+    // HTTP 401 clears fingerprint and enters expired-session mode
+    clearPublishTimers();
+    delete store["yl.cms.lastAutoDispatchFp"];
+    publishState.mode = "ready";
+    publishState.pendingCount = 1;
+    publishState.pendingFingerprint = "cms/products/salve@fp401";
+    publishState.saveTriggered = true;
+    global.fetch = async () => ({ ok: false, status: 401 });
+
+    const unauthAuto = await triggerAutoBatchDispatch(false);
+    assert.strictEqual(unauthAuto, false, "HTTP 401 auto-dispatch must return false");
+    assert.strictEqual(
+      store["yl.cms.lastAutoDispatchFp"],
+      undefined,
+      "HTTP 401 auto-dispatch must clear AUTO_DISPATCH_FP_KEY"
+    );
+    assert.strictEqual(
+      publishState.mode,
+      "expired",
+      "HTTP 401 auto-dispatch must call enterExpiredSessionMode"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Session expired",
+      "HTTP 401 auto-dispatch must render 'Session expired'"
+    );
+
+    // 8k. initPublishNow Save split-button [role="menuitem"] detection on editor routes
+    clearPublishTimers();
+    const savedLocation = global.location;
+    const docListeners = {};
+    const winListeners = {};
+    const btnListeners = {};
+    els["publish-now-btn"].addEventListener = (type, fn) => {
+      btnListeners[type] = fn;
+    };
+    global.window.addEventListener = (type, fn) => {
+      winListeners[type] = fn;
+    };
+    global.document.addEventListener = (type, fn) => {
+      docListeners[type] = fn;
+    };
+    global.location = { hash: "#/collections/products/entries/sleep-salve" };
+    global.fetch = async (url) => {
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+    };
+
+    try {
+      cmsLabels.initPublishNow();
+      assert.strictEqual(
+        typeof docListeners.click,
+        "function",
+        "initPublishNow must register a document click listener"
+      );
+
+      const makeMenuItem = (text, { disabled = false, role = "menuitem" } = {}) => {
+        const item = {
+          id: "",
+          disabled: false,
+          textContent: text,
+          getAttribute: (attr) => {
+            if (attr === "role") return role;
+            if (attr === "aria-disabled") return disabled ? "true" : null;
+            return null;
+          },
+          closest: (sel) => {
+            if (sel.includes('[role="menuitem"]') && role === "menuitem") return item;
+            return null;
+          }
+        };
+        return item;
+      };
+
+      // Clicking a Save split-button menuitem on an editor route triggers saveTriggered + post-save timers
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      const saveAndClose = makeMenuItem("Save and close");
+      docListeners.click({ target: saveAndClose });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        true,
+        "Clicking [role='menuitem'] 'Save and close' on editor route must set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        3,
+        "Clicking [role='menuitem'] 'Save and close' must schedule post-save refreshes"
+      );
+
+      // Clicking a nested span inside a Save menuitem also triggers
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      const saveAndDup = makeMenuItem("Save and duplicate");
+      const nestedSpan = {
+        closest: (sel) => (sel.includes('[role="menuitem"]') ? saveAndDup : null)
+      };
+      docListeners.click({ target: nestedSpan });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        true,
+        "Clicking child inside [role='menuitem'] 'Save and duplicate' must set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        3,
+        "Clicking child inside [role='menuitem'] Save action must schedule post-save refreshes"
+      );
+
+      // Disabled menuitem, non-Save menuitem, and non-editor route must not trigger
+      clearPublishTimers();
+      publishState.saveTriggered = false;
+      docListeners.click({ target: makeMenuItem("Save and close", { disabled: true }) });
+      docListeners.click({ target: makeMenuItem("Delete Entry") });
+      global.location = { hash: "#/collections/products" };
+      docListeners.click({ target: makeMenuItem("Save and close") });
+      assert.strictEqual(
+        publishState.saveTriggered,
+        false,
+        "Disabled, non-Save, or non-editor [role='menuitem'] clicks must not set saveTriggered"
+      );
+      assert.strictEqual(
+        publishState.postSaveTimers.length,
+        0,
+        "Ignored [role='menuitem'] clicks must not schedule post-save refreshes"
+      );
+    } finally {
+      global.location = savedLocation;
+    }
   } finally {
     clearPublishTimers();
     publishState.mode = "idle";
