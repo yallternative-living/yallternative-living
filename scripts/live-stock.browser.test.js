@@ -295,20 +295,32 @@ async function run() {
 
     console.log("\n7. a shared cart carries its box");
     const ids = ["miracle-balm", "bug-spray", LOW];
+    const lowBaseOpt =
+      low.variants && Array.isArray(low.variants.options)
+        ? (
+            low.variants.options.find((o) => !o.soldOut && !(Number(o.priceDelta) || 0)) ||
+            low.variants.options.find((o) => !o.soldOut)
+          )?.label
+        : null;
+    const boxChoices = lowBaseOpt ? { [LOW]: lowBaseOpt } : undefined;
     page = await newPage(browser, base);
     await page.visit("/shop.html");
     await page.stockIs(SOLD_OUT, 0);
-    const shared = await page.evaluate((boxIds) => {
-      window.YLCart.addCustomBox({ productIds: boxIds, price: 1 });
-      let url = "";
-      Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
-      Object.defineProperty(navigator, "clipboard", {
-        value: { writeText: (t) => ((url = t), Promise.resolve()) },
-        configurable: true
-      });
-      document.querySelector(".yl-cart-share-btn").click();
-      return { url, box: window.YLCart.items()[0] };
-    }, ids);
+    const shared = await page.evaluate(
+      (boxIds, choices) => {
+        window.YLCart.addCustomBox({ productIds: boxIds, choices, price: 1 });
+        let url = "";
+        Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: (t) => ((url = t), Promise.resolve()) },
+          configurable: true
+        });
+        document.querySelector(".yl-cart-share-btn").click();
+        return { url, box: window.YLCart.items()[0] };
+      },
+      ids,
+      boxChoices
+    );
     check("subject: the box is in the cart", shared.box && shared.box.id === "custom-box", shared);
     await page.evaluate(() => window.YLCart.clear());
     const lostToken = encodeURIComponent("," + SOLD_OUT + ":1");
