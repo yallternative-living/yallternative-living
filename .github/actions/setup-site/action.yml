@@ -4,11 +4,11 @@ description: >
   order that actually works. Factored out because more than one workflow needs
   it and the ordering is easy to get subtly wrong.
 
-# WHY A COMPOSITE ACTION AND NOT COPY-PASTE. The i18n bot needs a real Chrome
-# (scripts/extract-i18n-strings.js renders the built site to learn what the
-# translator can reach) and so will the bots that come after it. The install
-# order below is NOT the obvious one and the failure it avoids is silent, so it
-# should exist once rather than be re-derived per workflow.
+# WHY A COMPOSITE ACTION AND NOT COPY-PASTE. Automation workflows that need
+# Node, npm dependencies, and optionally a real Chrome for Puppeteer share this
+# setup. The install order below is NOT the obvious one and the failure it
+# avoids is silent, so it should exist once rather than be re-derived per
+# workflow.
 #
 # This action deliberately does NOT check out the repository: a step that
 # rewrites the working tree belongs in the caller, where it is visible.
@@ -39,7 +39,7 @@ runs:
     # but the failure is STICKY: the half-written directory makes every later
     # `npm ci` skip the reinstall, and actions/cache then persists the corrupt
     # directory into the cache key. Pin anyway.
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
         cache: "npm"

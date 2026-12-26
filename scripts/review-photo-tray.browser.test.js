@@ -6,8 +6,6 @@
  * Run: PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/review-photo-tray.browser.test.js
  */
 
-/* global document, window, DataTransfer */
-
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");

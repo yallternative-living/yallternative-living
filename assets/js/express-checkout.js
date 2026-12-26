@@ -106,8 +106,10 @@
   function setLoadingState(mountEl, fallbackEl) {
     if (mountEl) {
       mountEl.hidden = false;
+      mountEl.inert = true;
       if (typeof mountEl.setAttribute === "function") {
         mountEl.setAttribute("data-express-loading", "true");
+        mountEl.setAttribute("aria-hidden", "true");
       }
     }
     if (fallbackEl) fallbackEl.hidden = false;
@@ -115,8 +117,10 @@
 
   function setFallbackState(mountEl, fallbackEl, showExpress) {
     if (mountEl) {
+      mountEl.inert = false;
       if (typeof mountEl.removeAttribute === "function") {
         mountEl.removeAttribute("data-express-loading");
+        mountEl.removeAttribute("aria-hidden");
       }
       mountEl.hidden = !showExpress;
     }

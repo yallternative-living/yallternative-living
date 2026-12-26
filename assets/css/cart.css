@@ -751,9 +751,12 @@
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
 }
 .yl-cart-upsell {
   margin-bottom: 12px;
+}
+.yl-cart-upsell-track {
   position: relative;
 }
 
@@ -761,13 +764,15 @@
    ~376px of drawer, so the second was cut flush against the edge with
    nothing to say the row continued -- and in dark theme the 4px scrollbar is
    effectively invisible (live audit L7). Narrow the cards so two fit, and
-   fade the right edge when a third is waiting. */
-.yl-cart-upsell::after {
+   fade the right edge when a third is waiting. Anchor to the non-scrolling
+   list track so the fade spans both single- and multi-variant card heights
+   without covering the heading or the 4px scrollbar. */
+.yl-cart-upsell-track::after {
   content: "";
   position: absolute;
+  top: 2px;
   right: -2px;
   bottom: 6px;
-  height: 62px;
   width: 26px;
   pointer-events: none;
   border-radius: 0 10px 10px 0;
@@ -829,7 +834,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   background: var(--ink-3);
   color: var(--paper);
@@ -846,7 +851,7 @@
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 7px;
   background: var(--ink-2);
   color: var(--paper);
@@ -1133,7 +1138,7 @@
   gap: 10px;
   padding: 10px 14px;
   background: var(--ink-3);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 10px;
   color: var(--paper);
   cursor: pointer;

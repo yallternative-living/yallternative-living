@@ -248,13 +248,28 @@
 
       function syncCompareButtons() {
         var ids = getCompareIds();
+        var pMap = getProductMap();
         qsa(".card-compare-btn").forEach(function (btn) {
           var id = btn.getAttribute("data-compare-id") || btn.getAttribute("data-id");
           var active = ids.indexOf(id) !== -1;
+          var labelPrefix = active ? "Comparing" : "Compare";
+          var prod = pMap && id ? pMap.get(id) : null;
           btn.classList.toggle("is-comparing", active);
           btn.setAttribute("aria-pressed", active ? "true" : "false");
+          if (prod && prod.name) {
+            btn.setAttribute("aria-label", labelPrefix + " " + prod.name);
+          } else {
+            var existingLabel = btn.getAttribute("aria-label");
+            if (existingLabel) {
+              var stripped = existingLabel.replace(/^(?:Comparing|Compare)\s+/i, "");
+              btn.setAttribute(
+                "aria-label",
+                stripped && stripped !== existingLabel ? labelPrefix + " " + stripped : labelPrefix
+              );
+            }
+          }
           var span = btn.querySelector("span");
-          if (span) span.textContent = active ? "Comparing" : "Compare";
+          if (span) span.textContent = labelPrefix;
         });
       }
 

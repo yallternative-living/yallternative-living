@@ -48,6 +48,17 @@ function mergeOrderItems(stripeItems, d1Items) {
   const sItems = Array.isArray(stripeItems) ? stripeItems : [];
   const dItems = Array.isArray(d1Items) ? d1Items : [];
   if (!dItems.length) return sItems;
+  if (!sItems.length) {
+    return dItems.map((match) => ({
+      name: match.name,
+      quantity: match.quantity,
+      productId: match.productId,
+      variant: match.variant,
+      kind: match.kind,
+      unitCents: match.unitCents,
+      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+    }));
+  }
   const used = new Set();
   return sItems.map((item, idx) => {
     let match = null;

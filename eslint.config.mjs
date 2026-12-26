@@ -5,6 +5,7 @@ export default [
   {
     ignores: [
       "node_modules/",
+      "**/.wrangler/",
       "assets/js/products-data.js",
       "assets/js/events-data.js",
       "assets/js/site-reviews-data.js",
@@ -36,32 +37,7 @@ export default [
     }
   },
   {
-    files: [
-      "scripts/a11y-focus-live.browser.test.js",
-      "scripts/announcement-bar-crowding.browser.test.js",
-      "scripts/cart-drawer-layout.browser.test.js",
-      "scripts/cart-entry-points.browser.test.js",
-      "scripts/challenger-m2-verification.browser.test.js",
-      "scripts/challenger-search-interaction.browser.test.js",
-      "scripts/challenger1-translation-adversarial.browser.test.js",
-      "scripts/gift-card-layout.browser.test.js",
-      "scripts/gift-set-variants.browser.test.js",
-      "scripts/m2-search-variant-adversarial.browser.test.js",
-      "scripts/medical-query-router.browser.test.js",
-      "scripts/minified-build.browser.test.js",
-      "scripts/per-size-stock.browser.test.js",
-      "scripts/pdp-buy-box.browser.test.js",
-      "scripts/quiz-flow.browser.test.js",
-      "scripts/orders-page.browser.test.js",
-      "scripts/promo-code-drawer.browser.test.js",
-      "scripts/test-challenger-final-r3.browser.test.js",
-      "scripts/test-challenger2-adversarial.browser.test.js",
-      "scripts/text-layout.browser.test.js",
-      "scripts/thank-you-page.browser.test.js",
-      "scripts/translation-privacy-flow.browser.test.js",
-      "scripts/translator-lazy-locales.browser.test.js",
-      "scripts/translator-script-order.browser.test.js"
-    ],
+    files: ["scripts/*.browser.test.js"],
     languageOptions: {
       sourceType: "commonjs",
       globals: {
