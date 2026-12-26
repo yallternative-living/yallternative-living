@@ -5092,7 +5092,7 @@ section("Square SKUs (register) each map to exactly one product");
   var aliasCount = 0;
   var problems = 0;
   squareEntries.forEach(function (e) {
-    if (!e || !Object.prototype.hasOwnProperty.call(e, "squareSkus")) return;
+    if (!e || !Object.hasOwn(e, "squareSkus")) return;
     if (!Array.isArray(e.squareSkus)) {
       fail(e.id + ": squareSkus must be a list of strings", JSON.stringify(e.squareSkus));
       problems++;
@@ -7038,7 +7038,7 @@ section("Form hygiene: all interactive form controls carry name attributes");
     }
     function hasName(tag) {
       var attrs = tagAttributes(tag);
-      return Object.prototype.hasOwnProperty.call(attrs, "name") && attrs.name.trim() !== "";
+      return Object.hasOwn(attrs, "name") && attrs.name.trim() !== "";
     }
     /* The rule's own subject, checked before it is trusted with the site. */
     if (
