@@ -59,7 +59,7 @@ import { ClientError, clientIp, json, readJson, escapeHtml } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
-import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
+import { fromAddress, generateReferenceCode, sendEmail } from "./gift-cards.js";
 import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
 
 export const SAFETY_REPORT_RATE_LIMIT = { limit: 5, period: 60 };
@@ -154,12 +154,7 @@ function truthy(value) {
  * report the shop already has, not a secret, but it should not collide.
  */
 export function safetyReference(getRandomValues) {
-  const rng = getRandomValues || ((array) => crypto.getRandomValues(array));
-  const bytes = new Uint8Array(8);
-  rng(bytes);
-  let out = "";
-  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  return `YL-AE-${out.slice(0, 4)}-${out.slice(4, 8)}`;
+  return generateReferenceCode("AE", getRandomValues);
 }
 
 /** A one-way, salted handle for the submitting IP. The IP itself is not stored. */

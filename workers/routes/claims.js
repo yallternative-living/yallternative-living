@@ -19,11 +19,8 @@
  *     delivery status are logged.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
-import { checkRateLimit } from "../state/rate-limit.js";
-import { ensureSchema } from "../state/migrations.js";
-import { openSubject, verifyToken } from "../state/magic-link.js";
-import { cancelPendingOrderEmails, emailForHash } from "../state/orders.js";
+import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
+import { shortOrderRef } from "../state/orders.js";
 import {
   CLAIM_RESOLUTIONS,
   CLAIM_TYPES,
@@ -31,10 +28,9 @@ import {
   findOrderForClaim,
   recordClaim
 } from "../state/claims.js";
-import { loadSiteSettings } from "../state/site-data.js";
-import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
+import { generateReferenceCode } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
-import { retentionConfig } from "./retention-emails.js";
+import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
 import {
   assertPhotoRequestSize,
   encodeValidatedPhotos,
@@ -49,7 +45,7 @@ export {
   detectImageMime
 } from "./photo-uploads.js";
 
-export const ORDER_CLAIM_TOKEN_PURPOSE = "order_claim";
+export { ORDER_CLAIM_TOKEN_PURPOSE };
 export const ORDER_CLAIM_TOKEN_TTL_SECONDS = 60 * 60;
 
 export const CLAIM_IP_RATE_LIMIT = { limit: 5, period: 600 };
@@ -73,39 +69,12 @@ const RESOLUTION_LABELS = {
 const BAD_SESSION_MESSAGE =
   "Your order session has expired or is invalid. Request a fresh link on Your Orders to submit a claim.";
 
-/** Strips ASCII control characters so nothing breaks email headers or logs. */
-function cleanText(value, max) {
-  return String(value === null || value === undefined ? "" : value)
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
-    .trim()
-    .slice(0, max);
-}
-
-/** Short 8-char order reference matching orders.js / stripe-webhook.js. */
-function shortOrderRef(sessionId) {
-  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
-  return clean ? clean.slice(-8).toUpperCase() : "";
-}
-
 /**
  * Generates a Crockford base32 claim reference (`YL-RC-XXXX-XXXX`), matching
  * the convention established by `safetyReference` in routes/safety-report.js.
  */
 export function claimReference(getRandomValues) {
-  const rng = getRandomValues || ((array) => crypto.getRandomValues(array));
-  const bytes = new Uint8Array(8);
-  rng(bytes);
-  let out = "";
-  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  return `YL-RC-${out.slice(0, 4)}-${out.slice(4, 8)}`;
-}
-
-/** Extracts bearer token from Authorization header if present. */
-function bearerToken(request) {
-  const header = String(request.headers.get("Authorization") || "").trim();
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  return match ? match[1].trim() : "";
+  return generateReferenceCode("RC", getRandomValues);
 }
 
 /**
@@ -370,243 +339,113 @@ export function buyerClaimConfirmationEmail(reference, orderRef, claimType) {
 /* ----------------------------------------------------- POST /api/orders/claims */
 
 export async function handleOrderClaim(request, env, origin, ctx) {
-  const config = retentionConfig(env);
-  if (!env.STATE_DB || !config.signingSecret) {
-    return json(
-      {
-        error:
-          "Claims are temporarily unavailable. Please email orders@yallternativeliving.com so we can help right away."
-      },
-      503,
-      origin,
-      env
-    );
-  }
+  return runOrderSelfService(request, env, origin, ctx, {
+    unavailableMessage:
+      "Claims are temporarily unavailable. Please email orders@yallternativeliving.com so we can help right away.",
+    rateLimitPrefix: "order-claims",
+    logPrefix: "order-claims",
+    emailIdempotencyPrefix: "order-claim",
+    ipRateLimit: CLAIM_IP_RATE_LIMIT,
+    ipRateLimitMessage: "Too many claim submissions from this connection. Please wait ten minutes.",
+    emailRateLimit: CLAIM_EMAIL_RATE_LIMIT,
+    emailRateLimitMessage:
+      "Too many claim submissions for this email address. Please wait an hour or email orders@yallternativeliving.com.",
+    badSessionMessage: BAD_SESSION_MESSAGE,
+    writeFailureMessage:
+      "We could not save your claim right now. Please email orders@yallternativeliving.com so we can take care of it.",
+    responseKey: "claim",
+    successStatus: 200,
+    parsePayload: parseClaimRequest,
+    validateFields(fields) {
+      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      if (!sessionId) {
+        throw new ClientError("Order session_id is required.", 400);
+      }
 
-  const site = await loadSiteSettings(env, ctx);
-  if (site.enableOrderHistory === false) {
-    return json({ error: "Order history is switched off." }, 404, origin, env);
-  }
+      const claimType = cleanText(fields.claim_type || fields.claimType, 32).toLowerCase();
+      if (!CLAIM_TYPES.includes(claimType)) {
+        throw new ClientError(
+          "Please choose a valid claim type (damaged, wrong_item, or exchange).",
+          400
+        );
+      }
 
-  const ipLimit = await checkRateLimit(env, `order-claims:${clientIp(request)}`, {
-    ...CLAIM_IP_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!ipLimit.success) {
-    return json(
-      { error: "Too many claim submissions from this connection. Please wait ten minutes." },
-      429,
-      origin,
-      env
-    );
-  }
+      const resolution = cleanText(fields.resolution, 32).toLowerCase();
+      if (!CLAIM_RESOLUTIONS.includes(resolution)) {
+        throw new ClientError(
+          "Please choose a valid preferred resolution (replacement, refund, or exchange).",
+          400
+        );
+      }
 
-  const { fields, files } = await parseClaimRequest(request);
-  const token =
-    bearerToken(request) ||
-    (typeof fields.claim_token === "string" ? fields.claim_token.trim() : "") ||
-    (typeof fields.token === "string" ? fields.token.trim() : "");
+      const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
 
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDER_CLAIM_TOKEN_PURPOSE
-  });
-  if (!check.valid || !check.subject) {
-    return json({ error: BAD_SESSION_MESSAGE }, 403, origin, env);
-  }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) {
-    return json({ error: BAD_SESSION_MESSAGE }, 403, origin, env);
-  }
-
-  const emailLimit = await checkRateLimit(env, `order-claims:h:${emailHash}`, {
-    ...CLAIM_EMAIL_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!emailLimit.success) {
-    return json(
-      {
-        error:
-          "Too many claim submissions for this email address. Please wait an hour or email orders@yallternativeliving.com."
-      },
-      429,
-      origin,
-      env
-    );
-  }
-
-  const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
-  if (!sessionId) {
-    throw new ClientError("Order session_id is required.", 400);
-  }
-
-  const claimType = cleanText(fields.claim_type || fields.claimType, 32).toLowerCase();
-  if (!CLAIM_TYPES.includes(claimType)) {
-    throw new ClientError("Please choose a valid claim type (damaged, wrong_item, or exchange).", 400);
-  }
-
-  const resolution = cleanText(fields.resolution, 32).toLowerCase();
-  if (!CLAIM_RESOLUTIONS.includes(resolution)) {
-    throw new ClientError(
-      "Please choose a valid preferred resolution (replacement, refund, or exchange).",
-      400
-    );
-  }
-
-  const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
-
-  await ensureSchema(env.STATE_DB);
-
-  const order = await findOrderForClaim(env.STATE_DB, sessionId, emailHash);
-  if (!order) {
-    return json(
-      { error: "That order could not be verified for your current session." },
-      403,
-      origin,
-      env
-    );
-  }
-
-  const selectedItems = validateSelectedItems(fields.items, order.items);
-  const attachments = await validateAndEncodePhotos(files, claimType);
-
-  const existing = await findActiveClaim(env.STATE_DB, sessionId, claimType);
-  if (existing) {
-    return json(
-      {
-        error: `A ${CLAIM_TYPE_LABELS[claimType].toLowerCase()} claim is already on file for this order (${existing.id}).`,
-        reference: existing.id
-      },
-      409,
-      origin,
-      env
-    );
-  }
-
-  const reference = claimReference();
-  const now = Date.now();
-
-  let claimRecord;
-  try {
-    claimRecord = await recordClaim(
-      env.STATE_DB,
-      {
-        id: reference,
+      return {
         sessionId,
-        emailHash,
+        actionType: claimType,
         claimType,
         resolution,
-        items: selectedItems,
         notes,
-        photoCount: attachments.length,
-        status: "submitted"
-      },
-      now
-    );
-  } catch (err) {
-    console.error("order-claims: D1 write failed:", err && err.message);
-    return json(
-      {
-        error:
-          "We could not save your claim right now. Please email orders@yallternativeliving.com so we can take care of it."
-      },
-      503,
-      origin,
-      env
-    );
-  }
-
-  // Stop pending automated review-request emails for damaged or wrong-item claims.
-  if (claimType === "damaged" || claimType === "wrong_item") {
-    try {
-      await cancelPendingOrderEmails(env.STATE_DB, sessionId, now);
-    } catch {
-      console.error(`order-claims: ${reference} (${claimType}) failed to cancel pending emails`);
-    }
-  }
-
-  const buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  const ownerTo = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || CANONICAL_ORDERS_EMAIL;
-  const from = fromAddress(env);
-  const orderRef = shortOrderRef(sessionId);
-
-  let ownerDelivered = false;
-  let buyerDelivered = false;
-
-  if (!env.RESEND_API_KEY) {
-    console.error(`order-claims: ${reference} (${claimType}) stored; resend=unconfigured`);
-  } else {
-    const ownerMail = ownerClaimEmailBody({
-      reference,
-      order,
-      claimType,
-      resolution,
-      items: selectedItems,
-      notes,
-      photoCount: attachments.length,
-      buyerEmail,
-      createdAt: now
-    });
-    try {
-      const ownerPayload = {
-        from,
-        to: ownerTo,
-        ...(buyerEmail ? { reply_to: buyerEmail } : {}),
-        subject: ownerMail.subject,
-        html: ownerMail.html,
-        text: ownerMail.text,
-        ...(attachments.length > 0 ? { attachments } : {})
+        rawItems: fields.items
       };
-      const ownerRes = await sendEmail(env, ownerPayload, `order-claim-owner-${reference}`);
-      ownerDelivered = Boolean(ownerRes && ownerRes.ok);
-      if (!ownerDelivered) {
-        console.error(
-          `order-claims: ${reference} (${claimType}) owner_email=refused_${ownerRes.status}`
-        );
-      }
-    } catch {
-      console.error(`order-claims: ${reference} (${claimType}) owner_email=error`);
-    }
-
-    if (buyerEmail) {
-      const buyerMail = buyerClaimConfirmationEmail(reference, orderRef, claimType);
-      try {
-        const buyerRes = await sendEmail(
-          env,
-          {
-            from,
-            to: buyerEmail,
-            reply_to: CANONICAL_ORDERS_EMAIL,
-            subject: buyerMail.subject,
-            html: buyerMail.html,
-            text: buyerMail.text
-          },
-          `order-claim-buyer-${reference}`
-        );
-        buyerDelivered = Boolean(buyerRes && buyerRes.ok);
-        if (!buyerDelivered) {
-          console.error(
-            `order-claims: ${reference} (${claimType}) buyer_email=refused_${buyerRes.status}`
-          );
-        }
-      } catch {
-        console.error(`order-claims: ${reference} (${claimType}) buyer_email=error`);
-      }
-    }
-
-    console.log(
-      `order-claims: ${reference} (${claimType}) stored; owner=${ownerDelivered ? "sent" : "failed"} buyer=${buyerDelivered ? "sent" : "skipped_or_failed"}`
-    );
-  }
-
-  return json(
-    {
-      ok: true,
-      reference,
-      claim: claimRecord,
-      emailed: buyerDelivered
     },
-    200,
-    origin,
-    env
-  );
+    findOrder: findOrderForClaim,
+    async prepareRecord(db, { order, validated, parsed }) {
+      const selectedItems = validateSelectedItems(validated.rawItems, order.items);
+      const attachments = await validateAndEncodePhotos(parsed.files, validated.claimType);
+
+      const existing = await findActiveClaim(db, validated.sessionId, validated.claimType);
+      if (existing) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error: `A ${CLAIM_TYPE_LABELS[validated.claimType].toLowerCase()} claim is already on file for this order (${existing.id}).`,
+              reference: existing.id
+            }
+          }
+        };
+      }
+
+      return { selectedItems, attachments };
+    },
+    generateReference: claimReference,
+    writeRecord(db, { reference, sessionId, emailHash, validated, prepared, now }) {
+      return recordClaim(
+        db,
+        {
+          id: reference,
+          sessionId,
+          emailHash,
+          claimType: validated.claimType,
+          resolution: validated.resolution,
+          items: prepared.selectedItems,
+          notes: validated.notes,
+          photoCount: prepared.attachments.length,
+          status: "submitted"
+        },
+        now
+      );
+    },
+    // Stop pending automated review-request emails for damaged or wrong-item claims.
+    shouldSuppressEmails(validated) {
+      return validated.claimType === "damaged" || validated.claimType === "wrong_item";
+    },
+    buildOwnerEmail({ reference, order, validated, prepared, buyerEmail, createdAt }) {
+      return ownerClaimEmailBody({
+        reference,
+        order,
+        claimType: validated.claimType,
+        resolution: validated.resolution,
+        items: prepared.selectedItems,
+        notes: validated.notes,
+        photoCount: prepared.attachments.length,
+        buyerEmail,
+        createdAt
+      });
+    },
+    buildBuyerEmail({ reference, orderRef, validated }) {
+      return buyerClaimConfirmationEmail(reference, orderRef, validated.claimType);
+    }
+  });
 }

@@ -28,8 +28,15 @@ function req(headers) {
 }
 
 async function runWorkerHttpTests() {
-  const { clientIp, stripControlChars, clientErrorBody, ClientError, readJson } =
-    await import("../workers/routes/http.js");
+  const {
+    clientIp,
+    stripControlChars,
+    cleanText,
+    bearerToken,
+    clientErrorBody,
+    ClientError,
+    readJson
+  } = await import("../workers/routes/http.js");
 
   // clientErrorBody: the shopper-safe body -- the message, plus any details a
   // ClientError carried, and never a `details` key that overwrites the message.
@@ -129,6 +136,40 @@ async function runWorkerHttpTests() {
     "a",
     "stripControlChars trims leading/trailing whitespace including CR, LF, and tab"
   );
+
+  // cleanText: replaces ASCII control chars with spaces, trims, and truncates to max
+  eq(
+    cleanText("  hello\x00world  ", 50),
+    "hello world",
+    "cleanText replaces control char with space"
+  );
+  eq(cleanText("abcdef", 4), "abcd", "cleanText truncates to max length");
+  eq(cleanText(null, 20), "", "cleanText handles null");
+  eq(cleanText(undefined, 20), "", "cleanText handles undefined");
+  eq(cleanText("a\nb\tc", 20), "a\nb\tc", "cleanText preserves newline and tab");
+
+  // bearerToken: strict /^Bearer\s+(\S+)$/i parsing
+  eq(
+    bearerToken(req({ Authorization: "Bearer tok_abc.123" })),
+    "tok_abc.123",
+    "bearerToken extracts standard Bearer token"
+  );
+  eq(
+    bearerToken(req({ Authorization: "  bearer   tok_xyz  " })),
+    "tok_xyz",
+    "bearerToken is case-insensitive and trims outer whitespace"
+  );
+  eq(
+    bearerToken(req({ Authorization: "Bearer tok with spaces" })),
+    "",
+    "bearerToken rejects tokens containing internal whitespace"
+  );
+  eq(
+    bearerToken(req({ Authorization: "Basic dXNlcjpwYXNz" })),
+    "",
+    "bearerToken ignores non-Bearer schemes"
+  );
+  eq(bearerToken(req({})), "", "bearerToken returns empty string when header is absent");
 
   // Through Netlify: Netlify appends the shopper, Cloudflare appends Netlify.
   eq(
