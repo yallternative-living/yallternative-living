@@ -6161,6 +6161,7 @@ function buildSiteData() {
       })
       .join("\n");
 
+    const photoCount = countReviewsWithPhotosStatic(siteReviews);
     let updated = reviewsHtml.replace(reLd, function (m, open, close) {
       return open + "\n" + ldTag + "\n" + close;
     });
@@ -6170,6 +6171,22 @@ function buildSiteData() {
     updated = updated.replace(reList, function (m, open, close) {
       return open + (listHtml ? "\n" + listHtml + "\n        " : "\n        ") + close;
     });
+    updated = updated.replace(
+      /<option value="photos"(?:\s+disabled)?>Sort: With photos first<\/option>/,
+      function () {
+        return (
+          '<option value="photos"' +
+          (photoCount === 0 ? " disabled" : "") +
+          ">Sort: With photos first</option>"
+        );
+      }
+    );
+    updated = updated.replace(
+      /<button class="filter-pill" type="button" data-photo-filter="true"[^>]*>With photos(?:\s*\(\d+\))?<\/button>/,
+      function () {
+        return renderPhotoFilterPillStatic(photoCount);
+      }
+    );
     if (updated !== reviewsHtml) writeFile("reviews.html", updated);
   })();
 
@@ -10370,8 +10387,8 @@ function renderPdpReviewsHtml(p, reviews, options) {
         sc +
         ")</button>";
     }
-    chipHtml +=
-      '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" data-i18n="reviews.withPhotos">With photos</button>';
+    const photoCount = countReviewsWithPhotosStatic(mine);
+    chipHtml += renderPhotoFilterPillStatic(photoCount);
 
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +
@@ -10385,7 +10402,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       '              <option value="newest">Sort: Newest first</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
-      '              <option value="photos">Sort: With photos first</option>\n' +
+      '              <option value="photos"' +
+      (photoCount === 0 ? " disabled" : "") +
+      ">Sort: With photos first</option>\n" +
       "            </select>\n" +
       "          </div>\n" +
       "        </div>\n" +
@@ -13010,6 +13029,27 @@ function normalizeReviewPhotosStatic(photos, reviewerName, productName) {
       alt: entry.customAlt || fallbackAlt
     };
   });
+}
+
+function countReviewsWithPhotosStatic(reviews) {
+  let n = 0;
+  (Array.isArray(reviews) ? reviews : []).forEach(function (r) {
+    if (normalizeReviewPhotosStatic(r && r.photos).length > 0) n++;
+  });
+  return n;
+}
+
+function renderPhotoFilterPillStatic(photoCount) {
+  return (
+    '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false"' +
+    (photoCount === 0 ? ' disabled aria-disabled="true"' : "") +
+    ' aria-label="With photos, ' +
+    photoCount +
+    (photoCount === 1 ? " review" : " reviews") +
+    '">With photos (' +
+    photoCount +
+    ")</button>"
+  );
 }
 
 function renderReviewPhotosHtmlStatic(r, product, indent) {

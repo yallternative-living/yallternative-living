@@ -2512,6 +2512,7 @@ section {
 @media (min-width: 768px) {
   .reviews-filter-container {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
   }
@@ -2591,6 +2592,9 @@ section {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .reviews-select {
@@ -2603,6 +2607,9 @@ section {
   font-size: 0.84rem;
   font-weight: 500;
   min-height: 36px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   cursor: pointer;
   transition: border-color 0.2s ease;
 
@@ -2613,6 +2620,18 @@ section {
   &:focus-visible {
     outline: 2px solid var(--whiskey);
     outline-offset: 2px;
+  }
+}
+
+@media (max-width: 768px) {
+  .reviews-select-group,
+  .reviews-select {
+    width: 100%;
+  }
+  .reviews-select {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
