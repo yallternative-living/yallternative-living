@@ -2511,6 +2511,177 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   console.log(
     "✓ Product draft toggle, gift-card guard, non-blocking reference notices & context loader verified"
   );
+
+  // ---------------------------------------------------------------------------
+  // 20. Social Feed Backup validation (URL permalinks, draft & dangling products)
+  // ---------------------------------------------------------------------------
+  console.log("--- 20. Social Feed Backup validation ---");
+  {
+    const socialCtx = {
+      productsById: {
+        "shea-butter": { id: "shea-butter", name: "Lavender Shea Body Butter" }
+      },
+      draftProductsById: {
+        "sleep-salve": { id: "sleep-salve", name: "Sleep Salve" }
+      },
+      liveDataUnavailable: false
+    };
+
+    const validSocialRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-1",
+            url: "",
+            productId: "shea-butter",
+            productName: "Lavender Shea Body Butter"
+          },
+          {
+            id: "ugc-2",
+            url: "https://www.instagram.com/p/DF12345/",
+            productId: "shea-butter",
+            productName: "Lavender Shea Body Butter"
+          },
+          {
+            id: "ugc-3",
+            url: "https://instagram.com/reel/DF99999?igsh=abc"
+          },
+          {
+            id: "ugc-4",
+            url: "https://www.instagram.com/tv/XYZ_12-3/"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      validSocialRes.valid,
+      true,
+      "Valid permalinks and blank spotlight URLs must pass: " +
+        JSON.stringify(validSocialRes.issues)
+    );
+    assert.strictEqual(validSocialRes.issues.length, 0);
+
+    const profileUrlRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-bad",
+            url: "https://www.instagram.com/yallternativeliving",
+            productId: "shea-butter"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(profileUrlRes.valid, false, "Instagram profile URL must fail validation");
+    assert(
+      profileUrlRes.errors.some(
+        (e) => e.ruleId === "social-feed-invalid-url" && e.fieldPath === "posts.0.url"
+      ),
+      "Profile URL must emit social-feed-invalid-url error"
+    );
+
+    const draftProdRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-draft",
+            url: "",
+            productId: "sleep-salve",
+            productName: "Sleep Salve"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      draftProdRes.valid,
+      true,
+      "Tagging a draft product must be a non-blocking warning"
+    );
+    assert.strictEqual(draftProdRes.errors.length, 0);
+    assert(
+      draftProdRes.warnings.some(
+        (w) =>
+          w.ruleId === "social-feed-draft-product" &&
+          w.fieldPath === "posts.0.productId" &&
+          w.message.includes("Sleep Salve")
+      ),
+      "Draft product tag must emit social-feed-draft-product warning"
+    );
+
+    const danglingProdRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "ugc-missing",
+            url: "",
+            productId: "nonexistent-salve",
+            productName: "Ghost Salve"
+          }
+        ]
+      },
+      socialCtx
+    );
+    assert.strictEqual(
+      danglingProdRes.valid,
+      false,
+      "Tagging a nonexistent product must block save when live data is available"
+    );
+    assert(
+      danglingProdRes.errors.some(
+        (e) =>
+          e.ruleId === "social-feed-dangling-product" &&
+          e.fieldPath === "posts.0.productId" &&
+          e.message.includes("nonexistent-salve")
+      ),
+      "Nonexistent product tag must emit social-feed-dangling-product error"
+    );
+
+    const offlineDanglingRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [{ id: "ugc-missing", url: "", productId: "nonexistent-salve" }]
+      },
+      Object.assign({}, socialCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineDanglingRes.valid,
+      true,
+      "Offline dangling product check must downgrade to warning"
+    );
+    assert(
+      offlineDanglingRes.warnings.some((w) => w.ruleId === "social-feed-dangling-product"),
+      "Offline dangling product check must emit warning"
+    );
+
+    const liveSocialFeed = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/social-feed.json"), "utf8")
+    );
+    const liveProductsData = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const liveProductsById = {};
+    for (const p of liveProductsData.products || []) {
+      if (p && p.id) liveProductsById[p.id] = p;
+    }
+    const liveSocialRes = rules.validateEntry("socialFeed", liveSocialFeed, {
+      productsById: liveProductsById,
+      liveDataUnavailable: false
+    });
+    assert.strictEqual(
+      liveSocialRes.valid,
+      true,
+      "Live assets/data/social-feed.json must pass validateEntry('socialFeed'): " +
+        JSON.stringify(liveSocialRes.errors)
+    );
+  }
+  console.log("✓ Social Feed Backup validation verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

@@ -21,6 +21,30 @@
 (function (root) {
   "use strict";
 
+  var sharedUtils =
+    (root && root.YL_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/storefront-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
+  function instagramPermalink(url) {
+    if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
+      return sharedUtils.instagramPermalink(url);
+    }
+    var cleaned = url ? String(url).trim() : "";
+    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
+      cleaned
+    )
+      ? cleaned
+      : "";
+  }
+
   var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
   var FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
@@ -2755,8 +2779,88 @@
   }
 
   /**
+   * Rule 12d: Social Feed Backup URL permalink and productId referential integrity.
+   */
+  function validateSocialFeed(socialFeed, context) {
+    var issues = [];
+    if (!socialFeed || typeof socialFeed !== "object") return issues;
+    var posts = Array.isArray(socialFeed.posts)
+      ? socialFeed.posts
+      : Array.isArray(socialFeed)
+        ? socialFeed
+        : [];
+    var ctx = context || {};
+
+    for (var i = 0; i < posts.length; i++) {
+      var post = posts[i];
+      if (!post || typeof post !== "object") continue;
+      var postLabel = post.id || post.productName || "Social post #" + (i + 1);
+
+      if (!isBlankValue(post.url) && !instagramPermalink(post.url)) {
+        issues.push(
+          makeIssue(
+            "social-feed-invalid-url",
+            "error",
+            "Instagram post link",
+            "posts." + i + ".url",
+            "Social feed post '" +
+              postLabel +
+              "' has an invalid Instagram post link ('" +
+              String(post.url).trim() +
+              "').",
+            "Paste an https://instagram.com /p/, /reel/, or /tv/ post link, or leave the field blank for a product spotlight."
+          )
+        );
+      }
+
+      var pid = typeof post.productId === "string" ? post.productId.trim() : "";
+      if (pid && ctx.productsById && !ctx.productsById[pid]) {
+        var draftProduct = getDraftProduct(ctx, pid);
+        if (draftProduct) {
+          var draftLabel = draftProduct.name || pid;
+          issues.push(
+            makeIssue(
+              "social-feed-draft-product",
+              "warning",
+              "Tagged product",
+              "posts." + i + ".productId",
+              "Social feed post '" +
+                postLabel +
+                "' tags '" +
+                draftLabel +
+                "' (" +
+                pid +
+                "), which is currently saved as a draft.",
+              "The live storefront pauses this product tag automatically while '" +
+                draftLabel +
+                "' is a draft — keep this selection so it restores automatically when you publish it again."
+            )
+          );
+        } else {
+          issues.push(
+            makeIssue(
+              "social-feed-dangling-product",
+              ctx.liveDataUnavailable ? "warning" : "error",
+              "Tagged product",
+              "posts." + i + ".productId",
+              "Social feed post '" +
+                postLabel +
+                "' has productId '" +
+                pid +
+                "', which is not a product in products.json.",
+              "Pick an existing product in Tagged product, or clear the field."
+            )
+          );
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Unified entry-point for Sveltia CMS preSave validation.
-   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews"
+   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
    * @param {Object} data - Plain JS entry data object
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
@@ -2776,6 +2880,8 @@
       issues = [].concat(validateQuizCopy(data)).concat(validateQuizReferences(data, context));
     } else if (target === "reviews") {
       issues = validateReviews(data, context);
+    } else if (target === "socialFeed") {
+      issues = validateSocialFeed(data, context);
     }
 
     var errors = issues.filter(function (item) {
@@ -2821,6 +2927,7 @@
     validateEventDateRanges: validateEventDateRanges,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
+    validateSocialFeed: validateSocialFeed,
     validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,
     validateProductDraftReferences: validateProductDraftReferences,

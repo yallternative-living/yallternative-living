@@ -31,6 +31,7 @@
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
   var safeLinkUrl = utils.safeLinkUrl;
+  var instagramPermalink = utils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
@@ -1727,26 +1728,9 @@
   }
 
   /* ---------- shared: a Behold feed permalink must point at Instagram ----------
-     safeUrl() accepts any http(s) or protocol-relative host because the
-     event/social JSON in this repo is trusted CMS content. A Behold feed is a
-     third-party response, so its "View Post" link is held to the one host it
-     can legitimately be: instagram.com. Anything else is dropped. */
-
-  /**
-   * Accepts a permalink only when it is an https Instagram post/reel/tv URL.
-   * Rejects profile-root URLs (e.g. https://www.instagram.com/yallternativeliving).
-   * @param {?string} url Candidate permalink from the feed.
-   * @return {string} The URL, or empty string when it is not an individual Instagram post URL.
-   */
-  function instagramPermalink(url) {
-    var cleaned = safeLinkUrl(url);
-    if (!cleaned) return "";
-    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
-      cleaned
-    )
-      ? cleaned
-      : "";
-  }
+     Canonical implementation lives in assets/js/storefront-utils.js
+     (utils.instagramPermalink) so storefront, CMS validation, preview, and
+     build scripts share one permalink rule. */
 
   /* ---------- shared: only allow an image path into src= ----------
      safeUrl() above is deliberately narrow -- absolute http(s), or a path

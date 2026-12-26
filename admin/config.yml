@@ -3402,5 +3402,9 @@ singletons:
               type: url,
               required: false,
               default: "",
+              pattern: [
+                "^$|^https://(?:www\\.)?instagram\\.com/(?:p|reel|tv)/[A-Za-z0-9_-]+/?(?:[?#].*)?$",
+                "Enter an https://instagram.com /p/, /reel/, or /tv/ post link, or leave blank."
+              ],
               hint: "Optional link to an individual Instagram /p/ or /reel/ post. Leave blank for product spotlights."
             }

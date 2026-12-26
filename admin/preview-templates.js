@@ -3414,22 +3414,115 @@
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
                     var handle = safeString(post.handle, safeString(post.author, "@yallternativeliving"));
-                    var prodName = safeString(post.productName, safeString(post.productId));
+                    var prodId = safeString(post.productId, "");
+                    var prodDisplayName = safeString(post.productName, "");
+                    var prodName = prodDisplayName || prodId;
+                    var rawUrl = safeString(post.url, "");
+                    var postLink =
+                      sharedUtils && typeof sharedUtils.instagramPermalink === "function"
+                        ? sharedUtils.instagramPermalink(rawUrl)
+                        : "";
+                    var hasInvalidUrl = Boolean(rawUrl && !postLink);
+                    var isReel = Boolean(
+                      post.isReel || post.mediaType === "VIDEO" || (postLink && /\/reel\//i.test(postLink))
+                    );
+                    var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
+                    var badgeNode = postLink
+                      ? h(
+                          "div",
+                          {
+                            className: "cms-social-badge",
+                            "data-badge-type": isReel ? "reel" : "instagram"
+                          },
+                          isReel
+                            ? h(
+                                "svg",
+                                {
+                                  className: "cms-social-badge-icon",
+                                  "aria-hidden": "true",
+                                  width: "12",
+                                  height: "12",
+                                  viewBox: "0 0 24 24",
+                                  fill: "currentColor",
+                                  stroke: "none"
+                                },
+                                h("polygon", { points: "6 3 20 12 6 21 6 3" })
+                              )
+                            : h(
+                                "svg",
+                                {
+                                  className: "cms-social-badge-icon",
+                                  "aria-hidden": "true",
+                                  width: "14",
+                                  height: "14",
+                                  viewBox: "0 0 24 24",
+                                  fill: "none",
+                                  stroke: "currentColor",
+                                  strokeWidth: "2",
+                                  strokeLinecap: "round",
+                                  strokeLinejoin: "round"
+                                },
+                                h("rect", { x: "3", y: "3", width: "18", height: "18", rx: "5" }),
+                                h("circle", { cx: "12", cy: "12", r: "4" }),
+                                h("circle", { cx: "17.2", cy: "6.8", r: "1" })
+                              ),
+                          h("span", null, badgeLabel)
+                        )
+                      : null;
+
+                    var actionLinkNode = null;
+                    if (postLink) {
+                      actionLinkNode = h(
+                        "a",
+                        {
+                          className: "cms-social-link cms-social-post-link",
+                          href: postLink,
+                          onClick: preventLinkClick
+                        },
+                        "View Post \u2197"
+                      );
+                    } else if (prodId && prodDisplayName) {
+                      actionLinkNode = h(
+                        "a",
+                        {
+                          className: "cms-social-link cms-social-product-link",
+                          href: "shop.html#" + encodeURIComponent(prodId),
+                          onClick: preventLinkClick
+                        },
+                        "Shop " + prodDisplayName + " \u2192"
+                      );
+                    }
+
+                    var invalidUrlNotice = hasInvalidUrl
+                      ? h(
+                          "div",
+                          { className: "cms-social-url-warning", role: "alert" },
+                          "Invalid Instagram link: storefront hides the badge and View Post link. Use an https://instagram.com /p/, /reel/, or /tv/ URL, or leave blank."
+                        )
+                      : null;
+
                     return h(
                       "article",
                       { className: "cms-social-card", key: idx },
-                      h("img", {
-                        className: "cms-social-img",
-                        src: imgUrl,
-                        alt: prodName || handle,
-                        loading: "lazy"
-                      }),
+                      h(
+                        "div",
+                        { className: "cms-social-media" },
+                        h("img", {
+                          className: "cms-social-img",
+                          src: imgUrl,
+                          alt: prodName || handle,
+                          loading: "lazy"
+                        }),
+                        badgeNode
+                      ),
                       h(
                         "div",
                         { className: "cms-social-body" },
                         h("div", { className: "cms-social-handle" }, handle),
                         caption ? h("p", { className: "cms-mini-card-copy" }, caption) : null,
-                        prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null
+                        prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null,
+                        invalidUrlNotice,
+                        actionLinkNode
                       )
                     );
                   })

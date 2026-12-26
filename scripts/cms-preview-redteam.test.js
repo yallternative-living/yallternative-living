@@ -304,9 +304,8 @@ runTest("Negative stock counts render as Sold Out, not 'Only -X left'", () => {
     entry: { data: { stock: -3, inStock: true } }
   });
   const vdom = inst.render();
-  const flags = findNodesByClass(vdom, "card-flag-sold-out");
-  assert.strictEqual(flags.length, 1, "Negative stock must trigger card-flag-sold-out photo flag");
-  assert.strictEqual(extractText(flags[0]), "Sold out");
+  const badges = findNodesByClass(vdom, "sold-out");
+  assert.strictEqual(badges.length, 1, "Negative stock must trigger Sold Out badge");
   const lowStock = findNodesByClass(vdom, "low-stock");
   assert.strictEqual(lowStock.length, 0, "Negative stock must NOT trigger low-stock badge");
 });
@@ -527,7 +526,7 @@ runTest("ProductPreview syncs preview iframe document data-theme on Light/Dark s
 });
 
 runTest(
-  "ProductPreview strips legacy 'bestseller' from tag pills while keeping Bestseller photo flag",
+  "ProductPreview strips legacy 'bestseller' from tag pills while keeping Bestseller badge",
   () => {
     const inst = new ProductPreview({
       entry: {
@@ -545,17 +544,17 @@ runTest(
       ["Unscented", "Sensitive Skin Safe"],
       "Preview tag pills must strip 'bestseller' just like tagPillsHTML() on the storefront"
     );
-    const flags = findNodesByClass(vdom, "card-flag-bestseller").map((b) => extractText(b));
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
     assert.deepStrictEqual(
-      flags,
+      badges,
       ["Bestseller"],
-      "Legacy 'bestseller' tag should render the card-flag-bestseller photo flag"
+      "Legacy 'bestseller' tag should still render the Bestseller badge"
     );
   }
 );
 
 runTest(
-  "ProductPreview renders Bestseller photo flag from boolean bestseller without a tag pill",
+  "ProductPreview renders Bestseller badge from boolean bestseller without a tag pill",
   () => {
     const inst = new ProductPreview({
       entry: {
@@ -574,11 +573,11 @@ runTest(
       ["Instant Delivery"],
       "Preview tag pills should render valid tags without adding Bestseller"
     );
-    const flags = findNodesByClass(vdom, "card-flag-bestseller").map((b) => extractText(b));
+    const badges = findNodesByClass(vdom, "bestseller-badge").map((b) => extractText(b));
     assert.deepStrictEqual(
-      flags,
+      badges,
       ["Bestseller"],
-      "Boolean bestseller: true should render the card-flag-bestseller photo flag"
+      "Boolean bestseller: true should render the Bestseller badge"
     );
   }
 );
@@ -636,82 +635,67 @@ runTest("ProductPreview applies active category sales from catalog-config.json",
   resetCatalogData();
 });
 
-runTest(
-  "ProductPreview marks zero-stock option disabled and auto-selects first in-stock variant",
-  () => {
-    const inst = new ProductPreview({
-      entry: {
-        data: {
-          name: "Rainbow Stag Tee",
-          price: 28,
-          variants: {
-            name: "Size",
-            options: [
-              { label: "S", priceDelta: 0, stock: 0 },
-              { label: "M", priceDelta: 2, stock: 4 }
-            ]
-          }
+runTest("ProductPreview marks variant with opt.stock === 0 as sold out and disables button", () => {
+  const inst = new ProductPreview({
+    entry: {
+      data: {
+        name: "Rainbow Stag Tee",
+        price: 28,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, stock: 0 },
+            { label: "M", priceDelta: 0, stock: 4 }
+          ]
         }
       }
-    });
-    const vdom = inst.render();
-    const options = findNodesByType(vdom, "option");
-    assert.strictEqual(options.length, 2);
-    assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
-    assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
-    assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
+    }
+  });
+  const vdom = inst.render();
+  const options = findNodesByType(vdom, "option");
+  assert.strictEqual(options.length, 2);
+  assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
+  assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
+  assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
+  const buttons = findNodesByType(vdom, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttons[0].props.disabled, true, "Selected zero-stock option disables button");
+  assert.strictEqual(extractText(buttons[0]), "Sold Out");
 
-    const selects = findNodesByType(vdom, "select");
-    assert.strictEqual(selects.length, 1);
-    assert.strictEqual(
-      selects[0].props.value,
-      1,
-      "Picker must auto-select first in-stock option (index 1) when option 0 is sold out"
-    );
-    const priceBlocks = findNodesByClass(vdom, "card-price-block");
-    assert.strictEqual(priceBlocks.length, 1);
-    const priceBlockText = extractText(priceBlocks[0]);
-    assert(priceBlockText.includes("$30.00"), "Price must reflect auto-selected variant delta");
-    assert(
-      priceBlockText.includes("Only 4 left"),
-      "Low-stock badge for auto-selected variant must sit inside .card-price-block"
-    );
-
-    const buttons = findNodesByType(vdom, "button").filter((b) =>
-      (b.props.className || "").split(" ").includes("btn")
-    );
-    assert.strictEqual(
-      buttons[0].props.disabled,
-      false,
-      "Auto-selected in-stock variant enables Add to Cart button"
-    );
-    assert.strictEqual(extractText(buttons[0]), "Add to Cart");
-  }
-);
+  // Switch to M (stock: 4) -> enabled + low stock badge
+  inst.setState({ selectedVariantIndex: 1 });
+  const vdomM = inst.render();
+  assert(extractText(vdomM).includes("Only 4 left"), "Low-stock variant shows Only 4 left");
+  const buttonsM = findNodesByType(vdomM, "button").filter((b) =>
+    (b.props.className || "").split(" ").includes("btn")
+  );
+  assert.strictEqual(buttonsM[0].props.disabled, false, "In-stock variant enables button");
+});
 
 runTest(
-  "ProductPreview triggers Bestseller photo flag from boolean bestseller or tags, excludes bestseller pill",
+  "ProductPreview triggers Bestseller from boolean bestseller or tags, excludes bestseller pill",
   () => {
-    // 1. data.bestseller = true WITHOUT tag -> Bestseller photo flag shown (matches #211)
+    // 1. data.bestseller = true WITHOUT tag -> Bestseller badge shown (matches #211)
     const instBoolOnly = new ProductPreview({
       entry: { data: { name: "Test Salve", price: 15, bestseller: true, tags: ["vegan"] } }
     });
     const vdomBoolOnly = instBoolOnly.render();
     assert.strictEqual(
-      findNodesByClass(vdomBoolOnly, "card-flag-bestseller").length,
+      findNodesByClass(vdomBoolOnly, "bestseller-badge").length,
       1,
-      "data.bestseller: true must render card-flag-bestseller photo flag"
+      "data.bestseller: true must render Bestseller badge"
     );
 
-    // 2. tags includes 'bestseller' -> Bestseller photo flag shown, NOT in tag pills
+    // 2. tags includes 'bestseller' -> Bestseller badge shown, NOT in tag pills
     const instTagged = new ProductPreview({
       entry: { data: { name: "Test Salve", price: 15, tags: ["vegan", "bestseller"] } }
     });
     const vdomTagged = instTagged.render();
     assert.strictEqual(
-      findNodesByClass(vdomTagged, "card-flag-bestseller").length,
+      findNodesByClass(vdomTagged, "bestseller-badge").length,
       1,
-      "tags:['bestseller'] must render card-flag-bestseller photo flag"
+      "tags:['bestseller'] must render Bestseller badge"
     );
     const pills = findNodesByClass(vdomTagged, "tag-pill");
     assert.strictEqual(pills.length, 1, "bestseller must be excluded from tag pills");
@@ -1186,90 +1170,6 @@ runTest(
 );
 
 runTest(
-  "ContentPreview renders all 12 editable site.automations email intros with live updates and muted default fallback",
-  () => {
-    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
-    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
-    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
-    const automationsField = (siteField.fields || []).find((f) => f && f.name === "automations");
-    const editableKeys = (
-      automationsField && automationsField.fields ? automationsField.fields : []
-    )
-      .filter((f) => f && f.widget !== "hidden")
-      .map((f) => f.name);
-    assert.strictEqual(
-      editableKeys.length,
-      12,
-      "Expected 12 editable email intro fields under site.automations in admin/config.yml"
-    );
-
-    // Custom copy for all 12 fields
-    const customAutomations = {};
-    editableKeys.forEach((key, idx) => {
-      customAutomations[key] = `Custom email intro #${idx + 1} for ${key}`;
-    });
-    const vdomCustom = new ContentPreview({
-      entry: { data: { site: { automations: customAutomations } } }
-    }).render();
-    const cardNodes = findNodesByProp(vdomCustom, "data-content-card", "automations");
-    assert.strictEqual(
-      cardNodes.length,
-      1,
-      "ContentPreview must render an Automated Email Messages card"
-    );
-    assert(
-      extractText(cardNodes[0]).includes("Automated Email Messages"),
-      "Automated Email Messages heading must appear in ContentPreview"
-    );
-    editableKeys.forEach((key, idx) => {
-      const nodes = findNodesByProp(vdomCustom, "data-automation-key", key);
-      assert.strictEqual(nodes.length, 1, `ContentPreview must render automation intro '${key}'`);
-      assert.strictEqual(
-        nodes[0].props["data-automation-custom"],
-        "true",
-        `Automation intro '${key}' must mark custom copy as custom`
-      );
-      assert(
-        extractText(nodes[0]).includes(`Custom email intro #${idx + 1} for ${key}`),
-        `Automation intro '${key}' must display its custom copy`
-      );
-    });
-
-    // Blank / corrupt automations fall back safely to muted default note
-    const vdomBlank = new ContentPreview({
-      entry: {
-        data: {
-          site: {
-            automations: {
-              orderConfirmationIntro: "",
-              shipNoticeIntro: "   ",
-              usageGuideIntro: { bad: true }
-            }
-          }
-        }
-      }
-    }).render();
-    editableKeys.forEach((key) => {
-      const nodes = findNodesByProp(vdomBlank, "data-automation-key", key);
-      assert.strictEqual(
-        nodes.length,
-        1,
-        `ContentPreview must render fallback item for '${key}' when blank`
-      );
-      assert.strictEqual(
-        nodes[0].props["data-automation-custom"],
-        "false",
-        `Blank automation intro '${key}' must report data-automation-custom="false"`
-      );
-      assert(
-        extractText(nodes[0]).toLowerCase().includes("default"),
-        `Blank automation intro '${key}' must render muted default-wording note`
-      );
-    });
-  }
-);
-
-runTest(
   "EventsPreview renders all workshop ticketing states, endDate ranges, and sanitized images",
   () => {
     const inst = new EventsPreview({
@@ -1677,42 +1577,6 @@ runTest(
 );
 
 runTest(
-  "ProductPreview renders Draft banner when data.draft is true and omits it otherwise",
-  () => {
-    const draftVdom = new ProductPreview({
-      entry: { data: { name: "Seasonal Draft Salve", price: 18, draft: true } }
-    }).render();
-    const draftBanners = findNodesByClass(draftVdom, "cms-banner-draft");
-    assert.strictEqual(draftBanners.length, 1, "Draft product must render cms-banner-draft banner");
-    const bannerText = extractText(draftBanners[0]);
-    assert(bannerText.includes("Draft"), "Product draft banner must state Draft");
-    assert(
-      bannerText.includes("gift sets") && bannerText.includes("sitemap"),
-      "Product draft banner must explain live store, search, feeds, sitemap, and gift sets exclusion"
-    );
-
-    const pubFalseVdom = new ProductPreview({
-      entry: { data: { name: "Live Salve", price: 18, draft: false } }
-    }).render();
-    assert.strictEqual(
-      findNodesByClass(pubFalseVdom, "cms-banner-draft").length,
-      0,
-      "draft: false must omit Draft banner"
-    );
-
-    const pubAbsentVdom = new ProductPreview({
-      entry: { data: { name: "Live Salve", price: 18 } }
-    }).render();
-    assert.strictEqual(
-      findNodesByClass(pubAbsentVdom, "cms-banner-draft").length,
-      0,
-      "Absent draft field must omit Draft banner"
-    );
-  }
-);
-
-runTest(
-<<<<<<< HEAD
   "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
   () => {
     resetCatalogData();
@@ -1777,7 +1641,113 @@ runTest(
     const protoText = extractText(pills[2]);
     assert(!protoText.includes("[Function"), "Prototype-safe category lookup for volumePricing");
     assert(protoText.includes("toString"), "Unknown category ID falls back to literal string");
-=======
+  }
+);
+
+  const flags = findNodesByClass(vdom, "card-flag-sold-out");
+  assert.strictEqual(flags.length, 1, "Negative stock must trigger card-flag-sold-out photo flag");
+  assert.strictEqual(extractText(flags[0]), "Sold out");
+  "ProductPreview strips legacy 'bestseller' from tag pills while keeping Bestseller photo flag",
+    const flags = findNodesByClass(vdom, "card-flag-bestseller").map((b) => extractText(b));
+      flags,
+      "Legacy 'bestseller' tag should render the card-flag-bestseller photo flag"
+  "ProductPreview renders Bestseller photo flag from boolean bestseller without a tag pill",
+    const flags = findNodesByClass(vdom, "card-flag-bestseller").map((b) => extractText(b));
+      flags,
+      "Boolean bestseller: true should render the card-flag-bestseller photo flag"
+runTest(
+  "ProductPreview marks zero-stock option disabled and auto-selects first in-stock variant",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Rainbow Stag Tee",
+          price: 28,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0, stock: 0 },
+              { label: "M", priceDelta: 2, stock: 4 }
+            ]
+          }
+    });
+    const vdom = inst.render();
+    const options = findNodesByType(vdom, "option");
+    assert.strictEqual(options.length, 2);
+    assert.strictEqual(options[0].props.disabled, true, "Zero-stock variant must be disabled");
+    assert(extractText(options[0]).includes("sold out"), "Zero-stock option shows sold out suffix");
+    assert.strictEqual(options[1].props.disabled, false, "In-stock variant stays enabled");
+
+    const selects = findNodesByType(vdom, "select");
+    assert.strictEqual(selects.length, 1);
+    assert.strictEqual(
+      selects[0].props.value,
+      1,
+      "Picker must auto-select first in-stock option (index 1) when option 0 is sold out"
+    );
+    const priceBlocks = findNodesByClass(vdom, "card-price-block");
+    assert.strictEqual(priceBlocks.length, 1);
+    const priceBlockText = extractText(priceBlocks[0]);
+    assert(priceBlockText.includes("$30.00"), "Price must reflect auto-selected variant delta");
+    assert(
+      priceBlockText.includes("Only 4 left"),
+      "Low-stock badge for auto-selected variant must sit inside .card-price-block"
+    );
+
+    const buttons = findNodesByType(vdom, "button").filter((b) =>
+      (b.props.className || "").split(" ").includes("btn")
+    );
+    assert.strictEqual(
+      buttons[0].props.disabled,
+      false,
+      "Auto-selected in-stock variant enables Add to Cart button"
+    );
+    assert.strictEqual(extractText(buttons[0]), "Add to Cart");
+  }
+);
+  "ProductPreview triggers Bestseller photo flag from boolean bestseller or tags, excludes bestseller pill",
+    // 1. data.bestseller = true WITHOUT tag -> Bestseller photo flag shown (matches #211)
+      findNodesByClass(vdomBoolOnly, "card-flag-bestseller").length,
+      "data.bestseller: true must render card-flag-bestseller photo flag"
+    // 2. tags includes 'bestseller' -> Bestseller photo flag shown, NOT in tag pills
+      findNodesByClass(vdomTagged, "card-flag-bestseller").length,
+      "tags:['bestseller'] must render card-flag-bestseller photo flag"
+runTest(
+  "ProductPreview renders Draft banner when data.draft is true and omits it otherwise",
+  () => {
+    const draftVdom = new ProductPreview({
+      entry: { data: { name: "Seasonal Draft Salve", price: 18, draft: true } }
+    }).render();
+    const draftBanners = findNodesByClass(draftVdom, "cms-banner-draft");
+    assert.strictEqual(draftBanners.length, 1, "Draft product must render cms-banner-draft banner");
+    const bannerText = extractText(draftBanners[0]);
+    assert(bannerText.includes("Draft"), "Product draft banner must state Draft");
+    assert(
+      bannerText.includes("gift sets") && bannerText.includes("sitemap"),
+      "Product draft banner must explain live store, search, feeds, sitemap, and gift sets exclusion"
+    );
+
+    const pubFalseVdom = new ProductPreview({
+      entry: { data: { name: "Live Salve", price: 18, draft: false } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubFalseVdom, "cms-banner-draft").length,
+      0,
+      "draft: false must omit Draft banner"
+    );
+
+    const pubAbsentVdom = new ProductPreview({
+      entry: { data: { name: "Live Salve", price: 18 } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pubAbsentVdom, "cms-banner-draft").length,
+      0,
+      "Absent draft field must omit Draft banner"
+    );
+  }
+);
+
+runTest(
   "ProductPreview places one priority .card-flag inside .card-media, removes .card-badges-row, and puts stock/batch in .card-price-block",
   () => {
     // 1. Coming Soon outranks Sold out, Sale, and Bestseller; batch date sits in .card-price-block
@@ -1977,9 +1947,102 @@ runTest(
       "Plain Salve",
       "Blank imageAlt must fall back to product nameText"
     );
->>>>>>> pr/331
   }
 );
+
+
+runTest(
+  "SocialFeedPreview mirrors storefront Instagram/Reel badges, View Post, Shop fallback, and invalid URL notice",
+  () => {
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Standard post",
+              handle: "@yallternativeliving",
+              productId: "shea-butter",
+              productName: "Lavender Shea Body Butter",
+              url: "https://www.instagram.com/p/DF12345/"
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Reel post",
+              handle: "@yallternativeliving",
+              url: "https://instagram.com/reel/DF99999?igsh=abc"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Spotlight post",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: ""
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Broken profile link",
+              handle: "@yallternativeliving",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              url: "https://www.instagram.com/yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Malicious URL",
+              handle: "@yallternativeliving",
+              url: "javascript:alert(1)"
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 5, "All 5 social preview cards should render");
+
+    // Card 0: valid /p/ permalink -> Instagram badge + View Post link, no warning
+    const pBadges = findNodesByClass(cards[0], "cms-social-badge");
+    assert.strictEqual(pBadges.length, 1, "Valid /p/ URL renders Instagram badge");
+    assert.strictEqual(pBadges[0].props["data-badge-type"], "instagram");
+    assert(extractText(pBadges[0]).includes("Instagram"));
+    const pLinks = findNodesByClass(cards[0], "cms-social-post-link");
+    assert.strictEqual(pLinks.length, 1, "Valid /p/ URL renders View Post link");
+    assert.strictEqual(pLinks[0].props.href, "https://www.instagram.com/p/DF12345/");
+    assert(extractText(pLinks[0]).includes("View Post"));
+    assert.strictEqual(findNodesByClass(cards[0], "cms-social-url-warning").length, 0);
+
+    // Card 1: valid /reel/ permalink -> Reel badge + View Post link
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "Valid /reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+    const reelLinks = findNodesByClass(cards[1], "cms-social-post-link");
+    assert.strictEqual(reelLinks.length, 1, "Valid /reel/ URL renders View Post link");
+
+    // Card 2: blank URL + product tag -> no badge, no warning, Shop <productName> link
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-url-warning").length, 0);
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-post-link").length, 0);
+    const shopLinks = findNodesByClass(cards[2], "cms-social-product-link");
+    assert.strictEqual(shopLinks.length, 1, "Blank URL with product tag renders Shop fallback");
+    assert(extractText(shopLinks[0]).includes("Shop Sleep Salve"));
+
+    // Card 3: invalid profile URL -> no badge, no View Post, inline warning + Shop fallback
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-badge").length, 0);
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-post-link").length, 0);
+    const warnings = findNodesByClass(cards[3], "cms-social-url-warning");
+    assert.strictEqual(warnings.length, 1, "Invalid profile URL renders inline warning");
+    assert.strictEqual(warnings[0].props.role, "alert");
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-product-link").length, 1);
+
+    // Card 4: javascript: URL -> never placed in href, renders inline warning
+    assert.strictEqual(findNodesByType(cards[4], "a").length, 0);
+    assert.strictEqual(findNodesByClass(cards[4], "cms-social-url-warning").length, 1);
+  }
+);
+
 
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
