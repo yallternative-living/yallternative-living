@@ -7254,14 +7254,18 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Review photo validation (review-form.js)",
+      surface: "Review photo validation and tray (review-form.js)",
       file: "assets/js/review-form.js",
       keys: [
         "tpl.reviewPhotoMaxCount",
         "reviews.photoInvalidType",
         "reviews.photoEmpty",
         "reviews.photoTooLarge",
-        "reviews.photoTotalTooLarge"
+        "reviews.photoTotalTooLarge",
+        "reviews.addPhoto",
+        "tpl.reviewPhotoCount",
+        "tpl.reviewPhotoFallbackName",
+        "tpl.reviewPhotoRemoveAria"
       ]
     },
     {
@@ -7290,7 +7294,11 @@ section("Localization: dictionary coverage");
         "reviews.star1",
         "reviews.photosLabel",
         "reviews.photosOptional",
-        "reviews.photosHint"
+        "reviews.photosHint",
+        "reviews.postedOnEtsy",
+        "reviews.withPhotos",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne"
       ]
     },
     {
@@ -7299,20 +7307,24 @@ section("Localization: dictionary coverage");
       keys: [
         "reviews.aCustomer",
         "reviews.customerPhotos",
+        "reviews.postedOnEtsy",
+        "reviews.withPhotos",
         "tpl.reviewPhotoAlt",
         "tpl.reviewPhotoAltMulti",
         "tpl.reviewPhotoAltProd",
         "tpl.reviewPhotoAltProdMulti",
         "tpl.reviewViewPhoto",
         "tpl.reviewViewPhotoMulti",
+        "tpl.reviewDistStar",
+        "tpl.reviewDistLabel",
+        "tpl.reviewDistLabelOne",
+        "tpl.reviewsStarAria",
+        "tpl.reviewsStarAriaOne",
         "tpl.reviewsShowing",
         "tpl.reviewsShowingOne",
-        "tpl.reviewsShowingQuery",
-        "tpl.reviewsShowingQueryOne",
-        "tpl.reviewsShowingRating",
-        "tpl.reviewsShowingRatingOne",
-        "tpl.reviewsShowingQueryRating",
-        "tpl.reviewsShowingQueryRatingOne"
+        "tpl.reviewsFilterQuery",
+        "tpl.reviewsFilterProduct",
+        "tpl.reviewsFilterRating"
       ]
     }
   ];
