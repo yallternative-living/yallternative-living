@@ -677,6 +677,186 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "POST /api/express-checkout fails closed on Stripe Tax errors (400 address rejection, 5xx/network/malformed -> 503) for create and quote",
+    async () => {
+      const origFetch = global.fetch;
+      let piCalls = 0;
+      let taxHandler = async () => new Response(JSON.stringify({}), { status: 500 });
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/tax/calculations")) {
+            return taxHandler(url, opts);
+          }
+          if (url.includes("/v1/payment_intents")) {
+            piCalls++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_should_not_create_${piCalls}`,
+                client_secret: `pi_should_not_create_${piCalls}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const taxOnEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+        const makeReq = (body) =>
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify(body)
+          });
+
+        // 1. Stripe Tax 400 (customer_tax_location_invalid) on create -> 400 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                type: "invalid_request_error",
+                code: "customer_tax_location_invalid",
+                message: "The customer's location is invalid."
+              }
+            }),
+            { status: 400 }
+          );
+        const resCreate400 = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "TX", postal_code: "00000" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreate400 = await resCreate400.json();
+        assert.strictEqual(resCreate400.status, 400, JSON.stringify(dataCreate400));
+        assert.strictEqual(dataCreate400.taxError, true);
+        assert.strictEqual(dataCreate400.errorCode, "customer_tax_location_invalid");
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax 400");
+
+        // 2. Stripe Tax 400 on quote -> 400 with taxError instead of silently quoting $0 tax
+        const resQuote400 = await worker.fetch(
+          makeReq({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "TX", postal_code: "00000" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataQuote400 = await resQuote400.json();
+        assert.strictEqual(resQuote400.status, 400, JSON.stringify(dataQuote400));
+        assert.strictEqual(dataQuote400.taxError, true);
+        assert.strictEqual(dataQuote400.errorCode, "customer_tax_location_invalid");
+
+        // 3. Stripe Tax 500 on create -> 503 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(
+            JSON.stringify({ error: { type: "api_error", message: "Internal error" } }),
+            { status: 500 }
+          );
+        const resCreate500 = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreate500 = await resCreate500.json();
+        assert.strictEqual(resCreate500.status, 503, JSON.stringify(dataCreate500));
+        assert.strictEqual(dataCreate500.taxError, true);
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax 500");
+
+        // 4. Stripe Tax 500 on quote -> 503 with taxError
+        const resQuote500 = await worker.fetch(
+          makeReq({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataQuote500 = await resQuote500.json();
+        assert.strictEqual(resQuote500.status, 503, JSON.stringify(dataQuote500));
+        assert.strictEqual(dataQuote500.taxError, true);
+
+        // 5. Stripe Tax network error on create -> 503 and zero PaymentIntent calls
+        taxHandler = async () => {
+          throw new Error("ECONNRESET");
+        };
+        const resCreateNet = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreateNet = await resCreateNet.json();
+        assert.strictEqual(resCreateNet.status, 503, JSON.stringify(dataCreateNet));
+        assert.strictEqual(dataCreateNet.taxError, true);
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on Stripe Tax network error");
+
+        // 6. Stripe Tax malformed 200 payload (missing calculation id) -> 503 and zero PaymentIntent calls
+        taxHandler = async () =>
+          new Response(JSON.stringify({ tax_amount_exclusive: 120 }), { status: 200 });
+        const resCreateBadPayload = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataCreateBadPayload = await resCreateBadPayload.json();
+        assert.strictEqual(resCreateBadPayload.status, 503, JSON.stringify(dataCreateBadPayload));
+        assert.strictEqual(dataCreateBadPayload.taxError, true);
+        assert.strictEqual(dataCreateBadPayload.errorCode, "invalid_tax_response");
+        assert.strictEqual(piCalls, 0, "must not create PaymentIntent on malformed tax response");
+
+        // 7. Gift-card-only order with valid billingAddress and $0 Stripe Tax still succeeds
+        taxHandler = async () =>
+          new Response(JSON.stringify({ id: "taxcalc_gc_zero", tax_amount_exclusive: 0 }), {
+            status: 200
+          });
+        const resGiftCardOk = await worker.fetch(
+          makeReq({
+            action: "create",
+            items: [
+              {
+                id: "yallternative-gift-card",
+                qty: 1,
+                variant: "Preset $25",
+                giftRecipientEmail: "friend@example.com"
+              }
+            ],
+            billingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          }),
+          taxOnEnv,
+          { waitUntil() {} }
+        );
+        const dataGiftCardOk = await resGiftCardOk.json();
+        assert.strictEqual(resGiftCardOk.status, 200, JSON.stringify(dataGiftCardOk));
+        assert.strictEqual(dataGiftCardOk.taxCents, 0);
+        assert.strictEqual(dataGiftCardOk.taxCalculationId, "taxcalc_gc_zero");
+        assert.strictEqual(piCalls, 1, "creates PaymentIntent for valid $0-tax gift-card order");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
   // -------------------------------------------------------------------------
   // 3. Webhook payment_intent.succeeded & payment_intent.canceled
   // -------------------------------------------------------------------------
