@@ -1,26 +1,26 @@
-# The state layer, architecture, and the routes built on it
+# The state layer, architecture, and design decisions
 
-**Status: phase B done, plus the retention layer.** The bindings are live in
-`workers/wrangler.toml`, the Worker exports the Durable Object classes, and gift
-cards, the Stripe webhook, order status and restock all run on this layer.
-`loyalty.js` and `magic-link.js` are no longer unwired: points are credited from
-`checkout.session.completed`, paid out automatically at a threshold, and read
-back through a token-gated route (§4.5-4.7). Six additive tables and one hourly
-cron carry the post-purchase email sequence, abandoned-checkout recovery, the
-birthday club and the welcome code (§4.6). Schema version 8 adds `orders`, the
-customer's own order history behind a one-time emailed link (§4.10).
+> **Ownership boundary:** This file is the single source of truth for **state
+> layer architecture decisions, free-plan budgets, and design trade-offs**. For
+> the complete 32-route HTTP inventory, environment variables, secrets, and
+> deployment checklist see [`workers/README.md`](../workers/README.md); for the
+> 23 `workers/state/` module contracts see
+> [`workers/state/README.md`](../workers/state/README.md).
 
-**One thing has to happen before the next push to `main`:** `wrangler.toml`
-declares a D1 database whose `database_id` is a placeholder, so `wrangler deploy`
-fails until it is replaced with the id printed by `wrangler d1 create` (§5). The
-Worker itself degrades honestly if the binding is missing at runtime, checkout
-keeps working, `/api/stripe-webhook` and `/api/gift-card-balance` answer 503 , 
-but the deploy is the thing that breaks first.
+**Status: live in production.** The bindings are live in `workers/wrangler.toml`
+(D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
+hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
+and `RateLimitCounter` exported by `workers/checkout.js`). D1 currently runs
+`SCHEMA_VERSION = 15` across 24 tables in `workers/schema.sql` (applied
+automatically by `workers/state/migrations.js`). Gift cards, the Stripe and
+Square webhooks, live inventory, order status/history, claims, change requests,
+restock, retention, and loyalty points all run on this layer.
 
-**Audience:** whoever changes this next. Read `workers/state/README.md` for the
-module contracts and `workers/README.md` for the deploy checklist; this document
-explains _why the layer looks like this_, what it costs, and what is wired to
-what.
+**Audience:** whoever changes this next. Read
+[`workers/state/README.md`](../workers/state/README.md) for the module contracts
+and [`workers/README.md`](../workers/README.md) for the route table and deploy
+checklist; this document explains _why the layer looks like this_, what it
+costs, and how the subsystems fit together.
 
 ## 1. The problem
 
@@ -66,7 +66,7 @@ through to the API and sanitises the result.
 | Option                                       | Why not                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Workers KV**                               | Eventually consistent, a balance read can return a stale value for up to a minute, which is a double-spend by design. The free plan also caps writes at **1,000/day**; one busy Saturday of reserve+commit traffic would exhaust it and fail silently. Disqualified twice over.                                                                   |
-| **Netlify Blobs**                            | Keeps the money path on Netlify, where finding H-23 already bites: the free plan is a 300-credit monthly hard cap and at zero credits **every project pauses**, webhook function included. A ledger that stops answering mid-month is worse than no ledger.                                                                                        |
+| **Netlify Blobs**                            | Keeps the money path on Netlify, where finding H-23 already bites: Netlify meters builds in credits and when the allowance is exhausted **every project pauses**, webhook function included (see `AGENTS.md`). A ledger that stops answering mid-month is worse than no ledger. |
 | **Supabase / Neon / PlanetScale free tiers** | All pause or sleep an idle free project (a cold start in a webhook handler risks a Stripe timeout, and a paused database silently drops the money path), all add a network hop from the Worker, all need a connection strategy Workers do not natively have, and all put customer data in a fourth vendor the privacy policy does not name (H-14). |
 | **Cloudflare Queues**                        | Not on the free plan.                                                                                                                                                                                                                                                                                                                              |
 | **Stripe metadata as the ledger**            | This is what C-2 already tries. Metadata has no atomic read-modify-write, a 50-key cap per object (already the cause of H-8), and no way to hold a reservation.                                                                                                                                                                                    |
@@ -126,35 +126,24 @@ binding stays commented out: `checkRateLimit` uses it when present and falls bac
 to the exact Durable Object counter when it is not, so the shipped configuration
 works either way (§6.1).
 
-### 4.2 The route contract, as implemented
+### 4.2 The route contract and envelope
 
-Everything is `POST` (three reads are `GET`: the owner's gift note, live
-stock, and the order history behind a one-time token), JSON in and JSON out,
-`Cache-Control: no-store` on every
-response, CORS limited to the apex and www origins with `Vary: Origin`, `OPTIONS`
-answered as a 204 preflight, and anything else a JSON 404.
+For the complete 32-route inventory (methods, request shapes, and status codes),
+see the route table in [`workers/README.md`](../workers/README.md). Every route
+shares these architectural guarantees:
 
-Netlify proxies `/api/*` to the Worker with `:splat`, which **drops the `/api`
-prefix**, `/api/order-status` arrives as `/order-status`. `routeOf()` accepts
-both spellings so the same build works behind the proxy or on a Cloudflare route.
+- **Envelope and CORS:** JSON API endpoints return `Cache-Control: no-store`
+  (public feeds `/api/catalog.json` and `/api/merchant-feed.xml` send public
+  cache headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
+  `GET /api/birthday-club/confirm` render HTML). CORS is restricted to the apex
+  and `www` origins with `Vary: Origin`, `OPTIONS` answers 204 preflight, and
+  unknown paths return a JSON 404.
+- **Proxy path normalization:** Netlify proxies `/api/*` to the Worker with
+  `:splat`, which **drops the `/api` prefix** (`/api/order-status` arrives as
+  `/order-status`). `routeOf()` in `workers/checkout.js` accepts both spellings
+  so the same build works behind the proxy or on a Cloudflare route.
 
-| Route                    | Request                                     | Response                                                                                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/checkout`          | the cart payload, optionally `giftCardCode` | `200 {url}`; `400 {error}` for anything the shopper can fix; **`409 {error}`** when the gift-card balance moved under a live session                                                                                                                                            |
-| `/api/gift-card-balance` | `{code}`                                    | `200 {valid:true, code, balanceCents, balance, formattedBalance, pendingCents, initialAmountCents, initialAmount, currency, expires:null}`; `404 {valid:false, error}` for a bad format AND for unknown/spent/empty (one generic sentence); `429`; `503` with no ledger binding |
-| `/api/stripe-webhook`    | Stripe event + `Stripe-Signature`           | `200 {received:true}` (`{received:true, duplicate:true}` on a redelivery); `400 {error:"Invalid signature"}`, one fixed string; `500` only when a retry would help; `503` with no state bindings                                                                                |
-| `/api/order-status`      | `{sessionId, email}`                        | `200 {found:true, status, paymentStatus, amountTotal, amountTotalCents, currency, placedAt, sessionId, items:[{name, quantity}], shipping:{city,state}, fulfillment:{status, trackingUrl, shippedAt}}`; `404 {found:false, error:"not_found"}`; `429`                           |
-| `/api/restock`           | `{email, product, website_hp}`              | `200 {success:true, message}`; `400` for an invalid address; `429`; `502` when the mailer refuses; `503` with no `RESEND_API_KEY`                                                                                                                                               |
-| `/api/unsubscribe`       | `?t=<unsub_id>.<sig>`                       | `200 {success:true, message}`, the same answer whether or not the address was known; `400 {error}` for a token that does not verify; `429`; `503` with no `STATE_DB`                                                                                                          |
-| `/api/welcome-code`      | `{email}`                                   | `200 {configured:true, code, expiresAt}`; `200 {configured:false}` when no coupon id is set; `400 {error}` for an unusable address; `429`; `502` when Stripe refuses; `503` with no `STATE_DB`                                                                                 |
-| `/api/birthday-club`     | `{email, birthday}` (`MM/DD`) or a form post | `200 {success:true, message}`; `400 {error}` for a bad address or anything that is not MM/DD (a year is always refused); `429`; `503`. A **form** post gets `303` to `/thank-you.html?birthday=saved` instead of JSON                                                          |
-| `/api/loyalty-balance`   | `{email, token}`                            | `200 {balance, threshold, rewardCents, pointsToReward}`; `403 {error}` for a missing, expired, wrong-purpose or wrong-address token, one message for all four; `429`; `503`                                                                                                   |
-| `/api/orders/request-link` | `{email}`                                 | `200 {ok:true, message}`, the SAME body for a known, unknown, unsubscribed or undeliverable address; `400 {error}` for an unusable address; `429` (3 per 10 min per client and per address hash); `404` when `site.enableOrderHistory` is off; `503` without `STATE_DB`/`MAGIC_LINK_SECRET` |
-| `GET /api/orders?token=` | `?token=` (the emailed one-time link)       | `200 {orders:[{sessionId, placedAt, amountTotalCents, currency, status, trackingUrl, items:[{name, quantity, unitCents, productId, variant, kind, reorderable}]}], loyalty:{balance, threshold, rewardCents, pointsToReward}|null}` newest first, 25 at most, the token burned on the way; `403 {error}` for every bad token, one message; `429`; `404`; `503` |
-
-| `/api/square-webhook`    | Square event + `x-square-hmacsha256-signature` | `200 {received:true, outcome}` (`{received:true, duplicate:true}` on a redelivery; `{received:true, disabled:true}` with the CMS switch off); `400 {error:"Invalid signature"}`, one fixed string; `404` until `SQUARE_WEBHOOK_SIGNATURE_KEY` is set; `500` only when a retry would help; `503` with no `STATE_DB` |
-
-Notes that are contract, not detail:
+Key security and privacy invariants across the routes:
 
 - **`amountTotal` is cents**, as Stripe reports it. `amountTotalCents` carries the
   same number so no caller has to guess at the unit.
@@ -387,7 +376,7 @@ The shop marks an order shipped by writing `fulfillment_status` (and usually
 `runShipNoticeSweep` in `workers/routes/ship-notice.js` runs from the hourly
 cron, lists the last 45 days of PaymentIntents, and turns every newly shipped
 one into the "your order is on its way" email. Before it, the fulfilment metadata was
-readable only by a customer who came back to order-status.html unprompted with
+readable only by a customer who came back to check `/api/order-status` unprompted with
 their `cs_…` reference in hand, while thank-you.html promised "we'll follow up
 once it ships" and the returns policy told them to quote a tracking number
 nothing had sent them.
@@ -422,9 +411,11 @@ queued, then corrected by `reanchorOrderSequence` the moment the ship notice
 goes out. A gift-card-only order skips the assumption entirely: it was delivered
 by the same webhook that recorded it.
 
-### 4.10 The order history (schema version 8)
+### 4.10 The order history (schema version 9)
 
-One additive table, `orders`, and two routes (`workers/routes/orders.js`).
+One additive table, `orders` (extended with `shipped_at` and `delivery` in
+schema v15), and two routes (`POST /api/orders/request-link` and
+`GET /api/orders` in `workers/routes/orders.js`).
 
 | Table    | Holds                                                                                              | Idempotency                                   |
 | -------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
@@ -478,10 +469,10 @@ and is swept; this one is the customer's history.
 
 ### 4.11 The register (schema version 10)
 
-The shop's other till is a Square POS at markets. `workers/routes/square-webhook.js`
-makes it a second writer to the inventory ledger of §4.10's neighbour,
-`workers/state/inventory.js`, and makes that ledger the register's source of
-truth, so both tills sell off one shelf:
+The shop's other till is a Square POS at markets. `POST /api/square-webhook`
+(`workers/routes/square-webhook.js`) makes it a second writer to the inventory
+ledger of §4.10's neighbour, `workers/state/inventory.js`, and makes that ledger
+the register's source of truth, so both tills sell off one shelf:
 
 - **Inbound.** `payment.updated` (COMPLETED) and `order.updated` (COMPLETED)
   -> `GET /v2/orders/{id}` -> line items -> each `catalog_object_id`'s SKU ->
@@ -536,64 +527,38 @@ truth, so both tills sell off one shelf:
   seen). The hourly tick is one catalogue listing and one inventory write
   when something moved, nothing when not.
 
-## 5. Dashboard setup (one-time, by hand)
+## 5. Operational configuration summary
 
-`workers/README.md` has this as a numbered checklist with the reasoning; the
-short version:
+[`workers/README.md`](../workers/README.md) owns the full numbered deploy
+checklist, environment variables, and secret commands. Key live state for
+architecture context:
 
-```bash
-# 1. D1 database — prints the database_id. PASTE IT INTO workers/wrangler.toml.
-#    `wrangler deploy` fails until you do.
-npx wrangler d1 create yallternative-state
-
-# 2. Load the schema (also applied automatically at first request by migrations.js)
-npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
-
-# 3. Secrets — never [vars], never committed
-npx wrangler secret put STRIPE_SECRET_KEY      # Checkout Sessions, Coupons, Customers write; Tax Settings read
-npx wrangler secret put STRIPE_WEBHOOK_SECRET  # from the Stripe endpoint below
-npx wrangler secret put RESEND_API_KEY         # from a Resend account with this domain verified
-npx wrangler secret put MAGIC_LINK_SECRET      # 32+ random chars; signs unsubscribe + points links
-# optional vars: RESTOCK_NOTIFY_EMAIL, GIFT_CARD_FROM_EMAIL, RETENTION_FROM_EMAIL
-# retention vars: STRIPE_WELCOME_COUPON_ID, STRIPE_BIRTHDAY_COUPON_ID,
-#                 STRIPE_LOYALTY_COUPON_ID, LOYALTY_REDEEM_THRESHOLD (100),
-#                 LOYALTY_REWARD_CENTS (500) — see workers/README.md §2b
-```
-
-Then, by hand:
-
+- **D1 (`STATE_DB`).** Provisioned in `workers/wrangler.toml` as
+  `yallternative-state` (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
+  region `WNAM`), running `SCHEMA_VERSION = 15` across 24 tables in
+  `workers/schema.sql` (applied automatically at first request by
+  `workers/state/migrations.js`).
 - **Stripe → Developers → Webhooks.** Point the endpoint at
-  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to
-  `checkout.session.completed`, `checkout.session.expired` and `charge.refunded`.
-  Copy the signing secret into `STRIPE_WEBHOOK_SECRET`. That URL reaches the
-  Worker through the Netlify proxy, which **must forward the raw body
-  unchanged**, the signature is computed over the exact bytes. If Stripe reports
-  signature failures, suspect that first; the fallback is to register
-  `https://yallternative-checkout.y-allternative-living.workers.dev/stripe-webhook`
-  directly (note the missing `/api`: the proxy's `:splat` drops the prefix, and
-  the router accepts both).
-  The old Netlify endpoint stays enabled until the Worker has processed real
-  events, then is deleted, both can run at once for **observation only**,
-  because `claimEvent` makes double processing impossible only _within_ one
-  deployment.
+  `https://yallternativeliving.com/api/stripe-webhook` and subscribe to all five
+  events: `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed`, `checkout.session.expired`, and
+  `charge.refunded` (see `workers/README.md` step 4 for each event's role and
+  why the Netlify proxy must pass the raw body unchanged).
 - **Cloudflare → the Worker → Settings → Bindings.** Confirm `GIFT_CARD_LEDGER`,
-  `RATE_LIMIT_COUNTER` and `STATE_DB` appear after the first deploy.
+  `RATE_LIMIT_COUNTER` and `STATE_DB` appear on the deployed Worker.
 - **Cloudflare → Workers & Pages → the Worker → Settings → Domains & Routes.**
   Optional. Traffic reaches the Worker through Netlify's `/api/*` proxy today, so
-  no route is required. Adding `yallternativeliving.com/api/*` removes the hop , 
-  and the Medium finding about `*.workers.dev` still stands: if that subdomain is
-  ever released, whoever claims it receives the traffic.
+  no route is required.
 - **Netlify.** The proxy rule and the `BLOCKED_PATHS` 404 rules are generated by
   `scripts/build-security-headers.js`, not hand-written, that script rewrites
-  `netlify.toml` on every deploy, so an edit made directly there vanishes. Also
-  **delete the old function environment variables** (`STRIPE_SECRET_KEY`,
-  `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `RESTOCK_NOTIFY_EMAIL`,
-  `RESTOCK_FROM_EMAIL`, `GIFT_CARD_FROM_EMAIL`, `FROM_EMAIL`): nothing in the
-  Netlify build reads them now, and a live Stripe key in a second provider's
-  dashboard is a second place it can leak from.
-- **Cron.** Not set up. `checkout.js` has a `scheduled()` handler that calls
-  `sweepOldEvents`; add `[triggers] crons = ["17 4 * * *"]` to `wrangler.toml`
-  when the `webhook_events` table starts mattering.
+  `netlify.toml` on every deploy, so an edit made directly there vanishes.
+- **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
+  The hourly `scheduled()` handler in `workers/checkout.js` runs daily-gated
+  90-day retention sweeps, hourly stale inventory-hold sweeps, Square POS
+  reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
+  order digest, market reminders, monthly reaction export, and the email-queue
+  drain.
 
 ## 6. Two things to verify in a dashboard before relying on them
 
@@ -602,19 +567,19 @@ Neither can be checked from the repository.
 1. **Is the Rate Limiting binding available on this account's Free plan?**
    `workers/state/rate-limit.js` uses `env.RATE_LIMITER` when it exists and falls
    back to the exact Durable Object counter when it does not, so both cases work
-, but which one is running decides the DO request budget in §3. Check
+   , but which one is running decides the DO request budget in §3. Check
    Cloudflare → the Worker → Settings → Bindings for a "Rate limiting" binding
    type. If it is not offered, either accept the DO cost on public endpoints or
    drop rate limiting on the balance route to a cheap in-isolate heuristic and
    rely on a longer gift-card code.
-2. **What Netlify plan is this site on? (finding H-23.)** The free plan is a
-   300-credit monthly hard cap, production deploys at 15 credits each, and every
-   Sveltia CMS save triggers one, and at zero credits _every project pauses_,
-   including any function still on the money path. Moving `/api/*` to the Worker
-   is what makes that survivable, and that migration is now done, no function
-   remains on the money path. Still worth confirming the plan and putting a card
-   on file: a paused project still takes the static site down, CMS saves
-   included.
+2. **What Netlify plan is this site on? (finding H-23.)** Netlify meters builds
+   in credits (read the live allowance and per-build cost directly off the
+   Netlify dashboard; per `AGENTS.md`, never assume or invent credit numbers),
+   and when credits are exhausted _every project pauses_, including any function
+   still on the money path. Moving `/api/*` to the Worker is what makes that
+   survivable, and that migration is now done, no function remains on the money
+   path. Still worth confirming the plan and build-credit status in the
+   dashboard so a paused project never blocks static deploys or CMS publishes.
 
 ## 7. Questions that were open, and where they landed
 
@@ -628,10 +593,12 @@ Neither can be checked from the repository.
   class cannot be imported outside the runtime. Switching to RPC is a small
   change and slightly cheaper per call; it would cost the ability to test the
   ledger without miniflare. Not worth it at this volume.
-- **Points earning rate and expiry.** _Still open, and it is what keeps loyalty
-  unwired._ `loyalty.js` stores whatever is credited; nothing decides how many
-  points an order earns or whether they expire. Deciding that is the first step
-  of closing C-1 properly (§4.5).
+- **Points earning rate and expiry.** _Earning rate answered and wired; expiry
+  still open._ `loyalty.js` is live: points are credited on
+  `checkout.session.completed` at `content.json`'s `site.loyaltyPointsPerDollar`
+  and paid out automatically at `LOYALTY_REDEEM_THRESHOLD` (`100` points =
+  `LOYALTY_REWARD_CENTS` `500`; see §4.5 and §4.7). Points currently do not
+  expire.
 - **Do reservations need to survive a code change?** _Still open, still
   theoretical._ A card's Durable Object is addressed by its code, so reissuing a
   card under a new code does not carry its balance across. Codes are immutable

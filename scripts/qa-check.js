@@ -29,8 +29,29 @@ var { execSync } = require("child_process");
 var analyticsProxy = require("./lib/analytics-proxy");
 var { escapeHtml, TOP_PAGES } = require("./lib/site-metadata.js");
 var cmsRules = require("../admin/cms-validation-rules.js");
+var repoHygiene = require("./lib/repo-hygiene.js");
 
-var ROOT = path.join(__dirname, "..");
+var DEFAULT_ROOT = path.join(__dirname, "..");
+var cliArgs = process.argv.slice(2);
+var HYGIENE_ONLY = cliArgs.includes("--hygiene-only");
+var ROOT = DEFAULT_ROOT;
+var MAX_BLOB_BYTES = process.env.QA_MAX_BLOB_BYTES
+  ? Number(process.env.QA_MAX_BLOB_BYTES)
+  : repoHygiene.DEFAULT_MAX_BLOB_BYTES;
+
+for (var argIdx = 0; argIdx < cliArgs.length; argIdx++) {
+  var arg = cliArgs[argIdx];
+  if (arg === "--root" && cliArgs[argIdx + 1]) {
+    ROOT = path.resolve(cliArgs[++argIdx]);
+  } else if (arg.indexOf("--root=") === 0) {
+    ROOT = path.resolve(arg.slice("--root=".length));
+  } else if (arg === "--max-blob-bytes" && cliArgs[argIdx + 1]) {
+    MAX_BLOB_BYTES = Number(cliArgs[++argIdx]);
+  } else if (arg.indexOf("--max-blob-bytes=") === 0) {
+    MAX_BLOB_BYTES = Number(arg.slice("--max-blob-bytes=".length));
+  }
+}
+
 var PAGES = TOP_PAGES;
 
 /* The generated pages: one products/<id>.html per product and one
@@ -66,6 +87,41 @@ function fail(label, detail) {
 
 function section(title) {
   console.log("\n" + title);
+}
+
+if (HYGIENE_ONLY) {
+  section("Lockfile hygiene (one package manager, in sync with package.json)");
+  repoHygiene.runLockfileHygiene(ROOT, { ok: ok, fail: fail });
+
+  section("Tracked-artifact hygiene (no forbidden cache, temp, log, or OS files)");
+  repoHygiene.runTrackedArtifactHygiene(ROOT, { ok: ok, fail: fail });
+
+  section("Git blob-size gate (tracked non-image blobs)");
+  repoHygiene.runGitBlobSizeGate(ROOT, {
+    ok: ok,
+    fail: fail,
+    maxBlobBytes: MAX_BLOB_BYTES
+  });
+
+  section("Project documentation integrity & relative link validation");
+  repoHygiene.runMarkdownDocIntegrity(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireCoreDocs: ROOT === DEFAULT_ROOT
+  });
+
+  console.log("\n" + "=".repeat(50));
+  console.log(passCount + " checks passed, " + failures.length + " failed.");
+  if (failures.length) {
+    console.log("\nFAILURES:");
+    failures.forEach(function (f) {
+      console.log("  - " + f);
+    });
+    process.exit(1);
+  } else {
+    console.log("All good.");
+    process.exit(0);
+  }
 }
 
 /* ---------- 1) JS syntax ---------- */
@@ -1771,68 +1827,85 @@ section("Content integrity: claims the rest of the site contradicts");
   }
 })();
 
-/* ---------- 11) aggregateRating JSON-LD sanity (shop.html) ---------- */
+/* ---------- 11) aggregateRating JSON-LD sanity (products/*.html) ---------- */
 section("Per-product aggregateRating JSON-LD");
 var shopHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
-var shopLdMatch = shopHtml.match(
-  /<script type="application\/ld\+json">\n?(\{\s*"@context":\s*"https:\/\/schema\.org",\s*"@type":\s*"ItemList"[\s\S]*?\n?)<\/script>/
-);
-if (!shopLdMatch) {
-  fail("shop.html ItemList JSON-LD", "block not found -- run npm run build-data");
+if (!PRODUCTS.length) {
+  fail("products/*.html aggregateRating JSON-LD", "PRODUCTS catalogue is empty");
 } else {
-  try {
-    var itemList = JSON.parse(shopLdMatch[1]);
-    var items = itemList.itemListElement || [];
-    var ratedCount = 0;
-    items.forEach(function (li) {
-      var prod = li.item || {};
-      if (prod.aggregateRating === undefined) return;
-      ratedCount++;
-      var ar = prod.aggregateRating;
-      var val = Number(ar.ratingValue);
-      var cnt = Number(ar.reviewCount);
-      var good =
-        ar["@type"] === "AggregateRating" &&
-        val >= 0 &&
-        val <= 5 &&
-        Number.isInteger(cnt) &&
-        cnt > 0;
-      if (good) ok(prod.name + ": aggregateRating well-formed (" + val + " / " + cnt + ")");
-      else fail(prod.name + ": aggregateRating malformed", JSON.stringify(ar));
-    });
-    if (!ratedCount)
-      console.log(
-        "  (no products currently carry aggregateRating -- fine if none have real reviews yet)"
-      );
-    var siteReviewsRawForCount = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
-    );
-    var siteReviewsArrForCount = Array.isArray(siteReviewsRawForCount)
-      ? siteReviewsRawForCount
-      : siteReviewsRawForCount.reviews || [];
-    var productsWithDataRating = PRODUCTS.filter(function (p) {
-      if (p.rating) return true;
-      return siteReviewsArrForCount.some(function (r) {
-        return r && r.productId === p.id && r.text && Number.isFinite(Number(r.rating));
-      });
-    }).length;
-    if (ratedCount === productsWithDataRating) {
-      ok(
-        "aggregateRating present for exactly the " +
-          ratedCount +
-          " product(s) with real rating or review data -- none fabricated, none missing"
-      );
-    } else {
-      fail(
-        "aggregateRating count mismatch",
-        ratedCount +
-          " in JSON-LD vs " +
-          productsWithDataRating +
-          " products with rating/review data in products-data.js + site-reviews.json -- run npm run build-data"
-      );
+  var ratedCount = 0;
+  PRODUCTS.forEach(function (prod) {
+    var pdpPath = path.join(ROOT, "products", prod.id + ".html");
+    if (!fs.existsSync(pdpPath)) {
+      fail("products/" + prod.id + ".html", "missing -- run npm run build-data");
+      return;
     }
-  } catch (e) {
-    fail("shop.html ItemList JSON-LD", "invalid JSON -- " + e.message);
+    var pdpHtml = fs.readFileSync(pdpPath, "utf8");
+    var pdpBlocks =
+      pdpHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
+    var productLd = null;
+    pdpBlocks.forEach(function (b) {
+      try {
+        var parsed = JSON.parse(
+          b
+            .replace(/^<script[^>]*>/, "")
+            .replace(/<\/script>$/, "")
+            .trim()
+        );
+        if (parsed && (parsed["@type"] === "Product" || parsed["@type"] === "ProductGroup")) {
+          productLd = parsed;
+        }
+      } catch (e) {
+        fail("products/" + prod.id + ".html JSON-LD", "invalid JSON -- " + e.message);
+      }
+    });
+    if (!productLd) {
+      fail(
+        "products/" + prod.id + ".html Product JSON-LD",
+        "block not found -- run npm run build-data"
+      );
+      return;
+    }
+    if (productLd.aggregateRating === undefined) return;
+    ratedCount++;
+    var ar = productLd.aggregateRating;
+    var val = Number(ar.ratingValue);
+    var cnt = Number(ar.reviewCount);
+    var good =
+      ar["@type"] === "AggregateRating" && val >= 0 && val <= 5 && Number.isInteger(cnt) && cnt > 0;
+    if (good) ok(prod.name + ": aggregateRating well-formed (" + val + " / " + cnt + ")");
+    else fail(prod.name + ": aggregateRating malformed", JSON.stringify(ar));
+  });
+  if (!ratedCount)
+    console.log(
+      "  (no products currently carry aggregateRating -- fine if none have real reviews yet)"
+    );
+  var siteReviewsRawForCount = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/site-reviews.json"), "utf8")
+  );
+  var siteReviewsArrForCount = Array.isArray(siteReviewsRawForCount)
+    ? siteReviewsRawForCount
+    : siteReviewsRawForCount.reviews || [];
+  var productsWithDataRating = PRODUCTS.filter(function (p) {
+    if (p.rating) return true;
+    return siteReviewsArrForCount.some(function (r) {
+      return r && r.productId === p.id && r.text && Number.isFinite(Number(r.rating));
+    });
+  }).length;
+  if (ratedCount === productsWithDataRating) {
+    ok(
+      "aggregateRating present on products/*.html for exactly the " +
+        ratedCount +
+        " product(s) with real rating or review data -- none fabricated, none missing"
+    );
+  } else {
+    fail(
+      "aggregateRating count mismatch",
+      ratedCount +
+        " in products/*.html JSON-LD vs " +
+        productsWithDataRating +
+        " products with rating/review data in products-data.js + site-reviews.json -- run npm run build-data"
+    );
   }
 }
 
@@ -3000,6 +3073,64 @@ if (!fs.existsSync(swPath)) {
     } else {
       ok("sw.js: install precaches per asset, so one bad URL cannot empty the cache");
     }
+
+    /* Routes marked Cache-Control: no-store in _headers (orders, receipts,
+       order-status, admin) must never appear in ASSETS_TO_CACHE. Assert the
+       subject exists first so a broken _headers parser cannot pass vacuously. */
+    var headersPath = path.join(ROOT, "_headers");
+    if (!fs.existsSync(headersPath)) {
+      fail("sw.js no-store route check", "_headers file is missing");
+    } else {
+      var headersLines = fs.readFileSync(headersPath, "utf8").split(/\r?\n/);
+      var currentRoute = null;
+      var noStoreRoutes = [];
+      headersLines.forEach(function (line) {
+        var trimmed = line.trim();
+        if (!trimmed || trimmed.charAt(0) === "#") return;
+        if (!/^\s/.test(line)) {
+          currentRoute = trimmed;
+          return;
+        }
+        if (
+          currentRoute &&
+          /^cache-control\s*:/i.test(trimmed) &&
+          /\bno-store\b/i.test(trimmed) &&
+          noStoreRoutes.indexOf(currentRoute) === -1
+        ) {
+          noStoreRoutes.push(currentRoute);
+        }
+      });
+      if (!noStoreRoutes.length) {
+        fail("sw.js no-store route check", "0 Cache-Control: no-store routes parsed from _headers");
+      } else {
+        var precachedNoStore = [];
+        noStoreRoutes.forEach(function (route) {
+          if (route.endsWith("/*")) {
+            var prefix = route.slice(0, -1);
+            precached.forEach(function (entry) {
+              if (entry.indexOf(prefix) === 0 && precachedNoStore.indexOf(entry) === -1) {
+                precachedNoStore.push(entry);
+              }
+            });
+          } else if (precached.indexOf(route) !== -1 && precachedNoStore.indexOf(route) === -1) {
+            precachedNoStore.push(route);
+          }
+        });
+        if (!precachedNoStore.length) {
+          ok(
+            "sw.js: none of the " +
+              noStoreRoutes.length +
+              " Cache-Control: no-store routes from _headers are precached"
+          );
+        } else {
+          fail(
+            "sw.js ASSETS_TO_CACHE",
+            "precaches Cache-Control: no-store route(s) from _headers: " +
+              precachedNoStore.join(", ")
+          );
+        }
+      }
+    }
   }
 }
 
@@ -3069,24 +3200,12 @@ if (fs.existsSync(giftCardRoutePath)) {
   else fail("workers/routes/gift-cards.js", "missing Resend idempotency header");
 }
 
-/* ---------- 27) Project documentation files integrity (docs/*.md) ---------- */
-section("Project documentation integrity (docs/*.md)");
-var docFiles = [
-  "docs/DEVELOPMENT.md",
-  "docs/EDITING-GUIDE.md",
-  "docs/SELF-HOSTING-FONTS.md",
-  "docs/STRIPE-MIGRATION.md"
-];
-docFiles.forEach(function (rel) {
-  var full = path.join(ROOT, rel);
-  if (!fs.existsSync(full)) {
-    fail(rel, "missing file");
-    return;
-  }
-  var text = fs.readFileSync(full, "utf8");
-  if (text.trim().length > 100 && /^#\s+/m.test(text))
-    ok(rel + ": non-empty markdown doc with H1 heading");
-  else fail(rel, "file empty or missing top-level H1 header");
+/* ---------- 27) Project documentation integrity & relative link validation ---------- */
+section("Project documentation integrity & relative link validation");
+repoHygiene.runMarkdownDocIntegrity(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireCoreDocs: ROOT === DEFAULT_ROOT
 });
 
 /* ---------- 28) Feature Expansion R1-R4 integrity ---------- */
@@ -3249,17 +3368,12 @@ section(
   "Form endpoints (Kit newsletter + first-party /api/contact and /api/review) reach the built pages"
 );
 (function checkFormEndpointsWired() {
-  var builder = require(path.join(ROOT, "scripts/build-site-data.js"));
-  var contentJson = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
-  );
-  var siteCfg = contentJson.site || {};
   var expectations = [
     {
       page: "index.html",
       className: "footer-signup-form",
-      expected: builder.newsletterAction(siteCfg.kitFormAction, "YOUR_KIT_FORM_ACTION_URL"),
-      field: "site.kitFormAction"
+      expected: "/api/newsletter-signup",
+      field: "first-party /api/newsletter-signup route"
     },
     {
       page: "contact.html",
@@ -3275,6 +3389,14 @@ section(
     }
   ];
   var checkoutWorkerSrc = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
+  if (/"\/newsletter-signup": handleNewsletterSignup/.test(checkoutWorkerSrc)) {
+    ok("workers/checkout.js routes /newsletter-signup");
+  } else {
+    fail(
+      "workers/checkout.js does not route /newsletter-signup",
+      "the footer newsletter form would 404"
+    );
+  }
   if (/"\/contact": handleContact/.test(checkoutWorkerSrc)) {
     ok("workers/checkout.js routes /contact");
   } else {
@@ -3541,58 +3663,17 @@ section("Minified output is not committed");
 })();
 
 section("Lockfile hygiene (one package manager, in sync with package.json)");
-try {
-  var rivalLockfiles = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb"].filter(function (f) {
-    return fs.existsSync(path.join(ROOT, f));
-  });
-  if (!fs.existsSync(path.join(ROOT, "package-lock.json"))) {
-    fail(
-      "package-lock.json exists",
-      "npm is this project's package manager (see .github/workflows)"
-    );
-  } else if (rivalLockfiles.length) {
-    fail(
-      "package-lock.json is the only lockfile",
-      "also found " +
-        rivalLockfiles.join(", ") +
-        " -- a deploy host will install from that one instead"
-    );
-  } else {
-    ok("package-lock.json is the only lockfile");
-  }
+repoHygiene.runLockfileHygiene(ROOT, { ok: ok, fail: fail });
 
-  var pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  var lockJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
-  var declared = Object.assign({}, pkgJson.dependencies, pkgJson.devDependencies);
-  // The lockfile mirrors package.json's own dependency block under the ""
-  // (root) importer. Comparing the two catches a hand-edited package.json
-  // that nobody re-ran `npm install` after.
-  var lockRoot = (lockJson.packages && lockJson.packages[""]) || {};
-  var lockDeclared = Object.assign({}, lockRoot.dependencies, lockRoot.devDependencies);
-  var drift = [];
-  Object.keys(declared).forEach(function (name) {
-    if (lockDeclared[name] !== declared[name]) {
-      drift.push(
-        name +
-          " (package.json " +
-          declared[name] +
-          ", lock " +
-          (lockDeclared[name] || "absent") +
-          ")"
-      );
-    }
-  });
-  Object.keys(lockDeclared).forEach(function (name) {
-    if (!(name in declared)) drift.push(name + " (in lock, removed from package.json)");
-  });
-  if (drift.length) {
-    fail("package-lock.json matches package.json", drift.join("; ") + " -- run `npm install`");
-  } else {
-    ok("package-lock.json matches package.json's declared dependencies");
-  }
-} catch (e) {
-  fail("lockfile hygiene", e.message);
-}
+section("Tracked-artifact hygiene (no forbidden cache, temp, log, or OS files)");
+repoHygiene.runTrackedArtifactHygiene(ROOT, { ok: ok, fail: fail });
+
+section("Git blob-size gate (tracked non-image blobs)");
+repoHygiene.runGitBlobSizeGate(ROOT, {
+  ok: ok,
+  fail: fail,
+  maxBlobBytes: MAX_BLOB_BYTES
+});
 
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
@@ -4072,9 +4153,11 @@ try {
    category page.
 
    This section asserts both halves: every PDP is indexable, self-canonical,
-   redirect-free and carries parseable Product + BreadcrumbList schema; and
-   shop.html's ItemList still carries one priced, availability-bearing offer
-   per product pointing at the product page. */
+   redirect-free and carries parseable Product/ProductGroup, BreadcrumbList,
+   AggregateRating, and Review schema; and shop.html's ItemList carries
+   lightweight URL-only ListItem entries (position, url, name) pointing at
+   each canonical product page with no embedded Product, Offer,
+   AggregateRating, or Review nodes. */
 section("Structured data: indexable product pages + shop.html ItemList (R5)");
 try {
   var pdpFiles = fs.readdirSync(path.join(ROOT, "products")).filter(function (f) {
@@ -4141,7 +4224,12 @@ try {
           })
         : [];
     var isMultiVariant = prodOpts.length > 1;
-    var expectedSchemaType = isMultiVariant ? "ProductGroup" : "Product";
+    var variantKind = String((prod.variants && prod.variants.name) || "")
+      .trim()
+      .toLowerCase();
+    var isAggregateOfferMulti = isMultiVariant && variantKind === "amount";
+    var isProductGroup = isMultiVariant && !isAggregateOfferMulti;
+    var expectedSchemaType = isProductGroup ? "ProductGroup" : "Product";
     var productLd = pdpLd.find(function (ld) {
       return ld["@type"] === "Product" || ld["@type"] === "ProductGroup";
     });
@@ -4158,12 +4246,22 @@ try {
         prod.id + ": PDP must carry " + expectedSchemaType + " JSON-LD",
         "got @type " + productLd["@type"]
       );
-    } else if (isMultiVariant) {
+    } else if (isProductGroup) {
       var groupUrlOk =
         productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
       var groupIdOk = productLd.productGroupID === prod.id;
+      var variesByArr = Array.isArray(productLd.variesBy) ? productLd.variesBy : [];
+      var variesByProps = variesByArr
+        .map(function (uri) {
+          var m = String(uri || "").match(/\/([^/]+)$/);
+          return m ? m[1] : "";
+        })
+        .filter(Boolean);
+      var variesByOk = variesByArr.length > 0 && variesByProps.length === variesByArr.length;
       var variantsArr = Array.isArray(productLd.hasVariant) ? productLd.hasVariant : [];
       var digitalGroup = prod.id === "yallternative-gift-card";
+      var seenVariantTuples = {};
+      var variantAttrsUnique = true;
       var allVariantsOk =
         variantsArr.length === prodOpts.length &&
         variantsArr.every(function (v) {
@@ -4171,6 +4269,17 @@ try {
           var vShippingOk = digitalGroup
             ? !o.shippingDetails && !o.hasMerchantReturnPolicy
             : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          var propVals = variesByProps.map(function (propName) {
+            return typeof (v && v[propName]) === "string" ? v[propName].trim() : "";
+          });
+          var hasProps = propVals.length > 0 && propVals.every(Boolean);
+          var tupleKey = propVals.join("|").toLowerCase();
+          if (hasProps) {
+            if (seenVariantTuples[tupleKey]) {
+              variantAttrsUnique = false;
+            }
+            seenVariantTuples[tupleKey] = true;
+          }
           return (
             v &&
             v["@type"] === "Product" &&
@@ -4181,15 +4290,18 @@ try {
             o["@type"] === "Offer" &&
             typeof o.price === "string" &&
             !!o.availability &&
-            vShippingOk
+            vShippingOk &&
+            hasProps
           );
         });
-      if (groupUrlOk && groupIdOk && allVariantsOk) {
+      if (groupUrlOk && groupIdOk && variesByOk && variantAttrsUnique && allVariantsOk) {
         ok(
           prod.id +
-            ": PDP ProductGroup JSON-LD has productGroupID and " +
+            ": PDP ProductGroup JSON-LD has productGroupID, variesBy [" +
+            variesByProps.join(",") +
+            "], and " +
             variantsArr.length +
-            " priced hasVariant offers"
+            " unique priced hasVariant offers"
         );
       } else {
         fail(
@@ -4197,9 +4309,73 @@ try {
           JSON.stringify({
             url: productLd.url,
             productGroupID: productLd.productGroupID,
+            variesBy: productLd.variesBy,
+            variesByOk: variesByOk,
+            variantAttrsUnique: variantAttrsUnique,
             hasVariantCount: variantsArr.length,
             expectedVariants: prodOpts.length,
             allVariantsOk: allVariantsOk
+          })
+        );
+      }
+    } else if (isAggregateOfferMulti) {
+      var aggOffers = productLd.offers || {};
+      var subOffers = Array.isArray(aggOffers.offers) ? aggOffers.offers : [];
+      var aggUrlOk =
+        productLd.url === "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var digitalAgg = prod.id === "yallternative-gift-card";
+      var aggTopShippingOk = digitalAgg
+        ? !aggOffers.shippingDetails && !aggOffers.hasMerchantReturnPolicy
+        : true;
+      var subOffersOk =
+        subOffers.length === prodOpts.length &&
+        subOffers.every(function (o) {
+          var oShipOk = digitalAgg
+            ? !o.shippingDetails && !o.hasMerchantReturnPolicy
+            : Array.isArray(o.shippingDetails) && !!o.hasMerchantReturnPolicy;
+          return (
+            o &&
+            o["@type"] === "Offer" &&
+            typeof o.price === "string" &&
+            o.priceCurrency === "USD" &&
+            !!o.availability &&
+            typeof o.url === "string" &&
+            o.url.indexOf("?variant=") !== -1 &&
+            oShipOk
+          );
+        });
+      var aggOk =
+        aggUrlOk &&
+        aggOffers["@type"] === "AggregateOffer" &&
+        typeof aggOffers.lowPrice === "string" &&
+        typeof aggOffers.highPrice === "string" &&
+        aggOffers.priceCurrency === "USD" &&
+        aggOffers.offerCount === prodOpts.length &&
+        !!aggOffers.availability &&
+        aggTopShippingOk &&
+        subOffersOk;
+      if (aggOk) {
+        ok(
+          prod.id +
+            ": PDP Product JSON-LD has AggregateOffer ($" +
+            aggOffers.lowPrice +
+            "-$" +
+            aggOffers.highPrice +
+            ") across " +
+            aggOffers.offerCount +
+            " offers"
+        );
+      } else {
+        fail(
+          prod.id + ": PDP Product AggregateOffer JSON-LD incomplete",
+          JSON.stringify({
+            url: productLd.url,
+            offerType: aggOffers["@type"],
+            lowPrice: aggOffers.lowPrice,
+            highPrice: aggOffers.highPrice,
+            offerCount: aggOffers.offerCount,
+            expectedOffers: prodOpts.length,
+            subOffersOk: subOffersOk
           })
         );
       }
@@ -4226,6 +4402,76 @@ try {
         );
       }
     }
+    if (productLd) {
+      var prodReviewsInSite = SITE_REVIEWS.filter(function (r) {
+        return r && r.productId === prod.id && r.text && Number.isFinite(Number(r.rating));
+      });
+
+      // Ratings must still be backed by real data wherever they appear.
+      if (prod.rating) {
+        var ar = productLd.aggregateRating;
+        if (
+          ar &&
+          ar["@type"] === "AggregateRating" &&
+          Number(ar.ratingValue) === prod.rating.value &&
+          Number(ar.reviewCount) === prod.rating.count
+        ) {
+          ok(prod.id + ": AggregateRating on PDP matches product rating data");
+        } else {
+          fail(
+            prod.id + ": AggregateRating mismatch on PDP",
+            JSON.stringify(ar) + " vs " + JSON.stringify(prod.rating)
+          );
+        }
+      } else if (prodReviewsInSite.length > 0) {
+        var arFromReviews = productLd.aggregateRating;
+        var expectedReviewAvg =
+          Math.round(
+            (prodReviewsInSite.reduce(function (s, r) {
+              return s + Number(r.rating);
+            }, 0) /
+              prodReviewsInSite.length) *
+              10
+          ) / 10;
+        if (
+          arFromReviews &&
+          arFromReviews["@type"] === "AggregateRating" &&
+          Number(arFromReviews.ratingValue) === expectedReviewAvg &&
+          Number(arFromReviews.reviewCount) === prodReviewsInSite.length
+        ) {
+          ok(prod.id + ": AggregateRating on PDP matches site-reviews.json review data");
+        } else {
+          fail(
+            prod.id + ": AggregateRating mismatch for site-reviewed product on PDP",
+            JSON.stringify(arFromReviews)
+          );
+        }
+      } else if (productLd.aggregateRating !== undefined) {
+        fail(
+          prod.id + ": Fabricated aggregateRating on an unrated PDP",
+          JSON.stringify(productLd.aggregateRating)
+        );
+      } else {
+        ok(prod.id + ": No ungrounded aggregateRating fabricated on PDP");
+      }
+
+      if (prodReviewsInSite.length > 0) {
+        if (Array.isArray(productLd.review) && productLd.review.length > 0) {
+          ok(
+            prod.id +
+              ": PDP carries " +
+              productLd.review.length +
+              " Review node(s) from site-reviews.json"
+          );
+        } else {
+          fail(
+            prod.id + ": PDP missing review array despite real site reviews",
+            JSON.stringify(productLd.review || null)
+          );
+        }
+      }
+    }
+
     if (crumbLd) {
       ok(prod.id + ": PDP carries BreadcrumbList JSON-LD");
     } else {
@@ -4257,7 +4503,7 @@ try {
     }
   });
 
-  /* ---- shop.html ItemList: one priced offer per product ---- */
+  /* ---- shop.html ItemList: lightweight URL-only ListItem per product ---- */
   var shopPageHtml = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
   var shopLdBlocks =
     shopPageHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
@@ -4279,11 +4525,7 @@ try {
   });
 
   if (!shopItemList || !Array.isArray(shopItemList.itemListElement)) {
-    fail(
-      "shop.html ItemList",
-      "No @type: ItemList block with an itemListElement array -- the site's only " +
-        "indexable structured product data is gone"
-    );
+    fail("shop.html ItemList", "No @type: ItemList block with an itemListElement array");
   } else if (shopItemList.itemListElement.length !== PRODUCTS.length) {
     fail(
       "shop.html ItemList covers every product",
@@ -4295,174 +4537,67 @@ try {
   } else {
     ok("shop.html ItemList carries all " + PRODUCTS.length + " products");
 
-    var bySku = {};
+    var byUrl = {};
     shopItemList.itemListElement.forEach(function (entry) {
-      if (entry && entry.item && entry.item.sku) bySku[entry.item.sku] = entry;
+      if (entry && typeof entry.url === "string") byUrl[entry.url] = entry;
     });
 
-    PRODUCTS.forEach(function (prod) {
-      var entry = bySku[prod.id];
+    PRODUCTS.forEach(function (prod, idx) {
+      var expectedUrl = "https://yallternativeliving.com/products/" + prod.id + ".html";
+      var entry = byUrl[expectedUrl];
       if (!entry) {
-        fail(prod.id + ": missing from shop.html ItemList", "no ListItem with sku " + prod.id);
+        fail(prod.id + ": missing from shop.html ItemList", "no ListItem with url " + expectedUrl);
         return;
       }
 
-      var item = entry.item;
-      var offers = item.offers;
-      if (!offers) {
-        fail(
-          prod.id + ": shop.html ItemList entry has no offers",
-          JSON.stringify(item).slice(0, 200)
-        );
-        return;
-      }
+      var hasEmbeddedSchema =
+        entry.item !== undefined ||
+        entry.offers !== undefined ||
+        entry.aggregateRating !== undefined ||
+        entry.review !== undefined;
 
-      // A single-price product gets an Offer; one with priced variants gets an
-      // AggregateOffer. Either way a price has to be there -- an offer with no
-      // price is invisible in Google Merchant.
-      var isAggregate = offers["@type"] === "AggregateOffer";
-      var isSingle = offers["@type"] === "Offer";
-      var priceStr = isAggregate ? offers.lowPrice : offers.price;
-      var priceOk = typeof priceStr === "string" && /^\d+\.\d{2}$/.test(priceStr);
-      if (isAggregate) {
-        priceOk =
-          priceOk &&
-          typeof offers.highPrice === "string" &&
-          /^\d+\.\d{2}$/.test(offers.highPrice) &&
-          typeof offers.offerCount === "number" &&
-          offers.offerCount >= 2;
-      }
+      var entryValid =
+        entry["@type"] === "ListItem" &&
+        entry.position === idx + 1 &&
+        entry.url === expectedUrl &&
+        entry.name === prod.name &&
+        !hasEmbeddedSchema;
 
-      // Availability is derived from the real catalogue flags, not from
-      // whether the image path happens to contain "placeholder".
-      var expectedAvailability = "https://schema.org/InStock";
-      if (prod.inStock === false || prod.stock === 0) {
-        expectedAvailability = "https://schema.org/OutOfStock";
-      } else if (prod.comingSoon === true) {
-        /* Not PreOrder: a coming-soon product cannot be ordered at all, only
-           waitlisted -- see schemaAvailability() in build-site-data.js and the
-           2026-09-02 live audit, M-5. */
-        expectedAvailability = "https://schema.org/OutOfStock";
-      }
-
-      var isDigitalGiftCard = prod.id === "yallternative-gift-card";
-      var shopShippingOk = isDigitalGiftCard
-        ? !offers.shippingDetails && !offers.hasMerchantReturnPolicy
-        : Array.isArray(offers.shippingDetails) && !!offers.hasMerchantReturnPolicy;
-
-      var offerValid =
-        (isAggregate || isSingle) &&
-        priceOk &&
-        offers.priceCurrency === "USD" &&
-        typeof offers.validFrom === "string" &&
-        offers.availability === expectedAvailability &&
-        offers.itemCondition === "https://schema.org/NewCondition" &&
-        offers.url === "https://yallternativeliving.com/products/" + prod.id + ".html" &&
-        offers.seller &&
-        offers.seller["@type"] === "Organization" &&
-        offers.seller.name === "Y'allternative Living" &&
-        shopShippingOk;
-
-      var itemValid =
-        item["@type"] === "Product" &&
-        item.name === prod.name &&
-        item.url === "https://yallternativeliving.com/products/" + prod.id + ".html" &&
-        item.brand &&
-        item.brand["@type"] === "Brand" &&
-        item.brand.name === "Y'allternative Living" &&
-        // schema.org allows `image` as one URL or an array of URLs; the
-        // generator emits a string for single-image products.
-        (Array.isArray(item.image) ? item.image : [item.image]).length >= 1 &&
-        (Array.isArray(item.image) ? item.image : [item.image]).every(function (img) {
-          return typeof img === "string" && /^https?:\/\//.test(img);
-        });
-
-      if (itemValid && offerValid) {
+      if (entryValid) {
         ok(
           prod.id +
-            ": shop.html ItemList entry carries a valid " +
-            offers["@type"] +
-            " (" +
-            priceStr +
-            " USD, " +
-            expectedAvailability.replace("https://schema.org/", "") +
+            ": shop.html ItemList entry is a lightweight ListItem (#" +
+            entry.position +
+            ", " +
+            expectedUrl +
             ")"
         );
       } else {
         fail(
-          prod.id + ": shop.html ItemList entry invalid",
-          JSON.stringify({ item: { name: item.name, url: item.url }, offers: offers }).slice(0, 300)
+          prod.id + ": shop.html ItemList entry invalid or embeds Product/Offer/Review fields",
+          JSON.stringify(entry).slice(0, 300)
         );
-      }
-
-      var prodReviewsInSite = SITE_REVIEWS.filter(function (r) {
-        return r && r.productId === prod.id && r.text && Number.isFinite(Number(r.rating));
-      });
-
-      // Ratings must still be backed by real data wherever they appear.
-      if (prod.rating) {
-        var ar = item.aggregateRating;
-        if (
-          ar &&
-          ar["@type"] === "AggregateRating" &&
-          Number(ar.ratingValue) === prod.rating.value &&
-          Number(ar.reviewCount) === prod.rating.count
-        ) {
-          ok(prod.id + ": AggregateRating in shop.html matches product rating data");
-        } else {
-          fail(
-            prod.id + ": AggregateRating mismatch in shop.html ItemList",
-            JSON.stringify(ar) + " vs " + JSON.stringify(prod.rating)
-          );
-        }
-      } else if (prodReviewsInSite.length > 0) {
-        var arFromReviews = item.aggregateRating;
-        var expectedReviewAvg =
-          Math.round(
-            (prodReviewsInSite.reduce(function (s, r) {
-              return s + Number(r.rating);
-            }, 0) /
-              prodReviewsInSite.length) *
-              10
-          ) / 10;
-        if (
-          arFromReviews &&
-          arFromReviews["@type"] === "AggregateRating" &&
-          Number(arFromReviews.ratingValue) === expectedReviewAvg &&
-          Number(arFromReviews.reviewCount) === prodReviewsInSite.length
-        ) {
-          ok(prod.id + ": AggregateRating in shop.html matches site-reviews.json review data");
-        } else {
-          fail(
-            prod.id + ": AggregateRating mismatch for site-reviewed product in shop.html ItemList",
-            JSON.stringify(arFromReviews)
-          );
-        }
-      } else if (item.aggregateRating !== undefined) {
-        fail(
-          prod.id + ": Fabricated aggregateRating on an unrated product",
-          JSON.stringify(item.aggregateRating)
-        );
-      } else {
-        ok(prod.id + ": No ungrounded aggregateRating fabricated");
-      }
-
-      if (prodReviewsInSite.length > 0) {
-        if (Array.isArray(item.review) && item.review.length > 0) {
-          ok(
-            prod.id +
-              ": shop.html ItemList entry carries " +
-              item.review.length +
-              " Review node(s) from site-reviews.json"
-          );
-        } else {
-          fail(
-            prod.id + ": shop.html ItemList entry missing review array despite real site reviews",
-            JSON.stringify(item.review || null)
-          );
-        }
       }
     });
+
+    var serializedItemList = JSON.stringify(shopItemList);
+    if (
+      serializedItemList.indexOf('"@type":"Product"') === -1 &&
+      serializedItemList.indexOf('"@type":"Offer"') === -1 &&
+      serializedItemList.indexOf('"@type":"AggregateOffer"') === -1 &&
+      serializedItemList.indexOf('"@type":"AggregateRating"') === -1 &&
+      serializedItemList.indexOf('"@type":"Review"') === -1 &&
+      serializedItemList.indexOf('"reviewBody"') === -1
+    ) {
+      ok(
+        "shop.html ItemList contains no embedded Product, Offer, AggregateRating, or Review nodes"
+      );
+    } else {
+      fail(
+        "shop.html ItemList contains forbidden embedded schema nodes",
+        serializedItemList.slice(0, 300)
+      );
+    }
   }
 } catch (e) {
   fail("Structured data QA check failed", e.message);
@@ -6692,6 +6827,58 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
         block.indexOf("<g:size>") !== -1
       );
     });
+    var extractFeedTag = function (block, tag) {
+      var m = block.match(new RegExp("<g:" + tag + ">([^<]*)</g:" + tag + ">"));
+      if (!m) return "";
+      return m[1]
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&apos;/g, "'")
+        .trim();
+    };
+    var groupTuples = {};
+    var emptyVariantGroupItems = [];
+    var duplicateVariantGroupItems = [];
+    var overLengthVariantAttrs = [];
+    itemBlocks.forEach(function (block) {
+      var groupId = extractFeedTag(block, "item_group_id");
+      var itemId = extractFeedTag(block, "id");
+      var sizeVal = extractFeedTag(block, "size");
+      var colorVal = extractFeedTag(block, "color");
+      var patternVal = extractFeedTag(block, "pattern");
+      var materialVal = extractFeedTag(block, "material");
+      var ageGroupVal = extractFeedTag(block, "age_group");
+      var genderVal = extractFeedTag(block, "gender");
+      if (materialVal.length > 200) {
+        overLengthVariantAttrs.push(itemId + ":material(" + materialVal.length + ")");
+      }
+      if (patternVal.length > 100) {
+        overLengthVariantAttrs.push(itemId + ":pattern(" + patternVal.length + ")");
+      }
+      if (!groupId) return;
+      var tupleValues = [sizeVal, colorVal, patternVal, materialVal, ageGroupVal, genderVal];
+      if (
+        tupleValues.every(function (v) {
+          return !v;
+        })
+      ) {
+        emptyVariantGroupItems.push(groupId + "/" + itemId);
+      }
+      var tupleKey = tupleValues
+        .map(function (v) {
+          return v.toLowerCase();
+        })
+        .join("|");
+      if (!groupTuples[groupId]) groupTuples[groupId] = {};
+      if (groupTuples[groupId][tupleKey]) {
+        duplicateVariantGroupItems.push(groupId + "/" + itemId);
+      } else {
+        groupTuples[groupId][tupleKey] = itemId;
+      }
+    });
     if (
       merchantFeedContent.indexOf('xmlns:g="http://base.google.com/ns/1.0"') !== -1 &&
       itemBlocks.length >= 21 &&
@@ -6699,12 +6886,17 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
       !hasCombinedSizes &&
       apparelMissingAttrs.length === 0 &&
       keychainWithSize.length === 0 &&
+      emptyVariantGroupItems.length === 0 &&
+      duplicateVariantGroupItems.length === 0 &&
+      overLengthVariantAttrs.length === 0 &&
       merchantFeedContent.indexOf("yallternative-gift-card") === -1
     ) {
       ok(
         "merchant-feed.xml emits " +
           itemBlocks.length +
-          " spec-compliant per-variant items with item_group_id, apparel attributes, and excludes the digital gift card"
+          " spec-compliant per-variant items across " +
+          Object.keys(groupTuples).length +
+          " unique item_group_id groups with apparel attributes, and excludes the digital gift card"
       );
     } else {
       fail(
@@ -6719,6 +6911,12 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
           apparelMissingAttrs.length +
           ", keychainWithSize=" +
           keychainWithSize.length +
+          ", emptyVariantGroupItems=" +
+          emptyVariantGroupItems.join(",") +
+          ", duplicateVariantGroupItems=" +
+          duplicateVariantGroupItems.join(",") +
+          ", overLengthVariantAttrs=" +
+          overLengthVariantAttrs.join(",") +
           ")"
       );
     }
@@ -7042,7 +7240,7 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Wishlist drawer & photo validation (main.js)",
+      surface: "Wishlist drawer (main.js)",
       file: "assets/js/main.js",
       keys: [
         "wish.title",
@@ -7051,7 +7249,13 @@ section("Localization: dictionary coverage");
         "wish.share",
         "wish.linkCopied",
         "wish.copyPrompt",
-        "wish.storageNote",
+        "wish.storageNote"
+      ]
+    },
+    {
+      surface: "Review photo validation (review-form.js)",
+      file: "assets/js/review-form.js",
+      keys: [
         "tpl.reviewPhotoMaxCount",
         "reviews.photoInvalidType",
         "reviews.photoEmpty",
@@ -7472,6 +7676,151 @@ section("JSON-LD: every node with review[] also carries aggregateRating");
         " pages)"
     );
   }
+})();
+
+/* ---------- Every Product node in JSON-LD meets Google Rich Results rules ----------
+   Google Search Central requires every @type: "Product" node to include a
+   non-empty name and at least one of offers, review, or aggregateRating.
+   Bare Product stubs on non-product pages (such as reviews.html or journal
+   articles) trigger critical structured data errors. */
+section("JSON-LD: every Product node carries name and offers, review, or aggregateRating");
+(function () {
+  var ldPages = PAGES.concat(generatedPages("products"), generatedPages("journal"));
+  var ldBlockRe = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g;
+  var blockCount = 0;
+  var productNodes = 0;
+  var invalid = [];
+
+  function hasNonEmptyField(val) {
+    if (!val) return false;
+    if (Array.isArray(val)) return val.length > 0;
+    return typeof val === "object" && Object.keys(val).length > 0;
+  }
+
+  function visit(node, where) {
+    if (Array.isArray(node)) {
+      node.forEach(function (child) {
+        visit(child, where);
+      });
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    var type = node["@type"];
+    var isProduct = type === "Product" || (Array.isArray(type) && type.indexOf("Product") !== -1);
+    if (isProduct) {
+      productNodes++;
+      var hasName = typeof node.name === "string" && node.name.trim().length > 0;
+      var hasRequired =
+        hasNonEmptyField(node.offers) ||
+        hasNonEmptyField(node.review) ||
+        hasNonEmptyField(node.aggregateRating);
+      if (!hasName || !hasRequired) {
+        var reasons = [];
+        if (!hasName) reasons.push("missing non-empty name");
+        if (!hasRequired) reasons.push("missing offers, review, or aggregateRating");
+        invalid.push(
+          where + ": Product '" + (node.name || node.url || "?") + "' (" + reasons.join("; ") + ")"
+        );
+      }
+    }
+    Object.keys(node).forEach(function (k) {
+      visit(node[k], where);
+    });
+  }
+
+  ldPages.forEach(function (rel) {
+    var html = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    var m;
+    ldBlockRe.lastIndex = 0;
+    while ((m = ldBlockRe.exec(html))) {
+      blockCount++;
+      try {
+        visit(JSON.parse(m[1]), rel);
+      } catch (e) {
+        fail(rel + ": JSON-LD block does not parse", e.message);
+      }
+    }
+  });
+
+  if (!ldPages.length || !blockCount) {
+    fail(
+      "JSON-LD Product scan",
+      ldPages.length + " pages, " + blockCount + " JSON-LD blocks -- nothing to check"
+    );
+  } else if (PRODUCTS.length && !productNodes) {
+    fail(
+      "JSON-LD Product scan",
+      PRODUCTS.length + " products exist but no @type: Product JSON-LD nodes were found"
+    );
+  } else if (invalid.length) {
+    invalid.forEach(function (msg) {
+      fail("invalid Product JSON-LD", msg);
+    });
+  } else {
+    ok(
+      "all " +
+        productNodes +
+        " Product JSON-LD nodes carry name and offers/review/aggregateRating (" +
+        blockCount +
+        " blocks across " +
+        ldPages.length +
+        " pages)"
+    );
+  }
+})();
+
+/* ---------- Secondary page breadcrumb landmarks ---------- */
+section("Secondary Page Breadcrumb Landmarks");
+(function () {
+  var secondaryPages = [
+    "about.html",
+    "contact.html",
+    "events.html",
+    "faq.html",
+    "journal.html",
+    "policies.html",
+    "privacy.html",
+    "reviews.html",
+    "safety.html",
+    "shop.html",
+    "terms.html"
+  ];
+  secondaryPages.forEach(function (file) {
+    var html = fs.readFileSync(path.join(ROOT, file), "utf8");
+    var navMatch = html.match(
+      /<nav\s+class="breadcrumb-nav"\s+aria-label="Breadcrumb">([\s\S]*?)<\/nav>/
+    );
+    if (!navMatch) {
+      fail(
+        file + ": Breadcrumb landmark",
+        'Missing <nav class="breadcrumb-nav" aria-label="Breadcrumb">'
+      );
+      return;
+    }
+    var inner = navMatch[1];
+    var pMatch = inner.match(/<p class="breadcrumb">([\s\S]*?)<\/p>/);
+    if (!pMatch) {
+      fail(
+        file + ": Breadcrumb paragraph",
+        'Missing <p class="breadcrumb"> inside nav.breadcrumb-nav'
+      );
+      return;
+    }
+    var crumbHtml = pMatch[1];
+    var hasHome = crumbHtml.indexOf('<a href="index.html">Home</a>') !== -1;
+    var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
+    if (hasHome && hasCurrent) {
+      ok(
+        file +
+          ': nav.breadcrumb-nav[aria-label="Breadcrumb"] with Home link and aria-current="page"'
+      );
+    } else {
+      fail(
+        file + ": Breadcrumb landmark contents",
+        'Expected Home link and <span aria-current="page">, got: ' + crumbHtml.trim()
+      );
+    }
+  });
 })();
 
 /* ---------- Summary ---------- */

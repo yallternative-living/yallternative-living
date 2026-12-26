@@ -460,6 +460,12 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:pattern>Seduction</g:pattern>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Scent</g:attribute_name>
+        <g:attribute_value>Seduction</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -486,6 +492,12 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:pattern>Y&#39;all Means All</g:pattern>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Scent</g:attribute_name>
+        <g:attribute_value>Y&#39;all Means All</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -512,6 +524,12 @@
       <g:condition>new</g:condition>
       <g:product_type>Body &amp; Skin</g:product_type>
       <g:google_product_category>Health &amp; Beauty &gt; Personal Care &gt; Cosmetics &gt; Skin Care</g:google_product_category>
+      <g:pattern>Coconut Barefoot &amp; Dangerous</g:pattern>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Scent</g:attribute_name>
+        <g:attribute_value>Coconut Barefoot &amp; Dangerous</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -669,6 +687,12 @@
       <g:age_group>adult</g:age_group>
       <g:gender>unisex</g:gender>
       <g:color>Black</g:color>
+      <g:material>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</g:material>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Blend</g:attribute_name>
+        <g:attribute_value>Black Lava &amp; Pink Himalayan Salt (Protection + Self Love)</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -697,6 +721,12 @@
       <g:age_group>adult</g:age_group>
       <g:gender>unisex</g:gender>
       <g:color>Black</g:color>
+      <g:material>Black Lava Salt &amp; Rosemary (Protect + Purify)</g:material>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Blend</g:attribute_name>
+        <g:attribute_value>Black Lava Salt &amp; Rosemary (Protect + Purify)</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>
@@ -725,6 +755,12 @@
       <g:age_group>adult</g:age_group>
       <g:gender>unisex</g:gender>
       <g:color>Black</g:color>
+      <g:material>Black Lava Salt &amp; Myrrh (Protect + Guard)</g:material>
+      <g:product_detail>
+        <g:section_name>Variant</g:section_name>
+        <g:attribute_name>Blend</g:attribute_name>
+        <g:attribute_value>Black Lava Salt &amp; Myrrh (Protect + Guard)</g:attribute_value>
+      </g:product_detail>
       <g:shipping>
         <g:country>US</g:country>
         <g:price>10.00 USD</g:price>

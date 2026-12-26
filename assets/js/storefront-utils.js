@@ -8,11 +8,12 @@
  * browser (publishing `window.YL_UTILS` and `window.YL_FETCH_JSON`), and
  * `require()`d in Node with zero DOM side effects on load.
  */
-(function (root) {
+(function (G) {
   "use strict";
 
-  var G = globalThis;
+  var root = G.window || G.self || G;
   var P = Promise;
+  var D = Date;
   var isArr = Array.isArray;
   var assign = Object.assign;
   var err = (m) => new Error(m);
@@ -24,7 +25,7 @@
   var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n];
   var resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0);
   var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
-  var ts = (n) => (isNum(n) ? n : Date.now());
+  var ts = (n) => (n?.getTime ? +n : isNum(n) ? n : D.now());
 
   var DEFAULT_VOLUME_PRICING = [
     {
@@ -70,15 +71,14 @@
       return pMap;
     },
 
-    todayInEastern() {
-      var d = new Date();
-      try {
-        var s = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-        if (s.length === 10 && s[4] === "-") return s;
-      } catch {
-        /* fallback below */
-      }
-      return d.toISOString().slice(0, 10);
+    todayInEastern(now) {
+      var t = ts(now);
+      var u = D.UTC;
+      var y = +new D(t).toISOString().slice(0, 4);
+      var d = new D(u(y, 2, 7)).getUTCDay();
+      return new D(t - (t >= u(y, 2, 14 - d, 7) && t < u(y, 10, 7 - d, 6) ? 4 : 5) * 36e5)
+        .toISOString()
+        .slice(0, 10);
     },
 
     getVolumePricingRules(catalog) {
@@ -132,27 +132,28 @@
     },
 
     instagramPermalink(url) {
-      var s = api.safeLinkUrl(url);
-      return /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(s)
-        ? s
+      return /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(
+        (url = api.safeLinkUrl(url))
+      )
+        ? url
         : "";
     },
 
     normalizeGiftCardCode(code) {
-      var r = str(code)
+      return str(code)
         .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "");
-      var b = r.slice(4);
-      return r.startsWith("YALL") && b
-        ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
-        : r;
+        .replace(/[^A-Z0-9]/g, "")
+        .replace(
+          /^YALL(.+)/,
+          (_, b) => "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
+        );
     },
 
     async readJsonWithFlag(res) {
       try {
-        if (isFn(res?.json)) return { isJson: true, data: await res.json() };
-        var raw = isFn(res?.text) && (await res.text());
-        if (typeof raw === "string" && raw.trim()) return { isJson: true, data: JSON.parse(raw) };
+        var raw;
+        if (isFn(res?.json) || (raw = isFn(res?.text) && (await res.text()))?.trim?.())
+          return { isJson: true, data: raw ? JSON.parse(raw) : await res.json() };
       } catch {
         /* ignore parse errors */
       }
@@ -197,11 +198,12 @@
           );
         }, ms);
         var finish = (fn, val) => {
-          if (done) return;
-          done = 1;
-          G.clearTimeout?.(timer);
-          extSig?.removeEventListener?.("abort", onAbort);
-          fn(val);
+          if (!done) {
+            done = 1;
+            G.clearTimeout?.(timer);
+            extSig?.removeEventListener?.("abort", onAbort);
+            fn(val);
+          }
         };
 
         try {
@@ -254,7 +256,7 @@
       var ttl = posNum(ttlMs) || 864e5;
       var at = ts(now);
       try {
-        var list = JSON.parse(getStore(storage)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]");
+        var list = JSON.parse(getStore(storage)?.getItem?.(CHECKOUT_SESSIONS_KEY));
         return isArr(list)
           ? list.filter((e) => isSessId(e?.id) && isNum(e.at) && at - e.at < ttl).slice(-3)
           : [];
@@ -271,11 +273,7 @@
         s?.setItem?.(
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
-            api
-              .readCheckoutSessions(0, at, s)
-              .filter((e) => e.id !== id)
-              .concat({ id, at })
-              .slice(-3)
+            [...api.readCheckoutSessions(0, at, s).filter((e) => e.id !== id), { id, at }].slice(-3)
           )
         );
       } catch {
@@ -292,4 +290,4 @@
 
   if (root) assign(root, { YL_UTILS: api, YL_FETCH_JSON: api.YL_FETCH_JSON });
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-})(globalThis.window || globalThis.self || globalThis);
+})(globalThis);

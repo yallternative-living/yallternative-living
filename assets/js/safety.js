@@ -139,7 +139,10 @@
     }
   }
 
-  function showFormError(message) {
+  var lastFormError = null;
+  var lastSuccessState = null;
+
+  function renderFormErrorText(message) {
     if (!formError) return;
     formError.textContent = message;
     formError.hidden = !message;
@@ -158,6 +161,13 @@
       formError.appendChild(mail);
       formError.appendChild(document.createTextNode(message.slice(at + SAFETY_ADDRESS.length)));
     }
+  }
+
+  function showFormError(message, i18nKey, fallbackEn) {
+    if (!formError) return;
+    lastFormError = message && i18nKey ? { key: i18nKey, fallbackEn: fallbackEn || message } : null;
+    renderFormErrorText(message);
+    if (!message) return;
     /* The message used to land 2,000px above the button with no scroll and
        no focus, so a refused report looked like nothing happened (verify-D
        M-3). Bring it into view and give it focus, as the success panel does. */
@@ -230,6 +240,7 @@
      way (2026-12 audit), so the claim now shows only when that is true, and
      a missing reference no longer points at an email that may not exist. */
   function showSuccess(reference, emailed) {
+    lastSuccessState = { reference: reference || "", emailed: emailed === true };
     if (referenceOut) {
       referenceOut.textContent =
         reference ||
@@ -264,7 +275,10 @@
         "safety.errNotSaved",
         "We could not file that report and nothing was saved. Please email " +
           "safety@yallternativeliving.com and tell us what happened."
-      )
+      ),
+      "safety.errNotSaved",
+      "We could not file that report and nothing was saved. Please email " +
+        "safety@yallternativeliving.com and tell us what happened."
     );
   }
 
@@ -292,7 +306,10 @@
           "safety.errCouldNotFile",
           "We could not file that report. Please try again, or email " +
             "safety@yallternativeliving.com so it does not get lost."
-        )
+        ),
+        "safety.errCouldNotFile",
+        "We could not file that report. Please try again, or email " +
+          "safety@yallternativeliving.com so it does not get lost."
       );
     }
     if (window.history && window.history.replaceState) {
@@ -309,10 +326,11 @@
     var firstBad = validate();
     if (firstBad) {
       if (formError) {
-        formError.textContent = tr(
-          "safety.errMissingFields",
-          "There's a bit still missing. Check the highlighted fields below."
-        );
+        lastFormError = {
+          key: "safety.errMissingFields",
+          fallbackEn: "There's a bit still missing. Check the highlighted fields below."
+        };
+        formError.textContent = tr(lastFormError.key, lastFormError.fallbackEn);
         formError.hidden = false;
       }
       firstBad.focus();
@@ -356,28 +374,19 @@
         var code =
           result.payload && typeof result.payload.error === "string" ? result.payload.error : "";
         var isRateLimited = code === "rate_limited" || result.status === 429;
-        showFormError(
-          isRateLimited
-            ? tr(
-                "safety.errRateLimited",
-                "That is a few tries in a row; give it a minute and send it again. " +
-                  "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
-              )
-            : tr(
-                "safety.errSubmitFailed",
-                "We could not file that report just now. Please try again in a moment. " +
-                  "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
-              )
-        );
+        var errKey = isRateLimited ? "safety.errRateLimited" : "safety.errSubmitFailed";
+        var errFallback = isRateLimited
+          ? "That is a few tries in a row; give it a minute and send it again. " +
+            "If it still will not go through, email safety@yallternativeliving.com so it does not get lost."
+          : "We could not file that report just now. Please try again in a moment. " +
+            "If it still will not go through, email safety@yallternativeliving.com so it does not get lost.";
+        showFormError(tr(errKey, errFallback), errKey, errFallback);
       })
       .catch(function () {
-        showFormError(
-          tr(
-            "safety.errNetwork",
-            "We could not reach the server. Check your connection and try again, or email " +
-              "safety@yallternativeliving.com so it does not get lost."
-          )
-        );
+        var netFallback =
+          "We could not reach the server. Check your connection and try again, or email " +
+          "safety@yallternativeliving.com so it does not get lost.";
+        showFormError(tr("safety.errNetwork", netFallback), "safety.errNetwork", netFallback);
       })
       .then(function () {
         if (submitBtn) {
@@ -386,6 +395,39 @@
         }
       });
   });
+
+  function rerenderDynamicCopy() {
+    FIELDS.forEach(function (spec) {
+      var input = document.getElementById(spec.input);
+      var target = document.getElementById(spec.error);
+      if (input && target && !target.hidden && input.getAttribute("aria-invalid") === "true") {
+        target.textContent = tr(spec.key, spec.message);
+      }
+    });
+    if (formError && !formError.hidden && lastFormError) {
+      renderFormErrorText(tr(lastFormError.key, lastFormError.fallbackEn));
+    }
+    if (submitBtn) {
+      submitBtn.textContent = submitBtn.disabled
+        ? tr("safety.sending", "Sending…")
+        : tr("safety.sendReport", "Send Report");
+    }
+    if (
+      successPanel &&
+      !successPanel.hidden &&
+      referenceOut &&
+      lastSuccessState &&
+      !lastSuccessState.reference
+    ) {
+      referenceOut.textContent = lastSuccessState.emailed
+        ? tr("safety.refEmailed", "in the email we just sent you")
+        : tr("safety.refNotShown", "not shown here, so email us and we will look it up");
+    }
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("yl-language-changed", rerenderDynamicCopy);
+  }
 
   // Native validation is switched off only once this script is running, so a
   // visitor with JS disabled keeps the browser's own required-field handling.

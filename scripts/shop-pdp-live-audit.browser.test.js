@@ -1,4 +1,3 @@
-/* global window, document */
 /**
  * @fileoverview The shop and the product page after the live audit of
  * 2026-12-11, in a real browser:

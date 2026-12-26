@@ -179,17 +179,46 @@ var productsById = {
   "miracle-balm": { id: "miracle-balm", name: "Y'allternative Miracle Balm", category: "salves" }
 };
 
-// 1. formatReviewDate
-assert.strictEqual(main.formatReviewDate("2026-06-16"), "Jun 2026", "Formats ISO date to Mon Year");
-assert.strictEqual(main.formatReviewDate("2026-03-05"), "Mar 2026", "Formats Mar date correctly");
-assert.strictEqual(
-  main.formatReviewDate("invalid-date"),
+// 1. formatReviewDate (all 12 months + invalid inputs)
+var expectedMonths = [
+  ["2026-01-15", "Jan 2026"],
+  ["2026-02-15", "Feb 2026"],
+  ["2026-03-05", "Mar 2026"],
+  ["2026-04-10", "Apr 2026"],
+  ["2026-05-20", "May 2026"],
+  ["2026-06-16", "Jun 2026"],
+  ["2026-07-04", "Jul 2026"],
+  ["2026-08-31", "Aug 2026"],
+  ["2026-09-08", "Sep 2026"],
+  ["2026-10-31", "Oct 2026"],
+  ["2026-11-01", "Nov 2026"],
+  ["2026-12-25", "Dec 2026"],
+  ["2024-02-29", "Feb 2024"]
+];
+expectedMonths.forEach(function (pair) {
+  assert.strictEqual(
+    main.formatReviewDate(pair[0]),
+    pair[1],
+    "Formats " + pair[0] + " as " + pair[1]
+  );
+});
+[
+  "invalid-date",
   "",
-  "Returns empty string for invalid date"
-);
-assert.strictEqual(main.formatReviewDate(""), "", "Returns empty string for empty input");
-assert.strictEqual(main.formatReviewDate(null), "", "Returns empty string for null input");
-console.log("  ✓ formatReviewDate parses valid ISO dates and handles invalid inputs gracefully");
+  null,
+  undefined,
+  "2026-00-10",
+  "2026-13-01",
+  "2026-02-29",
+  "2026-04-31"
+].forEach(function (bad) {
+  assert.strictEqual(
+    main.formatReviewDate(bad),
+    "",
+    "Returns empty string for invalid input " + JSON.stringify(bad)
+  );
+});
+console.log("  ✓ formatReviewDate parses all 12 months and rejects invalid inputs gracefully");
 
 // 2. filterReviews - all ratings, empty query
 var allRes = main.filterReviews(filterSet, "", "all", productsById);
@@ -781,5 +810,172 @@ pdpReplyTargets.forEach(function (t) {
 console.log(
   "  ✓ Generated PDPs render all 4 owner replies, star distribution bars, controls, and reviews-engine.js"
 );
+
+// 15. initReviewsEngine static hydration & fallback
+(function testStaticHydration() {
+  var makeEngine = require("../assets/js/reviews-engine.js");
+  var sampleReviews = [
+    { id: "r1", name: "Alex", rating: 5, text: "Great salve", date: "2026-06-01" },
+    { id: "r2", name: "Sam", rating: 4, text: "Nice scent", date: "2026-05-01" }
+  ];
+
+  function buildHarness(staticCardCount, matchingDist) {
+    var gridInnerWrites = 0;
+    var distInnerWrites = 0;
+    var revealCalls = 0;
+    var bannerText = "";
+    var listeners = {};
+
+    var grid = createMockElement("div");
+    var staticCards = [];
+    for (var i = 0; i < staticCardCount; i++) {
+      var c = createMockElement("div");
+      c.parentNode = grid;
+      staticCards.push(c);
+    }
+    grid.querySelectorAll = function (sel) {
+      return sel === ".review-card" ? staticCards : [];
+    };
+    var gridHtml = "STATIC_MARKUP";
+    Object.defineProperty(grid, "innerHTML", {
+      get: function () {
+        return gridHtml;
+      },
+      set: function (v) {
+        gridInnerWrites++;
+        gridHtml = v;
+      }
+    });
+
+    var dist = createMockElement("div");
+    var distInner = createMockElement("div");
+    distInner.setAttribute(
+      "aria-label",
+      matchingDist
+        ? "Rating breakdown out of 2 reviews: 1 5-star, 1 4-star, 0 3-star, 0 2-star, 0 1-star"
+        : "Rating breakdown out of 1 review: 1 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"
+    );
+    dist.querySelector = function (sel) {
+      return sel === ".review-distribution" ? distInner : null;
+    };
+    var distHtmlVal = "STATIC_DIST";
+    Object.defineProperty(dist, "innerHTML", {
+      get: function () {
+        return distHtmlVal;
+      },
+      set: function (v) {
+        distInnerWrites++;
+        distHtmlVal = v;
+      }
+    });
+
+    var searchInput = createMockElement("input");
+    searchInput.value = "";
+    searchInput.addEventListener = function (ev, fn) {
+      listeners["search:" + ev] = fn;
+    };
+    var banner = createMockElement("div");
+    var emptyState = createMockElement("div");
+    var elements = {
+      reviewsGrid: grid,
+      reviewsDistribution: dist,
+      reviewSearchInput: searchInput,
+      reviewsCountBanner: banner,
+      reviewsEmptyState: emptyState
+    };
+
+    var prevReviews = global.window.YL_SITE_REVIEWS;
+    var prevProds = global.window.YL_PRODUCTS;
+    global.window.YL_SITE_REVIEWS = sampleReviews;
+    global.window.YL_PRODUCTS = { products: [] };
+    try {
+      var eng = makeEngine({
+        byId: function (id) {
+          return elements[id] || null;
+        },
+        qs: function () {
+          return null;
+        },
+        attrEsc: function (s) {
+          return String(s == null ? "" : s);
+        },
+        rootAbsLink: function (p) {
+          return "/" + p;
+        },
+        i18nVarsAttr: function (v) {
+          return JSON.stringify(v);
+        },
+        setTpl: function (el, text) {
+          bannerText = text;
+          el.textContent = text;
+        },
+        wireReveal: function () {
+          revealCalls++;
+        },
+        focusElementFallback: function () {}
+      });
+      eng.initReviewsEngine();
+    } finally {
+      global.window.YL_SITE_REVIEWS = prevReviews;
+      global.window.YL_PRODUCTS = prevProds;
+    }
+    return {
+      getGridWrites: function () {
+        return gridInnerWrites;
+      },
+      getDistWrites: function () {
+        return distInnerWrites;
+      },
+      getRevealCalls: function () {
+        return revealCalls;
+      },
+      getBannerText: function () {
+        return bannerText;
+      },
+      triggerSearch: function (q) {
+        searchInput.value = q;
+        listeners["search:input"]();
+      }
+    };
+  }
+
+  // Hydrate when static count & distribution match
+  var hydrated = buildHarness(2, true);
+  assert.strictEqual(hydrated.getGridWrites(), 0, "Hydration preserves #reviewsGrid innerHTML");
+  assert.strictEqual(
+    hydrated.getDistWrites(),
+    0,
+    "Hydration preserves #reviewsDistribution innerHTML"
+  );
+  assert.strictEqual(hydrated.getRevealCalls(), 1, "Hydration still wires reveal");
+  assert.strictEqual(
+    hydrated.getBannerText(),
+    "Showing 2 reviews",
+    "Hydration updates #reviewsCountBanner"
+  );
+  hydrated.triggerSearch("salve");
+  assert.strictEqual(hydrated.getGridWrites(), 1, "Search event triggers client render");
+  assert.strictEqual(
+    hydrated.getBannerText(),
+    'Showing 1 review matching "salve"',
+    "Search updates count banner accurately"
+  );
+
+  // Fallback when static card count or distribution is out of sync
+  var fallback = buildHarness(1, false);
+  assert.strictEqual(
+    fallback.getGridWrites(),
+    1,
+    "Mismatched card count falls back to client render"
+  );
+  assert.strictEqual(
+    fallback.getDistWrites(),
+    1,
+    "Out-of-sync distribution falls back to client render"
+  );
+  console.log(
+    "  ✓ initReviewsEngine hydrates matching static markup and falls back when out of sync"
+  );
+})();
 
 console.log("\nAll reviews-engine unit tests passed successfully!");
