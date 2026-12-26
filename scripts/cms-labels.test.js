@@ -1110,9 +1110,10 @@ assert(
   "401 error message must instruct owner to sign in again"
 );
 assert(
-  classifyPublishError(403).includes("Sign In with GitHub") &&
-    classifyPublishError(403).includes("Contents: Read & write"),
-  "403 error message must point users to Sign In with GitHub or Contents: Read & write"
+  classifyPublishError(403).includes("GitHub account that owns the shop") &&
+    !classifyPublishError(403).includes("Contents: Read & write") &&
+    !/personal access token/i.test(classifyPublishError(403)),
+  "403 error message must give plain wrong-account guidance without mentioning PATs or Contents: Read & write"
 );
 
 assert.strictEqual(
@@ -2524,9 +2525,158 @@ assert(
       false,
       "#publish-now-control must remain visible (hidden=false) in editor view"
     );
+
+    // 8g. HTTP 401 during polling surfaces visible "expired" mode, preserves pending edits,
+    // stops background polling until a fresh token appears, and clears stale session on click.
+    clearPublishTimers();
+    publishState.mode = "ready";
+    publishState.inFlight = false;
+    publishState.pendingCount = 2;
+    publishState.pendingFingerprint = "cms/products/salve@111";
+    publishState.expiredToken = "";
+    publishState.statusMessage = "";
+    publishState.statusTone = "";
+    store["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: "gho_expired_tok" });
+
+    let pollFetchCount = 0;
+    let assignedUrl = null;
+    global.window.location = {
+      hostname: "localhost",
+      assign: (url) => {
+        assignedUrl = url;
+      }
+    };
+    global.fetch = async () => {
+      pollFetchCount += 1;
+      return { ok: false, status: 401, json: async () => ({ message: "Bad credentials" }) };
+    };
+
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "expired",
+      "HTTP 401 in refreshPublishStatus must transition publishState.mode to 'expired'"
+    );
+    assert.strictEqual(
+      publishState.pendingCount,
+      2,
+      "HTTP 401 must preserve pendingCount until the user signs in again"
+    );
+    assert.strictEqual(
+      publishState.pendingFingerprint,
+      "cms/products/salve@111",
+      "HTTP 401 must preserve pendingFingerprint until the user signs in again"
+    );
+    assert.strictEqual(
+      els["publish-now-control"].hidden,
+      false,
+      "#publish-now-control must stay visible in 'expired' mode instead of hiding silently"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].disabled,
+      false,
+      "#publish-now-btn must stay clickable in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-btn"].getAttribute("data-state"),
+      "expired",
+      "#publish-now-btn must carry data-state='expired'"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Session expired",
+      "#publish-now-label must display 'Session expired'"
+    );
+    assert.strictEqual(
+      els["publish-now-badge"].hidden,
+      false,
+      "#publish-now-badge must remain visible when pending edits exist in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-badge"].textContent,
+      "2",
+      "#publish-now-badge must preserve the pending edit count in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-status"].hidden,
+      false,
+      "#publish-now-status must be visible in 'expired' mode"
+    );
+    assert.strictEqual(
+      els["publish-now-status"].getAttribute("data-tone"),
+      "error",
+      "#publish-now-status must use error tone in 'expired' mode"
+    );
+    assert(
+      els["publish-now-status"].textContent.includes("expired"),
+      "#publish-now-status must explain that sign-in expired"
+    );
+    assert.strictEqual(
+      publishState.pollTimer,
+      null,
+      "Background polling must stop while in 'expired' mode"
+    );
+
+    // Subsequent poll attempts with the same stale token must not hit GitHub again
+    const callsAfter401 = pollFetchCount;
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      pollFetchCount,
+      callsAfter401,
+      "refreshPublishStatus must not re-poll GitHub while the same expired token remains"
+    );
+    assert.strictEqual(
+      publishState.pollTimer,
+      null,
+      "pollTimer must stay null while the same expired token remains"
+    );
+
+    // Clicking Publish Now in 'expired' mode clears stale session and navigates to /admin/
+    const expiredClickResult = await triggerImmediatePublish();
+    assert.strictEqual(
+      expiredClickResult,
+      false,
+      "triggerImmediatePublish in 'expired' mode must redirect to sign in instead of dispatching"
+    );
+    assert.strictEqual(
+      store["sveltia-cms.user"],
+      undefined,
+      "Expired-session click must clear stale sveltia-cms.user from localStorage"
+    );
+    assert.strictEqual(
+      assignedUrl,
+      "/admin/",
+      "Expired-session click must navigate to /admin/ sign-in screen"
+    );
+
+    // Once a fresh token appears in storage, polling resumes and recovers cleanly
+    store["sveltia-cms.user"] = JSON.stringify({ login: "savanna", token: "gho_fresh_tok" });
+    global.fetch = async (url) => {
+      pollFetchCount += 1;
+      if (url.includes("/git/matching-refs/heads/cms/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ ref: "refs/heads/cms/products/salve", object: { sha: "abc123" } }]
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ workflow_runs: [] }) };
+    };
+    await cmsLabels.refreshPublishStatus();
+    assert.strictEqual(
+      publishState.mode,
+      "ready",
+      "A fresh token must recover publishState.mode from 'expired' to 'ready'"
+    );
+    assert.strictEqual(
+      els["publish-now-label"].textContent,
+      "Publish Now",
+      "Recovered session must restore 'Publish Now' button label"
+    );
   } finally {
     clearPublishTimers();
     publishState.mode = "idle";
+    publishState.expiredToken = "";
     global.window = savedWindow;
     global.document = savedDocument;
     global.fetch = savedFetch;
