@@ -315,10 +315,11 @@ publicCspSources.forEach(({ name, value }) => {
   );
 });
 
-// Verify .github/workflows/cms-publish.yml invokes build-security-headers.js in both QA and compile steps
+// Verify .github/workflows/cms-publish.yml and shared cms-compile.js invoke build-security-headers.js in both QA and compile steps
 console.log("\nTesting cms-publish.yml workflow wiring...");
 {
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const cmsCompile = fs.readFileSync(path.join(ROOT, "scripts/cms-compile.js"), "utf8");
   const workflowCode = workflow
     .split("\n")
     .filter((line) => !/^\s*#/.test(line))
@@ -326,8 +327,8 @@ console.log("\nTesting cms-publish.yml workflow wiring...");
   const occurrences = workflowCode.match(/node scripts\/build-security-headers\.js/g) || [];
   eq(
     occurrences.length,
-    2,
-    "cms-publish.yml must invoke node scripts/build-security-headers.js in both per-branch QA and final compile steps"
+    1,
+    "cms-publish.yml must invoke node scripts/build-security-headers.js in per-branch QA"
   );
   assert(
     /node scripts\/build-site-data\.js &&\s*\n\s*node scripts\/build-security-headers\.js &&\s*\n\s*node scripts\/qa-check\.js/.test(
@@ -336,10 +337,13 @@ console.log("\nTesting cms-publish.yml workflow wiring...");
     "Per-branch QA must run build-security-headers.js immediately after build-site-data.js and before qa-check.js"
   );
   assert(
-    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/build-site-data\.js(?:\s*\n(?:\s*echo [^\n]*|\s*))*\n\s*node scripts\/build-security-headers\.js[\s\S]*?git add -A[\s\S]*?node scripts\/smoke-test\.js[\s\S]*?npm test/.test(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/cms-compile\.js --base-head "\$BASE_HEAD"[\s\S]*?node scripts\/smoke-test\.js[\s\S]*?npm test/.test(
       workflowCode
-    ),
-    "Final compile step must run build-security-headers.js immediately after build-site-data.js and before git add -A, smoke-test.js, and npm test"
+    ) &&
+      /scripts\/build-site-data\.js[\s\S]*?scripts\/build-security-headers\.js[\s\S]*?"add", "-A"/.test(
+        cmsCompile
+      ),
+    "Final compile step must invoke shared scripts/cms-compile.js running build-security-headers.js immediately after build-site-data.js and before git add -A, smoke-test.js, and npm test"
   );
 }
 

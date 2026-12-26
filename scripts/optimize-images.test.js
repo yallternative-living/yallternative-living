@@ -355,7 +355,7 @@ async function runTests() {
     "missing sharp degrades gracefully (exit 0) when NETLIFY=true"
   );
 
-  /* 9. Verify .github/workflows/cms-publish.yml runs incremental optimize-images.js */
+  /* 9. Verify .github/workflows/cms-publish.yml and shared cms-compile.js run incremental optimize-images.js */
   const cmsWorkflow = fs.readFileSync(
     path.join(rootDir, ".github", "workflows", "cms-publish.yml"),
     "utf8"
@@ -364,9 +364,10 @@ async function runTests() {
     .split("\n")
     .filter((line) => !/^\s*#/.test(line))
     .join("\n");
+  const cmsCompileSrc = fs.readFileSync(path.join(rootDir, "scripts", "cms-compile.js"), "utf8");
   check(
-    !cmsWorkflowCode.includes("optimize-images.js --check"),
-    "cms-publish.yml must not pass --check to optimize-images.js"
+    !cmsWorkflowCode.includes("optimize-images.js --check") && !cmsCompileSrc.includes("--check"),
+    "cms-publish.yml and cms-compile.js must not pass --check to optimize-images.js"
   );
   check(
     /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n[\s\S]*?node scripts\/build-site-data\.js &&\s*\n[\s\S]*?node scripts\/qa-check\.js/.test(
@@ -375,10 +376,13 @@ async function runTests() {
     "cms-publish.yml run_content_qa must run incremental optimize-images.js before build-site-data.js and qa-check.js"
   );
   check(
-    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/optimize-images\.js[\s\S]*?node scripts\/build-site-data\.js[\s\S]*?git add -A[\s\S]*?git commit/.test(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/cms-compile\.js --base-head "\$BASE_HEAD"/.test(
       cmsWorkflowCode
-    ),
-    "cms-publish.yml compile step must run incremental optimize-images.js before build-site-data.js and git add -A && git commit"
+    ) &&
+      /scripts\/optimize-images\.js[\s\S]*?scripts\/build-site-data\.js[\s\S]*?"add", "-A"[\s\S]*?"commit"/.test(
+        cmsCompileSrc
+      ),
+    "cms-publish.yml compile step must invoke shared scripts/cms-compile.js which runs incremental optimize-images.js before build-site-data.js and git add -A && git commit"
   );
   check(
     /clean_working_tree\(\)\s*\{[\s\S]*?git checkout -q -- \.[\s\S]*?git clean -q -fd/.test(
