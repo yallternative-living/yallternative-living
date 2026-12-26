@@ -80,6 +80,8 @@
     "New Product": "Create a new product page.",
     "New Post": "Write a new Journal post.",
     Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
+    "Sign In with GitHub": "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
+    "Sign In Using Access Token": "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
     "Cancel Editing": "Go back to the list (asks first if you have unsaved changes)."
   };
 
@@ -148,6 +150,36 @@
     }
     if (clean === REVIEW_PROMPT_TEXT) {
       return rawText.replace(REVIEW_PROMPT_TEXT, REVIEW_PROMPT_REPLACEMENT);
+    }
+    if (
+      clean ===
+      "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
+    ) {
+      return rawText.replace(
+        "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
+        "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable."
+      );
+    }
+    if (clean === "Enter your token below. It must have read/write access to the repository content.") {
+      return rawText.replace(
+        "Enter your token below. It must have read/write access to the repository content.",
+        "Paste your backup access key below to sign in to the shop editor."
+      );
+    }
+    if (
+      clean ===
+      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
+    ) {
+      return rawText.replace(
+        "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
+        "Only use this backup option if Sign In with GitHub is unavailable."
+      );
+    }
+    if (clean === "You can generate a token on the") {
+      return rawText.replace(
+        "You can generate a token on the",
+        "Need a backup key? Create one on your"
+      );
     }
     if (allowNav && clean === "Assets") {
       return rawText.replace("Assets", "Photos & Media");
@@ -749,7 +781,7 @@
   function renameJargon() {
     if (typeof document === "undefined") return;
     var targets = document.querySelectorAll(
-      'button, [role="menuitem"], [role="button"], dialog, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
+      'button, [role="menuitem"], [role="button"], dialog, [role="alertdialog"], [role="dialog"], dialog p, dialog div, [role="alertdialog"] p, [role="alertdialog"] div, [role="alertdialog"] a, [role="dialog"] p, [role="dialog"] div, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
     );
     for (var i = 0; i < targets.length; i++) {
       var el = targets[i];

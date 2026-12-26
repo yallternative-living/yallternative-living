@@ -5215,6 +5215,156 @@ assert(
     console.log("✓ WCAG 2.2 viewport restoration & toggle label alignment verified");
   }
 
+  console.log(
+    "--- 11. Testing sign-in hierarchy, token modal copy rewrite, and signed-out toggle ---"
+  );
+  {
+    const { replaceJargonInText, renameJargon } = cmsLabels;
+
+    const repoSentence =
+      "Enter your token below. It must have read/write access to the repository content. ";
+    const workflowSentence =
+      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.";
+    const combinedCopy = `${repoSentence.trim()} ${workflowSentence}`;
+    const generatePrefix = "You can generate a token on the ";
+
+    const replacedRepo = replaceJargonInText(repoSentence);
+    assert(
+      !/repository content/i.test(replacedRepo) && replacedRepo.endsWith(" "),
+      "token modal repository-content sentence must be rewritten in plain language while preserving trailing space"
+    );
+
+    const replacedWorkflow = replaceJargonInText(workflowSentence);
+    assert(
+      !/Editorial Workflow|pull requests/i.test(replacedWorkflow),
+      "token modal Editorial Workflow / pull requests sentence must be rewritten in plain language"
+    );
+
+    const replacedCombined = replaceJargonInText(combinedCopy);
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(replacedCombined),
+      "combined token modal copy must not retain repository content, Editorial Workflow, or pull requests jargon"
+    );
+
+    const replacedGenerate = replaceJargonInText(generatePrefix);
+    assert(
+      replacedGenerate !== generatePrefix && replacedGenerate.endsWith(" "),
+      "token generation lead-in must be rewritten in plain language while preserving trailing space"
+    );
+
+    // Verify renameJargon() inspects [role="alertdialog"] and its text-bearing children
+    const makeTextNode = (text) => ({ nodeType: 3, textContent: text, nextSibling: null });
+    const text1 = makeTextNode(repoSentence);
+    const text2 = makeTextNode(workflowSentence);
+    const text3 = makeTextNode(generatePrefix);
+    text1.nextSibling = text2;
+    text2.nextSibling = text3;
+    const bodyDiv = {
+      firstChild: text1,
+      closest: () => null,
+      getAttribute: () => null,
+      setAttribute: () => {}
+    };
+    const pNode = {
+      firstChild: makeTextNode(combinedCopy),
+      closest: () => null,
+      getAttribute: () => null,
+      setAttribute: () => {}
+    };
+
+    const savedDocument = global.document;
+    let queriedSelector = "";
+    try {
+      global.document = {
+        querySelectorAll(sel) {
+          queriedSelector = sel;
+          return [bodyDiv, pNode];
+        }
+      };
+      renameJargon();
+    } finally {
+      global.document = savedDocument;
+    }
+
+    assert(
+      queriedSelector.includes('[role="alertdialog"]') &&
+        queriedSelector.includes('[role="alertdialog"] p') &&
+        queriedSelector.includes('[role="alertdialog"] div'),
+      'renameJargon() must query [role="alertdialog"] and text-bearing children'
+    );
+    const rewrittenBodyText = text1.textContent + text2.textContent + text3.textContent;
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(rewrittenBodyText),
+      "renameJargon() must rewrite alertdialog body text nodes without developer jargon"
+    );
+    assert(
+      !/repository content|Editorial Workflow|pull requests/i.test(pNode.firstChild.textContent),
+      "renameJargon() must rewrite paragraph nodes inside alertdialog without developer jargon"
+    );
+
+    // Verify signed-out #fulfillment-toggle hiding in HTML, CSS, and fulfillment.js
+    const adminHtmlSrc = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+    const toggleTagMatch = adminHtmlSrc.match(/<button\b[^>]*id="fulfillment-toggle"[^>]*>/);
+    assert(
+      toggleTagMatch && /\bhidden\b/.test(toggleTagMatch[0]),
+      "admin/index.html must include the hidden attribute on #fulfillment-toggle on initial load"
+    );
+
+    const adminCssSrc = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+    assert(
+      /\.fulfillment-link\[hidden\]\s*\{[^}]*display\s*:\s*none\s*!important/i.test(adminCssSrc),
+      "admin/admin.css must enforce display: none !important on .fulfillment-link[hidden]"
+    );
+    assert(
+      /button\[data-label\*="Sign In with"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(adminCssSrc) &&
+        /button\[data-label\*="Sign In with"\]\s*\{[^}]*font-size\s*:\s*16px/i.test(adminCssSrc),
+      "admin/admin.css must size primary Sign In with GitHub button to >=44px height and >=16px font"
+    );
+    assert(
+      /button\[data-label="Sign In Using Access Token"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(
+        adminCssSrc
+      ) &&
+        /button\[data-label="Sign In Using Access Token"\]\s*\{[^}]*background(?:-color)?\s*:\s*transparent/i.test(
+          adminCssSrc
+        ),
+      "admin/admin.css must demote Sign In Using Access Token to a transparent secondary link with >=44px height"
+    );
+    assert(
+      /\[role="alertdialog"\]\s+input[^\n{]*\{[^}]*font-size\s*:\s*16px/i.test(adminCssSrc) &&
+        /\[role="alertdialog"\]\s+input[^\n{]*\{[^}]*min-height\s*:\s*44px/i.test(adminCssSrc),
+      'admin/admin.css must size [role="alertdialog"] token input to >=16px font and >=44px height'
+    );
+    assert(
+      /\[role="alertdialog"\]\s+button\[data-label="Sign In"\][\s\S]*?\[role="alertdialog"\]\s+button\[data-label="Cancel"\]\s*\{[^}]*min-height\s*:\s*44px/i.test(
+        adminCssSrc
+      ),
+      'admin/admin.css must size [role="alertdialog"] Sign In and Cancel buttons to >=44px height'
+    );
+
+    const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+    assert(
+      /function syncToggleVisibility\s*\(/.test(fulfillmentSrc) &&
+        /function start\s*\(\)\s*\{[\s\S]*?syncToggleVisibility\(Boolean\(token\)\)/.test(
+          fulfillmentSrc
+        ) &&
+        /function syncAuthState\s*\(\)\s*\{[\s\S]*?syncToggleVisibility\(Boolean\(currentToken\)\)/.test(
+          fulfillmentSrc
+        ),
+      "admin/fulfillment.js must sync #fulfillment-toggle visibility with readGitHubToken() in start() and syncAuthState()"
+    );
+
+    const helpSrc = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
+    assert(
+      helpSrc.includes('href="#signin"') &&
+        helpSrc.includes('id="signin"') &&
+        helpSrc.includes("Sign In with GitHub") &&
+        helpSrc.includes("Sign In Using Access Token"),
+      "admin/help.html must include a #signin TOC link and plain-language Signing in section"
+    );
+
+    console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");
