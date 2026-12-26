@@ -5,12 +5,10 @@
 
   var isArr = Array.isArray;
   var isFn = (v) => typeof v === "function";
+  var cjsReq = (p) =>
+    typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
   var siteConf = () => root.YL_CONTENT?.site || {};
-  var utils =
-    root.YL_UTILS ||
-    (typeof module !== "undefined" && module.exports && isFn(require)
-      ? require("./storefront-utils.js")
-      : {});
+  var utils = root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var {
     bundlePriceFor: bundlePriceDollars,
     rootAbsImage: rootRelativeImage,
@@ -25,11 +23,7 @@
     escapeHtml
   } = utils;
   var escapeAttr = escapeHtml;
-  var a11y =
-    root.YL_A11y ||
-    (typeof module !== "undefined" && module.exports && isFn(require)
-      ? require("./modules/a11y-focus-live.js")
-      : null);
+  var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
   var CART_SVGS = {
     gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
@@ -799,11 +793,7 @@
   }
 
   /* assets/js/dispatch.js, shared with the product cards. */
-  var dispatch =
-    root.YL_DISPATCH ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./dispatch.js")
-      : {});
+  var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var calculateDispatchStatus = dispatch.status;
 
   /* Gift cards are issued as YALL-XXXX-XXXX-XXXX: twelve characters over an
@@ -826,12 +816,7 @@
      Cache-Control: no-store; sw.js additionally refuses to touch /api/ at all
      (see its fetch handler). */
   /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
-  var fetchJsonHelper =
-    root.YL_FETCH_JSON ||
-    (utils && utils.YL_FETCH_JSON) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./storefront-utils.js").YL_FETCH_JSON
-      : null);
+  var fetchJsonHelper = root.YL_FETCH_JSON || utils.YL_FETCH_JSON || null;
 
   function postJson(url, body, timeoutMs) {
     return fetchJsonHelper.fetchWithTimeoutJson(
@@ -934,11 +919,7 @@
      opens /shop.html (generateShareCartUrl), the one page that loads it.
      Null on any other page. */
   function parseSharedCartParam(cartStr, catalog) {
-    var make =
-      root.YL_SHARED_CART ||
-      (typeof module !== "undefined" && module.exports && isFn(require)
-        ? require("./shop-tools.js").sharedCart
-        : null);
+    var make = root.YL_SHARED_CART || cjsReq("./shop-tools.js")?.sharedCart;
     return isFn(make)
       ? make({
           GIFT_CARD_ID,
@@ -1351,6 +1332,7 @@
       pickupMarket: "",
       optionsOpen: null,
       storageNotice: "",
+      recoveryNotice: null,
       shareCartNotice: ""
     };
   }
@@ -1792,6 +1774,7 @@
         JSON.stringify({ version: STORAGE_VERSION, items: state.items })
       );
       state.storageNotice = "";
+      state.recoveryNotice = null;
     } catch (err) {
       if (isQuotaError(err)) {
         state.storageNotice = "Cart saved for this visit only — this device's storage is full.";
@@ -2004,7 +1987,7 @@
   var isFocusable = (el) =>
     a11y?.isFocusable ? a11y.isFocusable(el) : !!(el && !el.disabled && !el.hidden);
   var footQuery = (sel) => footEl?.querySelector?.(sel) || null;
-  var focusQuietly = (el) => (a11y?.focusQuietly ? a11y.focusQuietly(el) : false);
+  var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => focusQuietly(footQuery(sel));
 
   function lineControl(key, action) {
@@ -2022,11 +2005,8 @@
       inc: ["inc", "dec", "remove"],
       dec: ["dec", "inc", "remove"]
     }[action] || ["remove", "inc", "dec"];
-    for (var a of order) {
-      var el = lineControl(key, a);
-      if (el && isFocusable(el)) return focusQuietly(el);
-    }
-    return false;
+    var el = order.map((a) => lineControl(key, a)).find(isFocusable);
+    return el ? focusQuietly(el) : false;
   }
 
   /* The .yl-cart-line a key belongs to. */
@@ -2038,30 +2018,8 @@
      which is where a re-render leaves it). Used by the async code-check
      paths, which must not pull focus back from wherever the shopper has
      moved on to while the request was out. */
-  function focusIsIn(selector) {
-    var active = typeof document !== "undefined" ? document.activeElement : null;
-    if (!active || active === document.body) return true;
-    return !!active.closest?.(selector);
-  }
-
-  function prefersReducedMotion() {
-    try {
-      return !!root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    } catch {
-      return false;
-    }
-  }
-
-  /* Bring a control into view inside whichever box scrolls it, honouring
-     prefers-reduced-motion (a smooth scroll is motion). */
-  function revealInDrawer(el) {
-    if (!el?.scrollIntoView) return;
-    try {
-      el.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    } catch {
-      el.scrollIntoView();
-    }
-  }
+  var focusIsIn = (sel) => (a11y?.focusIsIn ? a11y.focusIsIn(sel) : true);
+  var revealInDrawer = (el) => a11y?.scrollIntoViewRespectingMotion?.(el);
 
   /* On a phone the whole drawer is ONE scroller and the dock is pinned over
      its bottom edge (cart.css). The dock's height is not a constant -- a
@@ -2074,37 +2032,19 @@
      real, so focused controls sat 11px under it). Watch the footer and
      re-measure whenever its box changes. */
   var DOCK_MAX_SHARE = 0.6;
-  var dockObserver = null;
-  var observedDrawer = null;
-  var observedDock = null;
-  function watchDockHeight(dock) {
-    if (!drawer || typeof ResizeObserver !== "function") return;
-    if (!dockObserver) {
-      dockObserver = new ResizeObserver(() => {
-        syncDockHeight();
-      });
-    }
-    if (drawer !== observedDrawer) {
-      if (observedDrawer) dockObserver.unobserve(observedDrawer);
-      dockObserver.observe(drawer);
-      observedDrawer = drawer;
-    }
-    if (dock !== observedDock) {
-      if (observedDock) dockObserver.unobserve(observedDock);
-      if (dock) dockObserver.observe(dock);
-      observedDock = dock || null;
-    }
-  }
+  var watchDock = a11y?.createResizeWatcher?.(syncDockHeight);
 
   function syncDockHeight() {
     if (!drawer?.style?.setProperty || !footEl) return;
     var dock = footQuery(".yl-cart-foot-dock");
-    watchDockHeight(dock);
+    if (watchDock) watchDock([drawer, dock]);
     var h = dock?.offsetHeight || 0;
     if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
     else drawer.style.removeProperty("--yl-cart-dock-h");
-    var room = drawer.clientHeight || 0;
-    drawer.toggleAttribute?.("data-yl-dock-tall", h > 0 && room > 0 && h > room * DOCK_MAX_SHARE);
+    drawer.toggleAttribute?.(
+      "data-yl-dock-tall",
+      h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * DOCK_MAX_SHARE
+    );
   }
 
   /* render() rebuilds the footer with innerHTML, and the element that
@@ -2116,29 +2056,11 @@
      scrollTop 0). Read the offsets before the rebuild and put them back
      after. The footer box and the drawer itself are included: on a short
      screen cart.css makes the whole drawer the one scroller. */
-  function scrollTopOf(el) {
-    return typeof el?.scrollTop === "number" ? el.scrollTop : 0;
-  }
-  function captureFootScroll() {
-    if (!footEl) return null;
-    return {
-      region: scrollTopOf(footQuery(".yl-cart-foot-scroll")),
-      foot: scrollTopOf(footEl),
-      drawer: scrollTopOf(drawer)
-    };
-  }
-  function restoreFootScroll(saved) {
-    if (!saved || !footEl) return;
-    var region = footQuery(".yl-cart-foot-scroll");
-    if (region && saved.region) region.scrollTop = saved.region;
-    if (saved.foot) footEl.scrollTop = saved.foot;
-    if (drawer && saved.drawer) drawer.scrollTop = saved.drawer;
-  }
-
-  function nextFrame(fn) {
-    if (root.requestAnimationFrame) root.requestAnimationFrame(fn);
-    else if (typeof setTimeout === "function") setTimeout(fn, 16);
-  }
+  var footScrollEls = () => [footQuery(".yl-cart-foot-scroll"), footEl, drawer];
+  var captureFootScroll = () => (footEl && a11y?.captureScroll?.(footScrollEls())) || null;
+  var restoreFootScroll = (saved) => footEl && a11y?.restoreScroll?.(footScrollEls(), saved);
+  var nextFrame = (fn) =>
+    root.requestAnimationFrame ? root.requestAnimationFrame(fn) : setTimeout(fn, 16);
 
   /* popover="auto" shows the drawer but leaves focus on whatever opened it
      (unlike <dialog>.showModal(), which moves focus in for you). Without
@@ -2159,61 +2081,30 @@
      attempt succeeds; this re-attempts on the next frame anyway, because a
      focus() whose result is never checked is exactly how that shipped. */
   function focusDrawer(attemptsLeft) {
-    if (!drawerIsOpen || !drawer) return;
-    var closeBtn = drawer.querySelector?.(".yl-cart-close");
-    if (!closeBtn?.focus || document.activeElement === closeBtn) return;
-    focusQuietly(closeBtn);
-    if (document.activeElement === closeBtn) return;
-    var left = typeof attemptsLeft === "number" ? attemptsLeft : 2;
-    if (left > 0) nextFrame(() => focusDrawer(left - 1));
+    a11y?.focusWithRetry?.(
+      drawer?.querySelector?.(".yl-cart-close"),
+      () => drawerIsOpen && !!drawer,
+      attemptsLeft,
+      nextFrame
+    );
   }
 
   function setBackgroundInert(on) {
-    var kids = document.body?.children;
-    if (!kids || typeof kids.length !== "number") return;
-    Array.from(kids).forEach((el) => {
-      if (!el?.setAttribute || el === drawer || el === liveEl || el === dispatchLiveEl) return;
-      var tag = el.tagName;
-      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
-      if (on) {
-        if (!el.hasAttribute("inert")) {
-          el.setAttribute("inert", "");
-          el.setAttribute("data-yl-cart-inert", "1");
-        }
-      } else if (el.getAttribute("data-yl-cart-inert") === "1") {
-        el.removeAttribute("inert");
-        el.removeAttribute("data-yl-cart-inert");
-      }
-    });
+    a11y?.setSiblingsInert?.(on, [drawer, liveEl, dispatchLiveEl], "data-yl-cart-inert");
   }
 
   function rememberOpener(opener) {
-    var candidate = opener?.focus ? opener : null;
-    if (!candidate) {
-      var active = document.activeElement;
-      if (active?.focus && active !== document.body && !drawer?.contains?.(active)) {
-        candidate = active;
-      }
-    }
+    var candidate = a11y?.pickOpener?.(opener, drawer);
     if (candidate) drawerOpener = candidate;
   }
 
   function restoreOpenerFocus() {
     var opener = drawerOpener;
     drawerOpener = null;
-    if (!opener?.focus) return;
-    if (document.contains && !document.contains(opener)) return;
-    focusQuietly(opener);
+    a11y?.restoreOpener?.(opener);
   }
 
-  function modalDialogOpen() {
-    try {
-      var dlg = document?.querySelector?.("dialog[open]");
-      return !!dlg && dlg !== drawer;
-    } catch {
-      return false;
-    }
-  }
+  var modalDialogOpen = () => !!a11y?.hasOtherModalDialog?.(drawer);
 
   /* Whether THIS open took focus and the background, so close undoes exactly
      what open did. */
@@ -2556,9 +2447,7 @@
         (hasGC ? " yl-cart-empty-state--with-gc" : "") +
         '">' +
         emptyGcHTML +
-        (state.storageNotice
-          ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
-          : "") +
+        noticeBlockHTML(false) +
         '<p class="yl-cart-empty">Your cart is empty.</p>' +
         emptyActionsHTML +
         "</div>";
@@ -3321,12 +3210,6 @@
         "</div>";
     }
 
-    var storageNoticeHTML = state.storageNotice
-      ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
-      : state.undoItem
-        ? undoNoticeHTML()
-        : "";
-
     /* Two regions. `.yl-cart-foot-scroll` holds everything a shopper scrolls
        to, in the order a shopper decides things: what changes the price
        (codes, pick-up), then the gift note, then what is on offer (the
@@ -3406,7 +3289,7 @@
       upsellHTML() +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
     var dockHeadHTML =
-      storageNoticeHTML +
+      noticeBlockHTML(true) +
       breakdownHTML +
       estimatedTotalHTML +
       /* A checkout error goes HERE, above the button. It used to be appended
@@ -4254,9 +4137,8 @@
 
   function loadModule(name, globalName) {
     if (root[globalName]) return Promise.resolve(root[globalName]);
-    if (typeof module !== "undefined" && module.exports && typeof require === "function") {
-      return Promise.resolve(require("./" + name + ".js"));
-    }
+    var mod = cjsReq("./" + name + ".js");
+    if (mod) return Promise.resolve(mod);
     return new Promise((resolve, reject) => {
       var s = document.createElement("script");
       s.src = "/assets/js/" + name + ".js";
@@ -5024,6 +4906,37 @@
     return Promise.reject(new Error(REDEEM_UNAVAILABLE));
   }
 
+  function noticeBlockHTML(withUndo) {
+    var base = state.storageNotice
+      ? '<p class="yl-cart-storage-notice">' + escapeHtml(state.storageNotice) + "</p>"
+      : withUndo && state.undoItem
+        ? undoNoticeHTML()
+        : "";
+    var r = state.recoveryNotice;
+    if (!r) return base;
+    return (
+      base +
+      '<div class="yl-cart-storage-notice yl-cart-recovery" role="status"><p>' +
+      escapeHtml(r.h) +
+      "</p>" +
+      (r.i.length
+        ? "<ul>" +
+          r.i
+            .map(
+              (x) =>
+                "<li>" +
+                (x.u
+                  ? '<a href="' + escapeAttr(x.u) + '">' + escapeHtml(x.l) + "</a>"
+                  : escapeHtml(x.l)) +
+                "</li>"
+            )
+            .join("") +
+          "</ul>"
+        : "") +
+      "</div>"
+    );
+  }
+
   function restoreCartFromUrl(searchStr) {
     var search =
       searchStr !== undefined
@@ -5063,45 +4976,64 @@
        never leaves the browser: ?cart= is not on ANALYTICS_ALLOWED_PARAMS, so
        the URL scrubber in main.js drops it from the page view too. */
     track("Shared Cart Opened", { itemCount: parsedItems.length });
-    var lost = parsedItems.lost
-      ? tr(
-          "tpl.cartShareLost",
-          { count: parsedItems.lost },
-          "Items in this link we couldn't add (sold out, or a gift card): " + parsedItems.lost + "."
-        )
-      : "";
+    var lostDetails = isArr(parsedItems.lostDetails) ? parsedItems.lostDetails : [];
+    var lostCount = parsedItems.lost || 0;
+    var recovery = null;
+    if (lostCount) {
+      var h = isReplenish
+        ? tr(
+            "tpl.cartReplenishLost",
+            { count: lostCount },
+            "Items in this link we couldn't add (unavailable): " + lostCount + "."
+          )
+        : tr(
+            "tpl.cartShareLost",
+            { count: lostCount },
+            "Items in this link we couldn't add (sold out, or a gift card): " + lostCount + "."
+          );
+      var recItems = lostDetails
+        .filter((d) => d?.name)
+        .map((d) => {
+          var prod = d.id && catalogProduct(d.id);
+          return {
+            l: d.requestedVariant ? d.name + " (" + d.requestedVariant + ")" : d.name,
+            u: prod ? "/products/" + encodeURIComponent(prod.id) + ".html" : ""
+          };
+        });
+      var names = recItems.map((x) => x.l).join(", ");
+      recovery = { h, i: recItems, s: names ? h + " " + names : h };
+    }
     if (!parsedItems.length) {
       if (isSystemCart) stripParams();
-      if (lost) {
+      if (recovery) {
+        state.recoveryNotice = recovery;
         openDrawer();
-        showNotice(lost);
+        render();
+        announce(recovery.s);
       }
       return false;
     }
 
     if (isSystemCart && state.items.length) {
-      var incomingKeys = Object.create(null);
-      parsedItems.forEach((item) => {
-        incomingKeys[lineKey(item)] = true;
-      });
-      state.items = state.items.filter((existing) => !incomingKeys[lineKey(existing)]);
+      var incomingKeys = new Set(parsedItems.map(lineKey));
+      state.items = state.items.filter((existing) => !incomingKeys.has(lineKey(existing)));
     }
     parsedItems.forEach((item) => {
       state.items = addToList(state.items, item);
     });
     save();
+    if (recovery) state.recoveryNotice = recovery;
     render();
     updateBadges();
     stripParams();
     openDrawer();
-    if (lost) showNotice(lost);
     announce(
       "Shared cart loaded with " +
         parsedItems.length +
         " item" +
         (parsedItems.length === 1 ? "" : "s") +
-        "! " +
-        lost
+        "!" +
+        (recovery ? " " + recovery.s : "")
     );
     applyPendingPromo();
     return true;

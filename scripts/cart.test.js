@@ -1196,6 +1196,68 @@ assert(replenishedAgain, "replenish=1 returns true on repeat open");
 eq(YLCart.items().length, 2, "replenish=1 does not duplicate matching lines");
 eq(YLCart.count(), 3, "replenish=1 does not double quantities on repeat open");
 
+// 3d. Stale replenishment link recovery notice (sold-out variant -> drawer opens, names item, links to /products/<id>.html, omits gift-card copy, announces)
+{
+  storage.clear();
+  YLCart.init({ force: true });
+  const salve = mockWindow.YL_PRODUCTS.products.find((p) => p.id === "frankincense-salve");
+  const prevOptions = salve.variants.options.slice();
+  salve.variants.options.push({ name: "1oz", priceDelta: -6, soldOut: true });
+  try {
+    const staleResult = YLCart.restoreCartFromUrl("?cart=frankincense-salve:2:1oz&replenish=1");
+    eq(staleResult, false, "stale replenish=1 link with sold-out variant returns false");
+    eq(YLCart.count(), 0, "stale replenish=1 link does not substitute another variant");
+    const drawerEl = mockDocument.body.children.find((child) => child.id === "yl-cart-drawer");
+    const itemsSlot = drawerEl.querySelector("#yl-cart-items");
+    assert(
+      itemsSlot.innerHTML.includes("yl-cart-recovery"),
+      "stale replenish=1 link renders dedicated recovery notice block"
+    );
+    assert(
+      !/gift card/i.test(itemsSlot.innerHTML),
+      "stale replenish=1 recovery notice omits gift card wording"
+    );
+    assert(
+      itemsSlot.innerHTML.includes("Frankincense Salve (1oz)") &&
+        itemsSlot.innerHTML.includes('href="/products/frankincense-salve.html"'),
+      "stale replenish=1 recovery notice displays product + variant and links to /products/frankincense-salve.html"
+    );
+    const liveRegion = mockDocument.body.children.find(
+      (child) => child.getAttribute && child.getAttribute("aria-live") === "polite"
+    );
+    assert(
+      liveRegion && liveRegion.textContent.includes("Frankincense Salve (1oz)"),
+      "stale replenish=1 link announces recovery summary via live region"
+    );
+
+    // Mixed replenish link: adds exact in-stock item + renders recovery block for sold-out variant
+    const mixedResult = YLCart.restoreCartFromUrl(
+      "?cart=lavender-soak:1,frankincense-salve:2:1oz&replenish=1"
+    );
+    eq(
+      mixedResult,
+      true,
+      "mixed replenish=1 link returns true when at least one exact item is in stock"
+    );
+    eq(YLCart.count(), 1, "mixed replenish=1 link adds only the exact in-stock item");
+    const mixedFoot = drawerEl.querySelector("#yl-cart-foot");
+    assert(
+      mixedFoot.innerHTML.includes("yl-cart-recovery") &&
+        mixedFoot.innerHTML.includes("Frankincense Salve (1oz)") &&
+        mixedFoot.innerHTML.includes('href="/products/frankincense-salve.html"') &&
+        !/gift card/i.test(
+          mixedFoot.innerHTML.slice(
+            mixedFoot.innerHTML.indexOf("yl-cart-recovery"),
+            mixedFoot.innerHTML.indexOf("yl-cart-breakdown")
+          )
+        ),
+      "mixed replenish=1 link renders recovery notice in footer dock without gift-card wording"
+    );
+  } finally {
+    salve.variants.options = prevOptions;
+  }
+}
+
 mockWindow.YL_CONTENT.site.enableShareCart = true;
 mockWindow.location = prevLocation;
 if (prevReplaceState) mockWindow.history.replaceState = prevReplaceState;

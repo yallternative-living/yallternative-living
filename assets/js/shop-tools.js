@@ -24,11 +24,7 @@
         })
         .join("|");
 
-  var imgItemSrc = (item) => {
-    if (typeof item === "string") return item.trim();
-    if (typeof item?.photo === "string") return item.photo.trim();
-    return "";
-  };
+  var imgItemSrc = (item) => (typeof item === "string" ? item : item?.photo || "").trim();
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
@@ -523,11 +519,9 @@
       var openBtn = byId("open-apothecary-quiz-btn");
       var closeBtn = byId("close-apothecary-quiz-modal");
 
-      var openQuizModal = () =>
-          typeof modal.showModal == "function" ? modal.showModal() : sa(modal, "open", "true"),
+      var openQuizModal = () => (modal.showModal ? modal.showModal() : sa(modal, "open", "true")),
         closeQuizModal = () =>
-          modal &&
-          (typeof modal.close == "function" ? modal.close() : modal.removeAttribute("open"));
+          modal && (modal.close ? modal.close() : modal.removeAttribute("open"));
       if (openBtn && modal) on(openBtn, "click", openQuizModal);
       var entryLink = byId("shop-quiz-entry-link");
       if (entryLink && modal) {
@@ -624,25 +618,34 @@
          a screen changes, pointer taps on an answer or on the result do
          nothing. Back, Next, Reset and Close are never held back, and neither
          is the keyboard (detail 0). */
-      var QUIZ_SETTLE_MS = 350;
       var quizScreenShownAt = 0;
-      var quizSettling = () => {
-        return Date.now() - quizScreenShownAt < QUIZ_SETTLE_MS;
-      };
       /* Capture phase: stops the tap before the size pill is checked and
          before the cart's own document listener sees an Add to Cart. */
       on(
         quizSection,
         "click",
         (e) => {
-          if (!(e.detail > 0) || !quizSettling()) return;
-          var hit = e.target && typeof e.target.closest === "function" ? e.target : null;
-          if (!hit || !hit.closest(".quiz-option-card, #quiz-results-container")) return;
-          if (typeof e.preventDefault === "function") e.preventDefault();
-          if (typeof e.stopPropagation === "function") e.stopPropagation();
+          if (
+            !(e.detail > 0) ||
+            Date.now() - quizScreenShownAt >= 350 ||
+            !e.target?.closest?.(".quiz-option-card, #quiz-results-container")
+          )
+            return;
+          e.preventDefault?.();
+          e.stopPropagation?.();
         },
         true
       );
+
+      var focusEl = (el) => {
+        if (!el) return;
+        if (el.tagName !== "INPUT") sa(el, "tabindex", "-1");
+        try {
+          el.focus();
+        } catch {
+          /* focus fallback */
+        }
+      };
 
       var showQuizStep = (stepEl) => {
         if (!stepEl) return;
@@ -650,15 +653,7 @@
         quizStepEls().forEach((el) => {
           el.style.display = el === stepEl ? "block" : "none";
         });
-        var targetFocus = qs(stepEl, "h3, legend, input[type='radio']");
-        if (targetFocus) {
-          if (targetFocus.tagName !== "INPUT") targetFocus.setAttribute("tabindex", "-1");
-          try {
-            targetFocus.focus();
-          } catch {
-            /* focus fallback */
-          }
-        }
+        focusEl(qs(stepEl, "h3, legend, input[type='radio']"));
         syncQuizControls();
       };
 
@@ -752,7 +747,7 @@
       var QUIZ_ADVANCE_MS = 220;
       var quizAdvanceTimer = null;
       on(quizSection, "click", (e) => {
-        if (!(e.detail > 0) || quizSettling()) return;
+        if (!(e.detail > 0) || Date.now() - quizScreenShownAt < 350) return;
         var card = e.target.closest(".quiz-option-card");
         if (!card) return;
         var stepEl = card.closest(".quiz-step");
@@ -971,24 +966,25 @@
           );
         };
 
-        var getRecPrice = (item) => {
-          if (typeof item.price === "number") return item.price;
-          if (typeof item.bundlePrice === "number") return item.bundlePrice;
-          if (typeof item.regularPrice === "number") return item.regularPrice;
-          if (isArr(item.productIds)) {
-            var fullPrice = item.productIds.reduce((sum, id) => {
-              var p = pMap.get(id);
-              return sum + (p ? p.originalPrice || p.price || 0 : 0);
-            }, 0);
-            return bundlePriceFor(item, fullPrice, 0);
-          }
-          return 0;
-        };
+        var getRecPrice = (it) =>
+          typeof it.price === "number"
+            ? it.price
+            : typeof it.bundlePrice === "number"
+              ? it.bundlePrice
+              : typeof it.regularPrice === "number"
+                ? it.regularPrice
+                : isArr(it.productIds)
+                  ? bundlePriceFor(
+                      it,
+                      it.productIds.reduce((s, id) => {
+                        var p = pMap.get(id);
+                        return s + (p ? p.originalPrice || p.price || 0 : 0);
+                      }, 0),
+                      0
+                    )
+                  : 0;
 
-        var recPrice = getRecPrice(match);
-        if (typeof recPrice !== "number" || isNaN(recPrice)) {
-          recPrice = 0;
-        }
+        var recPrice = Number(getRecPrice(match)) || 0;
 
         var loyalty = getLoyaltyConfig();
         var quizPointsBadgeHTML = loyalty.enabled
@@ -1117,15 +1113,7 @@
           wireReveal(results);
           /* The match's name, not the "Your Apothecary Match" label above it
              (which "h3, .card-cat" found first, being first in the document). */
-          var resHeading = qs(results, "h3") || qs(results, ".card-cat");
-          if (resHeading) {
-            resHeading.setAttribute("tabindex", "-1");
-            try {
-              resHeading.focus();
-            } catch {
-              /* focus fallback */
-            }
-          }
+          focusEl(qs(results, "h3") || qs(results, ".card-cat"));
           /* Fires where the recommendation is actually painted, not where it is
              scored, so an abandoned quiz never counts. The catalogue id of what
              it recommended is the whole point -- it says which answers the quiz
@@ -1168,6 +1156,30 @@
     isUnavailableProduct,
     resolveBoxChoices
   }) {
+    function parsePairs(str, strict) {
+      var ids = [];
+      var picked = {};
+      if (str.charAt(0) !== "~") return strict ? null : { ids, picked };
+      for (var pair of str.slice(1).split("|")) {
+        var eq = pair.indexOf("=");
+        if (eq === -1) {
+          if (strict) return null;
+          continue;
+        }
+        var pid, label;
+        try {
+          pid = decodeURIComponent(pair.slice(0, eq));
+          label = decodeURIComponent(pair.slice(eq + 1));
+        } catch {
+          if (strict) return null;
+          continue;
+        }
+        ids.push(pid);
+        if (pid && label) picked[pid] = label;
+      }
+      return { ids, picked };
+    }
+
     /* Parse a compact shared cart query parameter string and validate against catalog. */
     function parseSharedCartParam(cartStr, catalog) {
       if (!cartStr || typeof cartStr !== "string") return [];
@@ -1180,51 +1192,45 @@
 
       var tokens = cartStr.split(",");
       var items = [];
+      var lostDetails = [];
+      var addLost = (id, name, requestedVariant, reason) => {
+        lostDetails.push({
+          id: id || "",
+          name: name || "",
+          requestedVariant: requestedVariant || "",
+          reason: reason || "unavailable"
+        });
+      };
       tokens.forEach((t) => {
         var token = t.trim();
         if (!token) return;
         var parts = token.split(":");
         var id = parts[0];
-        if (!id) return;
-        var rawQty = parseInt(parts[1], 10);
         var variantLabel = parts.slice(2).join(":") || "";
+        if (!id) return addLost("", "", variantLabel);
+        var rawQty = parseInt(parts[1], 10);
         if (id === "custom-box") {
           var box = sharedBox(variantLabel, rawQty, cat);
           if (box) items.push(box);
+          else addLost(id, "Build-Your-Own Box");
           return;
         }
         var product = pMap.get(id);
-        if (!product) return;
+        if (!product) return addLost(id, "", variantLabel);
 
         /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
           var members = bundleVariantMembersFor(sharedBundle, cat);
-          var picked = {};
-          if (variantLabel.charAt(0) === "~") {
-            variantLabel
-              .slice(1)
-              .split("|")
-              .forEach((pair) => {
-                var eq = pair.indexOf("=");
-                if (eq === -1) return;
-                var pid, label;
-                try {
-                  pid = decodeURIComponent(pair.slice(0, eq));
-                  label = decodeURIComponent(pair.slice(eq + 1));
-                } catch {
-                  return;
-                }
-                if (pid && label) picked[pid] = label;
-              });
-          }
-          var ok = true;
+          var picked = parsePairs(variantLabel, false).picked;
+          var fail = "";
           members.forEach((m) => {
-            var chosen = picked[m.productId];
-            var opt = chosen ? m.options.find((o) => o?.label === chosen) : null;
-            if (!opt || opt.soldOut) ok = false;
+            var c = picked[m.productId];
+            var o = c && m.options.find((x) => x?.label === c);
+            fail =
+              fail || (!c ? "variant_required" : !o ? "unavailable" : o.soldOut ? "sold_out" : "");
           });
-          if (!ok) return;
+          if (fail) return addLost(sharedBundle.id, sharedBundle.name, "", fail);
           var bundleChoices = members.length ? normalizeBundleVariants(picked) : null;
           var bundleFirst = pMap.get(sharedBundle.productIds[0]);
           items.push({
@@ -1243,19 +1249,37 @@
           return;
         }
 
-        if (isUnavailableProduct(product) || product.id === GIFT_CARD_ID) return;
+        if (product.id === GIFT_CARD_ID || isUnavailableProduct(product)) {
+          return addLost(
+            product.id,
+            product.name,
+            variantLabel,
+            product.id === GIFT_CARD_ID
+              ? "gift_card"
+              : product.comingSoon
+                ? "unavailable"
+                : "sold_out"
+          );
+        }
         var maxQty = product.stock > 0 ? product.stock : null;
         var qty = clampQty(isNaN(rawQty) ? 1 : rawQty, maxQty);
         var basePrice = Number(product.price) || 0;
         var variantDelta = 0;
         var opts = product.variants?.options;
-        if (isArr(opts)) {
-          var opt = opts.find((o) =>
-            variantLabel
-              ? o?.name === variantLabel || o?.label === variantLabel || o?.id === variantLabel
-              : o && !o.soldOut
-          );
-          if (!opt || opt.soldOut) return;
+        if (isArr(opts) && opts.length) {
+          var opt =
+            variantLabel &&
+            opts.find(
+              (o) => o?.name === variantLabel || o?.label === variantLabel || o?.id === variantLabel
+            );
+          if (!variantLabel || !opt || opt.soldOut || opt.stock === 0) {
+            return addLost(
+              product.id,
+              product.name,
+              variantLabel,
+              !variantLabel ? "variant_required" : opt ? "sold_out" : "unavailable"
+            );
+          }
           variantLabel = opt.label || opt.name || "";
           variantDelta = typeof opt.priceDelta == "number" ? opt.priceDelta : 0;
         } else variantLabel = "";
@@ -1273,7 +1297,8 @@
           qty: qty
         });
       });
-      items.lost = tokens.filter((t) => t.trim()).length - items.length;
+      items.lostDetails = lostDetails;
+      items.lost = lostDetails.length;
       return items;
     }
 
@@ -1282,21 +1307,9 @@
        rebuilt exactly. */
     function sharedBox(field, rawQty, cat) {
       var cfg = cat.shop && cat.shop.customBox;
-      if (!cfg || field.charAt(0) !== "~") return null;
-      var ids = [];
-      var picked = {};
-      try {
-        field
-          .slice(1)
-          .split("|")
-          .forEach((pair) => {
-            var halves = pair.split("=").map(decodeURIComponent);
-            ids.push(halves[0]);
-            if (halves[1]) picked[halves[0]] = halves[1];
-          });
-      } catch {
-        return null;
-      }
+      var parsed = cfg && parsePairs(field, true);
+      if (!parsed) return null;
+      var { ids, picked } = parsed;
       if (new Set(ids).size !== ids.length) return null;
       if (ids.length < (cfg.minItems || 3) || ids.length > (cfg.maxItems || 5)) return null;
       var choices = resolveBoxChoices(ids, picked, cat);

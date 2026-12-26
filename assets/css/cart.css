@@ -1675,6 +1675,25 @@
   line-height: 1.4;
   text-align: center;
 }
+.yl-cart-recovery {
+  text-align: left;
+  color: var(--paper);
+}
+.yl-cart-recovery p {
+  margin: 0;
+}
+.yl-cart-recovery ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.yl-cart-recovery li {
+  margin: 4px 0;
+}
+.yl-cart-recovery a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  font-weight: 600;
+}
 
 /* "Removed X." with its Undo. The button was the browser's default grey
    48x21 chip in the middle of a centred sentence; it is a 44px control now,
