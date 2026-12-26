@@ -1695,6 +1695,270 @@ assert(
   "admin/index.html must declare the unsaved-changes guard dialog and all 3 action buttons"
 );
 
+// 7b. Pending exit normalization, Save & Leave coordination, postSave, preSave cancellation, and hash guard
+{
+  const {
+    normalizePendingExit,
+    armPendingSaveAndLeave,
+    clearPendingSaveAndLeave,
+    completePendingSaveAndLeave,
+    handlePostSaveLeave,
+    executePendingExit,
+    registerPostSaveLeaveHandler,
+    syncTrackedEditorState,
+    shouldInterceptHashNavigation,
+    getUnsavedGuardState,
+    resetUnsavedGuardState,
+    handlePreSaveValidate
+  } = cmsLabels;
+
+  resetUnsavedGuardState();
+
+  const mockBackBtn = {
+    clicks: 0,
+    sawBypass: false,
+    click() {
+      this.clicks += 1;
+      this.sawBypass = getUnsavedGuardState().bypassUnsavedGuard;
+    }
+  };
+
+  assert.deepStrictEqual(
+    normalizePendingExit(mockBackBtn),
+    { type: "back", button: mockBackBtn },
+    "normalizePendingExit must wrap a back button element"
+  );
+  assert.deepStrictEqual(
+    normalizePendingExit("#/collections/products"),
+    { type: "hash", hash: "#/collections/products" },
+    "normalizePendingExit must wrap a hash string"
+  );
+  assert.deepStrictEqual(
+    normalizePendingExit({ type: "hash", hash: " #/workflow " }),
+    { type: "hash", hash: "#/workflow" },
+    "normalizePendingExit must trim structured hash targets"
+  );
+
+  // Save & Leave armed -> mismatched route cancels without exiting
+  armPendingSaveAndLeave(mockBackBtn, "#/collections/products/entries/beard-salve", null, {
+    hasCmsPostSave: true
+  });
+  assert.strictEqual(
+    completePendingSaveAndLeave({ currentHash: "#/collections/products" }),
+    false,
+    "completePendingSaveAndLeave must cancel if user already left the editor route"
+  );
+  assert.strictEqual(mockBackBtn.clicks, 0, "Mismatched route must not click back button");
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "Mismatched route must clear pendingSaveAndLeave"
+  );
+
+  // Save & Leave armed -> postSave listener completes exit with bypassUnsavedGuard enabled
+  const registeredListeners = [];
+  const mockCms = {
+    registerEventListener(cfg) {
+      registeredListeners.push(cfg);
+    }
+  };
+  assert.strictEqual(
+    registerPostSaveLeaveHandler(mockCms),
+    true,
+    "registerPostSaveLeaveHandler must register a postSave listener on CMS"
+  );
+  assert.strictEqual(
+    registeredListeners.length,
+    1,
+    "Exactly one postSave listener should be registered"
+  );
+  assert.strictEqual(registeredListeners[0].name, "postSave", "Listener name must be postSave");
+
+  armPendingSaveAndLeave({ type: "back", button: mockBackBtn }, "", null, {
+    hasCmsPostSave: true
+  });
+  registeredListeners[0].handler();
+  assert.strictEqual(mockBackBtn.clicks, 1, "postSave handler must click pending back button");
+  assert.strictEqual(
+    mockBackBtn.sawBypass,
+    true,
+    "bypassUnsavedGuard must be true while executing pending back exit"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().bypassUnsavedGuard,
+    false,
+    "bypassUnsavedGuard must reset after synchronous back button click"
+  );
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "pendingSaveAndLeave must clear after postSave completion"
+  );
+
+  // Hash pending exit navigates with bypass active
+  let navigatedHash = null;
+  let sawBypassOnHashNav = false;
+  assert.strictEqual(
+    executePendingExit(
+      { type: "hash", hash: "#/collections/products" },
+      {
+        navigateHash(next) {
+          navigatedHash = next;
+          sawBypassOnHashNav = getUnsavedGuardState().bypassUnsavedGuard;
+        }
+      }
+    ),
+    true,
+    "executePendingExit must execute hash destination navigation"
+  );
+  assert.strictEqual(
+    navigatedHash,
+    "#/collections/products",
+    "Hash exit must navigate to stored destination hash"
+  );
+  assert.strictEqual(
+    sawBypassOnHashNav,
+    true,
+    "bypassUnsavedGuard must be active during hash exit navigation"
+  );
+  resetUnsavedGuardState();
+
+  // preSave validation error cancels pending Save & Leave so a later postSave never exits
+  armPendingSaveAndLeave(mockBackBtn, "#/collections/products/entries/beard-salve", null, {
+    hasCmsPostSave: true
+  });
+  let validationThrew = false;
+  try {
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          slug: "bad-product",
+          data: { id: "bad-product", name: "", price: -5 }
+        }
+      },
+      {
+        hash: "#/collections/products/entries/beard-salve",
+        context: {
+          products: [],
+          catalogConfig: { categories: [{ id: "salves", label: "Salves" }] },
+          events: { upcoming: [], past: [] },
+          reviews: { reviews: [] },
+          content: {},
+          quiz: {}
+        }
+      }
+    );
+  } catch (err) {
+    validationThrew = Boolean(err && Array.isArray(err.validationIssues));
+  }
+  assert.strictEqual(validationThrew, true, "Invalid product preSave must throw validation error");
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "preSave validation error must clear pendingSaveAndLeave"
+  );
+  assert.strictEqual(
+    handlePostSaveLeave(),
+    false,
+    "Subsequent postSave must not exit after preSave validation canceled Save & Leave"
+  );
+  assert.strictEqual(mockBackBtn.clicks, 1, "Back button must not be clicked after blocked save");
+
+  // Clean-button fallback MutationObserver completes Save & Leave when window.CMS is unavailable
+  resetUnsavedGuardState();
+  let observerCallback = null;
+  let observerDisconnected = false;
+  function MockMutationObserver(cb) {
+    observerCallback = cb;
+  }
+  MockMutationObserver.prototype.observe = function () {};
+  MockMutationObserver.prototype.disconnect = function () {
+    observerDisconnected = true;
+  };
+  const mockSaveBtn = {
+    id: "",
+    textContent: "Save",
+    disabled: false,
+    getAttribute: () => null
+  };
+  armPendingSaveAndLeave(mockBackBtn, "", mockSaveBtn, {
+    hasCmsPostSave: false,
+    MutationObserver: MockMutationObserver
+  });
+  assert(observerCallback, "Fallback MutationObserver must be attached when CMS is unavailable");
+  // Still dirty -> callback should not exit
+  observerCallback();
+  assert.strictEqual(mockBackBtn.clicks, 1, "Observer must not exit while Save is still enabled");
+  // Now save completes -> Save button becomes disabled -> exits and disconnects observer
+  mockSaveBtn.disabled = true;
+  observerCallback();
+  assert.strictEqual(
+    mockBackBtn.clicks,
+    2,
+    "Fallback observer must complete pending exit once Save button becomes disabled"
+  );
+  assert.strictEqual(
+    observerDisconnected,
+    true,
+    "Fallback observer must disconnect after completing Save & Leave"
+  );
+
+  // clearPendingSaveAndLeave cancels an armed exit cleanly
+  armPendingSaveAndLeave(mockBackBtn, "", null, { hasCmsPostSave: true });
+  clearPendingSaveAndLeave();
+  assert.strictEqual(
+    getUnsavedGuardState().pendingSaveAndLeave,
+    null,
+    "clearPendingSaveAndLeave must clear armed state"
+  );
+
+  // Hash navigation guard helpers
+  resetUnsavedGuardState();
+  const dirtyRoot = {
+    querySelectorAll: () => [
+      { id: "", textContent: "Save", disabled: false, getAttribute: () => null }
+    ]
+  };
+  const cleanRoot = {
+    querySelectorAll: () => [
+      { id: "", textContent: "Save", disabled: true, getAttribute: () => "true" }
+    ]
+  };
+  const emptyRoot = { querySelectorAll: () => [] };
+
+  syncTrackedEditorState("#/collections/products/entries/beard-salve", dirtyRoot);
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", dirtyRoot),
+    true,
+    "Leaving a dirty editor route via hash change must be intercepted"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products/entries/beard-salve", dirtyRoot),
+    false,
+    "Staying on the same editor route hash must not be intercepted"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", cleanRoot),
+    false,
+    "Clean editor Save button in DOM must allow hash navigation without prompting"
+  );
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/collections/products", emptyRoot),
+    true,
+    "Should fall back to tracked dirty state if editor Save button was already unmounted"
+  );
+
+  syncTrackedEditorState("#/collections/products", dirtyRoot);
+  assert.strictEqual(
+    shouldInterceptHashNavigation("#/workflow", dirtyRoot),
+    false,
+    "Leaving a non-editor route must never be intercepted"
+  );
+
+  resetUnsavedGuardState();
+}
+
 console.log("✓ Unsaved-changes navigation guard verified");
 
 const fulfillmentHtml = fs.readFileSync(path.join(ROOT, "admin/fulfillment.html"), "utf8");

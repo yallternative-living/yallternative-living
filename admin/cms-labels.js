@@ -1765,18 +1765,29 @@
   }
 
   /* ========================================================================
-     Unsaved-changes navigation guard (Back arrow, Escape, and tab reload/close)
+     Unsaved-changes navigation guard (Back arrow, Escape, browser Back/Forward,
+     and tab reload/close)
      ======================================================================== */
+  var SAVE_AND_LEAVE_TIMEOUT_MS = 15000;
   var bypassUnsavedGuard = false;
-  var pendingBackButton = null;
+  var bypassHashNavActive = false;
+  var bypassHashNavTimer = null;
+  var suppressNextHashChange = false;
+  var suppressHashChangeTimer = null;
+  var postSaveListenerRegistered = false;
+  var pendingExit = null;
+  var pendingSaveAndLeave = null;
+  var trackedEditorHash = "";
+  var trackedEditorDirty = false;
+
+  function getCurrentRouteHash() {
+    return typeof location !== "undefined" && typeof location.hash === "string"
+      ? location.hash.trim()
+      : "";
+  }
 
   function isEntryEditorRoute(hash) {
-    var h =
-      typeof hash === "string"
-        ? hash.trim()
-        : typeof location !== "undefined" && typeof location.hash === "string"
-          ? location.hash.trim()
-          : "";
+    var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     return /^#\/collections\/.+\/(?:entries\/.+|new)(?:$|\?)/.test(h);
   }
 
@@ -1801,13 +1812,242 @@
     return scope.querySelector('button[aria-label="Cancel Editing"]');
   }
 
-  function hasUnsavedEditorChanges(root, hash) {
-    if (!isEntryEditorRoute(hash)) return false;
-    var saveBtn = findEditorSaveButton(root);
+  function isSaveButtonDirty(saveBtn) {
     if (!saveBtn) return false;
     if (saveBtn.disabled) return false;
     if (saveBtn.getAttribute && saveBtn.getAttribute("aria-disabled") === "true") return false;
     return true;
+  }
+
+  function hasUnsavedEditorChanges(root, hash) {
+    if (!isEntryEditorRoute(hash)) return false;
+    return isSaveButtonDirty(findEditorSaveButton(root));
+  }
+
+  function normalizePendingExit(target, root) {
+    if (target && typeof target === "object" && target.type === "hash") {
+      return {
+        type: "hash",
+        hash: typeof target.hash === "string" ? target.hash.trim() : ""
+      };
+    }
+    if (target && typeof target === "object" && target.type === "back") {
+      return {
+        type: "back",
+        button: target.button || findEditorBackButton(root)
+      };
+    }
+    if (typeof target === "string") {
+      return {
+        type: "hash",
+        hash: target.trim()
+      };
+    }
+    return {
+      type: "back",
+      button: target || findEditorBackButton(root)
+    };
+  }
+
+  function clearPendingSaveAndLeave() {
+    if (!pendingSaveAndLeave) return;
+    if (pendingSaveAndLeave.timerId !== null && typeof clearTimeout === "function") {
+      clearTimeout(pendingSaveAndLeave.timerId);
+    }
+    if (
+      pendingSaveAndLeave.observer &&
+      typeof pendingSaveAndLeave.observer.disconnect === "function"
+    ) {
+      pendingSaveAndLeave.observer.disconnect();
+    }
+    pendingSaveAndLeave = null;
+  }
+
+  function clearHashNavBypass() {
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+      bypassHashNavTimer = null;
+    }
+    bypassHashNavActive = false;
+    bypassUnsavedGuard = false;
+  }
+
+  function armHashNavBypass(holdUnsavedGuard) {
+    bypassHashNavActive = true;
+    if (holdUnsavedGuard) {
+      bypassUnsavedGuard = true;
+    }
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+    }
+    if (typeof setTimeout === "function") {
+      bypassHashNavTimer = setTimeout(function () {
+        bypassHashNavTimer = null;
+        bypassHashNavActive = false;
+        if (holdUnsavedGuard) {
+          bypassUnsavedGuard = false;
+        }
+      }, 50);
+    }
+  }
+
+  function syncTrackedEditorState(hash, root) {
+    var currentHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (isEntryEditorRoute(currentHash)) {
+      trackedEditorHash = currentHash;
+      var saveBtn = findEditorSaveButton(root);
+      if (saveBtn) {
+        trackedEditorDirty = isSaveButtonDirty(saveBtn);
+      } else {
+        trackedEditorDirty = false;
+      }
+    } else {
+      trackedEditorHash = "";
+      trackedEditorDirty = false;
+    }
+    return {
+      editorHash: trackedEditorHash,
+      dirty: trackedEditorDirty
+    };
+  }
+
+  function shouldInterceptHashNavigation(nextHash, root) {
+    if (bypassUnsavedGuard || bypassHashNavActive) return false;
+    var destination = typeof nextHash === "string" ? nextHash.trim() : getCurrentRouteHash();
+    if (!trackedEditorHash || !isEntryEditorRoute(trackedEditorHash)) return false;
+    if (destination === trackedEditorHash) return false;
+    var saveBtn = findEditorSaveButton(root);
+    if (saveBtn) {
+      return isSaveButtonDirty(saveBtn);
+    }
+    return trackedEditorDirty;
+  }
+
+  function executePendingExit(target, options) {
+    var opts = options || {};
+    var normalized = normalizePendingExit(target, opts.root);
+    clearPendingSaveAndLeave();
+    pendingExit = null;
+
+    if (normalized.type === "hash") {
+      armHashNavBypass(true);
+      trackedEditorHash = isEntryEditorRoute(normalized.hash) ? normalized.hash : "";
+      trackedEditorDirty = false;
+      if (typeof opts.navigateHash === "function") {
+        opts.navigateHash(normalized.hash);
+      } else if (typeof window !== "undefined" && window.location) {
+        window.location.hash = normalized.hash;
+      }
+      return true;
+    }
+
+    var targetBack = normalized.button || findEditorBackButton(opts.root);
+    if (!targetBack || typeof targetBack.click !== "function") return false;
+    armHashNavBypass(false);
+    bypassUnsavedGuard = true;
+    try {
+      targetBack.click();
+    } finally {
+      bypassUnsavedGuard = false;
+    }
+    return true;
+  }
+
+  function completePendingSaveAndLeave(options) {
+    if (!pendingSaveAndLeave) return false;
+    var opts = options || {};
+    var state = pendingSaveAndLeave;
+    var activeHash =
+      typeof opts.currentHash === "string" ? opts.currentHash.trim() : getCurrentRouteHash();
+    if (state.editorHash && activeHash && activeHash !== state.editorHash) {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
+      return false;
+    }
+    return executePendingExit(state.exit, opts);
+  }
+
+  function armPendingSaveAndLeave(exitTarget, editorHash, editorSave, options) {
+    var opts = options || {};
+    clearPendingSaveAndLeave();
+    var normalizedExit = normalizePendingExit(exitTarget, opts.root);
+    var routeHash = typeof editorHash === "string" ? editorHash.trim() : getCurrentRouteHash();
+    var state = {
+      exit: normalizedExit,
+      editorHash: routeHash,
+      timerId: null,
+      observer: null
+    };
+    pendingSaveAndLeave = state;
+
+    var timeoutMs =
+      typeof opts.timeoutMs === "number" && opts.timeoutMs > 0
+        ? opts.timeoutMs
+        : SAVE_AND_LEAVE_TIMEOUT_MS;
+    if (typeof setTimeout === "function") {
+      state.timerId = setTimeout(function () {
+        if (pendingSaveAndLeave === state) {
+          clearPendingSaveAndLeave();
+        }
+      }, timeoutMs);
+    }
+
+    var useCmsPostSave =
+      typeof opts.hasCmsPostSave === "boolean" ? opts.hasCmsPostSave : postSaveListenerRegistered;
+    var ObserverCtor =
+      opts.MutationObserver || (typeof MutationObserver !== "undefined" ? MutationObserver : null);
+    if (!useCmsPostSave && editorSave && ObserverCtor) {
+      var observer = new ObserverCtor(function () {
+        if (pendingSaveAndLeave !== state) return;
+        if (!isSaveButtonDirty(editorSave)) {
+          completePendingSaveAndLeave(opts);
+        }
+      });
+      if (typeof observer.observe === "function") {
+        observer.observe(editorSave, {
+          attributes: true,
+          attributeFilter: ["disabled", "aria-disabled"]
+        });
+        state.observer = observer;
+      }
+    }
+
+    return state;
+  }
+
+  function handlePostSaveLeave() {
+    return completePendingSaveAndLeave();
+  }
+
+  function getUnsavedGuardState() {
+    return {
+      bypassUnsavedGuard: bypassUnsavedGuard,
+      bypassHashNavActive: bypassHashNavActive,
+      postSaveListenerRegistered: postSaveListenerRegistered,
+      pendingExit: pendingExit,
+      pendingSaveAndLeave: pendingSaveAndLeave,
+      trackedEditorHash: trackedEditorHash,
+      trackedEditorDirty: trackedEditorDirty
+    };
+  }
+
+  function resetUnsavedGuardState() {
+    clearPendingSaveAndLeave();
+    if (bypassHashNavTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(bypassHashNavTimer);
+      bypassHashNavTimer = null;
+    }
+    if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+      clearTimeout(suppressHashChangeTimer);
+      suppressHashChangeTimer = null;
+    }
+    bypassUnsavedGuard = false;
+    bypassHashNavActive = false;
+    suppressNextHashChange = false;
+    postSaveListenerRegistered = false;
+    pendingExit = null;
+    trackedEditorHash = "";
+    trackedEditorDirty = false;
   }
 
   function closeUnsavedGuardDialog() {
@@ -1821,11 +2061,11 @@
     }
   }
 
-  function openUnsavedGuardDialog(backBtn) {
+  function openUnsavedGuardDialog(target) {
     if (typeof document === "undefined") return false;
     var dlg = document.getElementById("unsaved-guard-dialog");
     if (!dlg) return false;
-    pendingBackButton = backBtn || findEditorBackButton();
+    pendingExit = normalizePendingExit(target);
     if (!dlg.open) {
       if (typeof dlg.showModal === "function") {
         dlg.showModal();
@@ -1846,33 +2086,111 @@
     var leaveAction = document.getElementById("unsaved-guard-leave");
     if (!dlg || !saveAction || !stayAction || !leaveAction) return;
 
+    syncTrackedEditorState();
+
     saveAction.addEventListener("click", function () {
+      var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
+      var currentHash = getCurrentRouteHash();
       closeUnsavedGuardDialog();
-      pendingBackButton = null;
       var editorSave = findEditorSaveButton();
-      if (editorSave && !editorSave.disabled) {
+      if (editorSave && isSaveButtonDirty(editorSave)) {
+        armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
         editorSave.click();
+      } else {
+        clearPendingSaveAndLeave();
+        pendingExit = null;
       }
     });
 
     stayAction.addEventListener("click", function () {
       closeUnsavedGuardDialog();
-      pendingBackButton = null;
+      clearPendingSaveAndLeave();
+      pendingExit = null;
+    });
+
+    dlg.addEventListener("cancel", function () {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
     });
 
     leaveAction.addEventListener("click", function () {
-      var targetBack = pendingBackButton || findEditorBackButton();
-      pendingBackButton = null;
+      var targetExit = pendingExit || normalizePendingExit(findEditorBackButton());
       closeUnsavedGuardDialog();
-      if (targetBack) {
-        bypassUnsavedGuard = true;
-        try {
-          targetBack.click();
-        } finally {
-          bypassUnsavedGuard = false;
-        }
-      }
+      executePendingExit(targetExit);
     });
+
+    function onEditorActivity(ev) {
+      var target = ev && ev.target;
+      if (target && typeof target.closest === "function" && target.closest("#unsaved-guard-dialog")) {
+        return;
+      }
+      if (pendingSaveAndLeave) {
+        clearPendingSaveAndLeave();
+      }
+      syncTrackedEditorState();
+    }
+
+    document.addEventListener("input", onEditorActivity, true);
+    document.addEventListener("change", onEditorActivity, true);
+
+    function handleHashNavigationGuard(ev) {
+      if (ev.type === "hashchange" && suppressNextHashChange) {
+        suppressNextHashChange = false;
+        if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+          clearTimeout(suppressHashChangeTimer);
+          suppressHashChangeTimer = null;
+        }
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        return;
+      }
+
+      var destinationHash = getCurrentRouteHash();
+
+      if (shouldInterceptHashNavigation(destinationHash)) {
+        var editorHashToRestore = trackedEditorHash;
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        if (ev.type === "popstate") {
+          suppressNextHashChange = true;
+          if (suppressHashChangeTimer !== null && typeof clearTimeout === "function") {
+            clearTimeout(suppressHashChangeTimer);
+          }
+          if (typeof setTimeout === "function") {
+            suppressHashChangeTimer = setTimeout(function () {
+              suppressHashChangeTimer = null;
+              suppressNextHashChange = false;
+            }, 50);
+          }
+        }
+        if (
+          typeof window.history !== "undefined" &&
+          typeof window.history.pushState === "function" &&
+          editorHashToRestore
+        ) {
+          window.history.pushState(null, "", editorHashToRestore);
+        }
+        openUnsavedGuardDialog({ type: "hash", hash: destinationHash });
+        return;
+      }
+
+      if (
+        pendingSaveAndLeave &&
+        pendingSaveAndLeave.editorHash &&
+        destinationHash !== pendingSaveAndLeave.editorHash
+      ) {
+        clearPendingSaveAndLeave();
+      }
+      if (ev.type === "hashchange" && bypassHashNavActive) {
+        clearHashNavBypass();
+      }
+      syncTrackedEditorState(destinationHash);
+    }
+
+    /* Capture phase so we intercept browser Back/Forward hash navigation
+       before Sveltia's bubble-phase router unmounts a dirty editor. */
+    window.addEventListener("popstate", handleHashNavigationGuard, true);
+    window.addEventListener("hashchange", handleHashNavigationGuard, true);
 
     /* Capture phase so we intercept Sveltia's Back arrow before its Svelte
        onclick handler navigates away silently. */
@@ -1890,7 +2208,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-        openUnsavedGuardDialog(backBtn);
+        openUnsavedGuardDialog({ type: "back", button: backBtn });
       },
       true
     );
@@ -1909,7 +2227,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-        openUnsavedGuardDialog(findEditorBackButton());
+        openUnsavedGuardDialog({ type: "back", button: findEditorBackButton() });
       },
       true
     );
@@ -3340,6 +3658,7 @@
     requestAnimationFrame(function () {
       scheduled = false;
       rename();
+      syncTrackedEditorState();
     });
   }
 
@@ -3712,6 +4031,8 @@
           : "";
 
     if (result.errors && result.errors.length > 0) {
+      clearPendingSaveAndLeave();
+      pendingExit = null;
       if (banner) {
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
@@ -3892,6 +4213,17 @@
     return true;
   }
 
+  function registerPostSaveLeaveHandler(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerEventListener !== "function") return false;
+    api.registerEventListener({
+      name: "postSave",
+      handler: handlePostSaveLeave
+    });
+    postSaveListenerRegistered = true;
+    return true;
+  }
+
   var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0";
   var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
 
@@ -3948,6 +4280,7 @@
     registerDecimalNormalizer();
     registerProductIdSync();
     registerPreSaveValidator();
+    registerPostSaveLeaveHandler();
     loadValidationContext();
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
@@ -4006,7 +4339,18 @@
       handlePreSaveSyncProductId: handlePreSaveSyncProductId,
       registerProductIdSync: registerProductIdSync,
       registerPreSaveValidator: registerPreSaveValidator,
+      registerPostSaveLeaveHandler: registerPostSaveLeaveHandler,
       hasUnsavedEditorChanges: hasUnsavedEditorChanges,
+      normalizePendingExit: normalizePendingExit,
+      armPendingSaveAndLeave: armPendingSaveAndLeave,
+      clearPendingSaveAndLeave: clearPendingSaveAndLeave,
+      completePendingSaveAndLeave: completePendingSaveAndLeave,
+      handlePostSaveLeave: handlePostSaveLeave,
+      executePendingExit: executePendingExit,
+      syncTrackedEditorState: syncTrackedEditorState,
+      shouldInterceptHashNavigation: shouldInterceptHashNavigation,
+      getUnsavedGuardState: getUnsavedGuardState,
+      resetUnsavedGuardState: resetUnsavedGuardState,
       sanitizeViewportContent: sanitizeViewportContent,
       restoreZoomableViewport: restoreZoomableViewport,
       observeViewportMeta: observeViewportMeta,
