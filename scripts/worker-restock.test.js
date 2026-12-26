@@ -460,19 +460,27 @@ async function testRoute() {
     const env = await makeEnv();
     const ip = "203.0.113.77";
     let last = null;
-    await withConsole(async () => {
-      for (let i = 0; i < 6; i += 1) {
-        last = await worker.fetch(
-          post(
-            "/api/restock",
-            { email: `person${i}@example.com`, product_id: "sold-out-soak" },
-            { "X-Forwarded-For": ip }
-          ),
-          env,
-          noCtx
-        );
-      }
-    });
+    // Pin Date.now so the 6-request burst stays inside one 60s fixed window
+    // and never flakes when CI crosses a wall-clock minute boundary.
+    const realNow = Date.now;
+    Date.now = () => NINE_AM_NY;
+    try {
+      await withConsole(async () => {
+        for (let i = 0; i < 6; i += 1) {
+          last = await worker.fetch(
+            post(
+              "/api/restock",
+              { email: `person${i}@example.com`, product_id: "sold-out-soak" },
+              { "X-Forwarded-For": ip }
+            ),
+            env,
+            noCtx
+          );
+        }
+      });
+    } finally {
+      Date.now = realNow;
+    }
     eq(last.status, 429, "the 6th request from one IP inside a minute is rate limited");
     eq(
       rows(env, "SELECT id FROM restock_signups").length,
