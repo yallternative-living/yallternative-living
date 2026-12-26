@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Stripe Express Checkout Element (Apple Pay, Google Pay, Link)
  * mounted on demand inside the cart drawer dock and product detail pages.
@@ -12,12 +12,13 @@
   "use strict";
   if (root && root.YL_EXPRESS_CHECKOUT && typeof module === "undefined") return;
 
+  var utils =
+    (root && root.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
   var EXPRESS_URL = "/api/express-checkout";
   var STRIPE_MIN_CHARGE_CENTS = 50;
-  var CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
-  var CHECKOUT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-  var PRIOR_ID_RE = /^(cs|pi)_[A-Za-z0-9_]{6,255}$/;
-  var stripeJsPromise = null;
   var controllers = {};
   var mountSeq = {};
   var pdpObserver = null;
@@ -25,88 +26,6 @@
   var themeObserver = null;
   var themeObservedEl = null;
   var lastTheme = null;
-
-  function readPriorSessions() {
-    var now = Date.now();
-    try {
-      if (typeof root.localStorage === "undefined" || !root.localStorage) return [];
-      var list = JSON.parse(root.localStorage.getItem(CHECKOUT_SESSIONS_KEY) || "[]");
-      if (!Array.isArray(list)) return [];
-      return list
-        .filter(function (e) {
-          return (
-            e &&
-            typeof e.id === "string" &&
-            PRIOR_ID_RE.test(e.id) &&
-            typeof e.at === "number" &&
-            now - e.at < CHECKOUT_SESSION_TTL_MS
-          );
-        })
-        .slice(-3);
-    } catch {
-      return [];
-    }
-  }
-
-  function rememberPaymentIntent(id) {
-    if (typeof id !== "string" || !PRIOR_ID_RE.test(id)) return;
-    try {
-      if (typeof root.localStorage === "undefined" || !root.localStorage) return;
-      var list = readPriorSessions().filter(function (e) {
-        return e.id !== id;
-      });
-      list.push({ id: id, at: Date.now() });
-      root.localStorage.setItem(CHECKOUT_SESSIONS_KEY, JSON.stringify(list.slice(-3)));
-    } catch {
-      /* ignore private-mode storage failures */
-    }
-  }
-
-  function loadStripeJs() {
-    if (root && typeof root.Stripe === "function") {
-      return Promise.resolve(root.Stripe);
-    }
-    if (typeof window !== "undefined" && typeof window.Stripe === "function") {
-      return Promise.resolve(window.Stripe);
-    }
-    if (stripeJsPromise) return stripeJsPromise;
-    stripeJsPromise = new Promise(function (resolve, reject) {
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        stripeJsPromise = null;
-        reject(new Error("Stripe.js requires a browser document"));
-        return;
-      }
-      var existing =
-        typeof document.querySelector === "function"
-          ? document.querySelector('script[src="https://js.stripe.com/v3/"]')
-          : null;
-      var onLoaded = function () {
-        var ctor = (root && root.Stripe) || (typeof window !== "undefined" && window.Stripe);
-        if (typeof ctor === "function") {
-          resolve(ctor);
-        } else {
-          stripeJsPromise = null;
-          reject(new Error("Stripe.js loaded without Stripe global"));
-        }
-      };
-      var onFailed = function () {
-        stripeJsPromise = null;
-        reject(new Error("Failed to load Stripe.js"));
-      };
-      if (existing) {
-        existing.addEventListener("load", onLoaded, { once: true });
-        existing.addEventListener("error", onFailed, { once: true });
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = "https://js.stripe.com/v3/";
-      script.async = true;
-      script.addEventListener("load", onLoaded, { once: true });
-      script.addEventListener("error", onFailed, { once: true });
-      (document.head || document.body || document.documentElement).appendChild(script);
-    });
-    return stripeJsPromise;
-  }
 
   function hasAnyWallet(methods) {
     if (!methods || typeof methods !== "object") return false;
@@ -285,7 +204,8 @@
     var seq = (mountSeq[surface] = (mountSeq[surface] || 0) + 1);
     setLoadingState(mountEl, fallbackEl);
 
-    return loadStripeJs()
+    return utils
+      .loadStripeJs()
       .then(function (StripeCtor) {
         if (mountSeq[surface] !== seq) return { mounted: false };
         var stripe = StripeCtor(pk);
@@ -494,9 +414,11 @@
                 (createBody.giftCardCode ||
                   (Array.isArray(createBody.giftCardCodes) && createBody.giftCardCodes.length))
               ) {
-                var earlier = readPriorSessions().map(function (e) {
-                  return e.id;
-                });
+                var earlier = utils
+                  .readCheckoutSessions(24 * 60 * 60 * 1000, undefined, root && root.localStorage)
+                  .map(function (e) {
+                    return e.id;
+                  });
                 if (earlier.length) createBody.priorSessions = earlier;
               }
               return postExpress(createBody);
@@ -513,7 +435,9 @@
                 );
                 return null;
               }
-              if (data.paymentIntentId) rememberPaymentIntent(data.paymentIntentId);
+              if (data.paymentIntentId) {
+                utils.rememberCheckoutSession(data.paymentIntentId, root && root.localStorage);
+              }
               var returnUrl = buildReturnUrl(data.paymentIntentId || "");
               return ctrl.stripe
                 .confirmPayment({
@@ -790,7 +714,7 @@
     initPdp: initPdp,
     syncPdp: syncPdp,
     watchPdp: watchPdp,
-    loadStripeJs: loadStripeJs
+    loadStripeJs: utils.loadStripeJs
   };
 
   root.YL_EXPRESS_CHECKOUT = api;
