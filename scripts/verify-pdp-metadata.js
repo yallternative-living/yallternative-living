@@ -515,8 +515,9 @@ productsData.products.forEach((entry) => {
      change through the .pdp-price-value hook. */
   if (product.id === "yallternative-gift-card") {
     assert(
-      html.includes("$10 &ndash; $500"),
-      `${product.id}: visible headline price shows the full gift card range ($10 - $500)`
+      html.includes('<span class="pdp-price-value">25</span>') &&
+        html.includes('<p class="pdp-sticky-price">$25</p>'),
+      `${product.id}: visible headline and sticky prices show the default $25 gift card amount`
     );
   } else {
     assert(

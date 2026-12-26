@@ -9266,7 +9266,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     escapeHtml(p.name) +
     "</p>\n" +
     '          <p class="pdp-sticky-price">' +
-    (p.id === "yallternative-gift-card" ? "$10 &ndash; $500" : formatMoney(p.price)) +
+    (p.id === "yallternative-gift-card" ? "$25" : formatMoney(p.price)) +
     "</p>\n" +
     "        </div>\n" +
     (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantWrapHtml) +

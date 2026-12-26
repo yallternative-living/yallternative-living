@@ -9618,6 +9618,9 @@ dialog.global-search-modal::backdrop {
     flex: 1 1 150px;
     min-width: 0;
   }
+  .pdp-actions.gift-card-actions .pdp-cta-btn {
+    flex: 0 0 auto;
+  }
   .pdp-actions .pdp-wish-btn {
     flex: 0 0 48px;
   }
