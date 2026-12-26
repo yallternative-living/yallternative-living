@@ -5207,15 +5207,15 @@
     var priceEl = card.querySelector(".card-foot .price");
     if (priceEl) priceEl.textContent = formatMoney(newPrice);
     var loyalty = getLoyaltyConfig();
-    var pointsValEl = card.querySelector(".alt-points-badge .pts-val");
-    if (pointsValEl) {
-      pointsValEl.textContent = Math.floor(newPrice * loyalty.rate);
-    } else {
-      var pointsTag = card.querySelector(".alt-points-badge");
-      if (pointsTag) {
-        pointsTag.textContent =
-          loyalty.emoji + " Earn " + Math.floor(newPrice * loyalty.rate) + " " + loyalty.name;
-      }
+    var pointsTag = card.querySelector(".alt-points-badge");
+    if (pointsTag) {
+      var nextPts = Math.floor(newPrice * loyalty.rate);
+      var ptsUnit = nextPts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+      setTpl(pointsTag, loyalty.emoji + " Earn " + nextPts + " " + ptsUnit, "tpl.earnPoints", {
+        emoji: loyalty.emoji,
+        points: String(nextPts),
+        unit: ptsUnit
+      });
     }
     var addBtn = card.querySelector(".yl-add-item");
     if (addBtn) {
@@ -6439,21 +6439,30 @@
     );
   }
 
+  function renderPointsBadgeHTML(price, loyalty) {
+    if (!loyalty || !loyalty.enabled) return "";
+    var pts = Math.floor(price * loyalty.rate);
+    var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    return (
+      '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+      i18nVarsAttr({ emoji: loyalty.emoji, points: String(pts), unit: unit }) +
+      '">' +
+      attrEsc(loyalty.emoji) +
+      " Earn " +
+      pts +
+      " " +
+      attrEsc(unit) +
+      "</span>"
+    );
+  }
+
   function cardHTML(p, opts) {
     opts = opts || {};
     var loyalty = getLoyaltyConfig();
     var shownPrice = cardDisplayPrice(p);
     var defaultOpt = cardDefaultOption(p);
     var unavailable = !!p.comingSoon || isSoldOutProduct(p);
-    var pointsBadgeHTML = loyalty.enabled
-      ? '<span class="alt-points-badge">' +
-        attrEsc(loyalty.emoji) +
-        ' Earn <span class="pts-val">' +
-        Math.floor(shownPrice * loyalty.rate) +
-        "</span> " +
-        attrEsc(loyalty.name) +
-        "</span>"
-      : "";
+    var pointsBadgeHTML = renderPointsBadgeHTML(shownPrice, loyalty);
     var dispatchHTML = getDispatchBadgeHTML(p);
     var catLabel =
       {
@@ -6683,16 +6692,7 @@
       var foot = card.querySelector(".card-foot");
       if (foot) {
         var metaHtml =
-          getDispatchBadgeHTML(p) +
-          (loyalty.enabled
-            ? '<span class="alt-points-badge">' +
-              attrEsc(loyalty.emoji) +
-              ' Earn <span class="pts-val">' +
-              Math.floor(cardDisplayPrice(p) * loyalty.rate) +
-              "</span> " +
-              attrEsc(loyalty.name) +
-              "</span>"
-            : "");
+          getDispatchBadgeHTML(p) + renderPointsBadgeHTML(cardDisplayPrice(p), loyalty);
         var metaEl = foot.querySelector(".card-meta");
         if (metaHtml) {
           if (!metaEl) {

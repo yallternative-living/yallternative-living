@@ -5719,6 +5719,38 @@
       "verify": [
         "welcome.invalidLink"
       ]
+    },
+    {
+      "key": "tpl.earnPoints",
+      "text": "{emoji} Earn {points} {unit}",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.earnPoints"
+      ]
+    },
+    {
+      "key": "tpl.cartLoyaltyEarn",
+      "text": "{emoji} This order earns {points} {unit}",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartLoyaltyEarn"
+      ]
+    },
+    {
+      "key": "tpl.cartLoyaltyRate",
+      "text": "100 {unit} = $5 off code emailed automatically.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "tpl.cartLoyaltyRate"
+      ]
+    },
+    {
+      "key": "tpl.thankYouEarnedPoints",
+      "text": "{emoji} You earned {points} {unit} on this order",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "tpl.thankYouEarnedPoints"
+      ]
     }
   ]
 }

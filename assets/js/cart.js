@@ -2805,22 +2805,40 @@
       var earnedPts = Math.floor(Math.floor(netGoods) * loyalty.rate);
       if (earnedPts > 0) {
         var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+        var loyaltyLang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
+        var loyaltyLocAttr =
+          loyaltyLang && loyaltyLang !== "en"
+            ? ' data-yl-localized="' + escapeHtml(loyaltyLang) + '"'
+            : "";
+        var earnText = escapeHtml(
+          tr(
+            "tpl.cartLoyaltyEarn",
+            { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+            loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+          )
+        ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>");
+        var rateText = tr(
+          "tpl.cartLoyaltyRate",
+          { unit: loyalty.name },
+          "100 " + loyalty.name + " = $5 off code emailed automatically."
+        );
+        var checkBalText = tr("loyalty.checkBalance", null, "Check balance");
         loyaltyHTML =
-          '<div class="yl-cart-loyalty-card">' +
+          '<div class="yl-cart-loyalty-card"' +
+          loyaltyLocAttr +
+          ">" +
           '<div class="yl-cart-loyalty-earn">' +
           '<span class="yl-cart-loyalty-earn-text">' +
-          escapeHtml(loyalty.emoji) +
-          ' This order earns <strong id="yl-cart-earn-points">' +
-          earnedPts +
-          "</strong> " +
-          escapeHtml(ptsLabel) +
+          earnText +
           "</span>" +
           "</div>" +
           '<div class="yl-cart-loyalty-summary">' +
-          "<span>100 " +
-          escapeHtml(loyalty.name) +
-          " = $5 off code emailed automatically.</span> " +
-          '<a class="yl-cart-loyalty-link" href="/orders.html">Check balance</a>' +
+          "<span>" +
+          escapeHtml(rateText) +
+          "</span> " +
+          '<a class="yl-cart-loyalty-link" href="/orders.html">' +
+          escapeHtml(checkBalText) +
+          "</a>" +
           "</div>" +
           "</div>";
       }
