@@ -545,6 +545,277 @@ console.log("\n--- 7. journal.html card grid parity (build vs main.js) ---");
   }
 }
 
+// ============================================================================
+// 8. Hash Sync, Accessibility, Localization, and BreadcrumbList JSON-LD
+// ============================================================================
+console.log("\n--- 8. Hash Sync, A11y, i18n & BreadcrumbList ---");
+{
+  const makeJournalEngine = require("../assets/js/journal-engine.js");
+  const listeners = { window: {}, document: {} };
+  let activeLang = "en";
+  let translateTreeCalls = 0;
+  let focusedEl;
+
+  function makeInteractiveContainer() {
+    const container = {
+      _html: "",
+      _tags: [],
+      _clearBtn: null,
+      _backBtn: null,
+      _firstCardLink: null,
+      get innerHTML() {
+        return this._html;
+      },
+      set innerHTML(val) {
+        this._html = String(val);
+        this._tags = [];
+        const tagRe = /<button[^>]*class="[^"]*journal-tag[^"]*"[^>]*data-tag="([^"]+)"[^>]*>/g;
+        let m;
+        while ((m = tagRe.exec(this._html)) !== null) {
+          const tagVal = m[1];
+          const attrs = new Map([["data-tag", tagVal]]);
+          const clickHandlers = [];
+          this._tags.push({
+            getAttribute: (k) => attrs.get(k) || null,
+            setAttribute: (k, v) => attrs.set(k, String(v)),
+            addEventListener: (ev, fn) => {
+              if (ev === "click") clickHandlers.push(fn);
+            },
+            click: () =>
+              clickHandlers.forEach((fn) => fn({ preventDefault() {}, stopPropagation() {} })),
+            focus: () => {
+              focusedEl = { type: "tag", tag: tagVal };
+            }
+          });
+        }
+        this._clearBtn = this._html.includes('id="journalClearFilter"')
+          ? (() => {
+              const handlers = [];
+              return {
+                addEventListener: (ev, fn) => {
+                  if (ev === "click") handlers.push(fn);
+                },
+                click: () => handlers.forEach((fn) => fn({ preventDefault() {} }))
+              };
+            })()
+          : null;
+        this._backBtn = this._html.includes('id="journalBackBtn"')
+          ? (() => {
+              const handlers = [];
+              return {
+                addEventListener: (ev, fn) => {
+                  if (ev === "click") handlers.push(fn);
+                },
+                click: () => handlers.forEach((fn) => fn({ preventDefault() {} }))
+              };
+            })()
+          : null;
+        this._firstCardLink = this._html.includes('class="journal-card-link"')
+          ? {
+              focus: () => {
+                focusedEl = { type: "card-link" };
+              }
+            }
+          : null;
+      },
+      querySelectorAll: function (sel) {
+        if (sel === ".journal-tag") return this._tags;
+        return [];
+      },
+      querySelector: function (sel) {
+        if (sel === ".journal-card-link, .journal-tag") {
+          return this._firstCardLink || this._tags[0] || null;
+        }
+        const m = /^\.journal-tag\[data-tag="(.+)"\]$/.exec(sel || "");
+        if (m) {
+          return this._tags.find((t) => t.getAttribute("data-tag") === m[1]) || null;
+        }
+        return null;
+      }
+    };
+    return container;
+  }
+
+  const app = makeInteractiveContainer();
+  const prevWin = global.window;
+  const prevDoc = global.document;
+
+  const testLocation = {
+    pathname: "/journal.html",
+    search: "",
+    hash: "",
+    replace: () => {}
+  };
+  const pushStateCalls = [];
+  global.window = {
+    location: testLocation,
+    history: {
+      pushState: (_s, _t, url) => {
+        pushStateCalls.push(url);
+        const hashIdx = String(url).indexOf("#");
+        testLocation.hash = hashIdx === -1 ? "" : String(url).slice(hashIdx);
+      }
+    },
+    YL_JOURNAL: journalData,
+    YL_PRODUCTS: productsData,
+    YL_TRANSLATOR: {
+      getCurrentLanguage: () => activeLang,
+      translateTree: () => {
+        translateTreeCalls++;
+      }
+    },
+    addEventListener: (ev, fn) => {
+      listeners.window[ev] = listeners.window[ev] || [];
+      listeners.window[ev].push(fn);
+    }
+  };
+  global.document = {
+    addEventListener: (ev, fn) => {
+      listeners.document[ev] = listeners.document[ev] || [];
+      listeners.document[ev].push(fn);
+    }
+  };
+
+  const engine = makeJournalEngine({
+    byId: (id) => {
+      if (id === "journalApp") return app;
+      if (id === "journalClearFilter") return app._clearBtn;
+      if (id === "journalBackBtn") return app._backBtn;
+      return null;
+    },
+    attrEsc: (s) =>
+      String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;"),
+    rootAbsImage: (s) => (s && s.startsWith("/") ? s : "/" + s),
+    formatMoney: (n) => "$" + Number(n || 0),
+    renderMarkdown: (md) => "<p>" + md + "</p>",
+    wireReveal: () => {},
+    enableJournal: true
+  });
+
+  // Locale-aware formatPostDate
+  eq(engine.formatPostDate("2026-07-15", "en"), "July 15, 2026", "formatPostDate formats en-US");
+  assert(
+    /15 de julio de 2026/i.test(engine.formatPostDate("2026-07-15", "es")),
+    "formatPostDate formats Spanish locale dates"
+  );
+
+  // Init & tag click writes #tag= and sets aria-pressed="true"
+  engine.initJournalEngine();
+  assert(app._tags.length > 0, "initial journal list renders clickable tags");
+  const firstTagBtn = app._tags.find((t) => t.getAttribute("data-tag") === "Botanical Care");
+  assert(!!firstTagBtn, "found Botanical Care tag button");
+  firstTagBtn.click();
+  eq(testLocation.hash, "#tag=Botanical%20Care", "clicking tag writes encoded #tag= hash");
+  assert(
+    app.innerHTML.includes('data-i18n-tpl="tpl.journalTaggedWith"'),
+    "active filter banner carries data-i18n-tpl=tpl.journalTaggedWith"
+  );
+  assert(
+    app._tags
+      .filter((t) => t.getAttribute("data-tag") === "Botanical Care")
+      .every((t) => t.getAttribute("aria-pressed") === "true"),
+    "active tag buttons carry aria-pressed=true"
+  );
+  assert(
+    app._tags
+      .filter((t) => t.getAttribute("data-tag") !== "Botanical Care")
+      .every((t) => t.getAttribute("aria-pressed") === "false"),
+    "inactive tag buttons carry aria-pressed=false"
+  );
+
+  // Clear filter clears hash and restores focus safely
+  focusedEl = null;
+  app._clearBtn.click();
+  eq(testLocation.hash, "", "clicking #journalClearFilter clears URL hash");
+  assert(focusedEl !== null, "clearing filter restores focus safely");
+  assert(!app.innerHTML.includes("journalClearFilter"), "clear filter removes banner");
+
+  // Browser back / hashchange without #tag= resets filter
+  testLocation.hash = "#tag=Apothecary";
+  (listeners.window.hashchange || []).forEach((fn) => fn());
+  assert(app.innerHTML.includes("Apothecary"), "hashchange to #tag=Apothecary filters list");
+  testLocation.hash = "";
+  (listeners.window.hashchange || []).forEach((fn) => fn());
+  assert(!app.innerHTML.includes("journalClearFilter"), "hashchange to empty hash resets filter");
+
+  // Switching language re-renders dates in Spanish and triggers translateTree
+  activeLang = "es";
+  translateTreeCalls = 0;
+  (listeners.document["yl-language-changed"] || []).forEach((fn) => fn());
+  assert(
+    /15 de julio de 2026/i.test(app.innerHTML),
+    "yl-language-changed re-renders localized Spanish dates"
+  );
+  assert(translateTreeCalls > 0, "yl-language-changed translates re-rendered journalApp");
+
+  // Fallback detail view renders semantic <button type="button" id="journalBackBtn">
+  // and detail tag clicks write #tag=<encoded-tag>
+  const fallbackEngine = makeJournalEngine({
+    byId: (id) => {
+      if (id === "journalApp") return app;
+      if (id === "journalClearFilter") return app._clearBtn;
+      if (id === "journalBackBtn") return app._backBtn;
+      return null;
+    },
+    attrEsc: (s) =>
+      String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;"),
+    rootAbsImage: (s) => (s && s.startsWith("/") ? s : "/" + s),
+    formatMoney: (n) => "$" + Number(n || 0),
+    renderMarkdown: (md) => "<p>" + md + "</p>",
+    wireReveal: () => {},
+    enableJournal: false
+  });
+  activeLang = "en";
+  testLocation.hash = "#post-" + journalData.posts[0].id;
+  fallbackEngine.initJournalEngine();
+  assert(
+    app.innerHTML.includes('<button type="button" class="back-link reveal" id="journalBackBtn">'),
+    "fallback detail view renders #journalBackBtn as a semantic <button type=button>"
+  );
+  const detailTag = app._tags[0];
+  const expectedTagHash = "#tag=" + encodeURIComponent(detailTag.getAttribute("data-tag"));
+  detailTag.click();
+  eq(testLocation.hash, expectedTagHash, "detail tag click writes #tag=<encoded-tag>");
+
+  // BreadcrumbList JSON-LD on journal.html
+  const ldBlocks = (
+    journalHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || []
+  ).map((b) =>
+    JSON.parse(
+      b
+        .replace(/^<script[^>]*>/, "")
+        .replace(/<\/script>$/, "")
+        .trim()
+    )
+  );
+  assert(
+    ldBlocks.some((b) => b["@type"] === "Blog"),
+    "journal.html includes Blog JSON-LD"
+  );
+  const crumbBlock = ldBlocks.find((b) => b["@type"] === "BreadcrumbList");
+  assert(
+    !!crumbBlock &&
+      Array.isArray(crumbBlock.itemListElement) &&
+      crumbBlock.itemListElement.length === 2 &&
+      crumbBlock.itemListElement[0].name === "Home" &&
+      crumbBlock.itemListElement[1].item === "https://yallternativeliving.com/journal.html",
+    "journal.html includes valid BreadcrumbList JSON-LD (Home to Root & Ritual)"
+  );
+
+  global.window = prevWin;
+  global.document = prevDoc;
+}
+
 console.log("\n==================================================");
 if (failed > 0) {
   console.error(`Journal Engine Tests: ${passed} passed, ${failed} failed.`);

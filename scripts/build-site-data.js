@@ -6583,11 +6583,21 @@ function buildSiteData() {
     const reLd = /(<!--YL:journal\.jsonLd-->)[\s\S]*?(<!--\/YL:journal\.jsonLd-->)/;
     if (reLd.test(updated)) {
       const ld = journalPublished ? generateJournalJsonLd(journal, DOMAIN, PRODUCTS_BY_ID) : null;
-      const ldTag = ld
-        ? '<script type="application/ld+json">\n' +
-          escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+      const crumbLd = generateJournalIndexBreadcrumbJsonLd(journal, DOMAIN);
+      const blocks = [];
+      if (ld) {
+        blocks.push(
+          '<script type="application/ld+json">\n' +
+            escapeJsonForScript(JSON.stringify(ld, null, 2)) +
+            "\n</script>"
+        );
+      }
+      blocks.push(
+        '<script type="application/ld+json">\n' +
+          escapeJsonForScript(JSON.stringify(crumbLd, null, 2)) +
           "\n</script>"
-        : "";
+      );
+      const ldTag = blocks.join("\n");
       updated = updated.replace(reLd, function (m, p1, p2) {
         return p1 + ldTag + p2;
       });
@@ -10771,7 +10781,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     '      <ul class="nav-links" id="navLinks">\n' +
     '        <li><a href="/index.html">Home</a></li>\n' +
     '        <li><a href="/shop.html"' +
-    (active === "shop" ? ' class="active"' : "") +
+    (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
     '        <li><a href="/events.html">Events</a></li>\n' +
     '        <li><a href="/about.html">Our Story</a></li>\n' +
@@ -10782,7 +10792,7 @@ function renderSiteHeaderHtml(manifest, opts) {
        of this header. */
     (o.enableJournal
       ? '        <li><a href="/journal.html"' +
-        (active === "journal" ? ' class="active"' : "") +
+        (active === "journal" ? ' class="active" aria-current="page"' : "") +
         ">Journal</a></li>\n"
       : "") +
     "      </ul>\n" +
@@ -11691,6 +11701,19 @@ function renderJournalTagButtonsHtml(tags) {
   );
 }
 
+function renderJournalReadingTimeSpanHtml(raw) {
+  const text = String(raw || "");
+  const m = /^(\d+)\s+min\s+read$/i.exec(text.trim());
+  if (!m) return escapeHtml(text);
+  return (
+    '<span data-i18n-tpl="tpl.journalReadTime" data-i18n-vars="' +
+    i18nVarsAttr({ mins: Number(m[1]) }) +
+    '">' +
+    escapeHtml(text) +
+    "</span>"
+  );
+}
+
 /* One card. The photo is decorative next to the headline (alt=""), and the
    headline's link is stretched over the whole card in CSS
    (.journal-card-link::after), so the photo and the title are one link with
@@ -11717,18 +11740,23 @@ function renderJournalCardHtml(post, index) {
       ' decoding="async">' +
       "</picture></div>";
   }
+  const formattedDate = formatJournalDate(post.date);
   return (
     '<article class="card journal-card reveal">' +
     media +
     '<div class="card-body">' +
     '<div class="journal-card-meta">' +
-    '<span class="card-cat">Published ' +
-    escapeHtml(formatJournalDate(post.date)) +
+    '<span class="card-cat" data-post-date="' +
+    escapeHtml(String(post.date || "")) +
+    '" data-i18n-tpl="tpl.journalPublished" data-i18n-vars="' +
+    i18nVarsAttr({ date: formattedDate }) +
+    '">Published ' +
+    escapeHtml(formattedDate) +
     "</span>" +
     '<span class="journal-reading-time">' +
     JOURNAL_CLOCK_ICON_SVG +
     " " +
-    escapeHtml(journalReadingTime(post)) +
+    renderJournalReadingTimeSpanHtml(journalReadingTime(post)) +
     "</span>" +
     "</div>" +
     '<h3><a class="journal-card-link" href="' +
@@ -11840,6 +11868,23 @@ function generateJournalPostJsonLd(post, domainUrl, productsById) {
     { "@context": "https://schema.org" },
     journalPostingNode(post, dom, productsById)
   );
+}
+
+function generateJournalIndexBreadcrumbJsonLd(journalData, domainUrl) {
+  const dom = (domainUrl || SITE_ORIGIN).replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: dom + "/" },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: (journalData && journalData.title) || "Root & Ritual",
+        item: dom + "/journal.html"
+      }
+    ]
+  };
 }
 
 function generateJournalBreadcrumbJsonLd(post, journalData, domainUrl) {
@@ -12255,7 +12300,11 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     escapeHtml(rawTitle) +
     "</h1>\n" +
     '        <div class="meta">\n' +
-    '          <span class="journal-detail-date">Published on <time datetime="' +
+    '          <span class="journal-detail-date" data-post-date="' +
+    escapeHtml(dateIso) +
+    '" data-i18n-tpl="tpl.journalPublishedOn" data-i18n-vars="' +
+    i18nVarsAttr({ date: formatJournalDate(post.date) }) +
+    '">Published on <time datetime="' +
     escapeHtml(dateIso) +
     '">' +
     escapeHtml(formatJournalDate(post.date)) +
@@ -12264,7 +12313,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '          <span class="journal-reading-time">' +
     clockSvg +
     " " +
-    escapeHtml(readTime) +
+    renderJournalReadingTimeSpanHtml(readTime) +
     "</span>\n" +
     "        </div>\n" +
     (tagsHtml ? '        <div class="journal-detail-tags">' + tagsHtml + "</div>\n" : "") +

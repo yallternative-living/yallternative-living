@@ -784,6 +784,60 @@
       "note": "the journal page's coming-soon placeholder, shown while the journal feature flag is off or has no posts"
     },
     {
+      "key": "journal.comingSoonTitle",
+      "text": "Journal Coming Soon",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "Journal Coming Soon"
+      ],
+      "note": "heading for the journal page's coming-soon placeholder"
+    },
+    {
+      "key": "journal.clearFilter",
+      "text": "Clear Filter ✕",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "Clear Filter ✕"
+      ],
+      "note": "button to clear active tag filter in the journal filter banner"
+    },
+    {
+      "key": "tpl.journalPublished",
+      "text": "Published {date}",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "tpl.journalPublished"
+      ],
+      "note": "journal card publication date template"
+    },
+    {
+      "key": "tpl.journalPublishedOn",
+      "text": "Published on {date}",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "tpl.journalPublishedOn"
+      ],
+      "note": "journal detail and static article publication date template"
+    },
+    {
+      "key": "tpl.journalReadTime",
+      "text": "{mins} min read",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "tpl.journalReadTime"
+      ],
+      "note": "journal card and article reading time template"
+    },
+    {
+      "key": "tpl.journalTaggedWith",
+      "text": "Showing articles tagged with: {tag}",
+      "source": "assets/js/journal-engine.js",
+      "verify": [
+        "tpl.journalTaggedWith"
+      ],
+      "note": "journal active tag filter banner template"
+    },
+    {
       "key": "tpl.addGiftCard",
       "text": "Add {amount} Gift Card to Cart",
       "source": "assets/js/gift-card.js",

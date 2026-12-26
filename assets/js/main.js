@@ -11411,6 +11411,31 @@
     });
   })();
   if (journalEngine.initJournalEngine) journalEngine.initJournalEngine();
+  if (!byId("journalApp") && typeof document !== "undefined" && document.querySelectorAll) {
+    var syncStaticJournalDates = function () {
+      var nodes = document.querySelectorAll("[data-post-date]");
+      if (!nodes.length) return;
+      var tx = typeof window !== "undefined" ? window.YL_TRANSLATOR : null;
+      var lang = tx && typeof tx.getCurrentLanguage === "function" ? tx.getCurrentLanguage() : "en";
+      var loc = lang === "es" ? "es" : "en-US";
+      nodes.forEach(function (el) {
+        var iso = el.getAttribute("data-post-date");
+        if (!iso) return;
+        var d = new Date(iso + (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? "T00:00:00Z" : ""));
+        if (isNaN(d.getTime())) return;
+        var fmt = d.toLocaleDateString(loc, {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+          timeZone: "UTC"
+        });
+        el.setAttribute("data-i18n-vars", JSON.stringify({ date: fmt }));
+        if (tx && typeof tx.translateNode === "function") tx.translateNode(el, lang);
+      });
+    };
+    syncStaticJournalDates();
+    document.addEventListener("yl-language-changed", syncStaticJournalDates);
+  }
 
   /* ---------- Speculation Rules (instant navigations) ----------
      Browser-level speculative prerender/prefetch based on user intent.
