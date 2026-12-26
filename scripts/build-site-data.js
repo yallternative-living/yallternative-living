@@ -5163,8 +5163,12 @@ function buildSiteData() {
             ? '              <p class="event-desc">' + escapeHtml(note) + "</p>\n"
             : "";
           return (
-            '          <article class="card event-card ' +
+            '          <div class="card event-card ' +
             activeClass +
+            '" role="group" aria-roledescription="slide" aria-label="' +
+            (index + 1) +
+            " of " +
+            displayPast.length +
             '">\n' +
             '            <div class="card-body">\n' +
             cardCat +
@@ -5184,11 +5188,11 @@ function buildSiteData() {
             venueAddressHtml +
             cardNote +
             "            </div>\n" +
-            "          </article>"
+            "          </div>"
           );
         })
         .join("\n") +
-      "\n        </div>";
+      '\n        </div>\n        <div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>';
   } else {
     pastEventsHtml =
       '        <p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
