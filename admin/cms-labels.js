@@ -839,7 +839,8 @@
   /**
    * Classify the active Sveltia CMS hash route so `admin.css` can keep the
    * floating `.fulfillment-link` visible on the login screen and top-level
-   * sections list while hiding it inside entry editors and mobile item lists.
+   * sections list while hiding it inside entry editors, secondary tab-bar
+   * screens, and mobile item lists.
    *
    * - `"home"`: login screen or top-level Contents/Sections view (`""`, `"#"`,
    *   `"#/"`, `"#/collections"`). Safe on both desktop and mobile.
@@ -848,9 +849,14 @@
    *   left sidebar stays open with empty space at the bottom-left; on mobile
    *   the item list fills the viewport so CSS hides the pill.
    * - `"editor"`: any entry editor (`#/collections/.../entries/...`,
-   *   `#/collections/.../new`) or secondary full-screen page (`#/assets`,
-   *   `#/workflow`, `#/search`, etc.). Hidden on both desktop and mobile so it
-   *   never covers form fields or list rows.
+   *   `#/collections/.../new`). Sveltia hides the mobile bottom navigation bar
+   *   here, so Help and Publish Now dock to compact bottom-edge controls and
+   *   `.fulfillment-link` stays hidden on both desktop and mobile.
+   * - `"tab-bar"`: secondary top-level Sveltia CMS routes (`#/assets`,
+   *   `#/assets/...`, `#/menu`, `#/search`, `#/settings`, `#/workflow`, and
+   *   non-editor fallback hashes) where the 56px mobile bottom navigation bar
+   *   remains visible. `.fulfillment-link` stays hidden while Help, Publish
+   *   Now, and banner stacks clear the bottom tab bar on mobile.
    */
   function resolveCmsViewState(hash) {
     var h = typeof hash === "string" ? hash.trim() : "";
@@ -860,7 +866,10 @@
     if (/^#\/collections\/[\w-]+\/?$/.test(h)) {
       return "collection-list";
     }
-    return "editor";
+    if (isEntryEditorRoute(h)) {
+      return "editor";
+    }
+    return "tab-bar";
   }
 
   function syncFulfillmentLink() {

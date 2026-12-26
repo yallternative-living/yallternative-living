@@ -151,9 +151,10 @@ html[data-theme="light"] .fulfillment-link {
   display: none !important;
 }
 
-/* Hide the floating shortcut inside entry editors (where the sidebar is hidden
-   and form inputs span the left edge) so it never covers fields or help text. */
-.fulfillment-link[data-cms-view="editor"] {
+/* Hide the floating shortcut inside entry editors and secondary tab-bar screens
+   so it never covers form fields, asset grids, or list rows. */
+.fulfillment-link[data-cms-view="editor"],
+.fulfillment-link[data-cms-view="tab-bar"] {
   display: none !important;
 }
 
@@ -1747,6 +1748,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .admin-help-link[data-cms-view="collection-list"],
+  .admin-help-link[data-cms-view="tab-bar"],
   body:has(#publish-now-control[data-cms-view="workflow"]) .admin-help-link {
     bottom: 64px;
     left: 12px;
@@ -1773,6 +1775,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .publish-now-control[data-cms-view="collection-list"],
+  .publish-now-control[data-cms-view="tab-bar"],
   .publish-now-control[data-cms-view="workflow"] {
     max-width: calc(100vw - 88px);
   }
@@ -1807,6 +1810,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .cms-banner-stack[data-cms-view="collection-list"],
+  .cms-banner-stack[data-cms-view="tab-bar"],
   .cms-banner-stack[data-cms-view="workflow"] {
     bottom: 104px;
   }
@@ -1820,6 +1824,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="collection-list"],
+  body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="tab-bar"],
   body:has(#publish-now-control:not([hidden])) .cms-banner-stack[data-cms-view="workflow"] {
     bottom: 114px;
   }
@@ -1835,6 +1840,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
     .cms-banner-stack[data-cms-view="collection-list"],
+  body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
+    .cms-banner-stack[data-cms-view="tab-bar"],
   body:has(#publish-now-control:not([hidden])):has(#publish-now-status:not([hidden]))
     .cms-banner-stack[data-cms-view="workflow"] {
     bottom: 196px;

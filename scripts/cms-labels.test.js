@@ -515,10 +515,30 @@ assert.strictEqual(
   "Singleton editor route must resolve to 'editor'"
 );
 assert.strictEqual(
-  resolveCmsViewState("#/assets"),
+  resolveCmsViewState("#/collections/products/entries/cleansing-spray?tab=preview"),
   "editor",
-  "Secondary full-screen routes must resolve to 'editor'"
+  "Product entry editor route with query string must resolve to 'editor'"
 );
+for (const tabBarHash of [
+  "#/assets",
+  "#/assets/",
+  "#/assets/photos",
+  "#/assets/photos/",
+  "#/assets?q=salve",
+  "#/menu",
+  "#/menu/",
+  "#/search",
+  "#/search?q=salve",
+  "#/settings",
+  "#/settings/",
+  "#/unknown-route"
+]) {
+  assert.strictEqual(
+    resolveCmsViewState(tabBarHash),
+    "tab-bar",
+    `Top-level tab-bar or fallback route '${tabBarHash}' must resolve to 'tab-bar'`
+  );
+}
 
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
 const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
@@ -873,8 +893,15 @@ assert.deepStrictEqual(
 }
 
 assert(
-  adminCss.includes('.fulfillment-link[data-cms-view="editor"]'),
-  "admin/admin.css must hide .fulfillment-link inside entry editors"
+  adminCss.includes('.fulfillment-link[data-cms-view="editor"]') &&
+    adminCss.includes('.fulfillment-link[data-cms-view="tab-bar"]'),
+  "admin/admin.css must hide .fulfillment-link inside entry editors and tab-bar routes"
+);
+assert(
+  adminCss.includes('.admin-help-link[data-cms-view="tab-bar"]') &&
+    adminCss.includes('.publish-now-control[data-cms-view="tab-bar"]') &&
+    adminCss.includes('.cms-banner-stack[data-cms-view="tab-bar"]'),
+  "admin/admin.css must apply mobile tab-bar clearance rules to .admin-help-link, .publish-now-control, and .cms-banner-stack"
 );
 assert(
   adminCss.includes('.fulfillment-link[data-cms-view="collection-list"]'),
@@ -915,6 +942,7 @@ assert.strictEqual(
   const savedLocation = global.location;
   try {
     const linkEl = makeAttrEl();
+    const helpEl = makeAttrEl();
     const publishEl = makeAttrEl();
     const bannerEl = makeAttrEl();
     let includeBanner = true;
@@ -922,6 +950,7 @@ assert.strictEqual(
     global.document = {
       querySelector: (sel) => {
         if (sel === ".fulfillment-link") return linkEl;
+        if (sel === ".admin-help-link") return helpEl;
         if (sel === ".cms-banner-stack") return includeBanner ? bannerEl : null;
         return null;
       },
@@ -930,17 +959,60 @@ assert.strictEqual(
     global.location = { hash: "" };
 
     const cases = [
-      { hash: "", link: "home", publish: "home", banner: "home" },
+      { hash: "", link: "home", help: "home", publish: "home", banner: "home" },
       {
         hash: "#/collections/products",
         link: "collection-list",
+        help: "collection-list",
         publish: "collection-list",
         banner: "collection-list"
       },
-      { hash: "#/workflow", link: "editor", publish: "workflow", banner: "workflow" },
+      {
+        hash: "#/workflow",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "workflow",
+        banner: "workflow"
+      },
+      {
+        hash: "#/assets",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/assets/photos",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/menu",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/search?q=salve",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
+      {
+        hash: "#/settings",
+        link: "tab-bar",
+        help: "tab-bar",
+        publish: "tab-bar",
+        banner: "tab-bar"
+      },
       {
         hash: "#/collections/products/entries/sleep-salve",
         link: "editor",
+        help: "editor",
         publish: "editor",
         banner: "editor"
       }
@@ -953,6 +1025,11 @@ assert.strictEqual(
         linkEl.getAttribute("data-cms-view"),
         tc.link,
         `syncFulfillmentLink(${tc.hash}) must set .fulfillment-link data-cms-view='${tc.link}'`
+      );
+      assert.strictEqual(
+        helpEl.getAttribute("data-cms-view"),
+        tc.help,
+        `syncFulfillmentLink(${tc.hash}) must set .admin-help-link data-cms-view='${tc.help}'`
       );
       assert.strictEqual(
         publishEl.getAttribute("data-cms-view"),
@@ -1489,6 +1566,20 @@ assert.strictEqual(
   "editor",
   "Entry editors must resolve to 'editor' so Publish Now switches to the compact editor bar"
 );
+for (const tabBarHash of [
+  "#/assets",
+  "#/assets/photos",
+  "#/menu",
+  "#/search",
+  "#/search?q=salve",
+  "#/settings"
+]) {
+  assert.strictEqual(
+    resolvePublishNowViewState(tabBarHash),
+    "tab-bar",
+    `Tab-bar route '${tabBarHash}' must resolve to 'tab-bar' in resolvePublishNowViewState`
+  );
+}
 
 {
   const attrs1 = {};
