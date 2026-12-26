@@ -354,165 +354,161 @@
          checks the same thing again so a partial or unexpected payload can
          never put a "verified" total on screen for money that was not
          taken. */
-      if (typeof fetch !== "function") {
-        showUnconfirmed(true);
-      } else {
-        /* One failed request used to be the verdict: a 500, a 429 or a
+      /* One failed request used to be the verdict: a 500, a 429 or a
            dropped connection right after the redirect told someone who had
            just paid "Not confirmed yet" and left their cart full, one tap
            from buying it all again. The service being busy or unreachable is
            retried; an answer about the session (any other 4xx, or a body
            that says it is not paid) is not. */
-        var RETRY_DELAYS_MS = [1500, 4000, 8000];
-        var askAgain = function (attempt) {
-          if (attempt >= RETRY_DELAYS_MS.length || typeof window.setTimeout !== "function") {
-            return false;
-          }
-          window.setTimeout(function () {
-            askForSummary(attempt + 1);
-          }, RETRY_DELAYS_MS[attempt]);
-          return true;
-        };
-        var askForSummary = function (attempt) {
-          /* An answer that never comes is a failure too: without this the
+      var RETRY_DELAYS_MS = [1500, 4000, 8000];
+      var askAgain = function (attempt) {
+        if (attempt >= RETRY_DELAYS_MS.length || typeof window.setTimeout !== "function") {
+          return false;
+        }
+        window.setTimeout(function () {
+          askForSummary(attempt + 1);
+        }, RETRY_DELAYS_MS[attempt]);
+        return true;
+      };
+      var askForSummary = function (attempt) {
+        /* An answer that never comes is a failure too: without this the
              page said "One moment" for as long as it was open. */
-          var limit =
-            typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-              ? AbortSignal.timeout(10000)
-              : undefined;
-          fetch("/api/order-summary", {
-            method: "POST",
-            signal: limit,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sessionId: sessionId })
+        var limit =
+          typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(10000)
+            : undefined;
+        fetch("/api/order-summary", {
+          method: "POST",
+          signal: limit,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sessionId })
+        })
+          .then(function (res) {
+            if (res.ok) return res.json();
+            if (res.status === 429 || res.status >= 500) {
+              var busy = new Error("order-summary busy");
+              busy.retryable = true;
+              throw busy;
+            }
+            return null;
           })
-            .then(function (res) {
-              if (res.ok) return res.json();
-              if (res.status === 429 || res.status >= 500) {
-                var busy = new Error("order-summary busy");
-                busy.retryable = true;
-                throw busy;
-              }
-              return null;
-            })
-            .then(function (summary) {
-              if (!summary || summary.found !== true) return showUnconfirmed();
-              var paid =
-                summary.paymentStatus === "paid" || summary.paymentStatus === "no_payment_required";
-              if (!paid || summary.status !== "complete") return showUnconfirmed();
-              if (typeof summary.amountTotalCents !== "number") return showUnconfirmed();
-              if (!isFinite(summary.amountTotalCents) || summary.amountTotalCents < 0) {
-                return showUnconfirmed();
-              }
+          .then(function (summary) {
+            if (!summary || summary.found !== true) return showUnconfirmed();
+            var paid =
+              summary.paymentStatus === "paid" || summary.paymentStatus === "no_payment_required";
+            if (!paid || summary.status !== "complete") return showUnconfirmed();
+            if (typeof summary.amountTotalCents !== "number") return showUnconfirmed();
+            if (!isFinite(summary.amountTotalCents) || summary.amountTotalCents < 0) {
+              return showUnconfirmed();
+            }
 
-              if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed \u00b7 Receipt Issued";
-              if (badgeText) badgeText.textContent = "Payment Received";
-              if (cardEl) cardEl.classList.remove("is-pending");
-              if (securePillEl) securePillEl.hidden = false;
-              if (timelineEl) timelineEl.hidden = false;
-              if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Payment confirmed";
-              if (retryWrap) {
-                /* Confirmed after "Check again": the button goes, and the
+            if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed \u00b7 Receipt Issued";
+            if (badgeText) badgeText.textContent = "Payment Received";
+            if (cardEl) cardEl.classList.remove("is-pending");
+            if (securePillEl) securePillEl.hidden = false;
+            if (timelineEl) timelineEl.hidden = false;
+            if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Payment confirmed";
+            if (retryWrap) {
+              /* Confirmed after "Check again": the button goes, and the
                    focus it held goes to the heading rather than to <body>. */
-                var heldFocus =
-                  typeof retryWrap.contains === "function" &&
-                  retryWrap.contains(document.activeElement);
-                retryWrap.hidden = true;
-                var heading = document.getElementById("thankYouTitle");
-                if (heldFocus && heading && typeof heading.focus === "function") {
-                  heading.setAttribute("tabindex", "-1");
-                  heading.focus();
-                }
+              var heldFocus =
+                typeof retryWrap.contains === "function" &&
+                retryWrap.contains(document.activeElement);
+              retryWrap.hidden = true;
+              var heading = document.getElementById("thankYouTitle");
+              if (heldFocus && heading && typeof heading.focus === "function") {
+                heading.setAttribute("tabindex", "-1");
+                heading.focus();
               }
-              /* An older Worker sends no `fulfillment`; that reads as a
+            }
+            /* An older Worker sends no `fulfillment`; that reads as a
                  parcel, which is what the page always assumed. */
-              var kind =
-                summary.fulfillment === "pickup" || summary.fulfillment === "digital"
-                  ? summary.fulfillment
-                  : "ship";
-              var covered = summary.amountTotalCents === 0;
-              showTimelineFor(kind);
-              var reviewPrompt = document.getElementById("post-purchase-review");
-              if (reviewPrompt && kind !== "ship") {
-                // "Once Your Box Arrives": neither of these has a box.
-                if (kind === "digital") reviewPrompt.hidden = true;
-                else if (typeof reviewPrompt.querySelector === "function") {
-                  var promptTitle = reviewPrompt.querySelector("h2");
-                  if (promptTitle) promptTitle.textContent = "Once You Get It Home";
-                }
+            var kind =
+              summary.fulfillment === "pickup" || summary.fulfillment === "digital"
+                ? summary.fulfillment
+                : "ship";
+            var covered = summary.amountTotalCents === 0;
+            showTimelineFor(kind);
+            var reviewPrompt = document.getElementById("post-purchase-review");
+            if (reviewPrompt && kind !== "ship") {
+              // "Once Your Box Arrives": neither of these has a box.
+              if (kind === "digital") reviewPrompt.hidden = true;
+              else if (typeof reviewPrompt.querySelector === "function") {
+                var promptTitle = reviewPrompt.querySelector("h2");
+                if (promptTitle) promptTitle.textContent = "Once You Get It Home";
               }
-              if (dateEl && Number(summary.createdAt) > 0) {
-                dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
-              }
-              if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered);
-              confirmOrder();
-              if (amountDisplay) {
-                amountDisplay.textContent = money(summary.amountTotalCents / 100);
-              }
-              if (amountGroup) amountGroup.hidden = false;
+            }
+            if (dateEl && Number(summary.createdAt) > 0) {
+              dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
+            }
+            if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered);
+            confirmOrder();
+            if (amountDisplay) {
+              amountDisplay.textContent = money(summary.amountTotalCents / 100);
+            }
+            if (amountGroup) amountGroup.hidden = false;
 
-              /* Nothing charged (a gift card covered it all): Stripe sends no
+            /* Nothing charged (a gift card covered it all): Stripe sends no
                  receipt for $0, and there was no payment to secure. The order
                  reference comes in our own email (stripe-webhook.js). It used
                  to promise a Stripe receipt that never came (2026-12 audit). */
-              if (summary.amountTotalCents === 0) {
-                if (badgeText) badgeText.textContent = "Order Confirmed";
-                if (securePillEl) securePillEl.hidden = true;
-                if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Covered in full";
-                if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed";
-              }
+            if (summary.amountTotalCents === 0) {
+              if (badgeText) badgeText.textContent = "Order Confirmed";
+              if (securePillEl) securePillEl.hidden = true;
+              if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Covered in full";
+              if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed";
+            }
 
-              /* Stripe folds a redeemed gift card into the same discount
+            /* Stripe folds a redeemed gift card into the same discount
                  figure as a promo code (the Worker applies gift cards as a
                  single-use coupon), so split the two and name each honestly:
                  a shopper who paid with a gift card did not use a "coupon". */
-              var discountCents = Number(summary.amountDiscountCents) || 0;
-              var giftCents = Number(summary.giftCardAppliedCents) || 0;
-              if (giftCents > discountCents) giftCents = discountCents;
-              var promoCents = discountCents - giftCents;
+            var discountCents = Number(summary.amountDiscountCents) || 0;
+            var giftCents = Number(summary.giftCardAppliedCents) || 0;
+            if (giftCents > discountCents) giftCents = discountCents;
+            var promoCents = discountCents - giftCents;
 
-              /* Words and amount are two text nodes: the translator matches
+            /* Words and amount are two text nodes: the translator matches
                  whole nodes, and no phrase holds every amount. */
-              function note(id, words, amount) {
-                if (!amountGroup) return;
-                var el = document.getElementById(id);
-                if (!el) {
-                  el = document.createElement("span");
-                  el.id = id;
-                  el.className = "receipt-discount-note";
-                  amountGroup.appendChild(el);
-                }
-                el.textContent = words;
-                if (typeof document.createTextNode === "function" && el.appendChild) {
-                  el.appendChild(document.createTextNode(amount));
-                } else el.textContent = words + amount;
-                el.hidden = false;
+            function note(id, words, amount) {
+              if (!amountGroup) return;
+              var el = document.getElementById(id);
+              if (!el) {
+                el = document.createElement("span");
+                el.id = id;
+                el.className = "receipt-discount-note";
+                amountGroup.appendChild(el);
               }
-              if (giftCents > 0) {
-                note("thankYouGiftCardNote", "Gift card applied: -", money(giftCents / 100));
-              }
-              if (promoCents > 0) {
-                note("thankYouDiscountNote", "Promo code applied: -", money(promoCents / 100));
-              }
-            })
-            .catch(function () {
-              /* A rejected fetch (offline, dropped connection) or a busy
+              el.textContent = words;
+              if (typeof document.createTextNode === "function" && el.appendChild) {
+                el.appendChild(document.createTextNode(amount));
+              } else el.textContent = words + amount;
+              el.hidden = false;
+            }
+            if (giftCents > 0) {
+              note("thankYouGiftCardNote", "Gift card applied: -", money(giftCents / 100));
+            }
+            if (promoCents > 0) {
+              note("thankYouDiscountNote", "Promo code applied: -", money(promoCents / 100));
+            }
+          })
+          .catch(function () {
+            /* A rejected fetch (offline, dropped connection) or a busy
                  service. The card stays on "Confirming payment..." while
                  another attempt is scheduled. One that timed out has used up
                  its patience: it gets one more try, not three. */
-              var timedOut = !!limit && limit.aborted;
-              if (!askAgain(timedOut ? attempt + 2 : attempt)) showUnconfirmed(true);
-            });
-        };
-        retryOrderSummary = function () {
-          showPending();
-          askForSummary(0);
-        };
-        try {
-          askForSummary(0);
-        } catch {
-          /* Fallback remains the initial URL amount hint */
-        }
+            var timedOut = !!limit && limit.aborted;
+            if (!askAgain(timedOut ? attempt + 2 : attempt)) showUnconfirmed(true);
+          });
+      };
+      retryOrderSummary = function () {
+        showPending();
+        askForSummary(0);
+      };
+      try {
+        askForSummary(0);
+      } catch {
+        /* Fallback remains the initial URL amount hint */
       }
 
       // Copy reference button
@@ -646,7 +642,7 @@
     /* A URL we cannot parse is not worth breaking the page over. */
   }
 
-  if (!form || typeof fetch !== "function") return;
+  if (!form) return;
 
   /* From here the form is handled in script, so its messages are ours. With
      native validation left on, typing "0614" got the browser's own bubble
