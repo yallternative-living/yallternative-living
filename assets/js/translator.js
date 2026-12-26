@@ -1488,7 +1488,7 @@
     try {
       if (typeof navigator !== "undefined" && navigator) {
         if (navigator.languages && navigator.languages.length) {
-          tags = Array.prototype.slice.call(navigator.languages);
+          tags = Array.from(navigator.languages);
         } else if (navigator.language) {
           tags = [navigator.language];
         }

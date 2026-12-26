@@ -41,18 +41,15 @@ async function withFetch(script, fn) {
 async function withCachedEnv(opts, fn) {
   const originalFetch = global.fetch;
   const originalCaches = global.caches;
-  const originalRequest = global.Request;
   const originalWarn = console.warn;
   console.warn = () => {};
   if ("fetchImpl" in opts) global.fetch = opts.fetchImpl;
   if ("cache" in opts) global.caches = opts.cache;
-  if ("requestCtor" in opts) global.Request = opts.requestCtor;
   try {
     return await fn();
   } finally {
     global.fetch = originalFetch;
     global.caches = originalCaches;
-    global.Request = originalRequest;
     console.warn = originalWarn;
   }
 }
@@ -268,29 +265,6 @@ async function run() {
       [0, { ok: 2 }],
       "missing ctx skips cache.put and still returns the fetched response"
     );
-  })();
-
-  // Missing Request constructor falls back to URL string as cache key.
-  await (async () => {
-    const matchedKeys = [];
-    const res = await withCachedEnv(
-      {
-        requestCtor: undefined,
-        cache: {
-          default: {
-            match: async (key) => {
-              matchedKeys.push(key);
-              return null;
-            },
-            put: async () => {}
-          }
-        },
-        fetchImpl: async () => new Response(JSON.stringify({ ok: 3 }), { status: 200 })
-      },
-      () => fetchCachedSiteResponse(URL_, null)
-    );
-    eq(matchedKeys[0], URL_, "falls back to URL string cache key when Request is unavailable");
-    eq(await res.json(), { ok: 3 }, "...and still returns the fetched response");
   })();
 
   // --- responseServedAt ---

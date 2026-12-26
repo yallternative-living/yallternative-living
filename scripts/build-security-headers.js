@@ -357,7 +357,7 @@ function findUnapprovedHashes(pageScripts, baseline) {
   Object.keys(pageScripts).forEach(function (page) {
     (pageScripts[page] || []).forEach(function (body) {
       var hash = "sha256-" + sha256Base64(body);
-      if (baseline && Object.prototype.hasOwnProperty.call(baseline, hash)) return;
+      if (baseline && Object.hasOwn(baseline, hash)) return;
       if (seen[hash]) {
         seen[hash].pages.push(page);
         return;

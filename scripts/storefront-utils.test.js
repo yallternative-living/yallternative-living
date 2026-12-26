@@ -53,7 +53,10 @@ const EXPECTED_HELPERS = [
   "safeLinkUrl",
   "normalizeGiftCardCode",
   "readJsonSafely",
-  "money"
+  "money",
+  "loadStripeJs",
+  "readCheckoutSessions",
+  "rememberCheckoutSession"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
@@ -274,7 +277,13 @@ assert(
     ],
     ["assets/js/gift-card.js", /function\s+(money|normalizeGiftCardCode|readJson|escapeHtml)\s*\(/],
     ["assets/js/markdown.js", /function\s+(escapeHtml|safeLinkUrl)\s*\(/],
-    ["assets/js/thank-you.js", /function\s+money\s*\(/]
+    ["assets/js/thank-you.js", /function\s+money\s*\(/],
+    ["assets/js/embedded-checkout.js", /(function\s+loadStripeJs\s*\(|\bvar\s+stripeJsPromise\b)/],
+    [
+      "assets/js/express-checkout.js",
+      /(function\s+(loadStripeJs|readPriorSessions|rememberPaymentIntent)\s*\(|\bvar\s+(stripeJsPromise|CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b)/
+    ],
+    ["assets/js/cart.js", /\bvar\s+(CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b/]
   ];
   forbidden.forEach(([rel, re]) => {
     const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -323,7 +332,193 @@ assert(
   assert(checkedPages > 0, "verified script load order on storefront HTML pages");
 })();
 
-/* 11. readJsonSafely (async) */
+/* 10b. readCheckoutSessions & rememberCheckoutSession */
+(function testCheckoutSessions() {
+  const makeStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v))
+    };
+  };
+
+  const now = 1_800_000_000_000;
+  const CART_TTL = 35 * 60 * 1000;
+  const EXPRESS_TTL = 24 * 60 * 60 * 1000;
+  const storage = makeStorage();
+
+  // Seed an express pi_ aged 2 hours (between 35m and 24h) and an expired entry (>24h)
+  storage.setItem(
+    "yl-checkout-sessions",
+    JSON.stringify([
+      { id: "pi_expired_25h_old", at: now - 25 * 60 * 60 * 1000 },
+      { id: "pi_express_twoHoursOld", at: now - 2 * 60 * 60 * 1000 },
+      { id: "bad_id_format", at: now - 1000 }
+    ])
+  );
+
+  // Cart write adds a fresh cs_ session without pruning the 2-hour-old express pi_
+  utils.rememberCheckoutSession("cs_test_freshCart01", storage, now);
+  // Invalid ID is ignored
+  utils.rememberCheckoutSession("invalid_session", storage, now);
+
+  eq(
+    utils.readCheckoutSessions(CART_TTL, now, storage).map((e) => e.id),
+    ["cs_test_freshCart01"],
+    "cart 35m read omits 2-hour-old express pi_ and returns fresh cs_"
+  );
+  eq(
+    utils.readCheckoutSessions(EXPRESS_TTL, now, storage).map((e) => e.id),
+    ["pi_express_twoHoursOld", "cs_test_freshCart01"],
+    "cart write preserves 2-hour-old express pi_ while pruning >24h and invalid entries"
+  );
+
+  // Deduplication and 3-entry cap (.slice(-3))
+  utils.rememberCheckoutSession("pi_express_twoHoursOld", storage, now + 1000);
+  utils.rememberCheckoutSession("cs_test_second02", storage, now + 2000);
+  utils.rememberCheckoutSession("cs_test_third03", storage, now + 3000);
+  eq(
+    utils.readCheckoutSessions(EXPRESS_TTL, now + 3000, storage).map((e) => e.id),
+    ["pi_express_twoHoursOld", "cs_test_second02", "cs_test_third03"],
+    "rememberCheckoutSession deduplicates and caps to last 3 entries"
+  );
+
+  // Handles missing or throwing storage gracefully
+  eq(utils.readCheckoutSessions(CART_TTL, now, null), [], "null storage returns empty array");
+  const throwingStorage = {
+    getItem() {
+      throw new Error("SecurityError");
+    },
+    setItem() {
+      throw new Error("QuotaExceededError");
+    }
+  };
+  eq(
+    utils.readCheckoutSessions(CART_TTL, now, throwingStorage),
+    [],
+    "throwing storage returns empty array"
+  );
+  utils.rememberCheckoutSession("cs_test_noThrow01", throwingStorage, now);
+  assert(true, "rememberCheckoutSession ignores storage errors");
+})();
+
+/* 10c. Express checkout re-exports shared loadStripeJs */
+(function testExpressExportsSharedLoader() {
+  const expressClient = require("../assets/js/express-checkout.js");
+  assert(
+    typeof expressClient.loadStripeJs === "function" &&
+      expressClient.loadStripeJs === utils.loadStripeJs,
+    "YL_EXPRESS_CHECKOUT.loadStripeJs references shared YL_UTILS.loadStripeJs"
+  );
+})();
+
+/* 11. readJsonSafely & loadStripeJs (async) */
+async function testLoadStripeJs() {
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  try {
+    const createScript = () => {
+      const listeners = {};
+      return {
+        src: "",
+        async: false,
+        addEventListener(ev, fn) {
+          (listeners[ev] = listeners[ev] || []).push(fn);
+        },
+        emit(ev) {
+          (listeners[ev] || []).forEach((fn) => fn());
+        }
+      };
+    };
+
+    // 1. Non-browser environment rejects with exact message without poisoning cache
+    delete global.window;
+    delete global.document;
+    let errMsg = "";
+    try {
+      await utils.loadStripeJs();
+    } catch (e) {
+      errMsg = e.message;
+    }
+    eq(errMsg, "Stripe.js requires a browser document", "loadStripeJs rejects without document");
+
+    // 2. Existing script tag is reused; missing Stripe global rejects with exact message and resets cache
+    global.window = {};
+    const existingScript = createScript();
+    let createCalls = 0;
+    global.document = {
+      querySelector: (sel) =>
+        sel === 'script[src="https://js.stripe.com/v3/"]' ? existingScript : null,
+      createElement: () => {
+        createCalls++;
+        return createScript();
+      },
+      head: { appendChild: () => {} }
+    };
+    const missingGlobalPromise = utils.loadStripeJs();
+    existingScript.emit("load");
+    let missingMsg = "";
+    try {
+      await missingGlobalPromise;
+    } catch (e) {
+      missingMsg = e.message;
+    }
+    eq(createCalls, 0, "reuses existing Stripe.js script tag without creating another");
+    eq(
+      missingMsg,
+      "Stripe.js loaded without Stripe global",
+      "rejects with exact message when Stripe global is absent"
+    );
+
+    // 3. Script error rejects with exact message and resets cache
+    const failScript = createScript();
+    global.document = {
+      querySelector: () => failScript,
+      createElement: () => createScript(),
+      head: { appendChild: () => {} }
+    };
+    const failPromise = utils.loadStripeJs();
+    failScript.emit("error");
+    let failMsg = "";
+    try {
+      await failPromise;
+    } catch (e) {
+      failMsg = e.message;
+    }
+    eq(failMsg, "Failed to load Stripe.js", "rejects with exact message on script error");
+
+    // 4. Shared in-flight promise across concurrent callers + script creation
+    const appended = [];
+    global.document = {
+      querySelector: () => null,
+      createElement: () => createScript(),
+      head: { appendChild: (el) => appended.push(el) }
+    };
+    const expressClient = require("../assets/js/express-checkout.js");
+    const p1 = utils.loadStripeJs();
+    const p2 = expressClient.loadStripeJs();
+    assert(p1 === p2, "concurrent loadStripeJs() calls share one in-flight promise");
+    eq(appended.length, 1, "only one Stripe.js script tag is appended");
+    eq(appended[0].src, "https://js.stripe.com/v3/", "script src matches Stripe v3 URL");
+    eq(appended[0].async, true, "script is marked async");
+
+    const fakeStripe = () => ({});
+    global.window.Stripe = fakeStripe;
+    appended[0].emit("load");
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert(r1 === fakeStripe && r2 === fakeStripe, "both callers resolve to the same Stripe ctor");
+
+    // 5. Existing global Stripe resolves immediately without touching document
+    const fast = await utils.loadStripeJs();
+    assert(fast === fakeStripe, "existing window.Stripe resolves immediately");
+  } finally {
+    if (prevWin === undefined) delete global.window;
+    else global.window = prevWin;
+    if (prevDoc === undefined) delete global.document;
+    else global.document = prevDoc;
+  }
+}
+
 Promise.all([
   utils.readJsonSafely(null),
   utils.readJsonSafely({}),
@@ -341,7 +536,8 @@ Promise.all([
     json() {
       return Promise.resolve({ ok: true, balance: 25 });
     }
-  })
+  }),
+  testLoadStripeJs()
 ]).then(([r1, r2, r3, r4, r5]) => {
   eq(r1, null, "readJsonSafely(null) resolves null");
   eq(r2, null, "readJsonSafely({}) resolves null");
