@@ -61,7 +61,7 @@ export async function fetchSiteFile(url, options) {
  */
 export async function fetchCachedSiteResponse(url, ctx, options) {
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  const cacheKey = typeof Request === "function" ? new Request(url) : url;
+  const cacheKey = new Request(url);
   let res = cache ? await cache.match(cacheKey) : null;
   if (!res) {
     res = await fetchSiteFile(url, options);

@@ -63,6 +63,32 @@
         })()
       : null);
 
+  // Resolve shared storefront utilities (browser global from assets/js/storefront-utils.js or Node require)
+  var sharedUtils =
+    (root && root.YL_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/storefront-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
+  // Resolve shared workshop ticketing utilities (browser global from assets/js/workshop-utils.js or Node require)
+  var sharedWorkshopUtils =
+    (root && root.YL_WORKSHOP_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/workshop-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : null);
+
   var CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
@@ -222,7 +248,6 @@
 
   function loadCatalogDataOnce() {
     if (catalogState.loaded || catalogState.loading) return;
-    if (typeof fetch !== "function") return;
     catalogState.loading = true;
 
     var fetches = [
@@ -268,7 +293,7 @@
   }
 
   resetCatalogData();
-  if (typeof window !== "undefined" && typeof fetch === "function") {
+  if (typeof window !== "undefined") {
     loadCatalogDataOnce();
   }
 
@@ -357,6 +382,7 @@
   function resolveAssetUrl(getAsset, rawPath) {
     if (typeof rawPath !== "string" || !rawPath.trim()) return PLACEHOLDER_IMAGE;
     var trimmed = rawPath.trim();
+    if (sanitizeImageUrl(trimmed) === PLACEHOLDER_IMAGE) return PLACEHOLDER_IMAGE;
     var asset = typeof getAsset === "function" ? getAsset(trimmed) : null;
     var url = asset ? asset.url || asset.toString() : trimmed;
     return sanitizeImageUrl(url);
@@ -1330,11 +1356,21 @@
       var excerpt = safeString(data.excerpt);
       var content = typeof data.content === "string" ? data.content : "";
       var dateStr = safeString(data.date);
+      var isDraft = data.draft === true;
 
       var readingTime =
         safeString(data.readingTime) ||
         Math.max(1, Math.ceil(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
           " min read";
+
+      var draftBannerEl = isDraft
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
+            h("strong", null, "Draft — "),
+            "Hidden from the live store, RSS feed, search, and sitemap until Save as draft is turned off."
+          )
+        : null;
 
       var heroEl = null;
       if (typeof data.image === "string" && data.image.trim()) {
@@ -1372,6 +1408,7 @@
         h(
           "article",
           { className: "cms-journal-preview" },
+          draftBannerEl,
           heroEl,
           h(
             "div",
@@ -1692,18 +1729,50 @@
   // 4. EventsPreview (assets/data/events.json)
   // =========================================================================
 
-  function renderEventCard(ev, idx, kind) {
+  function classifyPreviewWorkshopTicket(ev) {
+    if (sharedWorkshopUtils && typeof sharedWorkshopUtils.classifyWorkshopTicket === "function") {
+      return sharedWorkshopUtils.classifyWorkshopTicket(ev, {
+        useCms: true,
+        lowStock: LOW_STOCK_THRESHOLD,
+        safeUrl: sanitizeLinkUrl
+      });
+    }
+    var price = Number(ev && ev.price);
+    var priceText = isFinite(price) && price > 0 ? "$" + price.toFixed(0) : "";
+    var url = sanitizeLinkUrl(ev && ev.ticketUrl);
+    return {
+      state: url ? "external" : "coming-soon",
+      price: price,
+      priceText: priceText,
+      left: null,
+      maxQty: null,
+      ticketUrl: url
+    };
+  }
+
+  function renderEventCard(ev, idx, kind, getAsset) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
-    var dateLabel = safeString(ev.dateLabel, safeString(ev.date, "Date TBD"));
+    var startDate = safeString(ev.date);
+    var endDate = safeString(ev.endDate);
+    var rawDateLabel = safeString(ev.dateLabel);
+    var dateLabel;
+    if (rawDateLabel) {
+      dateLabel =
+        endDate && endDate !== startDate && rawDateLabel.indexOf(endDate) === -1
+          ? rawDateLabel + " – " + endDate
+          : rawDateLabel;
+    } else if (startDate) {
+      dateLabel = endDate && endDate !== startDate ? startDate + " – " + endDate : startDate;
+    } else {
+      dateLabel = "Date TBD";
+    }
     var typeLabel = safeString(ev.type, kind === "workshop" ? "Workshop" : "Market");
     var venue = safeString(ev.venue);
     var location = safeString(ev.location);
     var address = safeString(ev.address);
     var note = safeString(ev.note);
     var goodToKnow = safeString(ev.goodToKnow);
-    var priceNum = Number(ev.price);
-    var hasPrice = isFinite(priceNum) && priceNum > 0;
     var includes = Array.isArray(ev.includes)
       ? ev.includes
           .filter(function (x) {
@@ -1711,16 +1780,85 @@
           })
           .slice(0, 12)
       : [];
-    var hasTicket = !!sanitizeLinkUrl(ev.ticketUrl);
+
+    var thumbEl =
+      typeof ev.image === "string" && ev.image.trim()
+        ? h("img", {
+            className: "cms-event-thumb",
+            src: resolveAssetUrl(getAsset, ev.image.trim()),
+            alt: safeString(ev.imageAlt, name),
+            loading: "lazy"
+          })
+        : null;
+
+    var ticket = kind === "workshop" ? classifyPreviewWorkshopTicket(ev) : null;
+    var priceBadgeText = ticket
+      ? ticket.priceText
+      : (function () {
+          var p = Number(ev.price);
+          return isFinite(p) && p > 0 ? "$" + p.toFixed(0) : "";
+        })();
+
+    var ticketNoticeEl = null;
+    var ticketCtaEl = null;
+    if (kind === "workshop") {
+      if (ticket.state === "sold-out") {
+        ticketNoticeEl = h("p", { className: "cms-event-spots is-sold-out" }, "Sold out");
+        ticketCtaEl = h(
+          "span",
+          {
+            className: "btn btn-primary btn-sm cms-preview-inert-btn is-disabled",
+            "aria-disabled": "true"
+          },
+          "Sold Out"
+        );
+      } else if (ticket.state === "low-stock") {
+        ticketNoticeEl = h(
+          "p",
+          { className: "cms-event-spots is-low-stock" },
+          "Only " + ticket.left + (ticket.left === 1 ? " spot" : " spots") + " left"
+        );
+        ticketCtaEl = h(
+          "span",
+          { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+          "Buy Tickets — " + ticket.priceText
+        );
+      } else if (ticket.state === "available") {
+        ticketNoticeEl =
+          ticket.left !== null
+            ? h("p", { className: "cms-event-spots" }, ticket.left + " spots available")
+            : null;
+        ticketCtaEl = h(
+          "span",
+          { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+          "Buy Tickets — " + ticket.priceText
+        );
+      } else if (ticket.state === "external") {
+        ticketCtaEl = h(
+          "span",
+          { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+          ticket.priceText ? "Get Tickets — " + ticket.priceText : "Get Tickets"
+        );
+      } else {
+        ticketNoticeEl = h("p", { className: "cms-event-spots" }, "Tickets coming soon");
+      }
+    } else if (sanitizeLinkUrl(ev.ticketUrl)) {
+      ticketCtaEl = h(
+        "span",
+        { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+        "Get Tickets"
+      );
+    }
 
     return h(
       "article",
       { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
+      thumbEl,
       h(
         "div",
         { className: "cms-event-top" },
         h("span", { className: "cms-journal-tag" }, typeLabel),
-        hasPrice ? h("span", { className: "price" }, "$" + priceNum.toFixed(0)) : null
+        priceBadgeText ? h("span", { className: "price" }, priceBadgeText) : null
       ),
       h("h4", { className: "cms-event-name" }, (emoji ? emoji + " " : "") + name),
       h("div", { className: "cms-event-date" }, dateLabel),
@@ -1743,9 +1881,8 @@
           )
         : null,
       goodToKnow ? h("p", { className: "cms-muted-note" }, goodToKnow) : null,
-      hasTicket
-        ? h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, "Ticket Link Set")
-        : null
+      ticketNoticeEl,
+      ticketCtaEl
     );
   }
 
@@ -1760,6 +1897,7 @@
       var previewTheme =
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
+      var getAsset = this.props && this.props.getAsset;
 
       var upcoming = Array.isArray(data.upcoming)
         ? data.upcoming
@@ -1806,7 +1944,7 @@
                   "div",
                   { className: "cms-card-grid" },
                   upcoming.map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "upcoming");
+                    return renderEventCard(ev, idx, "upcoming", getAsset);
                   })
                 )
               : h(
@@ -1830,7 +1968,7 @@
                   "div",
                   { className: "cms-card-grid" },
                   workshops.map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "workshop");
+                    return renderEventCard(ev, idx, "workshop", getAsset);
                   })
                 )
               )
@@ -1850,7 +1988,7 @@
                   "div",
                   { className: "cms-card-grid" },
                   past.slice(0, 12).map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "past");
+                    return renderEventCard(ev, idx, "past", getAsset);
                   })
                 )
               )
@@ -2025,9 +2163,739 @@
   // 6. ContentPreview (assets/data/content.json)
   // =========================================================================
 
+  var CONTENT_SECTIONS = [
+    { id: "site", label: "Site" },
+    { id: "home", label: "Home" },
+    { id: "about", label: "About" },
+    { id: "shop", label: "Shop" },
+    { id: "events", label: "Events" },
+    { id: "orders", label: "Orders" },
+    { id: "contact", label: "Contact" },
+    { id: "faq", label: "FAQ" },
+    { id: "journal", label: "Journal" },
+    { id: "search", label: "Search" },
+    { id: "legal", label: "Legal" }
+  ];
+
+  var SITE_FLAG_GROUPS = [
+    {
+      title: "Shop & Catalog",
+      flags: [
+        { key: "enableApothecaryQuiz", label: "Product Quiz", defaultOn: true },
+        { key: "enableCustomBoxBuilder", label: "Custom Box Builder", defaultOn: true },
+        { key: "enableScentFilter", label: "Scent Filter", defaultOn: true },
+        { key: "enableAllergenFilters", label: "Allergen Filters", defaultOn: true },
+        { key: "enableIngredientsModal", label: "Ingredients Info", defaultOn: true },
+        { key: "enableLocalPickup", label: "Local Pick-Up", defaultOn: true },
+        { key: "enableRestockAlerts", label: "Launch Alerts", defaultOn: true },
+        { key: "showLiveStock", label: "Live Stock Counts", defaultOn: true },
+        { key: "enableSquareSync", label: "Square Stock Sync", defaultOn: true },
+        { key: "enableLoyaltyPoints", label: "Loyalty Points", defaultOn: false },
+        { key: "enableOrderStatusLookup", label: "Order Lookup", defaultOn: true },
+        { key: "enableOrderHistory", label: "Your Orders Page", defaultOn: true },
+        { key: "enablePromoCodes", label: "Promo Codes", defaultOn: true }
+      ]
+    },
+    {
+      title: "Sitewide & Content",
+      flags: [
+        { key: "enableLiveChat", label: "Live Chat (Tawk.to)", defaultOn: false },
+        { key: "enableJournal", label: "Journal (Blog)", defaultOn: true },
+        { key: "enableSocialFeed", label: "Social Feed", defaultOn: true },
+        { key: "enableCountdownTicker", label: "Event Countdown", defaultOn: true },
+        { key: "enableDispatchCountdown", label: "Shipping Cutoff", defaultOn: false },
+        { key: "enableEventJsonLd", label: "Google Event Search", defaultOn: true }
+      ]
+    },
+    {
+      title: "Emails & Automations",
+      flags: [
+        { key: "enableOrderEmails", label: "Order Emails", defaultOn: true },
+        { key: "enableUsageGuideEmails", label: "Usage Guide Emails", defaultOn: true },
+        { key: "enableReplenishmentEmails", label: "Replenishment Emails", defaultOn: true },
+        { key: "enableLowStockAlerts", label: "Low-Stock Alerts", defaultOn: false },
+        { key: "enableOrderDigest", label: "Daily Order Digest", defaultOn: true },
+        { key: "enableMarketReminders", label: "Market Reminders", defaultOn: true },
+        { key: "enableReactionExport", label: "Reaction Reports", defaultOn: true }
+      ]
+    }
+  ];
+
+  function safeObj(val) {
+    return val && typeof val === "object" && !Array.isArray(val) ? val : {};
+  }
+
+  function isSiteFlagOn(site, flag) {
+    return flag.defaultOn ? site[flag.key] !== false : site[flag.key] === true;
+  }
+
+  function renderContentSiteSection(site, getAsset) {
+    var announcement = safeObj(site.announcement);
+    var seasonal = safeObj(site.seasonalNotice);
+    var ritual = safeObj(site.ritualDefaults);
+    var social = safeObj(site.social);
+    var socialKeys = Object.keys(social)
+      .filter(function (k) {
+        return typeof social[k] === "string" && social[k].trim();
+      })
+      .slice(0, 12);
+
+    var logoImg =
+      typeof site.logoDesktop === "string" && site.logoDesktop.trim()
+        ? resolveAssetUrl(getAsset, site.logoDesktop.trim())
+        : null;
+
+    return h(
+      "div",
+      { className: "cms-content-group", "data-content-section": "site" },
+      announcement.enabled
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-announcement" },
+            h("strong", null, "Announcement: "),
+            safeString(announcement.text, "Announcement enabled (add text)")
+          )
+        : null,
+      seasonal.enabled
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-seasonal" },
+            h("strong", null, "Seasonal Notice: "),
+            safeString(seasonal.text, "Seasonal notice enabled (add text)")
+          )
+        : null,
+      h(
+        "section",
+        { className: "cms-section-card" },
+        h("div", { className: "cms-section-eyebrow" }, "Switches & Branding"),
+        h("h2", { className: "cms-section-title" }, "Newsletter, Birthday Club & Brand"),
+        h(
+          "div",
+          { className: "cms-card-grid" },
+          h(
+            "div",
+            { className: "cms-mini-card" },
+            h("strong", null, safeString(site.newsletterTitle, "Join The Inner Circle")),
+            h("p", { className: "cms-mini-card-copy" }, safeString(site.newsletterSubtext, "")),
+            safeString(site.welcomeCode)
+              ? h(
+                  "span",
+                  { className: "cms-journal-tag" },
+                  "Welcome Code: " + safeString(site.welcomeCode)
+                )
+              : null
+          ),
+          h(
+            "div",
+            { className: "cms-mini-card" },
+            h("strong", null, safeString(site.birthdayTitle, "Join The Birthday Club")),
+            h("p", { className: "cms-mini-card-copy" }, safeString(site.birthdaySubtext, ""))
+          )
+        ),
+        safeString(ritual.title) || safeString(ritual.subtitle)
+          ? h(
+              "p",
+              { className: "cms-muted-note" },
+              "Pairings heading: " +
+                [safeString(ritual.title), safeString(ritual.subtitle)].filter(Boolean).join(" — ")
+            )
+          : null,
+        socialKeys.length > 0
+          ? h(
+              "p",
+              { className: "cms-muted-note" },
+              "Social profiles: " + socialKeys.join(", ")
+            )
+          : null,
+        logoImg
+          ? h(
+              "div",
+              { className: "cms-subblock" },
+              h("img", {
+                className: "cms-brand-logo-thumb",
+                src: logoImg,
+                alt: safeString(site.logoDesktopAlt, "Site logo"),
+                loading: "lazy"
+              })
+            )
+          : null,
+        safeString(site.footerTagline)
+          ? h("p", { className: "cms-muted-note" }, "Footer: " + safeString(site.footerTagline))
+          : null
+      ),
+      h(
+        "section",
+        { className: "cms-section-card" },
+        h("div", { className: "cms-section-eyebrow" }, "Storefront Feature Switches"),
+        h("h3", { className: "cms-section-subtitle" }, "Active & Inactive Features"),
+        h(
+          "div",
+          { className: "cms-flag-groups" },
+          SITE_FLAG_GROUPS.map(function (group, gIdx) {
+            return h(
+              "div",
+              { className: "cms-flag-group", key: gIdx },
+              h("div", { className: "cms-flag-group-title" }, group.title),
+              h(
+                "div",
+                { className: "cms-chip-list" },
+                group.flags.map(function (f) {
+                  var on = isSiteFlagOn(site, f);
+                  return h(
+                    "span",
+                    {
+                      className: "cms-stat-pill" + (on ? "" : " is-muted"),
+                      key: f.key,
+                      "data-flag-key": f.key,
+                      "data-flag-on": on ? "true" : "false"
+                    },
+                    (on ? "✓ " : "✕ ") + f.label
+                  );
+                })
+              )
+            );
+          })
+        )
+      )
+    );
+  }
+
+  function renderContentHomeSection(home, getAsset) {
+    var heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
+    var heroText = safeString(home.heroText, "");
+    var heroImg =
+      typeof home.heroImage === "string" && home.heroImage.trim()
+        ? resolveAssetUrl(getAsset, home.heroImage.trim())
+        : null;
+    var badgesObj = safeObj(home.badges);
+    var trustBadges = [];
+    for (var bIdx = 1; bIdx <= 4; bIdx++) {
+      var bTitle = safeString(badgesObj["badge" + bIdx + "Title"]);
+      var bText = safeString(badgesObj["badge" + bIdx + "Text"]);
+      if (bTitle || bText) trustBadges.push({ title: bTitle, text: bText });
+    }
+    var featured = safeObj(home.featured);
+    var story = safeObj(home.story);
+    var reviews = safeObj(home.reviews);
+    var community = safeObj(home.community);
+    var findUs = safeObj(home.findUs);
+
+    return h(
+      "div",
+      { className: "cms-content-group", "data-content-section": "home" },
+      h(
+        "section",
+        { className: "cms-section-card cms-hero-card" },
+        heroImg
+          ? h("img", {
+              className: "cms-hero-img",
+              src: heroImg,
+              alt: safeString(home.heroImageAlt, heroTitle),
+              loading: "lazy"
+            })
+          : null,
+        h("div", { className: "cms-section-eyebrow" }, "Homepage Hero"),
+        h("h1", { className: "cms-hero-title" }, heroTitle),
+        heroText ? h("p", { className: "cms-hero-sub" }, heroText) : null,
+        trustBadges.length > 0
+          ? h(
+              "div",
+              { className: "cms-card-grid" },
+              trustBadges.map(function (b, idx) {
+                return h(
+                  "div",
+                  { className: "cms-mini-card", key: idx },
+                  h("strong", null, b.title),
+                  b.text ? h("p", { className: "cms-mini-card-copy" }, b.text) : null
+                );
+              })
+            )
+          : null
+      ),
+      safeString(story.title) || safeString(story.body)
+        ? h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
+            safeString(story.title)
+              ? h("h2", { className: "cms-section-title" }, safeString(story.title))
+              : null,
+            safeString(story.body)
+              ? h("p", { className: "cms-pdp-copy" }, safeString(story.body))
+              : null
+          )
+        : null,
+      safeString(featured.title) ||
+        safeString(reviews.title) ||
+        safeString(community.title) ||
+        safeString(findUs.title)
+        ? h(
+            "section",
+            { className: "cms-section-card" },
+            h("div", { className: "cms-section-eyebrow" }, "Homepage Sections"),
+            h(
+              "div",
+              { className: "cms-card-grid" },
+              [
+                { label: "Featured", obj: featured },
+                { label: "Reviews", obj: reviews },
+                { label: "Community", obj: community },
+                { label: "Find Us", obj: findUs }
+              ]
+                .filter(function (s) {
+                  return (
+                    safeString(s.obj.title) ||
+                    safeString(s.obj.eyebrow) ||
+                    safeString(s.obj.text)
+                  );
+                })
+                .map(function (s, idx) {
+                  return h(
+                    "div",
+                    { className: "cms-mini-card", key: idx },
+                    h("div", { className: "cms-mini-card-meta" }, safeString(s.obj.eyebrow, s.label)),
+                    safeString(s.obj.title) ? h("strong", null, safeString(s.obj.title)) : null,
+                    safeString(s.obj.text)
+                      ? h("p", { className: "cms-mini-card-copy" }, safeString(s.obj.text))
+                      : null
+                  );
+                })
+            )
+          )
+        : null
+    );
+  }
+
+  function renderContentAboutSection(about, getAsset) {
+    var bioImg =
+      typeof about.bioImage === "string" && about.bioImage.trim()
+        ? resolveAssetUrl(getAsset, about.bioImage.trim())
+        : null;
+    var secImg =
+      typeof about.secondaryImage === "string" && about.secondaryImage.trim()
+        ? resolveAssetUrl(getAsset, about.secondaryImage.trim())
+        : null;
+    var community = safeObj(about.community);
+    var closing = safeObj(about.closing);
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "about" },
+      h("div", { className: "cms-section-eyebrow" }, "About Page"),
+      h(
+        "h2",
+        { className: "cms-section-title" },
+        safeString(about.heroTitle, "About Y'allternative Living")
+      ),
+      safeString(about.heroIntro)
+        ? h("p", { className: "cms-hero-sub" }, safeString(about.heroIntro))
+        : null,
+      safeString(about.bioHeading) || safeString(about.bio) || bioImg || secImg
+        ? h(
+            "div",
+            { className: "cms-subblock" },
+            safeString(about.bioHeading)
+              ? h("h3", { className: "cms-section-subtitle" }, safeString(about.bioHeading))
+              : null,
+            bioImg || secImg
+              ? h(
+                  "div",
+                  { className: "cms-about-images" },
+                  bioImg
+                    ? h("img", {
+                        className: "cms-about-thumb",
+                        src: bioImg,
+                        alt: safeString(about.bioImageAlt, safeString(about.bioHeading, "Maker bio")),
+                        loading: "lazy"
+                      })
+                    : null,
+                  secImg
+                    ? h("img", {
+                        className: "cms-about-thumb",
+                        src: secImg,
+                        alt: safeString(about.secondaryImageAlt, "Workshop & goods"),
+                        loading: "lazy"
+                      })
+                    : null
+                )
+              : null,
+            safeString(about.bio) ? h("p", { className: "cms-pdp-copy" }, safeString(about.bio)) : null
+          )
+        : null,
+      safeString(community.title) || safeString(community.text) || safeString(community.quote)
+        ? h(
+            "div",
+            { className: "cms-subblock" },
+            safeString(community.title)
+              ? h("h3", { className: "cms-section-subtitle" }, safeString(community.title))
+              : null,
+            safeString(community.text)
+              ? h("p", { className: "cms-pdp-copy" }, safeString(community.text))
+              : null,
+            safeString(community.quote)
+              ? h("blockquote", { className: "cms-quote-box" }, safeString(community.quote))
+              : null
+          )
+        : null,
+      safeString(closing.title) || safeString(closing.text)
+        ? h(
+            "div",
+            { className: "cms-subblock" },
+            safeString(closing.title)
+              ? h("h3", { className: "cms-section-subtitle" }, safeString(closing.title))
+              : null,
+            safeString(closing.text)
+              ? h("p", { className: "cms-pdp-copy" }, safeString(closing.text))
+              : null
+          )
+        : null
+    );
+  }
+
+  function renderContentShopSection(shop, getAsset) {
+    var sections = safeObj(shop.sections);
+    var filterUi = safeObj(shop.filterUi);
+    var safetyNotes = safeObj(shop.safetyNotes);
+    var giftImg =
+      typeof shop.giftCardImage === "string" && shop.giftCardImage.trim()
+        ? resolveAssetUrl(getAsset, shop.giftCardImage.trim())
+        : null;
+    var filterLabels = Object.keys(filterUi)
+      .map(function (k) {
+        return safeString(filterUi[k]);
+      })
+      .filter(Boolean)
+      .slice(0, MAX_LIST_ITEMS);
+    var safetyList = Object.keys(safetyNotes)
+      .map(function (k) {
+        return safeString(safetyNotes[k]);
+      })
+      .filter(Boolean)
+      .slice(0, MAX_LIST_ITEMS);
+    var sectionCards = [
+      { title: safeString(sections.giftSetsTitle), text: "" },
+      { title: safeString(sections.customTitle), text: safeString(sections.customText) },
+      { title: safeString(sections.reviewsTitle), text: "" },
+      {
+        title: safeString(sections.ugcTitle),
+        text: safeString(sections.ugcText),
+        eyebrow: safeString(sections.ugcEyebrow)
+      },
+      {
+        title: safeString(sections.faqTitle, safeString(sections.faqBannerTitle)),
+        text: safeString(sections.faqText),
+        eyebrow: safeString(sections.faqEyebrow)
+      }
+    ].filter(function (c) {
+      return c.title || c.text;
+    });
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "shop" },
+      h("div", { className: "cms-section-eyebrow" }, "Shop Page"),
+      h("h2", { className: "cms-section-title" }, safeString(shop.heroTitle, "Shop Collection")),
+      safeString(shop.heroIntro)
+        ? h("p", { className: "cms-hero-sub" }, safeString(shop.heroIntro))
+        : null,
+      giftImg
+        ? h("img", {
+            className: "cms-about-thumb",
+            src: giftImg,
+            alt: safeString(shop.giftCardImageAlt, "Gift card artwork"),
+            loading: "lazy"
+          })
+        : null,
+      sectionCards.length > 0
+        ? h(
+            "div",
+            { className: "cms-card-grid" },
+            sectionCards.map(function (c, idx) {
+              return h(
+                "div",
+                { className: "cms-mini-card", key: idx },
+                c.eyebrow ? h("div", { className: "cms-mini-card-meta" }, c.eyebrow) : null,
+                c.title ? h("strong", null, c.title) : null,
+                c.text ? h("p", { className: "cms-mini-card-copy" }, c.text) : null
+              );
+            })
+          )
+        : null,
+      filterLabels.length > 0
+        ? h(
+            "div",
+            { className: "cms-subblock" },
+            h("div", { className: "cms-flag-group-title" }, "Filter & Sort UI Labels"),
+            h(
+              "div",
+              { className: "cms-chip-list" },
+              filterLabels.map(function (lbl, idx) {
+                return h("span", { className: "cms-filter-chip", key: idx }, lbl);
+              })
+            )
+          )
+        : null,
+      safetyList.length > 0
+        ? h(
+            "div",
+            { className: "cms-subblock" },
+            h("div", { className: "cms-flag-group-title" }, "Product Safety Notes"),
+            h(
+              "ul",
+              { className: "cms-event-includes" },
+              safetyList.map(function (note, idx) {
+                return h("li", { key: idx }, note);
+              })
+            )
+          )
+        : null
+    );
+  }
+
+  function renderContentEventsSection(events) {
+    var sections = safeObj(events.sections);
+    var items = [
+      { title: safeString(sections.upcomingTitle), text: "" },
+      { title: safeString(sections.workshopsTitle), text: safeString(sections.workshopsIntro) },
+      { title: safeString(sections.recentTitle), text: "" },
+      { title: safeString(sections.followTitle), text: safeString(sections.followText) }
+    ].filter(function (c) {
+      return c.title || c.text;
+    });
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "events" },
+      h("div", { className: "cms-section-eyebrow" }, "Events Page"),
+      h("h2", { className: "cms-section-title" }, safeString(events.heroTitle, "Events & Pop-Ups")),
+      safeString(events.heroIntro)
+        ? h("p", { className: "cms-hero-sub" }, safeString(events.heroIntro))
+        : null,
+      items.length > 0
+        ? h(
+            "div",
+            { className: "cms-card-grid" },
+            items.map(function (c, idx) {
+              return h(
+                "div",
+                { className: "cms-mini-card", key: idx },
+                c.title ? h("strong", null, c.title) : null,
+                c.text ? h("p", { className: "cms-mini-card-copy" }, c.text) : null
+              );
+            })
+          )
+        : null
+    );
+  }
+
+  function renderContentOrdersSection(orders) {
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "orders" },
+      h("div", { className: "cms-section-eyebrow" }, safeString(orders.eyebrow, "Your Orders Page")),
+      h("h2", { className: "cms-section-title" }, safeString(orders.headline, "Your Orders")),
+      safeString(orders.lede) ? h("p", { className: "cms-hero-sub" }, safeString(orders.lede)) : null,
+      h(
+        "div",
+        { className: "cms-mini-card" },
+        safeString(orders.emailLabel) ? h("strong", null, safeString(orders.emailLabel)) : null,
+        safeString(orders.emailHint)
+          ? h("p", { className: "cms-mini-card-copy" }, safeString(orders.emailHint))
+          : null,
+        h(
+          "div",
+          { className: "cms-subblock" },
+          h(
+            "span",
+            { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
+            safeString(orders.buttonText, "Email me a link")
+          )
+        ),
+        safeString(orders.confirmation)
+          ? h("p", { className: "cms-muted-note" }, safeString(orders.confirmation))
+          : null
+      )
+    );
+  }
+
+  function renderContentContactSection(contact, getAsset) {
+    var sections = safeObj(contact.sections);
+    var contactImg =
+      typeof contact.image === "string" && contact.image.trim()
+        ? resolveAssetUrl(getAsset, contact.image.trim())
+        : null;
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "contact" },
+      h("div", { className: "cms-section-eyebrow" }, "Contact Page"),
+      h("h2", { className: "cms-section-title" }, safeString(contact.heroTitle, "Contact Us")),
+      safeString(contact.heroIntro)
+        ? h("p", { className: "cms-hero-sub" }, safeString(contact.heroIntro))
+        : null,
+      contactImg
+        ? h("img", {
+            className: "cms-about-thumb",
+            src: contactImg,
+            alt: safeString(contact.imageAlt, "Contact photo"),
+            loading: "lazy"
+          })
+        : null,
+      h(
+        "div",
+        { className: "cms-card-grid" },
+        h(
+          "div",
+          { className: "cms-mini-card" },
+          h("strong", null, safeString(sections.formTitle, "Send a Message")),
+          safeString(sections.formDesc)
+            ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.formDesc))
+            : null,
+          safeString(contact.email)
+            ? h("p", { className: "cms-muted-note" }, "Email: " + safeString(contact.email))
+            : null
+        ),
+        safeString(sections.findTitle) ||
+          safeString(sections.findText1) ||
+          safeString(sections.closingTitle)
+          ? h(
+              "div",
+              { className: "cms-mini-card" },
+              h("strong", null, safeString(sections.findTitle, safeString(sections.directTitle, "Find Us"))),
+              safeString(sections.findText1)
+                ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.findText1))
+                : null,
+              safeString(sections.closingTitle)
+                ? h("p", { className: "cms-muted-note" }, safeString(sections.closingTitle))
+                : null
+            )
+          : null
+      )
+    );
+  }
+
+  function renderContentFaqSection(faq) {
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "faq" },
+      h("div", { className: "cms-section-eyebrow" }, "FAQ Page"),
+      h(
+        "h2",
+        { className: "cms-section-title" },
+        safeString(faq.heroTitle, "Frequently Asked Questions")
+      ),
+      safeString(faq.heroIntro)
+        ? h("p", { className: "cms-hero-sub" }, safeString(faq.heroIntro))
+        : null
+    );
+  }
+
+  function renderContentJournalSection(journal) {
+    var navLabels = [
+      safeString(journal.backLabel),
+      safeString(journal.newerLabel),
+      safeString(journal.olderLabel)
+    ].filter(Boolean);
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "journal" },
+      h("div", { className: "cms-section-eyebrow" }, "Journal Page"),
+      h("h2", { className: "cms-section-title" }, safeString(journal.title, "Journal")),
+      safeString(journal.lede) ? h("p", { className: "cms-hero-sub" }, safeString(journal.lede)) : null,
+      navLabels.length > 0
+        ? h(
+            "div",
+            { className: "cms-chip-list" },
+            navLabels.map(function (lbl, idx) {
+              return h("span", { className: "cms-journal-tag", key: idx }, lbl);
+            })
+          )
+        : null
+    );
+  }
+
+  function renderContentSearchSection(search) {
+    var chips = Array.isArray(search.popularChips)
+      ? search.popularChips
+          .filter(function (c) {
+            return c && typeof c === "object" && safeString(c.label);
+          })
+          .slice(0, MAX_LIST_ITEMS)
+      : [];
+    var synonyms = Array.isArray(search.extraSynonyms)
+      ? search.extraSynonyms
+          .filter(function (s) {
+            return (typeof s === "string" && s.trim()) || (s && typeof s === "object");
+          })
+          .slice(0, MAX_LIST_ITEMS)
+      : [];
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "search" },
+      h("div", { className: "cms-section-eyebrow" }, "Search Settings"),
+      h("h2", { className: "cms-section-title" }, safeString(search.chipsTitle, "Popular Searches")),
+      chips.length > 0
+        ? h(
+            "div",
+            { className: "cms-chip-list" },
+            chips.map(function (c, idx) {
+              var q = safeString(c.query);
+              return h(
+                "span",
+                { className: "cms-filter-chip", key: idx },
+                safeString(c.label) + (q ? " → " + q : "")
+              );
+            })
+          )
+        : h("p", { className: "cms-muted-note" }, "No popular search chips configured yet."),
+      synonyms.length > 0
+        ? h(
+            "p",
+            { className: "cms-muted-note" },
+            "Extra synonyms: " + synonyms.length + " configured"
+          )
+        : null
+    );
+  }
+
+  function renderContentLegalSection(legal) {
+    var privacy = safeObj(legal.privacy);
+    var terms = safeObj(legal.terms);
+    var policies = safeObj(legal.policies);
+
+    return h(
+      "section",
+      { className: "cms-section-card", "data-content-section": "legal" },
+      h("div", { className: "cms-section-eyebrow" }, "Legal Pages"),
+      h("h2", { className: "cms-section-title" }, "Privacy, Terms & Store Policies"),
+      h(
+        "div",
+        { className: "cms-card-grid" },
+        [
+          { name: "Privacy Policy", obj: privacy },
+          { name: "Terms & Conditions", obj: terms },
+          { name: "Store Policies", obj: policies }
+        ].map(function (item, idx) {
+          var updated = safeString(item.obj.lastUpdated);
+          return h(
+            "div",
+            { className: "cms-mini-card", key: idx },
+            h("strong", null, item.name),
+            updated ? h("div", { className: "cms-mini-card-meta" }, "Updated " + updated) : null,
+            safeString(item.obj.intro)
+              ? h("p", { className: "cms-mini-card-copy" }, safeString(item.obj.intro))
+              : null
+          );
+        })
+      )
+    );
+  }
+
   var ContentPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", activeSection: "all" };
     },
 
     render: function () {
@@ -2037,40 +2905,16 @@
         this.state && this.state.previewTheme === "light" ? "light" : "dark";
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
+      var activeSection =
+        this.state && typeof this.state.activeSection === "string"
+          ? this.state.activeSection
+          : "all";
 
-      var site = data.site && typeof data.site === "object" ? data.site : {};
-      var home = data.home && typeof data.home === "object" ? data.home : {};
-      var about = data.about && typeof data.about === "object" ? data.about : {};
-      var announcement =
-        site.announcement && typeof site.announcement === "object" ? site.announcement : {};
-      var seasonal =
-        site.seasonalNotice && typeof site.seasonalNotice === "object" ? site.seasonalNotice : {};
+      var show = function (id) {
+        return activeSection === "all" || activeSection === id;
+      };
 
-      var heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
-      var heroText = safeString(home.heroText, "");
-      var heroImg = home.heroImage ? resolveAssetUrl(getAsset, home.heroImage) : null;
-
-      var badgesObj = home.badges && typeof home.badges === "object" ? home.badges : {};
-      var trustBadges = [];
-      for (var bIdx = 1; bIdx <= 4; bIdx++) {
-        var bTitle = safeString(badgesObj["badge" + bIdx + "Title"]);
-        var bText = safeString(badgesObj["badge" + bIdx + "Text"]);
-        if (bTitle || bText) {
-          trustBadges.push({ title: bTitle, text: bText });
-        }
-      }
-
-      var story = home.story && typeof home.story === "object" ? home.story : {};
-      var featureFlags = [
-        { label: "Journal", on: site.enableJournal !== false },
-        { label: "Social Feed", on: site.enableSocialFeed !== false },
-        { label: "Apothecary Quiz", on: site.enableApothecaryQuiz !== false },
-        { label: "Custom Box Builder", on: site.enableCustomBoxBuilder !== false },
-        { label: "Local Pickup", on: site.enableLocalPickup !== false },
-        { label: "Restock Alerts", on: site.enableRestockAlerts !== false },
-        { label: "Live Chat", on: site.enableLiveChat === true },
-        { label: "Promo Codes", on: site.enablePromoCodes !== false }
-      ];
+      var tabItems = [{ id: "all", label: "All" }].concat(CONTENT_SECTIONS);
 
       return h(
         "div",
@@ -2080,116 +2924,43 @@
         }),
         h(
           "div",
+          {
+            className: "cms-section-tabs",
+            role: "group",
+            "aria-label": "Site Settings section filter"
+          },
+          tabItems.map(function (tab) {
+            var isActive = activeSection === tab.id;
+            return h(
+              "button",
+              {
+                type: "button",
+                key: tab.id,
+                className: "cms-section-tab" + (isActive ? " is-active" : ""),
+                "aria-pressed": isActive ? "true" : "false",
+                "data-section-tab": tab.id,
+                onClick: function () {
+                  self.setState({ activeSection: tab.id });
+                }
+              },
+              tab.label
+            );
+          })
+        ),
+        h(
+          "div",
           { className: "cms-singleton-preview" },
-          // Announcement Bar
-          announcement.enabled
-            ? h(
-                "div",
-                { className: "cms-banner-bar cms-banner-announcement" },
-                h("strong", null, "Announcement: "),
-                safeString(announcement.text, "Announcement enabled (add text)")
-              )
-            : null,
-
-          // Seasonal Notice
-          seasonal.enabled
-            ? h(
-                "div",
-                { className: "cms-banner-bar cms-banner-seasonal" },
-                h("strong", null, "Seasonal Notice: "),
-                safeString(seasonal.text, "Seasonal notice enabled (add text)")
-              )
-            : null,
-
-          // Homepage Hero
-          h(
-            "section",
-            { className: "cms-section-card cms-hero-card" },
-            heroImg
-              ? h("img", { className: "cms-hero-img", src: heroImg, alt: heroTitle, loading: "lazy" })
-              : null,
-            h("div", { className: "cms-section-eyebrow" }, "Homepage Hero"),
-            h("h1", { className: "cms-hero-title" }, heroTitle),
-            heroText ? h("p", { className: "cms-hero-sub" }, heroText) : null,
-            trustBadges.length > 0
-              ? h(
-                  "div",
-                  { className: "cms-card-grid" },
-                  trustBadges.map(function (b, idx) {
-                    return h(
-                      "div",
-                      { className: "cms-mini-card", key: idx },
-                      h("strong", null, b.title),
-                      b.text ? h("p", { className: "cms-mini-card-copy" }, b.text) : null
-                    );
-                  })
-                )
-              : null
-          ),
-
-          // Story & About Preview
-          safeString(story.title) || safeString(about.bioHeading)
-            ? h(
-                "section",
-                { className: "cms-section-card" },
-                h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
-                h(
-                  "h2",
-                  { className: "cms-section-title" },
-                  safeString(story.title, safeString(about.bioHeading, "Our Story"))
-                ),
-                safeString(story.body)
-                  ? h("p", { className: "cms-pdp-copy" }, safeString(story.body))
-                  : null
-              )
-            : null,
-
-          // Newsletter & Birthday Club (Inert preview)
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Newsletter & Birthday Club"),
-            h(
-              "div",
-              { className: "cms-card-grid" },
-              h(
-                "div",
-                { className: "cms-mini-card" },
-                h("strong", null, safeString(site.newsletterTitle, "Join The Inner Circle")),
-                h("p", { className: "cms-mini-card-copy" }, safeString(site.newsletterSubtext, "")),
-                safeString(site.welcomeCode)
-                  ? h("span", { className: "cms-journal-tag" }, "Welcome Code: " + safeString(site.welcomeCode))
-                  : null
-              ),
-              h(
-                "div",
-                { className: "cms-mini-card" },
-                h("strong", null, safeString(site.birthdayTitle, "Join The Birthday Club")),
-                h("p", { className: "cms-mini-card-copy" }, safeString(site.birthdaySubtext, ""))
-              )
-            )
-          ),
-
-          // Feature Switches & Footer Tagline
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Active Storefront Features"),
-            h(
-              "div",
-              { className: "cms-chip-list" },
-              featureFlags.map(function (f, idx) {
-                return h(
-                  "span",
-                  { className: "cms-stat-pill" + (f.on ? "" : " is-muted"), key: idx },
-                  (f.on ? "✓ " : "✕ ") + f.label
-                );
-              })
-            ),
-            safeString(site.footerTagline)
-              ? h("p", { className: "cms-muted-note" }, "Footer: " + safeString(site.footerTagline))
-              : null
-          )
+          show("site") ? renderContentSiteSection(safeObj(data.site), getAsset) : null,
+          show("home") ? renderContentHomeSection(safeObj(data.home), getAsset) : null,
+          show("about") ? renderContentAboutSection(safeObj(data.about), getAsset) : null,
+          show("shop") ? renderContentShopSection(safeObj(data.shop), getAsset) : null,
+          show("events") ? renderContentEventsSection(safeObj(data.events)) : null,
+          show("orders") ? renderContentOrdersSection(safeObj(data.orders)) : null,
+          show("contact") ? renderContentContactSection(safeObj(data.contact), getAsset) : null,
+          show("faq") ? renderContentFaqSection(safeObj(data.faq)) : null,
+          show("journal") ? renderContentJournalSection(safeObj(data.journal)) : null,
+          show("search") ? renderContentSearchSection(safeObj(data.search)) : null,
+          show("legal") ? renderContentLegalSection(safeObj(data.legal)) : null
         )
       );
     }

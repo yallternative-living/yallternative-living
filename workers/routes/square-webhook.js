@@ -268,9 +268,7 @@ export async function squareFetch(env, path, { method = "GET", body } = {}) {
     }
   };
   if (body !== undefined) init.body = JSON.stringify(body);
-  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-    init.signal = AbortSignal.timeout(SQUARE_TIMEOUT_MS);
-  }
+  init.signal = AbortSignal.timeout(SQUARE_TIMEOUT_MS);
   const res = await fetch(`${squareApiBase(env)}${path}`, init);
   let data;
   try {

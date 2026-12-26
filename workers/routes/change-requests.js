@@ -21,22 +21,17 @@
  *     workers/routes/claims.js to prevent email flooding.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
-import { checkRateLimit } from "../state/rate-limit.js";
-import { ensureSchema } from "../state/migrations.js";
-import { openSubject, verifyToken } from "../state/magic-link.js";
-import { cancelPendingOrderEmails, emailForHash } from "../state/orders.js";
+import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
+import { shortOrderRef } from "../state/orders.js";
 import {
   CHANGE_REQUEST_TYPES,
   findActiveChangeRequest,
   findOrderForChangeRequest,
   recordChangeRequest
 } from "../state/change-requests.js";
-import { loadSiteSettings } from "../state/site-data.js";
-import { CODE_ALPHABET, fromAddress, sendEmail } from "./gift-cards.js";
+import { generateReferenceCode } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
-import { retentionConfig } from "./retention-emails.js";
-import { ORDER_CLAIM_TOKEN_PURPOSE } from "./claims.js";
+import { runOrderSelfService } from "./order-self-service.js";
 
 export const CHANGE_REQUEST_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CHANGE_REQUEST_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
@@ -112,27 +107,6 @@ const REQUEST_TYPE_LABELS = {
 const BAD_SESSION_MESSAGE =
   "Your order session has expired or is invalid. Request a fresh link on Your Orders to submit a change request.";
 
-/** Strips ASCII control characters so nothing breaks email headers or logs. */
-function cleanText(value, max) {
-  return String(value === null || value === undefined ? "" : value)
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
-    .trim()
-    .slice(0, max);
-}
-
-/** Short 8-char order reference matching orders.js / stripe-webhook.js. */
-function shortOrderRef(sessionId) {
-  const clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
-  return clean ? clean.slice(-8).toUpperCase() : "";
-}
-
-function bearerToken(request) {
-  const auth = request.headers.get("Authorization") || "";
-  const match = /^Bearer\s+(\S+)$/i.exec(auth.trim());
-  return match ? match[1] : "";
-}
-
 function money(cents, currency) {
   const value = Number(cents);
   if (!Number.isFinite(value)) return "";
@@ -149,12 +123,7 @@ function money(cents, currency) {
  * matching `claimReference` (`YL-RC-...`) and `safetyReference` (`YL-AE-...`).
  */
 export function changeRequestReference(getRandomValues) {
-  const rng = getRandomValues || ((array) => crypto.getRandomValues(array));
-  const bytes = new Uint8Array(8);
-  rng(bytes);
-  let out = "";
-  for (let i = 0; i < 8; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  return `YL-CR-${out.slice(0, 4)}-${out.slice(4, 8)}`;
+  return generateReferenceCode("CR", getRandomValues);
 }
 
 /**
@@ -340,249 +309,115 @@ function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType) {
 /* ------------------------------------------- POST /api/orders/change-request */
 
 export async function handleOrderChangeRequest(request, env, origin, ctx) {
-  const config = retentionConfig(env);
-  if (!env.STATE_DB || !config.signingSecret) {
-    return json(
-      {
-        error:
-          "Order change requests are temporarily unavailable. Please email orders@yallternativeliving.com so we can help right away."
-      },
-      503,
-      origin,
-      env
-    );
-  }
-
-  const site = await loadSiteSettings(env, ctx);
-  if (site.enableOrderHistory === false) {
-    return json({ error: "Order history is switched off." }, 404, origin, env);
-  }
-
-  const ipLimit = await checkRateLimit(env, `order-change:${clientIp(request)}`, {
-    ...CHANGE_REQUEST_IP_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!ipLimit.success) {
-    return json(
-      {
-        error: "Too many change requests from this connection. Please wait ten minutes."
-      },
-      429,
-      origin,
-      env
-    );
-  }
-
-  const body = await readJson(request);
-  const fields = body && typeof body === "object" ? body : {};
-
-  const token =
-    bearerToken(request) ||
-    (typeof fields.claim_token === "string" ? fields.claim_token.trim() : "") ||
-    (typeof fields.token === "string" ? fields.token.trim() : "");
-
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDER_CLAIM_TOKEN_PURPOSE
-  });
-  if (!check.valid || !check.subject) {
-    return json({ error: BAD_SESSION_MESSAGE }, 403, origin, env);
-  }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) {
-    return json({ error: BAD_SESSION_MESSAGE }, 403, origin, env);
-  }
-
-  const emailLimit = await checkRateLimit(env, `order-change:h:${emailHash}`, {
-    ...CHANGE_REQUEST_EMAIL_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!emailLimit.success) {
-    return json(
-      {
-        error:
-          "Too many change requests for this email address. Please wait an hour or email orders@yallternativeliving.com."
-      },
-      429,
-      origin,
-      env
-    );
-  }
-
-  const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
-  if (!sessionId) {
-    throw new ClientError("Order session_id is required.", 400);
-  }
-
-  const requestType = cleanText(fields.request_type || fields.requestType, 32).toLowerCase();
-  if (!CHANGE_REQUEST_TYPES.includes(requestType)) {
-    throw new ClientError(
-      "Please choose a valid request type (cancel_order or edit_address).",
-      400
-    );
-  }
-
-  const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
-  let shippingAddress = null;
-  if (requestType === "edit_address") {
-    const rawAddress =
-      fields.shipping_address || fields.shippingAddress || fields.address || fields;
-    shippingAddress = validateUsShippingAddress(rawAddress);
-  }
-
-  await ensureSchema(env.STATE_DB);
-
-  const order = await findOrderForChangeRequest(env.STATE_DB, sessionId, emailHash);
-  if (!order) {
-    return json(
-      { error: "That order could not be verified for your current session." },
-      403,
-      origin,
-      env
-    );
-  }
-
-  if (order.status !== "processing" || Boolean(order.trackingUrl)) {
-    return json(
-      {
-        error:
-          "This order has already shipped or is no longer eligible for pre-fulfillment changes."
-      },
-      409,
-      origin,
-      env
-    );
-  }
-
-  const existing = await findActiveChangeRequest(env.STATE_DB, sessionId);
-  if (existing) {
-    return json(
-      {
-        error: `A pre-fulfillment change request is already open for this order (${existing.id}).`,
-        reference: existing.id
-      },
-      409,
-      origin,
-      env
-    );
-  }
-
-  const reference = changeRequestReference();
-  const now = Date.now();
-
-  let record;
-  try {
-    record = await recordChangeRequest(
-      env.STATE_DB,
-      {
-        id: reference,
-        sessionId,
-        emailHash,
-        requestType,
-        status: "pending"
-      },
-      now
-    );
-  } catch (err) {
-    console.error("order-change: D1 write failed:", err && err.message);
-    return json(
-      {
-        error:
-          "We could not save your change request right now. Please email orders@yallternativeliving.com so we can take care of it."
-      },
-      503,
-      origin,
-      env
-    );
-  }
-
-  if (requestType === "cancel_order") {
-    try {
-      await cancelPendingOrderEmails(env.STATE_DB, sessionId, now);
-    } catch {
-      console.error(`order-change: ${reference} (${requestType}) failed to cancel pending emails`);
-    }
-  }
-
-  const buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  const ownerTo = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || CANONICAL_ORDERS_EMAIL;
-  const from = fromAddress(env);
-  const orderRef = shortOrderRef(sessionId);
-
-  let ownerDelivered = false;
-  let buyerDelivered = false;
-
-  if (!env.RESEND_API_KEY) {
-    console.error(`order-change: ${reference} (${requestType}) stored; resend=unconfigured`);
-  } else {
-    const ownerMail = ownerChangeRequestEmailBody({
-      reference,
-      order,
-      requestType,
-      address: shippingAddress,
-      notes,
-      buyerEmail,
-      createdAt: now
-    });
-    try {
-      const ownerPayload = {
-        from,
-        to: ownerTo,
-        ...(buyerEmail ? { reply_to: buyerEmail } : {}),
-        subject: ownerMail.subject,
-        html: ownerMail.html,
-        text: ownerMail.text
-      };
-      const ownerRes = await sendEmail(env, ownerPayload, `order-change-owner-${reference}`);
-      ownerDelivered = Boolean(ownerRes && ownerRes.ok);
-      if (!ownerDelivered) {
-        console.error(
-          `order-change: ${reference} (${requestType}) owner_email=refused_${ownerRes && ownerRes.status}`
-        );
-      }
-    } catch {
-      console.error(`order-change: ${reference} (${requestType}) owner_email=error`);
-    }
-
-    if (buyerEmail) {
-      const buyerMail = buyerChangeRequestConfirmationEmail(reference, orderRef, requestType);
-      try {
-        const buyerRes = await sendEmail(
-          env,
-          {
-            from,
-            to: buyerEmail,
-            reply_to: CANONICAL_ORDERS_EMAIL,
-            subject: buyerMail.subject,
-            html: buyerMail.html,
-            text: buyerMail.text
-          },
-          `order-change-buyer-${reference}`
-        );
-        buyerDelivered = Boolean(buyerRes && buyerRes.ok);
-        if (!buyerDelivered) {
-          console.error(
-            `order-change: ${reference} (${requestType}) buyer_email=refused_${buyerRes && buyerRes.status}`
-          );
-        }
-      } catch {
-        console.error(`order-change: ${reference} (${requestType}) buyer_email=error`);
-      }
-    }
-
-    console.log(
-      `order-change: ${reference} (${requestType}) stored; owner=${ownerDelivered ? "sent" : "failed"} buyer=${buyerDelivered ? "sent" : "skipped_or_failed"}`
-    );
-  }
-
-  return json(
-    {
-      ok: true,
-      reference,
-      changeRequest: record,
-      emailed: buyerDelivered
+  return runOrderSelfService(request, env, origin, ctx, {
+    unavailableMessage:
+      "Order change requests are temporarily unavailable. Please email orders@yallternativeliving.com so we can help right away.",
+    rateLimitPrefix: "order-change",
+    logPrefix: "order-change",
+    emailIdempotencyPrefix: "order-change",
+    ipRateLimit: CHANGE_REQUEST_IP_RATE_LIMIT,
+    ipRateLimitMessage: "Too many change requests from this connection. Please wait ten minutes.",
+    emailRateLimit: CHANGE_REQUEST_EMAIL_RATE_LIMIT,
+    emailRateLimitMessage:
+      "Too many change requests for this email address. Please wait an hour or email orders@yallternativeliving.com.",
+    badSessionMessage: BAD_SESSION_MESSAGE,
+    writeFailureMessage:
+      "We could not save your change request right now. Please email orders@yallternativeliving.com so we can take care of it.",
+    responseKey: "changeRequest",
+    successStatus: 201,
+    async parsePayload(req) {
+      const body = await readJson(req);
+      return { fields: body && typeof body === "object" ? body : {} };
     },
-    201,
-    origin,
-    env
-  );
+    validateFields(fields) {
+      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      if (!sessionId) {
+        throw new ClientError("Order session_id is required.", 400);
+      }
+
+      const requestType = cleanText(fields.request_type || fields.requestType, 32).toLowerCase();
+      if (!CHANGE_REQUEST_TYPES.includes(requestType)) {
+        throw new ClientError(
+          "Please choose a valid request type (cancel_order or edit_address).",
+          400
+        );
+      }
+
+      const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
+      let shippingAddress = null;
+      if (requestType === "edit_address") {
+        const rawAddress =
+          fields.shipping_address || fields.shippingAddress || fields.address || fields;
+        shippingAddress = validateUsShippingAddress(rawAddress);
+      }
+
+      return {
+        sessionId,
+        actionType: requestType,
+        requestType,
+        notes,
+        shippingAddress
+      };
+    },
+    findOrder: findOrderForChangeRequest,
+    async prepareRecord(db, { order, validated }) {
+      if (order.status !== "processing" || Boolean(order.trackingUrl)) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error:
+                "This order has already shipped or is no longer eligible for pre-fulfillment changes."
+            }
+          }
+        };
+      }
+
+      const existing = await findActiveChangeRequest(db, validated.sessionId);
+      if (existing) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error: `A pre-fulfillment change request is already open for this order (${existing.id}).`,
+              reference: existing.id
+            }
+          }
+        };
+      }
+
+      return {};
+    },
+    generateReference: changeRequestReference,
+    writeRecord(db, { reference, sessionId, emailHash, validated, now }) {
+      return recordChangeRequest(
+        db,
+        {
+          id: reference,
+          sessionId,
+          emailHash,
+          requestType: validated.requestType,
+          status: "pending"
+        },
+        now
+      );
+    },
+    shouldSuppressEmails(validated) {
+      return validated.requestType === "cancel_order";
+    },
+    buildOwnerEmail({ reference, order, validated, buyerEmail, createdAt }) {
+      return ownerChangeRequestEmailBody({
+        reference,
+        order,
+        requestType: validated.requestType,
+        address: validated.shippingAddress,
+        notes: validated.notes,
+        buyerEmail,
+        createdAt
+      });
+    },
+    buildBuyerEmail({ reference, orderRef, validated }) {
+      return buyerChangeRequestConfirmationEmail(reference, orderRef, validated.requestType);
+    }
+  });
 }
