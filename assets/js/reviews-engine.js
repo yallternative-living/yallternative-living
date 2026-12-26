@@ -18,8 +18,6 @@
     var tr = S.tr || ((k, v, f) => f);
     var MAX_REVIEW_PHOTOS = S.MAX_REVIEW_PHOTOS || 3;
     var getLang = () => window?.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
-    var aCustomer = () => tr("reviews.aCustomer", 0, "a customer");
-    var attr = (el, k, v) => (v === undefined ? el?.getAttribute?.(k) : el?.setAttribute?.(k, v));
 
     var countStars = (list) => {
       var counts = [0, 0, 0, 0, 0],
@@ -35,7 +33,7 @@
     };
 
     var setPill = (el, on) =>
-      el && (el.classList.toggle("active", on), attr(el, "aria-pressed", "" + !!on));
+      el && (el.classList.toggle("active", on), el?.setAttribute?.("aria-pressed", "" + !!on));
 
     var addProdOpt = (sel, p) => {
       var opt = document.createElement("option");
@@ -44,13 +42,8 @@
       sel.appendChild(opt);
     };
 
-    var qsa = (el, sel) => [...(el?.querySelectorAll?.(sel) || [])];
-
     var MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
     var cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    var low = (s) => String(s || "").toLowerCase();
-    var revWord = (n) => (n === 1 ? " review" : " reviews");
-    var withPhotos = () => tr("reviews.withPhotos", 0, "With photos");
 
     var formatReviewDate = (iso) => {
       var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
@@ -86,7 +79,7 @@
         /^(\/(?!\/)|https?:\/\/)/i.test(ps) && raw.push({ s: ps, a: it?.alt?.trim?.() || "" });
       }
       var n = raw.length;
-      var who = String(reviewerName || aCustomer()).trim();
+      var who = String(reviewerName || tr("reviews.aCustomer", 0, "a customer")).trim();
       var prod = String(productName || "").trim();
       return raw.map((e, i) => ({
         src: e.s,
@@ -115,7 +108,9 @@
 
     var filterReviews = (reviews, query, rating, productsById, opts) => {
       if (!Array.isArray(reviews)) return [];
-      var q = low(query).trim();
+      var q = String(query || "")
+        .toLowerCase()
+        .trim();
       var rTarget = rating !== "all" && +rating;
       var { productId, photosOnly, sortBy } = opts || {};
       var prodFilter = productId !== "all" && productId;
@@ -127,7 +122,14 @@
         if (photosOnly && !hasReviewPhotos(r)) return false;
         if (q) {
           var p = productsById?.[r.productId];
-          if (![r.text, r.name, p?.name, p?.category].some((s) => low(s).includes(q))) return false;
+          if (
+            ![r.text, r.name, p?.name, p?.category].some((s) =>
+              String(s || "")
+                .toLowerCase()
+                .includes(q)
+            )
+          )
+            return false;
         }
         return true;
       });
@@ -191,7 +193,7 @@
       var stars = "★".repeat(full) + "☆".repeat(5 - full);
       var verified =
         r.orderRef || r.verifiedBuyer === true
-          ? '<span class="badge badge-verified" title="Verified Customer"><svg class="icon-badge-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg> Verified buyer</span>'
+          ? '<span class="badge badge-verified" title="Verified Customer"><svg class="icon-badge-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg> Verified buyer</span>'
           : "";
       var prodLbl =
         !isPdp && product
@@ -203,7 +205,7 @@
               "</a>"
             : attrEsc(product.name)
           : "";
-      var fa = aCustomer(),
+      var fa = tr("reviews.aCustomer", 0, "a customer"),
         byline = [
           attrEsc(r.name || fa[0].toUpperCase() + fa.slice(1)),
           prodLbl,
@@ -262,7 +264,11 @@
       var distAria = tr(
         total === 1 ? "tpl.reviewDistLabelOne" : "tpl.reviewDistLabel",
         { total, parts: distParts },
-        "Rating breakdown out of " + total + revWord(total) + ": " + distParts
+        "Rating breakdown out of " +
+          total +
+          (total === 1 ? " review" : " reviews") +
+          ": " +
+          distParts
       );
       return (
         '<div class="review-distribution" role="img" aria-label="' +
@@ -274,8 +280,7 @@
     };
 
     var bindReviewSurface = (grid, reviews, productsById, isPdp) => {
-      var q = (el, sel) => el?.querySelector?.(sel),
-        pfx = isPdp ? "pdpReviews" : "reviews",
+      var pfx = isPdp ? "pdpReviews" : "reviews",
         chipRow = qs((isPdp ? "#pdpReviews " : "") + ".review-rating-chips"),
         searchInput = !isPdp && byId("reviewSearchInput"),
         productSelect = !isPdp && byId("reviewProductFilter"),
@@ -287,38 +292,35 @@
         starCounts = countStars(reviews).counts,
         photoCount = reviews.filter(hasReviewPhotos).length;
       if (chipRow && !isPdp) {
-        var pill = (cls, attrs, txt) =>
-          '<button class="filter-pill' + cls + '" type="button" ' + attrs + ">" + txt + "</button>";
-        var chipHtml = pill(
-          " active",
-          'data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
-            i18nVarsAttr({ count: reviews.length }) +
-            '"',
-          "All ratings (" + reviews.length + ")"
-        );
+        var chipHtml =
+          '<button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="' +
+          i18nVarsAttr({ count: reviews.length }) +
+          '">All ratings (' +
+          reviews.length +
+          ")</button>";
         for (var star = 5; star; star--) {
           var starCount = starCounts[star - 1];
-          chipHtml += pill(
-            "",
-            'data-rating="' +
-              star +
-              '" aria-pressed="false"' +
-              (starCount ? "" : ' disabled aria-disabled="true"'),
-            star + "\u2605 (" + starCount + ")"
-          );
+          chipHtml +=
+            '<button class="filter-pill" type="button" data-rating="' +
+            star +
+            '" aria-pressed="false"' +
+            (starCount ? "" : ' disabled aria-disabled="true"') +
+            ">" +
+            star +
+            "\u2605 (" +
+            starCount +
+            ")</button>";
         }
         chipRow.innerHTML =
           chipHtml +
-          pill(
-            "",
-            'data-photo-filter="true" aria-pressed="false"' +
-              (photoCount ? "" : ' disabled aria-disabled="true"') +
-              ' aria-label="With photos, ' +
-              photoCount +
-              revWord(photoCount) +
-              '"',
-            "With photos (" + photoCount + ")"
-          );
+          '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false"' +
+          (photoCount ? "" : ' disabled aria-disabled="true"') +
+          ' aria-label="With photos, ' +
+          photoCount +
+          (photoCount === 1 ? " review" : " reviews") +
+          '">With photos (' +
+          photoCount +
+          ")</button>";
       }
 
       if (productSelect) {
@@ -329,45 +331,50 @@
             return id && !seen[id] && (seen[id] = productsById[id]);
           })
           .filter(Boolean)
-          .sort((a, b) => cmp(low(a.name), low(b.name)))
+          .sort((a, b) =>
+            cmp(String(a.name || "").toLowerCase(), String(b.name || "").toLowerCase())
+          )
           .forEach((p) => addProdOpt(productSelect, p));
       }
 
-      var ratingChips = qsa(chipRow, "button[data-rating]"),
-        photoBtn = q(chipRow, "button[data-photo-filter]"),
-        photoOpt = q(sortSelect, 'option[value="photos"]');
+      var ratingChips = [...(chipRow?.querySelectorAll?.("button[data-rating]") || [])],
+        photoBtn = chipRow?.querySelector?.("button[data-photo-filter]"),
+        photoOpt = sortSelect?.querySelector?.('option[value="photos"]');
       if (photoOpt && (photoOpt.disabled = !photoCount) && sortSelect.value === "photos") {
         sortSelect.value = "newest";
       }
-      var on = (el, ev, fn) => el?.addEventListener?.(ev, fn);
       var currentRating = "all",
         currentPhotos = false;
 
       var syncChrome = () => {
         if (distContainer) {
           var dh = reviewDistributionHTML(reviews),
-            dl = attr(q(distContainer, ".review-distribution"), "aria-label");
+            dl = distContainer
+              ?.querySelector?.(".review-distribution")
+              ?.getAttribute?.("aria-label");
           if (!dl || !dh.includes(dl)) distContainer.innerHTML = dh;
         }
         ratingChips.forEach((btn) => {
-          var s = +attr(btn, "data-rating"),
+          var s = +btn?.getAttribute?.("data-rating"),
             sc = starCounts[s - 1];
           if (s) {
-            attr(
-              btn,
+            btn?.setAttribute?.(
               "aria-label",
               tr(
                 sc === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria",
                 { star: s, count: sc },
-                s + " star, " + sc + revWord(sc)
+                s + " star, " + sc + (sc === 1 ? " review" : " reviews")
               )
             );
           }
         });
         if (photoBtn) {
-          var wp = withPhotos();
+          var wp = tr("reviews.withPhotos", 0, "With photos");
           photoBtn.textContent = wp + " (" + photoCount + ")";
-          attr(photoBtn, "aria-label", wp + ", " + photoCount + revWord(photoCount));
+          photoBtn?.setAttribute?.(
+            "aria-label",
+            wp + ", " + photoCount + (photoCount === 1 ? " review" : " reviews")
+          );
         }
       };
 
@@ -385,8 +392,9 @@
           !currentPhotos &&
           currentSort === "newest" &&
           reviews.length &&
-          qsa(grid, ".review-card").filter((el) => el.parentNode === grid).length ===
-            reviews.length;
+          [...(grid?.querySelectorAll?.(".review-card") || [])].filter(
+            (el) => el.parentNode === grid
+          ).length === reviews.length;
         var filtered = hydrate
           ? reviews
           : filterReviews(reviews, currentQuery, currentRating, productsById, {
@@ -403,7 +411,7 @@
             tr(
               n === 1 ? "tpl.reviewsShowingOne" : "tpl.reviewsShowing",
               { count: n },
-              "Showing " + n + revWord(n)
+              "Showing " + n + (n === 1 ? " review" : " reviews")
             )
           ];
           if (q) parts.push(tr("tpl.reviewsFilterQuery", { query: q }, 'matching "' + q + '"'));
@@ -418,7 +426,8 @@
               )
             );
           }
-          if (currentPhotos) parts.push(low(withPhotos()));
+          if (currentPhotos)
+            parts.push(String(tr("reviews.withPhotos", 0, "With photos") || "").toLowerCase());
           setTpl(countBanner, parts.join(" "));
         }
 
@@ -438,24 +447,23 @@
         }
       };
 
-      var rerender = () => updateView();
-      on(searchInput, "input", rerender);
-      on(productSelect, "change", rerender);
-      on(sortSelect, "change", rerender);
+      searchInput?.addEventListener?.("input", () => updateView());
+      productSelect?.addEventListener?.("change", () => updateView());
+      sortSelect?.addEventListener?.("change", () => updateView());
       ratingChips.forEach((btn) =>
-        on(btn, "click", () => {
+        btn?.addEventListener?.("click", () => {
           ratingChips.forEach((b) => setPill(b, b === btn));
-          currentRating = attr(btn, "data-rating") || "all";
+          currentRating = btn?.getAttribute?.("data-rating") || "all";
           updateView();
         })
       );
-      on(photoBtn, "click", () => {
+      photoBtn?.addEventListener?.("click", () => {
         if (!photoCount) return;
         currentPhotos = !currentPhotos;
         setPill(photoBtn, currentPhotos);
         updateView();
       });
-      on(resetBtn, "click", () => {
+      resetBtn?.addEventListener?.("click", () => {
         currentRating = "all";
         currentPhotos = false;
         if (searchInput) searchInput.value = "";
@@ -469,7 +477,7 @@
 
       syncChrome();
       if (!isPdp || getLang() !== "en") updateView(!isPdp);
-      on(document, "yl-language-changed", () => {
+      document?.addEventListener?.("yl-language-changed", () => {
         syncChrome();
         updateView();
       });
@@ -493,7 +501,7 @@
 
       var pdpGrid = byId("pdpReviewsGrid");
       if (pdpGrid) {
-        var pid = attr(pdpGrid, "data-product-id");
+        var pid = pdpGrid?.getAttribute?.("data-product-id");
         var pdpReviews = allReviews.filter((r) => r?.productId === pid && +r.rating >= 1);
         if (pdpReviews.length) bindReviewSurface(pdpGrid, pdpReviews, productsById, 1);
       }

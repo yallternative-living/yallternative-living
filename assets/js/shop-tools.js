@@ -7,14 +7,12 @@
     byId = (id) => document.getElementById(id),
     qs = (el, sel) => el.querySelector(sel),
     qsa = (el, sel) => el.querySelectorAll(sel),
-    ga = (el, k) => el.getAttribute(k),
-    sa = (el, k, v) => el.setAttribute(k, v),
-    on = (el, ev, fn, cap) => el.addEventListener(ev, fn, cap),
     isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
-    prodImg = (p) => p?.image || (p?.images && imgItemSrc(p.images[0])) || "",
+    prodImg = (p, i = p?.images?.[0]) =>
+      p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
     discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
     CHECK_SVG =
-      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
     optStr = (opts) =>
       opts
         .filter((o) => o && !o.soldOut)
@@ -23,8 +21,6 @@
           return o.label + "[" + (d >= 0 ? "+" : "-") + Math.abs(d).toFixed(2) + "]";
         })
         .join("|");
-
-  var imgItemSrc = (it) => (typeof it === "string" ? it : it?.photo || "").trim();
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
@@ -53,9 +49,9 @@
       var card = byId("customBoxCard");
       if (!section || !card) return;
 
-      var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-      var data = window.YL_PRODUCTS || {};
-      var cfg = (data.shop && data.shop.customBox) || null;
+      var site = window.YL_CONTENT?.site || {},
+        data = window.YL_PRODUCTS || {},
+        cfg = data.shop?.customBox;
       if (site.enableCustomBoxBuilder === false || !cfg) {
         section.hidden = true;
         return;
@@ -366,12 +362,12 @@
           "</div>";
       };
 
-      on(card, "change", (e) => {
+      card.addEventListener("change", (e) => {
         var pick = e.target.closest(".custom-box-choice-radio");
         if (pick && pick.checked) {
           // Update summary prices in place without re-rendering the card so
           // keyboard focus stays on the radio pill and role="status" announces it.
-          var pid = ga(pick, "data-product-id");
+          var pid = pick.getAttribute("data-product-id");
           choices[pid] = pick.value;
           var grp = pick.closest(".custom-box-choice-group");
           grp?.classList.remove("is-missing");
@@ -394,7 +390,7 @@
         again?.focus({ preventScroll: true });
       });
 
-      on(card, "click", (e) => {
+      card.addEventListener("click", (e) => {
         if (!e.target.closest("#customBoxAdd")) return;
         if (chosen.length < minItems || chosen.length > maxItems) return;
         if (!window.YLCart?.addCustomBox) return;
@@ -407,7 +403,7 @@
             '.custom-box-choice-group[data-product-id="' + cssAttrEsc(waiting.id) + '"]'
           );
           qsa(card, ".custom-box-choice-group").forEach((g) => {
-            g.classList.toggle("is-missing", !choices[ga(g, "data-product-id")]);
+            g.classList.toggle("is-missing", !choices[g.getAttribute("data-product-id")]);
           });
           if (err) {
             err.textContent =
@@ -515,24 +511,25 @@
       var openBtn = byId("open-apothecary-quiz-btn");
       var closeBtn = byId("close-apothecary-quiz-modal");
 
-      var openQuizModal = () => (modal.showModal ? modal.showModal() : sa(modal, "open", "true")),
+      var openQuizModal = () =>
+          modal.showModal ? modal.showModal() : modal.setAttribute("open", "true"),
         closeQuizModal = () =>
           modal && (modal.close ? modal.close() : modal.removeAttribute("open"));
-      if (openBtn && modal) on(openBtn, "click", openQuizModal);
+      if (openBtn && modal) openBtn.addEventListener("click", openQuizModal);
       var entryLink = byId("shop-quiz-entry-link");
       if (entryLink && modal) {
-        on(entryLink, "click", (e) => {
+        entryLink.addEventListener("click", (e) => {
           e?.preventDefault?.();
           var fs = byId("shopFilterSheet");
           if (fs?.open) fs.close?.();
           openQuizModal();
         });
       }
-      if (closeBtn && modal) on(closeBtn, "click", closeQuizModal);
-      if (modal) on(modal, "click", (e) => e.target === modal && closeQuizModal());
+      if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
+      if (modal) modal.addEventListener("click", (e) => e.target === modal && closeQuizModal());
 
-      var quizCfg = (window.YL_CONTENT && window.YL_CONTENT.quiz) || null;
-      var quizQuestions = (quizCfg && (quizCfg.questions || quizCfg.steps)) || null;
+      var quizCfg = window.YL_CONTENT?.quiz,
+        quizQuestions = quizCfg?.questions || quizCfg?.steps;
 
       /* A recommendation that is only sold as a size/scent/blend must carry a
          variant or the Worker refuses the whole checkout (verify-B C-1): give
@@ -541,11 +538,10 @@
       /* True when a single product has more than one option still on sale:
          the shopper has to choose, and does so on the result itself (see
          quizVariantPickerHTML). */
-      var quizNeedsChoice = (p) => {
-        if (!p || p.isBundle) return false;
-        var opts = p.variants && isArr(p.variants.options) ? p.variants.options : [];
-        return opts.filter((o) => o && !o.soldOut).length > 1;
-      };
+      var quizNeedsChoice = (p) =>
+        !p?.isBundle &&
+        isArr(p?.variants?.options) &&
+        p.variants.options.filter((o) => o && !o.soldOut).length > 1;
 
       var quizVariantAttrs = (p) => {
         var v = p?.variants;
@@ -585,10 +581,6 @@
         return checked ? checked.value : null;
       };
 
-      var quizResultsShown = () => {
-        return !!(results?.style.display === "block");
-      };
-
       /* Next / Find My Match appear once their question has an answer: they are
          the keyboard path, and the way forward for someone who came Back. Reset
          appears once there is an answer to throw away, and steps aside on the
@@ -601,7 +593,7 @@
           var forward = qs(stepEl, ".quiz-forward");
           if (forward) forward.hidden = !answered;
         });
-        if (resetBtn) resetBtn.hidden = !anyAnswer || quizResultsShown();
+        if (resetBtn) resetBtn.hidden = !anyAnswer || results?.style.display === "block";
       };
 
       /* Shows one question and moves focus to its heading, which is what tells
@@ -617,8 +609,8 @@
       var quizScreenShownAt = 0;
       /* Capture phase: stops the tap before the size pill is checked and
          before the cart's own document listener sees an Add to Cart. */
-      on(
-        quizSection,
+
+      quizSection.addEventListener(
         "click",
         (e) => {
           if (
@@ -635,7 +627,7 @@
 
       var focusEl = (el) => {
         if (!el) return;
-        if (el.tagName !== "INPUT") sa(el, "tabindex", "-1");
+        if (el.tagName !== "INPUT") el.setAttribute("tabindex", "-1");
         try {
           el.focus();
         } catch {
@@ -664,7 +656,7 @@
       };
 
       if (results) {
-        on(results, "click", (e) => {
+        results.addEventListener("click", (e) => {
           /* Added to the cart, or a link out of the result (the full page, a
              runner-up, a gift set further down this same page): the dialog must
              not stay sitting on top of where that leads. Closed here and now,
@@ -697,16 +689,16 @@
            the button, the chosen label beside it, and cart.js adds that option's
            price difference itself (writing base+delta here would apply it
            twice). */
-        on(results, "change", (e) => {
+        results.addEventListener("change", (e) => {
           var radio = e.target;
           if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
           var addBtn = qs(results, ".quiz-rec-add");
           if (!addBtn) return;
-          sa(addBtn, "data-item-custom1-value", radio.value);
+          addBtn.setAttribute("data-item-custom1-value", radio.value);
           addBtn.classList.add("yl-add-item");
           var price =
-              (parseFloat(ga(addBtn, "data-item-price")) || 0) +
-              (parseFloat(ga(radio, "data-delta")) || 0),
+              (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
+              (parseFloat(radio.getAttribute("data-delta")) || 0),
             priceEl = qs(results, ".quiz-rec-price"),
             pointsEl = qs(results, ".pts-val"),
             hint = qs(results, ".quiz-rec-hint"),
@@ -731,7 +723,7 @@
         steps.length ? showQuizStep(steps[0]) : syncQuizControls();
       };
 
-      if (resetBtn) on(resetBtn, "click", resetQuiz);
+      if (resetBtn) resetBtn.addEventListener("click", resetQuiz);
 
       /* Tap an answer to move on. Only a real tap or mouse click does it
          (`detail` counts the presses, so it is 1 or more): the arrow keys and
@@ -742,7 +734,7 @@
          selected state before the screen changes. */
       var QUIZ_ADVANCE_MS = 220;
       var quizAdvanceTimer = null;
-      on(quizSection, "click", (e) => {
+      quizSection.addEventListener("click", (e) => {
         if (!(e.detail > 0) || Date.now() - quizScreenShownAt < 350) return;
         var card = e.target.closest(".quiz-option-card");
         if (!card) return;
@@ -755,15 +747,13 @@
 
       /* Keyboard: arrows and Space choose (native radio behaviour) and reveal
          the Next button; Enter on an option chooses it and moves on. */
-      on(quizSection, "change", (e) => {
-        if (e.target && e.target.matches && e.target.matches(".quiz-option-radio")) {
-          syncQuizControls();
-        }
+      quizSection.addEventListener("change", (e) => {
+        if (e.target?.matches?.(".quiz-option-radio")) syncQuizControls();
       });
-      on(quizSection, "keydown", (e) => {
-        if (e.key !== "Enter") return;
-        var radio = e.target;
-        if (!radio || !radio.matches || !radio.matches(".quiz-option-radio")) return;
+      quizSection.addEventListener("keydown", (e) => {
+        var radio =
+          e.key === "Enter" && e.target?.matches?.(".quiz-option-radio") ? e.target : null;
+        if (!radio) return;
         e.preventDefault();
         radio.checked = true;
         syncQuizControls();
@@ -771,24 +761,16 @@
       });
 
       // Dynamic Step Navigation (works for any number of steps)
-      on(quizSection, "click", (e) => {
+      quizSection.addEventListener("click", (e) => {
         var nextBtn = e.target.closest(".quiz-next-step");
         if (nextBtn) {
-          /* Not past a question nobody answered: the button is hidden until
-             then, and this holds for a scripted click on it too. */
-          var fromStep = nextBtn.closest(".quiz-step");
-          var fromIdx = fromStep ? quizStepEls().indexOf(fromStep) : -1;
+          var fromIdx = quizStepEls().indexOf(nextBtn.closest(".quiz-step"));
           if (fromIdx !== -1 && quizAnswer(fromIdx) === null) return;
-          showQuizStep(byId("quiz-step-" + nextBtn.getAttribute("data-next")));
-          return;
+          return showQuizStep(byId("quiz-step-" + nextBtn.getAttribute("data-next")));
         }
-
         var prevBtn = e.target.closest(".quiz-prev-step");
-        if (prevBtn) {
-          // Back keeps every answer: the radios are the only state there is.
-          showQuizStep(byId("quiz-step-" + prevBtn.getAttribute("data-prev")));
-          return;
-        }
+        if (prevBtn) showQuizStep(byId("quiz-step-" + prevBtn.getAttribute("data-prev")));
+        else if (e.target.closest("#quiz-submit-btn")) showQuizResults();
       });
 
       /* The inline size / scent / blend picker of a result that has a choice to
@@ -853,8 +835,8 @@
           }
         }
 
-        var catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-        var bundles = (window.YL_PRODUCTS && window.YL_PRODUCTS.bundles) || [];
+        var catalog = window.YL_PRODUCTS?.products || [],
+          bundles = window.YL_PRODUCTS?.bundles || [];
         var allItems = catalog.concat(
           bundles.map((b) => {
             /* A set is on sale while everything in it is (the Worker refuses
@@ -926,22 +908,15 @@
         var match = scored[0] ? scored[0].item : allItems[0];
 
         // Build human-readable rationale from actual option labels (never raw slugs).
-        var selectedLabels = [];
-        if (isArr(quizQuestions) && quizQuestions.length > 0) {
-          quizQuestions.forEach((q, qIdx) => {
-            var param = quizParamName(q, qIdx);
-            var checked = qs(quizSection, 'input[name="' + cssAttrEsc(param) + '"]:checked');
-            var val = checked
-              ? checked.value
-              : q.options && q.options[0]
-                ? q.options[0].value
-                : null;
-            var opt = q.options && q.options.find((o) => o.value === val);
-            if (opt?.label) {
-              selectedLabels.push(opt.label);
-            }
-          });
-        }
+        var selectedLabels = isArr(quizQuestions)
+          ? quizQuestions
+              .map(
+                (q, i) =>
+                  q.options?.find((o) => o.value === (quizAnswer(i) ?? q.options?.[0]?.value))
+                    ?.label
+              )
+              .filter(Boolean)
+          : [];
         var picks = selectedLabels.join(" / ");
         var rationale =
           selectedLabels.length > 0
@@ -1128,13 +1103,9 @@
           }
 
           var retakeBtn = byId("quizRetakeBtn");
-          retakeBtn && on(retakeBtn, "click", resetQuiz);
+          retakeBtn && retakeBtn.addEventListener("click", resetQuiz);
         }
       };
-
-      on(quizSection, "click", (e) => {
-        if (e.target.closest("#quiz-submit-btn")) showQuizResults();
-      });
 
       /* A reload can bring a checked radio back with it (form restoration);
          start the buttons from what is actually checked. */
@@ -1185,10 +1156,9 @@
     /* Parse a compact shared cart query parameter string and validate against catalog. */
     var parseSharedCartParam = (cartStr, catalog) => {
       if (!cartStr || typeof cartStr !== "string") return [];
-      var cat = catalog;
       var pMap = new Map();
-      (isArr(cat.products) ? cat.products : []).forEach((p) => p?.id && pMap.set(p.id, p));
-      (isArr(cat.bundles) ? cat.bundles : []).forEach(
+      (isArr(catalog.products) ? catalog.products : []).forEach((p) => p?.id && pMap.set(p.id, p));
+      (isArr(catalog.bundles) ? catalog.bundles : []).forEach(
         (b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b)
       );
 
@@ -1212,7 +1182,7 @@
         if (!id) return addLost("", "", variantLabel);
         var rawQty = parseInt(parts[1], 10);
         if (id === "custom-box") {
-          var box = sharedBox(variantLabel, rawQty, cat);
+          var box = sharedBox(variantLabel, rawQty, catalog);
           if (box) items.push(box);
           else addLost(id, "Build-Your-Own Box");
           return;
@@ -1223,7 +1193,7 @@
         /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
-          var members = bundleVariantMembersFor(sharedBundle, cat);
+          var members = bundleVariantMembersFor(sharedBundle, catalog);
           var picked = parsePairs(variantLabel, false).picked;
           var fail = "";
           members.forEach((m) => {
@@ -1238,7 +1208,7 @@
           items.push({
             id: "bundle-" + sharedBundle.id,
             name: sharedBundle.name,
-            price: bundleLinePrice(sharedBundle, bundleChoices, cat),
+            price: bundleLinePrice(sharedBundle, bundleChoices, catalog),
             image: bundleFirst?.image || sharedBundle.image || "",
             category: "bundle",
             variantName: "",
@@ -1292,7 +1262,7 @@
           price: basePrice,
           image: product.image || "",
           category: product.category || "",
-          variantName: variantLabel ? (product.variants && product.variants.name) || "Option" : "",
+          variantName: variantLabel ? product.variants?.name || "Option" : "",
           variantLabel: variantLabel,
           variantDelta: variantDelta,
           maxQty: maxQty,
@@ -1307,20 +1277,20 @@
     /* A build-your-own box: "~id=Scent|id=" in the order it was packed, held
        to the rules the builder and the Worker keep. Null if it cannot be
        rebuilt exactly. */
-    var sharedBox = (field, rawQty, cat) => {
-      var cfg = cat.shop && cat.shop.customBox;
+    var sharedBox = (field, rawQty, catalog) => {
+      var cfg = catalog.shop?.customBox;
       var parsed = cfg && parsePairs(field, true);
       if (!parsed) return null;
       var { ids, picked } = parsed;
       if (new Set(ids).size !== ids.length) return null;
       if (ids.length < (cfg.minItems || 3) || ids.length > (cfg.maxItems || 5)) return null;
-      var choices = resolveBoxChoices(ids, picked, cat);
+      var choices = resolveBoxChoices(ids, picked, catalog);
       if (choices.missing.length) return null;
       var pickedChoices = choices.choices || {};
       var sum = 0;
       var cats = cfg.eligibleCategories || [];
       var members = ids.map((id) => {
-        var p = cat.products.find((x) => x?.id === id);
+        var p = catalog.products.find((x) => x?.id === id);
         if (!p || id === GIFT_CARD_ID || isUnavailableProduct(p)) return null;
         if (cats.length && !cats.includes(p.category)) return null;
         sum += Math.max(0, (+p.price || 0) + optionDelta(p, pickedChoices[String(id)]));
