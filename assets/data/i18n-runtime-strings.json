@@ -3188,7 +3188,7 @@
     {
       "key": "form.reviewFailed",
       "text": "Could not send your review right now. Please email it directly to",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "Could not send your review right now. Please email it directly to"
       ],
@@ -4737,7 +4737,7 @@
     {
       "key": "reviews.photoEmpty",
       "text": "One of the selected photos is empty.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "reviews.photoEmpty",
         "One of the selected photos is empty."
@@ -4746,7 +4746,7 @@
     {
       "key": "reviews.photoInvalidType",
       "text": "Photos must be JPEG, PNG, or WebP images.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "reviews.photoInvalidType",
         "Photos must be JPEG, PNG, or WebP images."
@@ -4755,7 +4755,7 @@
     {
       "key": "reviews.photoTooLarge",
       "text": "Each photo must be 4 MB or smaller.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "reviews.photoTooLarge",
         "Each photo must be 4 MB or smaller."
@@ -4764,7 +4764,7 @@
     {
       "key": "reviews.photoTotalTooLarge",
       "text": "Total photo size must be 10 MB or smaller.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "reviews.photoTotalTooLarge",
         "Total photo size must be 10 MB or smaller."
@@ -4837,7 +4837,7 @@
     {
       "key": "tpl.reviewPhotoMaxCount",
       "text": "You can attach up to {max} photos per review.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/review-form.js",
       "verify": [
         "tpl.reviewPhotoMaxCount"
       ]

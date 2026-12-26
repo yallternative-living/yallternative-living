@@ -15,8 +15,6 @@
  * Run: node scripts/mobile-shop-layout.browser.test.js
  */
 
-/* global window, document, getComputedStyle */
-
 const path = require("path");
 const { chromium } = require("playwright");
 const { createStaticServer, listenLoopback } = require("./serve.js");

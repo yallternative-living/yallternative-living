@@ -14,11 +14,6 @@ End-to-end setup skill for Cloudflare Turnstile. Loads when an agent is asked to
 | `scripts/validate.sh`             | Dummy-siteverify + hostname check at the end of the wizard             |
 | `scripts/persist-skill.sh`        | Installs the canonical skill bundle into the user's repo               |
 | `references/vanilla-html.md`      | Code snippet for static / vanilla HTML projects                        |
-| `references/nextjs-app.md`        | Code snippet for Next.js App Router projects                           |
-| `references/nextjs-pages.md`      | Code snippet for Next.js Pages Router projects                         |
-| `references/astro.md`             | Code snippet for Astro projects                                        |
-| `references/sveltekit.md`         | Code snippet for SvelteKit projects                                    |
-| `references/hugo.md`              | Code snippet for Hugo projects                                         |
 | `references/skill-feedback.md`    | Steps for reporting problems with this skill to its maintainers        |
 | `tests/validation.md`             | Validation cases matching the assertions in the PRD                    |
 
@@ -39,7 +34,7 @@ mkdir -p .claude/skills/turnstile-spin && \
   -o .claude/skills/turnstile-spin/SKILL.md
 ```
 
-The single-file install does not include `scripts/` or `references/`; the hosted prompt fetches those on demand with `fetch_spin_script`. `scripts/persist-skill.sh` requires the cloned bundle above and cannot be used from a single-file install. For other agents, see the table in [`SKILL.md`](./SKILL.md#step-11--persist-the-skill).
+The single-file install does not include `scripts/` or `references/`; the hosted prompt fetches those on demand with `fetch_spin_script`. `scripts/persist-skill.sh` requires the cloned bundle above and cannot be used from a single-file install. Note that re-running `scripts/persist-skill.sh` restores the full upstream Cloudflare bundle (including the framework reference guides trimmed from this repository). For other agents, see the table in [`SKILL.md`](./SKILL.md#conversation-flow).
 
 ## Keep the hosted prompt in sync
 

@@ -884,18 +884,182 @@ async function main() {
       `got ${drawerState.itemCount}`
     );
 
-    // Check one item and submit damaged claim without photo -> blocked with inline error
-    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    // Submit with no items checked -> item checkboxes marked aria-invalid + aria-describedby="ordersClaimError"
     await claimPage.page.click("#ordersClaimSubmitBtn");
-    const damageErr = await claimPage.page.evaluate(() => {
-      const el = document.getElementById("ordersClaimError");
-      return el && !el.hidden ? el.textContent.trim() : "";
+    const noItemErrState = await claimPage.page.evaluate(() => {
+      const err = document.getElementById("ordersClaimError");
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      return {
+        err: err && !err.hidden ? err.textContent.trim() : "",
+        count: cbs.length,
+        allInvalid: cbs.length > 0 && cbs.every((cb) => cb.getAttribute("aria-invalid") === "true"),
+        allDescribed:
+          cbs.length > 0 &&
+          cbs.every((cb) =>
+            (cb.getAttribute("aria-describedby") || "").split(/\s+/).includes("ordersClaimError")
+          ),
+        focusedFirstCheckbox: document.activeElement === cbs[0]
+      };
     });
     check(
-      "damaged claim without photo shows inline validation error and blocks submission",
-      /photo/i.test(damageErr) && claimPage.seen.claims.length === 0,
-      damageErr
+      "submitting claim with no items checked sets aria-invalid and aria-describedby on item checkboxes",
+      /select at least one item/i.test(noItemErrState.err) &&
+        noItemErrState.allInvalid &&
+        noItemErrState.allDescribed &&
+        noItemErrState.focusedFirstCheckbox &&
+        claimPage.seen.claims.length === 0,
+      JSON.stringify(noItemErrState)
     );
+
+    // Check one item -> clears item checkbox error state
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+    const itemClearedState = await claimPage.page.evaluate(() => {
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      return {
+        anyInvalid: cbs.some((cb) => cb.hasAttribute("aria-invalid")),
+        anyDescribed: cbs.some((cb) => cb.hasAttribute("aria-describedby"))
+      };
+    });
+    check(
+      "checking a claim item clears aria-invalid and aria-describedby on item checkboxes",
+      !itemClearedState.anyInvalid && !itemClearedState.anyDescribed,
+      JSON.stringify(itemClearedState)
+    );
+
+    // Submit damaged claim without photo -> blocked with inline error, aria-invalid="true", and merged aria-describedby
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    const damageErrState = await claimPage.page.evaluate(() => {
+      const el = document.getElementById("ordersClaimError");
+      const photoInput = document.getElementById("ordersClaimPhotos");
+      return {
+        err: el && !el.hidden ? el.textContent.trim() : "",
+        ariaInvalid: photoInput ? photoInput.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: photoInput ? photoInput.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "damaged claim without photo shows inline validation error, sets aria-invalid and preserves ordersClaimPhotosHint",
+      /photo/i.test(damageErrState.err) &&
+        damageErrState.ariaInvalid === "true" &&
+        damageErrState.ariaDescribedBy === "ordersClaimError ordersClaimPhotosHint" &&
+        damageErrState.activeId === "ordersClaimPhotos" &&
+        claimPage.seen.claims.length === 0,
+      JSON.stringify(damageErrState)
+    );
+
+    // Attach two valid photos -> clears error state while keeping hint, sets descriptive Remove aria-labels
+    const photosAttached = await claimPage.page.evaluate(() => {
+      const input = document.getElementById("ordersClaimPhotos");
+      const dt = new DataTransfer();
+      dt.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], "front.png", { type: "image/png" })
+      );
+      dt.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], "back.png", { type: "image/png" })
+      );
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const btns = Array.from(document.querySelectorAll("#ordersClaimPhotoList button"));
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      const dlg = document.getElementById("ordersClaimDialog");
+      return {
+        ariaInvalid: input.getAttribute("aria-invalid"),
+        ariaDescribedBy: input.getAttribute("aria-describedby"),
+        buttons: btns.map((b) => ({
+          text: b.textContent.trim(),
+          ariaLabel: b.getAttribute("aria-label")
+        })),
+        statusRole: status ? status.getAttribute("role") : null,
+        statusLive: status ? status.getAttribute("aria-live") : null,
+        statusInsideDialog: !!(status && dlg && dlg.contains(status))
+      };
+    });
+    check(
+      "valid photo upload clears aria-invalid, restores ordersClaimPhotosHint, and renders accessible Remove buttons",
+      photosAttached.ariaInvalid === null &&
+        photosAttached.ariaDescribedBy === "ordersClaimPhotosHint" &&
+        photosAttached.buttons.length === 2 &&
+        photosAttached.buttons[0].text === "Remove" &&
+        photosAttached.buttons[0].ariaLabel === "Remove front.png" &&
+        photosAttached.buttons[1].text === "Remove" &&
+        photosAttached.buttons[1].ariaLabel === "Remove back.png" &&
+        photosAttached.statusRole === "status" &&
+        photosAttached.statusLive === "polite" &&
+        photosAttached.statusInsideDialog,
+      JSON.stringify(photosAttached)
+    );
+
+    // Remove first photo via Enter -> focus moves to second photo's Remove button and status updates
+    await claimPage.page.focus('#ordersClaimPhotoList button[aria-label="Remove front.png"]');
+    await claimPage.page.keyboard.press("Enter");
+    const afterFirstRemove = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const active = document.activeElement;
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      return {
+        activeTag: active ? active.tagName : "",
+        activeAriaLabel: active ? active.getAttribute("aria-label") : null,
+        inDialog: !!(dlg && active && dlg.contains(active)),
+        statusText: status ? status.textContent.trim() : "",
+        remainingCount: document.querySelectorAll("#ordersClaimPhotoList button").length
+      };
+    });
+    check(
+      "pressing Enter on first photo Remove focuses next Remove button inside dialog and updates status region",
+      afterFirstRemove.inDialog &&
+        afterFirstRemove.activeTag === "BUTTON" &&
+        afterFirstRemove.activeAriaLabel === "Remove back.png" &&
+        afterFirstRemove.remainingCount === 1 &&
+        /front\.png/.test(afterFirstRemove.statusText),
+      JSON.stringify(afterFirstRemove)
+    );
+
+    // Remove final photo via Space -> focus moves to #ordersClaimPhotos and status updates
+    await claimPage.page.keyboard.press("Space");
+    const afterLastRemove = await claimPage.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const active = document.activeElement;
+      const status = document.getElementById("ordersClaimPhotoStatus");
+      return {
+        activeId: active ? active.id : "",
+        inDialog: !!(dlg && active && dlg.contains(active)),
+        statusText: status ? status.textContent.trim() : "",
+        listHidden: document.getElementById("ordersClaimPhotoList").hidden
+      };
+    });
+    check(
+      "pressing Space on final photo Remove moves focus to #ordersClaimPhotos and updates status region",
+      afterLastRemove.inDialog &&
+        afterLastRemove.activeId === "ordersClaimPhotos" &&
+        afterLastRemove.listHidden === true &&
+        /back\.png/.test(afterLastRemove.statusText),
+      JSON.stringify(afterLastRemove)
+    );
+
+    // Re-trigger photo error then close & reopen dialog -> error state clears on reopen
+    await claimPage.page.click("#ordersClaimSubmitBtn");
+    await claimPage.page.click("#ordersClaimCloseBtn");
+    await claimPage.page.click(".orders-claim-btn");
+    const afterClaimReopen = await claimPage.page.evaluate(() => {
+      const photoInput = document.getElementById("ordersClaimPhotos");
+      const err = document.getElementById("ordersClaimError");
+      return {
+        errHidden: !!(err && err.hidden),
+        ariaInvalid: photoInput ? photoInput.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: photoInput ? photoInput.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "reopening claim dialog clears photo aria-invalid and restores ordersClaimPhotosHint",
+      afterClaimReopen.errHidden &&
+        afterClaimReopen.ariaInvalid === null &&
+        afterClaimReopen.ariaDescribedBy === "ordersClaimPhotosHint",
+      JSON.stringify(afterClaimReopen)
+    );
+
+    // Check first item again before switching to exchange and submitting
+    await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
 
     // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
     await claimPage.page.select("#ordersClaimType", "exchange");
@@ -1210,10 +1374,83 @@ async function main() {
       JSON.stringify(clearedLine1Invalid)
     );
 
-    // Fill remaining valid US shipping address fields and submit
+    // Fill remaining valid US shipping address fields step by step, verifying city, state, and ZIP validation
     await changePage.page.type("#ordersChangeAddrLine2", "Apt 2B");
+
+    // Empty city -> marks and focuses #ordersChangeAddrCity
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const cityErrState = await changePage.page.evaluate(() => {
+      const city = document.getElementById("ordersChangeAddrCity");
+      return {
+        ariaInvalid: city ? city.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: city ? city.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "empty city marks and focuses #ordersChangeAddrCity with aria-invalid and aria-describedby",
+      cityErrState.ariaInvalid === "true" &&
+        cityErrState.ariaDescribedBy === "ordersChangeError" &&
+        cityErrState.activeId === "ordersChangeAddrCity",
+      JSON.stringify(cityErrState)
+    );
     await changePage.page.type("#ordersChangeAddrCity", "Landrum");
+
+    // Empty state -> marks and focuses #ordersChangeAddrState
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const stateErrState = await changePage.page.evaluate(() => {
+      const st = document.getElementById("ordersChangeAddrState");
+      return {
+        ariaInvalid: st ? st.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: st ? st.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "empty state marks and focuses #ordersChangeAddrState with aria-invalid and aria-describedby",
+      stateErrState.ariaInvalid === "true" &&
+        stateErrState.ariaDescribedBy === "ordersChangeError" &&
+        stateErrState.activeId === "ordersChangeAddrState",
+      JSON.stringify(stateErrState)
+    );
     await changePage.page.select("#ordersChangeAddrState", "SC");
+
+    // Invalid ZIP -> marks and focuses #ordersChangeAddrZip, and request-type toggle clears it
+    await changePage.page.type("#ordersChangeAddrZip", "ABCDE");
+    await changePage.page.click("#ordersChangeSubmitBtn");
+    const zipErrState = await changePage.page.evaluate(() => {
+      const zip = document.getElementById("ordersChangeAddrZip");
+      return {
+        ariaInvalid: zip ? zip.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: zip ? zip.getAttribute("aria-describedby") : null,
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "invalid ZIP marks and focuses #ordersChangeAddrZip with aria-invalid and aria-describedby",
+      zipErrState.ariaInvalid === "true" &&
+        zipErrState.ariaDescribedBy === "ordersChangeError" &&
+        zipErrState.activeId === "ordersChangeAddrZip",
+      JSON.stringify(zipErrState)
+    );
+    await changePage.page.select("#ordersChangeType", "cancel_order");
+    await changePage.page.select("#ordersChangeType", "edit_address");
+    const zipClearedOnToggle = await changePage.page.evaluate(() => {
+      const zip = document.getElementById("ordersChangeAddrZip");
+      return {
+        ariaInvalid: zip ? zip.getAttribute("aria-invalid") : null,
+        ariaDescribedBy: zip ? zip.getAttribute("aria-describedby") : null
+      };
+    });
+    check(
+      "switching request type clears aria-invalid and aria-describedby on invalid address fields",
+      zipClearedOnToggle.ariaInvalid === null && zipClearedOnToggle.ariaDescribedBy === null,
+      JSON.stringify(zipClearedOnToggle)
+    );
+
+    await changePage.page.$eval("#ordersChangeAddrZip", (el) => {
+      el.value = "";
+    });
     await changePage.page.type("#ordersChangeAddrZip", "29356");
     await changePage.page.type("#ordersChangeNotes", "Moved to apartment 2B.");
     await changePage.page.click("#ordersChangeSubmitBtn");
