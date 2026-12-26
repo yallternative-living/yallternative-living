@@ -185,10 +185,15 @@ function readPaymentIntentItems(metadata) {
     return parsed
       .filter((entry) => entry && typeof entry === "object")
       .slice(0, 50)
-      .map((entry) => ({
-        name: trimText(String(entry.n || entry.id || "Item"), 120),
-        quantity: Math.max(1, Number(entry.q) || 1)
-      }));
+      .map((entry) => {
+        const base = String(entry.n || entry.id || "Item");
+        const variant = typeof entry.v === "string" ? entry.v.trim() : "";
+        const full = variant && !base.endsWith(` (${variant})`) ? `${base} (${variant})` : base;
+        return {
+          name: trimText(full, 120),
+          quantity: Math.max(1, Number(entry.q) || 1)
+        };
+      });
   } catch {
     return [];
   }

@@ -5,7 +5,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <title>Y'allternative Living | Admin &amp; Fulfillment</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon" />
@@ -36,32 +36,6 @@
     </aside>
 
     <div
-      id="publish-now-control"
-      class="publish-now-control"
-      role="region"
-      aria-label="Publish status"
-      hidden
-    >
-      <div
-        id="publish-now-status"
-        class="publish-now-status"
-        role="status"
-        aria-live="polite"
-        hidden
-      ></div>
-      <button
-        type="button"
-        id="publish-now-btn"
-        class="publish-now-btn"
-        aria-describedby="publish-now-status"
-      >
-        <span class="publish-now-btn__dot" aria-hidden="true"></span>
-        <span class="publish-now-btn__label" id="publish-now-label">Publish Now</span>
-        <span class="publish-now-btn__badge" id="publish-now-badge" hidden>0</span>
-      </button>
-    </div>
-
-    <div
       id="fulfillment-workspace"
       class="fulfillment-workspace"
       role="dialog"
@@ -77,31 +51,44 @@
             <p id="fulfillment-workspace-summary" class="fulfillment-workspace__summary"></p>
           </div>
           <div class="fulfillment-workspace__actions">
-            <button
-              type="button"
-              id="fulfillment-copy-markets"
-              class="fulfillment-btn fulfillment-btn--ghost"
-              title="Copy upcoming markets and workshops as a ready-to-paste Instagram or Facebook post."
-            >
-              Copy Market Post
-            </button>
-            <a
-              href="https://dashboard.stripe.com/coupons"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="fulfillment-btn fulfillment-btn--ghost"
-              title="Create, edit, or archive promo codes in Stripe."
-            >
-              Stripe Coupons &#8599;
-            </a>
-            <a
-              href="https://yallternativeliving.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="fulfillment-btn fulfillment-btn--ghost"
-            >
-              View Site &#8599;
-            </a>
+            <div class="fulfillment-actions-menu" id="fulfillment-actions-menu">
+              <button
+                type="button"
+                id="fulfillment-more-btn"
+                class="fulfillment-btn fulfillment-btn--ghost fulfillment-more-btn"
+                aria-expanded="false"
+                aria-controls="fulfillment-secondary-actions"
+              >
+                More &#9662;
+              </button>
+              <div id="fulfillment-secondary-actions" class="fulfillment-secondary-actions">
+                <button
+                  type="button"
+                  id="fulfillment-copy-markets"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                  title="Copy upcoming markets and workshops as a ready-to-paste Instagram or Facebook post."
+                >
+                  Copy Market Post
+                </button>
+                <a
+                  href="https://dashboard.stripe.com/coupons"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                  title="Create, edit, or archive promo codes in Stripe."
+                >
+                  Stripe Coupons &#8599;
+                </a>
+                <a
+                  href="https://yallternativeliving.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="fulfillment-btn fulfillment-btn--ghost"
+                >
+                  View Site &#8599;
+                </a>
+              </div>
+            </div>
             <button
               type="button"
               id="fulfillment-refresh"
@@ -315,21 +302,49 @@
       hidden
     ></section>
 
-    <div class="cms-banner-stack">
+    <div id="cms-overlay-dock" class="cms-overlay-dock">
+      <div class="cms-banner-stack">
+        <div
+          id="cms-claims-banner"
+          class="cms-validation-banner cms-validation-banner--warn"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <div
+          id="cms-validation-banner"
+          class="cms-validation-banner"
+          role="alert"
+          aria-live="assertive"
+          hidden
+        ></div>
+      </div>
+
       <div
-        id="cms-claims-banner"
-        class="cms-validation-banner cms-validation-banner--warn"
-        role="status"
-        aria-live="polite"
+        id="publish-now-control"
+        class="publish-now-control"
+        role="region"
+        aria-label="Publish status"
         hidden
-      ></div>
-      <div
-        id="cms-validation-banner"
-        class="cms-validation-banner"
-        role="alert"
-        aria-live="assertive"
-        hidden
-      ></div>
+      >
+        <div
+          id="publish-now-status"
+          class="publish-now-status"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <button
+          type="button"
+          id="publish-now-btn"
+          class="publish-now-btn"
+          aria-describedby="publish-now-status"
+        >
+          <span class="publish-now-btn__dot" aria-hidden="true"></span>
+          <span class="publish-now-btn__label" id="publish-now-label">Publish Now</span>
+          <span class="publish-now-btn__badge" id="publish-now-badge" hidden>0</span>
+        </button>
+      </div>
     </div>
 
     <dialog

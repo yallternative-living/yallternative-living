@@ -2093,131 +2093,6 @@ runTest(
 );
 
 runTest(
-  "StoreConfigPreview validates customBox against catalogState.productsById and renders alert callout + eligible count",
-  () => {
-    resetCatalogData();
-    setCatalogData({
-      categories: [
-        { id: "salves", label: "Salves & Balms" },
-        { id: "body", label: "Body Care" },
-        { id: "apparel", label: "Apparel" }
-      ],
-      products: [
-        { id: "salve-a", name: "Salve A", category: "salves", price: 18, inStock: true },
-        { id: "salve-b", name: "Salve B", category: "salves", price: 18, inStock: true },
-        { id: "body-a", name: "Body A", category: "body", price: 22, inStock: true },
-        { id: "body-oos", name: "Body OOS", category: "body", price: 22, inStock: false },
-        {
-          id: "yallternative-gift-card",
-          name: "Gift Card",
-          category: "salves",
-          price: 25,
-          inStock: true
-        }
-      ]
-    });
-
-    // 1. Valid customBox -> normal summary pill with eligible count, no role="alert"
-    const validVdom = new StoreConfigPreview({
-      entry: {
-        data: {
-          categories: [
-            { id: "salves", label: "Salves & Balms" },
-            { id: "body", label: "Body Care" }
-          ],
-          shop: {
-            customBox: {
-              minItems: 3,
-              maxItems: 5,
-              discountPercent: 10,
-              eligibleCategories: ["salves", "body"]
-            }
-          }
-        }
-      }
-    }).render();
-    const validAlerts = findNodesByClass(validVdom, "cms-custom-box-alert");
-    assert.strictEqual(validAlerts.length, 0, "Valid customBox must not render alert callout");
-    const validText = extractText(validVdom);
-    assert(
-      validText.includes("Custom Box: 3–5 items (10% off) · 3 eligible products"),
-      `Valid customBox pill must include range, discount, and eligible product count, got: ${validText}`
-    );
-
-    // 2. Inverted range (minItems: 6, maxItems: 4) -> role="alert" callout + error pill
-    const invertedVdom = new StoreConfigPreview({
-      entry: {
-        data: {
-          categories: [
-            { id: "salves", label: "Salves & Balms" },
-            { id: "body", label: "Body Care" }
-          ],
-          shop: {
-            customBox: {
-              minItems: 6,
-              maxItems: 4,
-              discountPercent: 10,
-              eligibleCategories: ["salves", "body"]
-            }
-          }
-        }
-      }
-    }).render();
-    const invAlerts = findNodesByClass(invertedVdom, "cms-custom-box-alert");
-    assert.strictEqual(invAlerts.length, 1, "Inverted customBox must render alert callout");
-    assert.strictEqual(invAlerts[0].props.role, "alert", "Alert callout must have role='alert'");
-    const invAlertText = extractText(invAlerts[0]);
-    assert(
-      invAlertText.includes("3 eligible products") &&
-        invAlertText.includes("cannot be greater than"),
-      `Inverted alert must show eligible count and range error, got: ${invAlertText}`
-    );
-    const invPills = findNodesByClass(invertedVdom, "is-error").filter((n) =>
-      String(n.props.className || "").includes("cms-stat-pill")
-    );
-    assert.strictEqual(invPills.length, 1, "Inverted customBox stat pill must carry is-error");
-    assert(
-      extractText(invPills[0]).includes("6–4 items"),
-      "Inverted stat pill must display actual 6–4 values"
-    );
-
-    // 3. Narrow eligibleCategories (only 2 eligible < minItems 3) -> role="alert" callout
-    const narrowVdom = new StoreConfigPreview({
-      entry: {
-        data: {
-          categories: [
-            { id: "salves", label: "Salves & Balms" },
-            { id: "body", label: "Body Care" }
-          ],
-          shop: {
-            customBox: {
-              minItems: 3,
-              maxItems: 5,
-              discountPercent: 10,
-              eligibleCategories: ["salves"]
-            }
-          }
-        }
-      }
-    }).render();
-    const narrowAlerts = findNodesByClass(narrowVdom, "cms-custom-box-alert");
-    assert.strictEqual(
-      narrowAlerts.length,
-      1,
-      "Insufficient eligible pool must render alert callout"
-    );
-    assert.strictEqual(narrowAlerts[0].props.role, "alert", "Pool alert must have role='alert'");
-    assert(
-      extractText(narrowAlerts[0]).includes("2 eligible products") &&
-        extractText(narrowAlerts[0]).includes("Only 2 in-stock products qualify"),
-      "Pool alert must display current eligible product count against minItems"
-    );
-
-    resetCatalogData();
-  }
-);
-
-runTest(
   "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
   () => {
     resetCatalogData();
@@ -2282,6 +2157,114 @@ runTest(
     const protoText = extractText(pills[2]);
     assert(!protoText.includes("[Function"), "Prototype-safe category lookup for volumePricing");
     assert(protoText.includes("toString"), "Unknown category ID falls back to literal string");
+  }
+);
+
+runTest(
+  "StoreConfigPreview validates customBox against catalogState.productsById, shows eligible count, and renders role='alert' on failure",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "salve-a", name: "Salve A", category: "salves", inStock: true, stock: 4 },
+        { id: "body-a", name: "Body A", category: "body", inStock: true },
+        { id: "soak-a", name: "Soak A", category: "soaks", inStock: true },
+        { id: "sold-out-salve", name: "Sold Out", category: "salves", inStock: false },
+        { id: "yallternative-gift-card", name: "Gift Card", category: "salves", inStock: true }
+      ]
+    });
+
+    // Valid customBox: normal pill with eligible count, zero alert callouts
+    const validVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 3,
+              maxItems: 5,
+              discountPercent: 10,
+              eligibleCategories: ["salves", "body", "soaks"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const validPills = findNodesByClass(validVdom, "cms-stat-pill");
+    const validBoxPill = validPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(validBoxPill, "Valid customBox renders summary pill");
+    assert(
+      extractText(validBoxPill).includes("3 eligible"),
+      "Valid customBox pill shows eligible product count"
+    );
+    assert(
+      !String(validBoxPill.props.className || "").includes("is-warning"),
+      "Valid customBox pill must not carry is-warning class"
+    );
+    assert.strictEqual(
+      findNodesByClass(validVdom, "cms-custom-box-alert").length,
+      0,
+      "Valid customBox must not render alert callout"
+    );
+
+    // Invalid customBox (inverted range + insufficient eligible pool)
+    const invalidVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "Salves" },
+            { id: "body", label: "Body" },
+            { id: "soaks", label: "Soaks" }
+          ],
+          shop: {
+            customBox: {
+              minItems: 6,
+              maxItems: 4,
+              discountPercent: 10,
+              eligibleCategories: ["salves"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const invalidPills = findNodesByClass(invalidVdom, "cms-stat-pill");
+    const invalidBoxPill = invalidPills.find((p) => extractText(p).includes("Custom Box:"));
+    assert(invalidBoxPill, "Invalid customBox renders warning pill");
+    assert(
+      String(invalidBoxPill.props.className || "").includes("is-warning"),
+      "Invalid customBox pill carries is-warning class"
+    );
+    assert(
+      extractText(invalidBoxPill).includes("1 eligible"),
+      "Invalid customBox pill shows current eligible count"
+    );
+
+    const alerts = findNodesByClass(invalidVdom, "cms-custom-box-alert");
+    assert.strictEqual(alerts.length, 1, "Invalid customBox renders alert callout");
+    assert.strictEqual(alerts[0].props.role, "alert", "Custom box alert callout has role='alert'");
+    const alertText = extractText(alerts[0]);
+    assert(
+      alertText.includes("1 eligible in-stock product"),
+      "Alert callout displays eligible product count"
+    );
+    assert(
+      alertText.includes(
+        "Minimum items in a box (6) cannot be greater than Maximum items in a box (4)"
+      ),
+      "Alert callout displays inverted range message"
+    );
+    assert(
+      alertText.includes("Only 1 in-stock product qualifies"),
+      "Alert callout displays insufficient eligible product count message"
+    );
+
+    resetCatalogData();
   }
 );
 

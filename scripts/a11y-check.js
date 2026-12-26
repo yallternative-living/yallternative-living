@@ -363,6 +363,55 @@ const OPEN_HELPERS = `
     }
     return els;
   }
+  function assertFooterLegalTargets() {
+    var links = assertAll(".footer-bottom a", 4, "footer legal links");
+    var rects = [];
+    for (var i = 0; i < links.length; i++) {
+      var el = links[i];
+      var text = (el.textContent || "").replace(/\\s+/g, " ").trim();
+      var clientRects = el.getClientRects();
+      if (clientRects.length !== 1) {
+        throw new Error(
+          "expected .footer-bottom a " + JSON.stringify(text) + " to stay on 1 line, got " + clientRects.length + " line boxes"
+        );
+      }
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 23.9 || rect.height < 23.9) {
+        throw new Error(
+          "expected .footer-bottom a " + JSON.stringify(text) + " >= 24x24px (WCAG 2.2 SC 2.5.8), got " +
+            rect.width.toFixed(1) + "x" + rect.height.toFixed(1) + "px"
+        );
+      }
+      rects.push({ text: text, rect: rect });
+    }
+    for (var a = 0; a < rects.length; a++) {
+      for (var b = a + 1; b < rects.length; b++) {
+        var rA = rects[a].rect;
+        var rB = rects[b].rect;
+        var overlaps =
+          rA.right > rB.left + 0.5 &&
+          rA.left < rB.right - 0.5 &&
+          rA.bottom > rB.top + 0.5 &&
+          rA.top < rB.bottom - 0.5;
+        if (overlaps) {
+          throw new Error(
+            "expected non-overlapping .footer-bottom a targets, but " +
+              JSON.stringify(rects[a].text) + " and " + JSON.stringify(rects[b].text) + " overlap"
+          );
+        }
+        var dx = (rA.left + rA.right) / 2 - (rB.left + rB.right) / 2;
+        var dy = (rA.top + rA.bottom) / 2 - (rB.top + rB.bottom) / 2;
+        var dist = Math.hypot(dx, dy);
+        if (dist < 23.9) {
+          throw new Error(
+            "expected >= 24px center spacing between .footer-bottom a targets, got " +
+              dist.toFixed(1) + "px between " + JSON.stringify(rects[a].text) + " and " + JSON.stringify(rects[b].text)
+          );
+        }
+      }
+    }
+    return rects.length;
+  }
 `;
 
 const INTERACTIVE_STATES = [
@@ -377,7 +426,8 @@ const INTERACTIVE_STATES = [
       ${OPEN_HELPERS}
       assertPresent(".nav-toggle", "the mobile nav toggle");
       assertPresent(".cart-toggle", "the cart button");
-      return "at rest";
+      var footerLinkCount = assertFooterLegalTargets();
+      return "at rest, " + footerLinkCount + " footer legal links >= 24px";
     `
   },
   {
@@ -541,7 +591,8 @@ const INTERACTIVE_STATES = [
           throw new Error("expected .ugc-product-link href to point to shop.html#<id>, got " + JSON.stringify(pHref));
         }
       }
-      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links";
+      var footerLinkCount = assertFooterLegalTargets();
+      return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links, " + footerLinkCount + " footer legal links >= 24px";
     `
   },
   {

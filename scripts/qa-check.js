@@ -886,41 +886,56 @@ try {
   fail("products.json", "could not validate volume pricing rules: " + e.message);
 }
 
-/* ---------- 6a-3) Custom Box schema sanity ---------- */
-section("Custom Box schema sanity");
+/* ---------- 6a-3) Custom box schema sanity ---------- */
+section("Custom box schema sanity");
 try {
-  var customBoxCfg = RAW_CATALOG.shop && RAW_CATALOG.shop.customBox;
-  if (customBoxCfg !== undefined && customBoxCfg !== null) {
+  var catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
+  var catalogConfig = fs.existsSync(catalogConfigPath)
+    ? JSON.parse(fs.readFileSync(catalogConfigPath, "utf8"))
+    : null;
+  var customBoxCatIds =
+    catalogConfig && Array.isArray(catalogConfig.categories)
+      ? catalogConfig.categories
+          .map(function (c) {
+            return c && c.id;
+          })
+          .filter(Boolean)
+      : catIds;
+  var customBoxCfg =
+    (catalogConfig && catalogConfig.shop && catalogConfig.shop.customBox) ||
+    (RAW_CATALOG.shop && RAW_CATALOG.shop.customBox) ||
+    null;
+  if (customBoxCfg) {
     var customBoxIssues = cmsRules
-      .validateCustomBox(customBoxCfg, catIds, RAW_CATALOG.products || [])
+      .validateCustomBox(customBoxCfg, customBoxCatIds, RAW_CATALOG.products || [])
       .filter(function (issue) {
         return issue.severity === "error";
       });
     customBoxIssues.forEach(function (issue) {
-      fail(issue.message);
+      fail(issue.field || "customBox", issue.message);
     });
     if (!customBoxIssues.length) {
-      var eligiblePoolCount = cmsRules.countCustomBoxEligibleProducts(
-        customBoxCfg,
-        RAW_CATALOG.products || []
+      var eligiblePool = cmsRules.countEligibleCustomBoxProducts(
+        RAW_CATALOG.products || [],
+        customBoxCfg
       );
       ok(
-        "Custom Box config is valid (" +
+        "Custom box config is valid (" +
           customBoxCfg.minItems +
           "-" +
           customBoxCfg.maxItems +
           " items, " +
           customBoxCfg.discountPercent +
           "% off, " +
-          eligiblePoolCount +
+          eligiblePool +
           " eligible products)"
       );
     }
   } else {
-    ok("No Custom Box config defined (skipping)");
+    ok("No custom box config defined (skipping)");
   }
 } catch (e) {
-  fail("products.json", "could not validate Custom Box config: " + e.message);
+  fail("catalog-config.json", "could not validate custom box config: " + e.message);
 }
 
 /* ---------- 6b) Bundles / gift sets schema sanity ---------- */

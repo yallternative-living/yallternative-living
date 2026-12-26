@@ -223,7 +223,8 @@ const DISPUTE_CANCEL_EMAIL_KINDS = [
   "review-request",
   "usage_guide",
   "review_ask",
-  "replenishment"
+  "replenishment",
+  "loyalty-reward"
 ];
 
 /**
@@ -408,7 +409,8 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
   if (!db || !sid || !hash) return null;
   const row = await db
     .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url
+      `SELECT session_id, email_hash, created, amount_total, currency, status,
+              line_items_json, tracking_url, shipped_at, delivery
          FROM orders
         WHERE session_id = ? AND email_hash = ?
         LIMIT 1`
@@ -431,6 +433,8 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
     currency: row.currency || "usd",
     status: row.status || "processing",
     trackingUrl: text(row.tracking_url, 500).trim() || null,
+    shippedAt: row.shipped_at || null,
+    delivery: normalizeDelivery(row.delivery),
     items
   };
 }

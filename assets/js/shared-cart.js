@@ -85,6 +85,20 @@
         /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
+          if (
+            isUnavailableProduct(sharedBundle) ||
+            (isArr(sharedBundle.productIds) &&
+              sharedBundle.productIds.some(
+                (pid) => !pMap.get(pid) || isUnavailableProduct(pMap.get(pid))
+              ))
+          ) {
+            return addLost(
+              sharedBundle.id,
+              sharedBundle.name,
+              "",
+              sharedBundle.comingSoon ? "unavailable" : "sold_out"
+            );
+          }
           var members = bundleVariantMembersFor(sharedBundle, catalog);
           var picked = parsePairs(variantLabel, false).picked;
           var fail = "";
@@ -92,7 +106,14 @@
             var c = picked[m.productId];
             var o = c && m.options.find((x) => x?.label === c);
             fail =
-              fail || (!c ? "variant_required" : !o ? "unavailable" : o.soldOut ? "sold_out" : "");
+              fail ||
+              (!c
+                ? "variant_required"
+                : !o
+                  ? "unavailable"
+                  : o.soldOut || o.stock === 0
+                    ? "sold_out"
+                    : "");
           });
           if (fail) return addLost(sharedBundle.id, sharedBundle.name, "", fail);
           var bundleChoices = members.length ? normalizeBundleVariants(picked) : null;

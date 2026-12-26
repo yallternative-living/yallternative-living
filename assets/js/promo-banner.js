@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Storefront promo status banner and PDP staged-promo validator.
  * Loaded on demand by assets/js/cart.js only when a promo code is staged or
@@ -15,6 +15,9 @@
   var dismissedMem = "";
   var minMem = 0;
   var pdpPreviewCache = {};
+  var watchBannerResize = null;
+  var lastOutsideFocus = null;
+  var focusTrackerBound = false;
   var pdpConfirmState = {
     el: null,
     observer: null,
@@ -187,10 +190,150 @@
     };
   }
 
+  function getA11y() {
+    if (root && root.YL_A11y) return root.YL_A11y;
+    if (typeof window !== "undefined" && window.YL_A11y) return window.YL_A11y;
+    if (typeof require === "function") {
+      try {
+        return require("./modules/a11y-focus-live.js");
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function trackOutsideFocus(e) {
+    var target = e && e.target;
+    if (
+      !target ||
+      typeof document === "undefined" ||
+      target === document ||
+      target === document.body ||
+      target === document.documentElement ||
+      typeof target.focus !== "function"
+    ) {
+      return;
+    }
+    var banner =
+      typeof document.getElementById === "function" ? document.getElementById(BANNER_ID) : null;
+    if (banner && typeof banner.contains === "function" && banner.contains(target)) {
+      return;
+    }
+    lastOutsideFocus = target;
+  }
+
+  function ensureFocusTracker() {
+    if (
+      focusTrackerBound ||
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function"
+    ) {
+      return;
+    }
+    document.addEventListener("focusin", trackOutsideFocus, true);
+    focusTrackerBound = true;
+  }
+
+  function isFocusInside(el) {
+    if (!el || typeof document === "undefined") return false;
+    var active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return false;
+    if (active === el) return true;
+    if (typeof el.contains === "function" && el.contains(active)) return true;
+    if (typeof active.closest === "function" && active.closest("#" + BANNER_ID) === el) {
+      return true;
+    }
+    var cur = active.parentNode;
+    while (cur) {
+      if (cur === el) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  function recoverBannerFocus(el) {
+    if (!isFocusInside(el)) return false;
+    var target = lastOutsideFocus;
+    if (
+      target &&
+      el &&
+      (target === el || (typeof el.contains === "function" && el.contains(target)))
+    ) {
+      target = null;
+    }
+    var a11y = getA11y();
+    if (a11y && typeof a11y.restoreFocus === "function") {
+      var restored = a11y.restoreFocus(target, {
+        fallback: ["main", ".cart-toggle"],
+        allowProgrammatic: true
+      });
+      if (restored) return true;
+    }
+    var fb =
+      (target && typeof target.focus === "function" && target) ||
+      (typeof document.querySelector === "function" &&
+        (document.querySelector("main") || document.querySelector(".cart-toggle")));
+    if (fb && typeof fb.focus === "function") {
+      if (
+        fb.tagName === "MAIN" &&
+        typeof fb.setAttribute === "function" &&
+        (!fb.hasAttribute || !fb.hasAttribute("tabindex"))
+      ) {
+        fb.setAttribute("tabindex", "-1");
+      }
+      fb.focus();
+      return true;
+    }
+    return false;
+  }
+
+  function clearBannerHeightVar() {
+    if (watchBannerResize) watchBannerResize([null]);
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement &&
+      document.documentElement.style &&
+      typeof document.documentElement.style.removeProperty === "function"
+    ) {
+      document.documentElement.style.removeProperty("--promo-banner-h");
+    }
+  }
+
+  function syncBannerHeight(el) {
+    if (
+      typeof document === "undefined" ||
+      !document.documentElement ||
+      !document.documentElement.style
+    ) {
+      return;
+    }
+    var rootStyle = document.documentElement.style;
+    var target =
+      el ||
+      (typeof document.getElementById === "function" ? document.getElementById(BANNER_ID) : null);
+    if (!target) {
+      clearBannerHeightVar();
+      return;
+    }
+    var rect =
+      typeof target.getBoundingClientRect === "function" ? target.getBoundingClientRect() : null;
+    var h = Math.ceil((rect && rect.height) || target.offsetHeight || 0);
+    if (h > 0 && typeof rootStyle.setProperty === "function") {
+      rootStyle.setProperty("--promo-banner-h", h + "px");
+    } else if (typeof rootStyle.removeProperty === "function") {
+      rootStyle.removeProperty("--promo-banner-h");
+    }
+  }
+
   function removeEl() {
     if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
     var el = document.getElementById(BANNER_ID);
-    if (el && el.parentNode) el.parentNode.removeChild(el);
+    if (el) {
+      recoverBannerFocus(el);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    clearBannerHeightVar();
   }
 
   function promoSigFor(ctx) {
@@ -254,6 +397,8 @@
     if (typeof document === "undefined" || typeof document.createElement !== "function") {
       return model;
     }
+    ensureFocusTracker();
+    var a11y = getA11y();
     var el =
       typeof document.getElementById === "function" ? document.getElementById(BANNER_ID) : null;
     if (!el) {
@@ -266,6 +411,9 @@
         (typeof document.querySelector === "function" && document.querySelector("main")) ||
         document.body;
       if (host && typeof host.appendChild === "function") host.appendChild(el);
+    }
+    if (!lastOutsideFocus && a11y && typeof a11y.pickOpener === "function") {
+      lastOutsideFocus = a11y.pickOpener(null, el);
     }
     el.setAttribute("data-state", model.state);
 
@@ -290,11 +438,21 @@
     removeBtn.type = "button";
     removeBtn.className = "yl-promo-banner-remove";
     removeBtn.textContent = ctx.tr("cart.remove", null, "Remove");
+    var activeLang =
+      typeof window !== "undefined" &&
+      window.YL_TRANSLATOR &&
+      typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+        ? window.YL_TRANSLATOR.getCurrentLanguage()
+        : "en";
+    if (activeLang && activeLang !== "en") {
+      removeBtn.setAttribute("data-yl-localized", activeLang);
+    }
     removeBtn.setAttribute(
       "aria-label",
       ctx.tr("cart.promoRemove", null, "Remove promo code") + " " + model.code
     );
     removeBtn.addEventListener("click", function () {
+      recoverBannerFocus(el);
       writeDismissed("");
       ctx.removePromo(false);
     });
@@ -312,6 +470,9 @@
     dismissBtn.addEventListener("click", function () {
       writeDismissed(model.key);
       removeEl();
+      if (ctx && typeof ctx.announce === "function") {
+        ctx.announce("Promo banner dismissed");
+      }
     });
 
     actionsEl.appendChild(removeBtn);
@@ -320,6 +481,32 @@
     el.textContent = "";
     el.appendChild(bodyEl);
     el.appendChild(actionsEl);
+    if (!watchBannerResize && a11y && typeof a11y.createResizeWatcher === "function") {
+      watchBannerResize = a11y.createResizeWatcher(function () {
+        syncBannerHeight();
+      });
+    }
+    if (watchBannerResize) watchBannerResize([el]);
+    syncBannerHeight(el);
+    if (pdpConfirmState.el) {
+      var confirmBtnEl = pdpConfirmState.el.querySelector(".yl-buy-now-promo-confirm");
+      var addBtnEl = pdpConfirmState.el.querySelector(".yl-buy-now-promo-add");
+      if (confirmBtnEl && typeof ctx.tr === "function") {
+        confirmBtnEl.textContent = ctx.tr("cart.continueFullPrice", null, "Continue at full price");
+      }
+      if (addBtnEl && typeof ctx.tr === "function") {
+        addBtnEl.textContent = ctx.tr("shop.addToCart", null, "Add to Cart");
+      }
+      if (pdpConfirmState.lastReason && typeof ctx.promoCopy === "function") {
+        var msgElLive = pdpConfirmState.el.querySelector(".yl-buy-now-promo-msg");
+        if (msgElLive) {
+          msgElLive.textContent = ctx.promoCopy(
+            pdpConfirmState.lastReason,
+            pdpConfirmState.lastData
+          );
+        }
+      }
+    }
     return model;
   }
 
@@ -558,7 +745,13 @@
 
     var cacheKey = source + "|" + code + "|" + item.id + "|" + variant + "|" + qty + "|" + subCents;
     var cached = readPdpCache(cacheKey);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      return Promise.resolve(
+        cached.reason && typeof ctx.promoCopy === "function"
+          ? Object.assign({}, cached, { notice: ctx.promoCopy(cached.reason, cached.rawData) })
+          : cached
+      );
+    }
 
     return ctx
       .checkPromoCode(code, [item])
@@ -583,14 +776,25 @@
             pendingMin(minCents);
             sync(ctx);
           }
-          return writePdpCache(cacheKey, {
+          var minNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: minNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: minNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         if (applied) {
           if (data && data.valid === false) {
@@ -601,14 +805,25 @@
               sync(ctx);
             }
             if (ctx.isFatalPromoReason(reason) || reason === "first_order_only") {
-              return writePdpCache(cacheKey, {
+              var appNotice = ctx.promoCopy(reason, data);
+              writePdpCache(cacheKey, {
                 discountCode: null,
-                notice: ctx.promoCopy(reason, data),
+                notice: appNotice,
                 reason: reason,
+                rawData: data,
                 code: code,
                 source: source,
                 requiresConfirmation: true
               });
+              return {
+                discountCode: null,
+                notice: appNotice,
+                reason: reason,
+                rawData: data,
+                code: code,
+                source: source,
+                requiresConfirmation: true
+              };
             }
           }
           return { discountCode: applied.code, notice: "", requiresConfirmation: false };
@@ -616,30 +831,52 @@
         if (isClearPending(reason, ctx.isFatalPromoReason)) {
           ctx.pendingPromo("");
           sync(ctx);
-          return writePdpCache(cacheKey, {
+          var pendingNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: pendingNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: pendingNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         if (reason === "gift_card_purchase") {
-          return writePdpCache(cacheKey, {
+          var gcNotice = ctx.promoCopy(reason, data);
+          writePdpCache(cacheKey, {
             discountCode: null,
-            notice: ctx.promoCopy(reason, data),
+            notice: gcNotice,
             reason: reason,
+            rawData: data,
             code: code,
             source: source,
             requiresConfirmation: true
           });
+          return {
+            discountCode: null,
+            notice: gcNotice,
+            reason: reason,
+            rawData: data,
+            code: code,
+            source: source,
+            requiresConfirmation: true
+          };
         }
         return empty;
       })
       .catch(function () {
-        if (applied) {
-          return { discountCode: applied.code, notice: "", requiresConfirmation: false };
+        if (code) {
+          return { discountCode: code, notice: "", requiresConfirmation: false };
         }
         return empty;
       });
@@ -689,6 +926,9 @@
     var confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
     confirmBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-confirm";
+    if (!opts.confirmLabel) {
+      confirmBtn.setAttribute("data-i18n", "cart.continueFullPrice");
+    }
     confirmBtn.textContent =
       opts.confirmLabel || tr("cart.continueFullPrice", "Continue at full price");
     confirmBtn.addEventListener("click", function () {
@@ -713,6 +953,9 @@
       var addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-add";
+      if (!opts.addLabel) {
+        addBtn.setAttribute("data-i18n", "shop.addToCart");
+      }
       addBtn.textContent = opts.addLabel || tr("shop.addToCart", "Add to Cart");
       addBtn.addEventListener("click", function () {
         clearPdpConfirm(false);
@@ -731,6 +974,8 @@
     parent.appendChild(wrap);
 
     pdpConfirmState.el = wrap;
+    pdpConfirmState.lastReason = (promoRes && promoRes.reason) || "";
+    pdpConfirmState.lastData = (promoRes && promoRes.rawData) || null;
     pdpConfirmState.onInvalidate =
       typeof opts.onInvalidate === "function" ? opts.onInvalidate : null;
     pdpConfirmState.promoSig = promoSigFor(ctx);

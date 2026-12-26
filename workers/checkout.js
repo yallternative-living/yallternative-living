@@ -206,6 +206,7 @@ import {
   isAllowedOrigin,
   json,
   preflight,
+  readJson,
   stripControlChars
 } from "./routes/http.js";
 import { checkRateLimit } from "./state/rate-limit.js";
@@ -282,7 +283,8 @@ import {
   hasPromoRedemptionCap,
   isPromoExhaustedInD1,
   releasePromoRedemption,
-  reservePromoRedemption
+  reservePromoRedemption,
+  sweepStalePromoHolds
 } from "./state/promo-redemptions.js";
 // Read-only and degrading (an unreachable content.json reads as "codes on"),
 // so the money path gains no new way to fail from it.
@@ -2308,15 +2310,122 @@ async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
   return after && after.issued ? after.balanceCents : availableCents;
 }
 
+function reclaimSigningSecret(env) {
+  return (
+    (env && (env.STRIPE_WEBHOOK_SECRET || env.MAGIC_LINK_SECRET || env.STRIPE_SECRET_KEY)) || ""
+  );
+}
+
+function constantTimeEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function signReclaimToken(env, sessionId) {
+  const secret = reclaimSigningSecret(env);
+  if (!secret || typeof sessionId !== "string" || !sessionId) return "";
+  try {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`yl-reclaim-v1:${sessionId}`));
+    return Array.from(new Uint8Array(sig))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
+async function verifyReclaimToken(env, sessionId, token) {
+  if (typeof token !== "string" || !/^[0-9a-f]{64}$/i.test(token)) return false;
+  const expected = await signReclaimToken(env, sessionId);
+  return expected.length === 64 && constantTimeEq(expected, token.toLowerCase());
+}
+
+function extractPresentedGiftCards(body) {
+  const codes = new Set();
+  if (!body || typeof body !== "object") return codes;
+  const candidates = [];
+  if (typeof body.gift_card_code === "string") candidates.push(body.gift_card_code);
+  if (typeof body.giftCardCode === "string") candidates.push(body.giftCardCode);
+  if (Array.isArray(body.gift_card_codes)) candidates.push(...body.gift_card_codes);
+  if (Array.isArray(body.giftCardCodes)) candidates.push(...body.giftCardCodes);
+  for (const raw of candidates) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    try {
+      codes.add(normalizeCode(raw));
+    } catch {
+      /* ignore invalid code strings */
+    }
+  }
+  return codes;
+}
+
+function priorSessionTokensOf(body) {
+  const raw = body && (body.priorSessionTokens || body.prior_session_tokens);
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+}
+
+function metadataGiftCardCodes(metadata) {
+  const codes = new Set();
+  if (!metadata || typeof metadata !== "object") return codes;
+  if (typeof metadata.gift_card_redeemed_code === "string") {
+    try {
+      codes.add(normalizeCode(metadata.gift_card_redeemed_code));
+    } catch {
+      /* ignore */
+    }
+  }
+  if (typeof metadata.gift_card_redemptions === "string") {
+    try {
+      const arr = JSON.parse(metadata.gift_card_redemptions);
+      if (Array.isArray(arr)) {
+        for (const r of arr) {
+          if (r && typeof r.c === "string") {
+            try {
+              codes.add(normalizeCode(r.c));
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore malformed metadata */
+    }
+  }
+  return codes;
+}
+
 /**
  * Releases unpaid prior checkout sessions/PaymentIntents started by this same
  * browser BEFORE `availabilityForCheckout` runs so a declined wallet retry
  * never self-locks last-in-stock items or single-use promo codes.
+ * Requires either a valid HMAC `reclaimToken` matching the session ID or
+ * proof of possession of a gift card held on that unpaid session.
  */
-async function reclaimPriorBrowserSessions(env, ownSessionIds) {
+async function reclaimPriorBrowserSessions(
+  env,
+  ownSessionIds,
+  priorSessionTokens = null,
+  presentedGiftCards = null
+) {
   if (!ownSessionIds || ownSessionIds.size === 0 || !env || !env.STRIPE_SECRET_KEY) return;
+  const hasPresentedCards = presentedGiftCards && presentedGiftCards.size > 0;
   for (const id of ownSessionIds) {
     try {
+      const tokenAuthorized = Boolean(
+        priorSessionTokens && (await verifyReclaimToken(env, id, priorSessionTokens[id]))
+      );
+      if (!tokenAuthorized && !hasPresentedCards) continue;
       const isPi = id.startsWith("pi_");
       const obj = await stripeGet(
         env,
@@ -2325,6 +2434,17 @@ async function reclaimPriorBrowserSessions(env, ownSessionIds) {
           : `/checkout/sessions/${encodeURIComponent(id)}`
       );
       if (!obj || typeof obj !== "object") continue;
+      if (!tokenAuthorized) {
+        const heldCodes = metadataGiftCardCodes(obj.metadata);
+        let sharesCard = false;
+        for (const code of heldCodes) {
+          if (presentedGiftCards.has(code)) {
+            sharesCard = true;
+            break;
+          }
+        }
+        if (!sharesCard) continue;
+      }
       const canCancel = isPi
         ? obj.metadata &&
           obj.metadata.yl_checkout_flow === "express" &&
@@ -2335,21 +2455,15 @@ async function reclaimPriorBrowserSessions(env, ownSessionIds) {
       if (!canCancel) continue;
       const stopped = isPi ? await cancelPaymentIntent(env, id) : await expireSession(env, id);
       if (!stopped) continue;
+      if (!isPi && obj.metadata && obj.metadata.gift_card_ephemeral_coupon_id) {
+        await deleteCoupon(env, obj.metadata.gift_card_ephemeral_coupon_id).catch(() => {});
+      }
       if (env.STATE_DB) {
         await releaseInventoryForSession({ id }, env, "superseded").catch(() => {});
         await releasePromoRedemption(env.STATE_DB, id).catch(() => {});
       }
       if (env.GIFT_CARD_LEDGER && obj.metadata) {
-        const codes = new Set();
-        if (obj.metadata.gift_card_redeemed_code) codes.add(obj.metadata.gift_card_redeemed_code);
-        if (typeof obj.metadata.gift_card_redemptions === "string") {
-          try {
-            const arr = JSON.parse(obj.metadata.gift_card_redemptions);
-            if (Array.isArray(arr)) arr.forEach((r) => r && r.c && codes.add(String(r.c)));
-          } catch {
-            /* ignore malformed metadata */
-          }
-        }
+        const codes = metadataGiftCardCodes(obj.metadata);
         for (const code of codes) {
           await giftCardLedger(env, code)
             .release({ sessionId: id, reason: "superseded" })
@@ -2390,7 +2504,7 @@ async function handleCheckout(request, env, ctx, origin) {
     let appliedGiftCardCouponId = null;
     let sessionCreated = false;
     try {
-      const body = await request.json();
+      const body = await readJson(request, "Checkout failed. Please try again.");
       const items = body && body.items;
       if (!Array.isArray(items) || items.length === 0) {
         return json(
@@ -2498,7 +2612,12 @@ async function handleCheckout(request, env, ctx, origin) {
       // The count is the inventory ledger's live one where it has it
       // (routes/inventory.js; null when the ledger cannot answer, and then
       // the catalog's own `stock` caps exactly as it did before the ledger).
-      await reclaimPriorBrowserSessions(env, priorSessionIds(body));
+      await reclaimPriorBrowserSessions(
+        env,
+        priorSessionIds(body),
+        priorSessionTokensOf(body),
+        extractPresentedGiftCards(body)
+      );
       const availability = await availabilityForCheckout(env, catalog);
       const allocation = allocateStock(items, catalog, availability);
       // Products fall back to their static `stock` when the ledger cannot
@@ -3389,6 +3508,7 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
+      const sessionReclaimToken = await signReclaimToken(env, session.id);
       if (isEmbedded) {
         return json(
           {
@@ -3396,6 +3516,7 @@ async function handleCheckout(request, env, ctx, origin) {
             sessionId: session.id,
             id: session.id,
             uiMode: "embedded",
+            ...(sessionReclaimToken ? { reclaimToken: sessionReclaimToken } : {}),
             ...(promoOutcome ? { promo: promoOutcome } : {})
           },
           200,
@@ -3405,7 +3526,12 @@ async function handleCheckout(request, env, ctx, origin) {
       }
 
       return json(
-        { url: session.url, ...(promoOutcome ? { promo: promoOutcome } : {}) },
+        {
+          url: session.url,
+          sessionId: session.id,
+          ...(sessionReclaimToken ? { reclaimToken: sessionReclaimToken } : {}),
+          ...(promoOutcome ? { promo: promoOutcome } : {})
+        },
         200,
         origin,
         env
@@ -3607,14 +3733,21 @@ function buildExpressDisplayLineItems(lineItems, discountCents, giftCardDiscount
  * paid variant sizes/blends and gift-card kinds are never stripped or dropped.
  */
 function serializeExpressItemsChunks(lineItems) {
-  const compact = lineItems.map((li) => ({
-    id: li.productId || "",
-    n: truncate(li.name || "", 44),
-    q: li.qty,
-    a: li.unitAmount,
-    v: li.variant ? truncate(li.variant, 40) : "",
-    k: li.kind || "product"
-  }));
+  const compact = lineItems.map((li) => {
+    const variant = li.variant ? truncate(li.variant, 80) : "";
+    let baseName = li.name || "";
+    if (li.variant && baseName.endsWith(` (${li.variant})`)) {
+      baseName = baseName.slice(0, -(li.variant.length + 3));
+    }
+    return {
+      id: li.productId || "",
+      n: truncate(baseName, 60),
+      q: li.qty,
+      a: li.unitAmount,
+      v: variant,
+      k: li.kind || "product"
+    };
+  });
   const raw = JSON.stringify(compact);
   const chunks = [];
   for (let i = 0; i < raw.length; i += 490) {
@@ -3668,11 +3801,21 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
   let createdPiId = null;
   try {
-    const body = await request.json();
-    const action =
-      body && typeof body.action === "string" && body.action.trim().toLowerCase() === "quote"
-        ? "quote"
-        : "create";
+    const body = await readJson(request, "Express checkout failed. Please try again.");
+    const rawAction =
+      body && body.action !== undefined && body.action !== null ? body.action : "create";
+    if (typeof rawAction !== "string") {
+      throw new ClientError("Unsupported express checkout action.", 400, {
+        errorCode: "express_invalid_action"
+      });
+    }
+    const normalizedAction = rawAction.trim().toLowerCase() || "create";
+    if (normalizedAction !== "create" && normalizedAction !== "quote") {
+      throw new ClientError("Unsupported express checkout action.", 400, {
+        errorCode: "express_invalid_action"
+      });
+    }
+    const action = normalizedAction;
     const items = body && body.items;
     if (!Array.isArray(items) || items.length === 0) {
       return json(
@@ -3715,7 +3858,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     }
 
     if (action === "create") {
-      await reclaimPriorBrowserSessions(env, priorSessionIds(body));
+      await reclaimPriorBrowserSessions(
+        env,
+        priorSessionIds(body),
+        priorSessionTokensOf(body),
+        extractPresentedGiftCards(body)
+      );
     }
     const availability = await availabilityForCheckout(env, catalog);
     const allocation = allocateStock(items, catalog, availability);
@@ -4307,11 +4455,13 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       }
     }
 
+    const piReclaimToken = await signReclaimToken(env, pi.id);
     return json(
       {
         clientSecret: pi.client_secret,
         client_secret: pi.client_secret,
         paymentIntentId: pi.id,
+        ...(piReclaimToken ? { reclaimToken: piReclaimToken } : {}),
         amountCents,
         subtotalCents: totalCents,
         discountCents: promoDiscountCents,
@@ -4503,9 +4653,12 @@ export default {
       return json({ error: "Method Not Allowed" }, 405, origin, env);
     }
     // Reject cross-site callers outright. A request with NO Origin header is
-    // allowed through: that is server-to-server traffic, which is what Stripe's
-    // webhook is -- and it authenticates with a signature, not an origin.
-    if (origin && !isAllowedOrigin(origin, env)) {
+    // allowed through (server-to-server traffic such as Stripe's webhook), and
+    // stateless HMAC-token-authenticated email actions (/unsubscribe,
+    // /birthday-club/confirm) are exempted so webmail / Origin: null form posts
+    // are still honored.
+    const TOKEN_AUTH_POST_ROUTES = new Set(["/unsubscribe", "/birthday-club/confirm"]);
+    if (origin && !TOKEN_AUTH_POST_ROUTES.has(route) && !isAllowedOrigin(origin, env)) {
       return json({ error: "Forbidden origin" }, 403, origin, env);
     }
 
@@ -4692,30 +4845,33 @@ export default {
              (workers/state/inventory.js). */
           [
             "inventory hold sweep",
-            retrySweep("inventory hold sweep", async () =>
-              (await import("./state/inventory.js")).sweepStaleHolds(
+            retrySweep("inventory hold sweep", async () => {
+              const beforeRelease = async (sessionId) => {
+                if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
+                  const canceled = await cancelPaymentIntent(env, sessionId);
+                  if (!canceled) {
+                    console.warn(
+                      `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
+                    );
+                    return false;
+                  }
+                }
+                if (env.STATE_DB) {
+                  await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
+                }
+                return true;
+              };
+              const inv = await (await import("./state/inventory.js")).sweepStaleHolds(
                 env.STATE_DB,
                 undefined,
                 undefined,
-                {
-                  beforeRelease: async (sessionId) => {
-                    if (typeof sessionId === "string" && sessionId.startsWith("pi_")) {
-                      const canceled = await cancelPaymentIntent(env, sessionId);
-                      if (!canceled) {
-                        console.warn(
-                          `inventory hold sweep: could not cancel stale PaymentIntent ${sessionId}; leaving hold active`
-                        );
-                        return false;
-                      }
-                    }
-                    if (env.STATE_DB) {
-                      await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
-                    }
-                    return true;
-                  }
-                }
-              )
-            )
+                { beforeRelease }
+              );
+              const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
+                beforeRelease
+              });
+              return { ...inv, promoReleased: promo.released, promoSkipped: promo.skipped };
+            })
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
              item list so a SKU fixed in the Square Dashboard maps within the

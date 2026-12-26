@@ -1366,6 +1366,13 @@
       }
       if (target) {
         e.preventDefault();
+        giftModal._ylOpener =
+          document.activeElement &&
+          document.activeElement !== document.body &&
+          document.activeElement !== document.documentElement
+            ? document.activeElement
+            : target;
+        giftModal._ylCartHandoff = false;
         giftModal.showModal();
         /* Focus the first amount preset, not the email field two-thirds of
            the way down: focusing the field scrolled the dialog so its title,
@@ -1414,8 +1421,20 @@
       });
     }
 
-    // 4. Automatically open if hash matches on load
+    // 4. Restore opener focus on close (unless handing off to the Cart Drawer)
+    giftModal.addEventListener("close", () => {
+      if (!giftModal._ylCartHandoff && a11y && typeof a11y.restoreFocus === "function") {
+        a11y.restoreFocus(giftModal._ylOpener, {
+          fallback: ['a[href="#gift-cards"]', ".cart-toggle"]
+        });
+      }
+      giftModal._ylCartHandoff = false;
+    });
+
+    // 5. Automatically open if hash matches on load
     if (window.location.hash === "#gift-cards") {
+      giftModal._ylOpener = null;
+      giftModal._ylCartHandoff = false;
       giftModal.showModal();
     }
   }
@@ -3710,12 +3729,30 @@
     if (badge) badge.textContent = count > 0 ? String(count) : "";
     var toggle = document.getElementById("wishToggle");
     if (toggle) {
-      var base =
+      var enBase =
         toggle.getAttribute("data-base-aria-label") ||
         toggle.getAttribute("aria-label") ||
         "Open your saved items";
       if (!toggle.getAttribute("data-base-aria-label")) {
-        toggle.setAttribute("data-base-aria-label", base);
+        toggle.setAttribute("data-base-aria-label", enBase);
+      }
+      var lang =
+        window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
+          ? window.YL_TRANSLATOR.getCurrentLanguage()
+          : "en";
+      var base =
+        lang &&
+        lang !== "en" &&
+        window.YL_TRANSLATOR &&
+        typeof window.YL_TRANSLATOR.t === "function"
+          ? window.YL_TRANSLATOR.t("nav.savedItems", enBase)
+          : enBase;
+      if (lang && lang !== "en") {
+        toggle.setAttribute("data-yl-localized", lang);
+        delete toggle.__ylOriginalAriaLabel;
+      } else {
+        toggle.removeAttribute("data-yl-localized");
+        delete toggle.__ylOriginalAriaLabel;
       }
       toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
     }
@@ -3883,7 +3920,10 @@
       }
     }
     syncWishDrawerChrome();
-    document.addEventListener("yl-language-changed", syncWishDrawerChrome);
+    document.addEventListener("yl-language-changed", function () {
+      syncWishDrawerChrome();
+      updateWishBadge();
+    });
     if (wishShareBtn) {
       wishShareBtn.addEventListener("click", function () {
         var url = generateShareWishlistUrl(getWishlist());
@@ -10755,6 +10795,7 @@
 
       function openSheet(trigger, focusTarget) {
         lastTrigger = trigger || document.activeElement;
+        sheet._ylOpener = lastTrigger;
         if (typeof sheet.showModal === "function") {
           if (!sheet.open) sheet.showModal();
         } else {
@@ -10793,22 +10834,26 @@
         setExpanded(false);
         var back = lastTrigger;
         lastTrigger = null;
-        /* The phone triggers are display:none at desktop widths, so after a
-           rotate-with-sheet-open the trigger cannot take focus; the search
-           box (always visible) is the nearest sensible landing. */
-        if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
-          /* preventScroll: handing focus back to the sticky Filter button
-             walked the page 6px (scroll-padding) every time the sheet
-             closed, changed or not. */
-          try {
-            back.focus({ preventScroll: true });
-          } catch {
-            back.focus();
+        var handedOff =
+          a11y && typeof a11y.hasOtherModalDialog === "function" && a11y.hasOtherModalDialog(sheet);
+        if (!handedOff) {
+          /* The phone triggers are display:none at desktop widths, so after a
+             rotate-with-sheet-open the trigger cannot take focus; the search
+             box (always visible) is the nearest sensible landing. */
+          if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
+            /* preventScroll: handing focus back to the sticky Filter button
+               walked the page 6px (scroll-padding) every time the sheet
+               closed, changed or not. */
+            try {
+              back.focus({ preventScroll: true });
+            } catch {
+              back.focus();
+            }
+          } else {
+            var landing = byId("shopSearch");
+            if (landing && typeof landing.focus === "function")
+              landing.focus({ preventScroll: true });
           }
-        } else {
-          var landing = byId("shopSearch");
-          if (landing && typeof landing.focus === "function")
-            landing.focus({ preventScroll: true });
         }
         if (anchorWhenSheetCloses) {
           anchorWhenSheetCloses = false;
@@ -13306,6 +13351,15 @@
     });
 
     function openModal(initialQuery) {
+      if (window.YLCart && typeof window.YLCart.close === "function") window.YLCart.close();
+      if (typeof closeWishDrawer === "function") closeWishDrawer();
+      var openNav = qs(".nav-links.open");
+      if (openNav) {
+        var navToggleBtn = qs(".nav-toggle");
+        if (navToggleBtn && typeof navToggleBtn.click === "function") navToggleBtn.click();
+      }
+      modal.removeAttribute("inert");
+      modal._ylCartHandoff = false;
       lastFocusedElement = document.activeElement;
       window.YL_REFRESH_STOCK();
       if (typeof modal.showModal === "function") {
@@ -13364,13 +13418,7 @@
       }
     }
 
-    function closeModal() {
-      if (typeof modal.close === "function") {
-        modal.close();
-      } else {
-        modal.removeAttribute("open");
-      }
-
+    function onSearchModalClosed() {
       var triggers = qsa("#globalSearchTrigger, [data-action='open-global-search']");
       triggers.forEach(function (btn) {
         btn.setAttribute("aria-expanded", "false");
@@ -13391,10 +13439,27 @@
         input.setAttribute("aria-expanded", "false");
       }
 
-      if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+      if (
+        !modal._ylCartHandoff &&
+        lastFocusedElement &&
+        typeof lastFocusedElement.focus === "function"
+      ) {
         lastFocusedElement.focus();
       }
+      lastFocusedElement = null;
+      modal._ylCartHandoff = false;
     }
+
+    function closeModal() {
+      if (typeof modal.close === "function") {
+        modal.close();
+      } else {
+        modal.removeAttribute("open");
+      }
+      onSearchModalClosed();
+    }
+
+    modal.addEventListener("close", onSearchModalClosed);
 
     function triggerSearch(query) {
       var trimmed = (query || "").trim();
@@ -15282,7 +15347,7 @@
       });
       document.addEventListener("click", function (e) {
         if (stickySheet.hidden) return;
-        if (stickyBar.contains(e.target)) return;
+        if (stickySheet.contains(e.target) || stickyTrigger.contains(e.target)) return;
         setStickySheetOpen(false, false);
       });
     }

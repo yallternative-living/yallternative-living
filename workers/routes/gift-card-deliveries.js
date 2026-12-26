@@ -22,6 +22,7 @@ import { findOrderForEmailHash } from "../state/orders.js";
 import {
   evaluateGiftCardDeliveryEligibility,
   findGiftCardDelivery,
+  fulfillDigitalOrderIfAllGiftCardsSent,
   getSerializedGiftCardDelivery,
   GIFT_CARD_RESEND_COOLDOWN_MS,
   hasPendingCancelRequest,
@@ -107,6 +108,7 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
     if (deliveryOk) {
       try {
         await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now);
+        await fulfillDigitalOrderIfAllGiftCardsSent(env.STATE_DB, row.sessionId, now);
       } catch (err) {
         console.error(
           `gift-card-deliveries: failed to mark ${row.sessionId}/${row.unitKey} sent:`,
@@ -361,6 +363,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           validated.unitKey,
           now
         );
+        await fulfillDigitalOrderIfAllGiftCardsSent(execEnv.STATE_DB, validated.sessionId, now);
         updated = await getSerializedGiftCardDelivery(
           execEnv.STATE_DB,
           validated.sessionId,
@@ -373,8 +376,23 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           validated.sessionId,
           validated.unitKey,
           now,
-          eligibilityContext
+          eligibilityContext,
+          {
+            expectedCount: Number(delivery.resendCount) || 0,
+            cooldownCutoff: now - GIFT_CARD_RESEND_COOLDOWN_MS
+          }
         );
+        if (!updated) {
+          return json(
+            {
+              error: "Please wait a few minutes before resending this gift card again.",
+              reason: "resend_cooldown"
+            },
+            429,
+            execOrigin,
+            execEnv
+          );
+        }
       }
 
       return json(

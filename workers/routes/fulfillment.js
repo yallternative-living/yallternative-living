@@ -649,7 +649,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   let whereClause = "";
   if (scope === "unfulfilled") {
-    whereClause = "WHERE status = 'processing'";
+    whereClause = "WHERE status IN ('processing', 'paid')";
   } else if (scope === "shipped") {
     whereClause = "WHERE status IN ('shipped', 'delivered', 'fulfilled')";
   } else if (scope === "refunded") {

@@ -198,6 +198,8 @@
       .filter(Boolean);
   };
 
+  var isOptionSoldOut = (opt) => !!(opt && (opt.soldOut === true || opt.stock === 0));
+
   var boxChoiceMembers = (productIds, catalog) => {
     var byId = getCartProductMap(catalog || getCatalog() || {});
     var seen = {};
@@ -214,7 +216,7 @@
           product: p,
           variantName: p.variants.name || "Option",
           options,
-          open: options.filter((o) => !o.soldOut)
+          open: options.filter((o) => !isOptionSoldOut(o))
         };
       })
       .filter(Boolean);
@@ -624,8 +626,6 @@
     return null;
   };
 
-  var isOptionSoldOut = (opt) => !!(opt && (opt.soldOut === true || opt.stock === 0));
-
   var changeVariantInList = (items, key, nextLabel, product) => {
     var list = (items || []).slice();
     var idx = findLineIndex(list, key);
@@ -798,6 +798,11 @@
   var recentCheckoutSessions = (now) => {
     return utils.readCheckoutSessions(35 * 60 * 1000, now, root.localStorage);
   };
+  var recentCheckoutSessionTokens = (now) => {
+    return typeof utils.readCheckoutSessionTokens === "function"
+      ? utils.readCheckoutSessionTokens(35 * 60 * 1000, now, root.localStorage)
+      : null;
+  };
   var rememberCheckoutSession = (data) => {
     /* The embedded answer carries the id; the hosted one is { url } and the
        id is in Stripe's URL (.../c/pay/cs_live_...). Express Checkout returns
@@ -807,7 +812,7 @@
       var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
       id = m ? m[1] : "";
     }
-    utils.rememberCheckoutSession(id, root.localStorage);
+    utils.rememberCheckoutSession(id, root.localStorage, undefined, data && data.reclaimToken);
   };
 
   /* assets/js/dispatch.js, shared with the product cards. */
@@ -1258,6 +1263,9 @@
     );
     if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
+      if (o.priorSessionTokens && typeof o.priorSessionTokens === "object") {
+        payload.priorSessionTokens = o.priorSessionTokens;
+      }
     }
     var uiMode = isStr(o.uiMode) ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
     if (uiMode === "embedded") payload.uiMode = "embedded";
@@ -1565,7 +1573,7 @@
         var opt = it.variantLabel
           ? live.variants.options.find((o) => o && o.label === it.variantLabel)
           : null;
-        if (!opt || opt.soldOut) return dropped++;
+        if (!opt || isOptionSoldOut(opt)) return dropped++;
       }
       if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
@@ -2052,7 +2060,9 @@
     // Inert first: focus() on an element still inside an inert subtree is a
     // no-op, which is the same class of silent failure as the bug above.
     a11y?.setSiblingsInert?.(false, [drawer, liveEl, dispatchLiveEl], "data-yl-cart-inert");
-    a11y?.restoreOpener?.(drawerOpener);
+    a11y?.restoreFocus
+      ? a11y.restoreFocus(drawerOpener, { fallback: [".cart-toggle"] })
+      : a11y?.restoreOpener?.(drawerOpener);
     drawerOpener = null;
   };
 
@@ -2733,7 +2743,9 @@
         siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
           ? promoDiscountFor(state.appliedPromo, sub)
           : 0;
-      var gcGoodsOff = Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
+      var gcGoodsOff = buyingGiftCard()
+        ? 0
+        : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
       var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
       var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
       if (earnedPts > 0) {
@@ -4087,20 +4099,29 @@
     syncCheckoutButton();
   };
 
+  var modLoads = {};
   var loadModule = (name, globalName) => {
     if (root[globalName]) return Promise.resolve(root[globalName]);
     var mod = cjsReq("./" + name + ".js");
     if (mod) return Promise.resolve(mod);
-    return new Promise((resolve, reject) => {
-      var s = document.createElement("script");
-      s.src = "/assets/js/" + name + ".js";
-      s.onload = () => {
-        if (root[globalName]) resolve(root[globalName]);
-        else reject(new Error("Unavailable"));
-      };
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
+    return (modLoads[name] =
+      modLoads[name] ||
+      new Promise((resolve, reject) => {
+        var s = document.createElement("script");
+        s.src = "/assets/js/" + name + ".js";
+        s.onload = () => {
+          if (root[globalName]) resolve(root[globalName]);
+          else {
+            modLoads[name] = null;
+            reject(new Error("Unavailable"));
+          }
+        };
+        s.onerror = (e) => {
+          modLoads[name] = null;
+          reject(e);
+        };
+        document.head.appendChild(s);
+      }));
   };
 
   var lastExpressCtx = null;
@@ -4120,6 +4141,8 @@
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
       body.priorSessions = earlier;
+      var earlierTokens = recentCheckoutSessionTokens();
+      if (earlierTokens) body.priorSessionTokens = earlierTokens;
     }
     return body;
   };
@@ -4162,19 +4185,47 @@
           giftMessage: state.giftMessage,
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
+          priorSessionTokens: recentCheckoutSessionTokens(),
           ...o
         };
         if (o.includePickup === false) merged.pickupMarket = null;
         return buildBuyNowPayload(item, merged);
       },
       isPickup: () => !!state.isPickup,
+      computeSubtotalCents: (item) => {
+        if (!item?.id) return 0;
+        var qty = Math.max(1, Number(item.qty) || 1);
+        var entry = catalogEntry(item.id);
+        if (!entry) return Math.round((Number(item.unitPrice) || 0) * 100) * qty;
+        var variantLabel = item.variantLabel || item.variant || "";
+        var delta = 0;
+        if (variantLabel && isArr(entry.variants?.options)) {
+          var vOpt = entry.variants.options.find((opt) => opt && opt.label === variantLabel);
+          if (vOpt) delta = Number(vOpt.priceDelta) || 0;
+        }
+        return Math.round(
+          subtotal([
+            {
+              id: entry.id,
+              price: Number(entry.price) || 0,
+              variantLabel: variantLabel,
+              variantDelta: delta,
+              category: entry.category || "",
+              qty: qty
+            }
+          ]) * 100
+        );
+      },
       computeNetAmountCents: (item, sub, ship, noPromo) => {
         if (item?.id === GIFT_CARD_ID) return sub + ship;
         var p =
           !noPromo && siteConf().enablePromoCodes !== false && state.appliedPromo
             ? Math.round(promoDiscountFor(state.appliedPromo, sub / 100) * 100)
             : 0;
-        return Math.max(0, Math.max(0, sub - p) + ship - gcBalanceCents());
+        var due = Math.max(0, sub - p) + ship;
+        var gc = Math.min(due, gcBalanceCents());
+        if (due - gc > 0 && due - gc < 50) gc = Math.max(0, due - 50);
+        return Math.max(0, due - gc);
       },
       getPromoKey: () =>
         (state.appliedPromo
@@ -4213,6 +4264,11 @@
     var pk = getStripePublishableKey();
     var ex = root.YL_EXPRESS_CHECKOUT;
     ex?.syncPdp?.();
+    if (invalidGiftDeliver(state.items)) {
+      if (ex && typeof ex.unmount === "function") ex.unmount("cart");
+      if (ex && typeof ex.unmountCart === "function") ex.unmountCart();
+      return;
+    }
     if (!lastExpressCtx || (!pk && !ex)) return;
     var go = (m) => {
       m.syncCart(
@@ -4345,11 +4401,23 @@
       b.textContent = count > 0 ? String(count) : "";
     });
     var toggles = document.querySelectorAll(".cart-toggle");
+    var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
     toggles.forEach((t) => {
-      var base = t.getAttribute("data-base-aria-label");
-      if (!base) {
-        base = t.getAttribute("aria-label") || "View your cart";
-        t.setAttribute("data-base-aria-label", base);
+      var enBase = t.getAttribute("data-base-aria-label");
+      if (!enBase) {
+        enBase = t.getAttribute("aria-label") || "View your cart";
+        t.setAttribute("data-base-aria-label", enBase);
+      }
+      var base =
+        lang && lang !== "en" && root.YL_TRANSLATOR?.t
+          ? root.YL_TRANSLATOR.t("nav.viewCart", enBase)
+          : enBase;
+      if (lang && lang !== "en") {
+        t.setAttribute("data-yl-localized", lang);
+        delete t.__ylOriginalAriaLabel;
+      } else {
+        t.removeAttribute("data-yl-localized");
+        delete t.__ylOriginalAriaLabel;
       }
       t.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
     });
@@ -4512,6 +4580,7 @@
     itemsArray.forEach((item) => {
       if (!item || !item.id) return;
       var line = makeCartLine(item);
+      applyOptionStock(line);
       var asked = line.qty;
       var before = lineQty(line);
       state.items = addToList(state.items, line);
@@ -4871,7 +4940,15 @@
     var catalog = getCatalog();
     var parsedItems = parseSharedCartParam(cartParam, catalog);
     if (!parsedItems) {
-      root.location.replace("/shop.html" + search);
+      var curPath = (root.location && root.location.pathname) || "";
+      if (curPath === "/shop.html" || curPath === "/shop") {
+        loadModule("shared-cart", "YL_SHARED_CART")
+          .then(() => root.YL_SHARED_CART && restoreCartFromUrl(searchStr))
+          .catch(() => {});
+        return false;
+      }
+      var qs = search.charAt(0) === "?" ? search : "?" + search;
+      root.location?.replace?.("/shop.html" + qs + ((root.location && root.location.hash) || ""));
       return false;
     }
     var stripParams = () =>
@@ -5037,6 +5114,7 @@
 
     document.addEventListener("yl-language-changed", () => {
       if (state.storageNotice && state.noticeSpec) state.storageNotice = tr(...state.noticeSpec);
+      updateBadges();
       if (drawerIsOpen) render();
       if (state.appliedPromo || pendingPromo()) syncPromoBanner();
     });

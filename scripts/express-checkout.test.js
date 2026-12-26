@@ -3936,6 +3936,427 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "Round 3: shippingTampered settles GC/inventory/order while halting fulfillment and alerting owner",
+    async () => {
+      const origFetch = global.fetch;
+      const resendPayloads = [];
+      const db = makeMemoryD1();
+      const { applyMigrations } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+      );
+      await applyMigrations(db);
+      const { reserveInventory } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/inventory.js")).href
+      );
+      const { reservePromoRedemption, countPromoRedemptions } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
+      );
+      const webhookModLocal = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
+      );
+      const ledger = await makeRealLedger("YALL-TAMP-TEST-2345", 500);
+      const piId = "pi_test_tampered_001";
+      const env = {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_express",
+        STRIPE_TAX_ENABLED: "false",
+        RESEND_API_KEY: "re_test_tampered",
+        OWNER_NOTIFY_EMAIL: "owner@example.com",
+        STATE_DB: db,
+        GIFT_CARD_LEDGER: ledger
+      };
+      await giftCardLedger(env, "YALL-TAMP-TEST-2345").reserve({
+        sessionId: piId,
+        cents: 500
+      });
+      await db
+        .prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, 2, 0, 2, 1, 1, 1)"
+        )
+        .bind(sampleProduct.id)
+        .run();
+      await reserveInventory(db, piId, [{ productId: sampleProduct.id, qty: 1 }]);
+      await reservePromoRedemption(db, {
+        sessionId: piId,
+        promoId: "promo_TAMP1",
+        couponId: "cpn_TAMP1",
+        code: "TAMP1",
+        maxPromoRedemptions: 1
+      });
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/promotion_codes/promo_TAMP1")) {
+            if (opts && opts.method === "POST") {
+              return new Response(JSON.stringify({ id: "promo_TAMP1", active: false }), {
+                status: 200
+              });
+            }
+            return new Response(
+              JSON.stringify({
+                id: "promo_TAMP1",
+                max_redemptions: 1,
+                active: true,
+                coupon: { id: "cpn_TAMP1" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("api.resend.com")) {
+            resendPayloads.push(JSON.parse(opts.body));
+            return new Response(JSON.stringify({ id: "email_tamper_alert" }), { status: 200 });
+          }
+          return null;
+        });
+        const outcome = await webhookModLocal.processStripeEvent(
+          {
+            id: "evt_tampered_001",
+            type: "payment_intent.succeeded",
+            data: {
+              object: {
+                id: piId,
+                amount: Math.round(sampleProduct.price * 100) + 1000,
+                amount_received: Math.round(sampleProduct.price * 100) + 1000,
+                currency: "usd",
+                receipt_email: "buyer@example.com",
+                shipping: {
+                  name: "Alex Buyer",
+                  address: {
+                    country: "CA",
+                    state: "ON",
+                    postal_code: "M5V 2T6",
+                    city: "Toronto",
+                    line1: "1 Queen St"
+                  }
+                },
+                metadata: {
+                  yl_checkout_flow: "express",
+                  yl_has_physical: "true",
+                  yl_ship_country: "US",
+                  yl_ship_state: "SC",
+                  yl_ship_zip5: "29356",
+                  gift_card_redeemed_code: "YALL-TAMP-TEST-2345",
+                  gift_card_redemptions: JSON.stringify([
+                    { c: "YALL-TAMP-TEST-2345", a: 500, g: 500, s: 0 }
+                  ]),
+                  promo_id: "promo_TAMP1",
+                  promo_coupon_id: "cpn_TAMP1",
+                  yl_items: JSON.stringify([
+                    {
+                      id: sampleProduct.id,
+                      n: sampleProduct.name,
+                      q: 1,
+                      a: Math.round(sampleProduct.price * 100),
+                      k: "product"
+                    }
+                  ])
+                }
+              }
+            }
+          },
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(outcome.shippingTampered, true, "flags shippingTampered");
+        assert.ok(outcome.redemption, "settles gift card redemption even when halted");
+        assert.ok(outcome.inventory, "commits inventory hold even when halted");
+        assert.ok(outcome.orderHistory, "records paid order even when halted");
+        const bal = await giftCardLedger(env, "YALL-TAMP-TEST-2345").getBalance();
+        assert.strictEqual(bal.balanceCents, 0, "gift card balance is committed, not left active");
+        const orderRow = await db
+          .prepare("SELECT session_id, status FROM orders WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.ok(orderRow, "tampered paid order is persisted in D1 orders");
+        const invRow = await db
+          .prepare("SELECT state FROM inventory_holds WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.strictEqual(invRow && invRow.state, "committed", "inventory hold is committed");
+        const promoRow = await db
+          .prepare("SELECT state FROM promo_redemptions WHERE session_id = ?")
+          .bind(piId)
+          .first();
+        assert.strictEqual(
+          promoRow && promoRow.state,
+          "committed",
+          "promo redemption committed so single-use code stays closed"
+        );
+        assert.strictEqual(
+          (await countPromoRedemptions(db, "promo_TAMP1")).promoCount,
+          1,
+          "committed promo counts toward redemption cap"
+        );
+        assert.ok(
+          resendPayloads.some((p) =>
+            String(p.subject || "").includes("shipping address changed during payment confirmation")
+          ),
+          "owner alert email sent for tampered express shipping"
+        );
+        const queued = await db
+          .prepare("SELECT COUNT(*) AS n FROM email_queue WHERE id LIKE ?")
+          .bind(`%:${piId}`)
+          .first();
+        assert.strictEqual(Number(queued.n), 0, "no post-purchase emails queued when halted");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Round 3: pi_* promo hold stays active past 35m until sweepStalePromoHolds cancels and releases it",
+    async () => {
+      const db = makeMemoryD1();
+      const { applyMigrations } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+      );
+      await applyMigrations(db);
+      const { reservePromoRedemption, countPromoRedemptions, sweepStalePromoHolds } = await import(
+        pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
+      );
+      const t0 = 1_700_000_000_000;
+      await reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_async_hold_001",
+          promoId: "promo_ASYNC1",
+          couponId: "cpn_ASYNC1",
+          code: "ASYNC1",
+          maxPromoRedemptions: 1
+        },
+        t0
+      );
+      const at40m = t0 + 40 * 60 * 1000;
+      assert.strictEqual(
+        (await countPromoRedemptions(db, "promo_ASYNC1", "cpn_ASYNC1", at40m)).promoCount,
+        1,
+        "pi_* hold stays counted at +40m"
+      );
+      const second = await reservePromoRedemption(
+        db,
+        {
+          sessionId: "pi_async_hold_002",
+          promoId: "promo_ASYNC1",
+          couponId: "cpn_ASYNC1",
+          code: "ASYNC1",
+          maxPromoRedemptions: 1
+        },
+        at40m
+      );
+      assert.strictEqual(second.ok, false, "second redemption blocked at +40m");
+
+      const canceled = [];
+      const swept = await sweepStalePromoHolds(db, at40m, 35 * 60 * 1000, {
+        beforeRelease: async (sid) => {
+          canceled.push(sid);
+          return true;
+        }
+      });
+      assert.deepStrictEqual(canceled, ["pi_async_hold_001"], "sweep cancels stale pi_*");
+      assert.strictEqual(swept.released, 1, "sweep releases stale hold");
+      assert.strictEqual(
+        (await countPromoRedemptions(db, "promo_ASYNC1", "cpn_ASYNC1", at40m)).promoCount,
+        0,
+        "promo count returns to 0 after sweep release"
+      );
+    }
+  );
+
+  await checkAsync(
+    "Round 3: reclaimPriorBrowserSessions rejects bare foreign pi_ ID and honors signed reclaimToken",
+    async () => {
+      const origFetch = global.fetch;
+      const canceledIds = [];
+      let piSeq = 0;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents/pi_victim_999/cancel")) {
+            canceledIds.push("pi_victim_999");
+            return new Response(JSON.stringify({ id: "pi_victim_999", status: "canceled" }), {
+              status: 200
+            });
+          }
+          if (url.includes("/v1/payment_intents/pi_victim_999")) {
+            return new Response(
+              JSON.stringify({
+                id: "pi_victim_999",
+                status: "requires_payment_method",
+                metadata: { yl_checkout_flow: "express" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (
+            url.includes("/v1/payment_intents/pi_test_own_") &&
+            url.includes("/cancel") &&
+            opts.method === "POST"
+          ) {
+            const m = /pi_test_own_\d+/.exec(url);
+            if (m) canceledIds.push(m[0]);
+            return new Response(JSON.stringify({ id: m ? m[0] : "", status: "canceled" }), {
+              status: 200
+            });
+          }
+          if (
+            url.includes("/v1/payment_intents/pi_test_own_") &&
+            (!opts || opts.method !== "POST")
+          ) {
+            const m = /pi_test_own_\d+/.exec(url);
+            return new Response(
+              JSON.stringify({
+                id: m ? m[0] : "",
+                status: "requires_payment_method",
+                metadata: { yl_checkout_flow: "express" }
+              }),
+              { status: 200 }
+            );
+          }
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            piSeq++;
+            return new Response(
+              JSON.stringify({
+                id: `pi_test_own_${piSeq}`,
+                client_secret: `pi_test_own_${piSeq}_secret`
+              }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_WEBHOOK_SECRET: "whsec_reclaim_round3",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const addr = { country: "US", state: "SC", postal_code: "29356" };
+
+        const r1 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              priorSessions: ["pi_victim_999"],
+              shippingAddress: addr
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const d1 = await r1.json();
+        assert.strictEqual(r1.status, 200);
+        assert.ok(
+          typeof d1.reclaimToken === "string" && /^[0-9a-f]{64}$/i.test(d1.reclaimToken),
+          "create returns 64-hex HMAC reclaimToken"
+        );
+        assert.strictEqual(
+          canceledIds.includes("pi_victim_999"),
+          false,
+          "bare foreign pi_ without reclaimToken is never canceled"
+        );
+
+        const r2 = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              priorSessions: [d1.paymentIntentId],
+              priorSessionTokens: { [d1.paymentIntentId]: d1.reclaimToken },
+              shippingAddress: addr
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(r2.status, 200);
+        assert.strictEqual(
+          canceledIds.includes(d1.paymentIntentId),
+          true,
+          "own prior pi_ with valid reclaimToken is canceled"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Round 3: yl_items preserves distinct long protection-keychain variants and rejects unknown action",
+    async () => {
+      const origFetch = global.fetch;
+      let capturedMeta = null;
+      const keychain = catalogJson.products.find((p) => p.id === "protection-keychain");
+      assert.ok(keychain && keychain.variants && keychain.variants.options.length >= 2);
+      const v1 = keychain.variants.options[0].label;
+      const v2 = keychain.variants.options[1].label;
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            const params = new URLSearchParams(opts.body);
+            capturedMeta = {};
+            for (const [k, v] of params.entries()) {
+              if (k.startsWith("metadata[")) capturedMeta[k.slice(9, -1)] = v;
+            }
+            return new Response(
+              JSON.stringify({ id: "pi_keychain_001", client_secret: "pi_keychain_001_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const badRes = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "refund",
+              items: [{ id: sampleProduct.id, qty: 1 }]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(badRes.status, 400, "unknown express action returns 400");
+
+        const res = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [
+                { id: "protection-keychain", qty: 1, variant: v1 },
+                { id: "protection-keychain", qty: 1, variant: v2 }
+              ],
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        assert.strictEqual(res.status, 200);
+        const parsed = JSON.parse(capturedMeta.yl_items || "[]");
+        assert.strictEqual(parsed.length, 2, "both keychain variants serialized");
+        assert.strictEqual(parsed[0].v, v1, "first long keychain variant preserved verbatim");
+        assert.strictEqual(parsed[1].v, v2, "second long keychain variant preserved verbatim");
+        assert.notStrictEqual(parsed[0].v, parsed[1].v, "variants remain distinct");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }
