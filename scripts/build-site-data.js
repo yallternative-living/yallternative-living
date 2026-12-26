@@ -571,6 +571,96 @@ function applyFreeShippingToCatalog(catalog) {
   return catalog;
 }
 
+const DEFAULT_FREE_GIFT_THRESHOLD = 60;
+const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+
+function normalizeFreeGiftName(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
+  return /^free /i.test(trimmed) ? trimmed : "Free " + trimmed;
+}
+
+function freeGiftConfig(shop) {
+  const raw = shop ? shop.freeGift : undefined;
+  if (raw === false) {
+    return { threshold: 0, name: DEFAULT_FREE_GIFT_NAME, explicit: true };
+  }
+  if (raw && typeof raw === "object") {
+    if (raw.enabled === false) {
+      return { threshold: 0, name: normalizeFreeGiftName(raw.name), explicit: true };
+    }
+    const rawT = raw.threshold;
+    const n = rawT === null || rawT === undefined || rawT === "" ? NaN : Number(rawT);
+    const threshold = Number.isFinite(n) ? Math.max(n, 0) : DEFAULT_FREE_GIFT_THRESHOLD;
+    return { threshold: threshold, name: normalizeFreeGiftName(raw.name), explicit: true };
+  }
+  const tiers = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (!t) continue;
+    const reward = String(t.reward || "").trim();
+    const isShipping = /shipping|postage/i.test(reward);
+    const isGift = !isShipping && (t.icon === "gift" || /salve|gift/i.test(reward));
+    const dollars = Number(t.threshold);
+    if (isGift && Number.isFinite(dollars) && dollars > 0) {
+      return { threshold: dollars, name: normalizeFreeGiftName(reward), explicit: false };
+    }
+  }
+  return { threshold: DEFAULT_FREE_GIFT_THRESHOLD, name: DEFAULT_FREE_GIFT_NAME, explicit: false };
+}
+
+/**
+ * Keeps `shop.shippingMilestones` in sync with `shop.freeGift` (mirroring
+ * `applyFreeShippingToCatalog`). When the dedicated free gift setting is off
+ * (`threshold <= 0`), any gift tier is stripped; when active, the gift tier's
+ * threshold and reward label are updated (or appended if missing).
+ */
+function applyFreeGiftToCatalog(catalog) {
+  if (!catalog || !catalog.shop || typeof catalog.shop !== "object") return catalog;
+  const cfg = freeGiftConfig(catalog.shop);
+  if (!cfg.explicit) return catalog;
+  const tiers = Array.isArray(catalog.shop.shippingMilestones)
+    ? catalog.shop.shippingMilestones
+    : [];
+  const isShippingTier = function (t) {
+    return Boolean(t) && /shipping|postage/i.test(String(t.reward || ""));
+  };
+  const isGiftTier = function (t) {
+    return (
+      Boolean(t) &&
+      !isShippingTier(t) &&
+      (t.icon === "gift" || /salve|gift/i.test(String(t.reward || "")))
+    );
+  };
+  if (cfg.threshold <= 0) {
+    catalog.shop.shippingMilestones = tiers.filter(function (t) {
+      return !isGiftTier(t);
+    });
+    return catalog;
+  }
+  let updated = false;
+  const next = tiers.map(function (t) {
+    if (!updated && isGiftTier(t)) {
+      updated = true;
+      return Object.assign({}, t, {
+        threshold: cfg.threshold,
+        reward: cfg.name,
+        icon: "gift"
+      });
+    }
+    return t;
+  });
+  if (!updated) {
+    next.push({
+      threshold: cfg.threshold,
+      reward: cfg.name,
+      icon: "gift"
+    });
+  }
+  catalog.shop.shippingMilestones = next;
+  return catalog;
+}
+
 /** The announcement bar, likewise: 0 clears a free-shipping promise from it. */
 function applyFreeShippingToAnnouncement(announcement, dollars) {
   if (!announcement || !announcement.text) return;
@@ -712,6 +802,7 @@ function loadCatalog() {
     shop: config.shop || {}
   };
   applyFreeShippingToCatalog(catalog);
+  applyFreeGiftToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
   const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
     ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -13636,6 +13727,8 @@ if (typeof module !== "undefined" && module.exports) {
     freeShippingDollars,
     withFreeShippingFigure,
     applyFreeShippingToCatalog,
+    freeGiftConfig,
+    applyFreeGiftToCatalog,
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,

@@ -1740,6 +1740,67 @@ runTest(
   }
 );
 
+runTest("StoreConfigPreview renders Free Gift pill (Off vs active) and syncs reward tiers", () => {
+  const offVdom = new StoreConfigPreview({
+    entry: {
+      data: {
+        shop: {
+          freeShippingThreshold: 40,
+          freeGift: { threshold: 0, name: "Free Handcrafted Pocket Salve" },
+          shippingMilestones: [
+            { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+            { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+          ]
+        }
+      }
+    }
+  }).render();
+  const offPills = findNodesByClass(offVdom, "cms-stat-pill");
+  const offGiftPill = offPills.find((p) => extractText(p).includes("Free Gift"));
+  assert(offGiftPill, "Free Gift stat pill must render when threshold=0");
+  assert.strictEqual(extractText(offGiftPill), "Free Gift: Off");
+  assert(
+    String(offGiftPill.props.className || "").includes("is-muted"),
+    "Free Gift: Off pill must carry is-muted class"
+  );
+  const offMilestones = findNodesByClass(offVdom, "cms-milestone-item");
+  assert.strictEqual(offMilestones.length, 1, "Gift milestone is stripped from preview when off");
+  assert(
+    extractText(offMilestones[0]).includes("Free Tracked Shipping"),
+    "Free shipping milestone stays visible when gift is off"
+  );
+
+  const renamedVdom = new StoreConfigPreview({
+    entry: {
+      data: {
+        shop: {
+          freeShippingThreshold: 40,
+          freeGift: { threshold: 75, name: "Free Lavender Lip Balm" },
+          shippingMilestones: [
+            { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+            { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+          ]
+        }
+      }
+    }
+  }).render();
+  const activePills = findNodesByClass(renamedVdom, "cms-stat-pill");
+  const activeGiftPill = activePills.find((p) => extractText(p).includes("Free Gift"));
+  assert(activeGiftPill, "Free Gift stat pill must render when active");
+  assert.strictEqual(extractText(activeGiftPill), "Free Gift at $75 — Free Lavender Lip Balm");
+  assert(
+    !String(activeGiftPill.props.className || "").includes("is-muted"),
+    "Active Free Gift pill must not carry is-muted class"
+  );
+  const activeMilestones = findNodesByClass(renamedVdom, "cms-milestone-item");
+  assert.strictEqual(activeMilestones.length, 2, "Both shipping and gift tiers render");
+  assert(
+    extractText(activeMilestones[1]).includes("$75+") &&
+      extractText(activeMilestones[1]).includes("Free Lavender Lip Balm"),
+    "Synced gift milestone reflects updated threshold and name in preview"
+  );
+});
+
 runTest(
   "StoreConfigPreview subscribes to catalogState and computes discountPercent fallback bundle prices",
   () => {

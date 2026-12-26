@@ -1893,13 +1893,97 @@
         ? "Free Shipping: Off"
         : "Free Shipping at $" + freeShipAmount.toFixed(0);
 
-      var milestones = Array.isArray(shop.shippingMilestones)
-        ? shop.shippingMilestones
-            .filter(function (m) {
-              return m && typeof m === "object";
-            })
-            .slice(0, 8)
+      var rawMilestones = Array.isArray(shop.shippingMilestones)
+        ? shop.shippingMilestones.filter(function (m) {
+            return m && typeof m === "object";
+          })
         : [];
+      var isShippingMilestone = function (m) {
+        return Boolean(m) && /shipping|postage/i.test(String(m.reward || ""));
+      };
+      var isGiftMilestone = function (m) {
+        return (
+          Boolean(m) &&
+          !isShippingMilestone(m) &&
+          (m.icon === "gift" || /salve|gift/i.test(String(m.reward || "")))
+        );
+      };
+      var normalizeGiftLabel = function (val) {
+        var trimmed = safeString(val, "");
+        if (!trimmed) return "Free Handcrafted Pocket Salve";
+        return /^free /i.test(trimmed) ? trimmed : "Free " + trimmed;
+      };
+
+      var rawFreeGift = shop.freeGift;
+      var hasExplicitFreeGift =
+        rawFreeGift === false || (rawFreeGift && typeof rawFreeGift === "object");
+      var freeGiftAmount = 60;
+      var freeGiftName = "Free Handcrafted Pocket Salve";
+      if (rawFreeGift === false) {
+        freeGiftAmount = 0;
+      } else if (rawFreeGift && typeof rawFreeGift === "object") {
+        if (rawFreeGift.enabled === false) {
+          freeGiftAmount = 0;
+        } else {
+          var rawGiftThresh = rawFreeGift.threshold;
+          var isGiftBlank =
+            rawGiftThresh === null ||
+            rawGiftThresh === undefined ||
+            (typeof rawGiftThresh === "string" && !rawGiftThresh.trim());
+          var parsedGiftThresh = isGiftBlank ? 60 : Number(rawGiftThresh);
+          freeGiftAmount = isFinite(parsedGiftThresh) ? Math.max(0, parsedGiftThresh) : 60;
+        }
+        freeGiftName = normalizeGiftLabel(rawFreeGift.name);
+      } else {
+        for (var gi = 0; gi < rawMilestones.length; gi++) {
+          var gm = rawMilestones[gi];
+          var gd = Number(gm.threshold);
+          if (isGiftMilestone(gm) && isFinite(gd) && gd > 0) {
+            freeGiftAmount = gd;
+            freeGiftName = normalizeGiftLabel(gm.reward);
+            break;
+          }
+        }
+      }
+      var freeGiftDisabled = freeGiftAmount === 0;
+      var freeGiftPillText = freeGiftDisabled
+        ? "Free Gift: Off"
+        : "Free Gift at $" + freeGiftAmount.toFixed(0) + " — " + freeGiftName;
+
+      var milestones = rawMilestones
+        .filter(function (m) {
+          if (freeShipDisabled && isShippingMilestone(m)) return false;
+          if (hasExplicitFreeGift && freeGiftDisabled && isGiftMilestone(m)) return false;
+          return true;
+        })
+        .map(function (m) {
+          if (!freeShipDisabled && isShippingMilestone(m)) {
+            return Object.assign({}, m, { threshold: freeShipAmount });
+          }
+          return m;
+        });
+      if (hasExplicitFreeGift && !freeGiftDisabled) {
+        var syncedGift = false;
+        milestones = milestones.map(function (m) {
+          if (!syncedGift && isGiftMilestone(m)) {
+            syncedGift = true;
+            return Object.assign({}, m, {
+              threshold: freeGiftAmount,
+              reward: freeGiftName,
+              icon: "gift"
+            });
+          }
+          return m;
+        });
+        if (!syncedGift) {
+          milestones.push({
+            threshold: freeGiftAmount,
+            reward: freeGiftName,
+            icon: "gift"
+          });
+        }
+      }
+      milestones = milestones.slice(0, 8);
 
       var sales = Array.isArray(data.sales)
         ? data.sales
@@ -1983,6 +2067,11 @@
                 "span",
                 { className: "cms-stat-pill" + (freeShipDisabled ? " is-muted" : "") },
                 freeShipPillText
+              ),
+              h(
+                "span",
+                { className: "cms-stat-pill" + (freeGiftDisabled ? " is-muted" : "") },
+                freeGiftPillText
               ),
               customBox
                 ? h(
