@@ -175,6 +175,14 @@ STRIPE_WELCOME_COUPON_ID = "bp6jmXLh"    # "Welcome 10%", 10% off once (created 
 STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"   # "Birthday $5", $5.00 off once (created 2026-09-02)
 # STRIPE_LOYALTY_COUPON_ID = "promo_coupon_id_here"
 
+# Public Kit newsletter form ID (matches site.kitFormAction in
+# assets/data/content.json -- not a secret). When KIT_API_KEY is set,
+# /api/newsletter-signup creates the subscriber via Kit v4 and attaches them to
+# this form; when KIT_API_KEY is unset, it falls back to submitting to
+# https://app.kit.com/forms/<KIT_FORM_ID>/subscriptions so signups are never
+# silently dropped.
+KIT_FORM_ID = "9867317"
+
 # Optional: a verified Resend sender used for the retention sends only. Falls
 # back to GIFT_CARD_FROM_EMAIL.
 # RETENTION_FROM_EMAIL = "Y'allternative Living <hello@yallternativeliving.com>"
@@ -231,11 +239,15 @@ crons = ["7 * * * *"]
 # unsent one.
 #
 # Optional secret KIT_API_KEY (a Kit v4 API key): with it set,
-# /api/welcome-code only mints a code for an address Kit reports as an ACTIVE
-# newsletter subscriber (routes/kit.js). Without it the code is still emailed
-# only to the typed inbox, never shown on screen, but the subscription itself
-# is not checked. /api/welcome-code also needs RESEND_API_KEY and
-# MAGIC_LINK_SECRET now: the code is delivered by email and nowhere else.
+# /api/newsletter-signup uses the Kit v4 API (creating the subscriber and
+# attaching them to KIT_FORM_ID) and /api/welcome-code only mints a code for an
+# address Kit reports as an ACTIVE newsletter subscriber (routes/kit.js).
+# Without KIT_API_KEY, /api/newsletter-signup falls back to Kit's public form
+# endpoint using KIT_FORM_ID above so signups are never silently dropped, and
+# /api/welcome-code still emails the code only to the typed inbox (never on
+# screen) without checking subscription status. /api/welcome-code also needs
+# RESEND_API_KEY and MAGIC_LINK_SECRET now: the code is delivered by email and
+# nowhere else.
 #
 # The fulfilment dashboard needs NO secret. It used to take a shared
 # ADMIN_PASSWORD; that is deleted, not retired to a fallback, because a shared

@@ -23,7 +23,7 @@ I've set up a simple **Website Dashboard** where you can edit the site's content
   - **Customer Reviews:** Add and manage on-site customer reviews (separate from your Etsy reviews) to feature on the homepage.
   - **Social Media Feed:** Toggle and manage Instagram/TikTok post previews on the homepage.
   - **Site Settings:** Edit page section headlines, hero paragraphs, contact form input placeholders, direct email address, and global site settings.
-  - **Etsy Sync:** _Note: Your Etsy star ratings and review counts are automatically fetched and synced from Etsy every night at 4:00 AM Eastern!_
+  - **Etsy Sync:** _Note: Because Etsy blocks automated fetches, your Etsy star ratings and review counts are updated from manual snapshots using `npm run sync-etsy` (`scripts/apply-etsy-snapshot.js`)._
   - **Square Register:** Once connected (SETUP-GUIDE Step 10), every sale rung up at a market -- cash, card, or a freebie -- comes off the site's Stock count within seconds, and the register shows the site's live count. The match is the item's SKU in Square = the product's ID.
 
 - **How it works:** Whenever you make changes and click **Save**, the system automatically sends the updates to the website. The live site will rebuild and reflect your changes in about 1-2 minutes.
@@ -37,7 +37,7 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 1. **[ ] Hosting & Domain (Netlify & Porkbun)** (To keep the site online)
 2. **[ ] Customer Checkout & Credit Cards (Stripe + Cloudflare)** — two accounts, not one, but you sign up for both yourself: Stripe for the payment itself, plus a free Cloudflare account that runs `workers/checkout.js` (you create that account too, then invite me in to do the technical setup inside it — see `workers/README.md`)
 3. **[ ] Email Newsletters (Kit / ConvertKit)** (To capture emails)
-4. **[ ] Contact Form, Customer Reviews & Restock Alerts (Formspree)** — three separate forms, not two
+4. **[ ] Contact Form, Customer Reviews & Restock Alerts (Built-In Worker Routes + Resend)** — no Formspree account needed; all three forms post directly to your first-party Cloudflare Worker routes (`/api/contact`, `/api/review`, and `/api/restock`) and deliver emails through Resend
 5. **[ ] Gift Card Emails (Resend)** — required for the built-in gift-card system to actually send the redeemable code
 6. **[ ] Customer Live Chat (Tawk.to - Optional)**
 7. **[ ] Store Management (Sveltia CMS)** — log in at `/admin` with GitHub. Log in **today** by pasting a GitHub token ("Sign in with Token"), or set up the permanent one-click "Sign in with GitHub" button. **Not** via Netlify (its old Git Gateway login is deprecated). See SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
@@ -50,13 +50,12 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 - **Architecture**: 100% static HTML/CSS/JS frontend with zero runtime framework dependencies. Fast, mobile-first, and offline-capable via `sw.js`.
 - **Checkout & Cart**: On-site drawer cart (`assets/js/cart.js`) backed by server-side Cloudflare Workers (`workers/checkout.js`) for price-tampering security.
 - **Build-time minification, readable source**: what is committed is
-  prettier-formatted source -- `main.js` alone is 483 KB. A step of the Netlify
+  Prettier-formatted source across `assets/js/` and `assets/css/`. A step of the Netlify
   build command, `node scripts/minify-assets.js` (`npm run minify`), minifies
   `assets/js/*.js`, `assets/js/locales/*.js` and `assets/css/*.css` in place
   with esbuild in Netlify's checkout, before `scripts/prepare-publish.js` copies
   the servable files into `dist/`, the published directory: roughly half the bytes over the
-  wire on every page (the home page's JS+CSS goes from 284 KB to 139 KB
-  gzipped), and none of it is ever committed. File names do not change, so
+  wire on every page without ever committing minified output. File names do not change, so
   `sw.js`'s precache list and every `?v=2.0` reference stay valid; `sw.js`
   itself and every HTML page (whose inline scripts are CSP-hashed) are left
   byte-identical. `scripts/minified-build.browser.test.js` minifies a scratch
@@ -73,25 +72,26 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
   ("Option A", step 6) has the two dashboard settings that stop that, and
   neither can be set from a file in this repo.
 - **Automated Verification**:
-  - `npm test` runs the Node-only unit pool -- 53 non-browser `scripts/*.test.js` suites
-    (54 with verification gates) covering cart and checkout pricing, tax, gift cards, promo codes,
-    the order history, the build-data compiler, the journal Markdown renderer, the search engine and the
-    CMS auth Worker -- then two further
-    gates: `verify-pdp-metadata.js` (797 assertions on every product page's
-    OpenGraph and microdata) and `verify-build-reproducibility.js` (five
-    rebuilds, zero diffs). It then runs the static QA gate,
-    `scripts/qa-check.js`, and its 1833 assertions: links, images, JSON-LD,
-    the per-post journal pages (`journal/<slug>.html`),
+  - `npm test` runs the Node-only unit pool (all non-browser `scripts/*.test.js` suites
+    covering cart and checkout pricing, tax, gift cards, promo codes,
+    the order history, the build-data compiler, the journal Markdown renderer, the search engine, and the
+    CMS auth Worker), followed by two verification gates: `verify-pdp-metadata.js`
+    (OpenGraph and microdata across every generated product page) and
+    `verify-build-reproducibility.js` (repeated rebuilds with zero diffs). It then runs the static QA gate,
+    `scripts/qa-check.js`, verifying links, images, JSON-LD,
+    per-post journal pages (`journal/<slug>.html`),
     pricing, CSP byte-parity across `_headers` and `netlify.toml`,
     and lockfile hygiene. Both halves always run, and the exit code reflects
     either failing.
-  - `npm run test:integration` runs the browser pool: 23
-    `scripts/*.browser.test.js` suites (the challengers, the minified-build
-    proof, the promo-code drawer and the order-history page) and the Puppeteer
-    integration harnesses (33 total integration suites), an XSS/CSP stress harness that first proves the
-    policy is being enforced, and an axe-core accessibility gate that allows
-    zero WCAG 2.2 AA violations across all 40 pages (18 top-level, 20
-    product pages and one page per journal post -- 2 today; 80 scans total).
+  - `npm run test:perf` minifies and gzips the storefront assets and Worker bundle to enforce
+    per-file and core page-weight budgets (runs in CI before `npm test`).
+  - `npm run test:integration` runs the browser pool: every
+    `scripts/*.browser.test.js` suite (challengers, the minified-build
+    proof, promo-code drawer, order-history page, and text layout checks) plus the Puppeteer
+    integration harnesses, an XSS/CSP stress harness that first proves the
+    policy is being enforced, a scroll-reveal gate, and an axe-core accessibility gate that allows
+    zero WCAG 2.2 AA violations across all top-level, product, and journal pages
+    in both dark and light themes as well as open mobile menu and drawer states.
   - `npm run test:smoke` is the sub-three-second version that runs on every
     push; `npm run test:cross-browser` adds Firefox and WebKit.
 
@@ -113,3 +113,6 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 - **[Development Guide (DEVELOPMENT.md)](docs/DEVELOPMENT.md)**: The technical blueprint of the site.
 - **[Stripe Migration Guide (STRIPE-MIGRATION.md)](docs/STRIPE-MIGRATION.md)**: Step-by-step migration guide for Stripe Checkout and gift card fulfillment.
 - **[Self-Hosting Fonts Guide (SELF-HOSTING-FONTS.md)](docs/SELF-HOSTING-FONTS.md)**: Guide for self-hosting typography assets.
+- **[Analytics Guide (ANALYTICS.md)](docs/ANALYTICS.md)**: Umami Cloud tracking setup, direct-with-first-party-proxy fallback, revenue attribution, and campaign link tagging.
+- **[State Layer Architecture (STATE-LAYER.md)](docs/STATE-LAYER.md)**: Cloudflare D1 and Durable Objects architecture powering gift cards, order history, restock alerts, loyalty points, and retention emails.
+- **[Developer TODOs (TODO.md)](docs/TODO.md)**: Operational follow-ups and activation checklist for dormant automations such as the event rollover Netlify build hook.

@@ -1608,7 +1608,7 @@ assert(
        Checkout Start analytics: fires the moment the checkout POST is
        issued, carrying item count, subtotal in cents, and isPickup --
        so a real dashboard can build the Add to Cart -> Checkout Start ->
-       Purchase funnel (docs/research-2026-09-01/research-L-analytics.md
+       Purchase funnel (docs/archive/2026-09-01/research/research-L-analytics.md
        §3). window.plausible is never called by this repo's own code --
        it's the Umami adapter main.js defines -- so this spies on it
        directly rather than asserting a network call.

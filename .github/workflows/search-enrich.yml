@@ -44,9 +44,9 @@ on:
 # `cancel-in-progress: false` -- lossier, never a killed commit.
 # https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/
 #
-# Its own group, NOT the i18n bot's: both fire on a products.json push and there
-# is no reason to serialise them behind each other. They can therefore push in
-# the same minute, which is what the rebase-and-retry loop at the bottom is for.
+# Dedicated concurrency group for search enrichment so concurrent pushes from
+# other workflows or maintainers are handled by the rebase-and-retry loop at
+# the bottom rather than serialised behind unrelated jobs.
 concurrency:
   group: search-enrich-main
   queue: max
@@ -315,10 +315,10 @@ jobs:
           # this push has to deploy.
           # https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/
           git commit -m "$MSG"
-          # The i18n bot fires on the same products.json push and pushes its own
-          # dictionaries, so a non-fast-forward here is EXPECTED rather than a
-          # sign that anything is wrong. Rebase onto whatever landed and retry.
-          # Three attempts: two bots cannot lose a race three times without
+          # Another workflow or push can land on main while this job runs, so a
+          # non-fast-forward here is EXPECTED rather than a sign that anything
+          # is wrong. Rebase onto whatever landed and retry. Three attempts:
+          # normal concurrent pushes should not lose a race three times without
           # something else being broken, and an infinite loop on a runner is
           # worse than a failed run somebody looks at.
           for attempt in 1 2 3; do

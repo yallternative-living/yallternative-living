@@ -216,13 +216,17 @@ any cart that still has it applied.
    → HTML**.
 2. Copy the URL inside `action="..."` (`https://app.kit.com/f/g/...`).
 
-## Step 5: Forms (Formspree), three forms, not two
+## Step 5: Forms (Contact, Reviews & Restock Alerts), built in
 
-1. Sign up at [Formspree.io](https://formspree.io) and **verify your
-   email** (unverified accounts silently drop incoming messages).
-2. Create three forms: **Contact**, **Reviews**, and **Restock Alerts**
-   (the "email me when it's back" signup on sold-out products).
-3. Copy each form's ID from its Integration tab.
+Contact inquiries, customer reviews, and restock alerts are handled directly
+by the shop's first-party Cloudflare Worker routes (`POST /api/contact`,
+`POST /api/review`, and `POST /api/restock` in `workers/checkout.js`) using
+the same Resend key from Step 6, so no Formspree account is required.
+
+(Legacy optional Formspree fallback fields — `formspreeContactId`,
+`formspreeReviewId`, and `formspreeRestockId` — still exist in
+`assets/data/content.json`, but leave them blank unless you explicitly want
+a Formspree fallback.)
 
 ## Step 6: Gift-Card Emails (Resend), required
 
@@ -255,7 +259,7 @@ silently never arrives.
    `FROM_EMAIL` (the address gift-card emails come from),
    `RESTOCK_NOTIFY_EMAIL` (where "tell me when this is back" requests land)
    and `GIFT_CARD_FROM_EMAIL` (which defaults to
-   `orders@yallternativeliving.com`). Whatever you set has to be a sender
+   `gifts@yallternativeliving.com`). Whatever you set has to be a sender
    address Resend has verified for your domain. The full list of every
    variable, and which Worker route reads it, is in
    `docs/DEVELOPMENT.md` section 8a.
@@ -322,8 +326,8 @@ Once you're in:
 
 1. Visit `/admin` → sign in (either method above).
 2. **Switches & branding** (first thing in the Site Settings section):
-   - **Integration codes**, Kit link, all 3 Formspree IDs, live chat
-     IDs, analytics ID.
+   - **Integration codes**, Kit link, live chat IDs, analytics ID (and
+     optional legacy Formspree fallback IDs, if ever used).
    - **Feature switches (on/off)**, Journal, Social Feed, Restock Alerts,
      Ingredients Info, Custom Box Builder, Scent Filter, Local Pickup,
      Countdown Ticker, Order Lookup, Rewards Points, Apothecary Quiz.
@@ -392,19 +396,18 @@ you ever need to.
 2. Stripe Webhook Signing Secret: `_____________________`
 3. Has Steven confirmed the payment code is connected (Step 3B)? ☐ Yes ☐ Not yet
 4. Kit Newsletter Form Link: `_____________________`
-5. Formspree Contact Form ID: `_____________________`
-6. Formspree Review Form ID: `_____________________`
-7. Formspree Restock Alerts Form ID: `_____________________`
-8. Resend API Key: `_____________________`
-9. Sales tax registered and confirmed on a test purchase (Step 3D)? ☐ Yes ☐ Not yet ☐ Not needed
+5. Resend API Key: `_____________________`
+6. Sales tax registered and confirmed on a test purchase (Step 3D)? ☐ Yes ☐ Not yet ☐ Not needed
 
 **Optional**
 
-10. Tawk.to Property ID: `_____________________`
-11. Tawk.to Widget ID: `_____________________`
-12. Umami Website ID: `_____________________`
-13. Square application created and Steven invited (Step 10B)? ☐ Yes ☐ Not yet
-14. Square Location ID: `_____________________`
-15. Every Square item has a SKU matching its product ID (Step 10A)? ☐ Yes ☐ Not yet
+7. Tawk.to Property ID: `_____________________`
+8. Tawk.to Widget ID: `_____________________`
+9. Umami Website ID: `_____________________`
+10. Square application created and Steven invited (Step 10B)? ☐ Yes ☐ Not yet
+11. Square Location ID: `_____________________`
+12. Every Square item has a SKU matching its product ID (Step 10A)? ☐ Yes ☐ Not yet
 
-_No Stripe Publishable Key is needed anywhere on this site._
+_Standard hosted Stripe Checkout does not need a Stripe Publishable Key. If
+you later enable optional embedded or express checkout, set
+`site.stripePublishableKey` in `assets/data/content.json`._

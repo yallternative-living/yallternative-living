@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v1b64508a8d0c";
+const CACHE_NAME = "yallternative-cache-v400eab0233d3";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -19,6 +19,11 @@ const CACHE_NAME = "yallternative-cache-v1b64508a8d0c";
  * install handler is per-asset now as well, so re-adding a bad path can only
  * lose that path.
  *
+ * /assets/js/embedded-checkout.js (loaded on demand by assets/js/buy-now.js)
+ * is deliberately NOT on this list: embedded checkout requires a live network,
+ * so it relies on the network-first runtime handler below to cache after first
+ * use rather than inflating the install precache.
+ *
  * Keep prose in this block, not inside the array below: scripts/smoke-test.js
  * and scripts/qa-check.js both parse the array by pulling every single-quoted
  * run out of it, so an apostrophe in an inline comment reads as the start of a
@@ -28,66 +33,19 @@ const CACHE_NAME = "yallternative-cache-v1b64508a8d0c";
  */
 const ASSETS_TO_CACHE = [
   '/',
-  '/index.html',
   '/offline.html',
-  '/journal.html',
   '/shop.html',
-  '/about.html',
-  '/contact.html',
-  '/safety.html',
-  '/events.html',
-  '/faq.html',
-  '/policies.html',
-  '/terms.html',
-  '/privacy.html',
-  /* The not-found page is deliberately absent -- see the note above. */
-  '/reviews.html',
-  '/orders.html',
-  '/thank-you.html',
-  '/welcome.html',
   '/assets/css/styles.css',
   '/assets/css/cart.css',
-  '/assets/css/journal.css',
-  '/assets/css/orders.css',
-  '/assets/css/pdp.css',
-  '/assets/css/safety.css',
-  '/assets/css/shop.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
   '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
-  '/assets/js/porch-light.js',
-  '/assets/js/telemetry.js',
-  '/assets/js/webmcp-tools.js',
   '/assets/js/cart.js',
-  '/assets/js/buy-now.js',
   '/assets/js/express-checkout.js',
-  '/assets/js/faq-filter.js',
-  '/assets/js/reviews-engine.js',
-  '/assets/js/journal-engine.js',
-  '/assets/js/product-compare.js',
-  '/assets/js/workshop-utils.js',
-  '/assets/js/thank-you.js',
-  '/assets/js/orders.js',
-  '/assets/js/order-fulfillment.js',
-  '/assets/js/order-status.js',
-  '/assets/js/markdown.js',
-  '/assets/js/shop-tools.js',
-  '/assets/js/safety.js',
-  '/assets/js/welcome.js',
   '/assets/js/content-data.js',
   '/assets/js/products-data.js',
-  '/assets/js/events-data.js',
-  '/assets/js/site-reviews-data.js',
-  // journal.html and the homepage/shop UGC strip render entirely from these
-  // two. Precaching the pages without them meant an offline visitor who had
-  // never opened journal.html online got the cached shell with an empty
-  // journal grid (main.js bails on `!window.YL_JOURNAL`), and the same for
-  // the social feed strip.
-  '/assets/js/journal-data.js',
-  '/assets/js/social-feed-data.js',
   '/assets/js/search-data.js',
-  '/assets/js/image-manifest.js',
   '/assets/js/translator.js',
   // The translation core (glossary + manifest, no phrase data) and the
   // ENGLISH dictionary, which is the index every lookup starts from.
@@ -107,7 +65,6 @@ const ASSETS_TO_CACHE = [
   // asserts both halves of that.
   '/assets/js/locales-data.js',
   '/assets/js/locales/en.js',
-  '/assets/js/gift-card.js',
   // Self-hosted webfonts (2026-09 perf pass). Precaching them is cheap -- 69KB
   // of WOFF2 all told -- and it is what makes an offline repeat visit render
   // in the real typefaces instead of the metric-matched fallback stack. They
@@ -120,25 +77,16 @@ const ASSETS_TO_CACHE = [
   '/site.webmanifest',
   '/favicon.ico',
   // The header/footer mark, as the variants a browser actually picks out of
-  // its <picture> (sizes="48px", so 48w at 1x, 96w at 2x, 144w at 3x). The
-  // 512x512 assets/img/logo.png behind them is deliberately NOT precached any
-  // more: it is only the <picture> fallback for a browser with neither AVIF
-  // nor WebP, plus the JSON-LD and order-email brand image, and precaching it
-  // spent 201KB of every install budget on a 48px icon (live audit
-  // 2026-09-02, H-1). A DPR-4 screen picks logo-192.* and gets it from the
-  // runtime stale-while-revalidate cache instead.
+  // its <picture> (sizes="48px", so 48w at 1x, 96w at 2x, 144w at 3x). Large
+  // 192px/512px manifest icons and apple-touch-icon are deliberately NOT
+  // precached so first visits do not download them in the background.
   '/assets/img-optimized/logo-48.avif',
   '/assets/img-optimized/logo-96.avif',
   '/assets/img-optimized/logo-144.avif',
   '/assets/img-optimized/logo-48.webp',
   '/assets/img-optimized/logo-96.webp',
   '/assets/img-optimized/logo-144.webp',
-  '/assets/img/favicon-32.png',
-  '/assets/img/favicon-192.png',
-  '/assets/img/favicon-192-maskable.png',
-  '/assets/img/favicon-512.png',
-  '/assets/img/favicon-512-maskable.png',
-  '/assets/img/apple-touch-icon.png'
+  '/assets/img/favicon-32.png'
 ];
 
 /**
@@ -260,11 +208,43 @@ self.addEventListener('activate', event => {
 });
 
 /**
+ * Returns true when a Response is eligible to be written into Cache Storage.
+ * Rejects non-200, opaque, redirect, error, and Cache-Control: no-store
+ * responses so private or uncacheable payloads are never persisted.
+ *
+ * @param {?Response} response The network response to inspect.
+ * @return {boolean}
+ */
+function isCacheableResponse(response) {
+  if (
+    !response ||
+    response.status !== 200 ||
+    response.type === "opaque" ||
+    response.type === "opaqueredirect" ||
+    response.type === "error" ||
+    response.redirected
+  ) {
+    return false;
+  }
+  const cacheControl =
+    response.headers && typeof response.headers.get === "function"
+      ? response.headers.get("Cache-Control") || ""
+      : "";
+  const hasNoStore = cacheControl
+    .split(",")
+    .some(directive => directive.trim().toLowerCase().split("=")[0].trim() === "no-store");
+  if (hasNoStore) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Event listener for service worker 'fetch' phase.
- * Leaves API, admin, and analytics-proxy paths to the network, uses
- * network-first for HTML/JS/CSS, and uses stale-while-revalidate for other
- * same-origin static assets (images, fonts, etc.). Strips query parameters
- * from the cache key to avoid mismatching.
+ * Leaves API, admin, private order/receipt no-store routes, and analytics-proxy
+ * paths to the network, uses network-first for HTML/JS/CSS, and uses
+ * stale-while-revalidate for other same-origin static assets (images, fonts,
+ * etc.). Strips query parameters from the cache key to avoid mismatching.
  *
  * @param {!FetchEvent} event The fetch event object.
  */
@@ -273,14 +253,19 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(event.request.url);
 
-  // Dynamic endpoints are never cached and never intercepted. /.netlify/
-  // (legacy serverless function paths, now retired) and
-  // /api/ (the Cloudflare Worker checkout proxy, see netlify.toml) return
+  // Dynamic endpoints and private no-store routes are never cached and never
+  // intercepted. /.netlify/ (legacy serverless function paths, now retired)
+  // and /api/ (the Cloudflare Worker checkout proxy, see netlify.toml) return
   // per-request, often personalised, sometimes single-use payloads. Serving
   // one of those from the cache -- or writing one into it -- hands the next
   // shopper someone else's gift-card balance or a dead checkout session.
   // Returning BEFORE any caches.match/caches.put and before respondWith()
   // leaves them entirely to the network.
+  //
+  // /orders.html, /thank-you.html, and /order-status.html (and their clean-URL
+  // equivalents) carry Cache-Control: no-store and Referrer-Policy: no-referrer
+  // in _headers and netlify.toml because they display order history or receipt
+  // details; leave them strictly to the live network.
   //
   // /admin/ (the Sveltia CMS: admin/index.html, admin/config.yml and its
   // helper scripts) is on the list for a different reason. It is not
@@ -298,7 +283,13 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/.netlify/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname === '/admin' ||
-    url.pathname.startsWith('/admin/')
+    url.pathname.startsWith('/admin/') ||
+    url.pathname === '/orders.html' ||
+    url.pathname === '/orders' ||
+    url.pathname === '/thank-you.html' ||
+    url.pathname === '/thank-you' ||
+    url.pathname === '/order-status.html' ||
+    url.pathname === '/order-status'
   ) {
     return;
   }
@@ -347,14 +338,7 @@ self.addEventListener('fetch', event => {
               // and re-transferred ~580 KB on every load.)
               response = await fetch(event.request, { cache: "no-cache" });
             }
-            if (
-              response &&
-              response.status === 200 &&
-              response.type !== "opaque" &&
-              response.type !== "opaqueredirect" &&
-              response.type !== "error" &&
-              !response.redirected
-            ) {
+            if (isCacheableResponse(response)) {
               const responseClone = response.clone();
               caches.open(CACHE_NAME).then(cache => {
                 cache.put(cleanRequest, responseClone);
@@ -389,14 +373,7 @@ self.addEventListener('fetch', event => {
       event.respondWith(
         caches.match(cleanRequest).then(cachedResponse => {
           const networkFetch = fetch(event.request).then(response => {
-            if (
-              response &&
-              response.status === 200 &&
-              response.type !== "opaque" &&
-              response.type !== "opaqueredirect" &&
-              response.type !== "error" &&
-              !response.redirected
-            ) {
+            if (isCacheableResponse(response)) {
               const responseClone = response.clone();
               caches.open(CACHE_NAME).then(cache => {
                 cache.put(cleanRequest, responseClone);
