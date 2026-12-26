@@ -279,6 +279,157 @@
     return true;
   }
 
+  function normalizeElementList(target) {
+    if (!target) return [];
+    if (typeof target.getAttribute === "function" && typeof target.setAttribute === "function") {
+      return [target];
+    }
+    if (Array.isArray(target)) return target;
+    if (typeof target.length === "number" && typeof target !== "string") {
+      return Array.from(target);
+    }
+    return [];
+  }
+
+  function resolveIdToken(errorId) {
+    if (typeof errorId === "string") return errorId.trim();
+    if (errorId && typeof errorId === "object" && typeof errorId.id === "string") {
+      return errorId.id.trim();
+    }
+    return "";
+  }
+
+  function setFieldError(target, errorId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var elements = normalizeElementList(target);
+    var idToken = resolveIdToken(errorId);
+    var updated = false;
+
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      if (!el || typeof el.setAttribute !== "function") continue;
+      el.setAttribute("aria-invalid", "true");
+      if (idToken) {
+        var existing =
+          typeof el.getAttribute === "function" ? el.getAttribute("aria-describedby") || "" : "";
+        var tokens = existing
+          .trim()
+          .split(/\s+/)
+          .filter(function (token) {
+            return token && token !== idToken;
+          });
+        tokens.unshift(idToken);
+        el.setAttribute("aria-describedby", tokens.join(" "));
+      }
+      updated = true;
+    }
+
+    if (opts.focus && elements.length) {
+      focusFallback(elements, {
+        root: opts.root,
+        allowProgrammatic: !!opts.allowProgrammatic
+      });
+    }
+    return updated;
+  }
+
+  function clearFieldError(target, errorId) {
+    var elements = normalizeElementList(target);
+    var idToken = resolveIdToken(errorId);
+    var updated = false;
+
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      if (!el || typeof el.removeAttribute !== "function") continue;
+      el.removeAttribute("aria-invalid");
+      if (idToken && typeof el.getAttribute === "function") {
+        var existing = el.getAttribute("aria-describedby") || "";
+        if (existing.trim()) {
+          var remaining = existing
+            .trim()
+            .split(/\s+/)
+            .filter(function (token) {
+              return token && token !== idToken;
+            });
+          if (remaining.length) {
+            if (typeof el.setAttribute === "function") {
+              el.setAttribute("aria-describedby", remaining.join(" "));
+            }
+          } else {
+            el.removeAttribute("aria-describedby");
+          }
+        }
+      }
+      updated = true;
+    }
+
+    return updated;
+  }
+
+  function handleListRemoval(options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var listRoot =
+      opts.listRoot || opts.root || (typeof document !== "undefined" ? document : null);
+    var items = [];
+    if (Array.isArray(opts.items)) {
+      items = opts.items;
+    } else if (
+      opts.items &&
+      typeof opts.items.length === "number" &&
+      typeof opts.items !== "string"
+    ) {
+      items = Array.from(opts.items);
+    } else if (opts.itemSelector && listRoot && typeof listRoot.querySelectorAll === "function") {
+      items = Array.from(listRoot.querySelectorAll(opts.itemSelector));
+    }
+
+    var removedIndex = typeof opts.removedIndex === "number" ? opts.removedIndex : 0;
+    var candidates = [];
+    if (items.length > 0) {
+      if (removedIndex >= 0 && removedIndex < items.length) {
+        candidates.push(items[removedIndex]);
+      }
+      if (removedIndex - 1 >= 0 && removedIndex - 1 < items.length) {
+        candidates.push(items[removedIndex - 1]);
+      }
+      var lastItem = items[items.length - 1];
+      if (lastItem && candidates.indexOf(lastItem) === -1) {
+        candidates.push(lastItem);
+      }
+      if (items[0] && candidates.indexOf(items[0]) === -1) {
+        candidates.push(items[0]);
+      }
+    }
+
+    if (opts.fallback) {
+      if (Array.isArray(opts.fallback)) {
+        candidates = candidates.concat(opts.fallback);
+      } else {
+        candidates.push(opts.fallback);
+      }
+    }
+
+    var focused = focusFallback(candidates, {
+      root: opts.root || listRoot || (typeof document !== "undefined" ? document : null),
+      allowProgrammatic: !!opts.allowProgrammatic
+    });
+
+    var region = opts.liveRegion || null;
+    if (!region && opts.liveRegionOptions) {
+      region = ensureLiveRegion(opts.liveRegionOptions);
+    }
+    var announced = false;
+    if (region && opts.message != null && String(opts.message).trim() !== "") {
+      announced = updateLiveRegion(region, String(opts.message));
+    }
+
+    return {
+      focused: focused,
+      announced: announced,
+      liveRegion: region
+    };
+  }
+
   function trapTabFocus(e, container) {
     if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
       return false;
@@ -314,7 +465,10 @@
     restoreFocus: restoreFocus,
     focusFallback: focusFallback,
     ensureLiveRegion: ensureLiveRegion,
-    updateLiveRegion: updateLiveRegion
+    updateLiveRegion: updateLiveRegion,
+    setFieldError: setFieldError,
+    clearFieldError: clearFieldError,
+    handleListRemoval: handleListRemoval
   };
 
   if (root) {
