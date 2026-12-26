@@ -923,6 +923,33 @@ function runPopup(script, openerOrigin, options = {}) {
     eq(run.closed, false, "late reply after timeout does not close the window");
   }
 
+  // =========================================================================
+  console.log("\n--- 10. Prototype provider keys rejected cleanly ---");
+  // =========================================================================
+  {
+    const protoAuthRes = await get("https://cms-auth.example/auth?provider=constructor");
+    const protoAuthHtml = await protoAuthRes.text();
+    assert(
+      protoAuthHtml.includes('"UNSUPPORTED_PROVIDER"') &&
+        !protoAuthHtml.includes('"MISCONFIGURED"'),
+      "/auth rejects Object.prototype key provider=constructor as UNSUPPORTED_PROVIDER"
+    );
+
+    const protoRevokeRes = await worker.fetch(
+      new Request("https://cms-auth.example/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "constructor", token: "x", ticket: "y" })
+      }),
+      ENV
+    );
+    eq(
+      protoRevokeRes.status,
+      400,
+      "/revoke rejects Object.prototype key provider=constructor with 400 instead of 500"
+    );
+  }
+
   console.log("\n==================================================");
   console.log(`cms-auth.test.js: ${passed} passed, ${failed} failed`);
   console.log("==================================================");

@@ -361,6 +361,19 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
     },
     findOrder: findOrderForChangeRequest,
     async prepareRecord(db, { order, validated }) {
+      if (
+        validated.requestType === "edit_address" &&
+        (order.delivery === "pickup" || order.delivery === "digital")
+      ) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error: "Shipping address updates are not available for pickup or digital orders."
+            }
+          }
+        };
+      }
       if (order.status !== "processing" || Boolean(order.trackingUrl)) {
         return {
           conflict: {
