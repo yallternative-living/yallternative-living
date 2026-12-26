@@ -18,12 +18,9 @@
   var isNum = (v) => typeof v === "number";
   var posNum = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
   var resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n] || null;
-  var resolveFn = (n) => {
-    var f = resolveGlobal(n);
-    return isFn(f) ? f : null;
-  };
+  var resolveFn = (n) => ((n = resolveGlobal(n)), isFn(n) ? n : null);
   var once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true });
-  var ts = (n) => (isNum(n) ? n : Date.now());
+  var ts = (n) => (n?.getTime ? +n : isNum(n) ? n : Date.now());
 
   var DEFAULT_VOLUME_PRICING = [
     {
@@ -46,7 +43,7 @@
 
   var pMap, pRef, bRef, stripeJsPromise;
 
-  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_[A-Za-z0-9_]{6,255}$/.test(id);
+  var isSessId = (id) => typeof id === "string" && /^(cs|pi)_\w{6,255}$/.test(id);
   var getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
 
   var api = {
@@ -71,15 +68,14 @@
       return pMap;
     },
 
-    todayInEastern() {
-      var d = new Date();
-      try {
-        var s = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-        if (s.length === 10 && s[4] === "-") return s;
-      } catch {
-        /* fallback below */
-      }
-      return d.toISOString().slice(0, 10);
+    todayInEastern(now) {
+      var t = ts(now);
+      var u = Date.UTC;
+      var y = +new Date(t).toISOString().slice(0, 4);
+      var d = new Date(u(y, 2, 7)).getUTCDay();
+      return new Date(t - (t >= u(y, 2, 14 - d, 7) && t < u(y, 10, 7 - d, 6) ? 4 : 5) * 36e5)
+        .toISOString()
+        .slice(0, 10);
     },
 
     getVolumePricingRules(catalog) {
@@ -149,7 +145,7 @@
       try {
         if (isFn(res?.json)) return { isJson: true, data: await res.json() };
         var raw = isFn(res?.text) && (await res.text());
-        if (typeof raw === "string" && raw.trim()) return { isJson: true, data: JSON.parse(raw) };
+        if (raw?.trim?.()) return { isJson: true, data: JSON.parse(raw) };
       } catch {
         /* ignore parse errors */
       }
@@ -161,13 +157,7 @@
     fetchWithTimeoutJson(url, options, timeoutMs) {
       var { timeoutMs: optMs, fetch: optFetch, ...init } = options || {};
       var h = isFn(G.window?.fetch) ? G.window : isFn(root?.fetch) ? root : null;
-      var fetchFn = isFn(optFetch)
-        ? optFetch
-        : h
-          ? h.fetch.bind(h)
-          : isFn(G.fetch)
-            ? G.fetch
-            : null;
+      var fetchFn = isFn(optFetch) ? optFetch : h ? h.fetch.bind(h) : isFn(G.fetch) ? G.fetch : 0;
       if (!fetchFn) return Promise.reject(new Error("fetch unavailable"));
 
       var ms = posNum(timeoutMs) || posNum(optMs) || DEFAULT_TIMEOUT_MS;
@@ -198,11 +188,12 @@
           );
         }, ms);
         var finish = (fn, val) => {
-          if (done) return;
-          done = 1;
-          G.clearTimeout?.(timer);
-          extSig?.removeEventListener?.("abort", onAbort);
-          fn(val);
+          if (!done) {
+            done = 1;
+            G.clearTimeout?.(timer);
+            extSig?.removeEventListener?.("abort", onAbort);
+            fn(val);
+          }
         };
 
         try {
@@ -275,7 +266,7 @@
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
             api
-              .readCheckoutSessions(CHECKOUT_SESSION_MAX_TTL_MS, at, s)
+              .readCheckoutSessions(0, at, s)
               .filter((e) => e.id !== id)
               .concat({ id, at })
               .slice(-3)

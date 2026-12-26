@@ -17,6 +17,11 @@
   function qsa(s) {
     return document.querySelectorAll(s);
   }
+  function compareAscii(a, b) {
+    var la = String(a || "").toLowerCase();
+    var lb = String(b || "").toLowerCase();
+    return la < lb ? -1 : la > lb ? 1 : 0;
+  }
 
   var utils =
     (typeof window !== "undefined" && window.YL_UTILS) ||
@@ -6052,7 +6057,7 @@
       });
     else if (mode === "name-asc")
       arr.sort(function (a, b) {
-        return a.name.localeCompare(b.name);
+        return compareAscii(a.name, b.name);
       });
     else if (mode === "rating-desc") {
       arr.sort(function (a, b) {
@@ -9167,9 +9172,10 @@
       var scents = Array.from(seenScents);
       scents.sort(function (a, b) {
         // "Unscented" is a fallback rather than a scent -- keep it last.
+        if (a === b) return 0;
         if (a === "Unscented") return 1;
         if (b === "Unscented") return -1;
-        return a.localeCompare(b);
+        return compareAscii(a, b);
       });
 
       if (siteCfg.enableScentFilter === false || scents.length < 2) {
