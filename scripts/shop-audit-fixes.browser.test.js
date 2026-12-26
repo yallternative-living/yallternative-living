@@ -197,23 +197,19 @@ async function run() {
         const sel = document.querySelector(
           '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]'
         );
-        const fixed = [...document.querySelectorAll("#customBoxCard .custom-box-choice-fixed")].map(
-          (p) => p.textContent.replace(/\s+/g, " ").trim()
+        const sheaSel = document.querySelector(
+          '#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]'
         );
         return {
           select: Boolean(sel),
           options: sel ? [...sel.options].map((o) => o.value) : [],
-          fixed,
           balmSelect: Boolean(
             document.querySelector(
               '#customBoxCard .custom-box-choice-select[data-product-id="miracle-balm"]'
             )
           ),
-          sheaSelect: Boolean(
-            document.querySelector(
-              '#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]'
-            )
-          )
+          sheaSelect: Boolean(sheaSel),
+          sheaOptionTexts: sheaSel ? [...sheaSel.options].map((o) => o.textContent.trim()) : []
         };
       });
       const shimmer = CATALOG.products.find((p) => p.id === "shimmer-oil");
@@ -225,9 +221,11 @@ async function run() {
         JSON.stringify(picker.options)
       );
       check(
-        "the shea butter says which size goes in (4 oz) instead of asking",
-        !picker.sheaSelect && picker.fixed.some((t) => /Shea/i.test(t) && /4 oz/.test(t)),
-        JSON.stringify(picker.fixed)
+        "the shea butter renders a size picker listing 4 oz and 8 oz (+$5)",
+        picker.sheaSelect &&
+          picker.sheaOptionTexts.some((t) => /4 oz/.test(t)) &&
+          picker.sheaOptionTexts.some((t) => /8 oz \(\+\$5\)/.test(t)),
+        JSON.stringify(picker.sheaOptionTexts)
       );
       check("Miracle Balm, which has one form, asks nothing", !picker.balmSelect);
       await shot(page, `box-picker-${vp.name}`);
@@ -259,6 +257,19 @@ async function run() {
         '#customBoxCard .custom-box-choice-select[data-product-id="shimmer-oil"]',
         "Y'all Means All"
       );
+      await page.focus('#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]');
+      await page.select(
+        '#customBoxCard .custom-box-choice-select[data-product-id="shea-butter"]',
+        "8 oz"
+      );
+      const focusAfterSelect = await page.evaluate(
+        () => document.activeElement && document.activeElement.getAttribute("data-product-id")
+      );
+      check(
+        "changing the shea butter size keeps keyboard focus on its select",
+        focusAfterSelect === "shea-butter",
+        String(focusAfterSelect)
+      );
       await clickCentered(page, "#customBoxAdd");
       await page.waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 });
       const added = await page.evaluate(() => {
@@ -272,19 +283,19 @@ async function run() {
         };
       });
       check(
-        "the box goes in once a scent is picked",
+        "the box goes in once scent and size are picked",
         added.id === "custom-box" && JSON.stringify(added.boxProductIds) === JSON.stringify(ids),
         JSON.stringify(added)
       );
       check(
-        "the line carries every pick: the scent chosen and the shea's one size",
+        "the line carries every pick: the scent chosen and the upgraded 8 oz shea",
         JSON.stringify(added.bundleVariants) ===
-          JSON.stringify({ "shea-butter": "4 oz", "shimmer-oil": "Y'all Means All" }),
+          JSON.stringify({ "shea-butter": "8 oz", "shimmer-oil": "Y'all Means All" }),
         JSON.stringify(added.bundleVariants)
       );
       check(
         "the drawer line shows them",
-        added.contents.includes("(Y'all Means All)") && added.contents.includes("(4 oz)"),
+        added.contents.includes("(Y'all Means All)") && added.contents.includes("(8 oz)"),
         added.contents
       );
       await shot(page, `box-in-drawer-${vp.name}`);

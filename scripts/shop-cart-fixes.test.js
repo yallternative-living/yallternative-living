@@ -86,31 +86,60 @@ console.log("1. build-your-own box choices");
   if (typeof cart.resolveBoxChoices === "function") {
     const ids = ["shimmer-oil", "shea-butter", "frankincense-salve"];
     const none = cart.resolveBoxChoices(ids, null);
-    eq(none.missing, ["shimmer-oil"], "a box with no scent picked for Shimmer Oil is refused");
-
-    const picked = cart.resolveBoxChoices(ids, { "shimmer-oil": "Y'all Means All" });
-    eq(picked.missing, [], "...and goes in once one is picked");
     eq(
-      picked.choices,
+      none.missing,
+      ["shimmer-oil", "shea-butter", "frankincense-salve"],
+      "a box with no variant picked for multi-option members is refused"
+    );
+
+    const basePicked = cart.resolveBoxChoices(ids, {
+      "shimmer-oil": "Y'all Means All",
+      "shea-butter": "4 oz",
+      "frankincense-salve": "2 oz"
+    });
+    eq(basePicked.missing, [], "...and goes in once all variants are picked");
+    eq(
+      basePicked.choices,
       {
         "frankincense-salve": "2 oz",
         "shea-butter": "4 oz",
         "shimmer-oil": "Y'all Means All"
       },
-      "...recording the scent, and the one size each single-option member goes in at"
+      "...recording every picked scent and size"
     );
 
+    const upgraded = cart.resolveBoxChoices(ids, {
+      "shimmer-oil": "Seduction",
+      "shea-butter": "8 oz",
+      "frankincense-salve": "2 oz"
+    });
+    eq(upgraded.missing, [], "the 8 oz shea (+$5) is accepted in a custom box");
     eq(
-      cart.resolveBoxChoices(ids, { "shimmer-oil": "Seduction", "shea-butter": "8 oz" }).missing,
-      ["shea-butter"],
-      "the 8 oz shea is refused: the Worker prices a box at base price, so it would be a free $5 upgrade"
+      upgraded.choices,
+      {
+        "frankincense-salve": "2 oz",
+        "shea-butter": "8 oz",
+        "shimmer-oil": "Seduction"
+      },
+      "...recording the 8 oz upgrade"
     );
+
+    const smaller = cart.resolveBoxChoices(ids, {
+      "shimmer-oil": "Seduction",
+      "shea-butter": "4 oz",
+      "frankincense-salve": "1 oz"
+    });
+    eq(smaller.missing, [], "the 1 oz frankincense (-$6) is accepted in a custom box");
     eq(
-      cart.resolveBoxChoices(ids, { "shimmer-oil": "Seduction", "frankincense-salve": "1 oz" })
-        .missing,
-      ["frankincense-salve"],
-      "the 1 oz frankincense is refused: the Worker would bill it at the 2 oz price"
+      smaller.choices,
+      {
+        "frankincense-salve": "1 oz",
+        "shea-butter": "4 oz",
+        "shimmer-oil": "Seduction"
+      },
+      "...recording the 1 oz size"
     );
+
     eq(
       cart.resolveBoxChoices(["shimmer-oil"], { "shimmer-oil": "Patchouli" }).missing,
       ["shimmer-oil"],
@@ -129,16 +158,16 @@ console.log("1. build-your-own box choices");
       "a sold-out blend is refused"
     );
 
-    // Identity: two boxes that differ only by scent are two lines.
+    // Identity: two boxes that differ only by scent or size are two lines.
     const a = {
       id: "custom-box",
       boxProductIds: ids,
-      bundleVariants: picked.choices
+      bundleVariants: basePicked.choices
     };
     const b = {
       id: "custom-box",
       boxProductIds: ids,
-      bundleVariants: Object.assign({}, picked.choices, { "shimmer-oil": "Seduction" })
+      bundleVariants: Object.assign({}, basePicked.choices, { "shimmer-oil": "Seduction" })
     };
     assert(
       cart.lineKey(a) !== cart.lineKey(b),
@@ -154,16 +183,63 @@ console.log("1. build-your-own box choices");
     const payload = cart.toCheckoutPayload([Object.assign({ qty: 1 }, a)]);
     eq(
       payload.items[0],
-      { id: "custom-box", qty: 1, boxProductIds: ids, bundleVariants: picked.choices },
+      { id: "custom-box", qty: 1, boxProductIds: ids, bundleVariants: basePicked.choices },
       "the checkout payload sends the box's contents AND the scent/size picked for each"
     );
 
-    // A reload keeps a box whose picks still hold, and drops one that never had them.
+    // A reload keeps a box whose picks still hold, repricing from catalog + priceDelta,
+    // and drops one that never had them.
+    const pct = cat.shop.customBox.discountPercent || 0;
+    const baseSum = shimmer.price + shea.price + frank.price;
+    const expectedBase = Math.round(baseSum * (1 - pct / 100) * 100) / 100;
+    const expectedUpgraded = Math.round((baseSum + 5) * (1 - pct / 100) * 100) / 100;
+    const expectedSmaller = Math.round((baseSum - 6) * (1 - pct / 100) * 100) / 100;
+
     const kept = cart.sanitizeStoredItems([
       Object.assign({ qty: 1, price: 1, name: "Build-Your-Own Box (3 items)" }, a)
     ]);
     eq(kept.items.length, 1, "a stored box with its picks survives a reload");
-    eq(kept.items[0] && kept.items[0].bundleVariants, picked.choices, "...with the picks intact");
+    eq(
+      kept.items[0] && kept.items[0].bundleVariants,
+      basePicked.choices,
+      "...with the picks intact"
+    );
+    eq(kept.items[0] && kept.items[0].price, expectedBase, "...and repriced to base box total");
+
+    const keptUp = cart.sanitizeStoredItems([
+      {
+        id: "custom-box",
+        qty: 1,
+        price: 1,
+        name: "Build-Your-Own Box (3 items)",
+        boxProductIds: ids,
+        bundleVariants: upgraded.choices
+      }
+    ]);
+    eq(keptUp.items.length, 1, "a stored box with +$5 upgrade survives a reload");
+    eq(
+      keptUp.items[0] && keptUp.items[0].price,
+      expectedUpgraded,
+      "...and applies the box discount to the +$5 adjusted subtotal"
+    );
+
+    const keptDown = cart.sanitizeStoredItems([
+      {
+        id: "custom-box",
+        qty: 1,
+        price: 1,
+        name: "Build-Your-Own Box (3 items)",
+        boxProductIds: ids,
+        bundleVariants: smaller.choices
+      }
+    ]);
+    eq(keptDown.items.length, 1, "a stored box with -$6 smaller size survives a reload");
+    eq(
+      keptDown.items[0] && keptDown.items[0].price,
+      expectedSmaller,
+      "...and applies the box discount to the -$6 adjusted subtotal"
+    );
+
     const old = cart.sanitizeStoredItems([
       { id: "custom-box", qty: 1, price: 1, name: "Box", boxProductIds: ids }
     ]);

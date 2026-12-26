@@ -543,9 +543,18 @@ async function run() {
 
       const boxed = await page.evaluate(() => {
         const ids = ["frankincense-salve", "miracle-balm", "sleep-salve"];
-        window.YLCart.addCustomBox({ productIds: ids, price: 43.18 });
-        const el = document.querySelector(".yl-cart-line-contents");
         const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const choices = {};
+        ids.forEach((id) => {
+          const p = catalog.find((x) => x.id === id);
+          const open =
+            p && p.variants && Array.isArray(p.variants.options)
+              ? p.variants.options.filter((o) => !o.soldOut)
+              : [];
+          if (open.length) choices[id] = open[0].label;
+        });
+        window.YLCart.addCustomBox({ productIds: ids, choices, price: 43.18 });
+        const el = document.querySelector(".yl-cart-line-contents");
         return {
           text: el ? el.textContent.trim() : null,
           names: ids.map((id) => {

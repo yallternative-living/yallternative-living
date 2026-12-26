@@ -226,9 +226,7 @@
         seen[id] = 1;
         var p = byId.get(id);
         if (!p?.variants?.options?.length) return null;
-        var options = p.variants.options.filter(
-          (o) => o && typeof o.label === "string" && o.label && !(Number(o.priceDelta) || 0)
-        );
+        var options = p.variants.options.filter((o) => o && typeof o.label === "string" && o.label);
         return {
           productId: id,
           product: p,
@@ -1616,19 +1614,26 @@
         if (!opt || opt.soldOut) return dropped++;
       }
       if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
+        var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
+        if (boxChoices.missing.length) return dropped++;
         var boxOk = true;
         var boxSum = 0;
+        var pickedChoices = boxChoices.choices || {};
         it.boxProductIds.forEach((bid) => {
           var bp = catalogProduct(bid);
           if (!bp || isUnavailableProduct(bp)) {
             boxOk = false;
             return;
           }
-          boxSum += Number(bp.price) || 0;
+          var chosenLabel = pickedChoices[String(bid)];
+          var opt =
+            chosenLabel && isArr(bp.variants?.options)
+              ? bp.variants.options.find((o) => o && o.label === chosenLabel)
+              : null;
+          var delta = typeof opt?.priceDelta === "number" ? opt.priceDelta : 0;
+          boxSum += Math.max(0, (Number(bp.price) || 0) + delta);
         });
         if (!boxOk) return dropped++;
-        var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
-        if (boxChoices.missing.length) return dropped++;
         if (boxChoices.choices) it.bundleVariants = boxChoices.choices;
         else delete it.bundleVariants;
         var boxFirst = catalogProduct(it.boxProductIds[0]);
