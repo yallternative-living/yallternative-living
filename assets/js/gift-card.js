@@ -871,11 +871,9 @@
       return;
     }
 
-    /* Closed now, not 150ms from now: this handler runs before the cart's
-       own (it is on the button, the cart's is on the document), and a drawer
-       opened while the dialog was still modal was inert, with focus left on
-       the page behind it. */
-    var modal = document.getElementById("giftCardModal");
-    if (modal && modal.open && typeof modal.close === "function") modal.close();
+    /* Leave #giftCardModal open for cart.js's delegated click handler so
+       handoffModalDialog transfers opener focus cleanly and avoids dropping
+       focus to document.body. */
+    return;
   });
 })();

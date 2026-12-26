@@ -69,14 +69,22 @@
     var a11y = getA11y();
     if (a11y && typeof a11y.restoreFocus === "function") {
       a11y.restoreFocus(primary, {
-        fallback: [secondary, "[data-cart-open]", ".yl-cart-fab"]
+        fallback: [
+          secondary,
+          ".cart-toggle",
+          "[data-yl-cart-open]",
+          "[data-cart-open]",
+          ".yl-cart-fab"
+        ]
       });
       return;
     }
     if (focusFallbackElement(primary)) return;
     if (focusFallbackElement(secondary)) return;
     if (typeof document !== "undefined") {
-      focusFallbackElement(document.querySelector("[data-cart-open], .yl-cart-fab"));
+      focusFallbackElement(
+        document.querySelector(".cart-toggle, [data-yl-cart-open], [data-cart-open], .yl-cart-fab")
+      );
     }
   }
 

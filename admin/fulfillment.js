@@ -509,9 +509,9 @@
       '<header class="slip-header">' +
       "<div>" +
       '<h1 class="slip-brand">Y&#039;allternative Living</h1>' +
-      '<p class="slip-tagline">Market-Day Prep &amp; Restock Checklist</p>' +
+      '<p class="slip-subtitle">Market-Day Prep &amp; Restock Checklist</p>' +
       "</div>" +
-      '<div class="slip-doc-label">' +
+      '<div class="slip-badge">' +
       escapeHtml(printedDate) +
       "</div>" +
       "</header>" +
@@ -529,7 +529,7 @@
       "</p>" +
       "</div>" +
       "</div>" +
-      '<table class="slip-table">' +
+      '<table class="slip-table slip-table--prep">' +
       "<thead><tr><th>Product</th><th>Available</th><th>Waitlist</th><th>Pack Qty</th><th>Notes</th></tr></thead>" +
       "<tbody>" +
       rowsHtml +
@@ -1158,29 +1158,42 @@
     }
   }
 
+  function syncInertBackgroundChildren() {
+    if (!isOpen || !workspace || !document.body) return;
+    var children = document.body.children;
+    for (var i = 0; i < children.length; i++) {
+      var el = children[i];
+      if (
+        el === workspace ||
+        el === packingSlipEl ||
+        el.tagName === "SCRIPT" ||
+        el.tagName === "STYLE"
+      ) {
+        continue;
+      }
+      var alreadyTracked = false;
+      for (var k = 0; k < inertNodes.length; k++) {
+        if (inertNodes[k].el === el) {
+          alreadyTracked = true;
+          break;
+        }
+      }
+      if (alreadyTracked) continue;
+      inertNodes.push({
+        el: el,
+        hadInert: Boolean(el.inert),
+        prevAriaHidden: el.getAttribute("aria-hidden")
+      });
+      el.inert = true;
+      el.setAttribute("aria-hidden", "true");
+    }
+  }
+
   function setBackgroundInert(makeInert) {
     if (!workspace || !document.body) return;
     if (makeInert) {
       inertNodes = [];
-      var children = document.body.children;
-      for (var i = 0; i < children.length; i++) {
-        var el = children[i];
-        if (
-          el === workspace ||
-          el === packingSlipEl ||
-          el.tagName === "SCRIPT" ||
-          el.tagName === "STYLE"
-        ) {
-          continue;
-        }
-        inertNodes.push({
-          el: el,
-          hadInert: Boolean(el.inert),
-          prevAriaHidden: el.getAttribute("aria-hidden")
-        });
-        el.inert = true;
-        el.setAttribute("aria-hidden", "true");
-      }
+      syncInertBackgroundChildren();
     } else {
       for (var j = 0; j < inertNodes.length; j++) {
         var item = inertNodes[j];
@@ -2611,9 +2624,10 @@
     }
 
     if (secondaryActionsEl) {
-      secondaryActionsEl.addEventListener("click", function () {
+      secondaryActionsEl.addEventListener("click", function (event) {
+        if (!event || !event.target || !event.target.closest("button, a")) return;
         if (isHeaderMenuOpen()) {
-          setHeaderMenuOpen(false, false);
+          setHeaderMenuOpen(false, true);
         }
       });
     }
@@ -2682,6 +2696,7 @@
 
     var authCheckTimer = null;
     var observer = new MutationObserver(function () {
+      if (isOpen) syncInertBackgroundChildren();
       if (authCheckTimer !== null) return;
       authCheckTimer = setTimeout(function () {
         authCheckTimer = null;

@@ -506,16 +506,28 @@
                   billingAddress: billingDetails.address || null,
                   email: billingDetails.email || ""
                 });
-                var earlier = utils
-                  .readCheckoutSessions(24 * 60 * 60 * 1000, undefined, root && root.localStorage)
-                  .map(function (e) {
-                    return e.id;
-                  });
+                var earlierEntries = utils.readCheckoutSessions(
+                  24 * 60 * 60 * 1000,
+                  undefined,
+                  root && root.localStorage
+                );
+                var earlier = earlierEntries.map(function (e) {
+                  return e.id;
+                });
                 if (
                   (!Array.isArray(createBody.priorSessions) || !createBody.priorSessions.length) &&
                   earlier.length
                 ) {
                   createBody.priorSessions = earlier;
+                  var earlierTokens =
+                    typeof utils.readCheckoutSessionTokens === "function"
+                      ? utils.readCheckoutSessionTokens(
+                          24 * 60 * 60 * 1000,
+                          undefined,
+                          root && root.localStorage
+                        )
+                      : null;
+                  if (earlierTokens) createBody.priorSessionTokens = earlierTokens;
                 }
                 lastCreateBody = createBody;
                 return postExpress(createBody);
@@ -550,7 +562,12 @@
                 return null;
               }
               if (data.paymentIntentId) {
-                utils.rememberCheckoutSession(data.paymentIntentId, root && root.localStorage);
+                utils.rememberCheckoutSession(
+                  data.paymentIntentId,
+                  root && root.localStorage,
+                  undefined,
+                  data.reclaimToken
+                );
               }
               var amountChanged =
                 typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
@@ -664,7 +681,10 @@
     var delta = deltaForLabel(optionsStr, variantLabel);
     var effectiveUnitPrice = Math.max(0, (isFinite(basePrice) ? basePrice : 0) + delta);
     var qty = Math.max(1, Number(item.qty) || 1);
-    var subtotalCents = Math.round(effectiveUnitPrice * 100) * qty;
+    var subtotalCents =
+      typeof opts.computeSubtotalCents === "function"
+        ? Math.round(Number(opts.computeSubtotalCents(item)) || 0)
+        : Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
       item.id === "yallternative-gift-card" ||
       String(item.id).indexOf("workshop-") === 0 ||
@@ -968,6 +988,7 @@
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
             isPickup: buyNowCtx && buyNowCtx.isPickup,
+            computeSubtotalCents: buyNowCtx && buyNowCtx.computeSubtotalCents,
             computeNetAmountCents: buyNowCtx && buyNowCtx.computeNetAmountCents,
             formatError:
               buyNowCtx &&
@@ -1024,6 +1045,7 @@
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
       isPickup: cfg.isPickup,
+      computeSubtotalCents: cfg.computeSubtotalCents,
       computeNetAmountCents: cfg.computeNetAmountCents,
       formatError: cfg.formatError,
       onRefusal: cfg.onRefusal,

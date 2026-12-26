@@ -1133,6 +1133,14 @@ assert.strictEqual(
     332,
     "computeKeyboardOffset must subtract visualViewport.offsetTop"
   );
+  assert.strictEqual(
+    computeKeyboardOffset({
+      innerHeight: 812,
+      visualViewport: { height: 406, offsetTop: 0, scale: 2 }
+    }),
+    0,
+    "computeKeyboardOffset must return 0 during pinch-to-zoom (scale > 1.05)"
+  );
 
   const props = {};
   const mockDoc = {

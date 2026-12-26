@@ -561,31 +561,47 @@
       var openBtn = byId("open-apothecary-quiz-btn");
       var closeBtn = byId("close-apothecary-quiz-modal");
 
-      var openQuizModal = () => {
+      var openQuizModal = (opener) => {
           var ae = document.activeElement;
           if (modal) {
             modal._ylOpener =
-              ae && ae !== document.body && ae !== document.documentElement && !modal.contains(ae)
-                ? ae
-                : openBtn || null;
+              opener && opener.nodeType === 1
+                ? opener
+                : ae &&
+                    ae !== document.body &&
+                    ae !== document.documentElement &&
+                    !modal.contains(ae)
+                  ? ae
+                  : openBtn || null;
             modal._ylCartHandoff = false;
           }
           return modal.showModal ? modal.showModal() : modal.setAttribute("open", "true");
         },
         closeQuizModal = () =>
           modal && (modal.close ? modal.close() : modal.removeAttribute("open"));
-      if (openBtn && modal) openBtn.addEventListener("click", openQuizModal);
+      if (openBtn && modal) openBtn.addEventListener("click", () => openQuizModal());
       var entryLink = byId("shop-quiz-entry-link");
       if (entryLink && modal) {
         entryLink.addEventListener("click", (e) => {
           e?.preventDefault?.();
           var fs = byId("shopFilterSheet");
+          var opener = (fs && fs._ylOpener) || byId("shopFilterOpenBtn");
+          openQuizModal(opener);
           if (fs?.open) fs.close?.();
-          openQuizModal();
         });
       }
       if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
-      if (modal) modal.addEventListener("click", (e) => e.target === modal && closeQuizModal());
+      if (modal) {
+        modal.addEventListener("click", (e) => e.target === modal && closeQuizModal());
+        modal.addEventListener("close", () => {
+          if (!modal._ylCartHandoff) {
+            window.YL_A11y?.restoreFocus?.(modal._ylOpener, {
+              fallback: ["#shopFilterOpenBtn", "#open-apothecary-quiz-btn", "#shopSearch"]
+            });
+          }
+          modal._ylCartHandoff = false;
+        });
+      }
 
       var quizCfg = window.YL_CONTENT?.quiz,
         quizQuestions = quizCfg?.questions || quizCfg?.steps;

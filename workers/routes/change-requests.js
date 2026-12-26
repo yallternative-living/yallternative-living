@@ -30,7 +30,12 @@ import {
   recordChangeRequest
 } from "../state/change-requests.js";
 import { generateReferenceCode } from "./gift-cards.js";
-import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailP,
+  renderEmailShell,
+  renderQuoteWell
+} from "./email-shell.js";
 import { runOrderSelfService } from "./order-self-service.js";
 
 export const CHANGE_REQUEST_IP_RATE_LIMIT = { limit: 5, period: 600 };
@@ -271,16 +276,32 @@ function ownerChangeRequestEmailBody({
   };
 }
 
-function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType) {
+function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType, shippingAddress) {
   const isCancel = requestType === "cancel_order";
   const noun = isCancel ? "cancellation request" : "shipping address update request";
   const orderLine = orderRef ? ` for Order #${orderRef}` : "";
+  const formattedAddress =
+    !isCancel && shippingAddress
+      ? [
+          shippingAddress.name,
+          shippingAddress.line1,
+          shippingAddress.line2,
+          `${shippingAddress.city}, ${shippingAddress.state} ${shippingAddress.postalCode}`
+        ].filter(Boolean)
+      : [];
   const nextSteps = isCancel
     ? "We have placed a hold flag on your order so it does not ship while we review your cancellation. A real person will follow up once your cancellation and any refund are processed."
     : "We have placed a hold flag on your order and sent your updated shipping address to our packing desk. A real person will update your label before it ships and reply to confirm.";
+  const securityNote =
+    "If you did not request this address update, reply to this email right away so we keep your original shipping label.";
 
+  const addressHtml = formattedAddress.length
+    ? renderQuoteWell(formattedAddress.join("\n")) +
+      emailP(`<strong>Not you?</strong> ${escapeHtml(securityNote)}`)
+    : "";
   const bodyHtml =
     emailP(`We received your ${escapeHtml(noun)}${escapeHtml(orderLine)}.`) +
+    addressHtml +
     emailP(
       `Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it handy — you can reply to this email or write to ${escapeHtml(CANONICAL_ORDERS_EMAIL)} with that reference if you need to add anything.`
     ) +
@@ -292,8 +313,12 @@ function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType) {
     bodyHtml
   });
 
+  const addressText = formattedAddress.length
+    ? `Requested shipping address:\n${formattedAddress.join("\n")}\n\n${securityNote}\n\n`
+    : "";
   const text =
     `We received your ${noun}${orderLine}.\n\n` +
+    addressText +
     `Your reference number is ${reference}. Keep it handy — you can reply to this email ` +
     `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
     `${nextSteps}\n\n` +
@@ -374,6 +399,25 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
           }
         };
       }
+      if (validated.requestType === "cancel_order" && order.delivery === "digital") {
+        const alreadySent = await db
+          .prepare(
+            "SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1"
+          )
+          .bind(validated.sessionId)
+          .first();
+        if (alreadySent) {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error:
+                  "This digital gift card has already been sent and can no longer be cancelled online."
+              }
+            }
+          };
+        }
+      }
       if (order.status !== "processing" || Boolean(order.trackingUrl)) {
         return {
           conflict: {
@@ -430,7 +474,12 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
       });
     },
     buildBuyerEmail({ reference, orderRef, validated }) {
-      return buyerChangeRequestConfirmationEmail(reference, orderRef, validated.requestType);
+      return buyerChangeRequestConfirmationEmail(
+        reference,
+        orderRef,
+        validated.requestType,
+        validated.shippingAddress
+      );
     }
   });
 }
