@@ -7112,102 +7112,125 @@
           return x.ev;
         });
 
-      function renderPastEventsCarousel() {
-        // Slice to top 3 most recent appearances
-        var displayPast = sortedPast.slice(0, 3);
+      renderPastEventsCarousel(pastEl, sortedPast);
+    }
+  }
 
-        if (displayPast.length) {
+  function renderPastEventsCarousel(pastEl, sortedPast, opts) {
+    // Slice to top 3 most recent appearances
+    var displayPast = sortedPast.slice(0, 3);
+
+    if (displayPast.length) {
+      pastEl.innerHTML =
+        '<div class="events-carousel-inner">' +
+        displayPast
+          .map(function (ev, index) {
+            var cardHtml = eventCardHTML(ev, { past: true })
+              .replace(/^<article\b/, "<div")
+              .replace(/<\/article>$/, "</div>");
+            var slideAttrs =
+              ' role="group" aria-roledescription="slide" aria-label="' +
+              (index + 1) +
+              " of " +
+              displayPast.length +
+              '"';
+            if (index === 0) {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card active"' + slideAttrs
+              );
+            } else {
+              return cardHtml.replace(
+                'class="card event-card reveal"',
+                'class="card event-card"' + slideAttrs
+              );
+            }
+          })
+          .join("") +
+        "</div>" +
+        '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>' +
+        '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
+        '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
+        '<div class="carousel-dots">' +
+        displayPast
+          .map(function (_, i) {
+            return (
+              '<button type="button" class="carousel-dot' +
+              (i === 0 ? " active" : "") +
+              '"' +
+              (i === 0 ? ' aria-current="true"' : "") +
+              ' aria-label="Go to slide ' +
+              (i + 1) +
+              '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
+              i18nVarsAttr({ n: i + 1 }) +
+              ' data-index="' +
+              i +
+              '"></button>'
+            );
+          })
+          .join("") +
+        '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+        "</div>";
+
+      var toggleBtn = null;
+      if (sortedPast.length > 3) {
+        var btnContainer = document.createElement("div");
+        btnContainer.className = "past-events-footer";
+        btnContainer.style.textAlign = "center";
+        btnContainer.style.marginTop = "32px";
+        btnContainer.innerHTML =
+          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
+          i18nVarsAttr({ count: sortedPast.length }) +
+          ">See All Past Pop-ups (" +
+          sortedPast.length +
+          ")</button>";
+        pastEl.appendChild(btnContainer);
+
+        toggleBtn = btnContainer.querySelector("#toggleAllPastEvents");
+        toggleBtn.addEventListener("click", function () {
+          if (pastEventsActiveAutoplay) {
+            pastEventsActiveAutoplay.stop();
+            pastEventsActiveAutoplay = null;
+          }
+          pastEl.removeAttribute("aria-roledescription");
+
+          // Destroy carousel layout and replace with full grid
           pastEl.innerHTML =
-            '<div class="events-carousel-inner">' +
-            displayPast
-              .map(function (ev, index) {
-                var cardHtml = eventCardHTML(ev, { past: true });
-                if (index === 0) {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card active"'
-                  );
-                } else {
-                  return cardHtml.replace(
-                    'class="card event-card reveal"',
-                    'class="card event-card"'
-                  );
-                }
+            '<div class="grid grid-3">' +
+            sortedPast
+              .map(function (ev) {
+                return eventCardHTML(ev, { past: true });
               })
               .join("") +
             "</div>" +
-            '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-            '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
-            '<div class="carousel-dots">' +
-            displayPast
-              .map(function (_, i) {
-                return (
-                  '<button type="button" class="carousel-dot' +
-                  (i === 0 ? " active" : "") +
-                  '"' +
-                  (i === 0 ? ' aria-current="true"' : "") +
-                  ' aria-label="Go to slide ' +
-                  (i + 1) +
-                  '" data-i18n-tpl-aria-label="tpl.goToSlide"' +
-                  i18nVarsAttr({ n: i + 1 }) +
-                  ' data-index="' +
-                  i +
-                  '"></button>'
-                );
-              })
-              .join("") +
-            '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
+            '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
+            '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
             "</div>";
 
-          if (sortedPast.length > 3) {
-            var btnContainer = document.createElement("div");
-            btnContainer.className = "past-events-footer";
-            btnContainer.style.textAlign = "center";
-            btnContainer.style.marginTop = "32px";
-            btnContainer.innerHTML =
-              '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups"' +
-              i18nVarsAttr({ count: sortedPast.length }) +
-              ">See All Past Pop-ups (" +
-              sortedPast.length +
-              ")</button>";
-            pastEl.appendChild(btnContainer);
-
-            btnContainer
-              .querySelector("#toggleAllPastEvents")
-              .addEventListener("click", function () {
-                // Destroy carousel layout and replace with full grid
-                pastEl.innerHTML =
-                  '<div class="grid grid-3">' +
-                  sortedPast
-                    .map(function (ev) {
-                      return eventCardHTML(ev, { past: true });
-                    })
-                    .join("") +
-                  "</div>" +
-                  '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
-                  '<button class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
-                  "</div>";
-
-                // Bind event to go back to carousel
-                pastEl.querySelector("#toggleAllPastEvents").addEventListener("click", function () {
-                  renderPastEventsCarousel();
-                });
-
-                // Wire up scroll reveal for the new grid cards
-                wireReveal(pastEl);
-              });
+          // Bind event to go back to carousel and restore focus to the replacement toggle
+          var showCarouselBtn = pastEl.querySelector("#toggleAllPastEvents");
+          if (showCarouselBtn) {
+            showCarouselBtn.addEventListener("click", function () {
+              renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
+            });
+            if (typeof showCarouselBtn.focus === "function") {
+              showCarouselBtn.focus();
+            }
           }
 
-          setupPastEventsRotation(pastEl);
-        } else {
-          pastEl.innerHTML =
-            '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
-        }
-        markReveal(pastEl);
+          // Wire up scroll reveal for the new grid cards
+          wireReveal(pastEl);
+        });
       }
 
-      renderPastEventsCarousel();
+      setupPastEventsRotation(pastEl);
+      if (opts && opts.restoreFocus && toggleBtn && typeof toggleBtn.focus === "function") {
+        toggleBtn.focus();
+      }
+    } else {
+      pastEl.innerHTML = '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
     }
+    markReveal(pastEl);
   }
 
   function getWrappedIndex(index, length) {
@@ -7280,6 +7303,7 @@
     var cards = container.querySelectorAll(".event-card");
     var dots = container.querySelectorAll(".carousel-dot");
     var pauseBtn = container.querySelector(".carousel-pause");
+    var statusEl = container.querySelector(".carousel-status");
     if (!inner || cards.length <= 1) return;
 
     if (pastEventsActiveAutoplay) {
@@ -7335,15 +7359,29 @@
       }
     }
 
-    function goToIndex(index) {
+    function goToIndex(index, announce) {
       if (!container.querySelector(".events-carousel-inner")) return;
       currentIndex = getWrappedIndex(index, cards.length);
       syncSlideState();
       inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
+      if (announce && statusEl) {
+        var activeCard = cards[currentIndex];
+        var headingEl =
+          activeCard && activeCard.querySelector ? activeCard.querySelector("h3") : null;
+        var title = headingEl && headingEl.textContent ? headingEl.textContent.trim() : "";
+        statusEl.textContent =
+          "Slide " + (currentIndex + 1) + " of " + cards.length + (title ? ": " + title : "");
+      }
     }
 
     function enterCarouselMode() {
       currentIndex = 0;
+      container.setAttribute("aria-roledescription", "carousel");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].setAttribute("role", "group");
+        cards[i].setAttribute("aria-roledescription", "slide");
+        cards[i].setAttribute("aria-label", i + 1 + " of " + cards.length);
+      }
       inner.style.transform = "translateX(0)";
       syncSlideState();
       if (!userPaused) {
@@ -7355,16 +7393,24 @@
 
     function exitCarouselMode() {
       autoplay.stop();
+      container.removeAttribute("aria-roledescription");
       inner.style.transform = "";
       for (var i = 0; i < cards.length; i++) {
         cards[i].classList.remove("active");
         cards[i].removeAttribute("inert");
         cards[i].removeAttribute("aria-hidden");
+        cards[i].removeAttribute("role");
+        cards[i].removeAttribute("aria-roledescription");
+        cards[i].removeAttribute("aria-label");
+      }
+      if (statusEl) {
+        statusEl.textContent = "";
       }
     }
 
     var mql = window.matchMedia("(max-width: 768px)");
     pastEventsMqlHandler = function () {
+      if (!container.querySelector(".events-carousel-inner")) return;
       if (mql.matches) {
         enterCarouselMode();
       } else {
@@ -7406,17 +7452,19 @@
       dots,
       inner,
       function (delta) {
-        goToIndex(currentIndex + delta);
+        goToIndex(currentIndex + delta, true);
         if (!userPaused) autoplay.start();
       },
       function (index) {
-        goToIndex(index);
+        goToIndex(index, true);
         if (!userPaused) autoplay.start();
       }
     );
 
     if (mql.matches) {
       enterCarouselMode();
+    } else {
+      exitCarouselMode();
     }
   }
 
@@ -16193,6 +16241,7 @@
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: setupPastEventsRotation,
+      renderPastEventsCarousel: renderPastEventsCarousel,
       validateReviewPhotos: validateReviewPhotos,
       formatReviewPhotoSize: formatReviewPhotoSize,
       mergeReviewPhotos: mergeReviewPhotos,

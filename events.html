@@ -232,12 +232,12 @@
   <section class="section-tight">
     <div class="container">
       <div class="section-head reveal">
-        <h2><!--YL:events.sections.recentTitle-->Recent Appearances<!--/YL:events.sections.recentTitle--></h2>
+        <h2 id="recentAppearancesHeading"><!--YL:events.sections.recentTitle-->Recent Appearances<!--/YL:events.sections.recentTitle--></h2>
       </div>
-      <div id="pastEvents" class="events-carousel">
+      <div id="pastEvents" class="events-carousel" role="region" aria-labelledby="recentAppearancesHeading">
         <!-- PAST_EVENTS:START -->
         <div class="events-carousel-inner">
-          <article class="card event-card active">
+          <div class="card event-card active" role="group" aria-roledescription="slide" aria-label="1 of 3">
             <div class="card-body">
               <span class="card-cat">Holiday Market</span>
               <h3>Christmas Market</h3>
@@ -246,8 +246,8 @@
               <p class="event-venue-address"><span class="event-place">Trailblazer Park</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">235 Trailblazer Dr</span></p>
               <p class="event-desc">Holiday shopping at Trailblazer Park in Travelers Rest with handmade salves, soaks, potions, and unique gifts.</p>
             </div>
-          </article>
-          <article class="card event-card ">
+          </div>
+          <div class="card event-card " role="group" aria-roledescription="slide" aria-label="2 of 3">
             <div class="card-body">
               <span class="card-cat">Holiday Market</span>
               <h3>Merry Little Market</h3>
@@ -256,8 +256,8 @@
               <p class="event-venue-address"><span class="event-place">Aurora Farms</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">1045 Milford Church Rd</span></p>
               <p class="event-desc">Holiday market at Aurora Farms with local makers, handmade self-care, bath soaks, salves, and gifts.</p>
             </div>
-          </article>
-          <article class="card event-card ">
+          </div>
+          <div class="card event-card " role="group" aria-roledescription="slide" aria-label="3 of 3">
             <div class="card-body">
               <h3>Sip, Sparkle &amp; Create: A Yuletide Gathering</h3>
               <p class="event-date"><time datetime="2026-12-11"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> December 11, 2026 · Friday, 6:30pm–8:30pm</time></p>
@@ -265,8 +265,9 @@
               <p class="event-venue-address"><span class="event-place">Half Rooted Colombian Restaurant</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">1419 Wade Hampton Blvd</span></p>
               <p class="event-desc">A Y&#39;allternative After Dark Yuletide Gathering &amp; Workshop with Sip &amp; Sparkle celebrating the Winter Solstice, Yule traditions, and the season of renewal, protection, and new beginnings.</p>
             </div>
-          </article>
+          </div>
         </div>
+        <div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>
         <!-- PAST_EVENTS:END -->
       </div>
     </div>
