@@ -2691,59 +2691,47 @@
      size selected, the first size still on sale takes its place (firing
      `change`, so the price, the add buttons and the sticky bar follow as they
      do for a tap). */
+  function markOptionSoldOut(radio, sold, lock) {
+    var label = radio.closest?.("label");
+    var small = label?.querySelector("small");
+    if (sold) {
+      radio.setAttribute("data-sold-out", "true");
+      if (lock) {
+        radio.disabled = true;
+        radio.setAttribute("aria-disabled", "true");
+      }
+      if (!label) return;
+      label.classList.add("is-sold-out");
+      if (!small) {
+        small = document.createElement("small");
+        label.querySelector("span")?.append?.(document.createTextNode(" "), small);
+      }
+      small.className = "";
+      small.textContent = "sold out";
+    } else if (radio.getAttribute("data-sold-out")) {
+      radio.removeAttribute("data-sold-out");
+      if (lock) {
+        radio.disabled = false;
+        radio.removeAttribute("aria-disabled");
+      }
+      label?.classList.remove("is-sold-out");
+      if (small?.textContent?.trim() === "sold out") small.remove();
+    }
+  }
+
   function syncPdpSoldOutOptions(p) {
     var group = qs(".pdp-details .pdp-variant-group");
-    if (!group || !p || !p.variants || !Array.isArray(p.variants.options)) return;
+    if (!group || !p?.variants?.options?.length) return;
     var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
-    var radios = group.querySelectorAll('input[type="radio"]');
     var displaced = false;
-    [...radios].forEach(function (radio) {
-      var opt = null;
-      p.variants.options.forEach(function (o) {
-        if (o && o.label === radio.value) opt = o;
+    group.querySelectorAll('input[type="radio"]').forEach((radio) => {
+      var opt = p.variants.options.find((o) => o && o.label === radio.value);
+      if (!opt?.soldOut || radio.getAttribute("data-sold-out") === "true") return;
+      markOptionSoldOut(radio, true);
+      stickyGroup?.querySelectorAll('input[type="radio"]').forEach((sRadio) => {
+        if (sRadio.value === radio.value) markOptionSoldOut(sRadio, true);
       });
-      if (!opt || !opt.soldOut || radio.getAttribute("data-sold-out") === "true") return;
-      radio.setAttribute("data-sold-out", "true");
-      if (stickyGroup) {
-        Array.from(stickyGroup.querySelectorAll('input[type="radio"]')).forEach(function (sRadio) {
-          if (sRadio.value !== radio.value) return;
-          sRadio.setAttribute("data-sold-out", "true");
-          var sLabel = sRadio.closest ? sRadio.closest("label") : null;
-          if (sLabel) {
-            sLabel.classList.add("is-sold-out");
-            var sSmall = sLabel.querySelector("small");
-            if (!sSmall) {
-              sSmall = document.createElement("small");
-              var sText = sLabel.querySelector("span");
-              if (sText) {
-                sText.appendChild(document.createTextNode(" "));
-                sText.appendChild(sSmall);
-              }
-            }
-            sSmall.textContent = "sold out";
-            sSmall.classList.remove("pdp-variant-price");
-          }
-        });
-      }
-      var label = radio.closest ? radio.closest("label") : null;
-      if (label) {
-        label.classList.add("is-sold-out");
-        var small = label.querySelector("small");
-        if (!small) {
-          small = document.createElement("small");
-          var text = label.querySelector("span");
-          if (text) {
-            text.appendChild(document.createTextNode(" "));
-            text.appendChild(small);
-          }
-        }
-        small.className = "";
-        small.textContent = "sold out";
-      }
-      if (radio.checked) {
-        radio.checked = false;
-        displaced = true;
-      }
+      if (radio.checked) displaced = !(radio.checked = false);
     });
     if (!displaced) return;
     var next = group.querySelector(
@@ -2937,7 +2925,7 @@
       });
     }
     if (p.stock <= 0) {
-      [...buttons].forEach(function (btn) {
+      buttons.forEach((btn) => {
         var inert = document.createElement("button");
         inert.type = "button";
         inert.className = btn.className
@@ -2950,16 +2938,14 @@
         btn.parentNode.replaceChild(inert, btn);
       });
       if (qtyInput) qtyInput.disabled = true;
-      Array.from(qsa(".pdp-qty-btn")).forEach(function (b) {
-        b.disabled = true;
-      });
+      qsa(".pdp-qty-btn").forEach((b) => (b.disabled = true));
       /* Buy Now was left live beside a disabled "Sold Out": it posts straight
          to checkout, which refuses the line, so the shopper got an error
          after "Redirecting..." (live audit 2026-12-09, cream deodorant). A
          page the BUILD knows is sold out offers the restock list in that
          spot; a page the LEDGER says is sold out now does the same. */
       var buyNow = byId("pdpBuyNow");
-      if (buyNow && buyNow.parentNode && p.id) {
+      if (buyNow?.parentNode && p.id) {
         var notify = document.createElement("button");
         notify.type = "button";
         notify.className = "btn btn-outline btn-lg pdp-buy-now-btn yl-notify-toggle";
@@ -2968,9 +2954,7 @@
         buyNow.parentNode.replaceChild(notify, buyNow);
       }
     } else if (left <= 0) {
-      var checkedSold = document.querySelector(
-        '.pdp-details .pdp-variant-group input[type="radio"]:checked'
-      );
+      var checkedSold = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
       syncPdpVariantActions(checkedSold ? checkedSold.value : "", true);
     } else {
       /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
@@ -2980,12 +2964,13 @@
          to be written onto the button as the line cap too, so a line added
          here stopped at 10 and the same line after a reload went to 173. */
       var cap = Math.min(left, 10);
-      [...buttons].forEach(function (btn) {
+      buttons.forEach((btn) => {
         btn.setAttribute("data-item-max-quantity", String(left));
         // The button carries its own quantity too; a stale 5 over a cap of 2
         // only worked because cart.js re-clamps -- keep them in step anyway.
-        var want = parseInt(btn.getAttribute("data-item-quantity"), 10);
-        if (want > cap) btn.setAttribute("data-item-quantity", String(cap));
+        if (parseInt(btn.getAttribute("data-item-quantity"), 10) > cap) {
+          btn.setAttribute("data-item-quantity", String(cap));
+        }
       });
       if (qtyInput) {
         qtyInput.setAttribute("max", String(cap));
@@ -2996,10 +2981,8 @@
        batch") stayed on screen next to the live badge, so a sold-out page
        read "Only 5 left" and "Sold out" at once. The live number replaces
        it, whatever it says. */
-    Array.from(qsa(".pdp-details .stock-badge.low-stock")).forEach(function (staticBadge) {
-      if (!staticBadge.closest(".pdp-live-stock") && staticBadge.parentNode) {
-        staticBadge.parentNode.removeChild(staticBadge);
-      }
+    qsa(".pdp-details .stock-badge.low-stock").forEach((b) => {
+      if (!b.closest(".pdp-live-stock")) b.remove();
     });
     if (actions) {
       /* The live badge is a SIBLING of .pdp-actions (inserted before it
@@ -3019,6 +3002,7 @@
       }
       if (badge) badge.innerHTML = html;
     }
+    syncPdpBundlesSection(p);
   }
 
   /* Price with an honest markdown: when a category sale is active
@@ -5840,28 +5824,25 @@
      bundle records in products.json still only list ids -- and the same
      derivation runs server-side in workers/checkout.js, which rejects an
      unknown or sold-out choice before Stripe is ever called. */
+  function getProdFrom(id, src, pMap) {
+    return src?.get ? src.get(id) : src?.[id] || pMap.get(id);
+  }
+
   function bundleVariantMembers(bundle, productsById) {
-    if (!bundle || !Array.isArray(bundle.productIds)) return [];
+    if (!Array.isArray(bundle?.productIds)) return [];
     var pMap = getProductMap();
-    var isMap = productsById && typeof productsById.get === "function";
-    var members = [];
-    bundle.productIds.forEach(function (id) {
-      var p = isMap
-        ? productsById.get(id)
-        : productsById && productsById[id]
-          ? productsById[id]
-          : pMap.get(id);
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return;
+    return bundle.productIds.reduce(function (members, id) {
+      var p = getProdFrom(id, productsById, pMap);
+      if (p?.variants?.options?.length) {
+        members.push({
+          productId: id,
+          product: p,
+          variantName: p.variants.name || "Option",
+          options: p.variants.options
+        });
       }
-      members.push({
-        productId: id,
-        product: p,
-        variantName: p.variants.name || "Option",
-        options: p.variants.options
-      });
-    });
-    return members;
+      return members;
+    }, []);
   }
 
   /* A set's price is either set outright (`price`) or worked out as a
@@ -5957,122 +5938,145 @@
      filter entirely: all eight showed under every scent (2026-12 audit). */
   function bundleMatchesScent(b, scent, pMap) {
     if (!scent || scent === "all") return true;
-    if (!b || !Array.isArray(b.productIds)) return false;
-    var scents = [];
-    b.productIds.forEach(function (id) {
-      var p = pMap?.get?.(id) ?? null;
-      var sc = p && typeof p.scent === "string" ? p.scent.trim() : "";
-      if (sc) scents.push(sc);
-    });
-    if (!scents.length) return false;
-    if (scent === "Unscented") {
-      return scents.every(function (sc) {
-        return sc === "Unscented";
-      });
-    }
-    return scents.includes(scent);
-  }
-
-  function matchList(arr, req, negate) {
-    if (!req || !req.length) return true;
-    var list = arr || [];
-    return negate
-      ? !req.some(function (v) {
-          return list.includes(v);
-        })
-      : req.every(function (v) {
-          return list.includes(v);
-        });
-  }
-
-  function bundleMatchesAttributes(b, tags, excl, pMap) {
-    if ((!tags || !tags.length) && (!excl || !excl.length)) return true;
-    if (!b || !Array.isArray(b.productIds)) return false;
-    var members = b.productIds
-      .map(function (id) {
-        return pMap && pMap.get ? pMap.get(id) : null;
+    if (!Array.isArray(b?.productIds)) return false;
+    var scents = b.productIds
+      .map((id) => {
+        var sc = pMap?.get?.(id)?.scent;
+        return typeof sc === "string" ? sc.trim() : "";
       })
       .filter(Boolean);
-    if (tags && tags.length) {
-      var topical = members.filter(function (p) {
-        return p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions";
-      });
-      if (
-        !topical.length ||
-        !topical.every(function (p) {
-          return matchList(p.tags, tags);
-        })
-      )
-        return false;
-    }
     return (
-      !excl ||
-      !excl.length ||
-      members.every(function (p) {
-        return matchList(p.allergens, excl, 1);
-      })
+      !!scents.length &&
+      (scent === "Unscented" ? scents.every((s) => s === "Unscented") : scents.includes(scent))
     );
+  }
+
+  var matchList = (arr, req, negate) =>
+    !req?.length ||
+    (negate
+      ? !req.some((v) => (arr || []).includes(v))
+      : req.every((v) => (arr || []).includes(v)));
+
+  function bundleMatchesAttributes(b, tags, excl, pMap) {
+    if (!tags?.length && !excl?.length) return true;
+    if (!Array.isArray(b?.productIds)) return false;
+    var members = b.productIds.map((id) => pMap?.get?.(id)).filter(Boolean);
+    if (tags?.length) {
+      var topical = members.filter(
+        (p) => p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions"
+      );
+      if (!topical.length || !topical.every((p) => matchList(p.tags, tags))) return false;
+    }
+    return !excl?.length || members.every((p) => matchList(p.allergens, excl, 1));
+  }
+
+  function isBundleAvailable(b, pMap) {
+    return !!(
+      b &&
+      bundleMembersAvailable(b, pMap) &&
+      bundleVariantMembers(b, pMap).every((m) => m.options.some((o) => o && !o.soldOut))
+    );
+  }
+
+  function pdpProductBuyable(p) {
+    return (
+      !p ||
+      (!p.comingSoon &&
+        p.inStock !== false &&
+        !(typeof p.stock === "number" && p.stock <= 0) &&
+        (!p.variants?.options?.length || p.variants.options.some((o) => o && !o.soldOut)))
+    );
+  }
+
+  function syncBundleCardOptions(card, pMap) {
+    var displaced;
+    card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
+      var opt = pMap
+        .get(radio.getAttribute("data-product-id"))
+        ?.variants?.options?.find((o) => o && o.label === radio.value);
+      if (!opt) return;
+      if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
+      markOptionSoldOut(radio, !!opt.soldOut, true);
+    });
+    if (displaced) refreshBundleCardPrice(card);
+  }
+
+  function syncPdpBundlesSection(p) {
+    var section = byId("pdpBundlesSection");
+    if (!section) return;
+    var pMap = getProductMap();
+    var vis = [];
+    section.querySelectorAll(".bundle-card[data-bundle-id]").forEach((card) => {
+      var b = pMap.get(card.getAttribute("data-bundle-id"));
+      var ok = !b || isBundleAvailable(b, pMap);
+      card.hidden = !ok;
+      if (ok) {
+        syncBundleCardOptions(card, pMap);
+        if (b) vis.push(b);
+      }
+    });
+    var boxCard = section.querySelector(".pdp-custom-box-card");
+    var hasBox = !!(
+      boxCard && pdpProductBuyable(p || pMap.get(boxCard.getAttribute("data-custom-box-product")))
+    );
+    if (boxCard) boxCard.hidden = !hasBox;
+    var jump = qs(".pdp-bundle-jump");
+    var hide = !vis.length && !hasBox;
+    section.hidden = hide;
+    if (jump) jump.hidden = hide;
+    var span = !hide && jump?.querySelector("span");
+    if (!span) return;
+    var pcts = vis.map((b) => +b.discountPercent || 0).filter(Boolean);
+    var maxP = Math.max(0, ...pcts);
+    var minP = pcts.length ? Math.min(...pcts) : 0;
+    var boxP = hasBox ? +window.YL_PRODUCTS?.shop?.customBox?.discountPercent || 10 : 0;
+    var n = vis.length;
+    var sets = n === 1 ? "a gift set" : n + " gift sets";
+    var topP = n && hasBox ? Math.max(maxP, boxP) : n ? maxP : boxP;
+    span.textContent =
+      "Save " +
+      (n && (maxP !== minP || (hasBox && boxP && boxP !== topP)) ? "up to " : "") +
+      topP +
+      "% in " +
+      (n && hasBox ? sets + " or a custom box" : n ? sets : "a Pick & Mix custom box");
   }
 
   function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens) {
     var c = (concern || "all").trim();
-    return (bundles || []).filter(function (b) {
+    return (bundles || []).filter((b) => {
       if (
-        !bundleMembersAvailable(b, pMap) ||
+        !isBundleAvailable(b, pMap) ||
         !bundleMatchesScent(b, scent, pMap) ||
-        !bundleMatchesAttributes(b, tags, excl, pMap)
+        !bundleMatchesAttributes(b, tags, excl, pMap) ||
+        (c !== "all" && !b.concerns?.includes(c))
       )
         return false;
-      if (c !== "all" && (!Array.isArray(b.concerns) || !b.concerns.includes(c))) return false;
       if (!q) return true;
       var haystack = (
         b.name +
         " " +
         b.blurb +
         " " +
-        b.productIds
-          .map(function (id) {
-            var p = pMap.get(id);
-            return p ? p.name : "";
-          })
-          .join(" ")
+        b.productIds.map((id) => pMap.get(id)?.name || "").join(" ")
       ).toLowerCase();
-      if (haystack.includes(q)) return true;
-      if (!expandedTokens) return false;
-      var hasToken = false;
-      expandedTokens.forEach(function (tok) {
-        if (haystack.includes(tok)) hasToken = true;
-      });
-      return hasToken;
+      return (
+        haystack.includes(q) ||
+        !!(expandedTokens && [...expandedTokens].some((t) => haystack.includes(t)))
+      );
     });
   }
 
   function bundlesHTML(bundles, productsById) {
     var pMap = getProductMap();
-    var isMap = productsById && typeof productsById.get === "function";
     return bundles
-      .map(function (b) {
-        var items = b.productIds
-          .map(function (id) {
-            if (isMap) {
-              return productsById.get(id);
-            }
-            return productsById && productsById[id] ? productsById[id] : pMap.get(id);
-          })
-          .filter(Boolean);
+      .map((b) => {
+        var items = b.productIds.map((id) => getProdFrom(id, productsById, pMap)).filter(Boolean);
         if (items.length !== b.productIds.length) return ""; // a referenced product went missing -- skip rather than show a broken card
-        var fullPrice = items.reduce(function (sum, p) {
-          var original = p.originalPrice || p.price;
-          return sum + original;
-        }, 0);
+        var fullPrice = items.reduce((sum, p) => sum + (p.originalPrice || p.price), 0);
         var bundlePrice = bundlePriceFor(b, fullPrice, 0);
         var members = bundleVariantMembers(b, productsById);
         var firstImage = items[0].image;
-        var includesList = items
-          .map(function (p) {
-            return "<li>" + attrEsc(p.name) + "</li>";
-          })
-          .join("");
+        var includesList = items.map((p) => "<li>" + attrEsc(p.name) + "</li>").join("");
         return (
           '<article class="card bundle-card reveal" data-bundle-id="' +
           attrEsc(b.id) +
@@ -6211,9 +6215,19 @@
     var card = btn.closest(".bundle-card");
     if (!card) return;
     e.preventDefault();
+    var pMap = getProductMap();
+    var bundle = pMap.get(card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id"));
+    syncBundleCardOptions(card, pMap);
+    var err = card.querySelector(".bundle-variant-error");
+    if (bundle && !isBundleAvailable(bundle, pMap)) {
+      if (err) {
+        err.textContent = "This gift set is currently sold out.";
+        err.hidden = false;
+      }
+      return;
+    }
     var sel = refreshBundleCardPrice(card);
     if (!sel) return;
-    var err = card.querySelector(".bundle-variant-error");
     if (sel.missing) {
       /* Refuse the add and say which choice is outstanding, rather than
          disabling a button with no explanation. role="alert" on the notice
@@ -15759,7 +15773,9 @@
     var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
     if (!pdpId || !products.length) return;
     fetchLiveInventory(products, function () {
-      applyLiveStockToPdp(getProductMap().get(pdpId));
+      var cur = getProductMap().get(pdpId);
+      applyLiveStockToPdp(cur);
+      syncPdpBundlesSection(cur);
       if (pdpCtaRewatch) pdpCtaRewatch();
       // "You might also like" is built with the page: mark what has since gone.
       qsa(".related-card").forEach(function (card) {

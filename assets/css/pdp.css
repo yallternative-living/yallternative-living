@@ -668,6 +668,12 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey-dim, #8f4c14);
 }
 
+.pdp-bundle-jump[hidden],
+.pdp-bundles-section[hidden],
+.pdp-bundles-section .card[hidden] {
+  display: none;
+}
+
 .pdp-bundles-section {
   margin-top: 3rem;
   padding-top: 2.25rem;
