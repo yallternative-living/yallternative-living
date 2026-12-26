@@ -22,6 +22,7 @@
  */
 
 export const KIT_API_BASE = "https://api.kit.com/v4";
+export const KIT_FORM_BASE = "https://app.kit.com/forms";
 
 /**
  * @param {object} env needs KIT_API_KEY
@@ -66,24 +67,75 @@ export async function kitSubscriberStatus(env, email) {
 }
 
 /**
- * Subscribes an email address to Kit via the v4 API.
+ * Subscribes an email address to Kit.
  *
- * Calls `POST /v4/subscribers` with `{ email_address }`, and when `KIT_FORM_ID`
- * (or `options.formId`) is configured, also attaches the subscriber to that
- * form via `POST /v4/forms/{id}/subscribers`.
+ * When `KIT_API_KEY` is configured, uses the Kit v4 API: calls
+ * `POST /v4/subscribers` with `{ email_address }`, and when `KIT_FORM_ID` (or
+ * `options.formId`) is also configured, attaches the subscriber to that form
+ * via `POST /v4/forms/{id}/subscribers`.
  *
- * @param {object} env needs KIT_API_KEY (and optional KIT_FORM_ID)
+ * When `KIT_API_KEY` is NOT configured but `KIT_FORM_ID` (or `options.formId`)
+ * IS set, falls back to Kit's public form endpoint
+ * `POST https://app.kit.com/forms/{id}/subscriptions` (the same endpoint the
+ * footer form previously submitted to directly) so signups are never silently
+ * dropped before `KIT_API_KEY` is provisioned.
+ *
+ * When neither `KIT_API_KEY` nor `KIT_FORM_ID` is configured, fails closed
+ * (`{ ok: false, state: "unconfigured" }`) instead of pretending the signup
+ * succeeded.
+ *
+ * @param {object} env needs KIT_API_KEY and/or KIT_FORM_ID
  * @param {string} email an already-normalised address
  * @param {{formId?: string}} [options]
- * @returns {Promise<{ok: boolean, state: "active"|"inactive"|"unconfigured"|"error", subscriber?: object}>}
+ * @returns {Promise<{ok: boolean, state: "active"|"inactive"|"form-fallback"|"unconfigured"|"error", subscriber?: object}>}
  */
 export async function kitSubscribe(env, email, options = {}) {
-  const key = env && typeof env.KIT_API_KEY === "string" ? env.KIT_API_KEY.trim() : "";
-  if (!key) return { ok: true, state: "unconfigured" };
   const wanted = String(email || "")
     .trim()
     .toLowerCase();
   if (!wanted) return { ok: false, state: "error" };
+
+  const key = env && typeof env.KIT_API_KEY === "string" ? env.KIT_API_KEY.trim() : "";
+  const formIdRaw =
+    (options && typeof options.formId === "string" ? options.formId : "") ||
+    (env && typeof env.KIT_FORM_ID === "string" ? env.KIT_FORM_ID : "");
+  const formId = formIdRaw.trim();
+
+  if (!key) {
+    if (!formId) return { ok: false, state: "unconfigured" };
+    let formRes;
+    try {
+      formRes = await fetch(`${KIT_FORM_BASE}/${encodeURIComponent(formId)}/subscriptions`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: new URLSearchParams({ email_address: wanted }).toString()
+      });
+    } catch {
+      return { ok: false, state: "error" };
+    }
+    if (!formRes || !formRes.ok) return { ok: false, state: "error" };
+    try {
+      const formBody = await formRes.json();
+      if (
+        formBody &&
+        typeof formBody === "object" &&
+        !Array.isArray(formBody) &&
+        (formBody.status === "error" ||
+          Boolean(formBody.error) ||
+          (Array.isArray(formBody.errors)
+            ? formBody.errors.length > 0
+            : Boolean(formBody.errors)))
+      ) {
+        return { ok: false, state: "error" };
+      }
+    } catch {
+      // Kit's public form endpoint may answer with non-JSON on 2xx; treat ok status as accepted.
+    }
+    return { ok: true, state: "form-fallback" };
+  }
 
   const headers = {
     Accept: "application/json",
@@ -115,10 +167,6 @@ export async function kitSubscribe(env, email, options = {}) {
       ? subscriber.state.trim().toLowerCase()
       : "active";
 
-  const formIdRaw =
-    (options && typeof options.formId === "string" ? options.formId : "") ||
-    (env && typeof env.KIT_FORM_ID === "string" ? env.KIT_FORM_ID : "");
-  const formId = formIdRaw.trim();
   if (formId) {
     let formRes;
     try {

@@ -549,14 +549,22 @@ export async function handleNewsletterSignup(request, env, origin) {
 
   const kit = await kitSubscribe(env, email);
   if (!kit.ok) {
-    console.error("newsletter-signup: Kit subscription failed");
+    if (kit.state === "unconfigured") {
+      console.error(
+        "newsletter-signup: neither KIT_API_KEY nor KIT_FORM_ID is configured -- refusing to silently drop signup"
+      );
+    } else {
+      console.error("newsletter-signup: Kit subscription failed");
+    }
     return done(
       { error: "We could not complete your signup just now. Please try again shortly." },
       503
     );
   }
-  if (kit.state === "unconfigured") {
-    console.warn("newsletter-signup: KIT_API_KEY is not set -- skipping Kit API subscription");
+  if (kit.state === "form-fallback") {
+    console.warn(
+      "newsletter-signup: KIT_API_KEY is not set -- subscribed via public Kit form fallback"
+    );
   }
 
   // If Kit double opt-in is enabled (Kit returns an inactive subscriber or

@@ -427,7 +427,7 @@ without `STATE_DB`):
 | Route                       | Body                | Notes                                                                                                          |
 | --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `POST /api/unsubscribe`     | token in `?t=`      | RFC 8058 one-click. The token is an HMAC of the address, **no PII in the URL**. Also accepts `{token}` JSON. |
-| `POST /api/newsletter-signup` | `{email_address}` (JSON or form) | Footer signup proxy. Rejects non-empty `footer_website` honeypot, enforces IP and per-address rate limits, subscribes in Kit v4 (`KIT_API_KEY`, optional `KIT_FORM_ID`), and (unless Kit double opt-in is enabled) mints one Promotion Code (`max_redemptions: 1`, 45-day expiry) and emails the code + signed `welcome.html?t=<token>` claim link. Same neutral 200 for new, existing, suppressed, and returning addresses. |
+| `POST /api/newsletter-signup` | `{email_address}` (JSON or form) | Footer signup proxy. Rejects non-empty `footer_website` honeypot, enforces IP and per-address rate limits, subscribes in Kit v4 (`KIT_API_KEY` + `KIT_FORM_ID`, or falls back to Kit's public form endpoint `https://app.kit.com/forms/<KIT_FORM_ID>/subscriptions` when `KIT_API_KEY` is unset; fails closed with 503 if neither is configured), and (unless Kit double opt-in is enabled) mints one Promotion Code (`max_redemptions: 1`, 45-day expiry) and emails the code + signed `welcome.html?t=<token>` claim link. Same neutral 200 for new, existing, suppressed, and returning addresses. |
 | `POST /api/kit-webhook`     | Kit webhook JSON    | Authenticated via `KIT_WEBHOOK_SECRET` (`X-Kit-Signature` HMAC-SHA256 or `X-Kit-Webhook-Secret`; 404 when unset). Mints and emails the welcome code on `subscriber.subscriber_activate` when Kit double opt-in is enabled. |
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
@@ -557,13 +557,20 @@ npx wrangler secret put MAGIC_LINK_SECRET   # 32+ random characters
 ```
 
 **Optional secret: `KIT_API_KEY`** (Kit -> Settings -> Developer -> API keys,
-a v4 key). With it set, `/api/welcome-code` asks Kit
+a v4 key). With it set, `/api/newsletter-signup` creates subscribers via Kit v4
+(and attaches them to `KIT_FORM_ID`, configured in `workers/wrangler.toml`) and
+`/api/welcome-code` asks Kit
 (`GET https://api.kit.com/v4/subscribers?email_address=...`, `routes/kit.js`)
 and only mints a code for an address Kit reports as an **active** subscriber.
-Without it the subscription cannot be checked: the code still goes only to the
-inbox it was minted for (never on screen), and the Worker logs a warning on
-every request. A Kit outage answers 503 rather than "on its way". It can read
-and edit the whole list, so it is a secret, never a var.
+Without `KIT_API_KEY`, `/api/newsletter-signup` automatically falls back to
+submitting to Kit's public form endpoint
+(`https://app.kit.com/forms/<KIT_FORM_ID>/subscriptions`) so signups are never
+silently dropped (and fails closed with 503 if neither `KIT_API_KEY` nor
+`KIT_FORM_ID` is set), while `/api/welcome-code` cannot check subscription
+status (the code still goes only to the inbox it was minted for, never on
+screen, and the Worker logs a warning on every request). A Kit outage answers
+503 rather than "on its way". `KIT_API_KEY` can read and edit the whole list, so
+it is a secret, never a var.
 
 ```bash
 npx wrangler secret put KIT_API_KEY         # Kit v4 API key

@@ -149,7 +149,8 @@ async function withMocks(fn, options = {}) {
     promoBodies: [],
     sessionBodies: [],
     sessionLookups: [],
-    kit: []
+    kit: [],
+    kitForm: []
   };
   let promoSeq = 0;
   global.fetch = async (url, opts) => {
@@ -248,6 +249,25 @@ async function withMocks(fn, options = {}) {
         ? [{ id: 1, email_address: wanted, state: known[wanted] }]
         : [];
       return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
+    }
+    if (u.includes("app.kit.com/forms/")) {
+      const method = (opts && opts.method) || "POST";
+      const params = new URLSearchParams(body);
+      calls.kitForm.push({
+        url: u,
+        method,
+        email: params.get("email_address"),
+        headers: (opts && opts.headers) || {}
+      });
+      if (options.kitDown) return { ok: false, status: 500, json: async () => ({}) };
+      if (options.kitFormError) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ status: "error", errors: ["Invalid email"] })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ status: "success" }) };
     }
     if (u.includes("api.resend.com")) {
       calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
@@ -1753,6 +1773,106 @@ async function testRoutes() {
       );
     },
     { kitSubscribeState: "inactive" }
+  );
+
+  // Public Kit form fallback when KIT_API_KEY is unset and KIT_FORM_ID is set
+  const fallbackEnv = await makeEnv({ KIT_FORM_ID: "9867317" });
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "fallback@example.com" }),
+      fallbackEnv,
+      noCtx
+    );
+    eq(
+      res.status,
+      200,
+      "newsletter-signup succeeds via public Kit form fallback when KIT_API_KEY is unset"
+    );
+    eq(
+      await res.json(),
+      { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+      "fallback signup returns the same neutral confirmation"
+    );
+    eq(calls.kit.length, 0, "does not call Kit v4 API without KIT_API_KEY");
+    eq(calls.kitForm.length, 1, "posts to Kit public form endpoint when KIT_FORM_ID is set");
+    eq(
+      calls.kitForm[0].url,
+      "https://app.kit.com/forms/9867317/subscriptions",
+      "uses the configured KIT_FORM_ID public subscriptions URL"
+    );
+    eq(
+      calls.kitForm[0].email,
+      "fallback@example.com",
+      "passes normalized email_address to Kit form"
+    );
+    eq(calls.promoBodies.length, 1, "still mints welcome code after public form fallback succeeds");
+    eq(calls.resend.length, 1, "still emails welcome code + signed claim link");
+  });
+
+  // Public Kit form fallback fails closed when Kit returns an error body or 500
+  const fallbackErrEnv = await makeEnv({ KIT_FORM_ID: "9867317" });
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "badform@example.com" }),
+        fallbackErrEnv,
+        noCtx
+      );
+      eq(res.status, 503, "public Kit form JSON error returns 503");
+      eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit form rejects signup");
+      eq(calls.resend.length, 0, "does not email welcome code when Kit form rejects signup");
+    },
+    { kitFormError: true }
+  );
+  await withMocks(
+    async (calls) => {
+      const res = await worker.fetch(
+        post("/api/newsletter-signup", { email_address: "downform@example.com" }),
+        fallbackErrEnv,
+        noCtx
+      );
+      eq(res.status, 503, "public Kit form 500 outage returns 503");
+      eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit form is down");
+      eq(calls.resend.length, 0, "does not email welcome code when Kit form is down");
+    },
+    { kitDown: true }
+  );
+
+  // Neither KIT_API_KEY nor KIT_FORM_ID configured -> fail closed with 503 (never silently drop signup)
+  const unconfiguredKitSignupEnv = await makeEnv();
+  await withMocks(async (calls) => {
+    const res = await worker.fetch(
+      post("/api/newsletter-signup", { email_address: "unconfigured@example.com" }),
+      unconfiguredKitSignupEnv,
+      noCtx
+    );
+    eq(
+      res.status,
+      503,
+      "newsletter-signup fails closed with 503 when neither KIT_API_KEY nor KIT_FORM_ID is set"
+    );
+    eq(calls.kit.length + calls.kitForm.length, 0, "makes no Kit requests when unconfigured");
+    eq(calls.promoBodies.length, 0, "does not mint welcome code when Kit is unconfigured");
+    eq(calls.resend.length, 0, "does not email welcome code when Kit is unconfigured");
+  });
+
+  // workers/wrangler.toml KIT_FORM_ID stays in sync with assets/data/content.json site.kitFormAction
+  const wranglerToml = fs.readFileSync(path.join(ROOT, "workers", "wrangler.toml"), "utf8");
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets", "data", "content.json"), "utf8")
+  );
+  const wranglerKitFormMatch = /^KIT_FORM_ID\s*=\s*"([^"]+)"/m.exec(wranglerToml);
+  const contentKitFormMatch = /\/forms\/([^/]+)\/subscriptions/.exec(
+    String((contentJson.site && contentJson.site.kitFormAction) || "")
+  );
+  assert(
+    wranglerKitFormMatch !== null && contentKitFormMatch !== null,
+    "KIT_FORM_ID is configured in workers/wrangler.toml and site.kitFormAction in content.json"
+  );
+  eq(
+    wranglerKitFormMatch && wranglerKitFormMatch[1],
+    contentKitFormMatch && contentKitFormMatch[1],
+    "workers/wrangler.toml KIT_FORM_ID matches site.kitFormAction form ID"
   );
 
   // --- /api/unsubscribe --------------------------------------------------
