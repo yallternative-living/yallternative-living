@@ -39,6 +39,8 @@
         focusElementFallback: focusFb
       } = sh,
       cardPrice = sh.cardPriceHTML || priceHTML,
+      tpl = sh.i18nTplAttr || (() => ""),
+      tr = sh.i18nTr || ((k, v, fb) => fb),
       ss = () => (typeof sessionStorage != "undefined" ? sessionStorage : 0),
       hrefOf = (p) => esc(rootAbsLink("products/" + p.id + ".html")),
       imgOf = (p) => esc(rootAbsImage(p.image || ""));
@@ -123,7 +125,9 @@
               n +
               '</a><button type="button" class="btn btn-outline btn-sm yl-compare-remove-btn" data-compare-remove="' +
               esc(p.id) +
-              '" aria-label="Remove ' +
+              '"' +
+              tpl("tpl.cmpRm", { product: p.name }, 1) +
+              ' aria-label="Remove ' +
               n +
               ' from comparison">Remove</button></div></th>'
             );
@@ -143,24 +147,30 @@
         row("Size / Variants", (p) => {
           var opts = vOpts(p),
             picked = 0,
-            txt = (o) => esc(o.label + (o.soldOut ? " (Sold out)" : ""));
+            vn = p.variants?.name || "Option",
+            txt = (o) => esc(o.label + (o.soldOut ? " (Sold out)" : "")),
+            so = (o) => tpl("tpl.cmpSold", { option: o.label });
           if (!opts.length) return "Standard";
-          if (!canBuy(p)) return opts.map(txt).join(", ");
+          if (!canBuy(p))
+            return opts
+              .map((o) => (o.soldOut ? "<span" + so(o) + ">" + txt(o) + "</span>" : txt(o)))
+              .join(", ");
           return (
             '<select class="yl-compare-variant-select" data-compare-variant-for="' +
             esc(p.id) +
-            '" aria-label="' +
-            esc("Select " + (p.variants?.name || "Option") + " for " + p.name) +
+            '"' +
+            tpl("tpl.cmpVar", { variant: vn, product: p.name }, 1) +
+            ' aria-label="' +
+            esc("Select " + vn + " for " + p.name) +
             '">' +
             opts
               .map((o) => {
-                var sel = !o.soldOut && !picked;
-                picked = picked || sel;
+                var sel = !o.soldOut && !picked && (picked = 1);
                 return (
                   '<option value="' +
                   esc(o.label) +
                   '"' +
-                  (o.soldOut ? " disabled" : sel ? " selected" : "") +
+                  (o.soldOut ? " disabled" + so(o) : sel ? " selected" : "") +
                   ">" +
                   txt(o) +
                   "</option>"
@@ -191,34 +201,23 @@
             ? esc(p.ingredients.join(", "))
             : "See product page"
         ) +
-        row("Rating", (p) =>
-          p.rating?.count > 0
+        row("Rating", (p) => {
+          var c = p.rating?.count;
+          return c > 0
             ? '<span class="stars" aria-hidden="true">★</span> ' +
-              Number(p.rating.value).toFixed(1) +
-              " (" +
-              p.rating.count +
-              (p.rating.count === 1 ? " review)" : " reviews)")
-            : "—"
-        ) +
+                Number(p.rating.value).toFixed(1) +
+                " <span" +
+                tpl(c === 1 ? "tpl.cmpRev1" : "tpl.cmpRevN", { count: c }) +
+                ">(" +
+                c +
+                (c === 1 ? " review)" : " reviews)") +
+                "</span>"
+            : "—";
+        }) +
         row("Action", (p) => {
           var h = hrefOf(p);
           if (!canBuy(p))
             return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
-          var av = avOpts(p),
-            v = av.length
-              ? ' data-item-custom1-name="' +
-                esc(p.variants?.name || "Option") +
-                '" data-item-custom1-options="' +
-                av
-                  .map((o) => {
-                    var d = +o.priceDelta || 0;
-                    return esc(o.label) + "[" + (d < 0 ? "-" : "+") + Math.abs(d).toFixed(2) + "]";
-                  })
-                  .join("|") +
-                '" data-item-custom1-value="' +
-                esc(av[0].label) +
-                '"'
-              : "";
           return (
             '<div class="yl-compare-actions"><button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
             esc(p.id) +
@@ -231,7 +230,7 @@
             '" data-item-categories="' +
             esc(p.category || "") +
             '"' +
-            v +
+            (sh.variantAttrs?.(p) || "") +
             '>Add to Cart</button><a class="btn btn-outline btn-sm" href="' +
             h +
             '">View</a></div>'
@@ -244,7 +243,7 @@
     function initProductCompare() {
       var doc = typeof document != "undefined" && document;
       if (!doc?.body) return;
-      var bar, sumEl, openEl, modal, opener;
+      var bar, sumEl, openEl, modal, bodyEl, opener, lastFull;
       var prods = () => {
         var m = getProductMap();
         return getCompareIds()
@@ -269,34 +268,41 @@
       };
       var close = () => {
         if (!modal) return;
-        typeof modal.close == "function"
+        modal.close
           ? (modal.open || modal.hasAttribute("open")) && modal.close()
           : modal.removeAttribute("open");
         restore();
       };
       var syncUI = (full) => {
+        lastFull = !!full;
         var ids = getCompareIds(),
+          cnt = ids.length,
           m = getProductMap();
         qsa(".card-compare-btn").forEach((b) => {
           var id = b.getAttribute("data-compare-id") || b.getAttribute("data-id"),
             on = ids.includes(id),
-            pre = on ? "Comparing" : "Compare",
+            pre = tr(on ? "compare.comparing" : "compare.compare", 0, on ? "Comparing" : "Compare"),
             nm = id && m?.get(id)?.name,
             cur = !nm && b.getAttribute("aria-label"),
-            rest = cur && cur.replace(/^(?:Comparing|Compare)\s+/i, ""),
             sp = b.querySelector("span");
           b.classList.toggle("is-comparing", on);
-          b.setAttribute("aria-pressed", on ? "true" : "false");
-          if (nm) b.setAttribute("aria-label", pre + " " + nm);
-          else if (cur) b.setAttribute("aria-label", rest && rest !== cur ? pre + " " + rest : pre);
-          if (sp) sp.textContent = pre;
+          b.setAttribute("aria-pressed", String(on));
+          b.setAttribute(
+            "aria-label",
+            nm
+              ? tr(on ? "tpl.cmpBtnOn" : "tpl.cmpBtn", { product: nm }, pre + " " + nm)
+              : cur
+                ? cur.replace(/^\S+/, pre)
+                : pre
+          );
+          sp && (sp.textContent = pre);
         });
-        if (ids.length < 2) {
+        if (cnt < 2) {
           if (bar) {
             var had = bar.contains(doc.activeElement);
             bar.hidden = true;
             setLive("");
-            if (had) focusFb(".card-compare-btn");
+            had && focusFb(".card-compare-btn");
           }
           return;
         }
@@ -315,17 +321,22 @@
           bar.addEventListener("click", (e) => {
             if (e.target.closest(".yl-compare-open-btn")) return open();
             if (e.target.closest(".yl-compare-clear-btn")) {
-              var had = bar.contains(doc.activeElement);
               clearCompareIds();
               syncUI();
-              if (had) focusFb(".card-compare-btn");
             }
           });
         }
         bar.hidden = false;
-        if (openEl) openEl.textContent = "Compare (" + ids.length + "/" + MAX + ")";
+        openEl &&
+          (openEl.textContent = tr(
+            "tpl.cmpCnt",
+            { count: cnt, max: MAX },
+            "Compare (" + cnt + "/" + MAX + ")"
+          ));
         setLive(
-          full ? "3 is the most you can compare. Take one out first." : ids.length + " picked"
+          full
+            ? tr("compare.full", 0, "3 is the most you can compare. Take one out first.")
+            : tr("tpl.cmpPick", { count: cnt }, cnt + " picked")
         );
       };
       var open = () => {
@@ -342,6 +353,7 @@
           });
           modal.setAttribute("aria-labelledby", "ylCompareModalTitle");
           modal.setAttribute("closedby", "any");
+          bodyEl = modal.querySelector("#ylCompareModalBody");
           doc.body.appendChild(modal);
           modal.addEventListener("close", restore);
           modal.addEventListener("change", (e) => {
@@ -371,7 +383,7 @@
             syncUI();
             var rem = prods();
             if (rem.length < 2) return close();
-            modal.querySelector("#ylCompareModalBody").innerHTML = renderCompareTableHtml(rem);
+            bodyEl.innerHTML = renderCompareTableHtml(rem);
             var bs = qsa("[data-compare-remove]", modal);
             focusFb([
               bs.length ? bs[Math.min(idx < 0 ? 0 : idx, bs.length - 1)] : 0,
@@ -381,8 +393,8 @@
         }
         modal._ylOpener = opener;
         modal._ylCartHandoff = false;
-        modal.querySelector("#ylCompareModalBody").innerHTML = renderCompareTableHtml(ps);
-        typeof modal.showModal == "function" ? modal.showModal() : modal.setAttribute("open", "");
+        bodyEl.innerHTML = renderCompareTableHtml(ps);
+        modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
       };
 
       doc.addEventListener("click", (e) => {
@@ -393,6 +405,7 @@
         var id = b.getAttribute("data-compare-id") || b.getAttribute("data-id");
         if (id) syncUI(toggleCompareId(id).full);
       });
+      sh.onLang?.(() => syncUI(lastFull));
       syncUI();
     }
 
