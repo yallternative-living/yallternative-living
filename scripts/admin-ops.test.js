@@ -2127,6 +2127,24 @@ async function runSessionRecoveryTests() {
         mobileCss.includes("tr.inventory-row[hidden]"),
       "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
     );
+
+    // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class
+    const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+    const headersFile = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+    assert(
+      fulfillmentSrc.includes("syncInertBackgroundChildren") &&
+        /if\s*\(isOpen\)\s*syncInertBackgroundChildren\(\)/.test(fulfillmentSrc),
+      "admin/fulfillment.js re-syncs inert onto late-mounted Sveltia children while open"
+    );
+    assert(
+      fulfillmentSrc.includes('class="slip-table slip-table--prep"') &&
+        adminCss.includes(".slip-table:not(.slip-table--prep)"),
+      "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
+    );
+    assert(
+      headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
+      "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
+    );
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);

@@ -652,9 +652,42 @@ export class GiftCardLedger {
 
   /* ----------------------------------------------------------------- alarm */
 
-  /** Releases every hold whose 24h life has run out, then re-arms for the next. */
+  /**
+   * Releases every hold whose 24h life has run out, then re-arms for the next.
+   * For unexpiring Express PaymentIntents (`pi_*`), cancel the PaymentIntent
+   * in Stripe before releasing the balance so an abandoned wallet checkout
+   * cannot be paid after the hold returns to the card.
+   */
   async alarm() {
     const now = Date.now();
+    if (this.env && this.env.STRIPE_SECRET_KEY) {
+      const stalePis = this.sql
+        .exec(
+          "SELECT session_id FROM reservations WHERE state = 'active' AND expires_at <= ? AND session_id LIKE 'pi_%'",
+          now
+        )
+        .toArray();
+      if (stalePis.length > 0) {
+        const { cancelPaymentIntent } = await import("../routes/stripe.js");
+        for (const row of stalePis) {
+          const sid = row && row.session_id ? String(row.session_id) : "";
+          if (!sid) continue;
+          let canceled = false;
+          try {
+            canceled = await cancelPaymentIntent(this.env, sid);
+          } catch (err) {
+            console.warn(`gift-card-ledger: cancelPaymentIntent failed for ${sid}:`, err);
+          }
+          if (!canceled) {
+            this.sql.exec(
+              "UPDATE reservations SET expires_at = ? WHERE session_id = ? AND state = 'active'",
+              now + 60 * 60 * 1000,
+              sid
+            );
+          }
+        }
+      }
+    }
     const expired = this.ctx.storage.transactionSync(() => this.#expireStaleSync(now));
     await this.#rescheduleAlarm();
     return { expired };

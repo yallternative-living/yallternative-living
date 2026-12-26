@@ -3186,7 +3186,7 @@ async function testMultiCardWebhookLifecycle(makeDb) {
 
 async function testAtomicPromoRedemption(makeDb) {
   console.log("\n17. Atomic D1 promo redemption reservation");
-  const { reservePromoRedemption, PROMO_HOLD_TTL_MS } =
+  const { reservePromoRedemption, PROMO_HOLD_TTL_MS, ASYNC_PROMO_HOLD_MS } =
     await import("../workers/state/promo-redemptions.js");
 
   // Wrap a D1 emulator with async query hops so non-atomic read-then-insert
@@ -3280,8 +3280,8 @@ async function testAtomicPromoRedemption(makeDb) {
     );
     eq(retry.ok, true, "idempotent retry for same session_id succeeds");
 
-    // Stale active hold past PROMO_HOLD_TTL_MS does not block a new session
-    const afterTtl = await reservePromoRedemption(
+    // Unexpiring pi_* hold remains active past 35m TTL until canceled/swept or ASYNC_PROMO_HOLD_MS elapses
+    const piAt35m = await reservePromoRedemption(
       db,
       {
         sessionId: "pi_after_ttl",
@@ -3293,7 +3293,50 @@ async function testAtomicPromoRedemption(makeDb) {
       },
       now + PROMO_HOLD_TTL_MS + 1
     );
-    eq(afterTtl.ok, true, "expired active hold past 35m TTL allows a new reservation");
+    eq(piAt35m.ok, false, "unexpiring pi_* hold stays active past 35m TTL");
+
+    const piAfterAsync = await reservePromoRedemption(
+      db,
+      {
+        sessionId: "pi_after_async",
+        promoId: "promo_RACE1",
+        couponId: "cpn_RACE1",
+        code: "RACE1",
+        maxPromoRedemptions: 1,
+        maxCouponRedemptions: 1
+      },
+      now + ASYNC_PROMO_HOLD_MS + 1
+    );
+    eq(piAfterAsync.ok, true, "pi_* hold expires after ASYNC_PROMO_HOLD_MS");
+
+    // Auto-expiring cs_* hold past PROMO_HOLD_TTL_MS (35m) allows a new reservation
+    const csDb = await makeDb();
+    const cs1 = await reservePromoRedemption(
+      csDb,
+      {
+        sessionId: "cs_ttl_1",
+        promoId: "promo_CSTTL",
+        couponId: "cpn_CSTTL",
+        code: "CSTTL",
+        maxPromoRedemptions: 1,
+        maxCouponRedemptions: 1
+      },
+      now
+    );
+    eq(cs1.ok, true, "initial cs_* hold reserved");
+    const afterTtl = await reservePromoRedemption(
+      csDb,
+      {
+        sessionId: "cs_ttl_2",
+        promoId: "promo_CSTTL",
+        couponId: "cpn_CSTTL",
+        code: "CSTTL",
+        maxPromoRedemptions: 1,
+        maxCouponRedemptions: 1
+      },
+      now + PROMO_HOLD_TTL_MS + 1
+    );
+    eq(afterTtl.ok, true, "expired active cs_* hold past 35m TTL allows a new reservation");
   }
 
   // 2. Concurrent reservePromoRedemption capped only by coupon max_redemptions = 1

@@ -210,11 +210,20 @@
       var featProd = findFeaturedProduct(productId);
       if (!featProd) return "";
 
-      var priceFormatted = formatMoney(featProd.price);
-      var priceAttr =
-        typeof featProd.price === "number"
-          ? featProd.price.toFixed(2)
-          : String(featProd.price || "0.00");
+      var featOptions =
+        featProd.variants &&
+        Array.isArray(featProd.variants.options) &&
+        featProd.variants.options.length
+          ? featProd.variants.options
+          : [];
+      var openOpts = featOptions.filter(function (o) {
+        return o && !o.soldOut && o.stock !== 0;
+      });
+      var displayPrice =
+        (Number(featProd.price) || 0) + (openOpts.length ? Number(openOpts[0].priceDelta) || 0 : 0);
+      var priceFormatted = formatMoney(displayPrice);
+      var priceAttr = displayPrice.toFixed(2);
+      var featImg = rootAbsImage(featProd.image || "");
       var scentBadgeHtml = featProd.scent
         ? '<span class="journal-featured-scent">' + attrEsc(featProd.scent) + "</span>"
         : "";
@@ -231,7 +240,7 @@
         "    </div>" +
         '    <div class="journal-featured-body">' +
         '      <img class="journal-featured-thumb" src="' +
-        attrEsc(featProd.image) +
+        attrEsc(featImg) +
         '" alt="' +
         attrEsc(featProd.name) +
         '" width="100" height="100" loading="lazy">' +
@@ -256,38 +265,36 @@
           if (featProd.id === "yallternative-gift-card") {
             return '<a href="/shop.html#gift-cards" class="btn btn-sm btn-outline">Configure Card</a>';
           }
-          if (featProd.comingSoon || featProd.inStock === false || featProd.stock === 0) {
+          if (
+            featProd.comingSoon ||
+            featProd.inStock === false ||
+            featProd.stock === 0 ||
+            (featOptions.length && !openOpts.length)
+          ) {
             return (
               '<a href="/products/' +
               attrEsc(featProd.id) +
-              '.html" class="btn btn-sm btn-outline">Notify me</a>'
+              '.html" class="btn btn-sm btn-outline">' +
+              (featOptions.length && !openOpts.length ? "Sold Out" : "Notify me") +
+              "</a>"
             );
           }
           var varAttrs = "";
-          if (
-            featProd.variants &&
-            Array.isArray(featProd.variants.options) &&
-            featProd.variants.options.length
-          ) {
-            var openOpt = featProd.variants.options.find(function (o) {
-              return o && !o.soldOut;
-            });
-            if (openOpt) {
-              var optStr = featProd.variants.options
-                .map(function (o) {
-                  var d = Number(o.priceDelta) || 0;
-                  return o.label + (d !== 0 ? "[" + (d > 0 ? "+" : "") + d.toFixed(2) + "]" : "");
-                })
-                .join("|");
-              varAttrs =
-                ' data-item-custom1-name="' +
-                attrEsc(featProd.variants.name || "Option") +
-                '" data-item-custom1-options="' +
-                attrEsc(optStr) +
-                '" data-item-custom1-value="' +
-                attrEsc(openOpt.label) +
-                '"';
-            }
+          if (featOptions.length && openOpts.length) {
+            var optStr = openOpts
+              .map(function (o) {
+                var d = Number(o.priceDelta) || 0;
+                return o.label + (d !== 0 ? "[" + (d > 0 ? "+" : "") + d.toFixed(2) + "]" : "");
+              })
+              .join("|");
+            varAttrs =
+              ' data-item-custom1-name="' +
+              attrEsc(featProd.variants.name || "Option") +
+              '" data-item-custom1-options="' +
+              attrEsc(optStr) +
+              '" data-item-custom1-value="' +
+              attrEsc(openOpts[0].label) +
+              '"';
           }
           var maxAttr =
             typeof featProd.stock === "number" && featProd.stock > 0
@@ -305,7 +312,7 @@
             priceAttr +
             '" ' +
             '            data-item-image="' +
-            attrEsc(featProd.image) +
+            attrEsc(featImg) +
             '" ' +
             '            data-item-categories="' +
             attrEsc(featProd.category || "") +
@@ -483,7 +490,7 @@
           (tagsHtml ? '  <div class="journal-detail-tags reveal">' + tagsHtml + "</div>" : "") +
           (post.image
             ? '  <img class="reveal" src="' +
-              attrEsc(post.image) +
+              attrEsc(rootAbsImage(post.image)) +
               '" alt="' +
               attrEsc(post.title) +
               '">'
