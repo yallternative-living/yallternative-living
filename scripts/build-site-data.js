@@ -3735,14 +3735,18 @@ function buildSiteData() {
   writeFile("assets/js/journal-data.js", journalDataJs);
 
   /* Small compiled reference index of non-draft journal posts' featuredProductId
-     so /admin can show inbound journal notices when saving a product as a draft
-     (even while site.enableJournal is off). */
+     and SERP fields so /admin can show inbound journal notices and check
+     cross-entry SERP uniqueness (even while site.enableJournal is off). */
   const journalRefs = {
     posts: ((JOURNAL && JOURNAL.posts) || [])
       .map(function (post) {
         return {
           id: post.id,
           title: post.title || post.id,
+          seoTitle: post.seoTitle || "",
+          seoDescription: post.seoDescription || "",
+          excerpt: post.excerpt || "",
+          summary: post.summary || "",
           featuredProductId: post.featuredProductId || ""
         };
       })

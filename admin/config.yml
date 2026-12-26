@@ -693,8 +693,8 @@ collections:
         label: "Search & share blurb"
         widget: text
         required: false
-        maxlength: 165
-        hint: "Shown in Google results and link previews (aim for under 160 characters). Leave blank to use the product description."
+        maxlength: 155
+        hint: "Shown in Google results and link previews (max 155 characters). Leave blank to use the product description."
       - name: keywords
         label: "Search keywords"
         widget: list
@@ -911,8 +911,8 @@ collections:
         label: "Search & share blurb (optional)"
         widget: text
         required: false
-        maxlength: 165
-        hint: "Shown in Google results and link previews (aim for under 160 characters). Leave blank to use the short teaser."
+        maxlength: 155
+        hint: "Shown in Google results and link previews (max 155 characters). Leave blank to use the short teaser."
 
 singletons:
   - divider: true

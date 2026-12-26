@@ -2289,6 +2289,7 @@
   }
 
   var PENDING_PRODUCT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+  var PENDING_JOURNAL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
   var PENDING_SINGLETON_FILES = {
     storeConfig: "assets/data/catalog-config.json",
     reviews: "assets/data/site-reviews.json",
@@ -2299,6 +2300,8 @@
     return {
       productsById: {},
       deletedProductIds: {},
+      journalPostsById: {},
+      deletedJournalIds: {},
       storeConfig: null,
       reviews: null,
       content: null
@@ -2332,6 +2335,16 @@
         kind: "products",
         slug: slug,
         path: "assets/data/products/" + slug + ".json"
+      };
+    }
+
+    if (rest.indexOf("journal/") === 0) {
+      var journalSlug = rest.slice("journal/".length);
+      if (!PENDING_JOURNAL_SLUG_RE.test(journalSlug)) return null;
+      return {
+        kind: "journal",
+        slug: journalSlug,
+        path: "assets/data/journal/" + journalSlug + ".json"
       };
     }
 
@@ -2401,7 +2414,7 @@
       return null;
     }
     if (!parsed || typeof parsed !== "object") return null;
-    if (target && target.kind === "products") {
+    if (target && (target.kind === "products" || target.kind === "journal")) {
       if (Array.isArray(parsed)) return null;
       if (!parsed.id && target.slug) {
         parsed = Object.assign({}, parsed, { id: target.slug });
@@ -2426,7 +2439,7 @@
             var missingEntry = {
               kind: target.kind,
               slug: target.slug,
-              deleted: target.kind === "products",
+              deleted: target.kind === "products" || target.kind === "journal",
               data: null,
               failed: false
             };
@@ -2566,6 +2579,73 @@
       mergedDrafts.push(mergedDraftsById[draftIds[m]]);
     }
 
+    var rawLiveJournal = liveExtra ? liveExtra.journalRefsJson : null;
+    var baseJournalPosts =
+      rawLiveJournal && Array.isArray(rawLiveJournal.posts)
+        ? rawLiveJournal.posts
+        : Array.isArray(rawLiveJournal)
+          ? rawLiveJournal
+          : [];
+    var mergedJournalPosts = [];
+    var journalIndexById = {};
+    for (var jIdx = 0; jIdx < baseJournalPosts.length; jIdx++) {
+      var jPost = baseJournalPosts[jIdx];
+      if (!jPost) continue;
+      if (jPost.id) journalIndexById[jPost.id] = mergedJournalPosts.length;
+      mergedJournalPosts.push(jPost);
+    }
+
+    function removeLiveJournalPost(id) {
+      if (!id || !Object.prototype.hasOwnProperty.call(journalIndexById, id)) return;
+      mergedJournalPosts[journalIndexById[id]] = null;
+      delete journalIndexById[id];
+    }
+
+    function upsertLiveJournalPost(id, item) {
+      if (Object.prototype.hasOwnProperty.call(journalIndexById, id)) {
+        mergedJournalPosts[journalIndexById[id]] = item;
+      } else {
+        journalIndexById[id] = mergedJournalPosts.length;
+        mergedJournalPosts.push(item);
+      }
+    }
+
+    function applyJournalOverlay(overlay) {
+      if (!overlay || typeof overlay !== "object") return;
+      if (overlay.deletedJournalIds && typeof overlay.deletedJournalIds === "object") {
+        var delJIds = Object.keys(overlay.deletedJournalIds);
+        for (var dj = 0; dj < delJIds.length; dj++) {
+          var delJId = delJIds[dj];
+          if (!overlay.deletedJournalIds[delJId]) continue;
+          removeLiveJournalPost(delJId);
+        }
+      }
+      var jMap = overlay.journalPostsById;
+      if (!jMap || typeof jMap !== "object") return;
+      var jIds = Object.keys(jMap);
+      for (var jk = 0; jk < jIds.length; jk++) {
+        var jId = jIds[jk];
+        var jItem = jMap[jId];
+        if (!jItem || typeof jItem !== "object") continue;
+        if (jItem.draft === true) {
+          removeLiveJournalPost(jId);
+        } else {
+          upsertLiveJournalPost(
+            jId,
+            jItem.id ? jItem : Object.assign({}, jItem, { id: jId })
+          );
+        }
+      }
+    }
+
+    applyJournalOverlay(pending);
+    applyJournalOverlay(session);
+
+    var finalJournalPosts = [];
+    for (var jp = 0; jp < mergedJournalPosts.length; jp++) {
+      if (mergedJournalPosts[jp]) finalJournalPosts.push(mergedJournalPosts[jp]);
+    }
+
     var mergedProductsJson = live.productsJson
       ? Object.assign({}, live.productsJson, { products: finalProducts })
       : finalProducts.length > 0
@@ -2576,10 +2656,14 @@
     var mergedContentJson = session.content || pending.content || live.contentJson;
     var mergedExtraPayloads = liveExtra
       ? Object.assign({}, liveExtra, {
-          draftProductRefsJson: { drafts: mergedDrafts }
+          draftProductRefsJson: { drafts: mergedDrafts },
+          journalRefsJson: { posts: finalJournalPosts }
         })
-      : mergedDrafts.length > 0
-        ? { draftProductRefsJson: { drafts: mergedDrafts } }
+      : mergedDrafts.length > 0 || finalJournalPosts.length > 0
+        ? {
+            draftProductRefsJson: { drafts: mergedDrafts },
+            journalRefsJson: { posts: finalJournalPosts }
+          }
         : null;
 
     return buildValidationContextFromPayloads(
@@ -2696,6 +2780,15 @@
           } else if (entry.data && entry.data.id) {
             nextOverlay.productsById[entry.data.id] = entry.data;
           }
+        } else if (entry.kind === "journal") {
+          if (entry.deleted && entry.slug) {
+            nextOverlay.deletedJournalIds[entry.slug] = true;
+          } else if (entry.data && (entry.data.id || entry.slug)) {
+            var journalEntryId = entry.data.id || entry.slug;
+            nextOverlay.journalPostsById[journalEntryId] = entry.data.id
+              ? entry.data
+              : Object.assign({}, entry.data, { id: journalEntryId });
+          }
         } else if (entry.data) {
           if (entry.kind === "storeConfig") nextOverlay.storeConfig = entry.data;
           else if (entry.kind === "reviews") nextOverlay.reviews = entry.data;
@@ -2762,6 +2855,19 @@
       if (typeof plainData.id === "string" && plainData.id.trim()) {
         sessionValidationOverlay.productsById[plainData.id.trim()] = plainData;
         delete sessionValidationOverlay.deletedProductIds[plainData.id.trim()];
+      }
+    } else if (target === "journal") {
+      var journalId =
+        typeof plainData.id === "string" && plainData.id.trim()
+          ? plainData.id.trim()
+          : typeof plainData.title === "string" && plainData.title.trim()
+            ? slugifyProductId(plainData.title)
+            : "";
+      if (journalId) {
+        sessionValidationOverlay.journalPostsById[journalId] = plainData.id
+          ? plainData
+          : Object.assign({}, plainData, { id: journalId });
+        delete sessionValidationOverlay.deletedJournalIds[journalId];
       }
     } else if (target === "storeConfig") {
       sessionValidationOverlay.storeConfig = plainData;
@@ -3622,10 +3728,15 @@
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
-    if (target === "products" && plainData && typeof plainData === "object" && !plainData.id) {
+    if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id
+    ) {
       var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
-      if (slug && typeof slug === "string") {
-        plainData = Object.assign({}, plainData, { id: slug });
+      if (slug && typeof slug === "string" && slug.trim()) {
+        plainData = Object.assign({}, plainData, { id: slug.trim() });
       }
     }
 
