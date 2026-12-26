@@ -10356,6 +10356,16 @@ html:has(.yl-compare-bar:not([hidden])) {
     --sticky-top-offset: 144px;
   }
 }
+/* Focusing a control inside the sticky mobile toolbar itself only needs
+   clearance below the site header, not below the toolbar it lives in;
+   otherwise scroll-padding-top: 144px triggers a smooth scroll on focus
+   and races with anchorResults(). */
+@media (max-width: 767px) {
+  html:has(.shop-controls:focus-within),
+  html:has(.announcement-bar):has(.shop-controls:focus-within) {
+    --sticky-top-offset: 64px;
+  }
+}
 
 /* --- 2. shop.html toolbar -------------------------------------------
    #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
