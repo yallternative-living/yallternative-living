@@ -236,6 +236,35 @@
         "storage": "Machine wash cold with like colors. Tumble dry low or hang dry for longevity.",
         "patchTest": "100% skin-safe triblend fabric. Non-irritating and breathable."
       },
+      "sizeChart": {
+        "fitNote": "Soft triblend racerback with a gently contoured drape. 1X offers more chest and hem ease than a standard XL (about one full size up from L) — size up for a looser fit.",
+        "rows": [
+          {
+            "size": "S",
+            "chest": "32–34 in",
+            "length": "27 in",
+            "notes": "Fitted racerback cut"
+          },
+          {
+            "size": "M",
+            "chest": "35–37 in",
+            "length": "27.5 in",
+            "notes": "Gently contoured fit"
+          },
+          {
+            "size": "L",
+            "chest": "38–40 in",
+            "length": "28 in",
+            "notes": "Relaxed drape; ~1 size below 1X"
+          },
+          {
+            "size": "1X",
+            "chest": "43–46 in",
+            "length": "29.5 in",
+            "notes": "Roomier than standard XL; extra chest & hem ease"
+          }
+        ]
+      },
       "keywords": [
         "apparel",
         "shirt",
@@ -306,6 +335,35 @@
         "howToApply": "Wear everywhere. Screen-printed on soft ring-spun cotton cut to fit all bodies comfortably.",
         "storage": "Machine wash cold inside-out. Tumble dry low. Do not iron directly over screen-printed artwork.",
         "patchTest": "100% ring-spun cotton with skin-friendly water-based discharge screen print ink."
+      },
+      "sizeChart": {
+        "fitNote": "Unisex relaxed fit on soft 100% ring-spun cotton — true to size, or size up for an oversized look.",
+        "rows": [
+          {
+            "size": "S",
+            "chest": "34–37 in",
+            "length": "28 in",
+            "notes": "Trim unisex fit"
+          },
+          {
+            "size": "M",
+            "chest": "38–41 in",
+            "length": "29 in",
+            "notes": "Classic unisex fit"
+          },
+          {
+            "size": "L",
+            "chest": "42–45 in",
+            "length": "30 in",
+            "notes": "Relaxed unisex fit"
+          },
+          {
+            "size": "XL",
+            "chest": "46–49 in",
+            "length": "31 in",
+            "notes": "Roomy unisex fit"
+          }
+        ]
       },
       "keywords": [
         "apparel",
