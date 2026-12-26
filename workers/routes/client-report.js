@@ -21,7 +21,15 @@
  *     correlation `fingerprint` on errors) for Cloudflare Workers Observability.
  */
 
-import { clientIp, corsHeaders, isAllowedOrigin, json, stripControlChars } from "./http.js";
+import {
+  ClientError,
+  clientIp,
+  corsHeaders,
+  isAllowedOrigin,
+  json,
+  stripControlChars
+} from "./http.js";
+import { readBoundedRequest } from "./photo-uploads.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 
@@ -249,8 +257,12 @@ export async function handleClientReport(request, env, origin, ctx) {
 
   let raw;
   try {
-    raw = await request.text();
-  } catch {
+    const bounded = await readBoundedRequest(request, MAX_REPORT_BYTES, "Payload too large");
+    raw = await bounded.text();
+  } catch (err) {
+    if (err instanceof ClientError && err.status === 413) {
+      return json({ error: "Payload too large" }, 413, origin, env);
+    }
     return json({ error: "Could not read request body" }, 400, origin, env);
   }
   if (!raw || !raw.trim()) {

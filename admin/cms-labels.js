@@ -3442,7 +3442,7 @@
     if (opts.context) {
       return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
     }
-    if (cachedValidationContext) {
+    if (cachedValidationContext && !pendingBranchSyncIncomplete) {
       runPreSaveValidation(
         target,
         plainData,

@@ -4887,6 +4887,69 @@ async function testTopicPreferenceCenter() {
    Runner
    ========================================================================== */
 
+async function testRedTeamSuppressionAndLoyalty() {
+  console.log("\n15. Red-team: Gmail canonical suppression, manual lock, and payOutLoyalty guard");
+  const retention = await import("../workers/state/retention.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const loyalty = await import("../workers/state/loyalty.js");
+  const env = await makeEnv({ STRIPE_LOYALTY_COUPON_ID: "coupon_loyalty_test" });
+  const now = Date.now();
+
+  // Dotted Gmail + +tag unsubscribe blocks canonical birthday email address
+  await retention.suppressEmail(env.STATE_DB, "jane.doe+shop@gmail.com", "unsubscribe", now);
+  eq(
+    await retention.isSuppressed(env.STATE_DB, "janedoe@gmail.com", "birthday"),
+    true,
+    "canonical Gmail address is suppressed when dotted/+tag alias unsubscribes"
+  );
+
+  // manual suppression is non-overridable like bounce
+  await retention.suppressEmail(env.STATE_DB, "manual-lock@example.com", "manual", now);
+  const manualSet = await retention.setEmailPreferences(
+    env.STATE_DB,
+    "manual-lock@example.com",
+    { lifecycle: true, restock: true, market: true, birthday: true },
+    now
+  );
+  eq(manualSet.updated, false, "setEmailPreferences cannot override manual suppression");
+  const manualEnable = await retention.enableEmailTopic(
+    env.STATE_DB,
+    "manual-lock@example.com",
+    "restock",
+    now
+  );
+  eq(manualEnable.enabled, false, "enableEmailTopic cannot override manual suppression");
+
+  // payOutLoyalty refuses to debit Alt-Points when lifecycle topic is suppressed
+  await loyalty.credit(env.STATE_DB, {
+    email: "no-lifecycle@example.com",
+    orderId: "cs_pts_seed",
+    points: 120
+  });
+  await retention.setEmailPreferences(
+    env.STATE_DB,
+    "no-lifecycle@example.com",
+    { lifecycle: false, restock: true, market: false, birthday: false },
+    now
+  );
+  const payout = await emails.payOutLoyalty(
+    env,
+    env.STATE_DB,
+    { email: "no-lifecycle@example.com", orderId: "cs_pts_payout" },
+    now
+  );
+  eq(
+    payout,
+    { paid: false, reason: "suppressed" },
+    "payOutLoyalty skips lifecycle-suppressed user"
+  );
+  eq(
+    await loyalty.balance(env.STATE_DB, "no-lifecycle@example.com"),
+    120,
+    "lifecycle-suppressed user retains full Alt-Points balance"
+  );
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -4902,6 +4965,7 @@ async function testTopicPreferenceCenter() {
   await testUsageGuideControls();
   await testReplenishmentFlow();
   await testTopicPreferenceCenter();
+  await testRedTeamSuppressionAndLoyalty();
   testConfig();
   await testFrontEnd();
 

@@ -43,10 +43,26 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./product-card-utils.js")
       : utils);
-  var isSoldOutProduct = cardUtils.isSoldOutProduct;
-  var getCardFlag = cardUtils.getCardFlag;
-  var cardHasPicker = cardUtils.cardHasPicker;
-  var cardDefaultOption = cardUtils.cardDefaultOption;
+  var isSoldOutProduct =
+    cardUtils.isSoldOutProduct ||
+    function () {
+      return false;
+    };
+  var getCardFlag =
+    cardUtils.getCardFlag ||
+    function () {
+      return null;
+    };
+  var cardHasPicker =
+    cardUtils.cardHasPicker ||
+    function () {
+      return false;
+    };
+  var cardDefaultOption =
+    cardUtils.cardDefaultOption ||
+    function () {
+      return null;
+    };
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"

@@ -37,6 +37,7 @@ import {
   getEmailPreferences,
   getWelcomeCode,
   hashEmail,
+  isSuppressed,
   normalizeEmail,
   normalizeMonthDay,
   saveBirthday,
@@ -895,19 +896,21 @@ export async function handleBirthdayClub(request, env, origin) {
   }
   await ensureSchema(env.STATE_DB);
   const result = await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
-  // Re-enable only the birthday topic for non-bounced addresses so a shopper
-  // who previously opted out globally still gets their birthday reward (and
-  // any birthday-change link below) without re-enabling other topics.
-  await enableEmailTopic(env.STATE_DB, email, "birthday");
-  const canonical = canonicalEmailForDedupe(email);
-  if (canonical !== email) {
-    await enableEmailTopic(env.STATE_DB, canonical, "birthday");
-  }
-
-  if (result.alreadyRegistered && result.requestedMonthDay !== result.monthDay) {
-    const sent = await sendBirthdayChangeLink(env, email, result.requestedMonthDay);
-    if (!sent) {
-      return done({ error: "That didn't save just now. Please try again in a moment." }, 502);
+  // Fresh signups re-enable only "birthday" for non-bounced, non-manually-suppressed
+  // addresses; for already-registered members, do not let an unauthenticated repeat
+  // submit re-enable an opted-out topic or email a change link.
+  if (!result.alreadyRegistered) {
+    await enableEmailTopic(env.STATE_DB, email, "birthday");
+  } else {
+    const suppressed = await isSuppressed(env.STATE_DB, email, "birthday");
+    if (!suppressed) {
+      await enableEmailTopic(env.STATE_DB, email, "birthday");
+      if (result.requestedMonthDay !== result.monthDay) {
+        const sent = await sendBirthdayChangeLink(env, email, result.requestedMonthDay);
+        if (!sent) {
+          return done({ error: "That didn't save just now. Please try again in a moment." }, 502);
+        }
+      }
     }
   }
 

@@ -358,29 +358,43 @@ export async function sweepEmailQueue(db, days = 90, now = Date.now()) {
  *
  * @returns {Promise<{suppressed: boolean, alreadySuppressed: boolean}>}
  */
+const NON_OVERRIDABLE_REASONS = new Set(["bounce", "manual"]);
+
+function emailLookupKeys(norm) {
+  const canon = canonicalEmailForDedupe(norm);
+  return canon && canon !== norm ? [norm, canon] : [norm];
+}
+
 export async function suppressEmail(db, email, reason = "unsubscribe", now = Date.now()) {
   const key = normalizeEmail(email);
+  const keys = emailLookupKeys(key);
   const why = String(reason || "unsubscribe").slice(0, 64);
   // A bounce outranks an unsubscribe: the first says nobody is there, which
   // also stops the transactional sends an unsubscribe leaves alone
   // (routes/orders.js), so a later bounce upgrades the row in place.
-  const res = await db
-    .prepare(
-      `INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?)
-         ON CONFLICT(email) DO UPDATE SET reason = 'bounce'
-         WHERE excluded.reason = 'bounce' AND email_suppression.reason IS NOT 'bounce'`
-    )
-    .bind(key, why, now)
-    .run();
-  const cleared = await db
-    .prepare("DELETE FROM email_topic_preferences WHERE email = ?")
-    .bind(key)
-    .run();
-  // One change for a new row, one for an unsubscribe upgraded to a bounce,
-  // or clearing prior topic overrides -- so `alreadySuppressed` reads
-  // "nothing new here".
-  const changed =
-    (res && res.meta && res.meta.changes) === 1 || (cleared && cleared.meta && cleared.meta.changes) > 0;
+  // Write both normalized and canonical Gmail/+tag forms so Birthday Club
+  // dedupe keys can never bypass a global opt-out.
+  let changed = false;
+  for (const k of keys) {
+    const res = await db
+      .prepare(
+        `INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?)
+           ON CONFLICT(email) DO UPDATE SET reason = 'bounce'
+           WHERE excluded.reason = 'bounce' AND email_suppression.reason IS NOT 'bounce'`
+      )
+      .bind(k, why, now)
+      .run();
+    const cleared = await db
+      .prepare("DELETE FROM email_topic_preferences WHERE email = ?")
+      .bind(k)
+      .run();
+    if (
+      (res && res.meta && res.meta.changes) === 1 ||
+      (cleared && cleared.meta && cleared.meta.changes) > 0
+    ) {
+      changed = true;
+    }
+  }
   return { suppressed: true, alreadySuppressed: !changed };
 }
 
@@ -399,12 +413,25 @@ export async function suppressionReason(db, email) {
   } catch {
     return "invalid";
   }
-  const row = await db
-    .prepare("SELECT reason FROM email_suppression WHERE email = ?")
-    .bind(key)
-    .first();
-  if (!row) return null;
-  return typeof row.reason === "string" && row.reason ? row.reason : "manual";
+  const keys = emailLookupKeys(key);
+  const res =
+    keys.length === 2
+      ? await db
+          .prepare("SELECT reason FROM email_suppression WHERE email IN (?, ?)")
+          .bind(keys[0], keys[1])
+          .all()
+      : await db
+          .prepare("SELECT reason FROM email_suppression WHERE email = ?")
+          .bind(keys[0])
+          .all();
+  const rows = (res && res.results) || [];
+  if (!rows.length) return null;
+  const reasons = rows.map((row) =>
+    typeof row.reason === "string" && row.reason ? row.reason : "manual"
+  );
+  if (reasons.includes("bounce")) return "bounce";
+  if (reasons.includes("manual")) return "manual";
+  return reasons[0];
 }
 
 function allTopicsMap(value) {
@@ -434,14 +461,34 @@ export async function getEmailPreferences(db, email) {
   if (reason === "bounce") {
     return { bounced: true, topics: allTopicsMap(false) };
   }
+  if (reason === "manual") {
+    return { bounced: false, topics: allTopicsMap(false) };
+  }
+  const keys = emailLookupKeys(key);
   const topics = allTopicsMap(!reason);
-  const res = await db
-    .prepare("SELECT topic, subscribed FROM email_topic_preferences WHERE email = ?")
-    .bind(key)
-    .all();
+  const res =
+    keys.length === 2
+      ? await db
+          .prepare(
+            "SELECT email, topic, subscribed FROM email_topic_preferences WHERE email IN (?, ?)"
+          )
+          .bind(keys[0], keys[1])
+          .all()
+      : await db
+          .prepare("SELECT email, topic, subscribed FROM email_topic_preferences WHERE email = ?")
+          .bind(keys[0])
+          .all();
+  const seen = new Set();
   for (const row of (res && res.results) || []) {
     if (row && isValidEmailTopic(row.topic)) {
-      topics[row.topic] = Number(row.subscribed) === 1;
+      const sub = Number(row.subscribed) === 1;
+      // If either the dotted/tagged or canonical row opted out, treat topic as opted out.
+      if (!seen.has(row.topic)) {
+        topics[row.topic] = sub;
+        seen.add(row.topic);
+      } else {
+        topics[row.topic] = topics[row.topic] && sub;
+      }
     }
   }
   return { bounced: false, topics };
@@ -460,9 +507,10 @@ export async function getEmailPreferences(db, email) {
  */
 export async function setEmailPreferences(db, email, preferences, now = Date.now()) {
   const key = normalizeEmail(email);
+  const keys = emailLookupKeys(key);
   const reason = await suppressionReason(db, key);
-  if (reason === "bounce") {
-    return { updated: false, bounced: true, topics: allTopicsMap(false) };
+  if (NON_OVERRIDABLE_REASONS.has(reason)) {
+    return { updated: false, bounced: reason === "bounce", topics: allTopicsMap(false) };
   }
   const input = preferences && typeof preferences === "object" ? preferences : {};
   const topics = {};
@@ -476,31 +524,36 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
     await suppressEmail(db, key, "unsubscribe", now);
     return { updated: true, bounced: false, topics };
   }
-  // At least one topic is enabled: remove any non-bounce global suppression
-  // row and persist explicit per-topic rows for all four topics.
-  await db
-    .prepare("DELETE FROM email_suppression WHERE email = ? AND reason IS NOT 'bounce'")
-    .bind(key)
-    .run();
-  for (const topic of EMAIL_TOPICS) {
+  // At least one topic is enabled: remove any non-bounce, non-manual global
+  // suppression row and persist explicit per-topic rows for all four topics.
+  for (const k of keys) {
     await db
       .prepare(
-        `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(email, topic) DO UPDATE SET
-           subscribed = excluded.subscribed,
-           updated_at = excluded.updated_at`
+        "DELETE FROM email_suppression WHERE email = ? AND reason NOT IN ('bounce', 'manual')"
       )
-      .bind(key, topic, topics[topic] ? 1 : 0, Math.round(now))
+      .bind(k)
       .run();
+    for (const topic of EMAIL_TOPICS) {
+      await db
+        .prepare(
+          `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(email, topic) DO UPDATE SET
+             subscribed = excluded.subscribed,
+             updated_at = excluded.updated_at`
+        )
+        .bind(k, topic, topics[topic] ? 1 : 0, Math.round(now))
+        .run();
+    }
   }
   return { updated: true, bounced: false, topics };
 }
 
 /**
- * Re-enables a single topic for a non-bounced address without affecting any
- * other topic's opt-out state. Called when a shopper submits a fresh restock,
- * market-alert, or birthday-club signup.
+ * Re-enables a single topic for a non-bounced, non-manually-suppressed address
+ * without affecting any other topic's opt-out state. Public unauthenticated
+ * forms MUST check `isSuppressed` first so they cannot silently override a
+ * user's unsubscribe.
  *
  * @returns {Promise<{enabled: boolean, bounced: boolean}>}
  */
@@ -510,19 +563,21 @@ export async function enableEmailTopic(db, email, topic, now = Date.now()) {
   }
   const key = normalizeEmail(email);
   const reason = await suppressionReason(db, key);
-  if (reason === "bounce") {
-    return { enabled: false, bounced: true };
+  if (NON_OVERRIDABLE_REASONS.has(reason)) {
+    return { enabled: false, bounced: reason === "bounce" };
   }
-  await db
-    .prepare(
-      `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
-       VALUES (?, ?, 1, ?)
-       ON CONFLICT(email, topic) DO UPDATE SET
-         subscribed = 1,
-         updated_at = excluded.updated_at`
-    )
-    .bind(key, topic, Math.round(now))
-    .run();
+  for (const k of emailLookupKeys(key)) {
+    await db
+      .prepare(
+        `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
+         VALUES (?, ?, 1, ?)
+         ON CONFLICT(email, topic) DO UPDATE SET
+           subscribed = 1,
+           updated_at = excluded.updated_at`
+      )
+      .bind(k, topic, Math.round(now))
+      .run();
+  }
   return { enabled: true, bounced: false };
 }
 
