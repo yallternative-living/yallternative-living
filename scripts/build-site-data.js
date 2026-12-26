@@ -494,6 +494,18 @@ function dropRemovedProducts(source) {
     notes.push("journal post '" + (post.title || post.id) + "' features no product now");
     post.featuredProductId = "";
   });
+  (source.socialPosts || []).forEach(function (post, idx) {
+    if (!post || !post.productId || live[post.productId]) return;
+    notes.push(
+      "social feed post '" +
+        (post.id || post.productName || "post #" + (idx + 1)) +
+        "' drops its removed product tag (" +
+        post.productId +
+        ")"
+    );
+    post.productId = "";
+    post.productName = "";
+  });
   return { bundles: bundles, notes: notes };
 }
 
@@ -3157,7 +3169,8 @@ function buildSiteData() {
       categories: CATALOG.categories,
       concerns: CATALOG.concerns,
       reviews: SITE_REVIEWS,
-      posts: JOURNAL.posts
+      posts: JOURNAL.posts,
+      socialPosts: SOCIAL_FEED.posts
     }).notes
   );
   const BRAND_GLOSSARY = readJson("assets/data/brand-glossary.json");
@@ -5470,7 +5483,6 @@ function buildSiteData() {
     );
     const CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
     const LOW_STOCK_THRESHOLD = 5;
-    const VARIANT_LABEL_MIRROR_CHARS = 20;
     const WISH_HEART_SVG =
       '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
@@ -5747,56 +5759,57 @@ function buildSiteData() {
     function variantSelectHtml(p) {
       if (!cardHasPicker(p)) return "";
       let firstAvailableSelected = false;
-      let selectedLabel = "";
-      let longestLabel = 0;
+      const basePrice = typeof p.price === "number" ? p.price : 0;
       const pricesDiffer = p.variants.options.some(function (o) {
         return o && Number(o.priceDelta);
       });
+      const radioName = "variant-" + escapeHtml(p.id);
       const options = p.variants.options
         .map(function (o) {
-          const delta = o.priceDelta || 0;
-          let priceSuffix = "";
+          const delta = Number(o.priceDelta) || 0;
           let stateAttrs = "";
-          longestLabel = Math.max(longestLabel, String(o.label || "").length);
+          let suffixHtml = "";
           if (o.soldOut) {
-            stateAttrs = ' disabled aria-disabled="true"';
-            priceSuffix = " — sold out";
+            stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
+            suffixHtml = " <small>sold out</small>";
           } else {
             if (pricesDiffer && typeof p.price === "number") {
-              priceSuffix = " \u00b7 " + formatMoney(p.price + (Number(delta) || 0));
+              suffixHtml =
+                ' <small class="pdp-variant-price">&middot; ' +
+                formatMoney(basePrice + delta) +
+                "</small>";
             }
             if (!firstAvailableSelected) {
               firstAvailableSelected = true;
-              selectedLabel = String(o.label || "");
-              stateAttrs = " selected";
+              stateAttrs = " checked";
             }
           }
           return (
-            '<option value="' +
+            '<label class="pdp-variant-option' +
+            (o.soldOut ? " is-sold-out" : "") +
+            '">' +
+            '<input type="radio" class="variant-pill-input" name="' +
+            radioName +
+            '" value="' +
             escapeHtml(o.label) +
             '" data-delta="' +
             delta +
             '"' +
             stateAttrs +
             ">" +
+            "<span>" +
             escapeHtml(o.label) +
-            priceSuffix +
-            "</option>"
+            suffixHtml +
+            "</span>" +
+            "</label>"
           );
         })
         .join("");
-      const selectId = "variant-select-" + escapeHtml(p.id);
       return (
-        '<label class="variant-select-wrap" for="' +
-        selectId +
-        '">' +
-        '<span class="variant-select-label">' +
-        escapeHtml(p.variants.name) +
-        "</span>" +
-        '<select class="variant-select" id="' +
-        selectId +
-        '" name="variant" data-base-price="' +
+        '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
         p.price +
+        '" data-product-id="' +
+        escapeHtml(p.id) +
         '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
         i18nVars({ variant: p.variants.name, product: p.name }) +
         '" aria-label="' +
@@ -5804,14 +5817,11 @@ function buildSiteData() {
         " for " +
         escapeHtml(p.name) +
         '">' +
+        '<legend class="variant-select-label">' +
+        escapeHtml(p.variants.name) +
+        "</legend>" +
         options +
-        "</select>" +
-        (longestLabel > VARIANT_LABEL_MIRROR_CHARS
-          ? '<span class="variant-selected-full" aria-hidden="true">' +
-            escapeHtml(selectedLabel) +
-            "</span>"
-          : "") +
-        "</label>"
+        "</fieldset>"
       );
     }
     function cardAddToCartHtml(p) {
@@ -7982,6 +7992,7 @@ function buildSiteData() {
           footerInner: pdpFooterInner,
           reviews: SITE_REVIEWS,
           products: PRODUCTS,
+          bundles: BUNDLES,
           shop: CATALOG.shop || {},
           volumePricing: CATALOG.volumePricing || [],
           safetyNotes: (CONTENT.shop || {}).safetyNotes || null,
@@ -9063,58 +9074,66 @@ function renderRitualSectionHtml(
       return "";
     }
     const vName = p.variants.name || "Option";
-    const selectId = "ritual-variant-" + p.id;
+    const basePrice = typeof p.price === "number" ? p.price : 0;
+    const pricesDiffer = p.variants.options.some(function (o) {
+      return o && Number(o.priceDelta);
+    });
+    const radioName = "ritual_variant_" + escapeHtml(p.id);
     let firstSelected = false;
     const optionsHtml = p.variants.options
       .map(function (o) {
         const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        const deltaSuffix =
-          delta > 0
-            ? " (+" + formatMoney(delta) + ")"
-            : delta < 0
-              ? " (-" + formatMoney(Math.abs(delta)) + ")"
-              : "";
         let stateAttrs = "";
-        let soldOutSuffix = "";
+        let suffixHtml = "";
         if (o.soldOut) {
-          stateAttrs = " disabled";
-          soldOutSuffix = " \u2014 sold out";
-        } else if (!firstSelected) {
-          firstSelected = true;
-          stateAttrs = " selected";
+          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
+          suffixHtml = " <small>sold out</small>";
+        } else {
+          if (pricesDiffer && typeof p.price === "number") {
+            suffixHtml =
+              ' <small class="pdp-variant-price">&middot; ' +
+              formatMoney(basePrice + delta) +
+              "</small>";
+          }
+          if (!firstSelected) {
+            firstSelected = true;
+            stateAttrs = " checked";
+          }
         }
         return (
-          '              <option value="' +
+          '            <label class="pdp-variant-option' +
+          (o.soldOut ? " is-sold-out" : "") +
+          '">\n' +
+          '              <input type="radio" class="pdp-ritual-variant-radio" name="' +
+          radioName +
+          '" value="' +
           escapeHtml(o.label) +
           '" data-delta="' +
           delta +
+          '" data-product-id="' +
+          escapeHtml(p.id) +
           '"' +
           stateAttrs +
-          ">" +
-          escapeHtml(o.label + deltaSuffix + soldOutSuffix) +
-          "</option>"
+          ">\n" +
+          "              <span>" +
+          escapeHtml(o.label) +
+          suffixHtml +
+          "</span>\n" +
+          "            </label>"
         );
       })
       .join("\n");
 
     return (
-      '          <div class="pdp-ritual-variant-wrap">\n' +
-      '            <label class="pdp-ritual-variant-label" for="' +
-      escapeHtml(selectId) +
-      '">' +
-      escapeHtml(vName) +
-      "</label>\n" +
-      '            <select class="pdp-ritual-variant-select" id="' +
-      escapeHtml(selectId) +
-      '" name="ritual_variant_' +
-      escapeHtml(p.id) +
-      '" data-product-id="' +
+      '          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
       escapeHtml(p.id) +
       '">\n' +
+      '            <legend class="pdp-ritual-variant-label">' +
+      escapeHtml(vName) +
+      "</legend>\n" +
       optionsHtml +
       "\n" +
-      "            </select>\n" +
-      "          </div>\n"
+      "          </fieldset>\n"
     );
   }
 
@@ -9338,45 +9357,90 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       : "";
 
   let variantWrapHtml = "";
+  let variantSheetHtml = "";
   if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+    const vName = p.variants.name || "Option";
+    const basePrice = typeof p.price === "number" ? p.price : 0;
+    const hasPriceSpread = p.variants.options.some(function (o) {
+      return (Number(o && o.priceDelta) || 0) !== 0;
+    });
     let firstSelected = false;
+    let initialLabel =
+      (availableOptions[0] && availableOptions[0].label) ||
+      (p.variants.options[0] && p.variants.options[0].label) ||
+      "";
     const optionsHtml = p.variants.options
       .map(function (o) {
         const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        /* No price in the label: the price under the picker already
-           updates on change, and "1oz (-$6.00)" read as a mystery discount. */
-        let priceSuffix = "";
         let stateAttrs = "";
         if (o.soldOut) {
           stateAttrs = ' data-sold-out="true"';
-          priceSuffix = " — sold out";
         } else if (!firstSelected) {
           firstSelected = true;
-          stateAttrs = " selected";
+          initialLabel = String(o.label || "");
+          stateAttrs = " checked";
         }
         return (
-          '            <option value="' +
+          '            <label class="pdp-variant-option' +
+          (o.soldOut ? " is-sold-out" : "") +
+          '">\n' +
+          '              <input type="radio" name="pdpStickyVariant" value="' +
           escapeHtml(o.label) +
           '" data-delta="' +
           delta +
           '"' +
           stateAttrs +
-          ">" +
+          ">\n" +
+          "              <span>" +
           escapeHtml(o.label) +
-          priceSuffix +
-          "</option>"
+          (o.soldOut
+            ? " <small>sold out</small>"
+            : hasPriceSpread
+              ? ' <small class="pdp-variant-price">&middot; ' +
+                formatMoney(basePrice + delta) +
+                "</small>"
+              : "") +
+          "</span>\n" +
+          "            </label>"
         );
       })
       .join("\n");
 
     variantWrapHtml =
       '        <div class="pdp-sticky-variant-wrap">\n' +
-      '          <select class="pdp-sticky-variant-select variant-select" id="pdpStickyVariantSelect" name="pdp_sticky_variant" data-base-price="' +
+      '          <button type="button" class="pdp-sticky-variant-trigger" id="pdpStickyVariantTrigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="pdpStickyVariantSheet" data-base-price="' +
       price +
+      '" data-variant-name="' +
+      escapeHtml(vName) +
       '" aria-label="Select variant">\n' +
-      optionsHtml +
-      "\n          </select>\n" +
+      '            <span class="pdp-sticky-variant-trigger-text">' +
+      escapeHtml(vName) +
+      ': <strong class="pdp-sticky-variant-value">' +
+      escapeHtml(initialLabel) +
+      "</strong></span>\n" +
+      '            <svg class="pdp-sticky-variant-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>\n' +
+      "          </button>\n" +
       "        </div>\n";
+
+    variantSheetHtml =
+      '      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>\n' +
+      '        <div class="pdp-sticky-variant-sheet-head">\n' +
+      '          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="' +
+      escapeHtml(JSON.stringify({ variant: vName })) +
+      '">Choose ' +
+      escapeHtml(vName) +
+      "</p>\n" +
+      '          <button type="button" class="pdp-sticky-variant-sheet-close" id="pdpStickyVariantSheetClose" aria-label="Close">&times;</button>\n' +
+      "        </div>\n" +
+      '        <fieldset class="pdp-variant-group pdp-sticky-variant-group" data-base-price="' +
+      price +
+      '">\n' +
+      '          <legend class="sr-only">' +
+      escapeHtml(vName) +
+      "</legend>\n" +
+      optionsHtml +
+      "\n        </fieldset>\n" +
+      "      </div>\n";
   }
 
   let buttonHtml;
@@ -9456,6 +9520,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantWrapHtml) +
     buttonHtml +
     "      </div>\n" +
+    (product.id === "yallternative-gift-card" || product.comingSoon ? "" : variantSheetHtml) +
     "    </div>\n"
   );
 }
@@ -9982,12 +10047,23 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '        <p class="pdp-express muted">Delivered by email within minutes of checkout. Never expires.</p>\n'
     );
   }
+  const pdpCompareBtn =
+    p.id !== "yallternative-gift-card"
+      ? '          <button type="button" class="card-compare-btn pdp-compare-btn" data-id="' +
+        escapeHtml(p.id) +
+        '" data-compare-id="' +
+        escapeHtml(p.id) +
+        '" aria-pressed="false" aria-label="' +
+        escapeHtml("Compare " + p.name) +
+        '"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>\n'
+      : "";
   if (p.comingSoon) {
     return (
       '        <div class="pdp-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
       escapeHtml(p.id) +
       '">Notify me when it launches</button>\n' +
+      pdpCompareBtn +
       "        </div>\n" +
       '        <p class="pdp-express muted">Coming soon. Leave your email and you will hear the moment this batch is ready.</p>\n'
     );
@@ -9998,6 +10074,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
       escapeHtml(p.id) +
       '">Notify me when it is back</button>\n' +
+      pdpCompareBtn +
       "        </div>\n" +
       '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n'
     );
@@ -10032,6 +10109,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     '" aria-label="' +
     escapeHtml("Save " + p.name + " for later") +
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
+    pdpCompareBtn +
     "        </div>\n" +
     '        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>\n' +
     '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
@@ -11043,6 +11121,21 @@ function renderProductPdpHtml(
   const freshnessBadgeHtml = renderFreshnessBadgeHtml(product);
   const scentProfileHtml = renderScentProfileHtml(product);
   const usageAccordionsHtml = renderUsageAccordionsHtml(product);
+  const pdpSavings = getPdpBundleSavings(
+    product,
+    c.bundles,
+    productsById,
+    shop,
+    c.products,
+    c.site
+  );
+  const bundleJumpHtml = renderPdpBundleJumpHtml(product, pdpSavings);
+  const bundlesSectionHtml = renderPdpBundlesSectionHtml(
+    product,
+    pdpSavings,
+    productsById,
+    manifest
+  );
   const ritualSectionHtml = renderRitualSectionHtml(
     product,
     productsById,
@@ -11241,6 +11334,7 @@ function renderProductPdpHtml(
     (product.comingSoon ? "" : renderVariantControlHtml(product)) +
     renderPdpPurchaseHtml(product, categoryLabel) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
+    bundleJumpHtml +
     '        <p class="pdp-blurb">' +
     pDesc +
     "</p>\n" +
@@ -11265,6 +11359,7 @@ function renderProductPdpHtml(
     renderPdpGoodToKnowHtml(product, sizeLabel) +
     "      </aside>\n" +
     "    </section>\n" +
+    bundlesSectionHtml +
     ritualSectionHtml +
     renderPdpReviewsHtml(product, c.reviews) +
     renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest) +
@@ -11285,6 +11380,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     ((c.reviews || []).some(function (r) {
@@ -12256,6 +12352,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
@@ -12385,172 +12482,437 @@ function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
 }
 
 /**
+ * Render one static .bundle-card article shared by shop.html (#bundlesList)
+ * and eligible product pages (#pdpBundlesSection), matching bundlesHTML() and
+ * the delegated .bundle-variant-select / .bundle-add-btn listeners in main.js.
+ */
+function renderBundleCardHtml(b, productsById, manifest, opts) {
+  const o = opts || {};
+  const map = productsById || {};
+  if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
+  const items = [];
+  for (let i = 0; i < b.productIds.length; i++) {
+    const p = map[b.productIds[i]];
+    if (!p || p.comingSoon === true || isSoldOut(p)) return "";
+    items.push(p);
+  }
+  const pricing = bundlePricing(b, map);
+  if (!pricing) return "";
+  const fullPrice = pricing.fullPrice;
+  const bundlePrice = pricing.bundlePrice;
+  const discountPct =
+    Number(b.discountPercent) ||
+    (fullPrice > 0 ? Math.round((1 - bundlePrice / fullPrice) * 100) : 0);
+  const members = [];
+  items.forEach(function (p) {
+    if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+      members.push({
+        productId: p.id,
+        product: p,
+        variantName: p.variants.name || "Option",
+        options: p.variants.options
+      });
+    }
+  });
+  const firstImage = items[0].image;
+  const mediaHtml = pictureFromManifest(firstImage, manifest, {
+    alt: b.name || "",
+    width: 600,
+    height: 510,
+    loading: "lazy",
+    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
+  });
+  const includesList = items
+    .map(function (p) {
+      return "<li>" + escapeHtml(p.name) + "</li>";
+    })
+    .join("");
+  let pickerHtml = "";
+  if (members.length) {
+    const fields = members
+      .map(function (m) {
+        const radioName = "bundle-variant-" + b.id + "-" + m.productId;
+        const memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
+        const pricesDiffer = m.options.some(function (o) {
+          return o && Number(o.priceDelta);
+        });
+        const options = m.options
+          .map(function (o) {
+            const delta = Number(o.priceDelta) || 0;
+            const suffixHtml = o.soldOut
+              ? " <small>sold out</small>"
+              : pricesDiffer && memberBase > 0
+                ? ' <small class="pdp-variant-price">&middot; ' +
+                  formatMoney(memberBase + delta) +
+                  "</small>"
+                : "";
+            return (
+              '<label class="pdp-variant-option' +
+              (o.soldOut ? " is-sold-out" : "") +
+              '">' +
+              '<input type="radio" class="bundle-variant-radio" name="' +
+              escapeHtml(radioName) +
+              '" value="' +
+              escapeHtml(o.label) +
+              '" data-delta="' +
+              delta +
+              '" data-product-id="' +
+              escapeHtml(m.productId) +
+              '"' +
+              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
+              ">" +
+              "<span>" +
+              escapeHtml(String(o.label || "")) +
+              suffixHtml +
+              "</span>" +
+              "</label>"
+            );
+          })
+          .join("");
+        return (
+          '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
+          escapeHtml(m.productId) +
+          '" data-variant-name="' +
+          escapeHtml(m.variantName) +
+          '" data-required="true">' +
+          '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
+          escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
+          '">' +
+          escapeHtml(m.product.name) +
+          " \u2014 " +
+          escapeHtml(m.variantName) +
+          "</legend>" +
+          options +
+          "</fieldset>"
+        );
+      })
+      .join("");
+    pickerHtml =
+      '<div class="bundle-variants">' +
+      '<p class="bundle-variants-hint">' +
+      (members.length > 1
+        ? "This set needs a choice for each of these before it can go in the cart."
+        : "This set needs a choice before it can go in the cart.") +
+      "</p>" +
+      fields +
+      '<p class="bundle-variant-error" role="alert" hidden></p>' +
+      "</div>";
+  }
+  const catHeaderHtml =
+    o.showSavingsBadge && discountPct > 0
+      ? '<div class="pdp-bundle-cat-row"><span class="card-cat">Gift Set</span><span class="bundle-savings-badge">Save ' +
+        discountPct +
+        "%</span></div>"
+      : '<span class="card-cat">Gift Set</span>';
+  const itemImageAttr = o.rootImagePath ? rootImage(firstImage || "") : firstImage || "";
+  const shopLinkHtml = o.showShopLink
+    ? '<a class="pdp-bundle-shop-link" href="../shop.html#set-' +
+      escapeHtml(b.id) +
+      '">View in Gift Sets</a>'
+    : "";
+  return (
+    '        <article class="card bundle-card' +
+    (o.reveal === false ? "" : " reveal") +
+    '" data-bundle-id="' +
+    escapeHtml(b.id) +
+    '">' +
+    '<div class="card-media">' +
+    mediaHtml +
+    "</div>" +
+    '<div class="card-body">' +
+    catHeaderHtml +
+    "<h3>" +
+    escapeHtml(b.name) +
+    "</h3>" +
+    "<p>" +
+    escapeHtml(b.blurb || "") +
+    "</p>" +
+    '<ul class="bundle-includes">' +
+    includesList +
+    "</ul>" +
+    pickerHtml +
+    '<div class="card-foot">' +
+    '<div class="card-foot-row">' +
+    '<span class="price"><span class="bundle-price-now">' +
+    formatMoney(bundlePrice) +
+    '</span> <s class="bundle-full-price">' +
+    formatMoney(fullPrice) +
+    "</s></span>" +
+    '<button type="button" class="btn btn-primary btn-sm ' +
+    (members.length ? "bundle-add-btn" : "yl-add-item") +
+    '"' +
+    ' data-item-id="bundle-' +
+    escapeHtml(b.id) +
+    '"' +
+    ' data-item-name="' +
+    escapeHtml(b.name) +
+    '"' +
+    ' data-item-price="' +
+    bundlePrice.toFixed(2) +
+    '"' +
+    ' data-item-description="' +
+    escapeHtml(b.blurb || "") +
+    '"' +
+    ' data-item-image="' +
+    escapeHtml(itemImageAttr) +
+    '"' +
+    ' data-bundle-full-price="' +
+    fullPrice.toFixed(2) +
+    '"' +
+    ' data-bundle-discount="' +
+    (Number(b.discountPercent) || 0) +
+    '"' +
+    (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
+      ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
+      : "") +
+    ' data-item-categories="bundle">Add Set to Cart</button>' +
+    "</div>" +
+    shopLinkHtml +
+    "</div>" +
+    "</div>" +
+    "</article>"
+  );
+}
+
+/**
  * Static gift set / bundle cards for shop.html (#bundlesList), matching
  * bundlesHTML() and bundleMembersAvailable() in assets/js/main.js.
  */
 function renderShopBundlesHtml(bundles, productsById, manifest) {
-  const map = productsById || {};
   return (Array.isArray(bundles) ? bundles : [])
     .map(function (b) {
-      if (!b || !Array.isArray(b.productIds) || !b.productIds.length) return "";
-      const items = [];
-      for (let i = 0; i < b.productIds.length; i++) {
-        const p = map[b.productIds[i]];
-        if (!p || p.comingSoon === true || p.stock === 0 || p.inStock === false) return "";
-        items.push(p);
-      }
-      const pricing = bundlePricing(b, map);
-      if (!pricing) return "";
-      const fullPrice = pricing.fullPrice;
-      const bundlePrice = pricing.bundlePrice;
-      const members = [];
-      items.forEach(function (p) {
-        if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
-          members.push({
-            productId: p.id,
-            product: p,
-            variantName: p.variants.name || "Option",
-            options: p.variants.options
-          });
-        }
-      });
-      const firstImage = items[0].image;
-      const mediaHtml = pictureFromManifest(firstImage, manifest, {
-        alt: b.name || "",
-        width: 600,
-        height: 510,
-        loading: "lazy",
-        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-      });
-      const includesList = items
-        .map(function (p) {
-          return "<li>" + escapeHtml(p.name) + "</li>";
-        })
-        .join("");
-      let pickerHtml = "";
-      if (members.length) {
-        const fields = members
-          .map(function (m) {
-            const selectId = "bundle-variant-" + b.id + "-" + m.productId;
-            const options = m.options
-              .map(function (o) {
-                const delta = Number(o.priceDelta) || 0;
-                const suffix = o.soldOut ? " \u2014 sold out" : "";
-                return (
-                  '<option value="' +
-                  escapeHtml(o.label) +
-                  '" data-delta="' +
-                  delta +
-                  '"' +
-                  (o.soldOut ? " disabled" : "") +
-                  ">" +
-                  escapeHtml(String(o.label || "") + suffix) +
-                  "</option>"
-                );
-              })
-              .join("");
-            return (
-              '<div class="bundle-variant-field">' +
-              '<label class="bundle-variant-label" for="' +
-              escapeHtml(selectId) +
-              '" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
-              escapeHtml(JSON.stringify({ product: m.product.name, variant: m.variantName })) +
-              '">' +
-              escapeHtml(m.product.name) +
-              " \u2014 " +
-              escapeHtml(m.variantName) +
-              "</label>" +
-              '<select class="bundle-variant-select" id="' +
-              escapeHtml(selectId) +
-              '" name="' +
-              escapeHtml(selectId) +
-              '" data-product-id="' +
-              escapeHtml(m.productId) +
-              '" data-variant-name="' +
-              escapeHtml(m.variantName) +
-              '" required aria-required="true">' +
-              '<option value="">Choose ' +
-              escapeHtml(m.variantName.toLowerCase()) +
-              "\u2026</option>" +
-              options +
-              "</select>" +
-              "</div>"
-            );
-          })
-          .join("");
-        pickerHtml =
-          '<div class="bundle-variants">' +
-          '<p class="bundle-variants-hint">' +
-          (members.length > 1
-            ? "This set needs a choice for each of these before it can go in the cart."
-            : "This set needs a choice before it can go in the cart.") +
-          "</p>" +
-          fields +
-          '<p class="bundle-variant-error" role="alert" hidden></p>' +
-          "</div>";
-      }
-      return (
-        '        <article class="card bundle-card reveal" data-bundle-id="' +
-        escapeHtml(b.id) +
-        '">' +
-        '<div class="card-media">' +
-        mediaHtml +
-        "</div>" +
-        '<div class="card-body">' +
-        '<span class="card-cat">Gift Set</span>' +
-        "<h3>" +
-        escapeHtml(b.name) +
-        "</h3>" +
-        "<p>" +
-        escapeHtml(b.blurb || "") +
-        "</p>" +
-        '<ul class="bundle-includes">' +
-        includesList +
-        "</ul>" +
-        pickerHtml +
-        '<div class="card-foot">' +
-        '<div class="card-foot-row">' +
-        '<span class="price"><span class="bundle-price-now">' +
-        formatMoney(bundlePrice) +
-        '</span> <s class="bundle-full-price">' +
-        formatMoney(fullPrice) +
-        "</s></span>" +
-        '<button type="button" class="btn btn-primary btn-sm ' +
-        (members.length ? "bundle-add-btn" : "yl-add-item") +
-        '"' +
-        ' data-item-id="bundle-' +
-        escapeHtml(b.id) +
-        '"' +
-        ' data-item-name="' +
-        escapeHtml(b.name) +
-        '"' +
-        ' data-item-price="' +
-        bundlePrice.toFixed(2) +
-        '"' +
-        ' data-item-description="' +
-        escapeHtml(b.blurb || "") +
-        '"' +
-        ' data-item-image="' +
-        escapeHtml(firstImage || "") +
-        '"' +
-        ' data-bundle-full-price="' +
-        fullPrice.toFixed(2) +
-        '"' +
-        ' data-bundle-discount="' +
-        (Number(b.discountPercent) || 0) +
-        '"' +
-        (typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0
-          ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
-          : "") +
-        ' data-item-categories="bundle">Add Set to Cart</button>' +
-        "</div>" +
-        "</div>" +
-        "</div>" +
-        "</article>"
-      );
+      return renderBundleCardHtml(b, productsById, manifest, { reveal: true });
     })
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * Check whether a product qualifies for the Pick & Mix custom box under the
+ * same base-priced variant rule enforced by assets/js/shop-tools.js and
+ * workers/checkout.js.
+ */
+function isProductCustomBoxEligible(p, customBox) {
+  if (!p || !customBox) return false;
+  if (p.comingSoon || isSoldOut(p) || p.id === "yallternative-gift-card") return false;
+  const eligibleCats = Array.isArray(customBox.eligibleCategories)
+    ? customBox.eligibleCategories
+    : [];
+  if (eligibleCats.length && eligibleCats.indexOf(p.category) === -1) return false;
+  if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
+    const hasOpenBase = p.variants.options.some(function (opt) {
+      return (
+        opt &&
+        typeof opt.label === "string" &&
+        opt.label &&
+        !(Number(opt.priceDelta) || 0) &&
+        !opt.soldOut
+      );
+    });
+    if (!hasOpenBase) return false;
+  }
+  return true;
+}
+
+/**
+ * Compute matching curated bundles and custom-box eligibility for a PDP.
+ * Coming-soon, sold-out, and digital gift-card products are always omitted.
+ */
+function getPdpBundleSavings(product, bundles, productsById, shop, allProducts, site) {
+  const empty = { bundles: [], customBox: null, maxDiscount: 0 };
+  if (
+    !product ||
+    product.comingSoon ||
+    isSoldOut(product) ||
+    product.id === "yallternative-gift-card"
+  ) {
+    return empty;
+  }
+  const map = productsById || {};
+  const matching = (Array.isArray(bundles) ? bundles : []).filter(function (b) {
+    if (!b || !Array.isArray(b.productIds) || b.productIds.indexOf(product.id) === -1) {
+      return false;
+    }
+    for (let i = 0; i < b.productIds.length; i++) {
+      const m = map[b.productIds[i]];
+      if (!m || m.comingSoon === true || isSoldOut(m)) return false;
+    }
+    return Boolean(bundlePricing(b, map));
+  });
+
+  const cfg = shop && shop.customBox ? shop.customBox : null;
+  let customBox = null;
+  if (
+    cfg &&
+    !(site && site.enableCustomBoxBuilder === false) &&
+    isProductCustomBoxEligible(product, cfg)
+  ) {
+    const minItems = Number(cfg.minItems) || 3;
+    const pool = Array.isArray(allProducts) ? allProducts : null;
+    const poolCount = pool
+      ? pool.filter(function (q) {
+          return isProductCustomBoxEligible(q, cfg);
+        }).length
+      : minItems;
+    if (poolCount >= minItems) {
+      customBox = {
+        minItems: minItems,
+        maxItems: Number(cfg.maxItems) || 5,
+        discountPercent: Number(cfg.discountPercent) || 10
+      };
+    }
+  }
+
+  let maxDiscount = customBox ? customBox.discountPercent : 0;
+  matching.forEach(function (b) {
+    const pct = Number(b.discountPercent) || 0;
+    if (pct > maxDiscount) maxDiscount = pct;
+  });
+
+  return {
+    bundles: matching,
+    customBox: customBox,
+    maxDiscount: maxDiscount
+  };
+}
+
+/**
+ * Compact jump link placed below the PDP buy box so mobile above-the-fold CTA
+ * placement stays unchanged while direct visitors immediately see savings.
+ */
+function renderPdpBundleJumpHtml(product, savings) {
+  if (!product || !savings) return "";
+  const bundles = savings.bundles || [];
+  const customBox = savings.customBox;
+  if (!bundles.length && !customBox) return "";
+
+  const discounts = bundles
+    .map(function (b) {
+      return Number(b.discountPercent) || 0;
+    })
+    .filter(function (n) {
+      return n > 0;
+    });
+  const maxBundlePct = discounts.length ? Math.max.apply(null, discounts) : 0;
+  const minBundlePct = discounts.length ? Math.min.apply(null, discounts) : 0;
+  const boxPct = customBox ? customBox.discountPercent : 0;
+
+  let text;
+  if (bundles.length && customBox) {
+    const topPct = Math.max(maxBundlePct, boxPct);
+    const hasRange = maxBundlePct !== minBundlePct || (boxPct > 0 && boxPct !== topPct);
+    const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
+    text = "Save " + (hasRange ? "up to " : "") + topPct + "% in " + setPhrase + " or a custom box";
+  } else if (bundles.length) {
+    const setPhrase = bundles.length === 1 ? "a gift set" : bundles.length + " gift sets";
+    text =
+      "Save " +
+      (maxBundlePct !== minBundlePct ? "up to " : "") +
+      maxBundlePct +
+      "% in " +
+      setPhrase;
+  } else {
+    text = "Save " + boxPct + "% in a Pick & Mix custom box";
+  }
+
+  return (
+    '        <a class="pdp-bundle-jump" href="#pdpBundlesSection">' +
+    "<span>" +
+    escapeHtml(text) +
+    "</span>" +
+    '<svg class="pdp-bundle-jump-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>' +
+    "</a>\n"
+  );
+}
+
+/**
+ * Dedicated PDP savings section (#pdpBundlesSection) below .pdp-info listing
+ * every matching curated bundle card and an optional Pick & Mix custom-box card.
+ */
+function renderPdpBundlesSectionHtml(product, savings, productsById, manifest) {
+  if (!product || !savings) return "";
+  const bundles = savings.bundles || [];
+  const customBox = savings.customBox;
+  if (!bundles.length && !customBox) return "";
+
+  const bundleCards = bundles
+    .map(function (b) {
+      return renderBundleCardHtml(b, productsById, manifest, {
+        reveal: false,
+        showSavingsBadge: true,
+        rootImagePath: true,
+        showShopLink: true
+      });
+    })
+    .filter(Boolean);
+
+  let customBoxCard = "";
+  if (customBox) {
+    const rangeText =
+      customBox.maxItems > customBox.minItems
+        ? customBox.minItems + "\u2013" + customBox.maxItems
+        : String(customBox.minItems);
+    const boxHref = "../shop.html?box=" + encodeURIComponent(product.id) + "#custom-box-section";
+    customBoxCard =
+      '        <article class="card pdp-custom-box-card" data-custom-box-product="' +
+      escapeHtml(product.id) +
+      '">' +
+      '<div class="card-body">' +
+      '<div class="pdp-bundle-cat-row">' +
+      '<span class="card-cat">Build Your Own Box</span>' +
+      '<span class="bundle-savings-badge">Save ' +
+      customBox.discountPercent +
+      "%</span>" +
+      "</div>" +
+      "<h3>Pick &amp; Mix Custom Box</h3>" +
+      "<p>Start your " +
+      escapeHtml(rangeText) +
+      "-item box with " +
+      escapeHtml(product.name) +
+      " and take " +
+      customBox.discountPercent +
+      "% off the whole custom bundle.</p>" +
+      '<div class="card-foot">' +
+      '<a class="btn btn-secondary btn-sm pdp-custom-box-link" href="' +
+      escapeHtml(boxHref) +
+      '">Start Custom Box</a>' +
+      "</div>" +
+      "</div>" +
+      "</article>";
+  }
+
+  const allCards = bundleCards.concat(customBoxCard ? [customBoxCard] : []);
+  if (!allCards.length) return "";
+
+  const subtitle =
+    bundles.length && customBox
+      ? "Grab " +
+        product.name +
+        " inside a discounted gift set right here, or seed a Pick & Mix custom box with it."
+      : bundles.length
+        ? "Grab " + product.name + " inside a discounted gift set and add it straight to your cart."
+        : "Pair " +
+          product.name +
+          " with companion apothecary goods in a Pick & Mix custom box for " +
+          customBox.discountPercent +
+          "% off.";
+
+  return (
+    '    <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">\n' +
+    '      <div class="pdp-bundles-header">\n' +
+    '        <span class="eyebrow">Bundle &amp; Save</span>\n' +
+    '        <h2 id="pdpBundlesHeading" class="pdp-bundles-title">Save on ' +
+    escapeHtml(product.name) +
+    "</h2>\n" +
+    '        <p class="pdp-bundles-sub">' +
+    escapeHtml(subtitle) +
+    "</p>\n" +
+    "      </div>\n" +
+    '      <div class="pdp-bundles-grid">\n' +
+    allCards.join("\n") +
+    "\n      </div>\n" +
+    "    </section>\n"
+  );
 }
 
 function formatReviewDateStatic(iso) {
@@ -13340,7 +13702,12 @@ if (typeof module !== "undefined" && module.exports) {
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,
+    renderBundleCardHtml: renderBundleCardHtml,
     renderShopBundlesHtml: renderShopBundlesHtml,
+    isProductCustomBoxEligible: isProductCustomBoxEligible,
+    getPdpBundleSavings: getPdpBundleSavings,
+    renderPdpBundleJumpHtml: renderPdpBundleJumpHtml,
+    renderPdpBundlesSectionHtml: renderPdpBundlesSectionHtml,
     renderReviewsDistributionHtml: renderReviewsDistributionHtml,
     renderReviewCardHtmlStatic: renderReviewCardHtmlStatic,
     generateReviewsPageJsonLd: generateReviewsPageJsonLd,

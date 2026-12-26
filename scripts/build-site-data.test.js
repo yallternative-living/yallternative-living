@@ -4370,6 +4370,11 @@ assert(
     "a rating nothing backs comes off the product instead of stopping the build"
   );
 
+  const socialPosts = [
+    { id: "ugc-live", image: "assets/img/a.jpg", productId: "a", productName: "Product A" },
+    { id: "ugc-gone", image: "assets/img/b.jpg", productId: "gone", productName: "Gone Product" },
+    { id: "ugc-plain", image: "assets/img/c.jpg", productId: "", productName: "" }
+  ];
   const result = buildScript.dropRemovedProducts({
     reviews,
     products,
@@ -4378,8 +4383,25 @@ assert(
       { id: "broken", name: "Broken Set", productIds: ["a", "b", "gone"] }
     ],
     quiz,
-    posts
+    posts,
+    socialPosts
   });
+  eq(socialPosts.length, 3, "a social feed post stays live when its tagged product is removed");
+  eq(
+    JSON.stringify(socialPosts[0]),
+    '{"id":"ugc-live","image":"assets/img/a.jpg","productId":"a","productName":"Product A"}',
+    "a social feed post with a live product keeps its productId and productName"
+  );
+  eq(
+    JSON.stringify(socialPosts[1]),
+    '{"id":"ugc-gone","image":"assets/img/b.jpg","productId":"","productName":""}',
+    "a social feed post with a removed/drafted product clears productId and productName"
+  );
+  assert(
+    result.notes.some((n) => /ugc-gone/.test(n) && /gone/.test(n)),
+    "the build log warns when a social feed post drops a removed product tag",
+    result.notes.join(" | ")
+  );
   eq(JSON.stringify(products[0].pairsWith), '["b"]', "a removed product leaves the pairings");
   assert(
     !("pairsWith" in products[1]),

@@ -85,6 +85,18 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   if (!emailHash) {
     return json({ error: spec.badSessionMessage }, 403, origin, env);
   }
+  const tokenScope = typeof check.scope === "string" && check.scope ? check.scope : null;
+  if (spec.requireInboxAuth && tokenScope) {
+    return json(
+      {
+        error:
+          "Please request a fresh sign-in link on Your Orders to verify your email before completing this action."
+      },
+      403,
+      origin,
+      env
+    );
+  }
 
   // 6. Per-emailHash rate limit.
   const emailLimit = await checkRateLimit(env, `${spec.rateLimitPrefix}:h:${emailHash}`, {
@@ -98,6 +110,14 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   // 7. Route validation, schema migration, order verification, eligibility/conflict, D1-first write.
   const validated = spec.validateFields(fields, parsed);
   const { sessionId, actionType } = validated;
+  if (tokenScope && tokenScope !== sessionId) {
+    return json(
+      { error: "That session is only valid for the order you looked up." },
+      403,
+      origin,
+      env
+    );
+  }
 
   await ensureSchema(env.STATE_DB);
 
@@ -114,10 +134,25 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   const prepared = await spec.prepareRecord(env.STATE_DB, {
     order,
     validated,
-    parsed
+    parsed,
+    scope: tokenScope
   });
   if (prepared && prepared.conflict) {
     return json(prepared.conflict.body, prepared.conflict.status || 409, origin, env);
+  }
+
+  if (typeof spec.execute === "function") {
+    return spec.execute({
+      env,
+      origin,
+      ctx,
+      site,
+      order,
+      emailHash,
+      validated,
+      prepared,
+      now: Date.now()
+    });
   }
 
   const reference = spec.generateReference();

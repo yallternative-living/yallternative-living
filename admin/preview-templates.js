@@ -89,6 +89,19 @@
         })()
       : null);
 
+  // Resolve shared product card state helpers (browser global from assets/js/product-card-utils.js or Node require)
+  var sharedCardUtils =
+    (root && root.YL_CARD_UTILS) ||
+    (typeof require === "function"
+      ? (function () {
+          try {
+            return require("../assets/js/product-card-utils.js");
+          } catch {
+            return null;
+          }
+        })()
+      : sharedUtils);
+
   var CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
@@ -111,14 +124,15 @@
     "instant-delivery": "Instant Delivery"
   };
 
-  var ALLERGEN_MAP = {
+  var ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {
     "tree-nuts": "Tree Nuts",
     beeswax: "Beeswax",
     "baking-soda": "Baking Soda",
     "essential-oils": "Essential Oils",
     lanolin: "Lanolin",
     soy: "Soy",
-    fragrance: "Fragrance"
+    fragrance: "Fragrance",
+    sls: "Sodium Lauryl Sulfate (SLS)"
   };
 
   var PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
@@ -410,10 +424,86 @@
   }
 
   function isOptionSoldOut(opt) {
+    if (sharedCardUtils && typeof sharedCardUtils.isOptionSoldOut === "function") {
+      return sharedCardUtils.isOptionSoldOut(opt);
+    }
     if (!opt || typeof opt !== "object") return false;
     if (opt.soldOut === true) return true;
     if (typeof opt.stock === "number" && isFinite(opt.stock) && opt.stock <= 0) return true;
     return false;
+  }
+
+  function isSoldOutProduct(p) {
+    if (sharedCardUtils && typeof sharedCardUtils.isSoldOutProduct === "function") {
+      return sharedCardUtils.isSoldOutProduct(p);
+    }
+    if (!p || typeof p !== "object") return false;
+    var opts =
+      p.variants && Array.isArray(p.variants.options)
+        ? p.variants.options.filter(function (o) {
+            return o && typeof o === "object";
+          })
+        : [];
+    return (
+      p.inStock === false ||
+      (typeof p.stock === "number" && isFinite(p.stock) && p.stock <= 0) ||
+      (opts.length > 0 && opts.every(isOptionSoldOut))
+    );
+  }
+
+  function getCardFlag(p, saleLabel) {
+    if (sharedCardUtils && typeof sharedCardUtils.getCardFlag === "function") {
+      return sharedCardUtils.getCardFlag(p, saleLabel);
+    }
+    if (!p || typeof p !== "object") return null;
+    if (p.comingSoon) {
+      return { type: "soon", className: "card-flag card-flag-soon", label: "Coming Soon" };
+    }
+    if (isSoldOutProduct(p)) {
+      return { type: "sold-out", className: "card-flag card-flag-sold-out", label: "Sold out" };
+    }
+    var sl =
+      typeof saleLabel === "string" && saleLabel
+        ? saleLabel
+        : p.sale && typeof p.sale.label === "string"
+          ? p.sale.label
+          : "";
+    if (sl) return { type: "sale", className: "card-flag card-flag-sale", label: sl };
+    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
+      return {
+        type: "bestseller",
+        className: "card-flag card-flag-bestseller",
+        label: "Bestseller"
+      };
+    }
+    return null;
+  }
+
+  function cardHasPicker(p) {
+    if (sharedCardUtils && typeof sharedCardUtils.cardHasPicker === "function") {
+      return sharedCardUtils.cardHasPicker(p);
+    }
+    if (!p || typeof p !== "object" || p.id === "yallternative-gift-card") return false;
+    if (p.comingSoon || isSoldOutProduct(p)) return false;
+    return !!(
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.some(function (o) {
+        return o && typeof o === "object";
+      })
+    );
+  }
+
+  function cardDefaultOptionIndex(p) {
+    if (sharedCardUtils && typeof sharedCardUtils.cardDefaultOptionIndex === "function") {
+      return sharedCardUtils.cardDefaultOptionIndex(p);
+    }
+    if (!cardHasPicker(p)) return -1;
+    var opts = p.variants.options;
+    for (var i = 0; i < opts.length; i++) {
+      if (opts[i] && typeof opts[i] === "object" && !isOptionSoldOut(opts[i])) return i;
+    }
+    return -1;
   }
 
   function computeProductPricing(data, selectedOption) {
@@ -768,7 +858,7 @@
     getInitialState: function () {
       return {
         activeImageIndex: 0,
-        selectedVariantIndex: 0,
+        selectedVariantIndex: null,
         previewTheme: "dark",
         catalogRevision: catalogState.revision
       };
@@ -852,10 +942,8 @@
       // 2. Category Eyebrow (Dynamic catalog-config.json lookup with safe fallback)
       var catLabel = resolveCategoryLabel(data.category);
 
-      // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js:L4456-L4461)
+      // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js)
       var tagPills = null;
-      var hasBestsellerTag =
-        Array.isArray(data.tags) && data.tags.indexOf("bestseller") !== -1;
       if (Array.isArray(data.tags) && data.tags.length > 0) {
         var pills = data.tags
           .filter(function (tagKey) {
@@ -894,7 +982,7 @@
         }
       }
 
-      // 5. Variants Selector (Treats opt.stock === 0 as sold out like build-site-data.js)
+      // 5. Variants Selector (Shared cardHasPicker + first in-stock default option)
       var variantOptions = [];
       if (data.variants && Array.isArray(data.variants.options)) {
         variantOptions = data.variants.options
@@ -904,20 +992,32 @@
           .slice(0, MAX_VARIANTS);
       }
       var hasVariants = variantOptions.length > 0;
-      var selectedOptIdx = parseInt(this.state && this.state.selectedVariantIndex, 10) || 0;
-      if (selectedOptIdx < 0 || selectedOptIdx >= variantOptions.length) {
-        selectedOptIdx = 0;
-      }
-      var selectedOption = hasVariants ? variantOptions[selectedOptIdx] : null;
-      var allVariantsSoldOut =
-        hasVariants &&
-        variantOptions.every(function (opt) {
-          return isOptionSoldOut(opt);
-        });
+      var cardProduct = hasVariants
+        ? Object.assign({}, data, { variants: { options: variantOptions } })
+        : data;
+      var isSoldOut = isSoldOutProduct(cardProduct);
+      var showPicker = cardHasPicker(cardProduct);
+      var defaultOptIdx = cardDefaultOptionIndex(cardProduct);
+
+      var rawSelectedIdx = this.state ? this.state.selectedVariantIndex : null;
+      var parsedSelectedIdx =
+        rawSelectedIdx !== null && rawSelectedIdx !== undefined
+          ? parseInt(rawSelectedIdx, 10)
+          : NaN;
+      var selectedOptIdx =
+        isFinite(parsedSelectedIdx) &&
+        parsedSelectedIdx >= 0 &&
+        parsedSelectedIdx < variantOptions.length &&
+        !isOptionSoldOut(variantOptions[parsedSelectedIdx])
+          ? parsedSelectedIdx
+          : defaultOptIdx >= 0
+            ? defaultOptIdx
+            : 0;
+      var selectedOption = showPicker && hasVariants ? variantOptions[selectedOptIdx] : null;
       var selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
 
       var variantPicker = null;
-      if (hasVariants) {
+      if (showPicker) {
         var optionsEls = variantOptions.map(function (opt, idx) {
           var label = safeString(opt.label, "Option " + (idx + 1));
           var optOut = isOptionSoldOut(opt);
@@ -967,29 +1067,26 @@
         );
       }
 
-      // 7. Badges (Stock, Sale, Bestseller from tags only, Coming Soon)
-      var isSoldOut =
-        data.inStock === false ||
-        (typeof data.stock === "number" && isFinite(data.stock) && data.stock <= 0) ||
-        allVariantsSoldOut;
-      var badges = [];
+      // 7. Single priority photo flag (.card-flag in .card-media) + price-adjacent stock/batch badge
+      var flagInfo = getCardFlag(
+        cardProduct,
+        pricing.activeSale ? pricing.saleLabel || "Sale" : ""
+      );
+      var cardFlagEl = flagInfo
+        ? h("span", { className: flagInfo.className }, flagInfo.label)
+        : null;
 
+      var priceBadgeEl = null;
       if (data.comingSoon) {
-        badges.push(
-          h("span", { className: "stock-badge low-stock", key: "comingSoon" }, "Coming Soon")
-        );
-        if (data.estimatedBatchDate) {
-          badges.push(
-            h(
-              "span",
-              { className: "stock-badge badge-batch-date", key: "batchDate" },
-              "Batch: " + String(data.estimatedBatchDate)
-            )
+        var batchDateText = safeString(data.estimatedBatchDate);
+        if (batchDateText) {
+          priceBadgeEl = h(
+            "span",
+            { className: "stock-badge badge-batch-date" },
+            "Batch: " + batchDateText
           );
         }
-      } else if (isSoldOut) {
-        badges.push(h("span", { className: "stock-badge sold-out", key: "soldOut" }, "Sold Out"));
-      } else {
+      } else if (!isSoldOut) {
         var lowStockCount = null;
         if (
           selectedOption &&
@@ -1008,31 +1105,12 @@
           lowStockCount = Math.floor(data.stock);
         }
         if (lowStockCount !== null) {
-          badges.push(
-            h(
-              "span",
-              { className: "stock-badge low-stock", key: "lowStock" },
-              "Only " + lowStockCount + " left"
-            )
+          priceBadgeEl = h(
+            "span",
+            { className: "stock-badge low-stock" },
+            "Only " + lowStockCount + " left"
           );
         }
-      }
-
-      if (pricing.activeSale) {
-        badges.push(
-          h(
-            "span",
-            { className: "stock-badge sale-badge", key: "sale" },
-            pricing.saleLabel || "Sale"
-          )
-        );
-      }
-
-      // Matches cardFlagHTML() in assets/js/main.js — supports boolean bestseller or legacy tag
-      if (Boolean(data.bestseller) || hasBestsellerTag) {
-        badges.push(
-          h("span", { className: "stock-badge bestseller-badge", key: "bestseller" }, "Bestseller")
-        );
       }
 
       // 8. Action Button
@@ -1054,7 +1132,7 @@
         buttonText
       );
 
-      // 9. Ingredients (Sanitized children, bounds capped)
+      // 9. Ingredients (Sanitized children, bounds capped, includes ingredientsNote)
       var ingredientsEl = null;
       if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
         var ingredientItems = data.ingredients
@@ -1066,6 +1144,7 @@
             return h("li", { key: idx }, String(item));
           });
         if (ingredientItems.length > 0) {
+          var ingredientsNoteText = safeString(data.ingredientsNote);
           ingredientsEl = h(
             "details",
             { className: "card-ingredients" },
@@ -1079,14 +1158,27 @@
                   : "Ingredients"
               )
             ),
-            h("ul", null, ingredientItems)
+            h("ul", null, ingredientItems),
+            ingredientsNoteText
+              ? h("p", { className: "ingredients-note" }, ingredientsNoteText)
+              : null
           );
         }
       }
 
-      // 10. Title & Blurb (Type guarded to avoid React child object errors)
+      // 10. Title, Blurb, Image Alt & Draft Banner (Type guarded to avoid React child object errors)
       var nameText = safeString(data.name, "Untitled Product");
       var blurbText = safeString(data.blurb, "No description provided yet.");
+      var imageAltText = safeString(data.imageAlt, nameText);
+      var isDraft = data.draft === true;
+      var draftBannerEl = isDraft
+        ? h(
+            "div",
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
+            h("strong", null, "Draft — "),
+            "Hidden from the live store, search, feeds, sitemap, and gift sets until Save as draft is turned off."
+          )
+        : null;
 
       // 11. Collapsible PDP Details Preview
       var pdpDetailsEl = renderPdpDetailsSection(data);
@@ -1101,6 +1193,7 @@
         h(
           "div",
           { className: "cms-preview-card-wrap" },
+          draftBannerEl,
           h(
             "article",
             { className: "card" },
@@ -1109,9 +1202,10 @@
               { className: "card-media" },
               h("img", {
                 src: currentImage,
-                alt: nameText,
+                alt: imageAltText,
                 loading: "lazy"
               }),
+              cardFlagEl,
               galleryDots
             ),
             h(
@@ -1135,12 +1229,16 @@
               ratingEl,
               h("p", null, blurbText),
               ingredientsEl,
-              badges.length > 0 ? h("div", { className: "card-badges-row" }, badges) : null,
               h(
                 "div",
                 { className: "card-foot" },
                 variantPicker,
-                h("div", { className: "card-foot-row" }, priceEl, actionButton)
+                h(
+                  "div",
+                  { className: "card-foot-row" },
+                  h("div", { className: "card-price-block" }, priceEl, priceBadgeEl),
+                  actionButton
+                )
               )
             )
           ),
@@ -1429,9 +1527,125 @@
   // 3. StoreConfigPreview (assets/data/catalog-config.json)
   // =========================================================================
 
+  function renderFaqAnswerInline(rawAnswer, keyPrefix) {
+    var text = safeString(rawAnswer, "");
+    if (!text) return "";
+
+    if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
+      var parsed = sharedMarkdown.parseMarkdown(text);
+      var out = [];
+      var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
+      for (var i = 0; i < limit; i++) {
+        var block = parsed[i];
+        if (!block || typeof block !== "object") continue;
+        if (Array.isArray(block.children)) {
+          if (out.length > 0) out.push(" ");
+          out = out.concat(renderInlineTokensToVdom(block.children, keyPrefix + "-" + i));
+        } else if (Array.isArray(block.items)) {
+          for (var j = 0; j < block.items.length; j++) {
+            if (out.length > 0) out.push(" ");
+            out = out.concat(
+              renderInlineTokensToVdom(block.items[j], keyPrefix + "-" + i + "-" + j)
+            );
+          }
+        }
+      }
+      return out.length > 0 ? out : text;
+    }
+
+    var linkRe = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    var nodes = [];
+    var lastIndex = 0;
+    var match;
+    var linkIdx = 0;
+    while ((match = linkRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(text.slice(lastIndex, match.index));
+      }
+      var label = match[1];
+      var safeHref = sanitizeLinkUrl(match[2]);
+      if (safeHref) {
+        nodes.push(
+          h(
+            "a",
+            {
+              key: keyPrefix + "-fb-" + linkIdx,
+              href: safeHref,
+              onClick: preventLinkClick
+            },
+            label
+          )
+        );
+      } else {
+        nodes.push(label);
+      }
+      linkIdx += 1;
+      lastIndex = linkRe.lastIndex;
+    }
+    if (lastIndex < text.length) {
+      nodes.push(text.slice(lastIndex));
+    }
+    return nodes.length > 0 ? nodes : text;
+  }
+
+  function computeBundlePreviewPrice(bundle) {
+    if (!bundle || typeof bundle !== "object") return null;
+
+    var rawPrice = bundle.price;
+    var hasExplicitPrice =
+      rawPrice !== null &&
+      rawPrice !== undefined &&
+      !(typeof rawPrice === "string" && !rawPrice.trim());
+
+    if (hasExplicitPrice) {
+      var explicitNum = Number(rawPrice);
+      if (isFinite(explicitNum) && explicitNum > 0) {
+        return Math.round(explicitNum * 100) / 100;
+      }
+    }
+
+    if (!Array.isArray(bundle.productIds) || bundle.productIds.length === 0) {
+      return null;
+    }
+
+    var baseSum = 0;
+    for (var i = 0; i < bundle.productIds.length; i++) {
+      var prod = resolveProductById(bundle.productIds[i]);
+      if (!prod) return null;
+      var origPrice = Number(prod.originalPrice);
+      var compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
+      if (!isFinite(compPrice) || compPrice <= 0) return null;
+      baseSum += compPrice;
+    }
+
+    var rawDisc = Number(bundle.discountPercent);
+    var discountPercent = isFinite(rawDisc) ? Math.max(0, Math.min(99, rawDisc)) : 0;
+
+    var computed;
+    if (sharedUtils && typeof sharedUtils.bundlePriceFor === "function") {
+      computed = sharedUtils.bundlePriceFor(
+        { price: null, discountPercent: discountPercent },
+        baseSum,
+        0
+      );
+    } else {
+      computed = Math.round(baseSum * (1 - discountPercent / 100) * 100) / 100;
+    }
+
+    return isFinite(computed) && computed > 0 ? computed : null;
+  }
+
   var StoreConfigPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark" };
+      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+    },
+
+    componentDidMount: function () {
+      subscribeCatalog(this);
+    },
+
+    componentWillUnmount: function () {
+      unsubscribeCatalog(this);
     },
 
     render: function () {
@@ -1445,8 +1659,17 @@
       var shopName = safeString(shop.name, "Y'allternative Living");
       var shopRating = clampRating(shop.rating);
       var reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
-      var freeShip = Number(shop.freeShippingThreshold);
-      var freeShipLabel = isFinite(freeShip) && freeShip > 0 ? "$" + freeShip.toFixed(0) : "$40";
+      var rawFreeShip = shop.freeShippingThreshold;
+      var isFreeShipBlank =
+        rawFreeShip === null ||
+        rawFreeShip === undefined ||
+        (typeof rawFreeShip === "string" && !rawFreeShip.trim());
+      var parsedFreeShip = isFreeShipBlank ? 40 : Number(rawFreeShip);
+      var freeShipAmount = isFinite(parsedFreeShip) ? Math.max(0, parsedFreeShip) : 40;
+      var freeShipDisabled = freeShipAmount === 0;
+      var freeShipPillText = freeShipDisabled
+        ? "Free Shipping: Off"
+        : "Free Shipping at $" + freeShipAmount.toFixed(0);
 
       var milestones = Array.isArray(shop.shippingMilestones)
         ? shop.shippingMilestones
@@ -1534,7 +1757,11 @@
                   reviewCount +
                   " reviews)"
               ),
-              h("span", { className: "cms-stat-pill" }, "Free Shipping at " + freeShipLabel),
+              h(
+                "span",
+                { className: "cms-stat-pill" + (freeShipDisabled ? " is-muted" : "") },
+                freeShipPillText
+              ),
               customBox
                 ? h(
                     "span",
@@ -1602,15 +1829,36 @@
                     { className: "cms-chip-list" },
                     volumePricing.map(function (v, idx) {
                       var enabled = v.enabled !== false;
+                      var dealName = safeString(v.name, "Multi-Buy");
+                      var dealLabel = safeString(v.label, "");
+                      var catLabel = resolveCategoryLabel(v.category);
+                      var variant = safeString(v.qualifyingVariant, "");
+                      var minQty = parseInt(v.minQuantity, 10);
+                      var minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
+                      var unitPriceNum = Number(v.unitPrice);
+                      var unitPriceStr =
+                        isFinite(unitPriceNum) && unitPriceNum > 0
+                          ? "$" + unitPriceNum.toFixed(2)
+                          : "";
+                      var detailParts = [catLabel];
+                      if (variant) detailParts.push(variant);
+                      if (minQtyStr && unitPriceStr) {
+                        detailParts.push(minQtyStr + " @ " + unitPriceStr + " ea");
+                      } else if (minQtyStr) {
+                        detailParts.push("Min " + minQtyStr);
+                      } else if (unitPriceStr) {
+                        detailParts.push(unitPriceStr + " ea");
+                      }
                       return h(
                         "span",
                         {
                           className: "cms-stat-pill" + (enabled ? "" : " is-muted"),
                           key: idx
                         },
-                        safeString(v.name, "Multi-Buy") +
-                          ": " +
-                          safeString(v.label, "") +
+                        dealName +
+                          (dealLabel ? ": " + dealLabel : "") +
+                          " · " +
+                          detailParts.join(" · ") +
                           (enabled ? "" : " (Paused)")
                       );
                     })
@@ -1669,8 +1917,9 @@
                   "div",
                   { className: "cms-card-grid" },
                   bundles.map(function (b, idx) {
-                    var priceNum = Number(b.price);
-                    var priceStr = isFinite(priceNum) && priceNum >= 0 ? "$" + priceNum.toFixed(2) : "";
+                    var computedPrice = computeBundlePreviewPrice(b);
+                    var priceStr =
+                      computedPrice !== null ? "$" + computedPrice.toFixed(2) : "";
                     var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
                     return h(
                       "div",
@@ -1714,7 +1963,7 @@
                       "details",
                       { className: "cms-faq-item", key: idx },
                       h("summary", null, safeString(item.question, "Untitled Question")),
-                      h("p", null, safeString(item.answer, ""))
+                      h("p", null, renderFaqAnswerInline(item.answer, "faq-" + idx))
                     );
                   })
                 )
@@ -2190,7 +2439,7 @@
         { key: "enableRestockAlerts", label: "Launch Alerts", defaultOn: true },
         { key: "showLiveStock", label: "Live Stock Counts", defaultOn: true },
         { key: "enableSquareSync", label: "Square Stock Sync", defaultOn: true },
-        { key: "enableLoyaltyPoints", label: "Loyalty Points", defaultOn: false },
+        { key: "enableLoyaltyPoints", label: "Loyalty Points", defaultOn: true },
         { key: "enableOrderStatusLookup", label: "Order Lookup", defaultOn: true },
         { key: "enableOrderHistory", label: "Your Orders Page", defaultOn: true },
         { key: "enablePromoCodes", label: "Promo Codes", defaultOn: true }
@@ -2221,6 +2470,24 @@
     }
   ];
 
+  var SITE_AUTOMATION_EMAILS = [
+    { key: "orderConfirmationIntro", label: "Order confirmation email" },
+    { key: "shipNoticeIntro", label: "Shipping & tracking email" },
+    { key: "usageGuideIntro", label: "Post-delivery 'how to use it' email" },
+    { key: "reviewRequestIntro", label: "Review request email" },
+    { key: "replenishmentEmailIntro", label: "Replenishment reminder email" },
+    { key: "restockEmailIntro", label: "Back-in-stock alert email" },
+    { key: "marketReminderIntro", label: "Day-before market reminder email" },
+    { key: "sizeConfirmationIntro", label: "Bundle / gift-set size check email" },
+    { key: "recoveryEmailIntro", label: "Abandoned cart reminder email" },
+    { key: "birthdayEmailIntro", label: "Birthday club email" },
+    {
+      key: "giftCardRecipientNote",
+      label: "Gift card delivery email — extra note from the shop"
+    },
+    { key: "orderLinkIntro", label: "Order history login link email" }
+  ];
+
   function safeObj(val) {
     return val && typeof val === "object" && !Array.isArray(val) ? val : {};
   }
@@ -2234,6 +2501,7 @@
     var seasonal = safeObj(site.seasonalNotice);
     var ritual = safeObj(site.ritualDefaults);
     var social = safeObj(site.social);
+    var automations = safeObj(site.automations);
     var socialKeys = Object.keys(social)
       .filter(function (k) {
         return typeof social[k] === "string" && social[k].trim();
@@ -2353,6 +2621,33 @@
                   );
                 })
               )
+            );
+          })
+        )
+      ),
+      h(
+        "section",
+        { className: "cms-section-card", "data-content-card": "automations" },
+        h("div", { className: "cms-section-eyebrow" }, "Automated Email Messages"),
+        h("h3", { className: "cms-section-subtitle" }, "Customer Email Openings"),
+        h(
+          "div",
+          { className: "cms-card-grid" },
+          SITE_AUTOMATION_EMAILS.map(function (item) {
+            var copy = safeString(automations[item.key]);
+            var isCustom = copy.length > 0;
+            return h(
+              "div",
+              {
+                className: "cms-mini-card",
+                key: item.key,
+                "data-automation-key": item.key,
+                "data-automation-custom": isCustom ? "true" : "false"
+              },
+              h("strong", null, item.label),
+              isCustom
+                ? h("p", { className: "cms-mini-card-copy" }, copy)
+                : h("p", { className: "cms-muted-note" }, "Using built-in default wording.")
             );
           })
         )
@@ -3132,22 +3427,115 @@
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
                     var handle = safeString(post.handle, safeString(post.author, "@yallternativeliving"));
-                    var prodName = safeString(post.productName, safeString(post.productId));
+                    var prodId = safeString(post.productId, "");
+                    var prodDisplayName = safeString(post.productName, "");
+                    var prodName = prodDisplayName || prodId;
+                    var rawUrl = safeString(post.url, "");
+                    var postLink =
+                      sharedUtils && typeof sharedUtils.instagramPermalink === "function"
+                        ? sharedUtils.instagramPermalink(rawUrl)
+                        : "";
+                    var hasInvalidUrl = Boolean(rawUrl && !postLink);
+                    var isReel = Boolean(
+                      post.isReel || post.mediaType === "VIDEO" || (postLink && /\/reel\//i.test(postLink))
+                    );
+                    var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
+                    var badgeNode = postLink
+                      ? h(
+                          "div",
+                          {
+                            className: "cms-social-badge",
+                            "data-badge-type": isReel ? "reel" : "instagram"
+                          },
+                          isReel
+                            ? h(
+                                "svg",
+                                {
+                                  className: "cms-social-badge-icon",
+                                  "aria-hidden": "true",
+                                  width: "12",
+                                  height: "12",
+                                  viewBox: "0 0 24 24",
+                                  fill: "currentColor",
+                                  stroke: "none"
+                                },
+                                h("polygon", { points: "6 3 20 12 6 21 6 3" })
+                              )
+                            : h(
+                                "svg",
+                                {
+                                  className: "cms-social-badge-icon",
+                                  "aria-hidden": "true",
+                                  width: "14",
+                                  height: "14",
+                                  viewBox: "0 0 24 24",
+                                  fill: "none",
+                                  stroke: "currentColor",
+                                  strokeWidth: "2",
+                                  strokeLinecap: "round",
+                                  strokeLinejoin: "round"
+                                },
+                                h("rect", { x: "3", y: "3", width: "18", height: "18", rx: "5" }),
+                                h("circle", { cx: "12", cy: "12", r: "4" }),
+                                h("circle", { cx: "17.2", cy: "6.8", r: "1" })
+                              ),
+                          h("span", null, badgeLabel)
+                        )
+                      : null;
+
+                    var actionLinkNode = null;
+                    if (postLink) {
+                      actionLinkNode = h(
+                        "a",
+                        {
+                          className: "cms-social-link cms-social-post-link",
+                          href: postLink,
+                          onClick: preventLinkClick
+                        },
+                        "View Post \u2197"
+                      );
+                    } else if (prodId && prodDisplayName) {
+                      actionLinkNode = h(
+                        "a",
+                        {
+                          className: "cms-social-link cms-social-product-link",
+                          href: "shop.html#" + encodeURIComponent(prodId),
+                          onClick: preventLinkClick
+                        },
+                        "Shop " + prodDisplayName + " \u2192"
+                      );
+                    }
+
+                    var invalidUrlNotice = hasInvalidUrl
+                      ? h(
+                          "div",
+                          { className: "cms-social-url-warning", role: "alert" },
+                          "Invalid Instagram link: storefront hides the badge and View Post link. Use an https://instagram.com /p/, /reel/, or /tv/ URL, or leave blank."
+                        )
+                      : null;
+
                     return h(
                       "article",
                       { className: "cms-social-card", key: idx },
-                      h("img", {
-                        className: "cms-social-img",
-                        src: imgUrl,
-                        alt: prodName || handle,
-                        loading: "lazy"
-                      }),
+                      h(
+                        "div",
+                        { className: "cms-social-media" },
+                        h("img", {
+                          className: "cms-social-img",
+                          src: imgUrl,
+                          alt: prodName || handle,
+                          loading: "lazy"
+                        }),
+                        badgeNode
+                      ),
                       h(
                         "div",
                         { className: "cms-social-body" },
                         h("div", { className: "cms-social-handle" }, handle),
                         caption ? h("p", { className: "cms-mini-card-copy" }, caption) : null,
-                        prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null
+                        prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null,
+                        invalidUrlNotice,
+                        actionLinkNode
                       )
                     );
                   })

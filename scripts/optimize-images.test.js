@@ -10,6 +10,7 @@ const Module = require("module");
 const originalRequire = Module.prototype.require;
 
 let mockedTasks = [];
+let writeMockFiles = false;
 
 Module.prototype.require = function (moduleName) {
   if (moduleName === "sharp") {
@@ -26,6 +27,9 @@ Module.prototype.require = function (moduleName) {
         avif: () => instance,
         toFile: async (outPath) => {
           mockedTasks.push({ srcPath, outPath, width: currentWidth });
+          if (writeMockFiles) {
+            fs.writeFileSync(outPath, "mock-variant-bytes");
+          }
           return { size: 5000 };
         }
       };
@@ -355,7 +359,7 @@ async function runTests() {
     "missing sharp degrades gracefully (exit 0) when NETLIFY=true"
   );
 
-  /* 9. Verify .github/workflows/cms-publish.yml runs incremental optimize-images.js */
+  /* 9. Verify .github/workflows/cms-publish.yml and shared cms-compile.js run incremental optimize-images.js */
   const cmsWorkflow = fs.readFileSync(
     path.join(rootDir, ".github", "workflows", "cms-publish.yml"),
     "utf8"
@@ -364,9 +368,10 @@ async function runTests() {
     .split("\n")
     .filter((line) => !/^\s*#/.test(line))
     .join("\n");
+  const cmsCompileSrc = fs.readFileSync(path.join(rootDir, "scripts", "cms-compile.js"), "utf8");
   check(
-    !cmsWorkflowCode.includes("optimize-images.js --check"),
-    "cms-publish.yml must not pass --check to optimize-images.js"
+    !cmsWorkflowCode.includes("optimize-images.js --check") && !cmsCompileSrc.includes("--check"),
+    "cms-publish.yml and cms-compile.js must not pass --check to optimize-images.js"
   );
   check(
     /run_content_qa\(\)\s*\{[\s\S]*?node scripts\/optimize-images\.js &&\s*\n[\s\S]*?node scripts\/build-site-data\.js &&\s*\n[\s\S]*?node scripts\/qa-check\.js/.test(
@@ -375,16 +380,302 @@ async function runTests() {
     "cms-publish.yml run_content_qa must run incremental optimize-images.js before build-site-data.js and qa-check.js"
   );
   check(
-    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/optimize-images\.js[\s\S]*?node scripts\/build-site-data\.js[\s\S]*?git add -A[\s\S]*?git commit/.test(
+    /Compile Data & Run Sanity Gates[\s\S]*?node scripts\/cms-compile\.js --base-head "\$BASE_HEAD"/.test(
       cmsWorkflowCode
-    ),
-    "cms-publish.yml compile step must run incremental optimize-images.js before build-site-data.js and git add -A && git commit"
+    ) &&
+      /scripts\/optimize-images\.js[\s\S]*?scripts\/build-site-data\.js[\s\S]*?"add", "-A"[\s\S]*?"commit"/.test(
+        cmsCompileSrc
+      ),
+    "cms-publish.yml compile step must invoke shared scripts/cms-compile.js which runs incremental optimize-images.js before build-site-data.js and git add -A && git commit"
   );
   check(
     /clean_working_tree\(\)\s*\{[\s\S]*?git checkout -q -- \.[\s\S]*?git clean -q -fd/.test(
       cmsWorkflowCode
     ),
     "cms-publish.yml must preserve clean_working_tree (git checkout -q -- . and git clean -q -fd)"
+  );
+
+  /* 10. Pruning deleted sources, orphaned variants, collision cleanup, targeted runs, and --check */
+  const makeTempWorkspace = () => {
+    const wsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "yl-opt-prune-"));
+    const wsImg = path.join(wsRoot, "assets", "img");
+    const wsOpt = path.join(wsRoot, "assets", "img-optimized");
+    const wsManifest = path.join(wsRoot, "assets", "js", "image-manifest.js");
+    fs.mkdirSync(wsImg, { recursive: true });
+    fs.mkdirSync(wsOpt, { recursive: true });
+    fs.mkdirSync(path.dirname(wsManifest), { recursive: true });
+    return { wsRoot, wsImg, wsOpt, wsManifest };
+  };
+
+  writeMockFiles = true;
+  try {
+    /* 10a. Standalone .webp deletion prunes manifest key and variants while skipping unchanged photos */
+    {
+      const { wsRoot, wsImg, wsOpt, wsManifest } = makeTempWorkspace();
+      try {
+        fs.writeFileSync(path.join(wsImg, "keep-photo.jpg"), "fake-jpg-source");
+        fs.writeFileSync(path.join(wsImg, "cms-upload.webp"), "fake-webp-source");
+
+        mockedTasks = [];
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        let manifest = optimizeScript.loadExistingManifest(wsManifest);
+        check(
+          Boolean(manifest["assets/img/keep-photo.jpg"]) &&
+            Boolean(manifest["assets/img/cms-upload.webp"]),
+          "initial full run populates both .jpg and standalone .webp keys in manifest"
+        );
+        check(
+          fs.existsSync(path.join(wsOpt, "cms-upload-480.webp")) &&
+            fs.existsSync(path.join(wsOpt, "cms-upload.avif")),
+          "initial full run writes standalone .webp variants into assets/img-optimized/"
+        );
+
+        // Delete standalone .webp source (simulating CMS media deletion)
+        fs.unlinkSync(path.join(wsImg, "cms-upload.webp"));
+
+        let checkCaughtStaleWebp = false;
+        try {
+          await optimizeScript.run({ rootDir: wsRoot, argv: ["--check"] });
+        } catch (e) {
+          checkCaughtStaleWebp = /stale manifest key.*assets\/img\/cms-upload\.webp/i.test(
+            e.message
+          );
+        }
+        check(
+          checkCaughtStaleWebp,
+          "--check fails when manifest has a stale standalone .webp key missing from assets/img/"
+        );
+
+        mockedTasks = [];
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        manifest = optimizeScript.loadExistingManifest(wsManifest);
+        const optFilesAfter = fs.readdirSync(wsOpt).sort();
+        const rawManifest = fs.readFileSync(wsManifest, "utf8");
+        check(
+          !manifest["assets/img/cms-upload.webp"] && Boolean(manifest["assets/img/keep-photo.jpg"]),
+          "standalone .webp deletion removes its key from image-manifest.js and keeps live keys"
+        );
+        check(
+          mockedTasks.length === 0,
+          "deleting a standalone .webp does not re-encode unchanged photos (incremental skip preserved)"
+        );
+        check(
+          !optFilesAfter.some((f) => f.startsWith("cms-upload")),
+          "standalone .webp deletion deletes all its variants from assets/img-optimized/"
+        );
+        check(
+          optFilesAfter.includes("keep-photo.avif") &&
+            optFilesAfter.includes("keep-photo.webp") &&
+            fs.existsSync(path.join(wsImg, "keep-photo.jpg")),
+          "standalone .webp deletion preserves unrelated variants and never deletes sources in assets/img/"
+        );
+        check(
+          rawManifest.includes("width: 1200") && !rawManifest.includes('"width":'),
+          "persisted manifest after pruning remains Prettier-formatted"
+        );
+
+        let checkPassedAfterPrune = true;
+        try {
+          await optimizeScript.run({ rootDir: wsRoot, argv: ["--check"] });
+        } catch (e) {
+          checkPassedAfterPrune = false;
+        }
+        check(checkPassedAfterPrune, "--check passes after standalone .webp deletion is pruned");
+      } finally {
+        fs.rmSync(wsRoot, { recursive: true, force: true });
+      }
+    }
+
+    /* 10b. Legacy .jpg and .png deletion prunes keys and all matching .avif/.webp variants */
+    {
+      const { wsRoot, wsImg, wsOpt, wsManifest } = makeTempWorkspace();
+      try {
+        fs.writeFileSync(path.join(wsImg, "legacy.jpg"), "fake-jpg");
+        fs.writeFileSync(path.join(wsImg, "badge.png"), "fake-png");
+        fs.writeFileSync(path.join(wsImg, "survivor.jpg"), "fake-survivor");
+        fs.writeFileSync(path.join(wsOpt, ".gitkeep"), "");
+
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        fs.unlinkSync(path.join(wsImg, "legacy.jpg"));
+        fs.unlinkSync(path.join(wsImg, "badge.png"));
+
+        mockedTasks = [];
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        const manifest = optimizeScript.loadExistingManifest(wsManifest);
+        const optFiles = fs.readdirSync(wsOpt).sort();
+        check(
+          !manifest["assets/img/legacy.jpg"] &&
+            !manifest["assets/img/badge.png"] &&
+            Boolean(manifest["assets/img/survivor.jpg"]),
+          "legacy .jpg and .png deletions remove both keys from image-manifest.js"
+        );
+        check(
+          !optFiles.some((f) => f.startsWith("legacy") || f.startsWith("badge")) &&
+            optFiles.includes("survivor.avif") &&
+            optFiles.includes("survivor.webp") &&
+            optFiles.includes(".gitkeep"),
+          "legacy .jpg and .png deletions remove matching .avif/.webp variants and keep non-variant files"
+        );
+      } finally {
+        fs.rmSync(wsRoot, { recursive: true, force: true });
+      }
+    }
+
+    /* 10c. Collision-prefix cleanup & zero remaining sources */
+    {
+      const { wsRoot, wsImg, wsOpt, wsManifest } = makeTempWorkspace();
+      try {
+        fs.writeFileSync(path.join(wsImg, "shea-butter.jpg"), "fake-jpg");
+        fs.writeFileSync(path.join(wsImg, "shea-butter.webp"), "fake-webp");
+
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        const beforeOpt = fs.readdirSync(wsOpt);
+        check(
+          beforeOpt.includes("shea-butter-jpg.avif") && beforeOpt.includes("shea-butter-webp.avif"),
+          "colliding shea-butter.jpg + shea-butter.webp initially emit prefixed variants"
+        );
+
+        // Delete the colliding .webp file while keeping shea-butter.jpg
+        fs.unlinkSync(path.join(wsImg, "shea-butter.webp"));
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        const manifest = optimizeScript.loadExistingManifest(wsManifest);
+        const afterOpt = fs.readdirSync(wsOpt).sort();
+        const referenced = optimizeScript.collectReferencedVariants(manifest);
+
+        check(
+          !manifest["assets/img/shea-butter.webp"] &&
+            Boolean(manifest["assets/img/shea-butter.jpg"]),
+          "deleting shea-butter.webp removes its key while keeping shea-butter.jpg"
+        );
+        check(
+          optimizeScript.variantPrefixMatches(
+            manifest["assets/img/shea-butter.jpg"],
+            "shea-butter"
+          ),
+          "surviving shea-butter.jpg is re-encoded under its non-colliding shea-butter prefix"
+        );
+        check(
+          !afterOpt.some(
+            (f) => f.startsWith("shea-butter-jpg") || f.startsWith("shea-butter-webp")
+          ),
+          "old shea-butter-jpg and shea-butter-webp variants are removed from assets/img-optimized/"
+        );
+        check(
+          afterOpt.length > 0 && afterOpt.every((f) => referenced.has(f)),
+          "after collision cleanup, only variants referenced by the updated manifest remain on disk"
+        );
+
+        // Delete the final remaining source photo -> zero sources remain
+        fs.unlinkSync(path.join(wsImg, "shea-butter.jpg"));
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        const emptyAfterAllDeleted = optimizeScript.loadExistingManifest(wsManifest);
+        const optAfterAllDeleted = fs.readdirSync(wsOpt).filter((f) => /\.(avif|webp)$/i.test(f));
+        check(
+          Object.keys(emptyAfterAllDeleted).length === 0 && optAfterAllDeleted.length === 0,
+          "deleting the last source photo persists an empty manifest and deletes all remaining variants"
+        );
+      } finally {
+        fs.rmSync(wsRoot, { recursive: true, force: true });
+      }
+    }
+
+    /* 10d. Targeted subset run skips global manifest and variant pruning */
+    {
+      const { wsRoot, wsImg, wsOpt, wsManifest } = makeTempWorkspace();
+      try {
+        fs.writeFileSync(path.join(wsImg, "tank-top.jpg"), "fake-tank-top");
+        fs.writeFileSync(path.join(wsImg, "other-photo.jpg"), "fake-other");
+
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        // Delete other-photo.jpg and add an unrelated orphan file, then run targeted subset on tank-top
+        fs.unlinkSync(path.join(wsImg, "other-photo.jpg"));
+        fs.writeFileSync(path.join(wsOpt, "stray-orphan-480.avif"), "orphan");
+        fs.writeFileSync(path.join(wsImg, "tank-top.jpg"), "fake-tank-top-updated-bytes");
+
+        mockedTasks = [];
+        await optimizeScript.run({ rootDir: wsRoot, argv: ["tank-top"] });
+
+        const manifest = optimizeScript.loadExistingManifest(wsManifest);
+        check(
+          Boolean(manifest["assets/img/tank-top.jpg"]) &&
+            manifest["assets/img/tank-top.jpg"].size ===
+              Buffer.byteLength("fake-tank-top-updated-bytes") &&
+            mockedTasks.length > 0,
+          "targeted subset run updates the requested photo in image-manifest.js"
+        );
+        check(
+          Boolean(manifest["assets/img/other-photo.jpg"]),
+          "targeted subset run preserves unrelated manifest keys without global pruning"
+        );
+        check(
+          fs.existsSync(path.join(wsOpt, "other-photo.avif")) &&
+            fs.existsSync(path.join(wsOpt, "stray-orphan-480.avif")),
+          "targeted subset run does not delete unrelated or orphaned variants in assets/img-optimized/"
+        );
+      } finally {
+        fs.rmSync(wsRoot, { recursive: true, force: true });
+      }
+    }
+
+    /* 10e. --check detects orphaned variants in assets/img-optimized/ even when manifest keys match */
+    {
+      const { wsRoot, wsImg, wsOpt } = makeTempWorkspace();
+      try {
+        fs.writeFileSync(path.join(wsImg, "clean.jpg"), "fake-clean");
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+
+        // Add an unreferenced variant file in assets/img-optimized/
+        fs.writeFileSync(path.join(wsOpt, "ghost-480.webp"), "orphan");
+
+        let checkCaughtOrphan = false;
+        try {
+          await optimizeScript.run({ rootDir: wsRoot, argv: ["--check"] });
+        } catch (e) {
+          checkCaughtOrphan = /unreferenced variant file.*ghost-480\.webp/i.test(e.message);
+        }
+        check(
+          checkCaughtOrphan,
+          "--check fails when assets/img-optimized/ contains an unreferenced variant file"
+        );
+
+        // Full run cleans up the orphan even when no sources changed and no keys were pruned
+        await optimizeScript.run({ rootDir: wsRoot, argv: [] });
+        check(
+          !fs.existsSync(path.join(wsOpt, "ghost-480.webp")),
+          "full run removes stray unreferenced variant files from assets/img-optimized/"
+        );
+
+        let checkPassedClean = true;
+        try {
+          await optimizeScript.run({ rootDir: wsRoot, argv: ["--check"] });
+        } catch (e) {
+          checkPassedClean = false;
+        }
+        check(checkPassedClean, "--check passes once orphaned variants are cleaned up");
+      } finally {
+        fs.rmSync(wsRoot, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    writeMockFiles = false;
+  }
+
+  /* 10f. CLI --check against live repository exits 0 when synchronized */
+  const cliCheckRes = spawnSync(process.execPath, ["scripts/optimize-images.js", "--check"], {
+    cwd: rootDir,
+    encoding: "utf8"
+  });
+  check(
+    cliCheckRes.status === 0 && /--check passed/.test(cliCheckRes.stdout),
+    "CLI `node scripts/optimize-images.js --check` exits 0 on synchronized repository"
   );
 
   console.log(`\noptimize-images.test.js: ${passed} passed, ${failed} failed`);

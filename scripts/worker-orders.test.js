@@ -1177,11 +1177,12 @@ async function testList() {
       "claimToken",
       "claimTokenExpiresAt",
       "claims",
+      "giftCardDeliveries",
       "loyalty",
       "orders",
       "sessionToken"
     ],
-    "the body holds orders, loyalty, claims, changeRequests, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, loyalty, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1207,6 +1208,7 @@ async function testList() {
       "claims",
       "currency",
       "delivery",
+      "giftCardDeliveries",
       "items",
       "placedAt",
       "sessionId",
@@ -1214,7 +1216,7 @@ async function testList() {
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -1268,8 +1270,16 @@ async function testList() {
     const firstBody = await firstBearer.json();
     eq(
       Object.keys(firstBody).sort(),
-      ["changeRequests", "claimToken", "claimTokenExpiresAt", "claims", "loyalty", "orders"],
-      "Bearer replay returns orders, loyalty, claims, changeRequests, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      [
+        "changeRequests",
+        "claimToken",
+        "claimTokenExpiresAt",
+        "claims",
+        "giftCardDeliveries",
+        "loyalty",
+        "orders"
+      ],
+      "Bearer replay returns orders, loyalty, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),

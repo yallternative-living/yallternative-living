@@ -191,7 +191,14 @@ async function run() {
     await page.visit("/products/backroad-soak.html");
     const before = await ritual(page, "#pdpRitualSection");
     check("subject: it opens at the base price", before.first === "$" + scrub.price, before);
-    await page.select(".pdp-sticky-variant-select", bigger.label);
+    await page.evaluate((label) => {
+      const trigger = document.getElementById("pdpStickyVariantTrigger");
+      if (trigger) trigger.click();
+      const radio = Array.from(
+        document.querySelectorAll('#pdpStickyVariantSheet input[type="radio"]')
+      ).find((r) => r.value === label);
+      if (radio) radio.click();
+    }, bigger.label);
     const after = await ritual(page, "#pdpRitualSection");
     check("the sticky bar's size reprices this item", after.first === want, after);
     const money = (t) => Number(t.replace("$", ""));

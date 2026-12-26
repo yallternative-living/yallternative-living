@@ -1797,6 +1797,11 @@
       "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose one of our upcoming markets. Shipping drops to nothing, we skip the address form, and your order will be waiting at the booth. The list comes straight from our [events page](events.html), so if a market isn't on it yet, we can't do pickup there."
     },
     {
+      "category": "Payments & Gift Cards",
+      "question": "How do Alt-Points rewards work?",
+      "answer": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on [Your Orders](orders.html) with a one-time email link."
+    },
+    {
       "category": "Shipping & Markets",
       "question": "Where can I meet you in person?",
       "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out our [events page](events.html) or follow our socials so you know exactly where and when we'll be set up next."

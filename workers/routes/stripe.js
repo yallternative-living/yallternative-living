@@ -89,6 +89,19 @@ export async function deleteCoupon(env, couponId) {
 }
 
 /**
+ * Deactivates an exhausted Stripe Promotion Code (e.g., after a single-use code
+ * was redeemed via Express Checkout or stacked with a gift card, where Stripe
+ * never incremented `times_redeemed`).
+ */
+export async function deactivatePromotionCode(env, promoId) {
+  if (!promoId) return false;
+  const updated = await stripePost(env, `/promotion_codes/${encodeURIComponent(promoId)}`, {
+    active: "false"
+  });
+  return Boolean(updated && updated.active === false);
+}
+
+/**
  * Expire a Checkout Session that must not be paid.
  *
  * Used when the ledger refuses the hold after the session already exists: the

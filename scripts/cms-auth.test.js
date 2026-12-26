@@ -74,18 +74,67 @@ function extractScript(html) {
 }
 
 /**
- * Run the popup script against a fake browser and deliver one "authorizing:"
- * message from `openerOrigin`.
+ * Run the popup script against a fake browser environment.
  * @param {string} script
  * @param {string} openerOrigin
- * @return {{posted: !Array, beacons: !Array, fetches: !Array, closed: boolean}}
+ * @param {{opener?: string, hasRecoveryLink?: boolean}=} options
+ * @return {{
+ *   posted: !Array,
+ *   beacons: !Array,
+ *   fetches: !Array,
+ *   closed: boolean,
+ *   dom: {title: string, heading: !Object, message: !Object, recovery: (?Object)},
+ *   timers: !Array,
+ *   listeners: !Array,
+ *   deliverMessage: function(string, string, *=): void,
+ *   fireTimers: function(): void
+ * }}
  */
-function runPopup(script, openerOrigin) {
+function runPopup(script, openerOrigin, options = {}) {
+  const openerMode = options.opener || "responsive";
+  const hasRecoveryLink = options.hasRecoveryLink !== false;
   const posted = [];
   const beacons = [];
   const fetches = [];
   const listeners = [];
+  const timers = [];
+  let nextTimerId = 1;
   const state = { closed: false };
+
+  const headingEl = { id: "auth-heading", hidden: true, textContent: "" };
+  const messageEl = { id: "auth-message", hidden: false, textContent: "Completing sign-in…" };
+  const recoveryEl = hasRecoveryLink
+    ? { id: "auth-recovery", hidden: true, textContent: "Return to /admin to try again" }
+    : null;
+  const mockDocument = {
+    title: "Signing in…",
+    getElementById: (id) => {
+      if (id === "auth-heading") return headingEl;
+      if (id === "auth-message") return messageEl;
+      if (id === "auth-recovery") return recoveryEl;
+      return null;
+    }
+  };
+
+  let mockOpener = null;
+  if (openerMode === "closed") {
+    mockOpener = {
+      closed: true,
+      postMessage: (message, targetOrigin) => posted.push({ message, targetOrigin })
+    };
+  } else if (openerMode === "throws") {
+    mockOpener = {
+      closed: false,
+      postMessage: () => {
+        throw new Error("opener detached");
+      }
+    };
+  } else if (openerMode !== "null") {
+    mockOpener = {
+      closed: false,
+      postMessage: (message, targetOrigin) => posted.push({ message, targetOrigin })
+    };
+  }
 
   const sandbox = {
     console,
@@ -93,11 +142,23 @@ function runPopup(script, openerOrigin) {
     JSON,
     RegExp,
     Promise,
+    document: mockDocument,
+    setTimeout: (fn, delay) => {
+      const entry = { id: nextTimerId++, fn, delay, cleared: false, fired: false };
+      timers.push(entry);
+      return entry.id;
+    },
+    clearTimeout: (id) => {
+      const entry = timers.find((t) => t.id === id);
+      if (entry) entry.cleared = true;
+    },
     window: {
-      opener: {
-        postMessage: (message, targetOrigin) => posted.push({ message, targetOrigin })
-      },
+      opener: mockOpener,
       addEventListener: (type, fn) => listeners.push({ type, fn }),
+      removeEventListener: (type, fn) => {
+        const idx = listeners.findIndex((l) => l.type === type && l.fn === fn);
+        if (idx !== -1) listeners.splice(idx, 1);
+      },
       close: () => {
         state.closed = true;
       }
@@ -122,11 +183,48 @@ function runPopup(script, openerOrigin) {
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
 
-  const listener = listeners.find((l) => l.type === "message");
-  if (!listener) throw new Error("popup script registered no message listener");
-  listener.fn({ data: "authorizing:github", origin: openerOrigin, source: sandbox.window.opener });
+  const deliverMessage = (data, origin, source) => {
+    const active = listeners.filter((l) => l.type === "message");
+    active.forEach((l) =>
+      l.fn({ data, origin, source: source === undefined ? mockOpener : source })
+    );
+  };
 
-  return { posted, beacons, fetches, closed: state.closed };
+  const fireTimers = () => {
+    timers.slice().forEach((t) => {
+      if (!t.cleared && !t.fired) {
+        t.fired = true;
+        t.fn();
+      }
+    });
+  };
+
+  if (openerMode === "responsive") {
+    const listener = listeners.find((l) => l.type === "message");
+    if (!listener) throw new Error("popup script registered no message listener");
+    deliverMessage("authorizing:github", openerOrigin, mockOpener);
+  }
+
+  return {
+    posted,
+    beacons,
+    fetches,
+    get closed() {
+      return state.closed;
+    },
+    dom: {
+      get title() {
+        return mockDocument.title;
+      },
+      heading: headingEl,
+      message: messageEl,
+      recovery: recoveryEl
+    },
+    timers,
+    listeners,
+    deliverMessage,
+    fireTimers
+  };
 }
 
 (async () => {
@@ -692,7 +790,7 @@ function runPopup(script, openerOrigin) {
     );
   }
   {
-    // Success pages do not render an error heading or /admin recovery link.
+    // Success pages start in a pending state and keep a hidden /admin recovery link ready.
     const successRes = await workerModule.outputHTML({
       provider: "github",
       status: "success",
@@ -702,9 +800,153 @@ function runPopup(script, openerOrigin) {
     const successHtml = await successRes.text();
     const beforeScript = successHtml.split("<script>")[0];
     assert(
-      beforeScript.includes("Signed in. You can close this window.") &&
-        !beforeScript.includes("<a href="),
-      "success page keeps the concise signed-in message without a /admin link"
+      beforeScript.includes("Completing sign-in&hellip;") &&
+        !beforeScript.includes("Signed in. You can close this window."),
+      "success page initially renders a pending status instead of premature signed-in text"
+    );
+    assert(
+      beforeScript.includes('<h1 id="auth-heading" hidden></h1>') &&
+        beforeScript.includes(
+          '<p id="auth-recovery" hidden><a href="https://yallternativeliving.com/admin">Return to /admin to try again</a></p>'
+        ),
+      "success page keeps a hidden failure heading and /admin recovery link for handshake failures"
+    );
+
+    const noDomainSuccessRes = await workerModule.outputHTML({
+      provider: "github",
+      status: "success",
+      content: { provider: "github", token: "gho_test_token" },
+      allowedDomains: ""
+    });
+    const noDomainSuccessHtml = await noDomainSuccessRes.text();
+    assert(
+      !noDomainSuccessHtml.split("<script>")[0].includes("<a href="),
+      "success page omits the /admin recovery link when ALLOWED_DOMAINS is empty"
+    );
+  }
+
+  // =========================================================================
+  console.log("\n--- 9. Detached opener, handshake timeout, and DOM status updates ---");
+  // =========================================================================
+  {
+    // Trusted opener: updates DOM to signed-in confirmation, clears timeout, and closes.
+    const run = runPopup(script, "https://yallternativeliving.com");
+    eq(
+      run.dom.message.textContent,
+      "Signed in. You can close this window.",
+      "trusted handshake updates the page text to signed-in confirmation"
+    );
+    eq(run.dom.heading.hidden, true, "trusted handshake keeps the failure heading hidden");
+    eq(run.dom.recovery.hidden, true, "trusted handshake keeps the /admin recovery link hidden");
+    assert(
+      run.timers.length === 1 && run.timers[0].cleared,
+      "trusted handshake clears the handshake timeout timer"
+    );
+    eq(run.listeners.length, 0, "trusted handshake removes the message listener");
+  }
+  {
+    // Untrusted opener: revokes token and updates DOM to failure state with /admin link.
+    const run = runPopup(script, "https://evil.example");
+    eq(run.dom.heading.hidden, false, "untrusted origin reveals the failure heading");
+    assert(
+      !run.dom.message.textContent.includes("Completing sign-in") &&
+        !run.dom.message.textContent.includes("Signed in."),
+      "untrusted origin replaces pending text with a failure notice"
+    );
+    eq(run.dom.recovery.hidden, false, "untrusted origin reveals the /admin recovery link");
+    eq(run.listeners.length, 0, "untrusted origin removes the message listener");
+  }
+  {
+    // Missing window.opener (detached mobile popup): revokes immediately and shows failure UI.
+    const run = runPopup(script, "https://yallternativeliving.com", { opener: "null" });
+    eq(run.posted.length, 0, "null opener posts no messages");
+    eq(run.closed, false, "null opener does not close the window");
+    eq(run.beacons.length, 1, "null opener revokes the undelivered token immediately");
+    const payload = JSON.parse(run.beacons[0].body);
+    eq(payload.token, "gho_test_token", "null opener revokes the minted token");
+    eq(payload.reason, "missing_opener", "null opener reports missing_opener reason");
+    eq(run.dom.heading.hidden, false, "null opener reveals the failure heading");
+    assert(
+      !run.dom.message.textContent.includes("Completing sign-in") &&
+        !run.dom.message.textContent.includes("Signed in."),
+      "null opener replaces pending text with a failure notice"
+    );
+    eq(run.dom.recovery.hidden, false, "null opener reveals the /admin recovery link");
+  }
+  {
+    // Closed window.opener: treated identically to a missing opener.
+    const run = runPopup(script, "https://yallternativeliving.com", { opener: "closed" });
+    eq(run.posted.length, 0, "closed opener posts no messages");
+    eq(run.beacons.length, 1, "closed opener revokes the undelivered token immediately");
+    eq(
+      JSON.parse(run.beacons[0].body).reason,
+      "missing_opener",
+      "closed opener reports missing_opener reason"
+    );
+    eq(run.dom.recovery.hidden, false, "closed opener reveals the /admin recovery link");
+  }
+  {
+    // Unresponsive window.opener: times out after 10s, revokes token, removes listener, shows failure UI.
+    const run = runPopup(script, "https://yallternativeliving.com", { opener: "unresponsive" });
+    eq(run.posted.length, 1, "unresponsive opener still receives initial authorizing announcement");
+    eq(run.beacons.length, 0, "token is not revoked before the handshake timeout expires");
+    eq(run.dom.message.textContent, "Completing sign-in…", "page stays pending until timeout");
+    assert(
+      run.timers.length === 1 && run.timers[0].delay === 10000,
+      "callback starts a 10-second handshake timeout timer"
+    );
+
+    run.fireTimers();
+
+    eq(run.beacons.length, 1, "handshake timeout revokes the undelivered token once");
+    eq(
+      JSON.parse(run.beacons[0].body).reason,
+      "handshake_timeout",
+      "handshake timeout reports handshake_timeout reason"
+    );
+    eq(run.listeners.length, 0, "handshake timeout removes the message listener");
+    eq(run.dom.heading.hidden, false, "handshake timeout reveals the failure heading");
+    assert(
+      !run.dom.message.textContent.includes("Completing sign-in") &&
+        !run.dom.message.textContent.includes("Signed in."),
+      "handshake timeout replaces pending text with a failure notice"
+    );
+    eq(run.dom.recovery.hidden, false, "handshake timeout reveals the /admin recovery link");
+
+    // A late reply after timeout must not deliver the already-revoked token.
+    run.deliverMessage("authorizing:github", "https://yallternativeliving.com");
+    eq(
+      run.posted.filter((p) => p.message.includes("gho_test_token")).length,
+      0,
+      "late trusted reply after timeout never delivers the revoked token"
+    );
+    eq(run.closed, false, "late reply after timeout does not close the window");
+  }
+
+  // =========================================================================
+  console.log("\n--- 10. Prototype provider keys rejected cleanly ---");
+  // =========================================================================
+  {
+    const protoAuthRes = await get("https://cms-auth.example/auth?provider=constructor");
+    const protoAuthHtml = await protoAuthRes.text();
+    assert(
+      protoAuthHtml.includes('"UNSUPPORTED_PROVIDER"') &&
+        !protoAuthHtml.includes('"MISCONFIGURED"'),
+      "/auth rejects Object.prototype key provider=constructor as UNSUPPORTED_PROVIDER"
+    );
+
+    const protoRevokeRes = await worker.fetch(
+      new Request("https://cms-auth.example/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "constructor", token: "x", ticket: "y" })
+      }),
+      ENV
+    );
+    eq(
+      protoRevokeRes.status,
+      400,
+      "/revoke rejects Object.prototype key provider=constructor with 400 instead of 500"
     );
   }
 

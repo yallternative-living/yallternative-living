@@ -5398,14 +5398,15 @@ try {
       !p.comingSoon &&
       p.id !== "yallternative-gift-card"
     ) {
-      var hasVariantSelect =
-        pdpHtml.indexOf('class="pdp-sticky-variant-select variant-select"') !== -1;
+      var hasVariantTrigger =
+        pdpHtml.indexOf('class="pdp-sticky-variant-trigger"') !== -1 &&
+        pdpHtml.indexOf('id="pdpStickyVariantSheet"') !== -1;
       var hasAriaLabel = pdpHtml.indexOf('aria-label="Select variant"') !== -1;
       var hasBasePrice = pdpHtml.indexOf('data-base-price="') !== -1;
-      if (hasVariantSelect && hasAriaLabel && hasBasePrice) {
-        ok(p.id + ": PDP sticky bar includes accessible variant selector");
+      if (hasVariantTrigger && hasAriaLabel && hasBasePrice) {
+        ok(p.id + ": PDP sticky bar includes accessible variant picker trigger and sheet");
       } else {
-        fail(p.id + ": PDP sticky bar missing variant selector or attributes");
+        fail(p.id + ": PDP sticky bar missing variant picker trigger/sheet or attributes");
       }
     }
   });

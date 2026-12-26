@@ -94,13 +94,17 @@ async function run() {
       const cards = await page.evaluate(() =>
         Array.from(document.querySelectorAll(".bundle-card")).map((card) => ({
           id: card.getAttribute("data-bundle-id"),
-          selects: Array.from(card.querySelectorAll(".bundle-variant-select")).map((s) => ({
-            productId: s.getAttribute("data-product-id"),
-            options: Array.from(s.options).map((o) => ({
-              value: o.value,
-              disabled: o.disabled
+          nativeSelects: card.querySelectorAll("select").length,
+          selects: Array.from(card.querySelectorAll(".bundle-variant-field")).map((f) => ({
+            productId: f.getAttribute("data-product-id"),
+            options: Array.from(f.querySelectorAll(".bundle-variant-radio")).map((r) => ({
+              value: r.value,
+              checked: r.checked,
+              disabled: r.disabled
             })),
-            labelled: Boolean(document.querySelector('label[for="' + s.id + '"]') && s.id)
+            labelled: Boolean(
+              f.querySelector("legend") && f.querySelector("legend").textContent.trim()
+            )
           }))
         }))
       );
@@ -111,17 +115,22 @@ async function run() {
       check("the Pride Set card is on the page", Boolean(pride));
       if (pride) {
         check(
+          "Pride Set renders zero native <select> elements",
+          pride.nativeSelects === 0,
+          `selects=${pride.nativeSelects}`
+        );
+        check(
           "Pride Set renders one picker per variant-bearing member (tee size + oil scent)",
           pride.selects.length === 2,
           `got ${pride.selects.length}`
         );
         check(
-          "every picker names the product it belongs to via a real <label for>",
+          "every picker names the product it belongs to via a real <legend>",
           pride.selects.every((s) => s.labelled)
         );
         check(
-          "every picker starts on an empty placeholder, so nothing is chosen for the shopper",
-          pride.selects.every((s) => s.options[0] && s.options[0].value === "")
+          "every picker starts unselected, so nothing is chosen for the shopper",
+          pride.selects.every((s) => s.options.length > 0 && s.options.every((o) => !o.checked))
         );
       }
 
@@ -142,16 +151,21 @@ async function run() {
         await new Promise((r) => setTimeout(r, 150));
         document.querySelector('#filterRow button[data-filter="gift-sets"]').click();
         await new Promise((r) => setTimeout(r, 200));
-        const sel = document.querySelector(
-          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-select[data-product-id="unisex-tshirt"]'
+        const field = document.querySelector(
+          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-field[data-product-id="unisex-tshirt"]'
         );
-        const opt = sel ? Array.from(sel.options).find((o) => o.value === target.label) : null;
+        const opt = field
+          ? Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
+              (r) => r.value === target.label
+            )
+          : null;
+        const optLabel = opt ? opt.closest(".pdp-variant-option") : null;
         const result = {
           setup: true,
           label: target.label,
           found: Boolean(opt),
           disabled: opt ? opt.disabled : null,
-          text: opt ? opt.textContent : ""
+          text: optLabel ? optLabel.textContent : ""
         };
         // Put the catalog back so later assertions see the real shop.
         delete target.soldOut;
@@ -177,10 +191,14 @@ async function run() {
       );
 
       const restoredPicker = await page.evaluate(() => {
-        const sel = document.querySelector(
-          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-select[data-product-id="unisex-tshirt"]'
+        const field = document.querySelector(
+          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-field[data-product-id="unisex-tshirt"]'
         );
-        return sel ? Array.from(sel.options).filter((o) => o.value && !o.disabled).length : 0;
+        return field
+          ? Array.from(field.querySelectorAll(".bundle-variant-radio")).filter(
+              (r) => r.value && !r.disabled
+            ).length
+          : 0;
       });
       check(
         "the picker is back to fully selectable once the option is in stock again",
@@ -198,9 +216,10 @@ async function run() {
           cartCount: (window.YLCart && window.YLCart.count()) || 0,
           errorShown: Boolean(err && !err.hidden && err.textContent.trim()),
           errorText: err ? err.textContent.trim() : "",
-          focusedIsSelect:
+          hasMissingClass: Boolean(card.querySelector(".bundle-variant-field.is-missing")),
+          focusedIsRadio:
             document.activeElement &&
-            document.activeElement.classList.contains("bundle-variant-select")
+            document.activeElement.classList.contains("bundle-variant-radio")
         };
       });
       check("clicking Add Set with nothing chosen was handled", refusal !== null);
@@ -215,19 +234,24 @@ async function run() {
           refusal.errorShown,
           refusal.errorText
         );
-        check("…and focus moved to the outstanding picker", refusal.focusedIsSelect);
+        check("…missing picker group is highlighted with .is-missing", refusal.hasMissingClass);
+        check(
+          "…and focus moved to the first available radio in the outstanding picker",
+          refusal.focusedIsRadio
+        );
       }
 
       // Choose both, then add.
       const added = await page.evaluate(() => {
         const card = document.querySelector('.bundle-card[data-bundle-id="pride-set"]');
-        const selects = Array.from(card.querySelectorAll(".bundle-variant-select"));
+        const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
         const picks = {};
-        selects.forEach((sel) => {
-          const first = Array.from(sel.options).find((o) => o.value && !o.disabled);
-          sel.value = first.value;
-          picks[sel.getAttribute("data-product-id")] = first.value;
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        fields.forEach((field) => {
+          const first = Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
+            (r) => r.value && !r.disabled
+          );
+          first.click();
+          picks[field.getAttribute("data-product-id")] = first.value;
         });
         card.querySelector(".bundle-add-btn").click();
         const items = (window.YLCart && window.YLCart.items()) || [];
@@ -281,12 +305,13 @@ async function run() {
       // Two different size/scent combinations are two lines, not a qty of 2.
       const twoLines = await page.evaluate(() => {
         const card = document.querySelector('.bundle-card[data-bundle-id="pride-set"]');
-        const selects = Array.from(card.querySelectorAll(".bundle-variant-select"));
-        const sizeSel = selects[0];
-        const options = Array.from(sizeSel.options).filter((o) => o.value && !o.disabled);
+        const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
+        const sizeField = fields[0];
+        const options = Array.from(sizeField.querySelectorAll(".bundle-variant-radio")).filter(
+          (r) => r.value && !r.disabled
+        );
         if (options.length < 2) return { skipped: true };
-        sizeSel.value = options[1].value;
-        sizeSel.dispatchEvent(new Event("change", { bubbles: true }));
+        options[1].click();
         card.querySelector(".bundle-add-btn").click();
         const items = (window.YLCart && window.YLCart.items()) || [];
         return { count: items.length, qtys: items.map((i) => i.qty) };
@@ -543,9 +568,18 @@ async function run() {
 
       const boxed = await page.evaluate(() => {
         const ids = ["frankincense-salve", "miracle-balm", "sleep-salve"];
-        window.YLCart.addCustomBox({ productIds: ids, price: 43.18 });
-        const el = document.querySelector(".yl-cart-line-contents");
         const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const choices = {};
+        ids.forEach((id) => {
+          const p = catalog.find((x) => x.id === id);
+          const open =
+            p && p.variants && Array.isArray(p.variants.options)
+              ? p.variants.options.filter((o) => !o.soldOut)
+              : [];
+          if (open.length) choices[id] = open[0].label;
+        });
+        window.YLCart.addCustomBox({ productIds: ids, choices, price: 43.18 });
+        const el = document.querySelector(".yl-cart-line-contents");
         return {
           text: el ? el.textContent.trim() : null,
           names: ids.map((id) => {

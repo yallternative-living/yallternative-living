@@ -402,19 +402,24 @@ async function run() {
       const page = await openPage(browser, base, "/products/frankincense-salve.html", PHONE);
       const read = () =>
         page.evaluate(() => {
-          const checked = document.querySelector(".pdp-variant-group input:checked");
+          const checked = document.querySelector(".pdp-details .pdp-variant-group input:checked");
           const add = document.getElementById("pdpAddToCart");
           const barAdd = document.querySelector(".pdp-sticky-add-btn");
-          const sel = document.getElementById("pdpStickyVariantSelect");
+          const triggerVal = document.querySelector("#pdpStickyBar .pdp-sticky-variant-value");
+          const sheetChecked = document.querySelector(
+            '#pdpStickyVariantSheet input[type="radio"]:checked'
+          );
           return {
-            pills: document.querySelectorAll(".pdp-variant-group input[type='radio']").length,
-            pillHeights: [...document.querySelectorAll(".pdp-variant-option")].map((l) =>
-              Math.round(l.getBoundingClientRect().height)
+            pills: document.querySelectorAll(".pdp-details .pdp-variant-group input[type='radio']")
+              .length,
+            pillHeights: [...document.querySelectorAll(".pdp-details .pdp-variant-option")].map(
+              (l) => Math.round(l.getBoundingClientRect().height)
             ),
             checked: checked ? checked.value : null,
             price: document.querySelector(".pdp-price").innerText.trim(),
             barPrice: document.querySelector(".pdp-sticky-price").textContent.trim(),
-            barSelect: sel ? sel.value : null,
+            barSelect: triggerVal ? triggerVal.textContent.trim() : null,
+            sheetChecked: sheetChecked ? sheetChecked.value : null,
             addValue: add ? add.getAttribute("data-item-custom1-value") : null,
             barAddValue: barAdd ? barAdd.getAttribute("data-item-custom1-value") : null,
             search: window.location.search
@@ -500,8 +505,10 @@ async function run() {
         JSON.stringify({ soldOut, open })
       );
       const s = await page.evaluate(() => {
-        const radios = [...document.querySelectorAll(".pdp-variant-group input[type='radio']")];
-        const link = document.querySelector(".pdp-variant-group .pdp-size-guide-link");
+        const radios = [
+          ...document.querySelectorAll(".pdp-details .pdp-variant-group input[type='radio']")
+        ];
+        const link = document.querySelector(".pdp-details .pdp-variant-group .pdp-size-guide-link");
         const target = link ? document.querySelector(link.getAttribute("href")) : null;
         const r = link ? link.getBoundingClientRect() : null;
         return {
@@ -668,7 +675,7 @@ async function run() {
         if (!el) return null;
         const r = el.getBoundingClientRect();
         const add = el.querySelector(".pdp-sticky-add-btn");
-        const select = el.querySelector("select");
+        const select = el.querySelector("#pdpStickyVariantTrigger");
         const a = add ? add.getBoundingClientRect() : null;
         const sel = select ? select.getBoundingClientRect() : null;
         return {
@@ -710,12 +717,31 @@ async function run() {
           bar.qty === "2",
           String(bar.qty)
         );
-        /* The first open size, then the bar's own button. */
+        /* Open the sticky sheet, test Escape focus restore, then pick the first open size. */
+        const sheetEscapeOk = await page.evaluate(() => {
+          const trigger = document.getElementById("pdpStickyVariantTrigger");
+          const sheet = document.getElementById("pdpStickyVariantSheet");
+          if (!trigger || !sheet) return false;
+          trigger.click();
+          const opened = !sheet.hidden && trigger.getAttribute("aria-expanded") === "true";
+          sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          const closed =
+            sheet.hidden &&
+            trigger.getAttribute("aria-expanded") === "false" &&
+            document.activeElement === trigger;
+          return opened && closed;
+        });
+        check(
+          "sticky bar sheet opens on trigger click, dismisses on Escape, and restores focus",
+          sheetEscapeOk
+        );
         await page.evaluate(() => {
-          const select = document.getElementById("pdpStickyVariantSelect");
-          const open = Array.from(select.options).find((o) => o.value && !o.disabled);
-          select.value = open.value;
-          select.dispatchEvent(new Event("change", { bubbles: true }));
+          const trigger = document.getElementById("pdpStickyVariantTrigger");
+          if (trigger) trigger.click();
+          const open = Array.from(
+            document.querySelectorAll('#pdpStickyVariantSheet input[type="radio"]')
+          ).find((r) => r.value && r.getAttribute("data-sold-out") !== "true");
+          if (open) open.click();
         });
         await sleep(200);
         await page.evaluate(() =>

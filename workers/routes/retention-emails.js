@@ -77,6 +77,7 @@ import {
   getQueuedEmail,
   hashEmail,
   isSuppressed,
+  isValidEmailTopic,
   markEmailFailed,
   markEmailSent,
   markEmailSkipped,
@@ -84,6 +85,7 @@ import {
   rememberContact,
   reorderedProductIdsAfter,
   rescheduleQueuedEmail,
+  topicForEmailKind,
   unsubscribeId,
   unsubscribeToken
 } from "../state/retention.js";
@@ -716,11 +718,15 @@ export function loyaltyRewardEmail(code, amountCents, pointsSpent, siteOrigin, p
  *
  * @param {object} env
  * @param {object} db D1 binding
- * @param {{to: string, subject: string, html: string, text: string,
+ * @param {{to: string, topic: string, subject: string, html: string, text: string,
  *          idempotencyKey: string}} message
  * @returns {Promise<{ok: boolean, skipped?: boolean, reason?: string}>}
  */
 export async function sendMarketingEmail(env, db, message) {
+  const topic = message && message.topic;
+  if (!isValidEmailTopic(topic)) {
+    throw new TypeError(`retention: sendMarketingEmail requires a valid topic (got "${topic}").`);
+  }
   const config = retentionConfig(env);
   let to;
   try {
@@ -728,7 +734,7 @@ export async function sendMarketingEmail(env, db, message) {
   } catch {
     return { ok: false, skipped: true, reason: "invalid_address" };
   }
-  if (await isSuppressed(db, to)) {
+  if (await isSuppressed(db, to, topic)) {
     return { ok: false, skipped: true, reason: "suppressed" };
   }
   if (!config.signingSecret) {
@@ -749,12 +755,12 @@ export async function sendMarketingEmail(env, db, message) {
   const footerHtml =
     '<p class="yl-muted" style="font-size:12px;line-height:1.6;color:#5b4d3d;margin:0;">You are getting this because you ' +
     "ordered from Y&#39;allternative Living or asked us to write to you. " +
-    `<a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(unsubUrl)}">Unsubscribe with one click</a>, ` +
+    `<a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(unsubUrl)}">Manage email preferences or unsubscribe</a>, ` +
     `or email <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
     `and we will stop. ${escapeHtml(postal)}.</p>`;
   const footerText =
     "\n\n---\nYou are getting this because you ordered from Y'allternative Living or asked us to " +
-    `write to you. Unsubscribe: ${unsubUrl} (or email ${REPLY_TO}).\n${postal}.`;
+    `write to you. Manage email preferences or unsubscribe: ${unsubUrl} (or email ${REPLY_TO}).\n${postal}.`;
 
   return sendEmail(
     env,
@@ -1151,11 +1157,18 @@ export async function drainEmailQueue(env, ctx, now = Date.now(), limit = 25) {
       summary.skipped++;
       continue;
     }
+    const topic = topicForEmailKind(row.kind);
+    if (!topic) {
+      await markEmailSkipped(db, row.id, now);
+      summary.skipped++;
+      continue;
+    }
     let result;
     try {
       result = await sendMarketingEmail(env, db, {
         ...message,
         to: row.email,
+        topic,
         idempotencyKey: row.id
       });
     } catch (err) {
@@ -1227,7 +1240,7 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
     const hash = await hashEmail(member.email);
     const queueId = `birthday:${hash}:${year}`;
     if (await getQueuedEmail(db, queueId)) continue; // already handled this year
-    if (await isSuppressed(db, member.email)) continue;
+    if (await isSuppressed(db, member.email, "birthday")) continue;
 
     const promo = await createPromotionCode(
       env,
@@ -1315,6 +1328,11 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
 
   const current = await balance(db, email);
   if (current < config.loyaltyThreshold) return { paid: false, reason: "below_threshold" };
+  // Never debit points and mint a 30-day code if "lifecycle" mail is
+  // suppressed: the reward email would be skipped and the points lost.
+  if (await isSuppressed(db, email, "lifecycle")) {
+    return { paid: false, reason: "suppressed" };
+  }
   if (!config.loyaltyCouponId) {
     console.error("retention: STRIPE_LOYALTY_COUPON_ID is not set -- points cannot be paid out");
     return { paid: false, reason: "unconfigured" };
