@@ -886,6 +886,43 @@ try {
   fail("products.json", "could not validate volume pricing rules: " + e.message);
 }
 
+/* ---------- 6a-3) Custom Box schema sanity ---------- */
+section("Custom Box schema sanity");
+try {
+  var customBoxCfg = RAW_CATALOG.shop && RAW_CATALOG.shop.customBox;
+  if (customBoxCfg !== undefined && customBoxCfg !== null) {
+    var customBoxIssues = cmsRules
+      .validateCustomBox(customBoxCfg, catIds, RAW_CATALOG.products || [])
+      .filter(function (issue) {
+        return issue.severity === "error";
+      });
+    customBoxIssues.forEach(function (issue) {
+      fail(issue.message);
+    });
+    if (!customBoxIssues.length) {
+      var eligiblePoolCount = cmsRules.countCustomBoxEligibleProducts(
+        customBoxCfg,
+        RAW_CATALOG.products || []
+      );
+      ok(
+        "Custom Box config is valid (" +
+          customBoxCfg.minItems +
+          "-" +
+          customBoxCfg.maxItems +
+          " items, " +
+          customBoxCfg.discountPercent +
+          "% off, " +
+          eligiblePoolCount +
+          " eligible products)"
+      );
+    }
+  } else {
+    ok("No Custom Box config defined (skipping)");
+  }
+} catch (e) {
+  fail("products.json", "could not validate Custom Box config: " + e.message);
+}
+
 /* ---------- 6b) Bundles / gift sets schema sanity ---------- */
 section("Bundles / gift sets");
 var BUNDLES = (global.window.YL_PRODUCTS && global.window.YL_PRODUCTS.bundles) || [];

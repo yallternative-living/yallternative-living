@@ -4419,6 +4419,244 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     }
   }
   console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
+
+  // Shared customBox validation (range bounds, discount bounds, categories, product pool, liveDataUnavailable)
+  {
+    const sampleProducts = [
+      { id: "salve-1", name: "Salve One", category: "salves", inStock: true, stock: 5 },
+      { id: "salve-2", name: "Salve Two", category: "salves", inStock: true },
+      {
+        id: "body-1",
+        name: "Body Oil",
+        category: "body",
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [
+            { label: "Lavender", soldOut: true },
+            { label: "Cedar", priceDelta: 4, soldOut: false }
+          ]
+        }
+      },
+      {
+        id: "body-soldout-variants",
+        name: "All Variants Sold Out",
+        category: "body",
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [{ label: "Rose", soldOut: true }]
+        }
+      },
+      { id: "soak-oos", name: "Sold Out Soak", category: "soaks", inStock: false },
+      { id: "soak-zero", name: "Zero Stock Soak", category: "soaks", stock: 0 },
+      { id: "potion-soon", name: "Coming Soon Potion", category: "potions", comingSoon: true },
+      { id: "yallternative-gift-card", name: "Gift Card", category: "salves", inStock: true },
+      { id: "tee-1", name: "Apparel Tee", category: "apparel", inStock: true }
+    ];
+    const sampleCatIds = ["salves", "body", "soaks", "potions", "ritual", "apparel"];
+
+    assert.strictEqual(
+      rules.countCustomBoxEligibleProducts(
+        { eligibleCategories: ["salves", "body"] },
+        sampleProducts
+      ),
+      3,
+      "countCustomBoxEligibleProducts must count only sellable non-gift-card products with open variants"
+    );
+
+    const validBoxRes = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCatIds.map((id) => ({ id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body"]
+          }
+        }
+      },
+      { products: sampleProducts, liveDataUnavailable: false }
+    );
+    assert.strictEqual(validBoxRes.valid, true, "Valid customBox must pass storeConfig validation");
+    assert.strictEqual(
+      validBoxRes.warnings.length,
+      0,
+      "Valid customBox with live products must emit zero warnings"
+    );
+
+    // Inverted range (minItems: 6, maxItems: 4)
+    const invertedRes = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCatIds.map((id) => ({ id })),
+        shop: {
+          customBox: {
+            minItems: 6,
+            maxItems: 4,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "body"]
+          }
+        }
+      },
+      { products: sampleProducts, liveDataUnavailable: false }
+    );
+    assert.strictEqual(
+      invertedRes.valid,
+      false,
+      "Inverted minItems > maxItems must fail validation"
+    );
+    const invIssue = invertedRes.errors.find((i) => i.ruleId === "custom-box-range-inverted");
+    assert(invIssue, "Inverted range must emit custom-box-range-inverted error");
+    assert(
+      !/\b(minItems|maxItems|discountPercent|eligibleCategories|customBox)\b/.test(
+        invIssue.message + " " + invIssue.fix
+      ),
+      "Error message and fix must use plain language without raw JSON keys"
+    );
+
+    // Bounds & integer checks
+    for (const badMin of [1, 21, 3.5, "3", null]) {
+      const r = rules.validateCustomBox(
+        { minItems: badMin, maxItems: 5, discountPercent: 10, eligibleCategories: ["salves"] },
+        sampleCatIds,
+        sampleProducts
+      );
+      assert(
+        r.some((i) => i.ruleId === "custom-box-min-items" && i.severity === "error"),
+        `minItems=${JSON.stringify(badMin)} must emit custom-box-min-items error`
+      );
+    }
+    for (const badMax of [1, 21, 5.5, "5", null]) {
+      const r = rules.validateCustomBox(
+        { minItems: 2, maxItems: badMax, discountPercent: 10, eligibleCategories: ["salves"] },
+        sampleCatIds,
+        sampleProducts
+      );
+      assert(
+        r.some((i) => i.ruleId === "custom-box-max-items" && i.severity === "error"),
+        `maxItems=${JSON.stringify(badMax)} must emit custom-box-max-items error`
+      );
+    }
+    for (const badPct of [-1, 91, NaN, "10"]) {
+      const r = rules.validateCustomBox(
+        { minItems: 2, maxItems: 5, discountPercent: badPct, eligibleCategories: ["salves"] },
+        sampleCatIds,
+        sampleProducts
+      );
+      assert(
+        r.some((i) => i.ruleId === "custom-box-discount-percent" && i.severity === "error"),
+        `discountPercent=${JSON.stringify(badPct)} must emit custom-box-discount-percent error`
+      );
+    }
+    for (const edgePct of [0, 90]) {
+      const r = rules.validateCustomBox(
+        { minItems: 2, maxItems: 5, discountPercent: edgePct, eligibleCategories: ["salves"] },
+        sampleCatIds,
+        sampleProducts
+      );
+      assert.strictEqual(
+        r.filter((i) => i.severity === "error").length,
+        0,
+        `discountPercent=${edgePct} must be accepted`
+      );
+    }
+
+    // Unknown category ID
+    const unknownCatRes = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCatIds.map((id) => ({ id })),
+        shop: {
+          customBox: {
+            minItems: 2,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves", "nonexistent-cat"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(unknownCatRes.valid, false, "Unknown category ID must block save");
+    assert(
+      unknownCatRes.errors.some((i) => i.ruleId === "custom-box-unknown-category"),
+      "Unknown category ID must emit custom-box-unknown-category"
+    );
+
+    // Insufficient sellable product pool
+    const narrowPoolRes = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCatIds.map((id) => ({ id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { products: sampleProducts }
+    );
+    assert.strictEqual(
+      narrowPoolRes.valid,
+      false,
+      "Fewer than minItems sellable eligible products must block save"
+    );
+    assert(
+      narrowPoolRes.errors.some((i) => i.ruleId === "custom-box-insufficient-products"),
+      "Insufficient pool must emit custom-box-insufficient-products"
+    );
+
+    // liveDataUnavailable emits non-blocking warning
+    const offlineBoxRes = rules.validateEntry(
+      "storeConfig",
+      {
+        categories: sampleCatIds.map((id) => ({ id })),
+        shop: {
+          customBox: {
+            minItems: 3,
+            maxItems: 5,
+            discountPercent: 10,
+            eligibleCategories: ["salves"]
+          }
+        }
+      },
+      { liveDataUnavailable: true }
+    );
+    assert.strictEqual(
+      offlineBoxRes.valid,
+      true,
+      "liveDataUnavailable must not block saving an otherwise valid customBox"
+    );
+    assert(
+      offlineBoxRes.warnings.some((i) => i.ruleId === "custom-box-live-data-unavailable"),
+      "liveDataUnavailable must emit custom-box-live-data-unavailable warning"
+    );
+
+    // Current production catalog-config.json must pass with zero customBox errors or warnings
+    const prodConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    const prodCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const prodCustomBoxIssues = rules.validateCustomBox(
+      prodConfig.shop && prodConfig.shop.customBox,
+      (prodConfig.categories || []).map((c) => c.id),
+      prodCatalog.products || []
+    );
+    assert.strictEqual(
+      prodCustomBoxIssues.length,
+      0,
+      `Production catalog-config.json customBox must have zero errors/warnings: ${JSON.stringify(prodCustomBoxIssues)}`
+    );
+  }
+  console.log("✓ Shared customBox validation rules verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

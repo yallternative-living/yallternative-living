@@ -88,6 +88,23 @@
         })()
       : null);
 
+  // Resolve shared CMS validation rules lazily because admin/index.html loads
+  // preview-templates.js before cms-validation-rules.js.
+  var cachedValidationRules = null;
+  function getSharedValidationRules() {
+    if (root && root.CmsValidationRules) return root.CmsValidationRules;
+    if (cachedValidationRules) return cachedValidationRules;
+    if (typeof require === "function") {
+      try {
+        cachedValidationRules = require("./cms-validation-rules.js");
+        return cachedValidationRules;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   // Resolve shared product card state helpers (browser global from assets/js/product-card-utils.js or Node require)
   var sharedCardUtils =
     (root && root.YL_CARD_UTILS) ||
@@ -2044,6 +2061,75 @@
         : [];
 
       var customBox = shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
+      var customBoxSummary = null;
+      if (customBox) {
+        var validationRules = getSharedValidationRules();
+        var previewCatIds = categories
+          .map(function (c) {
+            return c && typeof c.id === "string" ? c.id : "";
+          })
+          .filter(Boolean);
+        if (!previewCatIds.length) {
+          previewCatIds = Object.keys(catalogState.categories || {});
+        }
+        var liveProductIds = Object.keys(catalogState.productsById || {});
+        var hasLiveProducts = Boolean(catalogState.loaded || liveProductIds.length > 0);
+        var liveProducts = hasLiveProducts
+          ? liveProductIds
+              .map(function (pid) {
+                return catalogState.productsById[pid];
+              })
+              .filter(Boolean)
+          : null;
+        var customBoxIssues =
+          validationRules && typeof validationRules.validateCustomBox === "function"
+            ? validationRules.validateCustomBox(customBox, previewCatIds, liveProducts, {
+                liveDataUnavailable: !hasLiveProducts
+              })
+            : [];
+        var customBoxErrors = customBoxIssues.filter(function (issue) {
+          return issue && issue.severity === "error";
+        });
+        var customBoxEligibleCount =
+          hasLiveProducts &&
+          validationRules &&
+          typeof validationRules.countCustomBoxEligibleProducts === "function"
+            ? validationRules.countCustomBoxEligibleProducts(customBox, liveProducts)
+            : null;
+        var rawMin =
+          typeof customBox.minItems === "number" && isFinite(customBox.minItems)
+            ? String(customBox.minItems)
+            : safeString(customBox.minItems, "3");
+        var rawMax =
+          typeof customBox.maxItems === "number" && isFinite(customBox.maxItems)
+            ? String(customBox.maxItems)
+            : safeString(customBox.maxItems, "5");
+        var rawDiscount =
+          typeof customBox.discountPercent === "number" && isFinite(customBox.discountPercent)
+            ? String(customBox.discountPercent)
+            : safeString(customBox.discountPercent, "0");
+        var eligibleSuffix =
+          customBoxEligibleCount !== null
+            ? " · " +
+              customBoxEligibleCount +
+              " eligible " +
+              (customBoxEligibleCount === 1 ? "product" : "products")
+            : "";
+        customBoxSummary = {
+          pillText:
+            "Custom Box: " +
+            rawMin +
+            "–" +
+            rawMax +
+            " items (" +
+            rawDiscount +
+            "% off)" +
+            eligibleSuffix,
+          eligibleCount: customBoxEligibleCount,
+          errors: customBoxErrors,
+          issues: customBoxIssues
+        };
+      }
 
       return h(
         "div",
@@ -2083,20 +2169,46 @@
                 { className: "cms-stat-pill" + (freeGiftDisabled ? " is-muted" : "") },
                 freeGiftPillText
               ),
-              customBox
+              customBoxSummary
                 ? h(
                     "span",
-                    { className: "cms-stat-pill" },
-                    "Custom Box: " +
-                      (parseInt(customBox.minItems, 10) || 3) +
-                      "–" +
-                      (parseInt(customBox.maxItems, 10) || 5) +
-                      " items (" +
-                      (Number(customBox.discountPercent) || 0) +
-                      "% off)"
+                    {
+                      className:
+                        "cms-stat-pill" + (customBoxSummary.errors.length ? " is-error" : "")
+                    },
+                    customBoxSummary.pillText
                   )
                 : null
             ),
+            customBoxSummary && customBoxSummary.errors.length > 0
+              ? h(
+                  "div",
+                  { className: "cms-custom-box-alert is-error", role: "alert" },
+                  h(
+                    "strong",
+                    { className: "cms-custom-box-alert-title" },
+                    "Build-Your-Own Box needs attention" +
+                      (customBoxSummary.eligibleCount !== null
+                        ? " (" +
+                          customBoxSummary.eligibleCount +
+                          " eligible " +
+                          (customBoxSummary.eligibleCount === 1 ? "product" : "products") +
+                          ")"
+                        : "")
+                  ),
+                  h(
+                    "ul",
+                    { className: "cms-custom-box-alert-list" },
+                    customBoxSummary.errors.map(function (issue, idx) {
+                      return h(
+                        "li",
+                        { key: issue.ruleId || idx },
+                        issue.message + (issue.fix ? " " + issue.fix : "")
+                      );
+                    })
+                  )
+                )
+              : null,
             milestones.length > 0
               ? h(
                   "div",

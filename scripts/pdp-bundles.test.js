@@ -216,6 +216,26 @@ assert(
   "Product with only upgraded open variants is excluded from customBox"
 );
 
+const invertedBoxSavings = build.getPdpBundleSavings(
+  byId["test-salve"],
+  fixtureBundles,
+  byId,
+  {
+    customBox: {
+      minItems: 6,
+      maxItems: 4,
+      discountPercent: 10,
+      eligibleCategories: ["salves", "body"]
+    }
+  },
+  fixtureProducts,
+  {}
+);
+assert(
+  invertedBoxSavings.customBox === null,
+  "getPdpBundleSavings returns null for customBox when minItems > maxItems"
+);
+
 for (const omittedId of ["test-soldout", "test-comingsoon", "yallternative-gift-card"]) {
   const s = build.getPdpBundleSavings(
     byId[omittedId],

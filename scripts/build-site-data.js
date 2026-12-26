@@ -12899,18 +12899,21 @@ function getPdpBundleSavings(product, bundles, productsById, shop, allProducts, 
     isProductCustomBoxEligible(product, cfg)
   ) {
     const minItems = Number(cfg.minItems) || 3;
-    const pool = Array.isArray(allProducts) ? allProducts : null;
-    const poolCount = pool
-      ? pool.filter(function (q) {
-          return isProductCustomBoxEligible(q, cfg);
-        }).length
-      : minItems;
-    if (poolCount >= minItems) {
-      customBox = {
-        minItems: minItems,
-        maxItems: Number(cfg.maxItems) || 5,
-        discountPercent: Number(cfg.discountPercent) || 10
-      };
+    const maxItems = Number(cfg.maxItems) || 5;
+    if (minItems <= maxItems) {
+      const pool = Array.isArray(allProducts) ? allProducts : null;
+      const poolCount = pool
+        ? pool.filter(function (q) {
+            return isProductCustomBoxEligible(q, cfg);
+          }).length
+        : minItems;
+      if (poolCount >= minItems) {
+        customBox = {
+          minItems: minItems,
+          maxItems: maxItems,
+          discountPercent: Number(cfg.discountPercent) || 10
+        };
+      }
     }
   }
 
