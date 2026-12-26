@@ -4706,6 +4706,190 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     }
   }
   console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
+
+  // ---------------------------------------------------------------------------
+  // 23. Store FAQ structure, whitespace, and duplicate validation
+  // ---------------------------------------------------------------------------
+  console.log("--- 23. Store FAQ structure, whitespace, and duplicate validation ---");
+  {
+    assert.strictEqual(
+      typeof rules.validateStoreFaq,
+      "function",
+      "validateStoreFaq must be exported on CmsValidationRules"
+    );
+
+    // Non-array / omitted faq returns 0 issues cleanly (partial fixtures)
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(undefined),
+      [],
+      "Omitted faq must return zero issues"
+    );
+    assert.deepStrictEqual(rules.validateStoreFaq(null), [], "Null faq must return zero issues");
+    const partialStoreRes = rules.validateEntry("storeConfig", { sales: [] }, {});
+    assert.strictEqual(
+      partialStoreRes.valid,
+      true,
+      "Partial storeConfig fixture omitting faq must pass validation"
+    );
+
+    // Valid FAQ entries pass directly and via validateEntry("storeConfig", ...)
+    const validFaqs = [
+      {
+        category: "Shipping & Markets",
+        question: "Where do you ship from?",
+        answer: "Landrum, SC. Most orders ship in 1-3 business days."
+      },
+      {
+        category: "Returns & Orders",
+        question: "What is your return policy?",
+        answer: "Unopened items can be exchanged within 14 days."
+      }
+    ];
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(validFaqs),
+      [],
+      "Valid FAQ entries must return zero issues"
+    );
+    const validStoreFaqRes = rules.validateEntry("storeConfig", { faq: validFaqs }, {});
+    assert.strictEqual(
+      validStoreFaqRes.valid,
+      true,
+      "storeConfig with valid FAQ entries must pass validateEntry"
+    );
+
+    // Production catalog-config.json FAQs must pass with zero issues
+    const liveCatalogConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(liveCatalogConfig.faq),
+      [],
+      "Production catalog-config.json FAQs must pass validateStoreFaq with zero issues"
+    );
+
+    // Empty faq array blocks save with fieldPath "faq"
+    const emptyFaqRes = rules.validateEntry("storeConfig", { faq: [] }, {});
+    assert.strictEqual(emptyFaqRes.valid, false, "Empty faq array must block save");
+    assert.strictEqual(emptyFaqRes.errors.length, 1, "Empty faq array must emit one error");
+    assert.strictEqual(emptyFaqRes.errors[0].ruleId, "store-faq-empty");
+    assert.strictEqual(emptyFaqRes.errors[0].severity, "error");
+    assert.strictEqual(emptyFaqRes.errors[0].fieldPath, "faq");
+
+    // Blank / whitespace-only questions and answers block save without duplicate noise
+    const blankFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: "", answer: "   \n\t  " },
+          { question: "   ", answer: "Valid answer" },
+          { question: "Valid question?", answer: "" }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(
+      blankFaqRes.valid,
+      false,
+      "Blank or whitespace-only FAQ questions/answers must block save"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-required" && e.fieldPath === "faq.0.question"
+      ),
+      "Empty question at index 0 must report store-faq-question-required on faq.0.question"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-answer-required" && e.fieldPath === "faq.0.answer"
+      ),
+      "Whitespace-only answer at index 0 must report store-faq-answer-required on faq.0.answer"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-required" && e.fieldPath === "faq.1.question"
+      ),
+      "Whitespace-only question at index 1 must report store-faq-question-required on faq.1.question"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-answer-required" && e.fieldPath === "faq.2.answer"
+      ),
+      "Empty answer at index 2 must report store-faq-answer-required on faq.2.answer"
+    );
+    assert(
+      !blankFaqRes.errors.some((e) => e.ruleId === "store-faq-duplicate-question"),
+      "Multiple blank questions must NOT emit redundant duplicate-question errors"
+    );
+    assert(
+      !blankFaqRes.errors.some((e) => e.ruleId === "store-faq-question-whitespace"),
+      "Whitespace-only question must NOT emit redundant leading/trailing-whitespace error"
+    );
+
+    // Leading or trailing whitespace on question blocks save
+    const paddedFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: " Where do you ship from?", answer: "Landrum, SC." },
+          { question: "Do you offer local pickup?  ", answer: "Yes, at upcoming markets." }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(paddedFaqRes.valid, false, "Padded FAQ questions must block save");
+    assert(
+      paddedFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.0.question"
+      ),
+      "Leading space on question must report store-faq-question-whitespace on faq.0.question"
+    );
+    assert(
+      paddedFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.1.question"
+      ),
+      "Trailing space on question must report store-faq-question-whitespace on faq.1.question"
+    );
+
+    // Exact and case-variant duplicate questions block save
+    const dupFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: "Where do you ship from?", answer: "Landrum, SC." },
+          { question: "Where do you ship from?", answer: "Still Landrum, SC." },
+          { question: "where do you ship from?", answer: "Case-variant duplicate." },
+          { question: "  WHERE DO YOU SHIP FROM? ", answer: "Padded case-variant duplicate." }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(dupFaqRes.valid, false, "Duplicate FAQ questions must block save");
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.1.question"
+      ),
+      "Exact duplicate question must report store-faq-duplicate-question on faq.1.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.2.question"
+      ),
+      "Case-variant duplicate question must report store-faq-duplicate-question on faq.2.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.3.question"
+      ),
+      "Padded case-variant duplicate must report store-faq-duplicate-question on faq.3.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.3.question"
+      ),
+      "Padded duplicate must also report store-faq-question-whitespace on faq.3.question"
+    );
+  }
+  console.log("✓ Store FAQ structure, whitespace, and duplicate validation verified");
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

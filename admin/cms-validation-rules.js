@@ -3192,6 +3192,103 @@
   }
 
   /**
+   * Rule 16b: Store FAQ structure, whitespace, and duplicate validation.
+   */
+  function validateStoreFaq(faqList) {
+    var issues = [];
+    if (!Array.isArray(faqList)) return issues;
+
+    if (faqList.length === 0) {
+      issues.push(
+        makeIssue(
+          "store-faq-empty",
+          "error",
+          "FAQ",
+          "faq",
+          "FAQ list must contain at least one question.",
+          "Add at least one FAQ question and answer before saving."
+        )
+      );
+      return issues;
+    }
+
+    var seenQuestions = Object.create(null);
+
+    for (var i = 0; i < faqList.length; i++) {
+      var item = faqList[i];
+      var isObj = Boolean(item && typeof item === "object");
+      var rawQuestion = isObj && typeof item.question === "string" ? item.question : "";
+      var trimmedQuestion = rawQuestion.trim();
+      var rawAnswer = isObj && typeof item.answer === "string" ? item.answer : "";
+      var trimmedAnswer = rawAnswer.trim();
+      var cardLabel = trimmedQuestion ? 'FAQ -> "' + trimmedQuestion + '"' : "FAQ #" + (i + 1);
+      var questionPath = "faq." + i + ".question";
+      var answerPath = "faq." + i + ".answer";
+
+      if (!isObj || typeof item.question !== "string" || !trimmedQuestion) {
+        issues.push(
+          makeIssue(
+            "store-faq-question-required",
+            "error",
+            "FAQ #" + (i + 1) + " -> Question",
+            questionPath,
+            "FAQ question cannot be blank.",
+            "Enter a question or remove this empty FAQ item."
+          )
+        );
+      } else {
+        if (rawQuestion !== trimmedQuestion) {
+          issues.push(
+            makeIssue(
+              "store-faq-question-whitespace",
+              "error",
+              cardLabel,
+              questionPath,
+              "FAQ question has leading or trailing spaces, which breaks FAQ page matching.",
+              "Remove any extra spaces at the start or end of this question."
+            )
+          );
+        }
+
+        var normKey = trimmedQuestion.toLowerCase();
+        if (seenQuestions[normKey] !== undefined) {
+          issues.push(
+            makeIssue(
+              "store-faq-duplicate-question",
+              "error",
+              cardLabel,
+              questionPath,
+              'Duplicate FAQ question "' +
+                trimmedQuestion +
+                '" (already appears at FAQ #' +
+                (seenQuestions[normKey] + 1) +
+                ").",
+              "Merge or reword this question so every FAQ heading is unique."
+            )
+          );
+        } else {
+          seenQuestions[normKey] = i;
+        }
+      }
+
+      if (!isObj || typeof item.answer !== "string" || !trimmedAnswer) {
+        issues.push(
+          makeIssue(
+            "store-faq-answer-required",
+            "error",
+            cardLabel + " -> Answer",
+            answerPath,
+            "FAQ answer cannot be blank.",
+            "Write an answer for this question or remove the FAQ item."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Rule 17 (M5, L11, threshold parity): Shipping FAQ copy validation.
    */
   function validateShippingFaq(faqList, threshold) {
@@ -3863,6 +3960,7 @@
           includeBundleDiscountWarnings: true
         })
       )
+      .concat(validateStoreFaq(data.faq))
       .concat(validateShippingCopy(data, ctx));
   }
 
@@ -4386,6 +4484,7 @@
     validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,
     validateProductDraftReferences: validateProductDraftReferences,
+    validateStoreFaq: validateStoreFaq,
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
