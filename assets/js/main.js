@@ -4933,7 +4933,7 @@
   if (shopTools) shopTools.initCustomBox();
 
   /* ---------- Restock / Launch Alert Modal Controller ---------- */
-  function openRestockModal(productId, state, variant) {
+  function openRestockModal(productId, state, variant, fallback) {
     state.lastFocusedElement = document.activeElement;
 
     // Reset state
@@ -4956,6 +4956,8 @@
     // Find product details
     var p = getProductMap().get(productId);
     var chosenVariant = typeof variant === "string" ? variant.trim() : "";
+    var fallbackName = fallback && typeof fallback.name === "string" ? fallback.name.trim() : "";
+    var fallbackImage = fallback && typeof fallback.image === "string" ? fallback.image.trim() : "";
 
     var prodIdInput = byId("restockProductId");
     var prodNameInput = byId("restockProductNameInput");
@@ -4964,7 +4966,8 @@
     var badge = byId("restockProductBadge");
     var img = byId("restockProductImg");
 
-    var productName = p ? p.name : productId;
+    var productName = (p && p.name) || fallbackName || productId;
+    var productImage = (p && p.image) || fallbackImage;
     if (prodIdInput) prodIdInput.value = productId;
     if (prodNameInput) prodNameInput.value = productName;
     if (variantInput) variantInput.value = chosenVariant;
@@ -4981,9 +4984,9 @@
     }
 
     if (img) {
-      if (p && p.image) {
-        img.src = rootAbsImage(p.image);
-        img.alt = p.name;
+      if (productImage) {
+        img.src = rootAbsImage(productImage);
+        img.alt = productName;
         img.hidden = false;
       } else {
         img.hidden = true;
@@ -5159,7 +5162,11 @@
         e.preventDefault();
         var productId = toggle.getAttribute("data-notify-for");
         var variant = toggle.getAttribute("data-notify-variant") || "";
-        if (productId) openRestockModal(productId, state, variant);
+        var fallback = {
+          name: toggle.getAttribute("data-notify-name") || "",
+          image: toggle.getAttribute("data-notify-image") || ""
+        };
+        if (productId) openRestockModal(productId, state, variant, fallback);
         return;
       }
 
@@ -8478,9 +8485,6 @@
     };
   }
 
-  /* The image a ticket line shows in the cart when the workshop has none. */
-  var TICKET_IMAGE = "assets/img/logo.png";
-
   function formatTicketPrice(price) {
     return (
       "$" + (Math.round(price * 100) % 100 === 0 ? String(Math.round(price)) : price.toFixed(2))
@@ -8502,6 +8506,8 @@
      out the button (a CMS count of 0 is the one static exception: nothing was
      ever on sale). Returns `{ info, cta }`. */
   function workshopTicketHTML(ev) {
+    /* The image a ticket line shows in the cart/waitlist modal when the workshop has none. */
+    var TICKET_IMAGE = "assets/img/logo.png";
     var ticket = classifyWorkshopTicket(ev, {
       requireId: true,
       lowStock: LOW_STOCK_THRESHOLD,
@@ -8514,7 +8520,15 @@
     if (ticket.state === "sold-out") {
       return {
         info: info + '<p class="event-spots sold-out">Sold out</p>',
-        cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
+        cta:
+          '<button type="button" class="btn btn-outline btn-sm btn-block yl-notify-toggle"' +
+          ' data-notify-for="' +
+          attrEsc(ev.ticketId) +
+          '" data-notify-name="' +
+          attrEsc(ev.name) +
+          '" data-notify-image="' +
+          attrEsc(ev.image || TICKET_IMAGE) +
+          '">Join Waitlist</button>'
       };
     }
     if (ticket.state === "low-stock" || ticket.state === "available") {

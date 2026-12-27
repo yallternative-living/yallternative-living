@@ -136,6 +136,12 @@ async function withMocks(fn, options = {}) {
     if (u.includes("content.json")) {
       return { ok: true, clone: () => ({ body: null }), json: async () => content };
     }
+    if (u.includes("events.json")) {
+      if (options.events) {
+        return { ok: true, clone: () => ({ body: null }), json: async () => options.events };
+      }
+      return { ok: true, clone: () => ({ body: null }), json: async () => ({ workshops: [] }) };
+    }
     if (u.includes("api.resend.com")) {
       calls.resend.push({
         message: JSON.parse((opts && opts.body) || "{}"),
@@ -1344,6 +1350,149 @@ async function testVariantRestockFlow() {
   );
 }
 
+async function testWorkshopWaitlistFlow() {
+  console.log("\n8. Workshop waitlist flow (POST /api/restock, live D1 seats, /events.html links)");
+  const worker = (await import("../workers/checkout.js")).default;
+  const mod = await import("../workers/routes/restock.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const workshopEvents = {
+    upcoming: [],
+    past: [],
+    workshops: [
+      {
+        id: "herbal-salve-night-2099-05-10",
+        name: "Herbal Salve Night",
+        date: "2099-05-10",
+        endDate: "2099-05-10",
+        price: 45,
+        spots: 12
+      },
+      {
+        id: "past-workshop-2020-01-01",
+        name: "Past Workshop",
+        date: "2020-01-01",
+        endDate: "2020-01-01",
+        price: 40,
+        spots: 10
+      }
+    ]
+  };
+  const ticketId = "ticket-herbal-salve-night-2099-05-10";
+  const env = await makeEnv();
+
+  await withMocks(
+    async (calls) => {
+      // 1. POST /api/restock accepts ticket-<workshopId> and stores signup in D1.
+      const sub = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "waitlist@example.com",
+            product_id: ticketId,
+            product_name: "Herbal Salve Night"
+          }),
+          env,
+          noCtx
+        )
+      );
+      allLogLines.push(...sub.lines);
+      eq(sub.value.status, 200, "POST /api/restock accepts ticket-<workshopId>");
+      const stored = rows(env, "SELECT product_id, email FROM restock_signups");
+      eq(
+        stored,
+        [{ product_id: ticketId, email: "waitlist@example.com" }],
+        "workshop waitlist signup is stored under ticket-<workshopId>"
+      );
+
+      // Also seed a signup for an expired workshop to verify it is safely skipped.
+      await seed(env, [["ticket-past-workshop-2020-01-01", "expired@example.com"]]);
+
+      // 2. Live D1 inventory has 0 available seats while static CMS spots is 12 -> silent.
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+        .bind(ticketId, 0, 0, 12, 1, 1, 1)
+        .run();
+
+      const beforeZeroTick = calls.resend.length;
+      const zeroTick = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...zeroTick.lines);
+      eq(zeroTick.value.sent, 0, "runRestockAlerts stays silent when live D1 seats are 0");
+      eq(
+        calls.resend.length,
+        beforeZeroTick,
+        "no email is sent while live D1 seats are 0 even when static CMS spots > 0"
+      );
+
+      // 3. If availableCounts fails during a tick, skip the tick instead of falling back to CMS spots.
+      const origPrepare = env.STATE_DB.prepare.bind(env.STATE_DB);
+      env.STATE_DB.prepare = (sql) => {
+        if (String(sql).includes("FROM inventory")) {
+          throw new Error("simulated D1 inventory outage");
+        }
+        return origPrepare(sql);
+      };
+      try {
+        const failedTick = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+        allLogLines.push(...failedTick.lines);
+        eq(
+          failedTick.value.skipped,
+          "inventory-unavailable",
+          "runRestockAlerts skips the tick when availableCounts fails"
+        );
+        eq(
+          calls.resend.length,
+          beforeZeroTick,
+          "no false alert is sent on D1 inventory lookup failure"
+        );
+      } finally {
+        env.STATE_DB.prepare = origPrepare;
+      }
+
+      // 4. Live D1 seats reopen (on_hand: 2, reserved: 0) -> sends alert linking to /events.html#<workshopId>.
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 2 WHERE product_id = ?")
+        .bind(ticketId)
+        .run();
+
+      const reopenedTick = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...reopenedTick.lines);
+      eq(reopenedTick.value.sent, 1, "runRestockAlerts sends when live D1 workshop seats reopen");
+      const sent = calls.resend[calls.resend.length - 1];
+      eq(
+        sent.message.to,
+        "waitlist@example.com",
+        "workshop waitlist alert goes to the right email"
+      );
+      const expectedUrl = `${SITE}/events.html#herbal-salve-night-2099-05-10`;
+      assert(
+        sent.message.html.includes(expectedUrl),
+        "workshop alert HTML links to /events.html#<workshopId>"
+      );
+      assert(
+        sent.message.text.includes(expectedUrl),
+        "workshop alert plain text links to /events.html#<workshopId>"
+      );
+      assert(
+        !sent.message.html.includes("/products/ticket-") &&
+          !sent.message.text.includes("/products/ticket-"),
+        "workshop alert never links to /products/ticket-*.html"
+      );
+      assert(
+        /spot|seat/i.test(sent.message.subject) &&
+          /spot|seat/i.test(sent.message.text) &&
+          !/small batch/i.test(sent.message.text),
+        "workshop alert uses open-seat wording instead of small-batch product wording"
+      );
+      eq(
+        sent.headers["Idempotency-Key"],
+        `restock-${ticketId}-${await hashEmail("waitlist@example.com")}`,
+        "workshop alert uses standard restock idempotency key"
+      );
+    },
+    { events: workshopEvents }
+  );
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -1356,6 +1505,7 @@ async function testVariantRestockFlow() {
   await testLowStockCheck();
   await testLowStockUsesLiveInventory();
   await testVariantRestockFlow();
+  await testWorkshopWaitlistFlow();
   testNoPiiInLogs();
   await testCronWiring();
 
