@@ -246,9 +246,10 @@ function isCacheableResponse(response) {
 /**
  * Event listener for service worker 'fetch' phase.
  * Leaves API, admin, private order/receipt no-store routes, and analytics-proxy
- * paths to the network, uses network-first for HTML/JS/CSS, and uses
- * stale-while-revalidate for other same-origin static assets (images, fonts,
- * etc.). Strips query parameters from the cache key to avoid mismatching.
+ * paths to the network, uses network-first for HTML navigations, uses
+ * stale-while-revalidate with conditional revalidation for same-origin JS/CSS,
+ * and uses stale-while-revalidate for other same-origin static assets (images,
+ * fonts, etc.). Strips query parameters from the cache key to avoid mismatching.
  *
  * @param {!FetchEvent} event The fetch event object.
  */
@@ -327,8 +328,8 @@ self.addEventListener('fetch', event => {
                          (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'));
     const isCodeAsset = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
 
-    if (isNavigation || isCodeAsset) {
-      // Network-First strategy for HTML and code assets: prefer live server data when online,
+    if (isNavigation) {
+      // Network-First strategy for HTML navigations: prefer live server data when online,
       // fall back to cache only when offline or connection is lost.
       event.respondWith(
         (async () => {
@@ -336,26 +337,22 @@ self.addEventListener('fetch', event => {
             // For navigations, a preloaded response (started in parallel with
             // the SW booting -- see 'activate') is already in flight; use it
             // instead of kicking off a second fetch.
-            let response = isNavigation ? await event.preloadResponse : null;
+            let response = await event.preloadResponse;
             if (!response) {
               // cache: "no-cache" forces conditional revalidation (If-None-Match /
               // ETag) with Netlify on every fetch instead of trusting a fresh
-              // browser disk-cache entry, while still honoring 304 Not Modified
-              // so returning visitors don't redownload unchanged CSS/JS bytes on
-              // every pageview. (Previously used "reload", which stripped ETags
-              // and re-transferred ~580 KB on every load.)
+              // browser disk-cache entry, while still honoring 304 Not Modified.
               response = await fetch(event.request, { cache: "no-cache" });
             }
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
-              const entry =
-                isNavigation && hadSearch
-                  ? new Response(responseClone.body, {
-                      status: responseClone.status,
-                      statusText: responseClone.statusText,
-                      headers: responseClone.headers
-                    })
-                  : responseClone;
+              const entry = hadSearch
+                ? new Response(responseClone.body, {
+                    status: responseClone.status,
+                    statusText: responseClone.statusText,
+                    headers: responseClone.headers
+                  })
+                : responseClone;
               caches.open(CACHE_NAME).then(cache => {
                 cache.put(cleanRequest, entry);
               });
@@ -370,7 +367,6 @@ self.addEventListener('fetch', event => {
             // relative asset links 404 and it renders unstyled. offline.html
             // uses root-absolute paths and says what is going on.
             if (cached) return cached;
-            if (!isNavigation) return Response.error();
             const offlinePage = await caches.match('/offline.html');
             if (offlinePage) return offlinePage;
             // /offline.html itself is missing from the cache -- see
@@ -382,6 +378,43 @@ self.addEventListener('fetch', event => {
             });
           }
         })()
+      );
+    } else if (isCodeAsset) {
+      // Stale-While-Revalidate strategy for same-origin CSS and JS:
+      // serve cached entries immediately from CACHE_NAME to avoid render-blocking
+      // origin round-trips, while running a conditional background fetch
+      // ({ cache: "no-cache" }) so Netlify honors ETag/304 validation and
+      // refreshes CACHE_NAME for subsequent loads.
+      event.respondWith(
+        caches
+          .open(CACHE_NAME)
+          .then(cache =>
+            cache.match(cleanRequest).then(cachedResponse => {
+              const revalidate = fetch(event.request, { cache: "no-cache" }).then(response => {
+                if (isCacheableResponse(response)) {
+                  const responseClone = response.clone();
+                  return cache
+                    .put(cleanRequest, responseClone)
+                    .catch(() => {})
+                    .then(() => response);
+                }
+                return response;
+              });
+
+              if (cachedResponse) {
+                const bgRevalidate = revalidate.catch(() => {
+                  // Ignore background network errors when cache is available.
+                });
+                if (typeof event.waitUntil === 'function') {
+                  event.waitUntil(bgRevalidate);
+                }
+                return cachedResponse;
+              }
+
+              return revalidate.catch(() => Response.error());
+            })
+          )
+          .catch(() => fetch(event.request, { cache: "no-cache" }).catch(() => Response.error()))
       );
     } else {
       // Stale-While-Revalidate strategy for other static assets (images, fonts, etc.):
