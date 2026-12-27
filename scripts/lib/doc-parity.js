@@ -2046,16 +2046,21 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
 /**
  * 11. Project i18n architecture parity: verifies that `PROJECT.md` does not
  *     reintroduce retired claims that `locales/en.js` loads on demand, that
- *     `assets/js/main.js` injects only two scripts, or that `data-i18n` is
- *     unused in shipped markup.
+ *     `assets/js/main.js` injects only two scripts, that `data-i18n` is
+ *     unused in shipped markup, or that `workers/checkout.js` passes no
+ *     `locale` to Stripe Checkout.
  */
 function checkProjectI18nParity(root, { ok, fail }) {
   const docPath = "PROJECT.md";
   const mainPath = "assets/js/main.js";
+  const cartPath = "assets/js/cart.js";
+  const checkoutPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
-  if (doc === null || mainSrc === null) return;
+  const cartSrc = readRel(root, cartPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  if (doc === null || mainSrc === null || cartSrc === null || checkoutSrc === null) return;
 
   // Non-vacuous source contract assertions on assets/js/main.js
   const eagerScripts = [
@@ -2068,6 +2073,35 @@ function checkProjectI18nParity(root, { ok, fail }) {
       fail(
         `Project i18n parity (${mainPath} -> ${docPath})`,
         `could not locate eager .async = false injection for ${label} in ${mainPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract assertions on assets/js/cart.js & workers/checkout.js
+  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc)) {
+    fail(
+      `Project i18n parity (${cartPath} -> ${docPath})`,
+      `could not locate locale: checkoutLocale() payload contract in ${cartPath}`
+    );
+    return;
+  }
+  const checkoutLocaleContracts = [
+    ["CHECKOUT_LOCALES", /\bconst\s+CHECKOUT_LOCALES\s*=\s*new\s+Set\s*\(/],
+    [
+      "STRIPE_LOCALES (es -> es-419, pt -> pt-BR)",
+      /\bconst\s+STRIPE_LOCALES\s*=\s*\{[^}]*\bes\s*:\s*["']es-419["'][^}]*\bpt\s*:\s*["']pt-BR["']/
+    ],
+    [
+      'params.append("locale", checkoutLocale)',
+      /params\.append\(\s*["']locale["']\s*,\s*checkoutLocale\s*\)/
+    ]
+  ];
+  for (const [label, re] of checkoutLocaleContracts) {
+    if (!re.test(checkoutSrc)) {
+      fail(
+        `Project i18n parity (${checkoutPath} -> ${docPath})`,
+        `could not locate ${label} contract in ${checkoutPath}`
       );
       return;
     }
@@ -2152,18 +2186,44 @@ function checkProjectI18nParity(root, { ok, fail }) {
     }
   }
 
+  // 3) Retired Stripe Checkout no-locale claim & positive locale-forwarding contract
+  const staleCheckoutLocaleRe =
+    /with\s+no\s+`?locale`?\s+passed|checkout\s+strings\s+are\s+out\s+of\s+reach/i;
+  for (const para of paragraphs) {
+    const m = staleCheckoutLocaleRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${cartPath}, ${checkoutPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts locale forwarding in ${cartPath} and CHECKOUT_LOCALES/STRIPE_LOCALES in ${checkoutPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const requiredCheckoutTokens = ["CHECKOUT_LOCALES", "STRIPE_LOCALES", "es-419", "pt-BR"];
+  const missingCheckoutTokens = requiredCheckoutTokens.filter((token) => !doc.includes(token));
+  if (missingCheckoutTokens.length) {
+    fail(
+      `Project i18n parity (${cartPath}, ${checkoutPath} -> ${docPath})`,
+      `missing ${missingCheckoutTokens.join(", ")} in ${docPath} (live Stripe Checkout locale forwarding contract in ${cartPath} and ${checkoutPath})`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath} and active data-i18n markup`
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
   );
 }
 
 /**
  * 12. Test infrastructure parity: verifies that `TEST_INFRA.md` does not
  *     reintroduce retired claims contradicting `translator-lazy-locales.browser.test.js`
- *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, or Spanish
- *     localization of `search.medicalNoteLede`.
+ *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, Spanish
+ *     localization of `search.medicalNoteLede`, empty `QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`
+ *     in `scripts/search-enrich.test.js`, or the 0-hit live-catalogue canary in
+ *     `scripts/claims-review.test.js`.
  *
  *     Reads ONLY code/test/compiled-locale files (never live CMS JSON).
  */
@@ -2173,18 +2233,24 @@ function checkTestInfraParity(root, { ok, fail }) {
   const i18nNewPath = "scripts/i18n-new-strings.js";
   const mainPath = "assets/js/main.js";
   const esLocalePath = "assets/js/locales/es.js";
+  const searchEnrichTestPath = "scripts/search-enrich.test.js";
+  const claimsReviewTestPath = "scripts/claims-review.test.js";
 
   const doc = readRel(root, docPath, { fail });
   const lazyTestSrc = readRel(root, lazyTestPath, { fail });
   const i18nNewSrc = readRel(root, i18nNewPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
   const esLocaleSrc = readRel(root, esLocalePath, { fail });
+  const searchEnrichTestSrc = readRel(root, searchEnrichTestPath, { fail });
+  const claimsReviewTestSrc = readRel(root, claimsReviewTestPath, { fail });
   if (
     doc === null ||
     lazyTestSrc === null ||
     i18nNewSrc === null ||
     mainSrc === null ||
-    esLocaleSrc === null
+    esLocaleSrc === null ||
+    searchEnrichTestSrc === null ||
+    claimsReviewTestSrc === null
   ) {
     return;
   }
@@ -2224,6 +2290,24 @@ function checkTestInfraParity(root, { ok, fail }) {
     fail(
       `Test infra parity (${esLocalePath} -> ${docPath})`,
       `could not locate Spanish translation for search.medicalNoteLede in ${esLocalePath}`
+    );
+    return;
+  }
+  if (
+    !/assertDeep\(\s*rules\.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY\s*,\s*\[\s*\]/.test(
+      searchEnrichTestSrc
+    )
+  ) {
+    fail(
+      `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+      `could not locate QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] assertion in ${searchEnrichTestPath}`
+    );
+    return;
+  }
+  if (!/assertEqual\(\s*liveHits\.length\s*,\s*0\b/.test(claimsReviewTestSrc)) {
+    fail(
+      `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+      `could not locate liveHits.length === 0 canary assertion in ${claimsReviewTestPath}`
     );
     return;
   }
@@ -2281,10 +2365,63 @@ function checkTestInfraParity(root, { ok, fail }) {
     }
   }
 
+  // 4) Retired TODO(legal-brief) / 3-word QUERY_SIDE_BLOCKED_BY_BUILD_ONLY claim
+  const legalBriefStaleRe =
+    /(?:^|\s)#{1,6}\s+TODO\(legal-brief\)|TODO\(legal-brief\)\s*:\s*where\s+the\s+build\s+and\s+the\s+policy\s+currently\s+disagree|pins\s+it\s+at\s+exactly\s+those\s+three\s+words/i;
+  for (const para of paragraphs) {
+    const m = legalBriefStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY ([]) in ${searchEnrichTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const hasEmptyBuildOnlyDoc = paragraphs.some(
+    (p) =>
+      p.includes("QUERY_SIDE_BLOCKED_BY_BUILD_ONLY") &&
+      p.includes("[]") &&
+      p.includes("MEDICAL_QUERY_TERMS")
+  );
+  if (!hasEmptyBuildOnlyDoc) {
+    fail(
+      `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+      `missing QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] / MEDICAL_QUERY_TERMS reconciliation in ${docPath} (live contract in ${searchEnrichTestPath})`
+    );
+    foundFailure = true;
+  }
+
+  // 5) Retired 1-hit live-catalogue canary claim
+  const canaryStaleRe =
+    /asserts\s+that\s+\*{0,2}exactly\s+one\*{0,2}\s+string[\s\S]{0,120}trips\s+a\s+new\s+category/i;
+  for (const para of paragraphs) {
+    const m = canaryStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts 0-hit live-catalogue canary (liveHits.length === 0) in ${claimsReviewTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const hasZeroHitCanaryDoc = paragraphs.some(
+    (p) => /live-catalogue\s+canary/i.test(p) && /asserts\s+`?0`?\s+live\s+hits/i.test(p)
+  );
+  if (!hasZeroHitCanaryDoc) {
+    fail(
+      `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+      `missing 0-hit live-catalogue canary ("asserts 0 live hits") in ${docPath} (live contract in ${claimsReviewTestPath})`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, and localized search.medicalNoteLede`
+    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, localized search.medicalNoteLede, empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and 0-hit live-catalogue canary`
   );
 }
 
@@ -3473,7 +3610,88 @@ function checkEditingGuideParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all twenty-four zero-dependency code-to-documentation parity checks.
+ * 25. Journal hash redirect doc parity: verifies that `assets/js/journal-engine.js`
+ *     (`routeJournal()`) owns legacy `#post-` hash redirects (and `assets/js/main.js`
+ *     does not), and that `AGENTS.md` documents `routeJournal()` in
+ *     `assets/js/journal-engine.js` rather than attributing `#post-` redirects to
+ *     `main.js`.
+ */
+function checkJournalRedirectDocParity(root, { ok, fail }) {
+  const docPath = "AGENTS.md";
+  const journalPath = "assets/js/journal-engine.js";
+  const mainPath = "assets/js/main.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const journalSrc = readRel(root, journalPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  if (doc === null || journalSrc === null || mainSrc === null) return;
+
+  // Non-vacuous source contract assertions
+  const journalContracts = [
+    ["routeJournal()", /\bfunction\s+routeJournal\s*\(/],
+    ["#post-", /["']#post-["']/],
+    ["window.location.replace()", /window\.location\.replace\s*\(/]
+  ];
+  for (const [token, re] of journalContracts) {
+    if (!re.test(journalSrc)) {
+      fail(
+        `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+        `could not locate ${token} redirect contract in ${journalPath}`
+      );
+      return;
+    }
+  }
+  if (stripJsComments(mainSrc).includes("#post-")) {
+    fail(
+      `Journal redirect doc parity (${mainPath} -> ${docPath})`,
+      `unexpected #post- redirect handling found in ${mainPath}; update ${docPath} and ${journalPath} parity contract`
+    );
+    return;
+  }
+
+  const lines = doc.split(/\r?\n/);
+  let foundFailure = false;
+
+  // Negative drift guard: reject attributing #post- redirects to main.js
+  const staleMainRedirectRe =
+    /(?:`?(?:assets\/js\/)?main\.js`?[^.\n]{0,80}\bredirect|redirect[^.\n]{0,80}`?(?:assets\/js\/)?main\.js`?)/i;
+  for (const line of lines) {
+    if (!line.includes("#post-")) continue;
+    const m = staleMainRedirectRe.exec(line);
+    if (m) {
+      fail(
+        `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts routeJournal() #post- redirect ownership in ${journalPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // Positive check: AGENTS.md must name routeJournal() and assets/js/journal-engine.js for #post-
+  const hasJournalRedirectDoc = lines.some(
+    (line) =>
+      line.includes("journal.html#post-<slug>") &&
+      line.includes("routeJournal()") &&
+      line.includes("assets/js/journal-engine.js")
+  );
+  if (!hasJournalRedirectDoc) {
+    fail(
+      `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+      `missing routeJournal() / assets/js/journal-engine.js attribution for journal.html#post-<slug> in ${docPath} (live contract in ${journalPath})`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Journal redirect doc parity: ${docPath} attributes journal.html#post-<slug> redirects to routeJournal() in ${journalPath}`
+  );
+}
+
+/**
+ * Runs all twenty-five zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -3503,6 +3721,7 @@ function runDocParityChecks(root, reporters) {
   checkStripeOrdersLookupParity(root, reporters);
   checkRetiredNetlifyAndLoyaltyDocParity(root, reporters);
   checkEditingGuideParity(root, reporters);
+  checkJournalRedirectDocParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -3535,6 +3754,7 @@ module.exports = {
   checkStripeOrdersLookupParity,
   checkRetiredNetlifyAndLoyaltyDocParity,
   checkEditingGuideParity,
+  checkJournalRedirectDocParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
