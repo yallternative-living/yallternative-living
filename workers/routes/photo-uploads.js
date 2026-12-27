@@ -74,22 +74,6 @@ export function bytesToBase64(bytes) {
 }
 
 /**
- * Rejects requests whose declared Content-Length exceeds the photo upload cap.
- *
- * @param {Request} request
- * @param {number} [maxBytes=MAX_PHOTO_REQUEST_BYTES]
- */
-export function assertPhotoRequestSize(request, maxBytes = MAX_PHOTO_REQUEST_BYTES) {
-  const contentLength = Number(request.headers.get("Content-Length") || 0);
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new ClientError(
-      "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos.",
-      413
-    );
-  }
-}
-
-/**
  * Buffers a Request body up to `maxBytes` via stream reader so chunked or
  * Content-Length-omitted requests cannot exhaust Worker isolate memory.
  *

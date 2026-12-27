@@ -129,10 +129,10 @@ function createSyntheticAnnounceEnv(opts = {}) {
         attrs[k] = String(v);
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       hasAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k);
+        return Object.hasOwn(attrs, k);
       },
       removeAttribute(k) {
         delete attrs[k];
@@ -349,7 +349,7 @@ test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria
         return focusCount;
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       setAttribute(k, v) {
         attrs[k] = String(v);
@@ -465,7 +465,7 @@ test("handleListRemoval focuses next item, previous item, or fallback and update
   assert.strictEqual(liveRegion.textContent, "Removed only.png");
 });
 
-test("every storefront HTML page loads a11y-focus-live.js with defer before main.js and cart.js and sw.js precaches it", () => {
+test("every storefront HTML page loads a11y-focus-live.js with defer before main.js, cart.js, and orders.js and sw.js precaches it", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   assert.ok(
     swSrc.includes("'/assets/js/modules/a11y-focus-live.js'"),
@@ -487,7 +487,7 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
   let checked = 0;
   htmlFiles.forEach((rel) => {
     const html = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    const consumerMatches = ["main.js", "cart.js"]
+    const consumerMatches = ["main.js", "cart.js", "orders.js"]
       .map((c) =>
         new RegExp(`<script\\b[^>]*src="[^"]*assets/js/${c.replace(".", "\\.")}`).exec(html)
       )
@@ -501,7 +501,7 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
     const earliestConsumer = Math.min(...consumerMatches.map((m) => m.index));
     assert.ok(
       helperMatch.index < earliestConsumer,
-      `${rel} must load a11y-focus-live.js before main.js and cart.js`
+      `${rel} must load a11y-focus-live.js before main.js, cart.js, and orders.js`
     );
   });
   assert.ok(checked >= 35, `Expected >= 35 storefront HTML pages checked, got ${checked}`);

@@ -19,9 +19,6 @@ export const GIFT_CARD_RESEND_COOLDOWN_SECONDS = Math.floor(GIFT_CARD_RESEND_COO
 /** Maximum failed cron delivery attempts before marking `failed` and alerting the owner. */
 export const MAX_DELIVERY_ATTEMPTS = 5;
 
-/** Order statuses that block sending or resending gift card deliveries. */
-export const BLOCKED_GIFT_CARD_ORDER_STATUSES = new Set(["refunded", "disputed", "disputed_lost"]);
-
 function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
 }

@@ -61,10 +61,7 @@ function advertisedLowPrice(product) {
   const available = options.filter((o) => !o.soldOut);
   const pool = available.length ? available : options;
   if (!pool.length) return product.price;
-  return Math.min.apply(
-    null,
-    pool.map((o) => product.price + (o.priceDelta || 0))
-  );
+  return Math.min(...pool.map((o) => product.price + (o.priceDelta || 0)));
 }
 
 console.log(`Auditing metadata across all ${productsData.products.length} products...\n`);
@@ -483,7 +480,7 @@ productsData.products.forEach((entry) => {
         .filter((v) => v && v.offers && typeof v.offers.price === "string")
         .map((v) => Number(v.offers.price));
       const floorPool = buyablePrices.length > 0 ? buyablePrices : allPrices;
-      const ldLow = floorPool.length > 0 ? Math.min.apply(null, floorPool).toFixed(2) : "";
+      const ldLow = floorPool.length > 0 ? Math.min(...floorPool).toFixed(2) : "";
       assert(
         ldLow === expectedLowPrice,
         `${product.id}: ProductGroup hasVariant advertises the cheapest buyable variant (${expectedLowPrice}, got ${ldLow})`

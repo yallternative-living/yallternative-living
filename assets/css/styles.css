@@ -925,7 +925,6 @@ section {
        rows themselves. */
     gap: 2px;
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
     /* A swipe that reaches the end of the drawer must not carry on into the
        page behind it. */
     overscroll-behavior: contain;
@@ -3379,7 +3378,6 @@ section {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.custom-box-option-img,
 .custom-box-option-img-wrap img {
   width: 100%;
   height: 100%;
@@ -5152,7 +5150,7 @@ section.policy-glance {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -5736,7 +5734,7 @@ hr.rule {
   }
   .card {
     border: 1px solid #ccc !important;
-    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }
 
@@ -5897,7 +5895,6 @@ dialog.gift-modal {
   max-height: 90vh;
   max-height: 90dvh;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   position: fixed;
   top: 50%;
   left: 50%;
@@ -8193,44 +8190,6 @@ dialog.restock-alert-modal {
   position: relative;
   z-index: 2;
 }
-.timeline-step .step-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--ink-2);
-  border: 1.5px solid var(--hide);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--paper-dim);
-  flex-shrink: 0;
-}
-.timeline-step.step-done .step-icon {
-  background: var(--success, #5ca86c);
-  border-color: var(--success, #5ca86c);
-  color: var(--ink);
-}
-.timeline-step.step-active .step-icon {
-  border-color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.15);
-  color: var(--whiskey);
-  box-shadow: 0 0 10px oklch(from var(--whiskey) l c h / 0.4);
-}
-.timeline-step .step-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.timeline-step .step-text strong {
-  font-size: 0.88rem;
-  color: var(--paper);
-}
-.timeline-step .step-text span {
-  font-size: 0.76rem;
-  color: var(--paper-dim);
-}
 
 /* ==========================================================================
    Milestone 3: Product Detail Pages (PDP) & Merchandising Enhancements
@@ -9766,7 +9725,6 @@ dialog.global-search-modal::backdrop {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
-  -webkit-overflow-scrolling: touch;
   padding: 0.5rem 0.25rem 1rem;
   scrollbar-width: thin;
   scrollbar-color: var(--whiskey) transparent;
@@ -11643,7 +11601,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   max-width: 100%;
 }
 
@@ -11678,7 +11635,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 
 .pdp-size-chart-scroll {
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   max-width: 100%;
 }
 
@@ -11987,7 +11943,6 @@ dialog.yl-compare-modal::backdrop {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  -webkit-overflow-scrolling: touch;
   padding: var(--space-4) var(--space-5);
 }
 
@@ -12188,16 +12143,6 @@ dialog.yl-compare-modal::backdrop {
   display: none;
 }
 
-.search-recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.search-recent-head h3,
-.search-recent-head p,
 .search-recent-title {
   font-family: var(--font-heading, serif);
   text-transform: uppercase;
@@ -12485,11 +12430,6 @@ dialog.yl-compare-modal::backdrop {
   font-size: 0.8rem;
   color: var(--paper-muted);
   margin: var(--space-1) 0 0;
-}
-
-.quiz-step-actions {
-  display: flex;
-  gap: var(--space-2);
 }
 
 .quiz-results {

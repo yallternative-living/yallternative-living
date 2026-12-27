@@ -56,6 +56,7 @@
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
   var loyaltyPointsForPrice = utils.loyaltyPointsForPrice;
+  var siteFlagEnabled = utils.siteFlagEnabled;
   var isSoldOutProduct =
     cardUtils.isSoldOutProduct ||
     function () {
@@ -1781,17 +1782,6 @@
      meant flipping one in the dashboard changed nothing in the browser.
      Absent means on: that is how each of these features shipped, and a page
      that loads without content-data.js must not silently lose them. */
-
-  /**
-   * Evaluates whether a CMS feature switch in content.json is enabled.
-   * Defaults to true if the switch is absent.
-   * @param {string} name Feature switch identifier.
-   * @return {boolean} True if enabled or omitted.
-   */
-  function siteFlagEnabled(name) {
-    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    return site[name] !== false;
-  }
 
   /* ---------- shared: CMS text into a CSS attribute selector ----------
      `input[name="' + name + '"]` throws a SyntaxError inside querySelector()

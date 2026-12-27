@@ -19,7 +19,7 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const assert = require("assert");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -41,19 +41,6 @@ if (!Object.keys(LOCALES).length) {
 }
 const BRAND_GLOSSARY = localesData.BRAND_GLOSSARY || localesData.YL_BRAND_GLOSSARY;
 const translator = require("../assets/js/translator.js");
-
-function createTestServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    headers: { "Service-Worker-Allowed": "/" }
-  });
-  return listenLoopback(server, 0).then(() => ({
-    url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((r) => server.close(r))
-  }));
-}
 
 // =========================================================================
 // SECTION 1: IN-MEMORY NODE ADVERSARIAL STRESS HARNESS
@@ -618,8 +605,11 @@ async function runBrowserStressTests() {
   console.log("🌐 PART 2: Real Headless Browser E2E Adversarial Stress");
   console.log("==========================================================================\n");
 
-  const server = await createTestServer();
-  const baseUrl = server.url;
+  const server = await startStaticServer({
+    root: ROOT,
+    headers: { "Service-Worker-Allowed": "/" }
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`📡 Local static server listening at ${baseUrl}\n`);
 
   const browser = await puppeteer.launch({
@@ -1024,7 +1014,7 @@ async function runBrowserStressTests() {
     console.log("\nPart 2: All Headless Browser E2E Stress Tests Passed (100% GREEN)!");
   } finally {
     await browser.close();
-    await server.close();
+    await new Promise((r) => server.close(r));
   }
 }
 

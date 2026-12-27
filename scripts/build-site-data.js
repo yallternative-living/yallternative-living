@@ -2948,8 +2948,8 @@ function variantPriceRange(p) {
     return p.price + (o.priceDelta || 0);
   });
   return {
-    low: Math.min.apply(null, prices),
-    high: Math.max.apply(null, prices),
+    low: Math.min(...prices),
+    high: Math.max(...prices),
     offerCount: pool.length
   };
 }
@@ -5602,9 +5602,8 @@ function buildSiteData() {
       });
       const pool = open.length ? open : opts;
       if (!pool.length) return p.price;
-      return Math.min.apply(
-        null,
-        pool.map(function (o) {
+      return Math.min(
+        ...pool.map(function (o) {
           return p.price + (Number(o.priceDelta) || 0);
         })
       );
@@ -8370,7 +8369,7 @@ function truncateFeedAttr(value, maxLen) {
 function resolveVariantDimension(product, isApparel) {
   const rawName = String((product && product.variants && product.variants.name) || "").trim();
   const key = rawName.toLowerCase();
-  if (key && Object.prototype.hasOwnProperty.call(VARIANT_DIMENSION_REGISTRY, key)) {
+  if (key && Object.hasOwn(VARIANT_DIMENSION_REGISTRY, key)) {
     return Object.assign({ key: key, rawName: rawName }, VARIANT_DIMENSION_REGISTRY[key]);
   }
   if (isApparel) {
@@ -8607,8 +8606,8 @@ function generateProductJsonLd(product, domain, categoryLabel, productReviews) {
     const offerPrices = subOffers.map(function (o) {
       return Number(o.price);
     });
-    const lowPrice = offerPrices.length ? Math.min.apply(null, offerPrices) : 0;
-    const highPrice = offerPrices.length ? Math.max.apply(null, offerPrices) : lowPrice;
+    const lowPrice = offerPrices.length ? Math.min(...offerPrices) : 0;
+    const highPrice = offerPrices.length ? Math.max(...offerPrices) : lowPrice;
 
     jsonLd = {
       "@context": "https://schema.org",
@@ -12945,8 +12944,8 @@ function renderPdpBundleJumpHtml(product, savings) {
     .filter(function (n) {
       return n > 0;
     });
-  const maxBundlePct = discounts.length ? Math.max.apply(null, discounts) : 0;
-  const minBundlePct = discounts.length ? Math.min.apply(null, discounts) : 0;
+  const maxBundlePct = discounts.length ? Math.max(...discounts) : 0;
+  const minBundlePct = discounts.length ? Math.min(...discounts) : 0;
   const boxPct = customBox ? customBox.discountPercent : 0;
 
   let text;
