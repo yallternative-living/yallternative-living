@@ -190,10 +190,7 @@
     return { min, max: iso(+p[0], +p[1] - 1, +p[2] + 365) };
   }
 
-  var tr = (k, fb) => {
-    var o = root.YL_T?.(k);
-    return o && o !== k ? o : fb;
-  };
+  var tr = (k, fb) => (root.YL_UTILS ? root.YL_UTILS.tr(k, fb) : fb);
 
   function giftDeliverError(raw, min) {
     var v = String(raw || "").trim();

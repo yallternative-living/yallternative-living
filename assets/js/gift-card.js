@@ -16,7 +16,6 @@
   var utils = window.YL_UTILS;
   var money = utils.money;
   var normalizeGiftCardCode = utils.normalizeGiftCardCode;
-  var readJson = utils.readJsonSafely;
   var escapeHtml = utils.escapeHtml;
   var todayInEastern = utils.todayInEastern;
 
@@ -425,49 +424,10 @@
     }
 
     /**
-     * Calls the shared fetchWithTimeoutJson helper when loaded, or falls back to
-     * a local AbortController timeout + safe JSON parse when running standalone.
+     * Delegates balance lookup requests to the shared fetchWithTimeoutJson helper.
      */
     function fetchBalanceWithTimeout(url, options) {
-      if (
-        typeof window !== "undefined" &&
-        window.YL_FETCH_JSON &&
-        typeof window.YL_FETCH_JSON.fetchWithTimeoutJson === "function"
-      ) {
-        return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
-      }
-      var controller = typeof AbortController === "function" ? new AbortController() : null;
-      var timer =
-        typeof setTimeout === "function"
-          ? setTimeout(function () {
-              if (controller) controller.abort();
-            }, 15000)
-          : null;
-      var clear = function () {
-        if (timer !== null && typeof clearTimeout === "function") {
-          clearTimeout(timer);
-          timer = null;
-        }
-      };
-      var opts = Object.assign({}, options);
-      if (controller) opts.signal = controller.signal;
-      return fetch(url, opts)
-        .then(function (res) {
-          return readJson(res).then(function (data) {
-            clear();
-            return {
-              res: res,
-              ok: !!(res && res.ok),
-              status: res ? res.status : 0,
-              data: data,
-              isJson: data !== null
-            };
-          });
-        })
-        .catch(function (err) {
-          clear();
-          throw err;
-        });
+      return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
     }
 
     /**
