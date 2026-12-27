@@ -160,6 +160,28 @@
     sls: "Sodium Lauryl Sulfate (SLS)"
   };
 
+  var FREE_GIFT_ALLERGEN_LABELS = {
+    "tree-nuts": "Contains Tree Nuts (Almond Oil)",
+    beeswax: "Contains Beeswax",
+    "essential-oils": "Contains Essential Oils",
+    lanolin: "Contains Lanolin",
+    "baking-soda": "Contains Baking Soda",
+    sls: "Contains SLS"
+  };
+
+  function resolveFreeGiftAllergenLabel(code) {
+    if (typeof code !== "string") return "";
+    var key = code.trim();
+    if (!key) return "";
+    if (Object.prototype.hasOwnProperty.call(FREE_GIFT_ALLERGEN_LABELS, key)) {
+      return FREE_GIFT_ALLERGEN_LABELS[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(ALLERGEN_MAP, key)) {
+      return "Contains " + ALLERGEN_MAP[key];
+    }
+    return key;
+  }
+
   var PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
   var MAX_GALLERY_DOTS = 8;
   var MAX_INGREDIENTS = 100;
@@ -2084,7 +2106,9 @@
       return {
         previewTheme: "dark",
         catalogRevision: catalogState.revision,
-        giftWrapChecked: true
+        giftWrapChecked: true,
+        selectedFreeGiftId: null,
+        freeGiftIngredientsOpen: true
       };
     },
 
@@ -2384,6 +2408,129 @@
         giftWrapPillText = "Gift Wrap: " + giftWrapPriceStr;
       }
 
+      // Resolve shop.freeGift.options against live catalogState.productsById using cart.js availability rules
+      var rawFreeGiftOptions =
+        rawFreeGift && typeof rawFreeGift === "object" && Array.isArray(rawFreeGift.options)
+          ? rawFreeGift.options.slice(0, MAX_LIST_ITEMS)
+          : [];
+      var resolvedFreeGiftOptions = rawFreeGiftOptions.reduce(function (acc, rawId) {
+        if (typeof rawId !== "string") return acc;
+        var optId = rawId.trim();
+        if (!optId) return acc;
+        var product = Object.prototype.hasOwnProperty.call(catalogState.productsById, optId)
+          ? catalogState.productsById[optId]
+          : null;
+        if (product && typeof product === "object") {
+          var isComingSoon = Boolean(product.comingSoon);
+          var isOutOfStock = product.inStock === false || product.stock === 0;
+          var isAvailable = !isComingSoon && !isOutOfStock;
+          var unavailableReason = isComingSoon
+            ? "coming-soon"
+            : isOutOfStock
+              ? "out-of-stock"
+              : "";
+          var statusBadge = isComingSoon
+            ? "Coming soon"
+            : isOutOfStock
+              ? "Out of stock"
+              : "";
+          var ingredientsList = Array.isArray(product.ingredients)
+            ? product.ingredients
+                .slice(0, MAX_INGREDIENTS)
+                .map(function (item) {
+                  if (typeof item === "string") return item.trim();
+                  if (item && typeof item === "object" && typeof item.name === "string") {
+                    return item.name.trim();
+                  }
+                  return "";
+                })
+                .filter(Boolean)
+            : [];
+          var allergensList = Array.isArray(product.allergens)
+            ? product.allergens
+                .slice(0, MAX_ALLERGENS)
+                .map(function (a) {
+                  return typeof a === "string" ? a.trim() : "";
+                })
+                .filter(Boolean)
+            : [];
+          acc.push({
+            id: optId,
+            name: safeString(product.name, optId),
+            available: isAvailable,
+            unavailableReason: unavailableReason,
+            statusBadge: statusBadge,
+            ingredients: ingredientsList,
+            ingredientsNote: safeString(product.ingredientsNote, ""),
+            allergens: allergensList,
+            missing: false
+          });
+        } else {
+          acc.push({
+            id: optId,
+            name: hasLoadedProducts ? "Missing product (" + optId + ")" : optId,
+            available: false,
+            unavailableReason: hasLoadedProducts ? "missing" : "loading",
+            statusBadge: hasLoadedProducts ? "Missing" : "Loading",
+            ingredients: [],
+            ingredientsNote: "",
+            allergens: [],
+            missing: hasLoadedProducts
+          });
+        }
+        return acc;
+      }, []);
+
+      var availableFreeGiftOptions = resolvedFreeGiftOptions.filter(function (o) {
+        return o.available;
+      });
+      var unavailableFreeGiftOptions = hasLoadedProducts
+        ? resolvedFreeGiftOptions.filter(function (o) {
+            return !o.available;
+          })
+        : [];
+      var freeGiftHasIssues = !freeGiftDisabled && unavailableFreeGiftOptions.length > 0;
+
+      var stateSelectedGiftId =
+        this.state && typeof this.state.selectedFreeGiftId === "string"
+          ? this.state.selectedFreeGiftId
+          : null;
+      var activeFreeGiftOption = null;
+      if (resolvedFreeGiftOptions.length > 0) {
+        if (stateSelectedGiftId) {
+          for (var sgi = 0; sgi < resolvedFreeGiftOptions.length; sgi++) {
+            if (resolvedFreeGiftOptions[sgi].id === stateSelectedGiftId) {
+              activeFreeGiftOption = resolvedFreeGiftOptions[sgi];
+              break;
+            }
+          }
+        }
+        if (!activeFreeGiftOption) {
+          activeFreeGiftOption =
+            availableFreeGiftOptions.length > 0
+              ? availableFreeGiftOptions[0]
+              : resolvedFreeGiftOptions[0];
+        }
+      }
+      var freeGiftIngredientsOpen =
+        this.state && typeof this.state.freeGiftIngredientsOpen === "boolean"
+          ? this.state.freeGiftIngredientsOpen
+          : true;
+      var activeGiftIngredientsText =
+        activeFreeGiftOption && activeFreeGiftOption.ingredients.length > 0
+          ? activeFreeGiftOption.ingredients.join(", ")
+          : "";
+      var activeGiftIngredientsNote =
+        activeFreeGiftOption && activeFreeGiftOption.ingredientsNote
+          ? activeFreeGiftOption.ingredientsNote
+          : "";
+      var freeGiftPillClass = "cms-stat-pill";
+      if (freeGiftDisabled) {
+        freeGiftPillClass += " is-muted";
+      } else if (freeGiftHasIssues) {
+        freeGiftPillClass += " is-warning";
+      }
+
       return h(
         "div",
         { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
@@ -2419,7 +2566,7 @@
               ),
               h(
                 "span",
-                { className: "cms-stat-pill" + (freeGiftDisabled ? " is-muted" : "") },
+                { className: freeGiftPillClass },
                 freeGiftPillText
               ),
               customBox
@@ -2550,6 +2697,224 @@
                       " — " + safeString(m.reward, "Reward")
                     );
                   })
+                )
+              : null,
+            !freeGiftDisabled
+              ? h(
+                  "div",
+                  { className: "cms-free-gift-card" },
+                  h("div", { className: "cms-free-gift-eyebrow" }, "Cart Drawer Free Gift Preview"),
+                  h(
+                    "div",
+                    { className: "cms-free-gift-head" },
+                    h(
+                      "div",
+                      { className: "cms-free-gift-title-wrap" },
+                      h(
+                        "span",
+                        { className: "cms-free-gift-icon", "aria-hidden": "true" },
+                        h(
+                          "svg",
+                          {
+                            width: "18",
+                            height: "18",
+                            viewBox: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            strokeWidth: "1.8",
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round"
+                          },
+                          h("polyline", { points: "20 12 20 22 4 22 4 12" }),
+                          h("rect", { x: "2", y: "7", width: "20", height: "5" }),
+                          h("line", { x1: "12", y1: "22", x2: "12", y2: "7" }),
+                          h("path", { d: "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" }),
+                          h("path", { d: "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" })
+                        )
+                      ),
+                      h("span", { className: "cms-free-gift-title" }, freeGiftName)
+                    ),
+                    h("span", { className: "cms-free-gift-badge" }, "Free")
+                  ),
+                  resolvedFreeGiftOptions.length > 0
+                    ? h(
+                        "div",
+                        { className: "cms-free-gift-selector" },
+                        h(
+                          "span",
+                          { className: "cms-free-gift-label" },
+                          "Choose free salve formula"
+                        ),
+                        h(
+                          "div",
+                          {
+                            className: "cms-free-gift-chips",
+                            role: "group",
+                            "aria-label": "Choose free salve formula"
+                          },
+                          resolvedFreeGiftOptions.map(function (opt, idx) {
+                            var isSelected =
+                              activeFreeGiftOption && activeFreeGiftOption.id === opt.id;
+                            var isUnavailable = hasLoadedProducts && !opt.available;
+                            var chipClass =
+                              "cms-free-gift-chip" +
+                              (isSelected ? " is-active" : "") +
+                              (isUnavailable ? " is-unavailable" : "");
+                            return h(
+                              "button",
+                              {
+                                type: "button",
+                                key: opt.id + "-" + idx,
+                                className: chipClass,
+                                "aria-pressed": isSelected ? "true" : "false",
+                                onClick: function () {
+                                  self.setState({ selectedFreeGiftId: opt.id });
+                                }
+                              },
+                              h("span", { className: "cms-free-gift-chip-name" }, opt.name),
+                              isUnavailable && opt.statusBadge
+                                ? h(
+                                    "span",
+                                    { className: "cms-free-gift-chip-badge" },
+                                    opt.statusBadge
+                                  )
+                                : null
+                            );
+                          })
+                        ),
+                        activeFreeGiftOption && activeFreeGiftOption.allergens.length > 0
+                          ? h(
+                              "div",
+                              { className: "cms-free-gift-allergens" },
+                              activeFreeGiftOption.allergens.map(function (code, aIdx) {
+                                return h(
+                                  "span",
+                                  {
+                                    className: "cms-free-gift-allergen",
+                                    key: code + "-" + aIdx
+                                  },
+                                  resolveFreeGiftAllergenLabel(code)
+                                );
+                              })
+                            )
+                          : null,
+                        activeFreeGiftOption &&
+                          (activeGiftIngredientsText || activeGiftIngredientsNote)
+                          ? h(
+                              "div",
+                              { className: "cms-free-gift-ingredients" },
+                              h(
+                                "button",
+                                {
+                                  type: "button",
+                                  className: "cms-free-gift-ingredients-toggle",
+                                  "aria-expanded": freeGiftIngredientsOpen ? "true" : "false",
+                                  onClick: function () {
+                                    self.setState({
+                                      freeGiftIngredientsOpen: !freeGiftIngredientsOpen
+                                    });
+                                  }
+                                },
+                                h("span", null, "Ingredients"),
+                                h(
+                                  "span",
+                                  {
+                                    className:
+                                      "cms-free-gift-ingredients-chevron" +
+                                      (freeGiftIngredientsOpen ? " is-open" : ""),
+                                    "aria-hidden": "true"
+                                  },
+                                  "\u25be"
+                                )
+                              ),
+                              freeGiftIngredientsOpen
+                                ? h(
+                                    "div",
+                                    { className: "cms-free-gift-ingredients-body" },
+                                    activeGiftIngredientsText
+                                      ? h(
+                                          "p",
+                                          { className: "cms-free-gift-ingredients-copy" },
+                                          activeGiftIngredientsText
+                                        )
+                                      : null,
+                                    activeGiftIngredientsNote
+                                      ? h(
+                                          "p",
+                                          { className: "cms-free-gift-ingredients-note" },
+                                          activeGiftIngredientsNote
+                                        )
+                                      : null
+                                  )
+                                : null
+                            )
+                          : null,
+                        unavailableFreeGiftOptions.length > 0
+                          ? h(
+                              "div",
+                              { className: "cms-free-gift-alert", role: "alert" },
+                              h(
+                                "div",
+                                { className: "cms-free-gift-alert-title" },
+                                availableFreeGiftOptions.length === 0
+                                  ? "All configured free gift options are hidden from shoppers"
+                                  : unavailableFreeGiftOptions.length === 1
+                                    ? "1 free gift option is hidden from shoppers"
+                                    : unavailableFreeGiftOptions.length +
+                                      " free gift options are hidden from shoppers"
+                              ),
+                              h(
+                                "p",
+                                { className: "cms-free-gift-alert-copy" },
+                                "The live cart drawer automatically hides out-of-stock, coming-soon, and missing products:"
+                              ),
+                              h(
+                                "ul",
+                                { className: "cms-free-gift-alert-list" },
+                                unavailableFreeGiftOptions.map(function (opt, uIdx) {
+                                  var reasonText =
+                                    opt.unavailableReason === "coming-soon"
+                                      ? "marked Coming soon"
+                                      : opt.unavailableReason === "out-of-stock"
+                                        ? "out of stock"
+                                        : "not found in the product catalog";
+                                  return h(
+                                    "li",
+                                    { key: opt.id + "-" + uIdx },
+                                    opt.name + " \u2014 " + reasonText
+                                  );
+                                })
+                              )
+                            )
+                          : null,
+                        hasLoadedProducts
+                          ? h(
+                              "p",
+                              {
+                                className:
+                                  "cms-free-gift-status" +
+                                  (unavailableFreeGiftOptions.length > 0 ? " is-warning" : "")
+                              },
+                              availableFreeGiftOptions.length +
+                                " of " +
+                                resolvedFreeGiftOptions.length +
+                                " configured " +
+                                (resolvedFreeGiftOptions.length === 1 ? "formula" : "formulas") +
+                                " in stock for shoppers"
+                            )
+                          : h(
+                              "p",
+                              { className: "cms-free-gift-status" },
+                              resolvedFreeGiftOptions.length +
+                                " configured " +
+                                (resolvedFreeGiftOptions.length === 1 ? "formula" : "formulas")
+                            )
+                      )
+                    : h(
+                        "p",
+                        { className: "cms-free-gift-empty" },
+                        "Added to your order at checkout. Pick products under Free gift options to let shoppers choose a formula in the cart drawer."
+                      )
                 )
               : null
           ),
