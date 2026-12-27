@@ -501,6 +501,517 @@ const {
 
 console.log("✓ dismissPreSaveErrorDialog suppresses only pre-save validation error modals");
 
+// 2d. Test restoring focus when dismissing #cms-validation-banner (WCAG 2.2 SC 2.4.3)
+console.log("--- 2d. Testing validation banner focus restoration on dismiss ---");
+
+{
+  const { restoreValidationBannerFocus, clearPreSaveBannerOnEdit, syncVariantValidationBanner } =
+    cmsLabels;
+
+  assert.strictEqual(
+    typeof restoreValidationBannerFocus,
+    "function",
+    "admin/cms-labels.js must export restoreValidationBannerFocus"
+  );
+
+  function createMockDom() {
+    const body = { tagName: "BODY", isConnected: true, focus() {} };
+    const documentElement = { tagName: "HTML", isConnected: true, focus() {} };
+    const doc = {
+      body,
+      documentElement,
+      activeElement: body,
+      buttons: [],
+      fields: [],
+      headings: [],
+      publishBtn: null,
+      banner: null,
+      createElement(tag) {
+        const listeners = {};
+        const attributes = {};
+        const el = {
+          tagName: String(tag).toUpperCase(),
+          className: "",
+          textContent: "",
+          hidden: false,
+          disabled: false,
+          isConnected: true,
+          parentNode: null,
+          children: [],
+          attributes,
+          ownerDocument: doc,
+          get firstChild() {
+            return this.children[0] || null;
+          },
+          appendChild(child) {
+            child.parentNode = this;
+            this.children.push(child);
+            return child;
+          },
+          removeChild(child) {
+            const idx = this.children.indexOf(child);
+            if (idx !== -1) {
+              this.children.splice(idx, 1);
+              child.parentNode = null;
+            }
+            return child;
+          },
+          setAttribute(k, v) {
+            this.attributes[k] = String(v);
+          },
+          getAttribute(k) {
+            return Object.prototype.hasOwnProperty.call(this.attributes, k)
+              ? this.attributes[k]
+              : null;
+          },
+          hasAttribute(k) {
+            return Object.prototype.hasOwnProperty.call(this.attributes, k);
+          },
+          addEventListener(type, fn) {
+            if (!listeners[type]) listeners[type] = [];
+            listeners[type].push(fn);
+          },
+          click() {
+            const fns = listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          contains(target) {
+            if (target === this) return true;
+            for (const child of this.children) {
+              if (
+                child === target ||
+                (typeof child.contains === "function" && child.contains(target))
+              ) {
+                return true;
+              }
+            }
+            return false;
+          },
+          closest() {
+            return null;
+          },
+          focus() {
+            this.focusCount = (this.focusCount || 0) + 1;
+            doc.activeElement = this;
+          },
+          scrollIntoView() {}
+        };
+        return el;
+      },
+      getElementById(id) {
+        if (id === "cms-validation-banner") return doc.banner;
+        if (id === "publish-now-btn") return doc.publishBtn;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#cms-validation-banner") return doc.banner;
+        if (sel === "#publish-now-btn") return doc.publishBtn;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "button") return doc.buttons;
+        if (sel.includes("input")) return doc.fields;
+        if (sel === "h1, h2") return doc.headings;
+        return [];
+      }
+    };
+
+    const banner = doc.createElement("div");
+    banner.id = "cms-validation-banner";
+    banner.hidden = true;
+    banner.classList = {
+      classes: new Set(),
+      add(c) {
+        this.classes.add(c);
+      },
+      remove(c) {
+        this.classes.delete(c);
+      },
+      contains(c) {
+        return this.classes.has(c);
+      }
+    };
+    doc.banner = banner;
+
+    function findDismissButton() {
+      const stack = [...banner.children];
+      while (stack.length) {
+        const node = stack.shift();
+        if (node.className === "cms-error-card__dismiss") return node;
+        if (node.children && node.children.length) stack.push(...node.children);
+      }
+      return null;
+    }
+
+    return { doc, banner, findDismissButton };
+  }
+
+  function makeControl(doc, overrides) {
+    const el = doc.createElement((overrides && overrides.tagName) || "button");
+    Object.assign(el, overrides || {});
+    if (overrides && overrides.attributes) {
+      for (const [k, v] of Object.entries(overrides.attributes)) {
+        el.setAttribute(k, v);
+      }
+    }
+    return el;
+  }
+
+  // 1) Restores saved activeElement when dismissing a blocked-save error banner
+  {
+    const { doc, banner, findDismissButton } = createMockDom();
+    const titleInput = makeControl(doc, { tagName: "INPUT", type: "text", id: "product-name" });
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    doc.buttons = [saveBtn];
+    doc.fields = [titleInput];
+    doc.activeElement = titleInput;
+
+    let threw = false;
+    try {
+      handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            data: {
+              id: "bad-salve",
+              name: "Bad Salve",
+              price: null,
+              category: "salves",
+              ingredients: []
+            }
+          }
+        },
+        { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+      );
+    } catch {
+      threw = true;
+    }
+    assert.strictEqual(threw, true, "Blocked preSave validation must throw");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      titleInput,
+      "Blocked preSave validation must capture prior activeElement in preSaveBannerState.returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      banner,
+      "Blocked preSave validation must move focus to #cms-validation-banner"
+    );
+
+    // Repeated blocked save while focus is inside #cms-validation-banner preserves returnFocusEl
+    const firstDismissBtn = findDismissButton();
+    assert(firstDismissBtn, "Dismissible error banner must render .cms-error-card__dismiss");
+    doc.activeElement = firstDismissBtn;
+    try {
+      handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            data: {
+              id: "bad-salve",
+              name: "Bad Salve",
+              price: null,
+              category: "salves",
+              ingredients: []
+            }
+          }
+        },
+        { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+      );
+    } catch {
+      // Expected throw
+    }
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      titleInput,
+      "Repeated blocked save while focus is inside banner must preserve original returnFocusEl"
+    );
+
+    const dismissBtn = findDismissButton();
+    assert(dismissBtn, "Dismiss button must exist after repeated blocked save");
+    doc.activeElement = dismissBtn;
+    preSaveBannerState.pendingBannerFocus = true;
+    dismissBtn.click();
+
+    assert.strictEqual(banner.hidden, true, "Dismissing banner must hide #cms-validation-banner");
+    assert.strictEqual(preSaveBannerState.active, false, "Dismissing banner must clear active");
+    assert.strictEqual(
+      preSaveBannerState.suppressErrorDialog,
+      false,
+      "Dismissing banner must clear suppressErrorDialog"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Dismissing banner must clear pendingBannerFocus"
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Dismissing banner must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      titleInput,
+      "Dismissing banner must restore focus to the saved activeElement"
+    );
+  }
+
+  // 2) Ignores body, documentElement, banner descendants, and open dialogs when capturing activeElement
+  {
+    const { doc, banner } = createMockDom();
+    const openDialogBtn = makeControl(doc, {
+      tagName: "BUTTON",
+      closest(sel) {
+        if (sel.includes("dialog")) {
+          return { tagName: "DIALOG", open: true, hasAttribute: () => true };
+        }
+        return null;
+      }
+    });
+    for (const ignoredEl of [doc.body, doc.documentElement, banner, openDialogBtn]) {
+      preSaveBannerState.returnFocusEl = null;
+      doc.activeElement = ignoredEl;
+      try {
+        handlePreSaveValidate(
+          {
+            entry: {
+              collection: "products",
+              data: {
+                id: "bad-salve",
+                name: "Bad Salve",
+                price: null,
+                category: "salves",
+                ingredients: []
+              }
+            }
+          },
+          { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+        );
+      } catch {
+        // Expected throw
+      }
+      assert.strictEqual(
+        preSaveBannerState.returnFocusEl,
+        null,
+        "Ignored activeElement targets must not be captured as returnFocusEl"
+      );
+    }
+    preSaveBannerState.active = false;
+    preSaveBannerState.suppressErrorDialog = false;
+  }
+
+  // 3) Detached or disabled trigger falls back: Save button -> #publish-now-btn -> editor field -> heading
+  {
+    const { doc, banner } = createMockDom();
+    const detachedTrigger = makeControl(doc, { tagName: "BUTTON", isConnected: false });
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    const publishBtn = makeControl(doc, { tagName: "BUTTON", id: "publish-now-btn" });
+    const hiddenInput = makeControl(doc, { tagName: "INPUT", type: "hidden" });
+    const disabledInput = makeControl(doc, { tagName: "INPUT", type: "text", disabled: true });
+    const overlayInput = makeControl(doc, {
+      tagName: "INPUT",
+      type: "text",
+      closest(sel) {
+        return sel.includes("#cms-overlay-dock") ? { id: "cms-overlay-dock" } : null;
+      }
+    });
+    const editorInput = makeControl(doc, { tagName: "INPUT", type: "text", id: "price-field" });
+    const editorHeading = makeControl(doc, { tagName: "H1", textContent: "Edit Product" });
+
+    doc.buttons = [saveBtn];
+    doc.publishBtn = publishBtn;
+    doc.fields = [hiddenInput, disabledInput, overlayInput, editorInput];
+    doc.headings = [editorHeading];
+
+    // Detached trigger -> falls back to enabled Save button
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      saveBtn,
+      "Detached trigger must fall back to findEditorSaveButton"
+    );
+    assert.strictEqual(doc.activeElement, saveBtn, "Focus must move to Save button");
+
+    // Disabled Save button -> falls back to enabled & visible #publish-now-btn
+    saveBtn.disabled = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      publishBtn,
+      "Disabled Save button must fall back to visible, enabled #publish-now-btn"
+    );
+    assert.strictEqual(doc.activeElement, publishBtn, "Focus must move to #publish-now-btn");
+
+    // Hidden #publish-now-btn -> falls back to first enabled editor field
+    publishBtn.hidden = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      editorInput,
+      "Hidden #publish-now-btn must fall back to first enabled editor field"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      editorInput,
+      "Focus must move to first enabled editor field"
+    );
+
+    // Disabled editor field -> falls back to visible heading with tabindex="-1"
+    editorInput.disabled = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      editorHeading,
+      "When no fields are enabled, must fall back to visible editor heading"
+    );
+    assert.strictEqual(
+      editorHeading.getAttribute("tabindex"),
+      "-1",
+      "Heading fallback must receive tabindex=-1 before focus"
+    );
+    assert.strictEqual(doc.activeElement, editorHeading, "Focus must move to editor heading");
+  }
+
+  // 4) Warning-only banner dismissal restores focus to fallback when Save becomes disabled
+  {
+    const { doc, banner, findDismissButton } = createMockDom();
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    const publishBtn = makeControl(doc, { tagName: "BUTTON", id: "publish-now-btn" });
+    doc.buttons = [saveBtn];
+    doc.publishBtn = publishBtn;
+    doc.activeElement = saveBtn;
+
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          data: {
+            id: "warn-salve",
+            name: "Warn Salve",
+            price: 16,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"],
+            rating: { value: 4.9, count: 3 }
+          }
+        }
+      },
+      {
+        banner,
+        hash: "#/collections/products/entries/warn-salve",
+        context: { liveDataUnavailable: true }
+      }
+    );
+
+    assert.strictEqual(
+      banner.hidden,
+      false,
+      "Warning-only save must display the validation banner"
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      saveBtn,
+      "Warning-only save must capture the triggering Save button"
+    );
+
+    // Sveltia disables Save after a warning-only save succeeds
+    saveBtn.disabled = true;
+    const dismissBtn = findDismissButton();
+    assert(dismissBtn, "Warning-only banner must render .cms-error-card__dismiss");
+    doc.activeElement = dismissBtn;
+    dismissBtn.click();
+
+    assert.strictEqual(banner.hidden, true, "Dismissing warning banner must hide it");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Dismissing warning banner must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      publishBtn,
+      "Dismissing warning banner when Save is disabled must fall back to #publish-now-btn"
+    );
+  }
+
+  // 5) State cleanup on valid save, user edit, and route change
+  {
+    const { doc, banner } = createMockDom();
+    const trigger = makeControl(doc, { tagName: "INPUT", type: "text" });
+    doc.activeElement = trigger;
+
+    // Valid save clears returnFocusEl
+    preSaveBannerState.active = true;
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          data: {
+            id: "clean-salve",
+            name: "Clean Salve",
+            price: 16,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }
+        }
+      },
+      { banner, hash: "#/collections/products/entries/clean-salve", context: {} }
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Valid save must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Valid save must clear pendingBannerFocus"
+    );
+
+    // User edit clears returnFocusEl
+    preSaveBannerState.active = true;
+    preSaveBannerState.suppressErrorDialog = true;
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    clearPreSaveBannerOnEdit();
+    assert.strictEqual(preSaveBannerState.active, false, "User edit must clear active");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "User edit must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "User edit must clear pendingBannerFocus"
+    );
+
+    // Route change clears returnFocusEl (while same route preserves it)
+    preSaveBannerState.active = true;
+    preSaveBannerState.route = "#/collections/products/entries/clean-salve";
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    syncVariantValidationBanner(doc, "#/collections/products/entries/clean-salve");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      trigger,
+      "Same-route sync must preserve returnFocusEl while pre-save banner is active"
+    );
+    syncVariantValidationBanner(doc, "#/collections/products");
+    assert.strictEqual(preSaveBannerState.active, false, "Route change must clear active");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Route change must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Route change must clear pendingBannerFocus"
+    );
+  }
+}
+
+console.log("✓ Validation banner dismiss focus restoration & state cleanup verified");
+
 // 3. Test admin/config.yml invariants
 console.log("--- 3. Testing admin/config.yml invariants ---");
 
