@@ -204,9 +204,9 @@ function turnstileEnabled() {
    list rather than a catch-all splat, because a splat here could shadow
    the /api/* proxy above it and silently break checkout.
 
-   Three pages are deliberately absent from the generated list:
-     index.html  -- its canonical IS the extensionless "/", so there is no
-                    ".html twin" to send anyone to.
+   Three pages are deliberately absent from the extensionless-to-.html list:
+     index.html  -- its canonical IS the extensionless "/", so it instead gets
+                    the reverse forced 301 redirect from /index.html to /.
      safety.html -- printed on the packaging; it keeps the status=200
                     rewrite below so the printed URL never even redirects.
      404.html    -- gets its own status=404 rules instead (finding L6). */
@@ -247,15 +247,17 @@ function analyticsProxyRules() {
   ];
 }
 
-/* [["/shop", "/shop.html"], ["/products/bug-spray", "/products/bug-spray.html"], ...] */
+/* [["/index.html", "/"], ["/shop", "/shop.html"], ["/products/bug-spray", "/products/bug-spray.html"], ...] */
 function cleanUrlRedirects() {
-  return shippedHtmlPages()
-    .filter(function (rel) {
-      return CLEAN_URL_SKIP.indexOf(rel) === -1;
-    })
-    .map(function (rel) {
-      return ["/" + rel.replace(/\.html$/, ""), "/" + rel];
-    });
+  return [["/index.html", "/"]].concat(
+    shippedHtmlPages()
+      .filter(function (rel) {
+        return CLEAN_URL_SKIP.indexOf(rel) === -1;
+      })
+      .map(function (rel) {
+        return ["/" + rel.replace(/\.html$/, ""), "/" + rel];
+      })
+  );
 }
 
 var PAGES = [

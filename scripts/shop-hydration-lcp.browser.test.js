@@ -250,6 +250,208 @@ async function run() {
 
     await filteredPage.close();
     await page.close();
+
+    console.log("\n[4] Mobile 3x DPR homepage /: in-place #featuredGrid hydration & zero alt1/dup");
+    const homePage = await browser.newPage();
+    await homePage.setViewport({
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true
+    });
+    const homeImgRequests = [];
+    homePage.on("response", (res) => {
+      const url = res.url();
+      if (url.indexOf("/assets/img") !== -1) {
+        homeImgRequests.push(new URL(url).pathname);
+      }
+    });
+
+    await homePage.evaluateOnNewDocument(() => {
+      localStorage.setItem("yl-wishlist", JSON.stringify(["frankincense-salve"]));
+      sessionStorage.setItem("yl-compare", JSON.stringify(["backroad-soak"]));
+      window.__ylHomeHydrationProbe = {
+        captured: false,
+        cardBefore: null,
+        mediaBefore: null,
+        imgBefore: null
+      };
+      document.addEventListener(
+        "readystatechange",
+        () => {
+          if (document.readyState === "interactive" && !window.__ylHomeHydrationProbe.captured) {
+            const firstCard = document.querySelector(
+              '#featuredGrid > article.card[data-id="frankincense-salve"]'
+            );
+            window.__ylHomeHydrationProbe.captured = true;
+            window.__ylHomeHydrationProbe.cardBefore = firstCard;
+            window.__ylHomeHydrationProbe.mediaBefore = firstCard
+              ? firstCard.querySelector(".card-media")
+              : null;
+            window.__ylHomeHydrationProbe.imgBefore = firstCard
+              ? firstCard.querySelector("img")
+              : null;
+          }
+        },
+        true
+      );
+    });
+
+    await homePage.goto(baseUrl + "/", { waitUntil: "networkidle0" });
+
+    const homeState = await homePage.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll("#featuredGrid > article.card[data-id]"));
+      const firstCard = document.querySelector(
+        '#featuredGrid > article.card[data-id="frankincense-salve"]'
+      );
+      const secondCard = document.querySelector(
+        '#featuredGrid > article.card[data-id="backroad-soak"]'
+      );
+      const eagerOrHigh = document.querySelectorAll(
+        '#featuredGrid img[loading="eager"], #featuredGrid img[fetchpriority="high"]'
+      ).length;
+      const altMediaCount = document.querySelectorAll("#featuredGrid .card-media-alt").length;
+      const wishBtn = firstCard ? firstCard.querySelector(".wish-btn") : null;
+      const compareBtn = secondCard ? secondCard.querySelector(".card-compare-btn") : null;
+      return {
+        cardCount: cards.length,
+        featuredIds: cards.map((c) => c.getAttribute("data-id")),
+        eagerOrHigh,
+        altMediaCount,
+        captured: window.__ylHomeHydrationProbe.captured,
+        cardPreserved:
+          !!window.__ylHomeHydrationProbe.cardBefore &&
+          window.__ylHomeHydrationProbe.cardBefore === firstCard,
+        mediaPreserved:
+          !!window.__ylHomeHydrationProbe.mediaBefore &&
+          window.__ylHomeHydrationProbe.mediaBefore ===
+            (firstCard ? firstCard.querySelector(".card-media") : null),
+        imgPreserved:
+          !!window.__ylHomeHydrationProbe.imgBefore &&
+          window.__ylHomeHydrationProbe.imgBefore ===
+            (firstCard ? firstCard.querySelector("img") : null),
+        wishHydrated:
+          !!wishBtn &&
+          wishBtn.classList.contains("active") &&
+          wishBtn.getAttribute("aria-pressed") === "true",
+        compareHydrated:
+          !!compareBtn &&
+          compareBtn.classList.contains("is-comparing") &&
+          compareBtn.getAttribute("aria-pressed") === "true"
+      };
+    });
+
+    const alt1Reqs = homeImgRequests.filter((p) => p.indexOf("-alt1") !== -1);
+    const seenCounts = {};
+    homeImgRequests.forEach((p) => {
+      seenCounts[p] = (seenCounts[p] || 0) + 1;
+    });
+    const dup800Reqs = Object.keys(seenCounts).filter(
+      (p) => p.endsWith("-800.avif") && seenCounts[p] > 1
+    );
+    const fullResFeaturedAvifs = homeImgRequests.filter((p) => {
+      if (!p.startsWith("/assets/img-optimized/") || !p.endsWith(".avif")) return false;
+      if (p.endsWith("-480.avif") || p.endsWith("-800.avif")) return false;
+      return homeState.featuredIds.some((id) => p.indexOf("/" + id + ".avif") !== -1);
+    });
+
+    check(
+      "homepage mobile 3x load records zero -alt1 hover image requests",
+      alt1Reqs.length === 0,
+      JSON.stringify(alt1Reqs)
+    );
+    check(
+      "homepage mobile 3x load records zero duplicate -800.avif requests",
+      dup800Reqs.length === 0,
+      JSON.stringify(dup800Reqs)
+    );
+    check(
+      "homepage mobile 3x load avoids full-resolution featured .avif downloads",
+      fullResFeaturedAvifs.length === 0,
+      JSON.stringify(fullResFeaturedAvifs)
+    );
+    check(
+      "homepage #featuredGrid keeps all images lazy with no fetchpriority=high",
+      homeState.eagerOrHigh === 0,
+      "eagerOrHigh=" + homeState.eagerOrHigh
+    );
+    check(
+      "homepage #featuredGrid contains zero .card-media-alt elements",
+      homeState.altMediaCount === 0,
+      "altMediaCount=" + homeState.altMediaCount
+    );
+    check("homepage pre-DCL probe captured static featured card", homeState.captured);
+    check(
+      "homepage #featuredGrid <article class='card'> DOM node identity preserved",
+      homeState.cardPreserved
+    );
+    check(
+      "homepage #featuredGrid .card-media DOM node identity preserved",
+      homeState.mediaPreserved
+    );
+    check("homepage #featuredGrid <img> DOM node identity preserved", homeState.imgPreserved);
+    check(
+      "homepage saved wishlist hydrated onto static #featuredGrid card",
+      homeState.wishHydrated
+    );
+    check(
+      "homepage saved compare state hydrated onto static #featuredGrid card",
+      homeState.compareHydrated
+    );
+
+    const homeInteractions = await homePage.evaluate(() => {
+      const card = document.querySelector(
+        '#featuredGrid > article.card[data-id="frankincense-salve"]'
+      );
+      const dot2 = card.querySelector('.card-gallery-dot[data-idx="1"]');
+      dot2.click();
+      const slide2 = card.querySelector('.card-gallery-slide[data-idx="1"]');
+      const slide2Active = !!slide2 && slide2.classList.contains("active");
+      const slide2HasImg = !!slide2 && !!slide2.querySelector("img");
+
+      const wishBtn = card.querySelector(".wish-btn");
+      wishBtn.click();
+      const wishToggledOff =
+        !wishBtn.classList.contains("active") && wishBtn.getAttribute("aria-pressed") === "false";
+
+      const compareBtn = card.querySelector(".card-compare-btn");
+      compareBtn.click();
+      const compareToggledOn =
+        compareBtn.classList.contains("is-comparing") &&
+        compareBtn.getAttribute("aria-pressed") === "true";
+
+      const addBtn = card.querySelector(".yl-add-item");
+      addBtn.click();
+      const badge = document.querySelector(".cart-toggle .badge, [data-cart-count]");
+      const cartCount = badge ? badge.textContent || "" : "";
+
+      return {
+        slide2Active,
+        slide2HasImg,
+        wishToggledOff,
+        compareToggledOn,
+        cartCount: cartCount.trim()
+      };
+    });
+
+    check(
+      "homepage #featuredGrid gallery dot activates and lazy-loads slide 2",
+      homeInteractions.slide2Active && homeInteractions.slide2HasImg,
+      JSON.stringify(homeInteractions)
+    );
+    check("homepage #featuredGrid .wish-btn toggles saved state", homeInteractions.wishToggledOff);
+    check(
+      "homepage #featuredGrid .card-compare-btn toggles compare state",
+      homeInteractions.compareToggledOn
+    );
+    check(
+      "homepage #featuredGrid .yl-add-item adds item to cart",
+      Number(homeInteractions.cartCount) >= 1,
+      "cartCount=" + homeInteractions.cartCount
+    );
+
+    await homePage.close();
   } finally {
     await browser.close();
     server.close();

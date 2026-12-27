@@ -1605,6 +1605,17 @@ async function main() {
   );
   assert(fulfillRouted.status !== 404, "the router knows POST /api/fulfill-order");
 
+  const resolveHoldRouted = await worker.fetch(
+    new Request("https://yallternativeliving.com/api/fulfillment/change-request", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "YL-CR-TEST-0001", status: "resolved" })
+    }),
+    routerEnv,
+    routerCtx
+  );
+  assert(resolveHoldRouted.status !== 404, "the router knows POST /api/fulfillment/change-request");
+
   // ---------------------------------------------------------------------------
   // 14. Live Inventory waitlist counts & ZERO-PII guarantee
   // ---------------------------------------------------------------------------

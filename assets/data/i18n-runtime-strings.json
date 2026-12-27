@@ -366,6 +366,15 @@
       ]
     },
     {
+      "key": "cart.err_express_payment_unconfirmed",
+      "text": "Payment could not be confirmed.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_payment_unconfirmed",
+        "Payment could not be confirmed."
+      ]
+    },
+    {
       "key": "cart.err_express_pickup_unsupported",
       "text": "Market pick-up orders use standard Checkout so we can pin the market location.",
       "source": "workers/checkout.js",
@@ -382,11 +391,29 @@
       ]
     },
     {
+      "key": "cart.err_express_shipping_failed",
+      "text": "Unable to update shipping. Please check your address and try again.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_shipping_failed",
+        "Unable to update shipping. Please check your address and try again."
+      ]
+    },
+    {
       "key": "cart.err_express_shipping_tax_address_required",
       "text": "A valid US shipping address with ZIP code is required to calculate sales tax.",
       "source": "workers/checkout.js",
       "verify": [
         "express_shipping_tax_address_required"
+      ]
+    },
+    {
+      "key": "cart.err_express_tax_updated",
+      "text": "Sales tax updated your order total. Please complete your order using standard Checkout.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_tax_updated",
+        "Sales tax updated your order total. Please complete your order using standard Checkout."
       ]
     },
     {
@@ -1194,6 +1221,14 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "compare.pickOneMore",
+      "text": "1 picked — pick 1 more to compare",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "1 picked — pick 1 more to compare"
+      ]
+    },
+    {
       "key": "compare.ingredients",
       "text": "Key Botanicals & Ingredients",
       "source": "assets/js/product-compare.js",
@@ -1847,11 +1882,11 @@
     {
       "key": "nav.selectLanguage",
       "text": "Select language",
-      "source": "assets/js/main.js",
+      "source": "assets/js/translator.js",
       "verify": [
-        "langSelect.setAttribute(\"aria-label\", \"Select language\")"
+        "nav.selectLanguage"
       ],
-      "note": "aria-label of the language select in the mobile drawer"
+      "note": "aria-label of the desktop language dropdown menu"
     },
     {
       "key": "orders.badEmail",
@@ -1985,6 +2020,33 @@
       "source": "assets/js/orders.js",
       "verify": [
         "orders.changeBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelBtn",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtn"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelBtnAria",
+      "text": "Cancel order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelDialogTitle",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelDialogTitle"
       ],
       "note": "orders self-service localization"
     },
@@ -3230,7 +3292,7 @@
     {
       "key": "pdp.ritualDefaultTitle",
       "text": "Botanical Pairing",
-      "source": "assets/js/main.js",
+      "source": "scripts/build-site-data.js",
       "verify": [
         "Botanical Pairing"
       ]
@@ -3299,6 +3361,15 @@
       "source": "assets/js/promo-banner.js",
       "verify": [
         "promo.bannerDismiss"
+      ]
+    },
+    {
+      "key": "promo.bannerDismissed",
+      "text": "Promo banner dismissed",
+      "source": "assets/js/promo-banner.js",
+      "verify": [
+        "promo.bannerDismissed",
+        "Promo banner dismissed"
       ]
     },
     {
@@ -3419,6 +3490,24 @@
       "verify": [
         "reviews.postedOnEtsy",
         "posted on Etsy"
+      ]
+    },
+    {
+      "key": "reviews.sendErrorFallback",
+      "text": "Could not send your review right now. Please email it directly to",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "reviews.sendErrorFallback",
+        "Could not send your review right now. Please email it directly to"
+      ]
+    },
+    {
+      "key": "reviews.unconnectedFallback",
+      "text": "Review submissions aren't connected yet, so this wasn't sent. Please email your review to",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "reviews.unconnectedFallback",
+        "Review submissions aren't connected yet, so this wasn't sent. Please email your review to"
       ]
     },
     {
@@ -3923,6 +4012,15 @@
         "Paid, market pick-up"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "status.partialRefund",
+      "text": "Part of this order was refunded.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "status.partialRefund",
+        "Part of this order was refunded."
+      ]
     },
     {
       "key": "status.pending",
@@ -4475,6 +4573,14 @@
       "source": "assets/js/shop-tools.js",
       "verify": [
         "tpl.boxSlot"
+      ]
+    },
+    {
+      "key": "tpl.boxSoldOut",
+      "text": "{product} is currently sold out and couldn’t be preselected. Pick from the in-stock items below.",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.boxSoldOut"
       ]
     },
     {
@@ -6284,6 +6390,73 @@
       "verify": [
         "wish.viewCartCheckout",
         "View Cart & Checkout"
+      ]
+    },
+    {
+      "key": "compare.allergenBeeswax",
+      "text": "Beeswax",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenBeeswax"
+      ]
+    },
+    {
+      "key": "compare.allergenFragrance",
+      "text": "Fragrance",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenFragrance"
+      ]
+    },
+    {
+      "key": "compare.allergenSls",
+      "text": "Sodium Lauryl Sulfate (SLS)",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSls"
+      ]
+    },
+    {
+      "key": "compare.allergenSoy",
+      "text": "Soy",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSoy"
+      ]
+    },
+    {
+      "key": "gift.cartMaxDeliverOn",
+      "text": "Max 365 days ahead (ET).",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartMaxDeliverOn",
+        "Max 365 days ahead (ET)."
+      ]
+    },
+    {
+      "key": "gift.cartPastDeliverOn",
+      "text": "Send date passed (ET). Pick a new date or Send now.",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartPastDeliverOn",
+        "Send date passed (ET). Pick a new date or Send now."
+      ]
+    },
+    {
+      "key": "gift.cartSendOnEt",
+      "text": "Send on (ET)",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartSendOnEt",
+        "Send on (ET)"
+      ]
+    },
+    {
+      "key": "tpl.pdpVolumeDeal",
+      "text": "Mix & match: buy {min}+ {item} for {price} each — applied automatically in your cart.",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.pdpVolumeDeal"
       ]
     },
     {

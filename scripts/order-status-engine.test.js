@@ -1338,6 +1338,46 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "Shipped order still renders Request exchange or report damage"
   );
 
+  // Cancel-only (pickup / unsent digital) order uses getChangeActionMeta label and aria-label
+  mockWindow.YL_ORDERS_PAGE.getChangeActionMeta = (order, orderRef) => {
+    const actions = Array.isArray(order.allowedChangeActions)
+      ? order.allowedChangeActions
+      : ["cancel_order", "edit_address"];
+    const cancelOnly = actions.indexOf("edit_address") === -1;
+    return {
+      actions,
+      eligible: actions.length > 0,
+      cancelOnly,
+      label: cancelOnly ? "Cancel order" : "Cancel or edit address",
+      ariaLabel: cancelOnly
+        ? "Cancel order " + orderRef
+        : "Cancel or edit address for order " + orderRef,
+      dialogTitle: cancelOnly ? "Cancel order" : "Cancel order or update shipping address"
+    };
+  };
+  const pickupOrderContainer = createMockElement("div");
+  main.renderOrderStatusResult(
+    pickupOrderContainer,
+    Object.assign({}, enrichedOrder, {
+      delivery: "pickup",
+      allowedChangeActions: ["cancel_order"],
+      changeRequestEligible: true
+    })
+  );
+  const pickupChangeBtns = findBtn(pickupOrderContainer, "orders-change-btn");
+  assert.strictEqual(pickupChangeBtns.length, 1, "Pickup order renders change button");
+  assert.strictEqual(
+    pickupChangeBtns[0].textContent,
+    "Cancel order",
+    "Pickup order renders Cancel order label instead of Cancel or edit address"
+  );
+  assert.strictEqual(
+    pickupChangeBtns[0].getAttribute("aria-label"),
+    "Cancel order E_ABC123",
+    "Pickup order carries cancel-only aria-label"
+  );
+  delete mockWindow.YL_ORDERS_PAGE.getChangeActionMeta;
+
   // Missing-token fallback hides change & claim buttons and skips setClaimToken
   actionLog.length = 0;
   const noTokenContainer = createEl("div");

@@ -1309,7 +1309,57 @@ async function run() {
     // Allergens, Formula tags, fallbacks, and full (untruncated) ingredients
     assert(html.includes("Almond Oil / Tree Nuts"), "maps tree-nuts allergen label");
     assert(html.includes("Beeswax"), "maps beeswax allergen label");
-    assert(html.includes("SLS"), "maps sls allergen label");
+    assert(html.includes("Sodium Lauryl Sulfate (SLS)"), "maps sls allergen label");
+    assert(
+      html.includes('data-i18n="compare.allergenTreeNuts"') &&
+        html.includes('data-i18n="compare.allergenBeeswax"') &&
+        html.includes('data-i18n="compare.allergenSls"'),
+      "allergen badges emit data-i18n locale keys"
+    );
+    const esPhrases = require("../assets/data/locales/es.json").phrases;
+    const makeCompare = require("../assets/js/product-compare.js");
+    const esCompare = makeCompare({
+      qsa: () => [],
+      attrEsc: (s) => String(s || ""),
+      rootAbsLink: (u) => "/" + u,
+      rootAbsImage: (u) => "/" + u,
+      getProductMap: () => new Map(),
+      priceHTML: () => "$10",
+      i18nTr: (k, _v, fb) => esPhrases[k] || fb
+    });
+    const allAllergensHtml = esCompare.renderCompareTableHtml([
+      {
+        id: "allergen-test-1",
+        name: "Allergen Test 1",
+        price: 10,
+        inStock: true,
+        allergens: [
+          "tree-nuts",
+          "beeswax",
+          "baking-soda",
+          "essential-oils",
+          "lanolin",
+          "soy",
+          "fragrance",
+          "sls"
+        ]
+      }
+    ]);
+    [
+      "compare.allergenTreeNuts",
+      "compare.allergenBeeswax",
+      "compare.allergenBakingSoda",
+      "compare.allergenEssentialOils",
+      "compare.allergenLanolin",
+      "compare.allergenSoy",
+      "compare.allergenFragrance",
+      "compare.allergenSls"
+    ].forEach((k) => {
+      assert(
+        allAllergensHtml.includes(esPhrases[k]),
+        "compare modal renders Spanish allergen label for " + k
+      );
+    });
     assert(
       html.includes("Vegan") &&
         html.includes("Essential Oil Free") &&
@@ -1384,6 +1434,11 @@ async function run() {
         { id: "frankincense-salve", qty: 2, variant: "1 oz" }
       ]);
       assert.strictEqual(
+        hostedPayload.checkoutSource,
+        "buy_now",
+        "attaches checkoutSource='buy_now' to hosted Buy Now payload"
+      );
+      assert.strictEqual(
         hostedPayload.uiMode,
         undefined,
         "omits uiMode when stripePublishableKey unset"
@@ -1395,6 +1450,11 @@ async function run() {
         qty: 1
       });
       assert.strictEqual(embPayload.uiMode, "embedded", "sets uiMode='embedded' when pk_ set");
+      assert.strictEqual(
+        embPayload.checkoutSource,
+        "buy_now",
+        "attaches checkoutSource='buy_now' to embedded Buy Now payload"
+      );
       delete mockWindow.YL_CONTENT.site.stripePublishableKey;
     }
   );
@@ -1511,10 +1571,10 @@ async function run() {
         assert.strictEqual(postedBodies.length, 1);
         const body = postedBodies[0];
         assert.deepStrictEqual(body.items, [{ id: "sleep-salve", qty: 1 }]);
-        assert.strictEqual(body.pickupMarket, "Landrum Farmers Market");
+        assert.strictEqual(body.pickupMarket, undefined);
         assert.deepStrictEqual(body.giftCardCodes, ["YALL-ABCD-EFGH-2345"]);
-        assert.strictEqual(body.isGiftOrder, true);
-        assert.strictEqual(body.giftMessage, "Enjoy!");
+        assert.strictEqual(body.isGiftOrder, undefined);
+        assert.strictEqual(body.giftMessage, undefined);
         assert.strictEqual(body.discountCode, "WELCOME10");
         assert.deepStrictEqual(body.priorSessions, ["cs_test_prev_999"]);
 
@@ -1658,27 +1718,34 @@ async function run() {
           "retains promo on express quote"
         );
 
-        // Activating pickup unmounts PDP Express Checkout on no-arg syncPdp()
+        // Activating cart pickup keeps PDP Express Checkout mounted on physical products
         pickupActive = true;
         const pickupRes = await expressMod.syncPdp();
-        assert.strictEqual(pickupRes.mounted, false, "unmounts PDP Express Checkout during pickup");
-        assert.strictEqual(unmountedCount, 1, "element.unmount() called on pickup");
-        assert.strictEqual(mountEl.hidden, true, "mountEl hidden when pickup is active");
-        assert.strictEqual(fallbackEl.hidden, false, "fallback visible when pickup is active");
+        assert.strictEqual(
+          pickupRes.mounted,
+          true,
+          "keeps PDP Express Checkout mounted during cart pickup"
+        );
+        assert.strictEqual(unmountedCount, 0, "does not unmount PDP Express Checkout on pickup");
+        assert.strictEqual(
+          mountEl.hidden,
+          false,
+          "mountEl stays visible when cart pickup is active"
+        );
 
-        // Digital item remains eligible even when pickup is active
+        // Digital item also stays mounted when pickup is active
         buyBtn.dataset.itemId = "yallternative-gift-card";
         const digitalRes = await expressMod.syncPdp();
         assert.strictEqual(digitalRes.mounted, true, "digital item stays mounted during pickup");
 
-        // Turning pickup off remounts physical item
+        // Physical item remains mounted when pickup turns off
         buyBtn.dataset.itemId = "sleep-salve";
         pickupActive = false;
         const restoredRes = await expressMod.syncPdp();
         assert.strictEqual(
           restoredRes.mounted,
           true,
-          "remounts physical item when pickup turns off"
+          "keeps physical item mounted when pickup turns off"
         );
 
         expressMod.unmount("pdp");

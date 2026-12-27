@@ -66,7 +66,10 @@ import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
-import { listChangeRequestsForOrders } from "../state/change-requests.js";
+import {
+  getAllowedChangeActions,
+  listChangeRequestsForOrders
+} from "../state/change-requests.js";
 import {
   listGiftCardDeliveriesForOrders,
   withGiftCardDeliveryEligibility
@@ -340,12 +343,22 @@ export async function handleOrdersList(request, env, origin, ctx) {
     if (bucket) bucket.push(card);
     else giftCardsBySession.set(card.sessionId, [card]);
   }
-  const ordersWithClaims = orders.map((order) => ({
-    ...order,
-    claims: claimsBySession.get(order.sessionId) || [],
-    changeRequests: changeRequestsBySession.get(order.sessionId) || [],
-    giftCardDeliveries: giftCardsBySession.get(order.sessionId) || []
-  }));
+  const ordersWithClaims = orders.map((order) => {
+    const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
+    const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
+    const allowedChangeActions = getAllowedChangeActions(order, {
+      changeRequests: orderChangeRequests,
+      giftCardDeliveries: orderGiftCards
+    });
+    return {
+      ...order,
+      claims: claimsBySession.get(order.sessionId) || [],
+      changeRequests: orderChangeRequests,
+      giftCardDeliveries: orderGiftCards,
+      allowedChangeActions,
+      changeRequestEligible: allowedChangeActions.length > 0
+    };
+  });
 
   let sessionToken = null;
   if (usingMagicLink) {
