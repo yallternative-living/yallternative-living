@@ -2087,27 +2087,21 @@ singletons:
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
-          # Rewards naming/rate constants appear only when Customer Rewards Points
-          # above is toggled ON (native Sveltia CMS `condition` keeps Site Settings
-          # clean while letting Savanna customize them whenever rewards are active).
+          # Rewards wording/badge fields stay always visible so saved copy is
+          # never hidden when rewards are toggled off; only the numeric earn
+          # rate uses a Sveltia `condition`.
           - name: loyaltyPointsName
             label: "Rewards · Points name (plural)"
             widget: string
             required: false
             default: "Alt-Points"
-            hint: "Shown on price tags and in the cart, e.g. Alt-Points or Porch Points."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Shown on price tags and in the cart, e.g. Alt-Points or Porch Points. Your wording stays saved if Customer Rewards Points is turned off."
           - name: loyaltyPointsSingular
             label: "Rewards · Points name (singular)"
             widget: string
             required: false
             default: "Alt-Point"
-            hint: "Used when someone earns 1 point, e.g. Alt-Point."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Used when someone earns 1 point, e.g. Alt-Point. Your wording stays saved if Customer Rewards Points is turned off."
           - name: loyaltyPointsPerDollar
             label: "Rewards · Points earned per $1 spent"
             widget: number
@@ -2125,10 +2119,7 @@ singletons:
             widget: string
             required: false
             default: "★"
-            hint: "Short icon shown beside points, e.g. ★ or ✨."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Short icon shown beside points, e.g. ★ or ✨. Your symbol stays saved if Customer Rewards Points is turned off."
 
 
           - {
@@ -2160,10 +2151,7 @@ singletons:
             widget: string
             required: false
             default: "Add promo code"
-            hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
-            condition:
-              field: enablePromoCodes
-              eq: true
+            hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link. Your wording stays saved if promo codes are turned off."
           - {
               name: enableLiveChat,
               label: "Site · Show live chat (Tawk.to)",
@@ -2192,10 +2180,7 @@ singletons:
             label: "Site · Behold Instagram Feed ID"
             widget: string
             required: false
-            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead."
-            condition:
-              field: enableSocialFeed
-              eq: true
+            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead. Your feed ID stays saved if the social media feed is turned off."
           - {
               name: enableCountdownTicker,
               label: "Site · Show event countdown ticker",

@@ -3437,30 +3437,49 @@ console.log("--- Testing newly exposed CMS fields & auto-publish allow-list ---"
 const siteFields = siteObject && siteObject.fields ? siteObject.fields : [];
 const byName = (arr, name) => (arr || []).find((f) => f && f.name === name);
 
-for (const rewardKey of [
-  "loyaltyPointsName",
-  "loyaltyPointsSingular",
-  "loyaltyPointsPerDollar",
-  "loyaltyBadgeEmoji"
-]) {
-  const f = byName(siteFields, rewardKey);
-  assert(f && f.widget !== "hidden", `${rewardKey} must be editable when rewards are enabled`);
-  assert.deepStrictEqual(
+// Saved rewards copy/badge fields stay always visible (no `condition:`) so
+// toggling rewards off never hides saved wording; only the numeric earn rate
+// stays conditional.
+for (const rewardCopyKey of ["loyaltyPointsName", "loyaltyPointsSingular", "loyaltyBadgeEmoji"]) {
+  const f = byName(siteFields, rewardCopyKey);
+  assert(
+    f && f.widget === "string",
+    `${rewardCopyKey} must be a visible string field in content.site`
+  );
+  assert.strictEqual(
     f.condition,
-    { field: "enableLoyaltyPoints", eq: true },
-    `${rewardKey} must show conditionally only when enableLoyaltyPoints is true`
+    undefined,
+    `${rewardCopyKey} must not define a condition block (saved copy must stay visible when rewards are off)`
+  );
+  assert(
+    typeof f.hint === "string" && /stays saved/i.test(f.hint),
+    `${rewardCopyKey} hint must explain that the saved value stays stored when rewards are off`
   );
 }
+const pointsRateField = byName(siteFields, "loyaltyPointsPerDollar");
+assert(
+  pointsRateField && pointsRateField.widget === "number",
+  "loyaltyPointsPerDollar must be an editable number field"
+);
+assert.deepStrictEqual(
+  pointsRateField.condition,
+  { field: "enableLoyaltyPoints", eq: true },
+  "loyaltyPointsPerDollar must show conditionally only when enableLoyaltyPoints is true"
+);
 
 const igField = byName(siteFields, "instagramFeedId");
 assert(igField && igField.widget === "string", "site.instagramFeedId must be declared in schema");
-assert.deepStrictEqual(
+assert.strictEqual(
   igField.condition,
-  { field: "enableSocialFeed", eq: true },
-  "site.instagramFeedId must show conditionally only when enableSocialFeed is true"
+  undefined,
+  "site.instagramFeedId must not define a condition block (saved feed ID must stay visible when social feed is off)"
+);
+assert(
+  typeof igField.hint === "string" && /stays saved/i.test(igField.hint),
+  "site.instagramFeedId hint must explain that the saved feed ID stays stored when the social feed is off"
 );
 
-// Native Sveltia condition guards on email delay and promo prompt inputs
+// Native Sveltia condition guards stay on numeric operational delay inputs
 const usageDelayField = byName(siteFields, "usageGuideDelayDays");
 assert.deepStrictEqual(
   usageDelayField && usageDelayField.condition,
@@ -3474,10 +3493,187 @@ assert.deepStrictEqual(
   "site.replenishmentDelayDays must show conditionally only when enableReplenishmentEmails is true"
 );
 const promoPromptField = byName(siteFields, "promoCodePrompt");
+assert(
+  promoPromptField && promoPromptField.widget === "string",
+  "site.promoCodePrompt must be a visible string field in content.site"
+);
+assert.strictEqual(
+  promoPromptField.condition,
+  undefined,
+  "site.promoCodePrompt must not define a condition block (saved wording must stay visible when promo codes are off)"
+);
+assert(
+  typeof promoPromptField.hint === "string" && /stays saved/i.test(promoPromptField.hint),
+  "site.promoCodePrompt hint must explain that saved wording stays stored when promo codes are off"
+);
+
+// Schema guard: never attach Sveltia `condition:` rules to fields that store
+// saved copy (string/text/markdown/code) or prices/monetary amounts, or to
+// containers wrapping them.
+const COPY_WIDGETS = new Set(["string", "text", "markdown", "code"]);
+const PRICE_NAME_RE = /(price|cost|amount|discount|percentoff|threshold|subtotal|total|fee)/i;
+const PRICE_LABEL_RE = /(price|discount|percent off|cost|fee|cart total|threshold)/i;
+
+function isSavedCopyOrPriceField(field) {
+  if (!field || typeof field !== "object") return false;
+  const widget = field.widget || "string";
+  if (COPY_WIDGETS.has(widget)) return true;
+  if (widget === "number") {
+    const name = String(field.name || "");
+    const label = String(field.label || "");
+    return PRICE_NAME_RE.test(name) || PRICE_LABEL_RE.test(label);
+  }
+  if (widget === "list") {
+    if (Array.isArray(field.fields)) {
+      return field.fields.some((sub) => isSavedCopyOrPriceField(sub));
+    }
+    if (field.field) {
+      return isSavedCopyOrPriceField(field.field);
+    }
+    if (Array.isArray(field.types)) {
+      return field.types.some(
+        (t) => t && Array.isArray(t.fields) && t.fields.some((sub) => isSavedCopyOrPriceField(sub))
+      );
+    }
+    // A bare `widget: list` without `fields`/`field`/`types` stores string items
+    return true;
+  }
+  if (widget === "object") {
+    return Array.isArray(field.fields) && field.fields.some((sub) => isSavedCopyOrPriceField(sub));
+  }
+  return false;
+}
+
+function scanConditionalFields(cmsConfig) {
+  let scannedCount = 0;
+  const conditionalFields = [];
+  const violations = [];
+
+  function walkFields(fields, prefix) {
+    if (!Array.isArray(fields)) return;
+    for (const field of fields) {
+      if (!field || typeof field !== "object") continue;
+      scannedCount += 1;
+      const fieldPath = prefix ? `${prefix}.${field.name}` : String(field.name || "<unnamed>");
+      if (field.condition !== undefined) {
+        conditionalFields.push(fieldPath);
+        if (isSavedCopyOrPriceField(field)) {
+          violations.push({
+            path: fieldPath,
+            widget: field.widget || "string",
+            label: field.label || ""
+          });
+        }
+      }
+      if (Array.isArray(field.fields)) walkFields(field.fields, fieldPath);
+      if (field.field) walkFields([field.field], fieldPath);
+      if (Array.isArray(field.types)) {
+        for (const t of field.types) {
+          if (t && Array.isArray(t.fields)) {
+            walkFields(t.fields, `${fieldPath}<${t.name || "type"}>`);
+          }
+        }
+      }
+    }
+  }
+
+  for (const col of (cmsConfig && cmsConfig.collections) || []) {
+    if (Array.isArray(col.fields)) walkFields(col.fields, `collections.${col.name}`);
+    for (const file of col.files || []) {
+      if (Array.isArray(file.fields)) {
+        walkFields(file.fields, `collections.${col.name}/${file.name}`);
+      }
+    }
+  }
+  for (const singleton of (cmsConfig && cmsConfig.singletons) || []) {
+    if (Array.isArray(singleton.fields))
+      walkFields(singleton.fields, `singletons.${singleton.name}`);
+  }
+
+  return { scannedCount, conditionalFields, violations };
+}
+
+const liveSchemaScan = scanConditionalFields(config);
+assert(
+  liveSchemaScan.scannedCount >= 400,
+  `Schema guard must scan full admin/config.yml (expected >= 400 fields, saw ${liveSchemaScan.scannedCount})`
+);
 assert.deepStrictEqual(
-  promoPromptField && promoPromptField.condition,
-  { field: "enablePromoCodes", eq: true },
-  "site.promoCodePrompt must show conditionally only when enablePromoCodes is true"
+  liveSchemaScan.violations,
+  [],
+  `Disallowed Sveltia condition: rule on saved copy or price field(s): ${liveSchemaScan.violations
+    .map((v) => `${v.path} (widget: ${v.widget})`)
+    .join(
+      ", "
+    )}. Editorial safety rule: never attach condition: to fields that store saved copy or prices because turning a toggle off hides saved values from editors.`
+);
+assert.deepStrictEqual(
+  liveSchemaScan.conditionalFields,
+  [
+    "singletons.content.site.loyaltyPointsPerDollar",
+    "singletons.content.site.usageGuideDelayDays",
+    "singletons.content.site.replenishmentDelayDays"
+  ],
+  "Only the three numeric operational fields in Site Settings should carry Sveltia condition: rules"
+);
+
+// Positive controls proving the schema guard rejects condition: on copy or price fields
+const copyGuardProbe = scanConditionalFields({
+  singletons: [
+    {
+      name: "content",
+      fields: [
+        {
+          name: "site",
+          widget: "object",
+          fields: [
+            {
+              name: "promoCodePrompt",
+              widget: "string",
+              condition: { field: "enablePromoCodes", eq: true }
+            },
+            {
+              name: "usageGuideDelayDays",
+              widget: "number",
+              condition: { field: "enableUsageGuideEmails", eq: true }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+});
+assert.deepStrictEqual(
+  copyGuardProbe.violations.map((v) => v.path),
+  ["singletons.content.site.promoCodePrompt"],
+  "Schema guard must reject condition: on string copy fields while allowing numeric delay fields"
+);
+
+const priceGuardProbe = scanConditionalFields({
+  collections: [
+    {
+      name: "products",
+      fields: [
+        {
+          name: "salePrice",
+          label: "Sale price",
+          widget: "number",
+          condition: { field: "onSale", eq: true }
+        },
+        {
+          name: "announcement",
+          widget: "object",
+          condition: { field: "showAnnouncement", eq: true },
+          fields: [{ name: "text", widget: "text" }]
+        }
+      ]
+    }
+  ]
+});
+assert.deepStrictEqual(
+  priceGuardProbe.violations.map((v) => v.path),
+  ["collections.products.salePrice", "collections.products.announcement"],
+  "Schema guard must reject condition: on numeric price fields and on containers wrapping saved copy"
 );
 
 // enableMarketReminders uses customer prefix and sits contiguously with customer email switches
