@@ -825,10 +825,16 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      contrast); 0 violations. */
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
-  "products/*.html [dark] {cart drawer open @390}": 11,
-  "products/*.html [light] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 11,
+  /* Re-measured 2026-12-26 after replacing the inline .yl-cart-loyalty-link
+     with the 44px .yl-cart-loyalty-signin button: the taller loyalty card
+     pushes .yl-cart-note (bottom of .yl-cart-foot-scroll) behind the sticky
+     .yl-cart-foot-dock at scrollTop=0 on 390x844, adding 1 color-contrast
+     incomplete node ("overlapped by another element") in both themes;
+     0 violations. */
+  "products/*.html [dark] {cart drawer open @390}": 12,
+  "products/*.html [light] {cart drawer open @390}": 12,
+  "products/miracle-balm.html [dark] {cart drawer open @390}": 12,
+  "products/miracle-balm.html [light] {cart drawer open @390}": 12,
 
   /* Unchecked PDP ritual companion items at 390x844: shares the same product-page
      chrome pin as phase 1 (0 violations in both themes). */
