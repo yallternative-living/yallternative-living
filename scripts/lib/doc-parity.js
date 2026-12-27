@@ -2746,7 +2746,414 @@ function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all nineteen zero-dependency code-to-documentation parity checks.
+ * 20. Fulfillment unfulfilled status parity: `WHERE status IN (...)` for the
+ *     `unfulfilled` scope in `workers/routes/fulfillment.js` vs the
+ *     `GET /api/unfulfilled-orders` row in `workers/README.md`.
+ */
+function checkFulfillmentUnfulfilledStatusParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/fulfillment.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const unfulfilledMatch =
+    /if\s*\(\s*scope\s*===\s*["']unfulfilled["']\s*\)\s*\{[\s\S]{0,200}?WHERE\s+status\s+IN\s*\(([^)]+)\)/i.exec(
+      cleanSrc
+    );
+  const statuses = [];
+  if (unfulfilledMatch) {
+    const statusRe = /['"]([a-z0-9_-]+)['"]/gi;
+    let m;
+    while ((m = statusRe.exec(unfulfilledMatch[1])) !== null) {
+      if (!statuses.includes(m[1])) statuses.push(m[1]);
+    }
+  }
+  if (statuses.length === 0) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `extracted 0 statuses from unfulfilled WHERE status IN (...) clause in ${srcPath}`
+    );
+    return;
+  }
+
+  const rowMatch = /^\|\s*`GET \/api\/unfulfilled-orders`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!rowMatch) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `could not locate \`GET /api/unfulfilled-orders\` row in ${docPath}`
+    );
+    return;
+  }
+
+  const rowText = rowMatch[1];
+  const missingStatuses = statuses.filter((st) => !rowText.includes("`" + st + "`"));
+  if (missingStatuses.length) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `missing unfulfilled status token(s) from ${srcPath} on \`GET /api/unfulfilled-orders\` row in ${docPath}: ${missingStatuses.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Fulfillment unfulfilled status parity: ${statuses.join(", ")} in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 21. Promo redemptions parity: live exports in `workers/state/promo-redemptions.js`
+ *     and capped-promo / Express Checkout `pi_*` hold scope in `workers/checkout.js`
+ *     vs `workers/state/README.md`.
+ */
+function checkPromoRedemptionsParity(root, { ok, fail }) {
+  const srcPath = "workers/state/promo-redemptions.js";
+  const checkoutPath = "workers/checkout.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || checkoutSrc === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const liveExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanSrc)) !== null) {
+    liveExports.add(m[1]);
+  }
+  if (liveExports.size === 0) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `extracted 0 exported symbols from ${srcPath}`
+    );
+    return;
+  }
+
+  const cleanCheckout = stripJsComments(checkoutSrc);
+  if (
+    !/hasPromoRedemptionCap\s*\(\s*promoCodeMeta\s*\)/.test(cleanCheckout) ||
+    !/reservePromoRedemption\s*\([\s\S]{0,200}?sessionId\s*:\s*pi\.id\b/.test(cleanCheckout)
+  ) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `could not locate capped-promo (hasPromoRedemptionCap) and Express Checkout (sessionId: pi.id) reservePromoRedemption contracts in ${checkoutPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `promo-redemptions\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`promo-redemptions.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const keyExportsMatch = /- \*\*Key exports:\*\*([\s\S]*?)(?:\n- \*\*|\n\n|$)/.exec(section);
+  if (!keyExportsMatch) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`Key exports\` list in \`promo-redemptions.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const strippedExportsText = keyExportsMatch[1].replace(/\([^)]*\)/g, "");
+  const docExports = new Set();
+  const tokenRe = /`([A-Za-z_$][A-Za-z0-9_$]*)`/g;
+  while ((m = tokenRe.exec(strippedExportsText)) !== null) {
+    docExports.add(m[1]);
+  }
+  if (docExports.size === 0) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented exports from \`promo-redemptions.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  const missingInDoc = [...liveExports].filter((k) => !docExports.has(k)).sort();
+  const staleInDoc = [...docExports].filter((k) => !liveExports.has(k)).sort();
+
+  if (missingInDoc.length) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `undocumented export(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+    );
+    hadFailure = true;
+  }
+  if (staleInDoc.length) {
+    fail(
+      `Promo redemptions parity (${docPath} -> ${srcPath})`,
+      `stale export(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  const inventoryRowMatch = /^\|\s*`promo-redemptions\.js`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!inventoryRowMatch) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`promo-redemptions.js\` module inventory row in ${docPath}`
+    );
+    hadFailure = true;
+  } else {
+    const rowText = inventoryRowMatch[1];
+    if (
+      !/\bcapped\b/i.test(rowText) ||
+      !/express\s+checkout/i.test(rowText) ||
+      !/pi_\*/.test(rowText)
+    ) {
+      fail(
+        `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+        `module inventory row for \`promo-redemptions.js\` in ${docPath} must document capped promo codes and Express Checkout \`pi_*\` scope from ${checkoutPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!/\bcapped\b/i.test(section)) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `missing capped promo code scope in \`promo-redemptions.js\` section of ${docPath} required by ${checkoutPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/express\s+checkout/i.test(section) || !/pi_\*/.test(section)) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `missing Express Checkout \`pi_*\` hold scope in \`promo-redemptions.js\` section of ${docPath} required by ${checkoutPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/\b14\s*(?:d|days?)\b/i.test(section)) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `missing 14-day async hold window in \`promo-redemptions.js\` section of ${docPath} required by ${srcPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Promo redemptions parity: all ${liveExports.size} exports and capped/Express scope in ${srcPath} and ${checkoutPath} match ${docPath}`
+  );
+}
+
+/**
+ * 22. Stripe orders lookup parity: D1 short-ref resolution, Express Checkout
+ *     `pi_...` PaymentIntent lookup, Checkout Session `latest_charge` expansion,
+ *     and email verification fields in `workers/state/stripe-orders.js` vs
+ *     `workers/state/README.md`.
+ */
+function checkStripeOrdersLookupParity(root, { ok, fail }) {
+  const srcPath = "workers/state/stripe-orders.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const requiredSourceTokens = [
+    "findSessionIdByShortRef",
+    "isPaymentIntentId",
+    "expand[]=latest_charge",
+    "expand[]=line_items&expand[]=payment_intent.latest_charge",
+    "receipt_email",
+    "billing_details.email",
+    "customer_details.email",
+    "customer_email"
+  ];
+  const missingSourceTokens = requiredSourceTokens.filter((tok) => !cleanSrc.includes(tok));
+  if (missingSourceTokens.length) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate lookup contract token(s) in ${srcPath}: ${missingSourceTokens.join(", ")}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `stripe-orders\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`stripe-orders.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  const staleExpandMatch =
+    /expand\[\]=line_items&expand\[\]=payment_intent(?!\.latest_charge)/.exec(section);
+  if (staleExpandMatch) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `stale expand query "${staleExpandMatch[0]}" in ${docPath} contradicts \`expand[]=line_items&expand[]=payment_intent.latest_charge\` in ${srcPath}`
+    );
+    hadFailure = true;
+  }
+
+  const inventoryRowMatch = /^\|\s*`stripe-orders\.js`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!inventoryRowMatch) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate \`stripe-orders.js\` module inventory row in ${docPath}`
+    );
+    hadFailure = true;
+  } else {
+    const rowText = inventoryRowMatch[1];
+    if (/verified by matching `customer_details\.email`/i.test(rowText)) {
+      fail(
+        `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+        `stale token "verified by matching \`customer_details.email\`" in ${docPath} inventory row omits Express Checkout and fallback email fields in ${srcPath}`
+      );
+      hadFailure = true;
+    }
+    if (!/pi_(?:\.\.\.|\*)/.test(rowText) || !/short[- ]ref/i.test(rowText)) {
+      fail(
+        `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+        `module inventory row for \`stripe-orders.js\` in ${docPath} must document \`pi_...\` PaymentIntents and D1 short refs from ${srcPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  const requiredDocTokens = [
+    "findSessionIdByShortRef",
+    "pi_...",
+    "expand[]=latest_charge",
+    "expand[]=line_items&expand[]=payment_intent.latest_charge",
+    "receipt_email",
+    "latest_charge.billing_details.email",
+    "customer_details.email",
+    "session.customer_email"
+  ];
+  const missingDocTokens = requiredDocTokens.filter((tok) => !section.includes(tok));
+  if (missingDocTokens.length) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `missing order lookup contract token(s) from ${srcPath} in ${docPath}: ${missingDocTokens.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Stripe orders lookup parity: short-ref, pi_... Express, cs_... session, and email verification contracts in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 23. Retired Netlify functions & loyalty ledger parity: verifies that
+ *     `workers/README.md` and `docs/STATE-LAYER.md` match `404` behavior (no
+ *     redirect rules) in `scripts/build-security-headers.js` and the live D1
+ *     `loyalty_ledger` module in `workers/state/loyalty.js`.
+ */
+function checkRetiredNetlifyAndLoyaltyDocParity(root, { ok, fail }) {
+  const headersSrcPath = "scripts/build-security-headers.js";
+  const loyaltySrcPath = "workers/state/loyalty.js";
+  const targetDocs = ["workers/README.md", "docs/STATE-LAYER.md"];
+
+  const headersSrc = readRel(root, headersSrcPath, { fail });
+  const loyaltySrc = readRel(root, loyaltySrcPath, { fail });
+  if (headersSrc === null || loyaltySrc === null) return;
+
+  // Non-vacuous source verification for scripts/build-security-headers.js
+  if (!headersSrc.includes("/.netlify/functions/") || !/\b404\b/.test(headersSrc)) {
+    fail(
+      `Retired Netlify & loyalty parity (${headersSrcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate /.netlify/functions/ 404 contract in ${headersSrcPath}`
+    );
+    return;
+  }
+  const cleanHeadersSrc = stripJsComments(headersSrc);
+  if (/\.netlify\/functions\/[\s\S]{0,120}\b410\b/.test(cleanHeadersSrc)) {
+    fail(
+      `Retired Netlify & loyalty parity (${headersSrcPath} -> ${targetDocs.join(", ")})`,
+      `unexpected 410 redirect rule for /.netlify/functions/ found in ${headersSrcPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source verification for workers/state/loyalty.js
+  const cleanLoyaltySrc = stripJsComments(loyaltySrc);
+  const loyaltyExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanLoyaltySrc)) !== null) {
+    loyaltyExports.add(m[1]);
+  }
+  if (loyaltyExports.size === 0 || !cleanLoyaltySrc.includes("loyalty_ledger")) {
+    fail(
+      `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate live loyalty_ledger exports in ${loyaltySrcPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  for (const docPath of targetDocs) {
+    const doc = readRel(root, docPath, { fail });
+    if (doc === null) {
+      hadFailure = true;
+      continue;
+    }
+
+    const stale410Match = /\b410(?:\s+Gone)?\b/i.exec(doc);
+    if (stale410Match) {
+      fail(
+        `Retired Netlify & loyalty parity (${headersSrcPath} -> ${docPath})`,
+        `stale "${stale410Match[0]}" claim in ${docPath} contradicts 404 behavior (no redirect rules) in ${headersSrcPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !doc.includes("/.netlify/functions/") ||
+      !/\b404\b/.test(doc) ||
+      !doc.includes(headersSrcPath)
+    ) {
+      fail(
+        `Retired Netlify & loyalty parity (${headersSrcPath} -> ${docPath})`,
+        `missing /.netlify/functions/ 404 or ${headersSrcPath} reference in ${docPath}`
+      );
+      hadFailure = true;
+    }
+
+    const staleNoLedgerMatch = /no\s+server-side\s+points\s+ledger/i.exec(doc);
+    if (staleNoLedgerMatch) {
+      fail(
+        `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${docPath})`,
+        `stale claim "${staleNoLedgerMatch[0]}" in ${docPath} contradicts live D1 loyalty_ledger in ${loyaltySrcPath}`
+      );
+      hadFailure = true;
+    }
+    if (!doc.includes("loyalty_ledger") || !doc.includes(loyaltySrcPath)) {
+      fail(
+        `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${docPath})`,
+        `missing "loyalty_ledger" or "${loyaltySrcPath}" reference in ${docPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Retired Netlify & loyalty parity: 404 behavior in ${headersSrcPath} and live loyalty_ledger in ${loyaltySrcPath} match ${targetDocs.join(", ")}`
+  );
+}
+
+/**
+ * Runs all twenty-three zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -2771,6 +3178,10 @@ function runDocParityChecks(root, reporters) {
   checkSetupGuideWebhookParity(root, reporters);
   checkSetupGuideHiddenFieldsParity(root, reporters);
   checkOwnerGuideLoginLabelParity(root, reporters);
+  checkFulfillmentUnfulfilledStatusParity(root, reporters);
+  checkPromoRedemptionsParity(root, reporters);
+  checkStripeOrdersLookupParity(root, reporters);
+  checkRetiredNetlifyAndLoyaltyDocParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -2798,6 +3209,10 @@ module.exports = {
   checkSetupGuideWebhookParity,
   checkSetupGuideHiddenFieldsParity,
   checkOwnerGuideLoginLabelParity,
+  checkFulfillmentUnfulfilledStatusParity,
+  checkPromoRedemptionsParity,
+  checkStripeOrdersLookupParity,
+  checkRetiredNetlifyAndLoyaltyDocParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
