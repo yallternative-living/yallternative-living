@@ -5074,5 +5074,90 @@ assert(
   );
 })();
 
+/* projectRuntimeContent: allowlisted runtime YL_CONTENT projection */
+(function testProjectRuntimeContent() {
+  const fullContent = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "content.json"), "utf8")
+  );
+  fullContent.quiz = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "quiz.json"), "utf8")
+  );
+  const snapshot = structuredClone(fullContent);
+  const projected = buildScript.projectRuntimeContent(fullContent);
+
+  eq(fullContent, snapshot, "projectRuntimeContent does not mutate input content object");
+
+  eq(
+    Object.keys(projected).sort(),
+    ["contact", "journal", "quiz", "search", "shop", "site"],
+    "projectRuntimeContent emits only runtime-consumed top-level sections"
+  );
+
+  eq(
+    Object.keys(projected.site).sort(),
+    buildScript.RUNTIME_CONTENT_SITE_KEYS.slice().sort(),
+    "projectRuntimeContent emits exactly the 30 allowlisted site keys"
+  );
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 30, "RUNTIME_CONTENT_SITE_KEYS has 30 entries");
+
+  for (const key of buildScript.RUNTIME_CONTENT_SITE_KEYS) {
+    eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);
+  }
+
+  for (const omittedSection of ["about", "home", "events", "orders", "legal", "faq"]) {
+    assert(
+      !Object.hasOwn(projected, omittedSection),
+      `projectRuntimeContent omits build-only section '${omittedSection}'`
+    );
+  }
+  for (const omittedSiteKey of [
+    "automations",
+    "logoDesktop",
+    "footerTagline",
+    "kitFormAction",
+    "umamiWebsiteId",
+    "birthdayTitle",
+    "enableLowStockAlerts"
+  ]) {
+    assert(
+      !Object.hasOwn(projected.site, omittedSiteKey),
+      `projectRuntimeContent omits non-runtime site key '${omittedSiteKey}'`
+    );
+  }
+
+  eq(Object.keys(projected.shop), ["safetyNotes"], "projected.shop keeps only safetyNotes");
+  eq(
+    projected.shop.safetyNotes,
+    fullContent.shop.safetyNotes,
+    "projected.shop.safetyNotes matches source"
+  );
+  eq(Object.keys(projected.contact), ["email"], "projected.contact keeps only email");
+  eq(projected.contact.email, fullContent.contact.email, "projected.contact.email matches source");
+  eq(Object.keys(projected.journal), ["title"], "projected.journal keeps only title");
+  eq(projected.journal.title, fullContent.journal.title, "projected.journal.title matches source");
+  eq(Object.keys(projected.search), ["popularChips"], "projected.search keeps only popularChips");
+  eq(
+    projected.search.popularChips,
+    fullContent.search.popularChips,
+    "projected.search.popularChips matches source"
+  );
+  eq(
+    Object.keys(projected.quiz).sort(),
+    ["eyebrow", "questions", "subtitle", "title"],
+    "projected.quiz keeps only eyebrow, title, subtitle, and questions"
+  );
+  eq(
+    projected.quiz.questions,
+    fullContent.quiz.questions,
+    "projected.quiz.questions matches source"
+  );
+  assert(
+    !Object.hasOwn(projected.quiz, "buttonText") &&
+      !Object.hasOwn(projected.quiz, "modalTitle") &&
+      !Object.hasOwn(projected.quiz, "modalSubtitle"),
+    "projected.quiz omits unused static modal/button keys"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
