@@ -603,6 +603,7 @@ const INTERACTIVE_STATES = [
     storage: { "yl-lang": "es" },
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var activeLang = document.documentElement.getAttribute("data-yl-lang");
       if (activeLang !== "es") {
@@ -611,6 +612,13 @@ const INTERACTIVE_STATES = [
       var docLang = document.documentElement.getAttribute("lang");
       if (docLang !== "es") {
         throw new Error("expected documentElement lang='es', found " + JSON.stringify(docLang));
+      }
+      if (!document.querySelector(".ugc-card")) {
+        var anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+        if (anchor) {
+          anchor.scrollIntoView({ behavior: "instant" });
+          await new Promise(function (r) { setTimeout(r, 200); });
+        }
       }
       var ugcCards = assertAll(".ugc-card", 1, "UGC cards");
       var postLinks = document.querySelectorAll(".ugc-post-link");
@@ -643,6 +651,7 @@ const INTERACTIVE_STATES = [
       }
       var footerLinkCount = assertFooterLegalTargets();
       return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links, " + footerLinkCount + " footer legal links >= 24px";
+      })();
     `
   },
   {
