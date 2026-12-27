@@ -534,7 +534,6 @@ async function run() {
       { vp: DESKTOP, path: "/index.html", grid: "#featuredGrid", theme: "dark" },
       { vp: PHONE, path: "/index.html", grid: "#featuredGrid", theme: "light" }
     ]) {
-      const phone = !!target.vp.isMobile;
       console.log(
         `\n2. Heart and Compare can be reached [${target.path} ${target.vp.name} ${target.theme}]`
       );
@@ -590,42 +589,29 @@ async function run() {
         compare.present > 0,
         JSON.stringify(compare)
       );
-      if (phone) {
-        check(
-          "on a phone's two-column card Compare is not shown",
-          compare.present > 0 && compare.visible === 0,
-          JSON.stringify(compare)
-        );
-        check(
-          "...and is out of the tab order with it (it cannot take focus)",
-          compare.present > 0 && compare.focusable === 0,
-          JSON.stringify(compare)
-        );
-      } else {
-        check(
-          "every Compare button is visible",
-          compare.visible === compare.present,
-          JSON.stringify(compare)
-        );
-        check(
-          "the element at every Compare button's centre, and 20px above and below it, is the button",
-          compare.visible > 0 && compare.hit === compare.visible,
-          JSON.stringify(compare)
-        );
-        check(
-          "focusing Compare never scrolls the photo inside its frame",
-          compare.mediaScrolled === 0,
-          `scrolled=${compare.mediaScrolled}`
-        );
-        const outside = await page.evaluate(
-          (grid) =>
-            Array.from(document.querySelectorAll(grid + " .card-compare-btn")).filter((b) =>
-              b.closest(".card-media")
-            ).length,
-          target.grid
-        );
-        check("Compare lives in the card body, not on the photo", outside === 0, `n=${outside}`);
-      }
+      check(
+        "every Compare button is visible",
+        compare.visible === compare.present,
+        JSON.stringify(compare)
+      );
+      check(
+        "the element at every Compare button's centre, and 20px above and below it, is the button",
+        compare.visible > 0 && compare.hit === compare.visible,
+        JSON.stringify(compare)
+      );
+      check(
+        "focusing Compare never scrolls the photo inside its frame",
+        compare.mediaScrolled === 0,
+        `scrolled=${compare.mediaScrolled}`
+      );
+      const outside = await page.evaluate(
+        (grid) =>
+          Array.from(document.querySelectorAll(grid + " .card-compare-btn")).filter((b) =>
+            b.closest(".card-media")
+          ).length,
+        target.grid
+      );
+      check("Compare lives in the card body, not on the photo", outside === 0, `n=${outside}`);
       await shot(
         page,
         `grid-controls-${target.path.replace(/\W/g, "")}-${target.vp.width}-${target.theme}`

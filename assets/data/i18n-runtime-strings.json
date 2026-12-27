@@ -1130,7 +1130,7 @@
       "text": "Clear",
       "source": "assets/js/product-compare.js",
       "verify": [
-        ">Clear</button>"
+        "Clear"
       ]
     },
     {
