@@ -4219,7 +4219,8 @@ section {
   gap: 6px;
 }
 
-.wish-save-all {
+.wish-save-all,
+.wish-shared-add-all {
   min-height: 44px;
   padding: 8px 12px;
   font-size: 0.78rem;
@@ -4301,7 +4302,7 @@ section {
 .wish-drawer-foot {
   padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--hide);
-  & .wish-share-btn {
+  & .btn-block:not([hidden]) ~ .btn-block {
     margin-top: 8px;
   }
   & p {
@@ -7905,6 +7906,108 @@ dialog.restock-alert-modal {
 .thank-you-retry .btn {
   min-height: 44px;
 }
+.thank-you-referral-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-lg, 16px);
+  padding: 26px 30px;
+  max-width: 720px;
+  margin: 0 auto 30px;
+  text-align: left;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.thank-you-referral-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 24px;
+  align-items: center;
+}
+.thank-you-referral-eyebrow {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 6px;
+}
+.thank-you-referral-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+  line-height: 1.15;
+  margin: 0 0 8px;
+  color: var(--paper);
+}
+.thank-you-referral-lede {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+.thank-you-referral-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.thank-you-referral-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.thank-you-referral-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  background: var(--ink-1);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+.thank-you-referral-input:focus {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+.thank-you-referral-copy-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+.thank-you-referral-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.thank-you-referral-share-btn {
+  min-height: 44px;
+}
+.thank-you-referral-fallback {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+.thank-you-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--paper);
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .thank-you-referral-card {
+    padding: 22px 20px;
+  }
+  .thank-you-referral-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .thank-you-referral-input-row {
+    flex-direction: column;
+  }
+}
 .btn-copy-ref {
   display: inline-flex;
   align-items: center;
@@ -7928,13 +8031,40 @@ dialog.restock-alert-modal {
   background: var(--ink-3);
 }
 
-.thank-you-pickup {
-  padding: 14px 16px;
+.thank-you-pickup,
+.thank-you-workshop {
+  padding: 16px 18px;
   background: var(--ink-1);
   border: 1px solid var(--hide);
   border-radius: 8px;
   margin-bottom: 20px;
   text-align: left;
+}
+.thank-you-workshop-item + .thank-you-workshop-item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+.workshop-card-name {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.workshop-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workshop-meta-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.workshop-calendar-pills .event-cal-btn {
+  gap: 8px;
+  flex: 1 1 160px;
+  justify-content: center;
 }
 .pickup-card-label {
   display: block;

@@ -271,6 +271,7 @@ import {
   handleBirthdayConfirmGet,
   handleKitWebhook,
   handleLoyaltyBalance,
+  handleLoyaltyRedeem,
   handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
@@ -284,6 +285,10 @@ import {
   isUsableSecret,
   timingSafeEqualStrings
 } from "./state/crypto.js";
+import { handleReferralIssue } from "./routes/referrals.js";
+import { getRewardByPromoId } from "./state/loyalty.js";
+import { hasPriorBuyerOrder, hasReferredCanonical } from "./state/referrals.js";
+import { canonicalEmailForDedupe, hashEmail, normalizeEmail } from "./state/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
   hasPromoRedemptionCap,
@@ -1569,6 +1574,86 @@ function resolveFreeGiftThresholdCents(catalog) {
   return gift ? gift.thresholdCents : 0;
 }
 
+function formatGiftWrapLineName(label) {
+  const cleaned = String(label || "")
+    .trim()
+    .replace(/^add\s+/i, "")
+    .trim();
+  if (!cleaned) return "Gift wrapping";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function resolveGiftWrap(catalog) {
+  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
+  const gw = shop ? shop.giftWrap : undefined;
+  if (!gw || typeof gw !== "object" || gw.enabled !== true) return null;
+  const dollars = Number(gw.price);
+  if (!Number.isFinite(dollars) || dollars <= 0) return null;
+  const priceCents = Math.round(dollars * 100);
+  if (!(priceCents > 0)) return null;
+  const label = String(gw.label || "").trim() || "Add gift wrapping";
+  const description = String(gw.description || "").trim();
+  return {
+    enabled: true,
+    label,
+    description,
+    priceCents,
+    lineName: formatGiftWrapLineName(label)
+  };
+}
+
+function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, requirePhysical) {
+  const isGift = Boolean(
+    body &&
+      (body.is_gift_order === true ||
+        body.is_gift_order === "true" ||
+        body.isGiftOrder === true ||
+        body.isGiftOrder === "true")
+  );
+  if (!isGift || (requirePhysical && !hasPhysicalItems)) return 0;
+  metadata.is_gift_order = "true";
+  const rawGiftMessage =
+    body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
+  if (typeof rawGiftMessage === "string") {
+    metadata.gift_message = rawGiftMessage
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+      .trim()
+      .slice(0, 500);
+  } else {
+    metadata.gift_message = "";
+  }
+  const rawHidePrices =
+    body && (body.hide_prices !== undefined ? body.hide_prices : body.hidePrices);
+  const hidePrices = !(rawHidePrices === false || rawHidePrices === "false");
+  metadata.hide_prices = hidePrices ? "true" : "false";
+
+  const giftWrapRequested = Boolean(
+    body &&
+      (body.gift_wrap === true ||
+        body.gift_wrap === "true" ||
+        body.giftWrap === true ||
+        body.giftWrap === "true")
+  );
+  const giftWrap = hasPhysicalItems && giftWrapRequested ? resolveGiftWrap(catalog) : null;
+  if (giftWrap) {
+    metadata.gift_wrap = "true";
+    lineItems.push({
+      name: giftWrap.lineName,
+      image: null,
+      description: giftWrap.description || null,
+      unitAmount: giftWrap.priceCents,
+      qty: 1,
+      isGiftCard: false,
+      isGiftWrap: true,
+      taxCode: TAX_CODE_GOODS
+    });
+    return giftWrap.priceCents;
+  }
+  metadata.gift_wrap = "false";
+  return 0;
+}
+
 // Build-your-own box. The shopper picks their own mix, so unlike a bundle
 // there's no fixed catalog entry to price against -- the contents arrive from
 // the client. That makes this the one place a tampered payload could try to
@@ -1793,6 +1878,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
             `${encodeURIComponent(String(pid))}=${encodeURIComponent(boxChoiceMap.get(String(pid)) || "")}`
         )
         .join("|");
+      const boxBundleVariants = boxChoices.length
+        ? Object.fromEntries(
+            boxChoices
+              .map((c) => [c.productId, c.label])
+              .sort(([a], [b]) => a.localeCompare(b))
+          )
+        : null;
+      const boxIds = ids.map((pid) => String(pid));
       recoveryTokens.push(`${CUSTOM_BOX_ID}:${boxQty}:~${boxPairs}`);
       return {
         name: `Build-Your-Own Box (${ids.length} items)`,
@@ -1807,7 +1900,9 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         taxCode: TAX_CODE_GOODS,
         productId: CUSTOM_BOX_ID,
         variant: "",
-        kind: "custom-box"
+        kind: "custom-box",
+        boxProductIds: boxIds,
+        ...(boxBundleVariants ? { bundleVariants: boxBundleVariants } : {})
       };
     }
 
@@ -2050,9 +2145,8 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
 
     /* What the order history needs to put this line back in the cart
        (routes/orders.js, assets/js/orders.js): the catalog id, the
-       option that was matched server-side, and what kind of line it is.
-       A gift set with per-member choices and a gift card are recorded
-       but not reorderable -- their choices live in session metadata. */
+       option that was matched server-side, per-member choices for gift
+       sets, and what kind of line it is. */
     const kind = isGiftCard
       ? "gift-card"
       : isTicket
@@ -2062,6 +2156,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
             ? "gift-set"
             : "bundle"
           : "product";
+    const bundleVariants =
+      isBundle && bundleChoices.length
+        ? Object.fromEntries(
+            bundleChoices
+              .map((c) => [c.productId, c.label])
+              .sort(([a], [b]) => a.localeCompare(b))
+          )
+        : null;
     return {
       name,
       image,
@@ -2073,7 +2175,8 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       taxCode,
       productId: String(entry.id),
       variant: variantOption ? variantOption.label : "",
-      kind
+      kind,
+      ...(bundleVariants ? { bundleVariants } : {})
     };
   });
   return {
@@ -2151,7 +2254,8 @@ const ROUTES = {
     handlePromoPreview(request, env, origin, ctx, {
       loadCatalog,
       priceCart,
-      availabilityForCheckout
+      availabilityForCheckout,
+      resolveGiftWrap
     }),
   "/stripe-webhook": handleStripeWebhook,
   // The market register (routes/square-webhook.js): a Square sale counts the
@@ -2186,6 +2290,8 @@ const ROUTES = {
   // button (below); the POST it submits applies the new date.
   "/birthday-club/confirm": handleBirthdayConfirm,
   "/loyalty-balance": handleLoyaltyBalance,
+  "/loyalty/redeem": handleLoyaltyRedeem,
+  "/referral": handleReferralIssue,
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
   "/orders/request-link": handleOrdersRequestLink,
@@ -2642,8 +2748,19 @@ async function handleCheckout(request, env, ctx, origin) {
       if (uniqueRetentionCategories.length) {
         metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
       }
+      const workshopIds = Array.from(
+        new Set(
+          lineItems
+            .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
+            .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+            .filter(Boolean)
+        )
+      );
+      if (workshopIds.length) {
+        metadata.workshop_ids = truncate(workshopIds.join(","), 490);
+      }
 
-      const totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+      let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
 
       // Flat-rate shipping, matching the site's existing "Free shipping on
       // orders over $X" promise (see the announcement bar in main.js and
@@ -2695,6 +2812,10 @@ async function handleCheckout(request, env, ctx, origin) {
           noTax: true
         });
       }
+
+      // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
+      // thresholds so add-on gift wrap fees never distort merchandise rewards.
+      totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, true);
 
       const taxEnabled = await isTaxEnabled(env, ctx);
 
@@ -2840,27 +2961,6 @@ async function handleCheckout(request, env, ctx, origin) {
           params.append("customer_creation", "always");
         }
       }
-      const isGift = Boolean(
-        body &&
-        (body.is_gift_order === true ||
-          body.is_gift_order === "true" ||
-          body.isGiftOrder === true ||
-          body.isGiftOrder === "true")
-      );
-      if (isGift) {
-        metadata.is_gift_order = "true";
-        const rawGiftMessage =
-          body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
-        if (typeof rawGiftMessage === "string") {
-          metadata.gift_message = rawGiftMessage
-            // eslint-disable-next-line no-control-regex
-            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-            .trim()
-            .slice(0, 500);
-        } else {
-          metadata.gift_message = "";
-        }
-      }
 
       // ---- Promo code (evaluated against goods FIRST) --------------------
       // The code the drawer previewed (routes/promo-preview.js) is looked up
@@ -2911,6 +3011,16 @@ async function handleCheckout(request, env, ctx, origin) {
           }
           if (await isPromoExhaustedInD1(env, found)) {
             refuse("expired", PROMO_COPY.expired);
+          }
+          if (env && env.STATE_DB && found.id) {
+            try {
+              const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
+              if (vaultReward && vaultReward.status !== "active") {
+                refuse("expired", PROMO_COPY.expired);
+              }
+            } catch (err) {
+              console.warn("checkout: loyalty_rewards check failed:", err && err.message);
+            }
           }
           if (await welcomeCodeOwnerHasOrdered(env, found)) {
             throw new ClientError(PROMO_COPY.first_order_only, 400, {
@@ -3162,6 +3272,16 @@ async function handleCheckout(request, env, ctx, origin) {
       if (appliedGiftCardCouponId) {
         params.append("discounts[0][coupon]", appliedGiftCardCouponId);
       } else if (appliedPromotionCodeId) {
+        const dueAfterPromoCents =
+          Math.max(0, totalCents - promoDiscountCents) +
+          (hasPhysicalItems && !isPickup ? shippingCents : 0);
+        if (dueAfterPromoCents > 0 && dueAfterPromoCents < STRIPE_MIN_CHARGE_CENTS) {
+          throw new ClientError(
+            "After that code, the remaining balance is under Stripe's $0.50 card minimum. Add another item or remove the code to check out.",
+            400,
+            { promo: { code: metadata.discount_code, applied: false, reason: "rejected" } }
+          );
+        }
         // Stripe refuses a session carrying both `discounts` and
         // `allow_promotion_codes`, so the code box on the hosted page is off
         // when a code is already attached.
@@ -3243,6 +3363,27 @@ async function handleCheckout(request, env, ctx, origin) {
               `line_items[${i}][price_data][product_data][metadata][yl_variant]`,
               truncate(li.variant, 80)
             );
+          }
+          let bundleVariantsFit = true;
+          if (li.bundleVariants && typeof li.bundleVariants === "object") {
+            const bvJson = JSON.stringify(li.bundleVariants);
+            if (bvJson.length <= 500) {
+              params.append(
+                `line_items[${i}][price_data][product_data][metadata][yl_bundle_variants]`,
+                bvJson
+              );
+            } else {
+              bundleVariantsFit = false;
+            }
+          }
+          if (bundleVariantsFit && Array.isArray(li.boxProductIds) && li.boxProductIds.length) {
+            const boxIdsJson = JSON.stringify(li.boxProductIds);
+            if (boxIdsJson.length <= 500) {
+              params.append(
+                `line_items[${i}][price_data][product_data][metadata][yl_box_product_ids]`,
+                boxIdsJson
+              );
+            }
           }
         }
         params.append(`line_items[${i}][price_data][unit_amount]`, String(li.unitAmount));
@@ -3883,8 +4024,19 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (uniqueRetentionCategories.length) {
       metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
     }
+    const workshopIds = Array.from(
+      new Set(
+        lineItems
+          .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
+          .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+          .filter(Boolean)
+      )
+    );
+    if (workshopIds.length) {
+      metadata.workshop_ids = truncate(workshopIds.join(","), 490);
+    }
 
-    const totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+    let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
     const physicalSubtotalCents = lineItems
       .filter((li) => !li.isGiftCard && !li.isTicket)
       .reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
@@ -3937,27 +4089,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       });
     }
 
-    const isGift = Boolean(
-      body &&
-        (body.is_gift_order === true ||
-          body.is_gift_order === "true" ||
-          body.isGiftOrder === true ||
-          body.isGiftOrder === "true")
-    );
-    if (isGift && hasPhysicalItems) {
-      metadata.is_gift_order = "true";
-      const rawGiftMessage =
-        body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
-      if (typeof rawGiftMessage === "string") {
-        metadata.gift_message = rawGiftMessage
-          // eslint-disable-next-line no-control-regex
-          .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-          .trim()
-          .slice(0, 500);
-      } else {
-        metadata.gift_message = "";
-      }
-    }
+    // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
+    // thresholds so add-on gift wrap fees never distort merchandise rewards.
+    totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, true);
 
     const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
 
@@ -4002,10 +4136,60 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         if (await isPromoExhaustedInD1(env, found)) {
           refuse("expired", PROMO_COPY.expired);
         }
+        if (env && env.STATE_DB && found.id) {
+          try {
+            const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
+            if (vaultReward && vaultReward.status !== "active") {
+              refuse("expired", PROMO_COPY.expired);
+            }
+          } catch (err) {
+            console.warn("express-checkout: loyalty_rewards check failed:", err && err.message);
+          }
+        }
         if (await welcomeCodeOwnerHasOrdered(env, found)) {
           throw new ClientError(PROMO_COPY.first_order_only, 400, {
             promo: { code: promoCode, applied: false, reason: "rejected" }
           });
+        }
+        if (
+          found.metadata &&
+          found.metadata.purpose === "referral_friend" &&
+          body &&
+          typeof body.email === "string" &&
+          body.email.trim()
+        ) {
+          let expressNorm = "";
+          try {
+            expressNorm = normalizeEmail(body.email);
+          } catch {
+            expressNorm = "";
+          }
+          if (expressNorm) {
+            const expressCanon = canonicalEmailForDedupe(expressNorm);
+            const expressCanonHash = await hashEmail(expressCanon);
+            if (
+              found.metadata.referrer_email_hash &&
+              expressCanonHash === String(found.metadata.referrer_email_hash)
+            ) {
+              throw new ClientError(PROMO_COPY.first_order_only, 400, {
+                promo: { code: promoCode, applied: false, reason: "rejected" }
+              });
+            }
+            if (env && env.STATE_DB) {
+              const expressHash = await hashEmail(expressNorm);
+              if (
+                (await hasReferredCanonical(env.STATE_DB, expressCanonHash)) ||
+                (await hasPriorBuyerOrder(env.STATE_DB, {
+                  emailHash: expressHash,
+                  canonicalEmail: expressCanon
+                }))
+              ) {
+                throw new ClientError(PROMO_COPY.first_order_only, 400, {
+                  promo: { code: promoCode, applied: false, reason: "rejected" }
+                });
+              }
+            }
+          }
         }
         promoDiscountCents = Math.min(
           totalCents,
@@ -5046,6 +5230,7 @@ export {
   validateGiftRecipientEmail,
   resolveFreeGift,
   resolveFreeGiftThresholdCents,
+  resolveGiftWrap,
   FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,
   resolveUnitAmountCents,

@@ -1041,6 +1041,84 @@
 .yl-cart-loyalty-link:focus-visible {
   color: var(--paper);
 }
+.yl-cart-loyalty-vault {
+  gap: 8px;
+  padding: 11px 12px;
+}
+.yl-cart-lv-head,
+.yl-cart-lv-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yl-cart-lv-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+.yl-cart-lv-bal {
+  font-size: 0.78rem;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.yl-cart-lv-code-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+}
+.yl-cart-lv-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--whiskey);
+}
+.yl-cart-lv-off {
+  font-size: 0.8rem;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.yl-cart-lv-rm,
+.yl-cart-lv-apply,
+.yl-cart-lv-redeem {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.yl-cart-lv-rm {
+  background: transparent;
+  border: 0;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  padding: 0 6px;
+}
+.yl-cart-lv-apply {
+  background: var(--whiskey);
+  color: var(--ink);
+  border: 0;
+  padding: 8px 12px;
+}
+.yl-cart-lv-redeem {
+  width: 100%;
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  padding: 8px 12px;
+}
+.yl-cart-lv-redeem:hover,
+.yl-cart-lv-redeem:focus-visible {
+  border-color: var(--whiskey);
+}
+.yl-cart-lv-err {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--crimson, #e06c75);
+}
 
 /* Points & Nudges */
 .yl-cart-salve-nudge {
@@ -1371,7 +1449,8 @@
     background 0.2s ease;
 }
 .yl-cart-giftorder-wrap:hover,
-.yl-cart-giftorder-wrap:focus-within {
+.yl-cart-giftorder-wrap:focus-within,
+.yl-cart-giftorder-wrap.is-active {
   border-color: var(--whiskey);
 }
 .yl-cart-giftorder-label {
@@ -1394,9 +1473,6 @@
   height: 24px;
   flex-shrink: 0;
 }
-.yl-cart-giftorder-custom-check {
-  display: none;
-}
 .yl-cart-giftorder-title {
   display: flex;
   align-items: center;
@@ -1406,6 +1482,62 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid oklch(from var(--whiskey) l c h / 0.15);
+}
+.yl-gift-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0 8px;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+.yl-gift-opt input[type="checkbox"] {
+  accent-color: var(--whiskey);
+  cursor: pointer;
+  margin: 2px 0 0;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.yl-gift-opt > span {
+  flex: 1;
+  min-width: 0;
+}
+.yl-gift-opt > span > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yl-gift-opt b {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.35;
+}
+.yl-gift-opt em {
+  font-style: normal;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.yl-gift-opt small {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--paper-dim);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+.yl-gift-note-lbl {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+  margin: 4px 0 6px;
 }
 .yl-cart-giftmessage-input {
   width: 100%;

@@ -38,7 +38,7 @@
 
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
-import { deliveryKindOf } from "../state/stripe-orders.js";
+import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
@@ -117,8 +117,7 @@ export async function handleOrderSummary(request, env, origin) {
     }
     const promoDiscount = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
     const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
-    const hasPhysical = meta.yl_has_physical !== "false";
-    const fulfillment = meta.pickup_market ? "pickup" : hasPhysical ? "ship" : "digital";
+    const fulfillment = deliveryKindOfPaymentIntent(pi, null);
     const totalDiscount =
       (Number.isFinite(promoDiscount) && promoDiscount > 0 ? promoDiscount : 0) + giftCardApplied;
 

@@ -1342,33 +1342,64 @@ assert(
     const originalFetch = global.fetch;
 
     /* ==========================================================
-       Alt-Points redemption is unavailable end to end: it must reject
-       without touching the network and without moving the wallet.
+       Alt-Points redemption: refuses unauthenticated calls without
+       touching the network (audit C-1), and redeems via POST
+       /api/loyalty/redeem + applyPromoCode when authenticated.
        ========================================================== */
     let fetchCalls = 0;
-    global.fetch = async () => {
+    let lastRedeemAuth = "";
+    global.fetch = async (url, init = {}) => {
       fetchCalls++;
-      return { ok: true, status: 200, json: async () => ({ code: "YALL-PTS-NOPE", balance: 5 }) };
+      lastRedeemAuth = (init.headers && init.headers.Authorization) || "";
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          reward: { code: "ALT5-8K2M", amountCents: 500, status: "active" },
+          promo: {
+            valid: true,
+            code: "ALT5-8K2M",
+            kind: "amount",
+            amountOffCents: 500,
+            minimumAmountCents: 0,
+            firstTimeOnly: false
+          },
+          loyalty: {
+            balance: 40,
+            threshold: 100,
+            rewardCents: 500,
+            pointsToReward: 60,
+            canRedeem: false,
+            entries: [],
+            rewards: [{ code: "ALT5-8K2M", amountCents: 500, status: "active" }]
+          }
+        })
+      };
     };
 
     let redeemError = null;
     try {
-      await YLCart.redeemLoyaltyPoints(100);
+      await YLCart.redeemLoyaltyPoints();
     } catch (err) {
       redeemError = err;
     }
-    assert(redeemError instanceof Error, "redeemLoyaltyPoints rejects");
-    eq(
-      redeemError && redeemError.message,
-      "Alt-Points redemption is not available yet.",
-      "redeemLoyaltyPoints rejects with the unavailable message"
+    assert(redeemError instanceof Error, "redeemLoyaltyPoints rejects without auth");
+    assert(
+      /orders link/i.test(String(redeemError && redeemError.message)),
+      "redeemLoyaltyPoints rejects with auth-required message"
     );
-    eq(fetchCalls, 0, "redeemLoyaltyPoints makes no network call");
-    eq(YLCart.getWalletPoints(), 150, "redeemLoyaltyPoints leaves the wallet balance alone");
+    eq(fetchCalls, 0, "unauthenticated redeemLoyaltyPoints makes no network call");
+    eq(YLCart.getWalletPoints(), 150, "unauthenticated redeemLoyaltyPoints leaves wallet alone");
+
+    const redeemed = await YLCart.redeemLoyaltyPoints({ sessionToken: "sess_tok_test" });
+    eq(fetchCalls, 1, "authenticated redeemLoyaltyPoints calls /api/loyalty/redeem");
+    eq(lastRedeemAuth, "Bearer sess_tok_test", "redeemLoyaltyPoints sends Bearer session token");
+    eq(redeemed.reward.code, "ALT5-8K2M", "redeemLoyaltyPoints resolves with minted reward");
     footHTML = drawerFootHTML();
     assert(
-      !footHTML.includes("Gift Card Discount"),
-      "A refused redemption applies no voucher to the drawer"
+      footHTML.includes("ALT5-8K2M") && footHTML.includes("$5 off"),
+      "redeemLoyaltyPoints applies the $5 reward code to the cart drawer"
     );
 
     /* ==========================================================

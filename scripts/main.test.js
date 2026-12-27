@@ -1615,6 +1615,232 @@ main._resetState();
   main.renderWishDrawer();
   eq(wishFootEl.hidden, true, "clearing the last saved item hides .wish-drawer-foot again");
 
+  // Bulk Add All to Cart: personal & shared filtering, button hiding, and closeWishDrawer ordering.
+  const prevWishDrawer = elementsById.get("wishDrawer");
+  const prevWishAddAllBtn = elementsById.get("wishAddAllBtn");
+  const prevYLCart = mockWindow.YLCart;
+  const prevHistory = mockWindow.history;
+  const mockWishDrawer = createMockElement("div");
+  const mockWishAddAllBtn = createMockElement("button");
+  mockWishDrawer.querySelector = (sel) => {
+    if (sel === ".wish-drawer-foot") return wishFootEl;
+    if (sel === "#wishAddAllBtn") return mockWishAddAllBtn;
+    return null;
+  };
+  elementsById.set("wishDrawer", mockWishDrawer);
+  elementsById.set("wishAddAllBtn", mockWishAddAllBtn);
+  mockWindow.history = { replaceState: () => {} };
+
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "wish-salve-ok",
+        name: "Wish Salve OK",
+        price: 20,
+        image: "assets/img/salve.jpg",
+        category: "salves",
+        stockByOption: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0, stock: 5 },
+            { label: "1 oz", priceDelta: -6, stock: 3 },
+            { label: "4 oz", priceDelta: 12, soldOut: true, stock: 0 }
+          ]
+        }
+      },
+      {
+        id: "wish-balm-ok",
+        name: "Wish Balm OK",
+        price: 15,
+        image: "assets/img/balm.jpg",
+        category: "balms",
+        stock: 4
+      },
+      {
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        price: 25,
+        image: "assets/img/gc.jpg",
+        category: "gifts"
+      },
+      {
+        id: "wish-coming-soon",
+        name: "Coming Soon Soap",
+        price: 12,
+        comingSoon: true,
+        category: "soaps"
+      },
+      {
+        id: "wish-sold-out",
+        name: "Sold Out Soak",
+        price: 18,
+        stock: 0,
+        category: "soaks"
+      },
+      {
+        id: "wish-out-of-stock-flag",
+        name: "Out Of Stock Oil",
+        price: 22,
+        inStock: false,
+        category: "oils"
+      },
+      {
+        id: "wish-all-variants-out",
+        name: "All Sizes Gone Tee",
+        price: 28,
+        category: "apparel",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, soldOut: true },
+            { label: "M", priceDelta: 0, soldOut: true }
+          ]
+        }
+      }
+    ]
+  };
+  main._resetState();
+
+  // Only ineligible personal items -> footer shown, #wishAddAllBtn hidden.
+  main.toggleWish("yallternative-gift-card", "");
+  main.toggleWish("wish-sold-out", "");
+  main.toggleWish("wish-coming-soon", "");
+  main.toggleWish("wish-out-of-stock-flag", "");
+  main.toggleWish("wish-all-variants-out", "S");
+  main.toggleWish("wish-salve-ok", "4 oz");
+  main.renderWishDrawer();
+  eq(wishFootEl.hidden, false, "ineligible-only personal wishlist still shows .wish-drawer-foot");
+  eq(
+    mockWishAddAllBtn.hidden,
+    true,
+    "#wishAddAllBtn is hidden when personal wishlist has zero eligible items"
+  );
+
+  let addedBatches = [];
+  let drawerWasClosedBeforeAdd = null;
+  mockWindow.YLCart = {
+    addItems: (items) => {
+      drawerWasClosedBeforeAdd =
+        !mockWishDrawer.classList.contains("open") && mockWishDrawer.hasAttribute("inert");
+      addedBatches.push(items);
+    }
+  };
+  mockWishDrawer.classList.add("open");
+  mockWishDrawer.removeAttribute("inert");
+  eq(
+    main.addAllWishlistToCart("personal"),
+    false,
+    "addAllWishlistToCart returns false when no personal items qualify"
+  );
+  eq(addedBatches.length, 0, "YLCart.addItems is not called when no personal items qualify");
+
+  // Mix eligible items with ineligible items -> #wishAddAllBtn shown, only eligible items added.
+  main.toggleWish("wish-salve-ok", "1 oz");
+  main.toggleWish("wish-balm-ok", "");
+  main.renderWishDrawer();
+  eq(
+    mockWishAddAllBtn.hidden,
+    false,
+    "#wishAddAllBtn is visible when personal wishlist has eligible items"
+  );
+  eq(
+    main.addAllWishlistToCart("personal"),
+    true,
+    "addAllWishlistToCart returns true for mixed personal wishlist"
+  );
+  eq(
+    drawerWasClosedBeforeAdd,
+    true,
+    "closeWishDrawer releases #wishDrawer before YLCart.addItems opens cart"
+  );
+  eq(addedBatches.length, 1, "personal bulk add dispatches a single YLCart.addItems call");
+  eq(
+    addedBatches[0].length,
+    2,
+    "personal bulk add filters out gift card, coming soon, and sold-out items"
+  );
+  eq(addedBatches[0][0].id, "wish-salve-ok", "first eligible line is wish-salve-ok");
+  eq(
+    addedBatches[0][0].price,
+    20,
+    "bulk cart line keeps base product.price separate from variantDelta"
+  );
+  eq(addedBatches[0][0].variantName, "Size", "bulk cart line resolves variantName");
+  eq(addedBatches[0][0].variantLabel, "1 oz", "bulk cart line resolves saved variantLabel");
+  eq(addedBatches[0][0].variantDelta, -6, "bulk cart line resolves variantDelta");
+  eq(addedBatches[0][0].maxQty, 3, "bulk cart line resolves sizeStockLeft maxQty");
+  eq(addedBatches[0][1].id, "wish-balm-ok", "second eligible line is wish-balm-ok");
+  eq(addedBatches[0][1].maxQty, 4, "bulk cart line resolves product stock maxQty");
+
+  // Shared-only wishlist (0 personal items): footer stays hidden while .wish-shared-add-all renders and works.
+  mockLocalStorage.clear();
+  main._resetState();
+  addedBatches = [];
+  drawerWasClosedBeforeAdd = null;
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search:
+      "?wishlist=" + encodeURIComponent("wish-salve-ok:1 oz,yallternative-gift-card,wish-sold-out"),
+    hash: ""
+  };
+  main.hydrateSharedWishlist();
+  eq(
+    wishFootEl.hidden,
+    true,
+    "shared-only wishlist keeps .wish-drawer-foot hidden when personal list is empty"
+  );
+  assert(
+    wishBodyEl.innerHTML.includes("wish-shared-add-all") &&
+      wishBodyEl.innerHTML.includes("Add All to Cart"),
+    "shared banner renders .wish-shared-add-all when shared list has eligible items"
+  );
+  mockWishDrawer.classList.add("open");
+  mockWishDrawer.removeAttribute("inert");
+  eq(
+    main.addAllWishlistToCart("shared"),
+    true,
+    "addAllWishlistToCart('shared') adds eligible shared items"
+  );
+  eq(
+    drawerWasClosedBeforeAdd,
+    true,
+    "shared bulk add closes #wishDrawer before calling YLCart.addItems"
+  );
+  eq(addedBatches.length, 1, "shared bulk add dispatches a single YLCart.addItems call");
+  eq(addedBatches[0].length, 1, "shared bulk add skips gift card and sold-out items");
+  eq(addedBatches[0][0].id, "wish-salve-ok", "shared bulk add includes eligible shared product");
+  eq(addedBatches[0][0].variantLabel, "1 oz", "shared bulk add preserves shared variant");
+
+  // Shared wishlist with zero eligible items omits .wish-shared-add-all.
+  main._resetState();
+  addedBatches = [];
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search: "?wishlist=" + encodeURIComponent("yallternative-gift-card,wish-sold-out"),
+    hash: ""
+  };
+  main.hydrateSharedWishlist();
+  assert(
+    !wishBodyEl.innerHTML.includes("wish-shared-add-all"),
+    "shared banner omits .wish-shared-add-all when zero shared items qualify"
+  );
+  eq(
+    main.addAllWishlistToCart("shared"),
+    false,
+    "addAllWishlistToCart('shared') returns false when zero shared items qualify"
+  );
+  eq(addedBatches.length, 0, "YLCart.addItems is not called when zero shared items qualify");
+
+  if (prevWishDrawer === undefined) elementsById.delete("wishDrawer");
+  else elementsById.set("wishDrawer", prevWishDrawer);
+  if (prevWishAddAllBtn === undefined) elementsById.delete("wishAddAllBtn");
+  else elementsById.set("wishAddAllBtn", prevWishAddAllBtn);
+  mockWindow.YLCart = prevYLCart;
+  mockWindow.history = prevHistory;
+
   mockWindow.YL_PRODUCTS = prevProducts;
   mockWindow.location = prevLocation;
   mockLocalStorage.clear();
@@ -2220,7 +2446,10 @@ const workshopSoldOut = main.eventCardHTML(
   Object.assign({}, workshopBase, { spots: 12, ticketId: "ticket-potions-night", liveSpots: 0 })
 );
 assert(
-  workshopSoldOut.includes("Sold Out") && !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
+  workshopSoldOut.includes("Sold out") &&
+    workshopSoldOut.includes("Join Waitlist") &&
+    workshopSoldOut.includes("yl-notify-toggle") &&
+    !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
   "a live count of 0 sells the workshop out"
 );
 assert(
