@@ -309,6 +309,45 @@ function selectedStock(p) {
   return p ? p.stock : undefined;
 }
 
+/* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
+   Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
+   description, null originalPrice, and non-storage usageGuide fields) so later
+   build steps still read the full CATALOG while every storefront page ships a
+   smaller core JS bundle. */
+function projectClientCatalog(catalog) {
+  if (!catalog || typeof catalog !== "object") return catalog;
+  const out = {};
+  Object.keys(catalog).forEach(function (key) {
+    if (key === "faq") return;
+    if (key === "products" && Array.isArray(catalog.products)) {
+      out.products = catalog.products.map(function (p) {
+        if (!p || typeof p !== "object") return p;
+        const proj = {};
+        Object.keys(p).forEach(function (pk) {
+          if (pk === "etsyUrl" || pk === "ritualTitle") return;
+          if (pk === "description" && p[pk] === "") return;
+          if (pk === "originalPrice" && p[pk] === null) return;
+          if (pk === "usageGuide") {
+            if (
+              p.usageGuide &&
+              typeof p.usageGuide.storage === "string" &&
+              p.usageGuide.storage.length > 0
+            ) {
+              proj.usageGuide = { storage: p.usageGuide.storage };
+            }
+            return;
+          }
+          proj[pk] = p[pk];
+        });
+        return proj;
+      });
+    } else {
+      out[key] = catalog[key];
+    }
+  });
+  return out;
+}
+
 const CANONICAL_ALLERGENS = [
   "tree-nuts",
   "beeswax",
@@ -3685,7 +3724,7 @@ function buildSiteData() {
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_PRODUCTS = " +
-    JSON.stringify(CATALOG, null, 2) +
+    JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
 
@@ -13795,6 +13834,7 @@ if (typeof module !== "undefined" && module.exports) {
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
+    projectClientCatalog,
     selectedStock,
     stockOptionKey,
     assertBundlePricesSane,

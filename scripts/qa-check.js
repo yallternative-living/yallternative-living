@@ -1058,7 +1058,7 @@ try {
 /* ---------- 6b) Bundles / gift sets schema sanity ---------- */
 section("Bundles / gift sets");
 var BUNDLES = (global.window.YL_PRODUCTS && global.window.YL_PRODUCTS.bundles) || [];
-var FAQ = (global.window.YL_PRODUCTS && global.window.YL_PRODUCTS.faq) || [];
+var FAQ = (typeof RAW_CATALOG === "object" && RAW_CATALOG && RAW_CATALOG.faq) || [];
 if (!BUNDLES.length) {
   console.log("  (no bundles defined -- fine, the shop page just skips that section)");
 } else {
@@ -2877,10 +2877,13 @@ if (!fs.existsSync(productsJsonPath)) {
       }
     });
     /* Likewise the per-size counts: a size at 0 is sold out, and the product's
-       own count is their total. */
-    require("./build-site-data.js").normalizeOptionStock(canonicalCatalog.products);
+       own count is their total. Then apply the same client allowlist projection
+       build-site-data.js uses for window.YL_PRODUCTS. */
+    var buildSiteData = require("./build-site-data.js");
+    buildSiteData.normalizeOptionStock(canonicalCatalog.products);
+    var expectedCatalog = buildSiteData.projectClientCatalog(canonicalCatalog);
     var generatedCatalog = global.window.YL_PRODUCTS || {};
-    if (JSON.stringify(generatedCatalog) === JSON.stringify(canonicalCatalog)) {
+    if (JSON.stringify(generatedCatalog) === JSON.stringify(expectedCatalog)) {
       ok(
         "assets/js/products-data.js's window.YL_PRODUCTS deep-equals a fresh parse of products.json"
       );
@@ -5564,6 +5567,14 @@ try {
   PRODUCTS.forEach(function (p) {
     if (p && p.id) productsByIdMap[p.id] = p;
   });
+  var canonicalProducts =
+    (typeof RAW_CATALOG === "object" && RAW_CATALOG && Array.isArray(RAW_CATALOG.products)
+      ? RAW_CATALOG.products
+      : PRODUCTS) || [];
+  var canonicalProductsById = {};
+  canonicalProducts.forEach(function (p) {
+    if (p && p.id) canonicalProductsById[p.id] = p;
+  });
 
   var botanicalProducts = PRODUCTS.filter(function (p) {
     return ["salves", "body", "soaks", "potions", "ritual"].includes(p.category);
@@ -5572,7 +5583,7 @@ try {
   ok("Found " + botanicalProducts.length + " botanical & apothecary product(s) in catalog");
 
   // Validate pairsWith and ritualTitle across every product via shared CMS rules
-  PRODUCTS.forEach(function (p) {
+  canonicalProducts.forEach(function (p) {
     var pairIssues = cmsRules
       .validatePairsWithProduct(p, { productsById: productsByIdMap })
       .filter(function (issue) {
@@ -5601,9 +5612,10 @@ try {
       var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
       var hasRitualSection = pdpHtml.indexOf('class="pdp-ritual-section"') !== -1;
       var hasRitualId = pdpHtml.indexOf('id="pdpRitualSection"') !== -1;
+      var canonicalProd = canonicalProductsById[p.id] || p;
       var expectedRitualTitle =
-        typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0
-          ? p.ritualTitle
+        typeof canonicalProd.ritualTitle === "string" && canonicalProd.ritualTitle.trim().length > 0
+          ? canonicalProd.ritualTitle
           : ritualDefaults.title || "Botanical Pairing";
       var hasRitualTitle = pdpHtml.indexOf(escapeHtml(expectedRitualTitle)) !== -1;
       var hasAddBtn = pdpHtml.indexOf('id="pdpRitualAddBtn"') !== -1;

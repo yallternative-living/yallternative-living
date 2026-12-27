@@ -4989,5 +4989,90 @@ assert(
   );
 })();
 
+/* projectClientCatalog */
+(function testProjectClientCatalog() {
+  const input = {
+    products: [
+      {
+        id: "salve",
+        name: "Miracle Salve",
+        description: "",
+        price: 18,
+        originalPrice: null,
+        etsyUrl: "https://www.etsy.com/listing/123",
+        ritualTitle: "Working Hands Ritual",
+        usageGuide: {
+          howToApply: "Apply a small dab.",
+          storage: "Store in a cool, dry place.",
+          patchTest: "Patch test first."
+        }
+      },
+      {
+        id: "gift-card",
+        name: "Gift Card",
+        description: "Delivered straight to their inbox.",
+        price: 25,
+        originalPrice: 30,
+        etsyUrl: "https://www.etsy.com/shop/YallternativeLivinCO",
+        usageGuide: {
+          howToApply: "Redeem at checkout.",
+          storage: ""
+        }
+      },
+      {
+        id: "tee",
+        name: "Unisex Tee",
+        description: "",
+        price: 28,
+        originalPrice: null,
+        usageGuide: {
+          howToApply: "Wash cold."
+        }
+      }
+    ],
+    faq: [{ question: "Shipping?", answer: "Ships in 2 days." }],
+    bundles: [{ id: "set-1" }],
+    shop: { freeShippingThreshold: 40 }
+  };
+
+  const snapshot = JSON.stringify(input);
+  const projected = buildScript.projectClientCatalog(input);
+
+  eq(
+    JSON.stringify(input),
+    snapshot,
+    "projectClientCatalog does not mutate the input catalog or products"
+  );
+  assert(!Object.hasOwn(projected, "faq"), "projectClientCatalog omits top-level faq");
+  eq(projected.bundles, input.bundles, "projectClientCatalog preserves bundles");
+  eq(projected.shop, input.shop, "projectClientCatalog preserves shop");
+
+  const [salve, giftCard, tee] = projected.products;
+  assert(!Object.hasOwn(salve, "etsyUrl"), "projectClientCatalog omits etsyUrl");
+  assert(!Object.hasOwn(salve, "ritualTitle"), "projectClientCatalog omits ritualTitle");
+  assert(!Object.hasOwn(salve, "description"), "projectClientCatalog omits empty description");
+  assert(!Object.hasOwn(salve, "originalPrice"), "projectClientCatalog omits null originalPrice");
+  eq(
+    salve.usageGuide,
+    { storage: "Store in a cool, dry place." },
+    "projectClientCatalog retains only usageGuide.storage when non-empty"
+  );
+
+  eq(
+    giftCard.description,
+    "Delivered straight to their inbox.",
+    "projectClientCatalog retains non-empty description"
+  );
+  eq(giftCard.originalPrice, 30, "projectClientCatalog retains numeric originalPrice");
+  assert(
+    !Object.hasOwn(giftCard, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is empty string"
+  );
+  assert(
+    !Object.hasOwn(tee, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is absent"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
