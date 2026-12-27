@@ -967,33 +967,42 @@
         var tableEl =
           rows.length > 0
             ? h(
-                "table",
-                { className: "cms-size-chart-table" },
+                "div",
+                {
+                  className: "cms-size-chart-scroll",
+                  role: "region",
+                  "aria-label": "Size chart",
+                  tabIndex: 0
+                },
                 h(
-                  "thead",
-                  null,
+                  "table",
+                  { className: "cms-size-chart-table" },
                   h(
-                    "tr",
+                    "thead",
                     null,
-                    h("th", null, "Size"),
-                    h("th", null, "Chest"),
-                    h("th", null, "Length"),
-                    h("th", null, "Notes")
-                  )
-                ),
-                h(
-                  "tbody",
-                  null,
-                  rows.map(function (r, idx) {
-                    return h(
+                    h(
                       "tr",
-                      { key: idx },
-                      h("td", null, safeString(r.size, "—")),
-                      h("td", null, safeString(r.chest, "—")),
-                      h("td", null, safeString(r.length, "—")),
-                      h("td", null, safeString(r.notes, "—"))
-                    );
-                  })
+                      null,
+                      h("th", null, "Size"),
+                      h("th", null, "Chest"),
+                      h("th", null, "Length"),
+                      h("th", null, "Notes")
+                    )
+                  ),
+                  h(
+                    "tbody",
+                    null,
+                    rows.map(function (r, idx) {
+                      return h(
+                        "tr",
+                        { key: idx },
+                        h("td", null, safeString(r.size, "—")),
+                        h("td", null, safeString(r.chest, "—")),
+                        h("td", null, safeString(r.length, "—")),
+                        h("td", null, safeString(r.notes, "—"))
+                      );
+                    })
+                  )
                 )
               )
             : null;

@@ -22,6 +22,7 @@ body {
   --paper-dim: #c8bca8;
   --whiskey: #d69b5c;
   --hide: rgba(243, 234, 217, 0.14);
+  --focus-ring: #d69b5c;
   --surface: #211b15;
   --card-bg: #211b15;
 
@@ -114,6 +115,23 @@ body {
 .cms-preview-theme-btn.is-active {
   background: #7a263a;
   color: #ffffff;
+}
+
+.cms-preview-theme-btn:focus-visible,
+.cms-section-tab:focus-visible,
+.cms-faq-item summary:focus-visible,
+.cms-size-chart-scroll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.cms-faq-item summary:focus-visible {
+  border-radius: 4px;
+}
+
+.cms-pdp-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .cms-preview-card-wrap {
@@ -387,11 +405,20 @@ body {
   background: var(--whiskey);
 }
 
+.cms-size-chart-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 6px;
+  border-radius: 6px;
+}
+
 .cms-size-chart-table {
   width: 100%;
+  min-width: 340px;
   border-collapse: collapse;
   font-size: 0.78rem;
-  margin-top: 6px;
+  margin-top: 0;
 }
 
 .cms-size-chart-table th,
@@ -400,6 +427,7 @@ body {
   padding: 5px 6px;
   border-bottom: 1px solid var(--hide);
   color: var(--paper);
+  white-space: nowrap;
 }
 
 .cms-size-chart-table th {
@@ -519,6 +547,7 @@ body {
 
 .cms-journal-featured-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1631,7 +1660,7 @@ body {
    split-pane previews with fine pointers stay at baseline dimensions. */
 @media (max-width: 540px), (pointer: coarse) {
   .cms-preview-wrapper {
-    padding: 18px 12px 32px;
+    padding: 18px 12px calc(88px + env(safe-area-inset-bottom, 0px));
   }
 
   .cms-preview-toolbar {
@@ -1671,5 +1700,52 @@ body {
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
+  }
+
+  .cms-pdp-summary,
+  .cms-faq-item summary {
+    min-height: 44px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    list-style: none;
+  }
+
+  .cms-pdp-summary::-webkit-details-marker,
+  .cms-faq-item summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .cms-pdp-summary::after,
+  .cms-faq-item summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--whiskey);
+    border-bottom: 2px solid var(--whiskey);
+    transform: rotate(45deg);
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+  }
+
+  .cms-pdp-details[open] > .cms-pdp-summary::after,
+  .cms-faq-item[open] > summary::after {
+    transform: rotate(-135deg);
+  }
+
+  .cms-faq-item summary {
+    padding: 10px 0;
+  }
+}
+
+@media (max-width: 540px) {
+  .cms-journal-featured-body {
+    flex-direction: column;
+  }
+
+  .cms-journal-featured-details {
+    width: 100%;
   }
 }
