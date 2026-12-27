@@ -425,7 +425,7 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at)`,
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
-  // v23: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
+  // v24: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
   `CREATE TABLE IF NOT EXISTS order_auth_codes (
   email_hash TEXT PRIMARY KEY,
   code_hash  TEXT NOT NULL,

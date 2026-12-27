@@ -691,7 +691,7 @@ CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, stat
 CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
 
 -- ---------------------------------------------------------------------------
--- v23 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
+-- v24 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
 -- codes for inline cart-drawer sign-in (POST /api/orders/request-code and
 -- POST /api/orders/verify-code in workers/routes/orders.js).
 --

@@ -130,7 +130,7 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   }
 
   // 7. Route validation, schema migration, order verification, eligibility/conflict, D1-first write.
-  const validated = spec.validateFields(fields, parsed, { isGiftRecipient });
+  const validated = spec.validateFields(fields, parsed, { isGiftRecipient, scope: tokenScope });
   const { sessionId, actionType } = validated;
   if (tokenScope && tokenScope !== sessionId) {
     return json(
@@ -146,7 +146,7 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   const order = isGiftRecipient
     ? await findOrderBySessionId(env.STATE_DB, sessionId)
     : await spec.findOrder(env.STATE_DB, sessionId, emailHash);
-  if (!order) {
+  if (!order || (isGiftRecipient && !order.isGiftOrder && !order.hidePrices)) {
     return json(
       { error: "That order could not be verified for your current session." },
       403,

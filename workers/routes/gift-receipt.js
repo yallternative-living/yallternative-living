@@ -3,15 +3,16 @@
  * gift recipients holding a signed `gift_receipt` HMAC token.
  *
  * AUTHORISATION & PRIVACY
- *   - Tokens are bound to a single `session_id` and signed with
- *     `MAGIC_LINK_SECRET` using domain-separated HMAC-SHA256
- *     (`gift_receipt|<session_id>|<exp>`), following the pattern in
- *     `workers/routes/gift-note.js`.
+ *   - Tokens carry an AES-256-GCM sealed `session_id` (random IV per token,
+ *     key derived from `MAGIC_LINK_SECRET`) bound by a domain-separated
+ *     HMAC-SHA256 (`gift_receipt|<sealed>|<exp>`). Plaintext Stripe session or
+ *     PaymentIntent IDs NEVER appear in the URL, token, or JSON response, so a
+ *     recipient cannot pivot to `/api/order-summary` or `/api/referral`.
  *   - Multi-use until expiry (default 180 days) so a recipient can revisit the
  *     link or submit an exchange/damage claim without asking the buyer for
  *     their email address.
- *   - NEVER exposes unit prices, order totals, buyer email, buyer email_hash,
- *     payment details, or street addresses.
+ *   - NEVER exposes Stripe session/intent IDs, unit prices, order totals,
+ *     buyer email, buyer email_hash, payment details, or street addresses.
  */
 
 import { bearerToken, clientIp, json } from "./http.js";
@@ -24,6 +25,7 @@ import {
   isUsableSecret,
   timingSafeEqualStrings
 } from "../state/crypto.js";
+import { openText, sealText } from "../state/magic-link.js";
 import { findOrderBySessionId, shortOrderRef } from "../state/orders.js";
 import { listClaimsForSession } from "../state/claims.js";
 import { safeUrl } from "../state/stripe-orders.js";
@@ -33,9 +35,10 @@ import { ORDER_STATUS_RATE_LIMIT, ORDER_STATUS_TARGET_RATE_LIMIT } from "./order
 
 const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9_]{8,255}$/;
 const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
-const TOKEN_RE = /^((?:cs|pi)_[A-Za-z0-9_]{8,255})\.(\d{1,12})\.([A-Za-z0-9_-]{20,})$/;
+const TOKEN_RE = /^([A-Za-z0-9_-]{32,512})\.(\d{1,12})\.([A-Za-z0-9_-]{20,128})$/;
 
 export const GIFT_RECEIPT_TOKEN_PURPOSE = "gift_receipt";
+const GIFT_RECEIPT_SEAL_DOMAIN = "gift-receipt-seal";
 export const GIFT_RECEIPT_TTL_SECONDS = 180 * 24 * 60 * 60;
 const GIFT_RECEIPT_SECRET_ERROR = `gift-receipt: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
 const INVALID_TOKEN_MESSAGE =
@@ -47,7 +50,9 @@ function isOrderId(value) {
 }
 
 /**
- * Mints a scoped `gift_receipt` HMAC token bound to `sessionId`.
+ * Mints a scoped, sealed `gift_receipt` token bound to `sessionId`.
+ * The Stripe order id is encrypted with AES-256-GCM before signing so it
+ * never appears in plaintext in URLs, logs, or recipient browsers.
  *
  * @param {string} secret MAGIC_LINK_SECRET
  * @param {string} sessionId Stripe Checkout Session or PaymentIntent id
@@ -63,21 +68,27 @@ export async function signGiftReceiptToken(secret, sessionId, opts = {}) {
   }
   const nowSec = Math.floor((opts.now || Date.now()) / 1000);
   const exp = nowSec + Math.max(60, Number(opts.ttlSeconds) || GIFT_RECEIPT_TTL_SECONDS);
+  const sealed = await sealText(
+    secret,
+    sessionId,
+    GIFT_RECEIPT_SEAL_DOMAIN,
+    `${GIFT_RECEIPT_TOKEN_PURPOSE}|${exp}`
+  );
   const sig = bytesToBase64Url(
     await hmacSha256(
       secret,
-      `${GIFT_RECEIPT_TOKEN_PURPOSE}|${sessionId}|${exp}`,
+      `${GIFT_RECEIPT_TOKEN_PURPOSE}|${sealed}|${exp}`,
       GIFT_RECEIPT_SECRET_ERROR
     )
   );
   return {
-    token: `${sessionId}.${exp}.${sig}`,
+    token: `${sealed}.${exp}.${sig}`,
     expiresAt: exp * 1000
   };
 }
 
 /**
- * Verifies a `gift_receipt` HMAC token and returns its bound `sessionId`.
+ * Verifies a sealed `gift_receipt` token and recovers its bound `sessionId`.
  *
  * @param {string} secret MAGIC_LINK_SECRET
  * @param {string} token
@@ -88,20 +99,29 @@ export async function verifyGiftReceiptToken(secret, token, now = Date.now()) {
   if (!isUsableSecret(secret)) return { valid: false };
   const match = TOKEN_RE.exec(String(token || "").trim());
   if (!match) return { valid: false };
-  const sessionId = match[1];
+  const sealed = match[1];
   const exp = Number(match[2]);
   const providedSig = match[3];
-  if (!isOrderId(sessionId) || !Number.isFinite(exp) || exp * 1000 < now) {
+  if (!Number.isFinite(exp) || exp * 1000 < now) {
     return { valid: false };
   }
   const expected = bytesToBase64Url(
     await hmacSha256(
       secret,
-      `${GIFT_RECEIPT_TOKEN_PURPOSE}|${sessionId}|${exp}`,
+      `${GIFT_RECEIPT_TOKEN_PURPOSE}|${sealed}|${exp}`,
       GIFT_RECEIPT_SECRET_ERROR
     )
   );
   if (!timingSafeEqualStrings(expected, providedSig)) {
+    return { valid: false };
+  }
+  const sessionId = await openText(
+    secret,
+    sealed,
+    GIFT_RECEIPT_SEAL_DOMAIN,
+    `${GIFT_RECEIPT_TOKEN_PURPOSE}|${exp}`
+  );
+  if (!isOrderId(sessionId)) {
     return { valid: false };
   }
   return {
@@ -144,7 +164,6 @@ function sanitizeGiftOrder(order, claims) {
   }));
 
   return {
-    sessionId: order.sessionId,
     orderNumber: shortOrderRef(order.sessionId),
     placedAt: order.placedAt,
     status: order.status || "processing",
@@ -211,7 +230,7 @@ export async function handleGiftReceipt(request, env, origin, ctx) {
   await ensureSchema(env.STATE_DB);
 
   const order = await findOrderBySessionId(env.STATE_DB, check.sessionId);
-  if (!order) {
+  if (!order || (!order.isGiftOrder && !order.hidePrices)) {
     return json({ error: INVALID_TOKEN_MESSAGE }, 404, origin, env);
   }
 

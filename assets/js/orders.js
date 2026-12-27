@@ -4370,7 +4370,8 @@
   function loadGiftReceipt(token) {
     return fetch(GIFT_RECEIPT_ENDPOINT + "?token=" + encodeURIComponent(token), {
       method: "GET",
-      headers: { Accept: "application/json" }
+      headers: { Accept: "application/json" },
+      cache: "no-store"
     }).then(function (res) {
       var status = res && typeof res.status === "number" ? res.status : 0;
       if (!res || typeof res.json !== "function") return { status: status, data: null };
@@ -4392,6 +4393,7 @@
         Accept: "application/json",
         Authorization: "Bearer " + giftToken
       },
+      cache: "no-store",
       body: formData
     }).then(function (res) {
       var status = res && typeof res.status === "number" ? res.status : 0;
@@ -4503,21 +4505,31 @@
     });
     actions.appendChild(copyLinkBtn);
 
-    var jumpBtn = el(
-      "button",
-      "btn btn-outline btn-sm orders-claim-btn",
-      "Request exchange or report damage"
-    );
-    jumpBtn.type = "button";
-    jumpBtn.addEventListener("click", function () {
-      var typeEl = document.getElementById("giftClaimType");
-      if (typeEl && typeof typeEl.focus === "function") typeEl.focus();
-      var panel = document.getElementById("giftClaimPanel");
-      if (panel && typeof panel.scrollIntoView === "function") {
-        panel.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    });
-    actions.appendChild(jumpBtn);
+    var orderStatusNorm = String(order.status || "").toLowerCase();
+    var claimClosedForStatus =
+      orderStatusNorm === "refunded" ||
+      orderStatusNorm === "disputed" ||
+      orderStatusNorm === "disputed_lost" ||
+      orderStatusNorm === "cancelled" ||
+      orderStatusNorm === "canceled";
+
+    if (!claimClosedForStatus) {
+      var jumpBtn = el(
+        "button",
+        "btn btn-outline btn-sm orders-claim-btn",
+        "Request exchange or report damage"
+      );
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", function () {
+        var typeEl = document.getElementById("giftClaimType");
+        if (typeEl && typeof typeEl.focus === "function") typeEl.focus();
+        var panel = document.getElementById("giftClaimPanel");
+        if (panel && typeof panel.scrollIntoView === "function") {
+          panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+      actions.appendChild(jumpBtn);
+    }
     receiptCard.appendChild(actions);
     layout.appendChild(receiptCard);
 
@@ -4529,6 +4541,22 @@
     var claimHeading = el("h2", "gift-claim-heading", "Need an exchange or replacement?");
     claimHeading.id = "giftClaimHeading";
     claimPanel.appendChild(claimHeading);
+
+    if (claimClosedForStatus) {
+      claimPanel.appendChild(
+        el(
+          "p",
+          "gift-claim-subtitle",
+          "Online exchanges and damage claims are closed because this order is marked " +
+            statusText.toLowerCase() +
+            ". Please email orders@yallternativeliving.com with your order number if you need help."
+        )
+      );
+      layout.appendChild(claimPanel);
+      container.appendChild(layout);
+      return;
+    }
+
     claimPanel.appendChild(
       el(
         "p",
@@ -4755,7 +4783,6 @@
 
       var fd = new FormData();
       fd.append("gift_receipt_token", giftToken);
-      fd.append("session_id", String(order.sessionId || ""));
       fd.append("claim_type", claimType);
       fd.append("resolution", resolution);
       fd.append("items", JSON.stringify(selectedItems));
@@ -4775,7 +4802,6 @@
           if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
             var newClaim = res.data.claim || {
               id: res.data.reference,
-              sessionId: order.sessionId,
               claimType: claimType,
               resolution: resolution,
               items: selectedItems,
@@ -5153,6 +5179,15 @@
           }
         } else if (op === "clear") {
           store.removeItem(SESSION_TOKEN_KEY);
+          try {
+            if (typeof BroadcastChannel === "function") {
+              var clearCh = new BroadcastChannel("yl_orders_session");
+              clearCh.postMessage({ type: "clear" });
+              clearCh.close();
+            }
+          } catch (bcClearErr) {
+            void bcClearErr;
+          }
         }
         return store.getItem(SESSION_TOKEN_KEY) || "";
       } catch (e) {

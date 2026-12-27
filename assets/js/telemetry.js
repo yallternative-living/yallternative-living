@@ -94,7 +94,7 @@
         "[redacted-token]"
       )
       .replace(
-        /([?&](?:token|key|secret|email|session_id|code|auth|ref|cart|order)=)[^&\s#]+/gi,
+        /([?&](?:token|key|secret|email|session_id|code|auth|ref|cart|order|gift_receipt)=)[^&\s#]+/gi,
         "$1[redacted]"
       );
     if (s.length > limit) s = s.slice(0, limit);
@@ -702,6 +702,14 @@
     return "";
   }
 
+  function resolveTurnstileTarget(container) {
+    if (!container) return null;
+    if (container.tagName === "FORM") return container;
+    var inner =
+      typeof container.querySelector === "function" ? container.querySelector("form") : null;
+    return inner && inner.tagName === "FORM" ? inner : container;
+  }
+
   /**
    * Reads the current single-use `cf-turnstile-response` token for a form.
    * @param {?Element} form
@@ -709,21 +717,22 @@
    * @return {string}
    */
   function getTurnstileToken(form, winOverride) {
-    if (!form) return "";
+    var target = resolveTurnstileTarget(form);
+    if (!target) return "";
     try {
       var input =
-        typeof form.querySelector === "function"
-          ? form.querySelector('input[name="cf-turnstile-response"]')
+        typeof target.querySelector === "function"
+          ? target.querySelector('input[name="cf-turnstile-response"]')
           : null;
       if (input && typeof input.value === "string" && input.value.trim()) {
         return input.value.trim();
       }
       var w = winOverride || root;
       var widgetId =
-        form._ylTurnstileWidgetId !== undefined
-          ? form._ylTurnstileWidgetId
-          : typeof form.getAttribute === "function"
-            ? form.getAttribute("data-yl-turnstile-widget-id")
+        target._ylTurnstileWidgetId !== undefined
+          ? target._ylTurnstileWidgetId
+          : typeof target.getAttribute === "function"
+            ? target.getAttribute("data-yl-turnstile-widget-id")
             : null;
       if (
         widgetId !== null &&
@@ -749,14 +758,15 @@
    * @return {boolean}
    */
   function resetTurnstile(form, winOverride) {
-    if (!form) return false;
+    var target = resolveTurnstileTarget(form);
+    if (!target) return false;
     try {
       var w = winOverride || root;
       var widgetId =
-        form._ylTurnstileWidgetId !== undefined
-          ? form._ylTurnstileWidgetId
-          : typeof form.getAttribute === "function"
-            ? form.getAttribute("data-yl-turnstile-widget-id")
+        target._ylTurnstileWidgetId !== undefined
+          ? target._ylTurnstileWidgetId
+          : typeof target.getAttribute === "function"
+            ? target.getAttribute("data-yl-turnstile-widget-id")
             : null;
       if (
         widgetId !== null &&
@@ -979,12 +989,13 @@
    * @return {!Promise<string>}
    */
   function waitForTurnstileToken(form, timeoutMs) {
-    var now = getTurnstileToken(form);
-    if (now || !mountTurnstileInto || !form) return Promise.resolve(now);
+    var target = resolveTurnstileTarget(form);
+    var now = getTurnstileToken(target);
+    if (now || !mountTurnstileInto || !target) return Promise.resolve(now);
     try {
       var rendered =
-        typeof form.getAttribute === "function" &&
-        form.getAttribute("data-yl-turnstile-rendered") === "1";
+        typeof target.getAttribute === "function" &&
+        target.getAttribute("data-yl-turnstile-rendered") === "1";
       if (!rendered) mountTurnstileInto(form);
     } catch {
       /* never block a submission on the widget */
@@ -993,16 +1004,16 @@
     var started = Date.now();
     return new Promise(function (resolve) {
       (function check() {
-        var token = getTurnstileToken(form);
+        var token = getTurnstileToken(target);
         /* A script that never loaded has no retry coming, so it ends the wait
            at once. A widget that errored retries by itself: a submit in the
            first moments after the error waits out that retry instead of
            going to the Worker with no token and coming back "Bot check
            failed". */
         var failed =
-          form._ylTurnstileFailed &&
-          (typeof form._ylTurnstileFailedAt !== "number" ||
-            Date.now() - form._ylTurnstileFailedAt >= TURNSTILE_RETRY_GRACE_MS);
+          target._ylTurnstileFailed &&
+          (typeof target._ylTurnstileFailedAt !== "number" ||
+            Date.now() - target._ylTurnstileFailedAt >= TURNSTILE_RETRY_GRACE_MS);
         if (token || failed || Date.now() - started >= limit) {
           resolve(token);
           return;

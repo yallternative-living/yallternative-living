@@ -472,6 +472,31 @@ async function it(name, fn) {
           "fallback salve description includes ingredientsNote"
         );
       });
+
+      // Sold-out requested formula falls back to next in-stock configured option
+      const sleepItem = testCatalog.products.find((p) => p.id === "sleep-salve");
+      sleepItem.stock = 0;
+      await withMockedFetch(async (calls) => {
+        const req = new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "salve-b", qty: 2 }],
+            freeGiftId: "sleep-salve"
+          })
+        });
+        const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
+        assert.strictEqual(res.status, 200);
+        const p = calls[0].params;
+        assert.strictEqual(
+          p.get("metadata[free_gift_id]"),
+          "frankincense-salve",
+          "sold-out requested freeGiftId falls back to next in-stock salve"
+        );
+      });
     } finally {
       testCatalog.shop.freeGift = prevFreeGift;
       testCatalog.products = prevProducts;

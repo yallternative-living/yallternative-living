@@ -494,8 +494,8 @@ when the owner switches the page off in /admin (`site.enableOrderHistory`).
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /api/orders/request-link` | `{email}`    | Rate-limited 3 per 10 minutes per client AND per address hash, plus 10 per day per address. Answers the same neutral `200` whether the address has orders, has none, bounced, or the send failed, the email goes out behind `waitUntil`, so even the timing matches. Transactional (no unsubscribe footer): an unsubscribed address still gets it; a bounced one (`email_suppression.reason = 'bounce'`, which nothing writes yet, there is no bounce webhook) would not. |
-| `POST /api/orders/request-code` | `{email}`    | Inline cart drawer sign-in step 1. Enforces Turnstile (`order_code`) and the same IP + per-address (10-min + daily) rate limits as `request-link`, stores an HMAC-hashed 10-minute 6-digit challenge in `order_auth_codes`, emails the code via Resend behind `waitUntil`, and returns the same neutral `200` for unknown or suppressed addresses. |
-| `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Validates the 6-digit code in constant time with a 5-attempt cap (deleting the challenge on lockout with `429`), burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
+| `POST /api/orders/request-code` | `{email}`    | Inline cart drawer sign-in step 1. Enforces Turnstile (`order_code`) and the same IP + per-address (10-min + shared 10/day `orders-auth:d:` cap) rate limits as `request-link`, stores an HMAC-hashed 10-minute 6-digit challenge in `order_auth_codes`, emails the code via Resend behind `waitUntil`, and returns the same neutral `200` for unknown or suppressed addresses. |
+| `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
 | `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most) and the points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
 
 **The token carries a SEALED SHA-256 of the address, never the address**
@@ -666,11 +666,12 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (7
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (8
 daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
+- `order-auth-codes sweep` — daily-gated sweep of expired `order_auth_codes`
 - `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
 - `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
 - `order-email sweep` — daily-gated 90-day sweep of `order_emails`
@@ -878,7 +879,7 @@ logged only.
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
 | `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
-| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 7 daily 90-day maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
+| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 8 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |

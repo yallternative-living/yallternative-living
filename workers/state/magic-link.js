@@ -251,14 +251,70 @@ export async function openSubject(secret, sealed) {
   }
 }
 
-async function sealingKey(secret) {
+async function sealingKey(secret, domain = "subject-seal") {
   if (!isUsableSecret(secret)) {
     throw new TypeError(`magic-link: secret must be at least ${MIN_SECRET_LENGTH} characters.`);
   }
   // A key of its own, derived from the signing secret: the same secret never
   // does two jobs directly, and rotating it rotates both.
-  const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`${secret}\u0000subject-seal`));
+  const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`${secret}\u0000${domain}`));
   return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+/**
+ * Encrypts a short UTF-8 string under an AES-256-GCM key domain-separated from
+ * `MAGIC_LINK_SECRET`, returning base64url(iv || ciphertext+tag). Used to hide
+ * sensitive identifiers (such as Stripe session IDs inside gift-receipt links)
+ * from URLs, logs, and browser history.
+ *
+ * @param {string} secret env.MAGIC_LINK_SECRET
+ * @param {string} plaintext UTF-8 text (1..512 chars)
+ * @param {string} [domain] key-derivation domain
+ * @param {string} [aad] optional additional authenticated data
+ * @returns {Promise<string>}
+ */
+export async function sealText(secret, plaintext, domain = "text-seal", aad = "") {
+  if (typeof plaintext !== "string" || plaintext.length === 0 || plaintext.length > 512) {
+    throw new TypeError("magic-link: sealText needs a non-empty string up to 512 characters.");
+  }
+  const key = await sealingKey(secret, domain);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const params = aad
+    ? { name: "AES-GCM", iv, additionalData: encoder.encode(String(aad)) }
+    : { name: "AES-GCM", iv };
+  const cipher = new Uint8Array(
+    await crypto.subtle.encrypt(params, key, encoder.encode(plaintext))
+  );
+  const combined = new Uint8Array(iv.length + cipher.length);
+  combined.set(iv, 0);
+  combined.set(cipher, iv.length);
+  return bytesToBase64Url(combined);
+}
+
+/**
+ * The inverse of sealText. Never throws on bad, tampered, or foreign input.
+ *
+ * @param {string} secret env.MAGIC_LINK_SECRET
+ * @param {string} sealed base64url(iv || ciphertext+tag)
+ * @param {string} [domain] key-derivation domain
+ * @param {string} [aad] optional additional authenticated data
+ * @returns {Promise<string|null>}
+ */
+export async function openText(secret, sealed, domain = "text-seal", aad = "") {
+  if (typeof sealed !== "string" || sealed.length < 32 || sealed.length > 1024) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(sealed)) return null;
+  try {
+    const key = await sealingKey(secret, domain);
+    const bytes = base64UrlToBytes(sealed);
+    if (bytes.length < 29) return null; // 12-byte IV + >=1 byte plaintext + 16-byte tag
+    const params = aad
+      ? { name: "AES-GCM", iv: bytes.slice(0, 12), additionalData: encoder.encode(String(aad)) }
+      : { name: "AES-GCM", iv: bytes.slice(0, 12) };
+    const plain = await crypto.subtle.decrypt(params, key, bytes.slice(12));
+    return decoder.decode(plain);
+  } catch {
+    return null;
+  }
 }
 
 /**

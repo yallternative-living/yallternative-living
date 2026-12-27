@@ -5051,6 +5051,17 @@ async function run() {
         assert.strictEqual(resCreateUnknown.status, 200);
         assert.strictEqual(piParams[2].get("metadata[free_gift]"), "true");
         assert.strictEqual(piParams[2].get("metadata[free_gift_id]"), "frankincense-salve");
+        const chunkedItems = JSON.parse(
+          [0, 1, 2, 3, 4]
+            .map((i) => piParams[2].get(i === 0 ? "metadata[yl_items]" : `metadata[yl_items_${i}]`))
+            .filter(Boolean)
+            .join("")
+        );
+        const freeLine = chunkedItems.find((li) => li.a === 0);
+        assert.ok(
+          freeLine && /Frankincense Salve \(gift\)$/.test(freeLine.n),
+          "Express yl_items preserves full free-salve formula name and (gift) suffix without 60-char truncation"
+        );
       } finally {
         global.fetch = origFetch;
       }

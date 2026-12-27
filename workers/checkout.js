@@ -1593,7 +1593,14 @@ function resolveFreeGiftThresholdCents(catalog) {
   return gift ? gift.thresholdCents : 0;
 }
 
-function applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems) {
+function applyFreeGift(
+  body,
+  catalog,
+  physicalSubtotalCents,
+  metadata,
+  lineItems,
+  availability = null
+) {
   const freeGift = resolveFreeGift(catalog);
   if (!freeGift || freeGift.thresholdCents <= 0 || physicalSubtotalCents < freeGift.thresholdCents) {
     return;
@@ -1615,7 +1622,15 @@ function applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems
   const products = catalog && Array.isArray(catalog.products) ? catalog.products : [];
   const byId = new Map(products.filter((p) => p && p.id).map((p) => [String(p.id), p]));
   const optionIds = Array.isArray(freeGift.options) ? freeGift.options : [];
-  const validOptions = optionIds.map((id) => byId.get(id)).filter(Boolean);
+  const validOptions = optionIds
+    .map((id) => byId.get(id))
+    .filter(
+      (p) =>
+        p &&
+        !p.comingSoon &&
+        p.inStock !== false &&
+        productStock(p, availability) !== 0
+    );
   const chosen = validOptions.find((p) => String(p.id) === requestedId) || validOptions[0] || null;
 
   metadata.free_gift = "true";
@@ -2893,7 +2908,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // shopper saw and nobody downstream did. A $0 line item makes it part
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
-      applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems);
+      applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems, availability);
 
       // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
       // thresholds so add-on gift wrap fees never distort merchandise rewards.
@@ -3966,9 +3981,15 @@ function serializeExpressItemsChunks(lineItems) {
     if (li.variant && baseName.endsWith(` (${li.variant})`)) {
       baseName = baseName.slice(0, -(li.variant.length + 3));
     }
+    const maxLen = 100;
+    const giftSuffix = " (gift)";
+    const serializedName =
+      baseName.length > maxLen && baseName.endsWith(giftSuffix)
+        ? `${truncate(baseName.slice(0, -giftSuffix.length), maxLen - giftSuffix.length)}${giftSuffix}`
+        : truncate(baseName, maxLen);
     return {
       id: li.productId || "",
-      n: truncate(baseName, 60),
+      n: serializedName,
       q: li.qty,
       a: li.unitAmount,
       v: variant,
@@ -4194,7 +4215,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
     const shippingCents = needsShipping && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
-    applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems);
+    applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems, availability);
 
     // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
     // thresholds so add-on gift wrap fees never distort merchandise rewards.
@@ -4955,6 +4976,7 @@ export default {
     // worker-inventory.test.js) and /gift-note stays unchanged.
     const GET_ONLY_ROUTES = new Set([
       "/orders",
+      "/gift-receipt",
       "/unfulfilled-orders",
       "/fulfillment/orders",
       "/health",
@@ -5068,6 +5090,7 @@ export default {
         const maintenanceSweeps = new Set([
           "webhook-events sweep",
           "burned-token sweep",
+          "order-auth-codes sweep",
           "analytics-send sweep",
           "known-token sweep",
           "order-email sweep",
@@ -5107,6 +5130,13 @@ export default {
                 [
                   "burned-token sweep",
                   retrySweep("burned-token sweep", () => sweepBurnedTokens(env.STATE_DB))
+                ],
+                /* Expired 6-digit cart sign-in challenges (`order_auth_codes`). */
+                [
+                  "order-auth-codes sweep",
+                  retrySweep("order-auth-codes sweep", async () =>
+                    (await import("./state/orders.js")).sweepExpiredOrderAuthCodes(env.STATE_DB)
+                  )
                 ],
                 /* One row per paid order, kept 90 days so a very late Stripe
                    redelivery still cannot double-book revenue in Umami. Without a

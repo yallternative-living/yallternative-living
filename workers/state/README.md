@@ -236,10 +236,10 @@ the one caller that needs it (the points balance). **No sweeper**: this is
 the customer's history, not operational state.
 
 Short-lived 6-digit email sign-in challenges for the inline cart drawer flow
-are stored in `order_auth_codes` (schema v23), keyed by `email_hash` with an
+are stored in `order_auth_codes` (schema v24), keyed by `email_hash` with an
 HMAC-SHA-256 `code_hash`, `attempts` counter (capped at 5), and 10-minute
 `expires_at` timestamp; rows are deleted atomically upon verification,
-expiry, or lockout.
+expiry, or lockout, and swept daily by `sweepExpiredOrderAuthCodes`.
 
 ## `stripe-orders.js` — real, sanitised order lookup
 

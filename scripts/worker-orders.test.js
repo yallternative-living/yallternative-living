@@ -999,9 +999,9 @@ async function testRequestLink() {
   eq(routes.ORDERS_LINK_DAILY_LIMIT, { limit: 10, period: 86400 }, "10 links per address per day");
   assert(
     [...env.RATE_LIMIT_COUNTER._instances.keys()].some((k) =>
-      k.startsWith("86400:10:orders-link:d:")
+      k.startsWith("86400:10:orders-auth:d:")
     ),
-    "the daily per-address counter was consulted for the requests above"
+    "the shared daily per-address counter was consulted for the requests above"
   );
 
   await withMocks(
@@ -3047,7 +3047,7 @@ async function testInlineOrderCodeFlow() {
   );
   eq(replay.status, 403, "verify-code: replaying a burned code returns 403");
 
-  // 5-attempt lockout: issue a fresh code, send 4 wrong codes (403), 5th wrong -> 429 & deletes challenge
+  // 5-attempt lockout: issue a fresh code, send 5 wrong codes -> ALL return identical neutral 403 & 5th deletes challenge (zero existence oracle)
   let secondCode = "";
   await withMocks(async (calls) => {
     const ctx = collectingCtx();
@@ -3065,6 +3065,7 @@ async function testInlineOrderCodeFlow() {
   });
   const wrongCode = secondCode === "000000" ? "111111" : "000000";
   const attemptStatuses = [];
+  const attemptBodies = [];
   for (let i = 0; i < 5; i++) {
     const r = await worker.fetch(
       post(
@@ -3076,11 +3077,28 @@ async function testInlineOrderCodeFlow() {
       collectingCtx()
     );
     attemptStatuses.push(r.status);
+    attemptBodies.push(await r.json());
   }
   eq(
     attemptStatuses,
-    [403, 403, 403, 403, 429],
-    "verify-code: 4 wrong attempts 403, 5th locks out with 429"
+    [403, 403, 403, 403, 403],
+    "verify-code: 5 wrong attempts return identical neutral 403 (zero existence oracle)"
+  );
+  // Unknown account gets the exact same 403 + body on 5th bad guess
+  const unknownBadRes = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "unknown-oracle-check@example.com", code: "123456" },
+      { "X-Forwarded-For": "198.51.100.24" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(unknownBadRes.status, 403, "verify-code: unknown address gets 403");
+  eq(
+    await unknownBadRes.json(),
+    attemptBodies[4],
+    "verify-code: 5th failed attempt matches unknown-account response identically"
   );
   const afterLock = await worker.fetch(
     post(
@@ -3092,6 +3110,90 @@ async function testInlineOrderCodeFlow() {
     collectingCtx()
   );
   eq(afterLock.status, 403, "verify-code: challenge is deleted after 5th failed attempt");
+
+  // Per-emailHash verify-code rate limit (10 per 10m across distinct IPs)
+  const rlVerifyStatuses = [];
+  for (let i = 0; i < 11; i++) {
+    const r = await worker.fetch(
+      post(
+        "/api/orders/verify-code",
+        { email: "verify-rl-target@example.com", code: "123456" },
+        { "X-Forwarded-For": `198.51.100.${40 + i}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    rlVerifyStatuses.push(r.status);
+  }
+  eq(
+    rlVerifyStatuses[10],
+    429,
+    "verify-code: per-emailHash rate limit returns 429 on 11th attempt across distinct IPs"
+  );
+
+  // Loyalty-only account (no orders / order_signals row) can request-code, verify, and unlock /api/loyalty-balance
+  const loyaltyOnlyEmail = "loyalty-only@example.com";
+  await env.STATE_DB.prepare(
+    `INSERT INTO loyalty_ledger (email, points, order_id, reason, created_at)
+     VALUES (?, 120, 'admin_grant_1', 'birthday', ?)`
+  )
+    .bind(loyaltyOnlyEmail, Date.now())
+    .run();
+  let loyaltyCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const r = await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: loyaltyOnlyEmail },
+        { "X-Forwarded-For": "198.51.100.70" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(r.status, 200, "request-code: loyalty-only address returns 200");
+    eq(calls.resend.length, 1, "request-code: loyalty-only address receives 6-digit code");
+    loyaltyCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const loyaltyVerify = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: loyaltyOnlyEmail, code: loyaltyCode },
+      { "X-Forwarded-For": "198.51.100.70" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(loyaltyVerify.status, 200, "verify-code: loyalty-only account gets 200 sessionToken");
+  const loyaltySess = (await loyaltyVerify.json()).sessionToken;
+  const loyaltyBalRes = await worker.fetch(
+    post("/api/loyalty-balance", {}, { Authorization: `Bearer ${loyaltySess}` }),
+    env,
+    collectingCtx()
+  );
+  eq(loyaltyBalRes.status, 200, "loyalty-only sessionToken unlocks /api/loyalty-balance");
+  eq((await loyaltyBalRes.json()).balance, 120, "loyalty-only balance matches 120 points");
+
+  // sweepExpiredOrderAuthCodes cleans expired challenges and preserves active ones
+  const { sweepExpiredOrderAuthCodes } = await import("../workers/state/orders.js");
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.STATE_DB.prepare(
+    "INSERT OR REPLACE INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) VALUES (?, 'dead', 0, ?, ?)"
+  )
+    .bind("expired_hash_1", nowSec - 10, nowSec - 610)
+    .run();
+  await env.STATE_DB.prepare(
+    "INSERT OR REPLACE INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) VALUES (?, 'live', 0, ?, ?)"
+  )
+    .bind("live_hash_1", nowSec + 300, nowSec)
+    .run();
+  const swept = await sweepExpiredOrderAuthCodes(env.STATE_DB, nowSec * 1000);
+  assert(swept >= 1, "sweepExpiredOrderAuthCodes removes expired challenge rows");
+  const stillLive = await env.STATE_DB.prepare(
+    "SELECT email_hash FROM order_auth_codes WHERE email_hash = 'live_hash_1'"
+  ).first();
+  assert(Boolean(stillLive), "sweepExpiredOrderAuthCodes preserves unexpired challenge rows");
 
   // Expired code -> 403
   let thirdCode = "";
@@ -3144,12 +3246,12 @@ async function testInlineOrderCodeFlow() {
     eq(statuses, [200, 200, 200, 429], "request-code: 3 per client per window, 4th is 429");
   });
 
-  // Daily per-address counter is consulted
+  // Shared daily per-address counter is consulted
   assert(
     [...env.RATE_LIMIT_COUNTER._instances.keys()].some((k) =>
-      k.startsWith("86400:10:orders-code:d:")
+      k.startsWith("86400:10:orders-auth:d:")
     ),
-    "request-code: daily per-address counter was consulted"
+    "request-code: shared daily per-address counter was consulted"
   );
 }
 

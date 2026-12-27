@@ -7,7 +7,15 @@
     byId = (id) => document.getElementById(id),
     qs = (el, sel) => el.querySelector(sel),
     qsa = (el, sel) => el.querySelectorAll(sel),
-    isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
+    isOff = (p) =>
+      !!(
+        p?.comingSoon ||
+        p?.inStock === false ||
+        p?.stock === 0 ||
+        (isArr(p?.variants?.options) &&
+          p.variants.options.length > 0 &&
+          !p.variants.options.some((o) => o && !o.soldOut && o.stock !== 0))
+      ),
     prodImg = (p, i = p?.images?.[0]) =>
       p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
     discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
@@ -18,7 +26,9 @@
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
-    var opt = isArr(opts) ? opts.find((o) => o && !o.soldOut && o.label === label) : null;
+    var opt = isArr(opts)
+      ? opts.find((o) => o && !o.soldOut && o.stock !== 0 && o.label === label)
+      : null;
     return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
   };
 
@@ -574,9 +584,11 @@
       var itemSafe = (item) => {
         if (!excl.length) return true;
         if (item.isBundle) {
-          if (!isArr(item.productIds)) return false;
-          var members = item.productIds.map((id) => pMap.get(id)).filter(Boolean);
-          return members.every((m) => !hasExcl(m.allergens));
+          if (!isArr(item.productIds) || !item.productIds.length) return false;
+          return item.productIds.every((id) => {
+            var m = pMap.get(id);
+            return Boolean(m) && !hasExcl(m.allergens);
+          });
         }
         return !hasExcl(item.allergens);
       };
@@ -675,7 +687,7 @@
       var quizNeedsChoice = (p) =>
         !p?.isBundle &&
         isArr(p?.variants?.options) &&
-        p.variants.options.filter((o) => o && !o.soldOut).length > 1;
+        p.variants.options.filter((o) => o && !o.soldOut && o.stock !== 0).length > 1;
 
       var quizVariantAttrs = variantAttrs || (() => "");
 
@@ -999,6 +1011,9 @@
           activeRoutineUpdater = null;
           results.innerHTML = qh.buildEmptyStateHtml?.(safetyBarHtml, exclLabelList, attrEsc) || "";
           results.style.display = "block";
+          var emptyLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          if (emptyLang && emptyLang !== "en")
+            root.YL_TRANSLATOR.translateTree?.(results, emptyLang);
           syncQuizControls();
           wireReveal(results);
           focusEl(qs(results, "h3"));
@@ -1192,6 +1207,8 @@
             }) || null;
 
           results.style.display = "block";
+          var resLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          if (resLang && resLang !== "en") root.YL_TRANSLATOR.translateTree?.(results, resLang);
           syncQuizControls();
           wireReveal(results);
           focusEl(qs(results, "h3") || qs(results, ".card-cat"));

@@ -203,7 +203,7 @@ export async function listClaimsForSession(db, sessionId) {
   if (!db || !sid) return [];
   const res = await db
     .prepare(
-      `SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at
+      `SELECT id, claim_type, resolution, items_json, photo_count, status, created_at
          FROM order_claims
         WHERE session_id = ?
         ORDER BY created_at DESC, id DESC
@@ -221,7 +221,6 @@ export async function listClaimsForSession(db, sessionId) {
     }
     return {
       id: row.id,
-      sessionId: row.session_id,
       claimType: row.claim_type,
       resolution: row.resolution,
       items,

@@ -1055,7 +1055,7 @@
     var byId = getCartProductMap(getCatalog() || {});
     var options = (fg && isArr(fg.options) ? fg.options : []).reduce((acc, rawId) => {
       var p = isStr(rawId) && byId.get(rawId.trim());
-      if (p)
+      if (p && !p.comingSoon && p.inStock !== false && p.stock !== 0)
         acc.push({
           id: p.id,
           name: p.name || p.id,
@@ -1428,6 +1428,7 @@
       pickupMarket: "",
       freeGiftId: "",
       declineFreeGift: false,
+      loyaltySignInOpen: false,
       optionsOpen: null,
       storageNotice: "",
       recoveryNotice: null,
@@ -2771,7 +2772,10 @@
         var allergenLabels = {
           "tree-nuts": tr("cart.allergenTreeNuts", "Contains Tree Nuts (Almond Oil)"),
           beeswax: tr("cart.allergenBeeswax", "Contains Beeswax"),
-          "essential-oils": tr("cart.allergenEssentialOils", "Contains Essential Oils")
+          "essential-oils": tr("cart.allergenEssentialOils", "Contains Essential Oils"),
+          lanolin: tr("cart.allergenLanolin", "Contains Lanolin"),
+          "baking-soda": tr("cart.allergenBakingSoda", "Contains Baking Soda"),
+          sls: tr("cart.allergenSls", "Contains SLS")
         };
         giftInner =
           '<div class="yl-cart-title-row">' +
@@ -2984,13 +2988,15 @@
           onSession: (tok) => {
             setOrdersSessionToken(tok);
             state.loyaltySignInOpen = false;
-            if (tok) {
-              try {
-                ordersSessionChannel?.postMessage({ type: "session", token: tok });
-              } catch {
-                /* ignore */
-              }
+            if (!tok) root.YL_LOYALTY_DRAWER?.reset?.();
+            try {
+              ordersSessionChannel?.postMessage(
+                tok ? { type: "session", token: tok } : { type: "clear" }
+              );
+            } catch {
+              /* ignore */
             }
+            if (!tok) render();
           }
         };
       }
@@ -5439,7 +5445,15 @@
         ordersSessionChannel = new root.BroadcastChannel(ORDERS_SESSION_CHANNEL);
         ordersSessionChannel.addEventListener("message", (ev) => {
           var d = ev && ev.data;
-          if (!d || d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
+          if (!d) return;
+          if (d.type === "clear") {
+            setOrdersSessionToken("");
+            root.YL_LOYALTY_DRAWER?.reset?.();
+            state.loyaltySignInOpen = false;
+            render();
+            return;
+          }
+          if (d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
           setOrdersSessionToken(d.token.trim());
           state.loyaltySignInOpen = false;
           render();

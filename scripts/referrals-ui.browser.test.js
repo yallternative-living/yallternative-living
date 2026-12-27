@@ -462,16 +462,20 @@ async function run() {
         JSON.stringify(drawerState)
       );
 
-      await page.evaluate(() => {
-        const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
-        if (btn) btn.scrollIntoView({ behavior: "instant", block: "center" });
-      });
       await page.waitForFunction(
         () => {
           const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
           if (!btn) return false;
+          btn.scrollIntoView({ behavior: "instant", block: "center" });
           const r = btn.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            r.left >= 0 &&
+            r.right <= window.innerWidth &&
+            r.top >= 0 &&
+            r.bottom <= window.innerHeight
+          );
         },
         { timeout: 3000 }
       );

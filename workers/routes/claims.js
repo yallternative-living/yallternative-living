@@ -382,7 +382,8 @@ export async function handleOrderClaim(request, env, origin, ctx) {
     parsePayload: parseClaimRequest,
     validateFields(fields, _parsed, auth = {}) {
       const isGiftRecipient = Boolean(auth && auth.isGiftRecipient);
-      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      const rawSessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      const sessionId = rawSessionId || (isGiftRecipient ? cleanText(auth.scope, 255) : "");
       if (!sessionId) {
         throw new ClientError("Order session_id is required.", 400);
       }
@@ -440,6 +441,25 @@ export async function handleOrderClaim(request, env, origin, ctx) {
     },
     findOrder: findOrderForClaim,
     async prepareRecord(db, { order, validated, parsed }) {
+      const orderStatus = String((order && order.status) || "").toLowerCase();
+      if (
+        orderStatus === "refunded" ||
+        orderStatus === "disputed" ||
+        orderStatus === "disputed_lost" ||
+        orderStatus === "cancelled" ||
+        orderStatus === "canceled"
+      ) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error:
+                "Claims cannot be submitted for a refunded, disputed, or cancelled order. Please email orders@yallternativeliving.com if you need help."
+            }
+          }
+        };
+      }
+
       const selectedItems = validateSelectedItems(validated.rawItems, order.items);
       const attachments = await validateAndEncodePhotos(parsed.files, validated.claimType);
 
@@ -514,8 +534,10 @@ export async function handleOrderClaim(request, env, origin, ctx) {
     },
     sanitizeResponseRecord(record, { isGiftRecipient }) {
       if (!isGiftRecipient || !record) return record;
+      const { sessionId: _omitSessionId, ...rest } = record;
+      void _omitSessionId;
       return {
-        ...record,
+        ...rest,
         items: stripClaimItemPrices(record.items)
       };
     }

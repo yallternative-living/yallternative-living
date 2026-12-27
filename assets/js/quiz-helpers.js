@@ -212,7 +212,7 @@
     var basePrice = Number(ctx.getRecPrice(it)) || 0;
     var openOpts =
       !it.isBundle && isArr(it.variants?.options)
-        ? it.variants.options.filter((o) => o && !o.soldOut)
+        ? it.variants.options.filter((o) => o && !o.soldOut && o.stock !== 0)
         : [];
     var vLabel = chosenLabel || (openOpts.length === 1 ? openOpts[0].label : "");
     var vDelta = vLabel ? ctx.optionDelta(it, vLabel) : 0;
@@ -274,10 +274,11 @@
     var pills = v.options
       .map((o, i) => {
         var delta = +o.priceDelta || 0;
+        var out = Boolean(o.soldOut || o.stock === 0);
         var id = "quizRecVariant" + i;
         return (
           '<label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
+          (out ? " is-sold-out" : "") +
           '" for="' +
           id +
           '"><input type="radio" name="quizRecVariant" id="' +
@@ -287,10 +288,10 @@
           '" data-delta="' +
           delta +
           '"' +
-          (o.soldOut ? " disabled" : "") +
+          (out ? " disabled" : "") +
           "><span>" +
           attrEsc(o.label) +
-          (o.soldOut
+          (out
             ? " <small>sold out</small>"
             : hasPriceSpread
               ? ' <small class="pdp-variant-price">&middot; ' +

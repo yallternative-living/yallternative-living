@@ -647,11 +647,34 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
  * @returns {Promise<string|null>}
  */
 export async function emailForHash(db, emailHash) {
+  const hash = String(emailHash || "");
+  if (!db || !hash) return null;
   const row = await db
     .prepare("SELECT email FROM order_signals WHERE email_hash = ? ORDER BY placed_at DESC LIMIT 1")
-    .bind(String(emailHash || ""))
+    .bind(hash)
     .first();
-  return (row && row.email) || null;
+  if (row && row.email) return row.email;
+  const refRow = await db
+    .prepare("SELECT email FROM referral_codes WHERE email_hash = ? LIMIT 1")
+    .bind(hash)
+    .first();
+  return (refRow && refRow.email) || null;
+}
+
+/**
+ * Cron housekeeping: deletes expired 6-digit sign-in challenges from
+ * `order_auth_codes` so unverified codes do not accumulate indefinitely.
+ *
+ * @param {object} db D1 binding
+ * @param {number} [now] epoch ms
+ * @returns {Promise<number>} rows deleted
+ */
+export async function sweepExpiredOrderAuthCodes(db, now = Date.now()) {
+  const res = await db
+    .prepare("DELETE FROM order_auth_codes WHERE expires_at <= ?")
+    .bind(Math.floor(now / 1000))
+    .run();
+  return (res && res.meta && res.meta.changes) || 0;
 }
 
 /**

@@ -70,12 +70,14 @@
     const t = (...a) => esc(tr(...a));
     const btn = (cls, txt, ex = "", tp = "button") =>
       `<button type="${tp}" class="yl-cart-lv-${cls}"${ex}>${txt}</button>`;
-    const snap = cache.snapshot;
+    const tok = ctx.sessionToken || "";
+    if (cache.token && cache.token !== tok) cache = {};
+    const snap = tok && cache.token === tok ? cache.snapshot : null;
     let body;
     let err;
 
     if (!snap) {
-      if (ctx.sessionToken) {
+      if (tok) {
         ensureLoaded(ctx);
         return "";
       }
@@ -87,7 +89,7 @@
         (c
           ? `<div class="yl-cart-lv-head"><p class="yl-cart-lv-note">${esc(auth.notice || "")}</p>${btn("change", "Change")}</div>`
           : '<p class="yl-cart-lv-note">Email for a 6-digit code.</p>') +
-        `<form class="yl-cart-lv-form" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required>${btn("submit", c ? (auth.busy ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code", dis, "submit")}</form>` +
+        `<form class="yl-cart-lv-form" data-turnstile-action="order_code" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" name="${c ? "code" : "email"}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" autocomplete="email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required>${btn("submit", c ? (auth.busy ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code", dis, "submit")}</form>` +
         (c ? btn("resend", "Resend code", dis) : "");
       err = auth.error;
     } else {
@@ -272,7 +274,13 @@
     if (ik) payload.idempotencyKey = ik;
     return postJson("/api/loyalty/redeem", payload, tok).then((r) => {
       const d = r.data;
-      if (!r.ok || !d?.ok) throw new Error(d?.error || redeemErr(ctx));
+      if (!r.ok || !d?.ok) {
+        if (tok && (r.status === 401 || r.status === 403)) {
+          cache = {};
+          ctx?.onSession?.("");
+        }
+        throw new Error(d?.error || redeemErr(ctx));
+      }
       const promo = d.promo || (d.reward && promoObj(d.reward.code, d.reward.amountCents));
       if (promo && o.autoApply !== false) ctx.applyPromoCode?.(promo);
       if (d.loyalty) setSnapshot(d.loyalty, tok);

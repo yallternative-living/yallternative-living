@@ -170,7 +170,7 @@ async function main() {
     const rawDb = new DatabaseSync(":memory:");
     const db = makeD1(rawDb);
     await applyMigrations(db);
-    eq(SCHEMA_VERSION, 23, "SCHEMA_VERSION is 23");
+    assert(SCHEMA_VERSION >= 23, `SCHEMA_VERSION (${SCHEMA_VERSION}) is at least 23`);
 
     // Simulate a v22 database without is_gift_order / hide_prices columns
     const v22Raw = new DatabaseSync(":memory:");
@@ -325,11 +325,25 @@ async function main() {
 
     const signed = await signGiftReceiptToken(SIGNING_SECRET, sid);
     assert(signed && signed.token, "signGiftReceiptToken returns a token");
+    assert(
+      !signed.token.includes(sid) && !/\b(cs|pi)_/.test(signed.token),
+      "sealed gift_receipt token never contains plaintext Stripe sessionId"
+    );
     const verified = await verifyGiftReceiptToken(SIGNING_SECRET, signed.token);
     eq(verified.valid, true, "verifyGiftReceiptToken accepts valid token");
     eq(verified.sessionId, sid, "verifyGiftReceiptToken recovers sessionId");
 
     await withMocks(async () => {
+      // POST /api/gift-receipt -> 405 (GET-only route)
+      const postRes = await worker.fetch(
+        new Request(`${SITE}/api/gift-receipt`, {
+          method: "POST",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env
+      );
+      eq(postRes.status, 405, "POST /api/gift-receipt returns 405");
+
       // Valid request
       const res = await worker.fetch(
         new Request(`${SITE}/api/gift-receipt?token=${encodeURIComponent(signed.token)}`, {
@@ -343,7 +357,8 @@ async function main() {
       const rawJson = JSON.stringify(body);
 
       assert(body.ok === true && body.order, "response contains ok=true and order");
-      eq(body.order.sessionId, sid, "order.sessionId matches sessionId");
+      assert(!("sessionId" in body.order), "order omits raw Stripe sessionId");
+      assert(!rawJson.includes(sid), "raw JSON never leaks Stripe sessionId");
       eq(body.order.orderNumber, "TRIP9999", "order.orderNumber is last 8 alnum chars uppercased");
       eq(body.order.status, "shipped", "fulfillment status included");
       assert(
@@ -430,6 +445,23 @@ async function main() {
         env
       );
       eq(ghostRes.status, 404, "unknown session returns 404");
+
+      // Non-gift order (isGiftOrder=false, hidePrices=false) -> 404
+      const nonGiftSid = "cs_test_non_gift_0001";
+      await seedGiftOrder(env, {
+        sessionId: nonGiftSid,
+        isGiftOrder: false,
+        hidePrices: false
+      });
+      const nonGiftToken = (await signGiftReceiptToken(SIGNING_SECRET, nonGiftSid)).token;
+      const nonGiftRes = await worker.fetch(
+        new Request(`${SITE}/api/gift-receipt?token=${encodeURIComponent(nonGiftToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env
+      );
+      eq(nonGiftRes.status, 404, "non-gift order cannot be viewed via /api/gift-receipt (404)");
 
       // Per-IP rate limit (5/min) -> 6th returns 429
       const sameIp = freshIp();
@@ -585,7 +617,7 @@ async function main() {
       );
       eq(mismatchRes.status, 403, "gift recipient claim rejects mismatched session_id with 403");
 
-      // 4d. Valid damaged + replacement claim succeeds (with photo)
+      // 4d. Valid damaged + replacement claim succeeds WITHOUT passing raw session_id (with photo)
       const okRes = await worker.fetch(
         new Request(`${SITE}/api/orders/claims`, {
           method: "POST",
@@ -596,7 +628,6 @@ async function main() {
           },
           body: makeClaimForm(
             {
-              session_id: sidA,
               claim_type: "damaged",
               resolution: "replacement",
               recipient_email: recipientEmail,
@@ -608,9 +639,17 @@ async function main() {
         }),
         env
       );
-      eq(okRes.status, 200, "valid gift recipient replacement claim returns 200");
+      eq(
+        okRes.status,
+        200,
+        "valid gift recipient replacement claim returns 200 without session_id"
+      );
       const claimData = await okRes.json();
       assert(claimData.ok === true && claimData.claim, "returns claim record");
+      assert(
+        !("sessionId" in claimData.claim),
+        "claim response omits sessionId for gift recipient"
+      );
       eq(claimData.claim.resolution, "replacement", "claim resolution is replacement");
       assert(
         !("unitCents" in claimData.claim.items[0]),
@@ -645,7 +684,7 @@ async function main() {
         .first();
       eq(qRow.status, "skipped", "pending review-request email suppressed on damaged gift claim");
 
-      // Verify GET /api/gift-receipt now returns the active claim without prices
+      // Verify GET /api/gift-receipt now returns the active claim without prices or sessionId
       const afterReceiptRes = await worker.fetch(
         new Request(`${SITE}/api/gift-receipt?token=${encodeURIComponent(tokenA)}`, {
           method: "GET",
@@ -656,9 +695,66 @@ async function main() {
       const afterReceipt = await afterReceiptRes.json();
       eq(afterReceipt.order.claims.length, 1, "GET /api/gift-receipt includes active claim");
       assert(
+        !("sessionId" in afterReceipt.order.claims[0]),
+        "GET /api/gift-receipt omits sessionId on claim rows"
+      );
+      assert(
         !("unitCents" in afterReceipt.order.claims[0].items[0]),
         "GET /api/gift-receipt strips unitCents from claim items"
       );
+
+      // 4e. Refunded gift order rejects claims with 409
+      const refundedSid = "cs_test_gift_refunded_01";
+      await seedGiftOrder(env, { sessionId: refundedSid, email: "refunded@example.com" });
+      await env.STATE_DB.prepare("UPDATE orders SET status = 'refunded' WHERE session_id = ?")
+        .bind(refundedSid)
+        .run();
+      const refundedToken = (await signGiftReceiptToken(SIGNING_SECRET, refundedSid)).token;
+      const refundedRes = await worker.fetch(
+        new Request(`${SITE}/api/orders/claims`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${refundedToken}`,
+            Origin: SITE,
+            "CF-Connecting-IP": freshIp()
+          },
+          body: makeClaimForm({
+            claim_type: "exchange",
+            resolution: "exchange",
+            recipient_email: recipientEmail,
+            items: [{ productId: "p-salve", name: "Tallow Balm — Lavender", quantity: 1 }]
+          })
+        }),
+        env
+      );
+      eq(refundedRes.status, 409, "refunded order rejects gift recipient claim with 409");
+
+      // 4f. Non-gift order rejects gift_receipt claim with 403
+      const regularSid = "cs_test_regular_order_01";
+      await seedGiftOrder(env, {
+        sessionId: regularSid,
+        isGiftOrder: false,
+        hidePrices: false
+      });
+      const regularToken = (await signGiftReceiptToken(SIGNING_SECRET, regularSid)).token;
+      const regularRes = await worker.fetch(
+        new Request(`${SITE}/api/orders/claims`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${regularToken}`,
+            Origin: SITE,
+            "CF-Connecting-IP": freshIp()
+          },
+          body: makeClaimForm({
+            claim_type: "exchange",
+            resolution: "exchange",
+            recipient_email: recipientEmail,
+            items: [{ productId: "p-salve", name: "Tallow Balm — Lavender", quantity: 1 }]
+          })
+        }),
+        env
+      );
+      eq(regularRes.status, 403, "non-gift order rejects gift_receipt claim with 403");
     });
   }
 

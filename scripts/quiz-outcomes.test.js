@@ -483,6 +483,45 @@ console.log("\n7. allergen exclusions & URL state helpers");
     filteredIds.join(", ")
   );
 
+  // Fail-closed bundle allergen filtering: empty or unresolved member productIds are excluded.
+  const emptyBundle = { id: "empty-set", isBundle: true, productIds: [] };
+  const unknownMemberBundle = {
+    id: "ghost-set",
+    isBundle: true,
+    productIds: ["safe-soak", "missing-product-id"]
+  };
+  const failClosedIds = main
+    .rankQuizItems(fQs, ["a"], [safeSoak, emptyBundle, unknownMemberBundle], ["tree-nuts"])
+    .map((r) => r.item.id);
+  assert(
+    !failClosedIds.includes("empty-set") &&
+      !failClosedIds.includes("ghost-set") &&
+      failClosedIds.includes("safe-soak"),
+    "bundle allergen filter fails closed on empty or unresolved productIds",
+    failClosedIds.join(", ")
+  );
+
+  // Availability rules: inStock:false and all-variants-sold-out are marked unavailable.
+  const outByFlag = { id: "flag-out", category: "soaks", inStock: false };
+  const outByVariants = {
+    id: "var-out",
+    category: "soaks",
+    variants: {
+      options: [
+        { label: "Small", soldOut: true },
+        { label: "Large", stock: 0 }
+      ]
+    }
+  };
+  const availRanked = main.rankQuizItems(fQs, ["a"], [outByFlag, outByVariants, safeSoak], []);
+  assert(
+    availRanked[0].item.id === "safe-soak" &&
+      availRanked.find((r) => r.item.id === "flag-out").available === 0 &&
+      availRanked.find((r) => r.item.id === "var-out").available === 0,
+    "inStock:false and all-variants-sold-out items rank as unavailable",
+    availRanked.map((r) => `${r.item.id}:${r.available}`).join(", ")
+  );
+
   // URL state encode/parse helpers.
   const qh = require("../assets/js/quiz-helpers.js");
   const encoded = qh.encodeQuizState(

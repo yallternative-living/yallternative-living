@@ -1195,6 +1195,7 @@
       .order-lookup-card,
       .orders-list-heading,
       .orders-loyalty,
+      .orders-referral,
       .orders-actions,
       .orders-reorder-note,
       .orders-card:not([data-print-active="true"]),

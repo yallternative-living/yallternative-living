@@ -309,8 +309,11 @@
   gap: 14px;
   padding: 12px 0;
 }
-.yl-cart-gift-line.is-declined {
-  opacity: 0.78;
+.yl-cart-gift-line.is-declined .yl-cart-gift-thumb {
+  opacity: 0.65;
+}
+.yl-cart-gift-line.is-declined .yl-cart-name {
+  color: var(--paper-dim);
 }
 .yl-cart-gift-line .yl-cart-gift-thumb {
   width: 44px;
@@ -1173,7 +1176,7 @@
   min-height: 44px;
   padding: 8px 12px;
   background: var(--ink-2, #1e1b19);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   color: var(--paper);
   font-size: 0.9rem;
