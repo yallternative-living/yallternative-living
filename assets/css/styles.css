@@ -3379,7 +3379,6 @@ section {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.custom-box-option-img,
 .custom-box-option-img-wrap img {
   width: 100%;
   height: 100%;
@@ -8192,44 +8191,6 @@ dialog.restock-alert-modal {
   position: relative;
   z-index: 2;
 }
-.timeline-step .step-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--ink-2);
-  border: 1.5px solid var(--hide);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--paper-dim);
-  flex-shrink: 0;
-}
-.timeline-step.step-done .step-icon {
-  background: var(--success, #5ca86c);
-  border-color: var(--success, #5ca86c);
-  color: var(--ink);
-}
-.timeline-step.step-active .step-icon {
-  border-color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.15);
-  color: var(--whiskey);
-  box-shadow: 0 0 10px oklch(from var(--whiskey) l c h / 0.4);
-}
-.timeline-step .step-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.timeline-step .step-text strong {
-  font-size: 0.88rem;
-  color: var(--paper);
-}
-.timeline-step .step-text span {
-  font-size: 0.76rem;
-  color: var(--paper-dim);
-}
 
 /* ==========================================================================
    Milestone 3: Product Detail Pages (PDP) & Merchandising Enhancements
@@ -12187,16 +12148,6 @@ dialog.yl-compare-modal::backdrop {
   display: none;
 }
 
-.search-recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.search-recent-head h3,
-.search-recent-head p,
 .search-recent-title {
   font-family: var(--font-heading, serif);
   text-transform: uppercase;
@@ -12484,11 +12435,6 @@ dialog.yl-compare-modal::backdrop {
   font-size: 0.8rem;
   color: var(--paper-muted);
   margin: var(--space-1) 0 0;
-}
-
-.quiz-step-actions {
-  display: flex;
-  gap: var(--space-2);
 }
 
 .quiz-results {
