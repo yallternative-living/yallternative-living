@@ -507,6 +507,29 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
     await new Promise((r) => setTimeout(r, 400));
 
+    const viewportMetas = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('meta[name="viewport"]')).map((m) =>
+        (m.getAttribute("content") || "").trim()
+      )
+    );
+    if (viewportMetas.length === 0) {
+      throw new Error(
+        `[${label}] Expected at least one meta[name="viewport"] tag after Sveltia load`
+      );
+    }
+    for (const content of viewportMetas) {
+      if (!/\bviewport-fit\s*=\s*cover\b/i.test(content)) {
+        throw new Error(
+          `[${label}] meta[name="viewport"] lost viewport-fit=cover after Sveltia load: "${content}"`
+        );
+      }
+      if (/\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i.test(content)) {
+        throw new Error(
+          `[${label}] meta[name="viewport"] retains zoom-blocking directive after Sveltia load: "${content}"`
+        );
+      }
+    }
+
     await verifyEditorScrollAndClaimsDismiss(page, label, true);
 
     const editorAudit = await page.evaluate(() => {

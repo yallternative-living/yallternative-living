@@ -7076,23 +7076,50 @@ assert(
       sanitizeViewportContent(
         "width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content"
       ),
-      "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must strip maximum-scale=1 and restore width=device-width, initial-scale=1.0"
+      "width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover",
+      "sanitizeViewportContent must strip maximum-scale=1, keep safe tokens, and include viewport-fit=cover"
     );
     assert.strictEqual(
       sanitizeViewportContent("width=device-width, initial-scale=1.0, user-scalable=no"),
-      "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must strip user-scalable=no"
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must strip user-scalable=no and include viewport-fit=cover"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent(
+        "width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover"
+      ),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must not duplicate an existing viewport-fit=cover directive"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent(""),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT with viewport-fit=cover for empty input"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("   "),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT with viewport-fit=cover for whitespace-only input"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("maximum-scale=1, user-scalable=no"),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT when all tokens are zoom blockers"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0, viewport-fit=cover"),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
     );
     assert.strictEqual(
       sanitizeViewportContent("width=device-width, initial-scale=1.0"),
       "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
+      "sanitizeViewportContent must preserve zoom-safe viewport content without zoom blockers unchanged"
     );
 
     const metas = [
       {
-        content: "width=device-width, initial-scale=1.0",
+        content: "width=device-width, initial-scale=1.0, viewport-fit=cover",
         getAttribute(k) {
           return k === "content" ? this.content : null;
         },
@@ -7101,7 +7128,8 @@ assert(
         }
       },
       {
-        content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+        content:
+          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content",
         getAttribute(k) {
           return k === "content" ? this.content : null;
         },
@@ -7122,8 +7150,8 @@ assert(
     );
     assert.strictEqual(
       metas[1].content,
-      "width=device-width, initial-scale=1.0",
-      "restoreZoomableViewport must restore zoom-safe viewport content on injected meta tag"
+      "width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover",
+      "restoreZoomableViewport must preserve safe tokens and viewport-fit=cover on injected meta tag"
     );
     assert.strictEqual(
       restoreZoomableViewport(mockHead),
@@ -7156,15 +7184,29 @@ assert(
       assert.strictEqual(observedOpts.attributes, true, "observer must watch attributes");
       assert.strictEqual(
         metas[1].content,
-        "width=device-width, initial-scale=1.0",
-        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately"
+        "width=device-width, initial-scale=1, viewport-fit=cover",
+        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately while preserving viewport-fit=cover"
       );
-      metas[1].content = "width=device-width, initial-scale=1, user-scalable=no";
+      metas[1].content =
+        "width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover";
       capturedCallback();
       assert.strictEqual(
         metas[1].content,
-        "width=device-width, initial-scale=1.0",
-        "observeViewportMeta callback must sanitize runtime viewport mutations"
+        "width=device-width, initial-scale=1, viewport-fit=cover",
+        "observeViewportMeta callback must sanitize runtime viewport mutations without duplicating viewport-fit=cover"
+      );
+      let setCalls = 0;
+      const origSet = metas[1].setAttribute;
+      metas[1].setAttribute = function (k, v) {
+        setCalls += 1;
+        return origSet.call(this, k, v);
+      };
+      capturedCallback();
+      metas[1].setAttribute = origSet;
+      assert.strictEqual(
+        setCalls,
+        0,
+        "observeViewportMeta callback must be idempotent and avoid redundant setAttribute calls"
       );
     } finally {
       global.MutationObserver = savedMO;

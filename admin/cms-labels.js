@@ -5095,19 +5095,32 @@
     return true;
   }
 
-  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0";
+  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0, viewport-fit=cover";
   var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
+  var VIEWPORT_FIT_RE = /^viewport-fit\s*=/i;
 
   /**
    * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
    * injected by @sveltia/cms@5.1.0 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
-   * stays enabled. Returns the input unchanged when already zoom-safe.
+   * stays enabled while preserving safe directives and `viewport-fit=cover` for
+   * iOS safe-area insets. Returns the input unchanged when already zoom-safe.
    */
   function sanitizeViewportContent(content) {
     var raw = typeof content === "string" ? content.trim() : "";
     if (!raw) return SAFE_VIEWPORT_CONTENT;
     if (!ZOOM_BLOCK_RE.test(raw)) return raw;
-    return SAFE_VIEWPORT_CONTENT;
+    var parts = raw.split(",");
+    var kept = [];
+    var hasViewportFit = false;
+    for (var i = 0; i < parts.length; i++) {
+      var token = parts[i].trim();
+      if (!token || ZOOM_BLOCK_RE.test(token)) continue;
+      if (VIEWPORT_FIT_RE.test(token)) hasViewportFit = true;
+      kept.push(token);
+    }
+    if (kept.length === 0) return SAFE_VIEWPORT_CONTENT;
+    if (!hasViewportFit) kept.push("viewport-fit=cover");
+    return kept.join(", ");
   }
 
   function restoreZoomableViewport(root) {
