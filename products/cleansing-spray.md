@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/cleansing-spray.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.
+White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a guest who overstayed, or a Monday that won't quit. Inspired by Appalachian folk tradition—no smoke, no residue, no landlord complaints. Amber glass, blended in Landrum, SC.
 
 ## Options (Size)
 

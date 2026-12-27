@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/hand-scrub.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.
+Our 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.
 
 ## Ingredients
 
