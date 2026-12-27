@@ -96,7 +96,11 @@ const liveChecks = [
   ["State layer contract parity", docParity.checkStateLayerContractParity],
   ["Setup guide Stripe webhook parity", docParity.checkSetupGuideWebhookParity],
   ["Setup guide hidden fields parity", docParity.checkSetupGuideHiddenFieldsParity],
-  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity]
+  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity],
+  ["Fulfillment unfulfilled status parity", docParity.checkFulfillmentUnfulfilledStatusParity],
+  ["Promo redemptions parity", docParity.checkPromoRedemptionsParity],
+  ["Stripe orders lookup parity", docParity.checkStripeOrdersLookupParity],
+  ["Retired Netlify & loyalty parity", docParity.checkRetiredNetlifyAndLoyaltyDocParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -1211,6 +1215,313 @@ test("Owner guide login label parity passes on clean fixture and rejects Sign in
   });
 });
 
+test("Fulfillment unfulfilled status parity passes on clean fixture and rejects omitted status or vacuous source", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/fulfillment.js");
+    copyRel(dir, "workers/README.md");
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: omit `paid` from GET /api/unfulfilled-orders row in workers/README.md
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/fulfillment.js");
+    const docPath = copyRel(dir, "workers/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "lists `processing` and `paid` orders",
+      "lists `processing` orders"
+    );
+    assert.notStrictEqual(mutated, doc, "doc mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when `paid` status is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/fulfillment.js") &&
+          f.includes("paid") &&
+          f.includes("workers/README.md")
+      ),
+      "failure must name source, missing status, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: vacuous source guard when unfulfilled WHERE clause is missing
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/routes/fulfillment.js");
+    copyRel(dir, "workers/README.md");
+    fs.writeFileSync(srcPath, "export async function handleUnfulfilledOrders() {}\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 statuses extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 statuses") &&
+          f.includes("workers/routes/fulfillment.js") &&
+          f.includes("workers/README.md")
+      ),
+      "failure must report 0 extracted statuses, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Promo redemptions parity passes on clean fixture and detects export, scope, and vacuous-source drift", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: undocumented export in promo-redemptions.js
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.appendFileSync(srcPath, "\nexport function undocumentedPromoHelper() {}\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for undocumented export");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/promo-redemptions.js") &&
+          f.includes("undocumentedPromoHelper") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing export, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: narrowing scope in workers/state/README.md back to gift-card stacking only
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc
+      .replace(/Express Checkout `pi_\*` PaymentIntents/g, "ephemeral coupons")
+      .replace(/capped promo codes/gi, "stacked promo codes");
+    assert.notStrictEqual(mutated, doc, "scope mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when capped/Express scope is narrowed");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/checkout.js") && f.includes("workers/state/README.md")
+      ),
+      "failure must name workers/checkout.js and workers/state/README.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous source guard when 0 exports extracted
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.writeFileSync(srcPath, "// no exports\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 exports extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 exported symbols") &&
+          f.includes("workers/state/promo-redemptions.js") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must report 0 extracted symbols, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Stripe orders lookup parity passes on clean fixture and detects stale expand, missing tokens, and vacuous source", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    copyRel(dir, "workers/state/README.md");
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: stale expand[]=line_items&expand[]=payment_intent without .latest_charge
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "expand[]=line_items&expand[]=payment_intent.latest_charge",
+      "expand[]=line_items&expand[]=payment_intent"
+    );
+    assert.notStrictEqual(mutated, doc, "expand mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale expand query");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("expand[]=line_items&expand[]=payment_intent") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, stale token, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: missing findSessionIdByShortRef or receipt_email in section
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace("findSessionIdByShortRef", "removedHelper");
+    assert.notStrictEqual(mutated, doc, "helper mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when findSessionIdByShortRef is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("findSessionIdByShortRef") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing token, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous source guard when lookup tokens are absent from stripe-orders.js
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/stripe-orders.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.writeFileSync(srcPath, "export async function lookupOrder() { return null; }\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when source contract is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("findSessionIdByShortRef") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing contract token, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Retired Netlify & loyalty parity passes on clean fixture and rejects 410 Gone, no-ledger claim, and vacuous sources", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "scripts/build-security-headers.js");
+    copyRel(dir, "workers/state/loyalty.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+    const c = makeCollector();
+    docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: reintroducing 410 Gone in either target doc fails
+  ["workers/README.md", "docs/STATE-LAYER.md"].forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "scripts/build-security-headers.js");
+      copyRel(dir, "workers/state/loyalty.js");
+      copyRel(dir, "workers/README.md");
+      copyRel(dir, "docs/STATE-LAYER.md");
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nThe old Netlify URLs answer 410 Gone at the edge.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when 410 Gone added to ${targetDoc}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("scripts/build-security-headers.js") &&
+            f.includes("410 Gone") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name source, 410 Gone, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixture 2: reintroducing "no server-side points ledger" fails
+  ["workers/README.md", "docs/STATE-LAYER.md"].forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "scripts/build-security-headers.js");
+      copyRel(dir, "workers/state/loyalty.js");
+      copyRel(dir, "workers/README.md");
+      copyRel(dir, "docs/STATE-LAYER.md");
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nThere is no server-side points ledger yet.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+      assert.ok(
+        c.fails.length > 0,
+        `expected failure when stale no-ledger claim added to ${targetDoc}`
+      );
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("workers/state/loyalty.js") &&
+            f.includes("no server-side points ledger") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name loyalty.js, stale claim, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixture 3: vacuous source guard when loyalty.js has no exports
+  withTempDir((dir) => {
+    copyRel(dir, "scripts/build-security-headers.js");
+    const loyaltyPath = copyRel(dir, "workers/state/loyalty.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+    fs.writeFileSync(loyaltyPath, "// empty\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when loyalty.js has no exports");
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/state/loyalty.js") && f.includes("loyalty_ledger")),
+      "failure must name loyalty.js and loyalty_ledger: " + c.fails.join("; ")
+    );
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -1228,7 +1539,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 23 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -1255,7 +1566,11 @@ test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exit
       res.stdout.includes("State layer contract parity") &&
       res.stdout.includes("Setup guide Stripe webhook parity") &&
       res.stdout.includes("Setup guide hidden fields parity") &&
-      res.stdout.includes("Owner guide login label parity"),
+      res.stdout.includes("Owner guide login label parity") &&
+      res.stdout.includes("Fulfillment unfulfilled status parity") &&
+      res.stdout.includes("Promo redemptions parity") &&
+      res.stdout.includes("Stripe orders lookup parity") &&
+      res.stdout.includes("Retired Netlify & loyalty parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
