@@ -448,6 +448,41 @@
   font-weight: 700;
 }
 
+.yl-workshop-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.yl-workshop-item + .yl-workshop-item {
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+}
+.yl-workshop-name {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--paper);
+}
+.yl-workshop-meta {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.yl-workshop-links {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+}
+.yl-workshop-links a,
+.yl-workshop-meta a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .orders-list {
   display: flex;
   flex-direction: column;

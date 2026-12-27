@@ -112,14 +112,14 @@ export function whole(value, fallback = 0) {
   return Number.isFinite(n) ? Math.round(n) : fallback;
 }
 
-const VALID_DELIVERY_MODES = new Set(["ship", "pickup", "digital"]);
+const VALID_DELIVERY_MODES = new Set(["ship", "pickup", "digital", "workshop"]);
 
 /**
- * Normalises a delivery mode (`ship`, `pickup`, or `digital`), returning null
- * when absent or unrecognised so legacy rows degrade cleanly.
+ * Normalises a delivery mode (`ship`, `pickup`, `digital`, or `workshop`),
+ * returning null when absent or unrecognised so legacy rows degrade cleanly.
  *
  * @param {unknown} value
- * @returns {"ship"|"pickup"|"digital"|null}
+ * @returns {"ship"|"pickup"|"digital"|"workshop"|null}
  */
 export function normalizeDelivery(value) {
   if (typeof value !== "string") return null;

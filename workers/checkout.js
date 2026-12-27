@@ -2739,6 +2739,17 @@ async function handleCheckout(request, env, ctx, origin) {
       if (uniqueRetentionCategories.length) {
         metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
       }
+      const workshopIds = Array.from(
+        new Set(
+          lineItems
+            .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
+            .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+            .filter(Boolean)
+        )
+      );
+      if (workshopIds.length) {
+        metadata.workshop_ids = truncate(workshopIds.join(","), 490);
+      }
 
       let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
 
@@ -3980,6 +3991,17 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     }
     if (uniqueRetentionCategories.length) {
       metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
+    }
+    const workshopIds = Array.from(
+      new Set(
+        lineItems
+          .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
+          .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+          .filter(Boolean)
+      )
+    );
+    if (workshopIds.length) {
+      metadata.workshop_ids = truncate(workshopIds.join(","), 490);
     }
 
     let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);

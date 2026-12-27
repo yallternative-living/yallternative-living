@@ -7929,13 +7929,40 @@ dialog.restock-alert-modal {
   background: var(--ink-3);
 }
 
-.thank-you-pickup {
-  padding: 14px 16px;
+.thank-you-pickup,
+.thank-you-workshop {
+  padding: 16px 18px;
   background: var(--ink-1);
   border: 1px solid var(--hide);
   border-radius: 8px;
   margin-bottom: 20px;
   text-align: left;
+}
+.thank-you-workshop-item + .thank-you-workshop-item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+.workshop-card-name {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.workshop-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workshop-meta-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.workshop-calendar-pills .event-cal-btn {
+  gap: 8px;
+  flex: 1 1 160px;
+  justify-content: center;
 }
 .pickup-card-label {
   display: block;

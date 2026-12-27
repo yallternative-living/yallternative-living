@@ -229,11 +229,12 @@ export async function handleOrderStatus(request, env, origin) {
         trackingUrl: order.fulfilment.trackingUrl,
         shippedAt: order.fulfilment.shippedAt
       },
-      // "ship" | "pickup" | "digital", the market for a pick-up, and
-      // "full" | "partial" | "" for a refund: the page's words for an order
-      // depend on all three (see orderStatusPlainWords in main.js).
+      // "ship" | "pickup" | "digital" | "workshop", the market for a pick-up,
+      // and "full" | "partial" | "" for a refund: the page's words for an order
+      // depend on all three (see orderStatusPlainWords in order-status.js).
       delivery: order.delivery,
       pickupMarket: order.pickupMarket,
+      workshopIds: Array.isArray(order.workshopIds) ? order.workshopIds : [],
       refund: order.refund,
       // true while the card issuer has a dispute open on the charge
       disputed: order.disputed === true,
