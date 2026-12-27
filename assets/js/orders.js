@@ -33,6 +33,17 @@
 (function () {
   "use strict";
 
+  var utils =
+    (typeof window !== "undefined" && window.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
+  var fulfillment =
+    (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./order-fulfillment.js")
+      : {});
+
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
   var CLAIMS_ENDPOINT = "/api/orders/claims";
@@ -183,66 +194,19 @@
     return false;
   }
 
-  /**
-   * Checks whether a site configuration feature flag is enabled.
-   *
-   * @param {string} name Name of the feature flag property on window.YL_CONTENT.site.
-   * @return {boolean} True if the feature flag is not explicitly disabled.
-   */
-  function siteFlagEnabled(name) {
-    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    return site[name] !== false;
-  }
+  var siteFlagEnabled = utils.siteFlagEnabled;
 
-  /**
-   * Formats a monetary amount in cents into a currency display string.
-   *
-   * Returns "$25" for whole dollars and "$12.34" when there are cents -- the rule
-   * every price on the site follows; uses Intl.NumberFormat for any other currency.
-   *
-   * @param {number|string} cents Price in smallest currency unit (e.g. cents).
-   * @param {?string=} currency Currency code, defaults to 'usd'.
-   * @return {string} Formatted monetary string, or empty string if invalid.
-   */
-  function money(cents, currency) {
-    var value = Number(cents);
-    if (!isFinite(value)) return "";
-    var code = String(currency || "usd").toUpperCase();
-    if (code === "USD") {
-      var whole = Math.round(value);
-      return whole % 100 === 0 ? "$" + whole / 100 : "$" + (whole / 100).toFixed(2);
-    }
-    try {
-      return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(
-        value / 100
-      );
-    } catch (e) {
-      void e;
-      return code + " " + (value / 100).toFixed(2);
-    }
-  }
+  var money =
+    typeof fulfillment.formatOrderAmount === "function"
+      ? fulfillment.formatOrderAmount
+      : function () {
+          return "";
+        };
 
-  /**
-   * Formats a Unix timestamp in seconds into a human-readable localized date.
-   *
-   * @param {number|string} seconds Epoch timestamp in seconds.
-   * @return {string} Localized long date string, or empty string on failure.
-   */
   function placedOn(seconds) {
-    var n = Number(seconds);
-    if (!isFinite(n) || n <= 0) return "";
-    var date = new Date(n * 1000);
-    if (isNaN(date.getTime())) return "";
-    try {
-      return date.toLocaleDateString(inSpanish() ? "es" : undefined, {
-        year: "numeric",
-        month: "long",
-        day: "numeric"
-      });
-    } catch (e) {
-      void e;
-      return date.toISOString().slice(0, 10);
-    }
+    return typeof fulfillment.formatOrderPlacedAt === "function"
+      ? fulfillment.formatOrderPlacedAt(seconds, inSpanish() ? "es" : undefined)
+      : "";
   }
 
   /**
@@ -279,25 +243,12 @@
     return tr("orders.processing", null, "Paid, being packed");
   }
 
-  /**
-   * Sanitizes an external URL to ensure it only uses http or https protocols.
-   *
-   * A `javascript:` tracking link typed into Stripe metadata must never become
-   * a clickable href on the page.
-   *
-   * @param {?string} value Potential URL string to sanitize.
-   * @return {string} Sanitized absolute HTTP/HTTPS URL, or empty string if invalid.
-   */
-  function safeLinkUrl(value) {
-    if (typeof value !== "string" || !value) return "";
-    try {
-      var url = new URL(value, window.location.href);
-      return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
-    } catch (e) {
-      void e;
-      return "";
-    }
-  }
+  var safeLinkUrl =
+    typeof fulfillment.safeHttpUrl === "function"
+      ? fulfillment.safeHttpUrl
+      : function () {
+          return "";
+        };
 
   /**
    * Creates an HTML element with optional class name and text content.
