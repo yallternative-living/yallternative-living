@@ -323,13 +323,22 @@
       );
 
       if (sid && order.claimToken && ordersApi) {
-        var addDrawerBtn = (slug, label, fn) => {
+        var addDrawerBtn = (slug, label, fn, customAria) => {
           if (!isFn(fn)) return;
-          var btn = mkActionBtn(slug, label, () => fn(order, badgesWrap, btn), 1);
+          var btn = mkActionBtn(slug, label, () => fn(order, badgesWrap, btn), customAria ? 0 : 1);
+          if (customAria) btn.setAttribute("aria-label", customAria);
           actions.appendChild(btn);
         };
         if (ordersApi.isEligibleForChangeRequest?.(order)) {
-          addDrawerBtn("change", "Cancel or edit address", ordersApi.openChangeRequestDrawer);
+          var changeMeta = isFn(ordersApi.getChangeActionMeta)
+            ? ordersApi.getChangeActionMeta(order, orderRef)
+            : { label: "Cancel or edit address", ariaLabel: "" };
+          addDrawerBtn(
+            "change",
+            changeMeta.label,
+            ordersApi.openChangeRequestDrawer,
+            changeMeta.ariaLabel
+          );
         }
         addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
       }

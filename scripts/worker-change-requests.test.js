@@ -123,6 +123,7 @@ async function seedOrder(
     email,
     status = "processing",
     trackingUrl = null,
+    delivery = "ship",
     created = Date.now() - 3600_000,
     items
   }
@@ -140,6 +141,7 @@ async function seedOrder(
     currency: "usd",
     status,
     trackingUrl,
+    delivery,
     items: items || [
       {
         name: "Y'all Heal Now Salve",
@@ -637,6 +639,244 @@ async function run() {
         noCtx
       );
       eq(sixth.status, 429, "6th request from same IP within 10m returns 429");
+    });
+  }
+
+  /* 8. Shared capability helper, GET /api/orders capabilities, and 409 parity */
+  console.log("\n8. Shared capability helper, GET /api/orders capabilities, and 409 parity");
+  {
+    const { getAllowedChangeActions } = await import("../workers/state/change-requests.js");
+    const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: "ship" }),
+      ["cancel_order", "edit_address"],
+      "ship processing order allows cancel_order and edit_address"
+    );
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: null }),
+      ["cancel_order", "edit_address"],
+      "legacy order with null delivery allows cancel_order and edit_address"
+    );
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: "pickup" }),
+      ["cancel_order"],
+      "pickup processing order allows only cancel_order"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "digital",
+        giftCardDeliveries: [{ status: "scheduled" }]
+      }),
+      ["cancel_order"],
+      "unsent digital order allows only cancel_order"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "digital",
+        giftCardDeliveries: [{ status: "sent" }, { status: "scheduled" }]
+      }),
+      [],
+      "mixed-schedule digital order with any sent gift card allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"
+      }),
+      [],
+      "tracked order allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        changeRequests: [{ id: "YL-CR-1", status: "pending" }]
+      }),
+      [],
+      "order with open change request allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        changeRequests: [{ id: "YL-CR-OLD", status: "resolved" }]
+      }),
+      ["cancel_order", "edit_address"],
+      "order with only closed change request still allows actions"
+    );
+
+    const env = await makeEnv();
+    const buyer = "cap@example.com";
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_cap_ship",
+      email: buyer,
+      delivery: "ship",
+      created: Date.now() - 4000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_pickup",
+      email: buyer,
+      delivery: "pickup",
+      created: Date.now() - 3000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_dig_unsent",
+      email: buyer,
+      delivery: "digital",
+      created: Date.now() - 2000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_dig_mixed",
+      email: buyer,
+      delivery: "digital",
+      created: Date.now() - 1000
+    });
+
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_unsent",
+      unitKey: "1-1",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "friend@example.com",
+      status: "scheduled",
+      deliverAt: Date.now() + 86400_000
+    });
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_mixed",
+      unitKey: "1-1",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "sent@example.com",
+      status: "sent",
+      sentAt: Date.now() - 1000
+    });
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_mixed",
+      unitKey: "1-2",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "later@example.com",
+      status: "scheduled",
+      deliverAt: Date.now() + 86400_000
+    });
+
+    const ordersToken = await mintOrdersToken(emailHash);
+    const claimToken = await mintClaimToken(emailHash);
+
+    await withMocks(async () => {
+      const listRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listRes.status, 200, "GET /api/orders returns 200 for capability check");
+      const listData = await listRes.json();
+      const byId = new Map(listData.orders.map((o) => [o.sessionId, o]));
+
+      eq(
+        byId.get("cs_test_cap_ship").allowedChangeActions,
+        ["cancel_order", "edit_address"],
+        "GET /api/orders ship order advertises cancel_order and edit_address"
+      );
+      eq(byId.get("cs_test_cap_ship").changeRequestEligible, true, "ship order eligible=true");
+      eq(
+        byId.get("cs_test_cap_pickup").allowedChangeActions,
+        ["cancel_order"],
+        "GET /api/orders pickup order advertises only cancel_order"
+      );
+      eq(byId.get("cs_test_cap_pickup").changeRequestEligible, true, "pickup order eligible=true");
+      eq(
+        byId.get("cs_test_cap_dig_unsent").allowedChangeActions,
+        ["cancel_order"],
+        "GET /api/orders unsent digital order advertises only cancel_order"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_unsent").changeRequestEligible,
+        true,
+        "unsent digital order eligible=true"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_mixed").allowedChangeActions,
+        [],
+        "GET /api/orders mixed digital order with sent gift card advertises []"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_mixed").changeRequestEligible,
+        false,
+        "mixed digital order with sent gift card eligible=false"
+      );
+
+      // 409 Conflict parity on POST /api/orders/change-request
+      const validAddr = {
+        line1: "123 Main St",
+        city: "Landrum",
+        state: "SC",
+        postal_code: "29356"
+      };
+      const pickupAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_pickup",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(pickupAddrRes.status, 409, "pickup edit_address rejected with 409");
+
+      const digitalAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_dig_unsent",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(digitalAddrRes.status, 409, "digital edit_address rejected with 409");
+
+      const mixedCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_dig_mixed", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(mixedCancelRes.status, 409, "digital order with sent gift card cancel_order rejected 409");
+
+      const pickupCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_pickup", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(pickupCancelRes.status, 201, "pickup cancel_order succeeds with 201");
+
+      const unsentCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_dig_unsent", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(unsentCancelRes.status, 201, "unsent digital cancel_order succeeds with 201");
     });
   }
 
