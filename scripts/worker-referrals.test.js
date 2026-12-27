@@ -781,11 +781,7 @@ async function run() {
       )
       .run();
 
-    const activeBefore = await listActiveReferralRewards(
-      db,
-      "vault.owner@example.com",
-      now + 2000
-    );
+    const activeBefore = await listActiveReferralRewards(db, "vault.owner@example.com", now + 2000);
     eq(activeBefore.length, 2, "activeRewards returns only the 2 unexpired rewards");
 
     // 6a. Cart-applied redemption via metadata.promo_id
