@@ -2190,51 +2190,71 @@ runTest(
 console.log("\n11. StoreConfigPreview FAQ Links, Free Shipping, Bundles & Volume Rules:");
 
 runTest(
-  "StoreConfigPreview renders all seven production FAQ Markdown links as inert <a> tags with zero raw brackets",
+  "StoreConfigPreview renders fixture FAQ Markdown links as inert <a> tags with zero raw brackets and handles live FAQs",
   () => {
-    const catalogCfg = JSON.parse(
-      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+    const assertFaqLinksInert = (faqList, labelPrefix) => {
+      const inst = new StoreConfigPreview({ entry: { data: { faq: faqList } } });
+      const vdom = inst.render();
+      const faqDetails = findNodesByClass(vdom, "cms-faq-item");
+      assert.strictEqual(faqDetails.length, faqList.length);
+
+      faqDetails.forEach((detail, idx) => {
+        const links = findNodesByType(detail, "a");
+        assert(
+          links.length >= 1,
+          `${labelPrefix} FAQ item #${idx} must render at least one <a> element`
+        );
+        links.forEach((a) => {
+          assert(
+            typeof a.props.href === "string" && a.props.href.startsWith("/"),
+            `${labelPrefix} FAQ link href '${a.props.href}' must be sanitized to a safe path`
+          );
+          let prevented = false;
+          assert.strictEqual(
+            typeof a.props.onClick,
+            "function",
+            `${labelPrefix} FAQ link must attach preventLinkClick`
+          );
+          a.props.onClick({
+            preventDefault: () => {
+              prevented = true;
+            }
+          });
+          assert.strictEqual(
+            prevented,
+            true,
+            `Clicking ${labelPrefix} FAQ preview link must call preventDefault()`
+          );
+        });
+        const renderedText = extractText(detail);
+        assert(
+          !/\[[^\]]+\]\([^)]+\)/.test(renderedText),
+          `${labelPrefix} FAQ item #${idx} must not expose raw [text](url) syntax: ${renderedText}`
+        );
+      });
+    };
+
+    const fixtureCfg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "fixtures/catalog/catalog-config.json"), "utf8")
     );
-    const faqWithLinks = (catalogCfg.faq || []).filter((item) =>
+    const fixtureFaqWithLinks = (fixtureCfg.faq || []).filter((item) =>
       /\[[^\]]+\]\([^)]+\)/.test(String(item.answer || ""))
     );
     assert(
-      faqWithLinks.length >= 7,
-      `Expected at least 7 production FAQ entries with Markdown links, found ${faqWithLinks.length}`
+      fixtureFaqWithLinks.length >= 7,
+      `Expected at least 7 fixture FAQ entries with Markdown links, found ${fixtureFaqWithLinks.length}`
     );
+    assertFaqLinksInert(fixtureFaqWithLinks, "Fixture");
 
-    const inst = new StoreConfigPreview({ entry: { data: { faq: faqWithLinks } } });
-    const vdom = inst.render();
-    const faqDetails = findNodesByClass(vdom, "cms-faq-item");
-    assert.strictEqual(faqDetails.length, faqWithLinks.length);
-
-    faqDetails.forEach((detail, idx) => {
-      const links = findNodesByType(detail, "a");
-      assert(links.length >= 1, `FAQ item #${idx} must render at least one <a> element`);
-      links.forEach((a) => {
-        assert(
-          typeof a.props.href === "string" && a.props.href.startsWith("/"),
-          `FAQ link href '${a.props.href}' must be sanitized to a safe path`
-        );
-        let prevented = false;
-        assert.strictEqual(
-          typeof a.props.onClick,
-          "function",
-          "FAQ link must attach preventLinkClick"
-        );
-        a.props.onClick({
-          preventDefault: () => {
-            prevented = true;
-          }
-        });
-        assert.strictEqual(prevented, true, "Clicking FAQ preview link must call preventDefault()");
-      });
-      const renderedText = extractText(detail);
-      assert(
-        !/\[[^\]]+\]\([^)]+\)/.test(renderedText),
-        `FAQ item #${idx} must not expose raw [text](url) syntax: ${renderedText}`
-      );
-    });
+    const liveCfg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+    );
+    const liveFaqWithLinks = (liveCfg.faq || []).filter((item) =>
+      /\[[^\]]+\]\([^)]+\)/.test(String(item.answer || ""))
+    );
+    if (liveFaqWithLinks.length > 0) {
+      assertFaqLinksInert(liveFaqWithLinks, "Live");
+    }
   }
 );
 
@@ -2694,58 +2714,71 @@ runTest(
   }
 );
 
-runTest(
-  "StoreConfigPreview bundle savings parity across live bundles in assets/data/catalog-config.json",
-  () => {
-    resetCatalogData();
-    const catalogConfig = JSON.parse(
-      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
-    );
-    const catalogProducts = JSON.parse(
-      fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
-    );
-    const liveBundles = Array.isArray(catalogConfig.bundles) ? catalogConfig.bundles : [];
-    assert(liveBundles.length > 0, "Expected live bundles in catalog-config.json");
+function assertBundleSavingsParity(catalogConfig, catalogProducts, label) {
+  const bundles = Array.isArray(catalogConfig.bundles) ? catalogConfig.bundles : [];
+  setCatalogData({
+    products: catalogProducts.products,
+    catalogConfig
+  });
 
-    setCatalogData({
-      products: catalogProducts.products,
-      catalogConfig
-    });
+  const prodMap = new Map(catalogProducts.products.map((p) => [p.id, p]));
+  const inst = new StoreConfigPreview({ entry: { data: catalogConfig } });
+  const cards = findNodesByClass(inst.render(), "cms-mini-card");
+  assert.strictEqual(cards.length, bundles.length, `Every ${label} bundle renders a preview card`);
 
-    const prodMap = new Map(catalogProducts.products.map((p) => [p.id, p]));
-    const inst = new StoreConfigPreview({ entry: { data: catalogConfig } });
-    const cards = findNodesByClass(inst.render(), "cms-mini-card");
-    assert.strictEqual(
-      cards.length,
-      liveBundles.length,
-      "Every live bundle renders a preview card"
-    );
+  bundles.forEach((b, idx) => {
+    const meta = extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
+    const fullPrice = (b.productIds || []).reduce((sum, id) => {
+      const p = prodMap.get(id);
+      return sum + (p ? Number(p.originalPrice) || Number(p.price) : 0);
+    }, 0);
+    const hasSetPrice = typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0;
+    const expectedSavings = hasSetPrice
+      ? fullPrice > b.price
+        ? Math.round(((fullPrice - b.price) / fullPrice) * 100)
+        : 0
+      : Math.round(Math.max(0, Math.min(99, Number(b.discountPercent) || 0)));
+    if (expectedSavings > 0) {
+      assert(
+        meta.includes(`Save ${expectedSavings}%`),
+        `${label} bundle ${b.id} must show Save ${expectedSavings}%, got: ${meta}`
+      );
+    } else {
+      assert(!meta.includes("Save"), `${label} bundle ${b.id} must omit Save label, got: ${meta}`);
+    }
+  });
+}
 
-    liveBundles.forEach((b, idx) => {
-      const meta = extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
-      const fullPrice = (b.productIds || []).reduce((sum, id) => {
-        const p = prodMap.get(id);
-        return sum + (p ? Number(p.originalPrice) || Number(p.price) : 0);
-      }, 0);
-      const hasSetPrice = typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0;
-      const expectedSavings = hasSetPrice
-        ? fullPrice > b.price
-          ? Math.round(((fullPrice - b.price) / fullPrice) * 100)
-          : 0
-        : Math.round(Math.max(0, Math.min(99, Number(b.discountPercent) || 0)));
-      if (expectedSavings > 0) {
-        assert(
-          meta.includes(`Save ${expectedSavings}%`),
-          `Live bundle ${b.id} must show Save ${expectedSavings}%, got: ${meta}`
-        );
-      } else {
-        assert(!meta.includes("Save"), `Live bundle ${b.id} must omit Save label, got: ${meta}`);
-      }
-    });
+runTest("StoreConfigPreview bundle savings parity across fixture and live catalog bundles", () => {
+  resetCatalogData();
+  const fixtureConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/catalog-config.json"), "utf8")
+  );
+  const fixtureProducts = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureBundles = Array.isArray(fixtureConfig.bundles) ? fixtureConfig.bundles : [];
+  assert(
+    fixtureBundles.length > 0,
+    "Expected fixture bundles in fixtures/catalog/catalog-config.json"
+  );
+  assertBundleSavingsParity(fixtureConfig, fixtureProducts, "Fixture");
 
-    resetCatalogData();
-  }
-);
+  resetCatalogData();
+  const liveConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+  );
+  const liveProducts = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  assert(
+    liveConfig.bundles === undefined || Array.isArray(liveConfig.bundles),
+    "Live catalog-config.json bundles, when present, must be an array"
+  );
+  assertBundleSavingsParity(liveConfig, liveProducts, "Live");
+
+  resetCatalogData();
+});
 
 runTest(
   "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
@@ -3984,19 +4017,7 @@ runTest(
   }
 );
 
-runTest("ProductPreview parity across all 22 catalog products in assets/data/products.json", () => {
-  resetCatalogData();
-  const catalogConfig = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
-  );
-  const contentJson = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
-  );
-  const productsJson = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
-  );
-  const cardUtils = require("../assets/js/product-card-utils.js");
-
+function assertProductPreviewCatalogParity(catalogConfig, contentJson, productsJson, cardUtils) {
   setCatalogData({
     categories: catalogConfig.categories,
     sales: catalogConfig.sales,
@@ -4005,7 +4026,11 @@ runTest("ProductPreview parity across all 22 catalog products in assets/data/pro
     content: contentJson
   });
 
-  assert.strictEqual(productsJson.products.length, 22, "Catalog contains 22 products");
+  const loyaltyEnabled = !(
+    contentJson &&
+    contentJson.site &&
+    contentJson.site.enableLoyaltyPoints === false
+  );
 
   productsJson.products.forEach((p) => {
     const vdom = new ProductPreview({ entry: { data: p } }).render();
@@ -4033,8 +4058,8 @@ runTest("ProductPreview parity across all 22 catalog products in assets/data/pro
 
     assert.strictEqual(
       findNodesByClass(vdom, "alt-points-badge").length,
-      1,
-      `${p.id}: .alt-points-badge renders when loyalty enabled`
+      loyaltyEnabled ? 1 : 0,
+      `${p.id}: .alt-points-badge ${loyaltyEnabled ? "renders when loyalty enabled" : "omitted when loyalty disabled"}`
     );
 
     const visibleTags = (p.tags || []).filter((t) => t && t !== "bestseller");
@@ -4049,6 +4074,49 @@ runTest("ProductPreview parity across all 22 catalog products in assets/data/pro
       assert(tagsIdx > blurbIdx, `${p.id}: .tag-pills appears after .card-blurb`);
     }
   });
+}
+
+runTest("ProductPreview parity across fixed catalog fixtures in scripts/fixtures/catalog/", () => {
+  resetCatalogData();
+  const fixtureConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/catalog-config.json"), "utf8")
+  );
+  const fixtureContent = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/content.json"), "utf8")
+  );
+  const fixtureProducts = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/products.json"), "utf8")
+  );
+  const cardUtils = require("../assets/js/product-card-utils.js");
+
+  assert.strictEqual(fixtureProducts.products.length, 22, "Fixture catalog contains 22 products");
+  assertProductPreviewCatalogParity(fixtureConfig, fixtureContent, fixtureProducts, cardUtils);
+
+  // Also verify loyalty disabled omits .alt-points-badge cleanly
+  const loyaltyOffContent = {
+    ...fixtureContent,
+    site: { ...(fixtureContent.site || {}), enableLoyaltyPoints: false }
+  };
+  assertProductPreviewCatalogParity(fixtureConfig, loyaltyOffContent, fixtureProducts, cardUtils);
+
+  resetCatalogData();
+});
+
+runTest("ProductPreview structural parity across live catalog products in assets/data/", () => {
+  resetCatalogData();
+  const catalogConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+  );
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+  );
+  const productsJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const cardUtils = require("../assets/js/product-card-utils.js");
+
+  assert(Array.isArray(productsJson.products), "Live products.json exposes a products array");
+  assertProductPreviewCatalogParity(catalogConfig, contentJson, productsJson, cardUtils);
 
   resetCatalogData();
 });
