@@ -526,6 +526,9 @@
   color: var(--paper-dim);
   line-height: 1.2;
 }
+.yl-cart-details > .yl-select-wrap:not(.yl-select-wrap-block) {
+  align-self: flex-start;
+}
 .yl-cart-variant-select {
   max-width: 100%;
   width: fit-content;
