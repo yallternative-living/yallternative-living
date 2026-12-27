@@ -9272,6 +9272,23 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
     --sticky-top-offset: 144px;
   }
 }
+/* When focus is inside the sticky mobile #shopControls toolbar itself (e.g.
+   typing in #shopSearch from deep scroll), scroll-padding-top must clear only
+   the header above it rather than the toolbar itself, or Chromium starts a
+   smooth upward scroll on focus and every keystroke that fights anchorResults(). */
+@media (max-width: 767px) {
+  html:has(.shop-controls:focus-within) {
+    --sticky-top-offset: 65px;
+  }
+  html:has(.announcement-bar):has(.shop-controls:focus-within) {
+    --sticky-top-offset: calc(var(--announcement-h) + 65px);
+  }
+}
+@media (max-width: 600px), (max-height: 500px) {
+  html:has(.announcement-bar):has(.shop-controls:focus-within) {
+    --sticky-top-offset: 65px;
+  }
+}
 
 /* --- 2. shop.html toolbar -------------------------------------------
    #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
