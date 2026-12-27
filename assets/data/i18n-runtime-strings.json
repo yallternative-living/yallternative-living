@@ -1874,11 +1874,11 @@
     {
       "key": "nav.selectLanguage",
       "text": "Select language",
-      "source": "assets/js/main.js",
+      "source": "assets/js/translator.js",
       "verify": [
-        "langSelect.setAttribute(\"aria-label\", \"Select language\")"
+        "nav.selectLanguage"
       ],
-      "note": "aria-label of the language select in the mobile drawer"
+      "note": "aria-label of the desktop language dropdown menu"
     },
     {
       "key": "orders.badEmail",
