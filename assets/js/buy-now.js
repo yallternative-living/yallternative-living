@@ -156,23 +156,30 @@
           return;
         }
         promoRes?.notice && showError(btn, promoRes.notice, ctx, true);
-        return ctx.postCheckout(
+        payload =
           (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
-            payload
-        );
+          payload;
+        return ctx.postCheckout(payload);
       })
       .then((out) => {
         if (!out) return false;
         var { res, data } = out;
-        var launched = openOrRedirect(res, data, stripePk, ctx, 0, (r) =>
+        var promoSkipped =
+          payload.discountCode && data?.promo?.applied === false && data.promo.reason;
+        var launched = openOrRedirect(res, data, stripePk, ctx, promoSkipped, (r) =>
           /^hosted/.test(r?.mode) ? startBuyNowRedirect() : restoreBtn()
         );
         if (launched) return launched;
-        throw checkoutRefusal(res, data, ctx);
+        throw classifyCheckoutRefusal(res, data, {
+          ...ctx,
+          checkoutItems: payload.items,
+          isBuyNow: true
+        });
       })
       .catch((err) => {
         restoreBtn();
-        var msg = err?.shopperMessage || networkCheckoutError(err, ctx);
+        var msg = reconcileCheckoutRefusal(err, ctx);
+        ctx.render?.();
         showError(btn, msg, ctx);
         ctx.trackCheckoutFailed(err);
         return false;
@@ -189,12 +196,17 @@
     }
     if (data?.promo?.applied === false && data.promo.reason) {
       err.promoReason = ctx.promoReasonClass(data.promo.reason);
-      err.dp = s !== 0 && s < 500 && ctx.isFatalPromoReason(data.promo.reason);
+      // On single-item Buy Now, never wipe a cart's valid promo for item-scoped
+      // refusals like minimum_not_met or not_applicable -- only globally dead codes.
+      var fatalPromo = ctx.isBuyNow
+        ? /^(?:expired|unknown|disabled|malformed)$/.test(String(data.promo.reason))
+        : ctx.isFatalPromoReason(data.promo.reason);
+      err.dp = s !== 0 && s < 500 && fatalPromo;
       err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
     }
     if (s === 400) {
       if (isArr(data?.unavailable) && data.unavailable.length) err.unavailable = data.unavailable;
-      if (isArr(data?.shortened) && data.shortened.length && ctx.state) {
+      if (!ctx.isBuyNow && isArr(data?.shortened) && data.shortened.length && ctx.state) {
         err.shortened = lowerQuantities(data.shortened, ctx.checkoutItems, ctx.state.items, ctx);
       }
     }

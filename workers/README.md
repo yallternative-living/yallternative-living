@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **35 active backend endpoints** (`/checkout` plus the 34 entries in `ROUTES`
+all **38 active backend endpoints** (`/checkout` plus the 37 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -49,7 +49,8 @@ live behind the same router:
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
-| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
+| `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
+| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
@@ -679,6 +680,7 @@ daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
 - `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
 - `order digest` — daily owner pick-list digest
 - `market reminders` — daily day-before local market reminders
+- `workshop reminders` — daily day-before transactional pre-workshop reminders (`runWorkshopReminders`)
 - `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
 - `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
 - `email queue drain` — hourly marketing email queue drain

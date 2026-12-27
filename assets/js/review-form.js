@@ -430,7 +430,11 @@
             e.preventDefault();
             showFormFallback(
               form,
-              "Review submissions aren't connected yet, so this wasn't sent. Please email your review to ",
+              tr(
+                "reviews.unconnectedFallback",
+                null,
+                "Review submissions aren't connected yet, so this wasn't sent. Please email your review to"
+              ) + " ",
               "shop@yallternativeliving.com"
             );
             return;
@@ -467,6 +471,15 @@
             submitBtn.disabled = false;
             submitBtn.textContent = submitLabel;
           };
+          var sendErrMsg = function () {
+            return (
+              tr(
+                "reviews.sendErrorFallback",
+                null,
+                "Could not send your review right now. Please email it directly to"
+              ) + " "
+            );
+          };
           waitForFormTurnstile(form)
             .then(function () {
               return callFetchWithTimeoutJson(form.action, {
@@ -497,8 +510,7 @@
                 restoreBtn();
                 showFormFallback(
                   form,
-                  (body && body.error) ||
-                    "Could not send your review right now. Please email it directly to ",
+                  (body && body.error) || sendErrMsg(),
                   "shop@yallternativeliving.com"
                 );
               }
@@ -506,11 +518,7 @@
             .catch(function () {
               resetFormTurnstile(form);
               restoreBtn();
-              showFormFallback(
-                form,
-                "Could not send your review right now. Please email it directly to ",
-                "shop@yallternativeliving.com"
-              );
+              showFormFallback(form, sendErrMsg(), "shop@yallternativeliving.com");
             });
         });
       });

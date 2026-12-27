@@ -66,7 +66,10 @@ import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
-import { listChangeRequestsForOrders } from "../state/change-requests.js";
+import {
+  getAllowedChangeActions,
+  listChangeRequestsForOrders
+} from "../state/change-requests.js";
 import {
   listGiftCardDeliveriesForOrders,
   withGiftCardDeliveryEligibility
@@ -343,11 +346,19 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }
   const ordersWithClaims = await Promise.all(
     orders.map(async (order) => {
+      const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
+      const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
+      const allowedChangeActions = getAllowedChangeActions(order, {
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards
+      });
       const baseOrder = {
         ...order,
         claims: claimsBySession.get(order.sessionId) || [],
-        changeRequests: changeRequestsBySession.get(order.sessionId) || [],
-        giftCardDeliveries: giftCardsBySession.get(order.sessionId) || []
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards,
+        allowedChangeActions,
+        changeRequestEligible: allowedChangeActions.length > 0
       };
       if ((order.isGiftOrder || order.hidePrices) && config.signingSecret) {
         try {

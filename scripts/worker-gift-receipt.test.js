@@ -1,6 +1,6 @@
 /**
  * @fileoverview Unit tests for price-free gift receipts and recipient-token claims:
- *   - D1 v21 migration upgrade from v20 (`is_gift_order`, `hide_prices`)
+ *   - D1 v23 migration upgrade from v22 (`is_gift_order`, `hide_prices`)
  *   - Stripe webhook persistence + GET /api/orders & POST /api/order-status minting
  *   - GET /api/gift-receipt (strict price/PII stripping, token validation, rate limits)
  *   - POST /api/orders/claims with gift_receipt token (exchange/replacement only,
@@ -164,19 +164,19 @@ async function main() {
   const { signToken, sealSubject } = await import("../workers/state/magic-link.js");
   const { giftNoteLink, handleGiftNote } = await import("../workers/routes/gift-note.js");
 
-  console.log("\n1. D1 v21 additive migration from v20 preserves existing orders");
+  console.log("\n1. D1 v23 additive migration from v22 preserves existing orders");
   {
     resetSchemaMemo();
     const rawDb = new DatabaseSync(":memory:");
     const db = makeD1(rawDb);
     await applyMigrations(db);
-    eq(SCHEMA_VERSION, 21, "SCHEMA_VERSION is 21");
+    eq(SCHEMA_VERSION, 23, "SCHEMA_VERSION is 23");
 
-    // Simulate a v20 database without is_gift_order / hide_prices columns
-    const v20Raw = new DatabaseSync(":memory:");
-    v20Raw.exec(`
-      CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      INSERT INTO schema_meta (key, value) VALUES ('version', '20');
+    // Simulate a v22 database without is_gift_order / hide_prices columns
+    const v22Raw = new DatabaseSync(":memory:");
+    v22Raw.exec(`
+      CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, applied_at INTEGER NOT NULL);
+      INSERT INTO schema_version (id, version, applied_at) VALUES (1, 22, 1700000000000);
       CREATE TABLE orders (
         session_id TEXT PRIMARY KEY,
         email_hash TEXT NOT NULL,
@@ -192,17 +192,17 @@ async function main() {
         updated_at INTEGER NOT NULL
       );
       INSERT INTO orders (session_id, email_hash, created, amount_total, currency, status, line_items_json, updated_at)
-      VALUES ('cs_v20_legacy', 'hash_v20', 1700000000000, 4200, 'usd', 'paid', '[]', 1700000000000);
+      VALUES ('cs_v22_legacy', 'hash_v22', 1700000000000, 4200, 'usd', 'paid', '[]', 1700000000000);
     `);
-    const v20Db = makeD1(v20Raw);
+    const v22Db = makeD1(v22Raw);
     resetSchemaMemo();
-    await applyMigrations(v20Db);
+    await applyMigrations(v22Db);
 
-    const row = await v20Db
+    const row = await v22Db
       .prepare("SELECT session_id, is_gift_order, hide_prices FROM orders WHERE session_id = ?")
-      .bind("cs_v20_legacy")
+      .bind("cs_v22_legacy")
       .first();
-    eq(row.session_id, "cs_v20_legacy", "legacy v20 row preserved after v21 migration");
+    eq(row.session_id, "cs_v22_legacy", "legacy v22 row preserved after v23 migration");
     eq(row.is_gift_order, 0, "legacy row defaults is_gift_order to 0");
     eq(row.hide_prices, 0, "legacy row defaults hide_prices to 0");
   }

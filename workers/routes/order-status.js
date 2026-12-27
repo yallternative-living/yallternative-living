@@ -29,6 +29,8 @@ import { ensureSchema } from "../state/migrations.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import {
   findOrderForChangeRequest,
+  getAllowedChangeActions,
+  hasSentGiftCardDelivery,
   listChangeRequestsForOrders
 } from "../state/change-requests.js";
 import { isLineReorderable } from "../state/orders.js";
@@ -173,6 +175,7 @@ export async function handleOrderStatus(request, env, origin) {
   let claimTokenExpiresAt = null;
   let claims = [];
   let changeRequests = [];
+  let allowedChangeActions = [];
   let changeRequestEligible = false;
   let items = order.items;
   let isGiftOrder = Boolean(order.isGiftOrder);
@@ -194,10 +197,14 @@ export async function handleOrderStatus(request, env, origin) {
       });
       claimToken = claimSession.token;
       claimTokenExpiresAt = claimSession.expiresAt;
-      [claims, changeRequests] = await Promise.all([
+      const effectiveDelivery = order.delivery || d1Order.delivery || null;
+      const [foundClaims, foundChangeRequests, hasSentGiftCard] = await Promise.all([
         listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
-        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId])
+        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+        hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
       ]);
+      claims = foundClaims;
+      changeRequests = foundChangeRequests;
       items = mergeOrderItems(order.items, d1Order.items);
       const hasTracking = Boolean(
         d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
@@ -206,12 +213,18 @@ export async function handleOrderStatus(request, env, origin) {
         order.fulfilment &&
           /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
       );
-      changeRequestEligible =
-        d1Order.status === "processing" &&
-        !hasTracking &&
-        !isShipped &&
-        !order.refund &&
-        order.disputed !== true;
+      allowedChangeActions = getAllowedChangeActions(
+        { ...d1Order, delivery: effectiveDelivery },
+        {
+          hasTracking,
+          isShipped,
+          refund: order.refund,
+          disputed: order.disputed === true,
+          changeRequests,
+          hasSentGiftCard
+        }
+      );
+      changeRequestEligible = allowedChangeActions.length > 0;
     }
   }
 
@@ -267,6 +280,7 @@ export async function handleOrderStatus(request, env, origin) {
       claimTokenExpiresAt,
       claims,
       changeRequests,
+      allowedChangeActions,
       changeRequestEligible
     },
     200,

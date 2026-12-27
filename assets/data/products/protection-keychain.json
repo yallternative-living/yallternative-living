@@ -34,15 +34,18 @@
     "options": [
       {
         "label": "Black Lava & Pink Himalayan Salt (Protection + Self Love)",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/protection-keychain.jpg"
       },
       {
         "label": "Black Lava Salt & Rosemary (Protect + Purify)",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/protection-keychain-alt1.jpg"
       },
       {
         "label": "Black Lava Salt & Myrrh (Protect + Guard)",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/protection-keychain-alt2.jpg"
       }
     ]
   },

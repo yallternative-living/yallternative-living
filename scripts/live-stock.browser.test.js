@@ -133,7 +133,7 @@ async function run() {
   try {
     console.log("\n1. the box builder follows the live count");
     let page = await newPage(browser, base);
-    await page.visit("/shop.html");
+    await page.visit("/shop.html#custom-box-section");
     await page.stockIs(SOLD_OUT, 0);
     const boxIds = () =>
       page.$$eval("#customBoxCard input[name=custom_box_items]", (els) => els.map((e) => e.value));
@@ -358,7 +358,7 @@ async function run() {
     page = await newPage(browser, base, {
       api: { "/api/gift-card-balance": { status: 500, body: { error: "x" } } }
     });
-    await page.visit("/shop.html");
+    await page.visit("/shop.html#gift-cards");
     const said = await page.evaluate(async () => {
       document.getElementById("giftCardBalanceInput").value = "YALL-AAAA-BBBB-CCCC";
       document.getElementById("giftCardBalanceForm").requestSubmit();

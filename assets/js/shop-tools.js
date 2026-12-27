@@ -95,17 +95,17 @@
 
       var loc = window.location || {};
       var sid = loc.search && new URLSearchParams(loc.search).get("box");
-      var sidNotice = "";
+      var sidSoldOutName = "";
+      var sidSoldOutMsg = (name) =>
+        name +
+        " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below.";
       var updateSidNotice = () => {
         if (!sid || eligibleMap.has(sid)) {
-          sidNotice = "";
+          sidSoldOutName = "";
           return;
         }
         var preProd = (data.products || []).find((p) => p && p.id === sid);
-        sidNotice = preProd
-          ? preProd.name +
-            " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below."
-          : "";
+        sidSoldOutName = preProd ? preProd.name : "";
       };
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
       updateSidNotice();
@@ -299,6 +299,8 @@
         }
 
         var rangeStr = minItems + (maxItems > minItems ? "\u2013" + maxItems : "");
+        section.removeAttribute?.("aria-label");
+        section.setAttribute?.("aria-labelledby", "customBoxHeading");
         card.innerHTML =
           '<div class="custom-box-head">' +
           '<span class="eyebrow custom-box-badge">Build Your Own Box</span>' +
@@ -319,9 +321,11 @@
           '<div class="custom-box-tracker" role="group" aria-label="Box progress">' +
           trackerHtml +
           "</div>" +
-          (sidNotice
-            ? '<p class="bundle-variant-error custom-box-notice" role="alert">' +
-              attrEsc(sidNotice) +
+          (sidSoldOutName
+            ? '<p class="bundle-variant-error custom-box-notice" role="alert"' +
+              tpl("tpl.boxSoldOut", { product: sidSoldOutName }) +
+              ">" +
+              attrEsc(sidSoldOutMsg(sidSoldOutName)) +
               "</p>"
             : "") +
           "</div>" +
@@ -395,6 +399,9 @@
           (ready ? "" : ' disabled aria-disabled="true"') +
           '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Add Box to Cart</button>' +
           "</div>";
+        var tx = root && root.YL_TRANSLATOR;
+        var activeLang = tx?.getCurrentLanguage?.();
+        if (activeLang && activeLang !== "en") tx.translateTree?.(card, activeLang);
       };
 
       card.addEventListener("change", (e) => {
@@ -479,7 +486,22 @@
         var err = qs(card, ".custom-box-choice-error"),
           w = err && !err.hidden && missingChoice();
         if (w) setMissingErr(w);
+        var notice = sidSoldOutName && qs(card, ".custom-box-notice");
+        if (notice) {
+          notice.textContent = tr(
+            "tpl.boxSoldOut",
+            { product: sidSoldOutName },
+            sidSoldOutMsg(sidSoldOutName)
+          );
+        }
       });
+
+      var rendered = false;
+      var hydrateBox = () => {
+        if (rendered) return;
+        rendered = true;
+        render();
+      };
 
       /* The live count lands after the list is drawn. A product that has just
          sold out used to stay tickable, and a box holding it vanished on its
@@ -490,15 +512,31 @@
         eligibleMap = new Map(eligible.map((x) => [x.id, x]));
         chosen = chosen.filter((id) => eligibleMap.has(id));
         updateSidNotice();
+        if (!rendered) return;
         var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
         render();
         var again = focused && byId(focused);
         if (again) again.focus({ preventScroll: true });
       });
 
-      render();
-      if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
-        section.scrollIntoView();
+      var isDeepLink = loc.hash === "#custom-box-section" || Boolean(sid);
+      if (isDeepLink) {
+        hydrateBox();
+        if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
+          section.scrollIntoView();
+        }
+      } else {
+        var boxObserver = root?.YL_UTILS?.observeNear
+          ? root.YL_UTILS.observeNear(section, hydrateBox)
+          : (hydrateBox(), null);
+        if (boxObserver) {
+          window.addEventListener?.("hashchange", () => {
+            if (window.location?.hash === "#custom-box-section") {
+              boxObserver.disconnect();
+              hydrateBox();
+            }
+          });
+        }
       }
     };
 
@@ -559,9 +597,15 @@
 
       var modal = byId("apothecary-quiz-modal");
       var openBtn = byId("open-apothecary-quiz-btn");
-      var closeBtn = byId("close-apothecary-quiz-modal");
+      var closeBtn = null;
+      var results = null;
+      var resetBtn = null;
+      var quizBodyWired = false;
+      var wireQuizBody = () => {};
 
       var openQuizModal = (opener) => {
+          root?.YL_UTILS?.hydrateDialog?.(modal);
+          wireQuizBody();
           var ae = document.activeElement;
           if (modal) {
             modal._ylOpener =
@@ -590,7 +634,6 @@
           if (fs?.open) fs.close?.();
         });
       }
-      if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
       if (modal) {
         modal.addEventListener("click", (e) => e.target === modal && closeQuizModal());
         modal.addEventListener("close", () => {
@@ -619,8 +662,6 @@
         p.variants.options.filter((o) => o && !o.soldOut).length > 1;
 
       var quizVariantAttrs = variantAttrs || (() => "");
-      var results = byId("quiz-results-container");
-      var resetBtn = byId("start-apothecary-quiz-btn");
 
       /* One radio-group name per question, in screen order: screen N holds
          question N. With no questions in the CMS the three shipped names stand
@@ -717,58 +758,6 @@
         else showQuizStep(steps[idx + 1]);
       };
 
-      if (results) {
-        results.addEventListener("click", (e) => {
-          /* Links out of the result close the quiz modal immediately; Add to
-             Cart clicks (.yl-add-item) use cart.js's shared modal-to-cart
-             handoff contract. */
-          if (e.target.closest(".yl-add-item")) return;
-          if (e.target.closest("a[href]")) {
-            closeQuizModal();
-            return;
-          }
-          /* Add to Cart before a size / scent / blend is chosen. The button is
-             not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
-             ignored this click; say what is missing and go to it. */
-          var pendingAdd = e.target.closest(".quiz-rec-add");
-          if (pendingAdd) {
-            var hint = qs(results, ".quiz-rec-hint");
-            var group = qs(results, ".quiz-rec-variants");
-            if (hint) hint.textContent = "Pick one above to add it to your cart.";
-            if (group) {
-              group.classList.add("is-missing");
-              var firstOpen = qs(group, "input[type='radio']:not(:disabled)");
-              if (firstOpen) firstOpen.focus();
-            }
-          }
-        });
-
-        /* A size / scent / blend picked on the result. From here the button is
-           the same `.yl-add-item` a product page's Add to Cart is: base price on
-           the button, the chosen label beside it, and cart.js adds that option's
-           price difference itself (writing base+delta here would apply it
-           twice). */
-        results.addEventListener("change", (e) => {
-          var radio = e.target;
-          if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
-          var addBtn = qs(results, ".quiz-rec-add");
-          if (!addBtn) return;
-          addBtn.setAttribute("data-item-custom1-value", radio.value);
-          addBtn.classList.add("yl-add-item");
-          var price =
-              (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
-              (parseFloat(radio.getAttribute("data-delta")) || 0),
-            priceEl = qs(results, ".quiz-rec-price"),
-            pointsEl = qs(results, ".pts-val"),
-            hint = qs(results, ".quiz-rec-hint"),
-            group = qs(results, ".quiz-rec-variants");
-          if (priceEl) priceEl.textContent = formatMoney(price);
-          if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
-          if (hint) hint.textContent = "";
-          if (group) group.classList.remove("is-missing");
-        });
-      }
-
       var resetQuiz = () => {
         clearTimeout(quizAdvanceTimer);
         qsa(quizSection, ".quiz-step input[type='radio']").forEach((r) => {
@@ -782,7 +771,68 @@
         steps.length ? showQuizStep(steps[0]) : syncQuizControls();
       };
 
-      if (resetBtn) resetBtn.addEventListener("click", resetQuiz);
+      wireQuizBody = () => {
+        if (quizBodyWired) return;
+        closeBtn = byId("close-apothecary-quiz-modal");
+        results = byId("quiz-results-container");
+        resetBtn = byId("start-apothecary-quiz-btn");
+        if (!closeBtn && !results && !resetBtn) return;
+        quizBodyWired = true;
+        if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
+        if (resetBtn) resetBtn.addEventListener("click", resetQuiz);
+        if (results) {
+          results.addEventListener("click", (e) => {
+            /* Links out of the result close the quiz modal immediately; Add to
+               Cart clicks (.yl-add-item) use cart.js's shared modal-to-cart
+               handoff contract. */
+            if (e.target.closest(".yl-add-item")) return;
+            if (e.target.closest("a[href]")) {
+              closeQuizModal();
+              return;
+            }
+            /* Add to Cart before a size / scent / blend is chosen. The button is
+               not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
+               ignored this click; say what is missing and go to it. */
+            var pendingAdd = e.target.closest(".quiz-rec-add");
+            if (pendingAdd) {
+              var hint = qs(results, ".quiz-rec-hint");
+              var group = qs(results, ".quiz-rec-variants");
+              if (hint) hint.textContent = "Pick one above to add it to your cart.";
+              if (group) {
+                group.classList.add("is-missing");
+                var firstOpen = qs(group, "input[type='radio']:not(:disabled)");
+                if (firstOpen) firstOpen.focus();
+              }
+            }
+          });
+
+          /* A size / scent / blend picked on the result. From here the button is
+             the same `.yl-add-item` a product page's Add to Cart is: base price on
+             the button, the chosen label beside it, and cart.js adds that option's
+             price difference itself (writing base+delta here would apply it
+             twice). */
+          results.addEventListener("change", (e) => {
+            var radio = e.target;
+            if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
+            var addBtn = qs(results, ".quiz-rec-add");
+            if (!addBtn) return;
+            addBtn.setAttribute("data-item-custom1-value", radio.value);
+            addBtn.classList.add("yl-add-item");
+            var price =
+                (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
+                (parseFloat(radio.getAttribute("data-delta")) || 0),
+              priceEl = qs(results, ".quiz-rec-price"),
+              pointsEl = qs(results, ".pts-val"),
+              hint = qs(results, ".quiz-rec-hint"),
+              group = qs(results, ".quiz-rec-variants");
+            if (priceEl) priceEl.textContent = formatMoney(price);
+            if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
+            if (hint) hint.textContent = "";
+            if (group) group.classList.remove("is-missing");
+          });
+        }
+      };
+      wireQuizBody();
 
       /* Tap an answer to move on. Only a real tap or mouse click does it
          (`detail` counts the presses, so it is 1 or more): the arrow keys and
@@ -1064,7 +1114,9 @@
           var recCtaHtml = isGiftCardMatch
             ? '<a class="btn btn-primary btn-block" href="' +
               attrEsc(rootAbsLink("shop.html#gift-cards")) +
-              '">Choose Gift Card Amount</a>'
+              '" data-i18n="quiz.chooseGiftCardAmount">' +
+              attrEsc(tr("quiz.chooseGiftCardAmount", null, "Choose Gift Card Amount")) +
+              "</a>"
             : bundleVariantMembers.length
               ? '<a class="btn btn-primary btn-block" href="' +
                 attrEsc(quizItemHref(match)) +
@@ -1078,8 +1130,15 @@
                   ? '"' +
                     addAttrs +
                     quizVariantAttrs(match, 1) +
-                    ' aria-describedby="quizRecHint">Add to Cart</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
-                  : ' yl-add-item"' + addAttrs + quizVariantAttrs(match) + ">Add to Cart</button>");
+                    ' aria-describedby="quizRecHint" data-i18n="shop.addToCart">' +
+                    attrEsc(tr("shop.addToCart", null, "Add to Cart")) +
+                    '</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
+                  : ' yl-add-item"' +
+                    addAttrs +
+                    quizVariantAttrs(match) +
+                    ' data-i18n="shop.addToCart">' +
+                    attrEsc(tr("shop.addToCart", null, "Add to Cart")) +
+                    "</button>");
           var recPriceHtml = itemPriceHtml(match, recPrice);
           var runnersHtml = scored
             .filter((r) => r.item !== match && r.score > 0 && !isOff(r.item))
@@ -1104,7 +1163,9 @@
             .join("");
 
           results.innerHTML =
-            '<div class="card quiz-recommended-card reveal"><span class="card-cat">Your Apothecary Match</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
+            '<div class="card quiz-recommended-card reveal"><span class="card-cat" data-i18n="quiz.resultsTitle">' +
+            attrEsc(tr("quiz.resultsTitle", null, "Your Apothecary Match")) +
+            '</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
             pictureHTML(
               { name: match.name, image: itemImage },
               { single: true, alt: "", width: 160, height: 160, loading: "eager" }
@@ -1131,13 +1192,19 @@
             recCtaHtml +
             '<a class="quiz-rec-details" href="' +
             attrEsc(quizItemHref(match)) +
-            '">See full details</a>' +
+            '" data-i18n="quiz.seeFullDetails">' +
+            attrEsc(tr("quiz.seeFullDetails", null, "See full details")) +
+            "</a>" +
             (runnersHtml
-              ? '<div class="quiz-runners"><h4 class="quiz-runners-title">Also a good fit</h4><ul class="quiz-runners-list">' +
+              ? '<div class="quiz-runners"><h4 class="quiz-runners-title" data-i18n="quiz.alsoGoodFit">' +
+                attrEsc(tr("quiz.alsoGoodFit", null, "Also a good fit")) +
+                '</h4><ul class="quiz-runners-list">' +
                 runnersHtml +
                 "</ul></div>"
               : "") +
-            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>';
+            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn" data-i18n="quiz.retake">' +
+            attrEsc(tr("quiz.retake", null, "Take Quiz Again")) +
+            "</button></div>";
 
           results.style.display = "block";
           syncQuizControls();
@@ -1160,6 +1227,14 @@
           retakeBtn && retakeBtn.addEventListener("click", resetQuiz);
         }
       };
+
+      onLang?.(() => {
+        if (!results || results.style.display !== "block") return;
+        qsa(results, "[data-i18n]").forEach((el) => {
+          var key = el.getAttribute("data-i18n");
+          if (key) el.textContent = tr(key, null, el.textContent);
+        });
+      });
 
       /* A reload can bring a checked radio back with it (form restoration);
          start the buttons from what is actually checked. */

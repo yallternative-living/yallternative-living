@@ -526,7 +526,6 @@
     };
   }
 
-
   function scheduleRepeatWrite(fn) {
     if (typeof requestAnimationFrame === "function") {
       var rafId = requestAnimationFrame(fn);
@@ -618,24 +617,86 @@
     return false;
   }
 
-  function setSiblingsInert(on, exemptEls, markerAttr) {
+  function releaseManagedInert(el, attr) {
+    if (!el || !el.getAttribute || el.getAttribute(attr) !== "1") return;
+    el.removeAttribute(attr);
+    if (!hasManagedInertAttr(el)) el.removeAttribute("inert");
+  }
+
+  function applyManagedInert(el, attr) {
+    if (!el?.setAttribute) return;
+    var tag = el.tagName;
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
+    if (el.hasAttribute("inert") && !hasManagedInertAttr(el)) return;
+    el.setAttribute("inert", "");
+    el.setAttribute(attr, "1");
+  }
+
+  function collectInertAncestors(exempt) {
+    var ancestors = [];
+    exempt.forEach(function (el) {
+      var chain = [];
+      var cur = el && el.parentNode;
+      while (cur && cur !== document.body) {
+        chain.push(cur);
+        cur = cur.parentNode;
+      }
+      if (cur === document.body) {
+        chain.forEach(function (anc) {
+          if (exempt.indexOf(anc) === -1 && ancestors.indexOf(anc) === -1) {
+            ancestors.push(anc);
+          }
+        });
+      }
+    });
+    return ancestors;
+  }
+
+  function setSiblingsInert(on, exemptEls, markerAttr, opts) {
     if (typeof document === "undefined") return;
-    var kids = document.body?.children;
+    var body = document.body;
+    var kids = body?.children;
     if (!kids || typeof kids.length !== "number") return;
     var attr = markerAttr || "data-yl-inert";
-    var exempt = Array.isArray(exemptEls) ? exemptEls : [];
-    Array.from(kids).forEach(function (el) {
-      if (!el?.setAttribute || exempt.indexOf(el) !== -1) return;
-      var tag = el.tagName;
-      if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "TEMPLATE") return;
-      if (on) {
-        if (el.hasAttribute("inert") && !hasManagedInertAttr(el)) return;
-        el.setAttribute("inert", "");
-        el.setAttribute(attr, "1");
-      } else if (el.getAttribute(attr) === "1") {
-        el.removeAttribute(attr);
-        if (!hasManagedInertAttr(el)) el.removeAttribute("inert");
+    var exempt = Array.isArray(exemptEls) ? exemptEls.filter(Boolean) : [];
+    var ancestorAware = !!(opts && opts.ancestorAware);
+
+    if (!ancestorAware) {
+      Array.from(kids).forEach(function (el) {
+        if (!el?.setAttribute || exempt.indexOf(el) !== -1) return;
+        if (on) applyManagedInert(el, attr);
+        else releaseManagedInert(el, attr);
+      });
+      return;
+    }
+
+    var ancestors = collectInertAncestors(exempt);
+    var containers = [body].concat(ancestors);
+
+    if (!on) {
+      if (typeof document.querySelectorAll === "function") {
+        Array.from(document.querySelectorAll("[" + attr + '="1"]')).forEach(function (el) {
+          releaseManagedInert(el, attr);
+        });
       }
+      containers.forEach(function (container) {
+        var cKids = container && container.children;
+        if (!cKids || typeof cKids.length !== "number") return;
+        Array.from(cKids).forEach(function (el) {
+          releaseManagedInert(el, attr);
+        });
+      });
+      return;
+    }
+
+    containers.forEach(function (container) {
+      var cKids = container && container.children;
+      if (!cKids || typeof cKids.length !== "number") return;
+      Array.from(cKids).forEach(function (el) {
+        if (!el?.setAttribute) return;
+        if (exempt.indexOf(el) !== -1 || ancestors.indexOf(el) !== -1) return;
+        applyManagedInert(el, attr);
+      });
     });
   }
 
@@ -809,12 +870,21 @@
     var html = !isLocked ? document.documentElement : null;
     if (!html || !html.setAttribute) return;
     var w = win || (typeof window !== "undefined" ? window : null);
-    var gutter =
-      w && w.innerWidth > 0 && html.clientWidth > 0 ? w.innerWidth - html.clientWidth : 0;
+    var innerW = w ? w.innerWidth : 0;
+    var clientW = html.clientWidth;
+    var gutter = innerW > 0 && clientW > 0 ? innerW - clientW : 0;
+    var hasAttr =
+      typeof html.hasAttribute === "function" ? html.hasAttribute("data-yl-scroll-gutter") : true;
     if (gutter > 0) {
-      html.setAttribute("data-yl-scroll-gutter", "");
-      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
-    } else {
+      var val = gutter + "px";
+      if (!hasAttr) html.setAttribute("data-yl-scroll-gutter", "");
+      if (
+        typeof html.style?.getPropertyValue !== "function" ||
+        html.style.getPropertyValue("--yl-scroll-gutter") !== val
+      ) {
+        html.style?.setProperty?.("--yl-scroll-gutter", val);
+      }
+    } else if (hasAttr) {
       html.removeAttribute?.("data-yl-scroll-gutter");
       html.style?.removeProperty?.("--yl-scroll-gutter");
     }
@@ -880,6 +950,9 @@
     var share = typeof maxShare === "number" ? maxShare : 0.6;
     var activeDrawer = null;
     var activeDock = null;
+    var lastDrawer = null;
+    var lastH = null;
+    var lastTall = null;
     var watch = createResizeWatcher(function () {
       sync(activeDrawer, activeDock);
     });
@@ -889,50 +962,105 @@
       if (!drawer?.style?.setProperty || !dock) return;
       watch([drawer, dock]);
       var h = dock.offsetHeight || 0;
-      if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
-      else drawer.style.removeProperty("--yl-cart-dock-h");
-      drawer.toggleAttribute?.(
-        "data-yl-dock-tall",
-        h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * share
-      );
+      var drawerH = drawer.clientHeight || 0;
+      var tall = h > 0 && drawerH > 0 && h > drawerH * share;
+      if (drawer !== lastDrawer) {
+        lastDrawer = drawer;
+        lastH = null;
+        lastTall = null;
+      }
+      if (h !== lastH) {
+        if (h > 0) {
+          drawer.style.setProperty("--yl-cart-dock-h", h + "px");
+        } else if (
+          lastH !== null ||
+          typeof drawer.style.getPropertyValue !== "function" ||
+          drawer.style.getPropertyValue("--yl-cart-dock-h")
+        ) {
+          drawer.style.removeProperty("--yl-cart-dock-h");
+        }
+        lastH = h;
+      }
+      if (tall !== lastTall) {
+        if (
+          tall ||
+          lastTall !== null ||
+          typeof drawer.hasAttribute !== "function" ||
+          drawer.hasAttribute("data-yl-dock-tall")
+        ) {
+          drawer.toggleAttribute?.("data-yl-dock-tall", tall);
+        }
+        lastTall = tall;
+      }
     }
     return sync;
   }
 
-  function trapDialogTabFocus(e, container, selector) {
+  function isDialogTabStop(el) {
+    if (!el || el.disabled || el.hasAttribute?.("disabled")) return false;
+    if (el.hasAttribute?.("inert") || (typeof el.closest === "function" && el.closest("[inert]"))) {
+      return false;
+    }
+    if (
+      el.tagName === "INPUT" &&
+      (el.type === "hidden" || el.getAttribute?.("type") === "hidden")
+    ) {
+      return false;
+    }
+    if (el.hidden || el.hasAttribute?.("hidden") || el.getAttribute?.("aria-hidden") === "true") {
+      return false;
+    }
+    if (
+      (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
+      el.getAttribute?.("tabindex") === "-1"
+    ) {
+      return false;
+    }
+    if (
+      typeof el.closest === "function" &&
+      el.closest("[hidden], [style*='display: none'], .is-hidden")
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function trapDialogTabFocus(e, container, selector, opts) {
     if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
       return;
     }
     var all = Array.from(container.querySelectorAll(selector));
-    var focusables = all.filter(function (el) {
-      if (!el || el.disabled || el.hasAttribute?.("disabled")) return false;
+    var containerFocusables = all.filter(isDialogTabStop);
+    var radioWinners = Object.create(null);
+    containerFocusables.forEach(function (el) {
       if (
-        el.tagName === "INPUT" &&
-        (el.type === "hidden" || el.getAttribute?.("type") === "hidden")
+        String(el.tagName || "").toUpperCase() !== "INPUT" ||
+        (el.type !== "radio" && el.getAttribute?.("type") !== "radio")
       ) {
-        return false;
+        return;
       }
-      if (
-        el.hidden ||
-        el.hasAttribute?.("hidden") ||
-        el.getAttribute?.("aria-hidden") === "true"
-      ) {
-        return false;
+      var name = el.name || el.getAttribute?.("name") || "";
+      if (!name) return;
+      if (!radioWinners[name] || (el.checked && !radioWinners[name].checked)) {
+        radioWinners[name] = el;
       }
-      if (
-        (typeof el.tabIndex === "number" && el.tabIndex < 0) ||
-        el.getAttribute?.("tabindex") === "-1"
-      ) {
-        return false;
-      }
-      if (
-        typeof el.closest === "function" &&
-        el.closest("[hidden], [style*='display: none'], .is-hidden")
-      ) {
-        return false;
-      }
-      return true;
     });
+    containerFocusables = containerFocusables.filter(function (el) {
+      if (
+        String(el.tagName || "").toUpperCase() !== "INPUT" ||
+        (el.type !== "radio" && el.getAttribute?.("type") !== "radio")
+      ) {
+        return true;
+      }
+      var name = el.name || el.getAttribute?.("name") || "";
+      if (!name) return true;
+      return radioWinners[name] === el;
+    });
+    var extraRaw = opts && Array.isArray(opts.extraStops) ? opts.extraStops : [];
+    var extraFocusables = extraRaw.filter(function (el) {
+      return isDialogTabStop(el) && containerFocusables.indexOf(el) === -1;
+    });
+    var focusables = containerFocusables.concat(extraFocusables);
     if (!focusables.length) {
       e.preventDefault();
       return;
@@ -945,14 +1073,29 @@
       return;
     }
     var active = typeof document !== "undefined" ? document.activeElement : null;
+    var idx = focusables.indexOf(active);
     if (e.shiftKey) {
-      if (active === first || !focusables.includes(active)) {
+      if (active === first || idx === -1) {
         e.preventDefault();
         last.focus();
+      } else if (
+        extraFocusables.length &&
+        (containerFocusables.indexOf(active) === -1 ||
+          containerFocusables.indexOf(focusables[idx - 1]) === -1)
+      ) {
+        e.preventDefault();
+        focusables[idx - 1].focus();
       }
-    } else if (active === last || !focusables.includes(active)) {
+    } else if (active === last || idx === -1) {
       e.preventDefault();
       first.focus();
+    } else if (
+      extraFocusables.length &&
+      (containerFocusables.indexOf(active) === -1 ||
+        containerFocusables.indexOf(focusables[idx + 1]) === -1)
+    ) {
+      e.preventDefault();
+      focusables[idx + 1].focus();
     }
   }
 

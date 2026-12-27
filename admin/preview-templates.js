@@ -3031,6 +3031,7 @@
         { key: "enableLowStockAlerts", label: "Low-Stock Alerts", defaultOn: false },
         { key: "enableOrderDigest", label: "Daily Order Digest", defaultOn: true },
         { key: "enableMarketReminders", label: "Market Reminders", defaultOn: true },
+        { key: "enableWorkshopReminders", label: "Workshop Reminders", defaultOn: true },
         { key: "enableReactionExport", label: "Reaction Reports", defaultOn: true }
       ]
     }

@@ -1204,7 +1204,9 @@ async function testList() {
   eq(
     Object.keys(data.orders[0]).sort(),
     [
+      "allowedChangeActions",
       "amountTotalCents",
+      "changeRequestEligible",
       "changeRequests",
       "claims",
       "currency",
@@ -1219,7 +1221,7 @@ async function testList() {
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -1659,6 +1661,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(data.claims.length, 1, "order-status returns existing claims for the order");
     eq(data.claims[0].id, "YL-RC-1111-2222", "returned claim id matches recorded claim");
     eq(data.changeRequests, [], "shipped order with no change requests returns empty array");
+    eq(data.allowedChangeActions, [], "shipped order has empty allowedChangeActions");
     eq(data.changeRequestEligible, false, "shipped order is not eligible for change request");
     eq(data.items[0].productId, "sleep-salve", "first item enriched with productId");
     eq(data.items[0].variant, "2 oz tin", "first item enriched with variant");
@@ -1678,6 +1681,11 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procRes.status, 200, "order-status returns 200 for processing order");
     const procData = await procRes.json();
     eq(procData.status, "complete", "Stripe checkout session status remains complete");
+    eq(
+      procData.allowedChangeActions,
+      ["cancel_order", "edit_address"],
+      "processing ship order without tracking returns both change actions"
+    );
     eq(
       procData.changeRequestEligible,
       true,
@@ -1729,6 +1737,16 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procReloadRes.status, 200, "order-status reload returns 200");
     const procReloadData = await procReloadRes.json();
     eq(
+      procReloadData.allowedChangeActions,
+      [],
+      "order with active changeRequest returns empty allowedChangeActions"
+    );
+    eq(
+      procReloadData.changeRequestEligible,
+      false,
+      "order with active changeRequest returns changeRequestEligible: false"
+    );
+    eq(
       procReloadData.changeRequests.length,
       1,
       "reloaded order-status includes active changeRequest"
@@ -1757,11 +1775,146 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     );
     eq(trackedRes.status, 200, "order-status returns 200 for tracked processing order");
     const trackedData = await trackedRes.json();
+    eq(trackedData.allowedChangeActions, [], "tracked order has empty allowedChangeActions");
     eq(
       trackedData.changeRequestEligible,
       false,
       "order with D1 trackingUrl is not eligible for change request"
     );
+
+    // 1d. Pickup, unsent digital, and sent-gift-card digital capability checks
+    {
+      const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+      const pickupSid = "cs_test_status_pickup1";
+      const unsentDigSid = "cs_test_status_digunsent1";
+      const sentDigSid = "cs_test_status_digsent1";
+      for (const [sid, delivery] of [
+        [pickupSid, "pickup"],
+        [unsentDigSid, "digital"],
+        [sentDigSid, "digital"]
+      ]) {
+        await recordOrderRow(env.STATE_DB, {
+          sessionId: sid,
+          email,
+          paymentIntent: `pi_${sid}`,
+          created: Date.now() - 3600_000,
+          amountTotal: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery,
+          items: [
+            { name: "Digital Gift Card ($25.00)", quantity: 1, unitCents: 2500, kind: "gift-card" }
+          ]
+        });
+      }
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: unsentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "future@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "done@example.com",
+        status: "sent",
+        sentAt: Date.now() - 1000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-2",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "later@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+
+      const prevFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        const makeRes = (payload) => ({
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => payload,
+          text: async () => JSON.stringify(payload)
+        });
+        if (u.includes(`/checkout/sessions/${pickupSid}`)) {
+          return makeRes({
+            ...makeStripeSession(pickupSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: { pickup_market: "Landrum Farmers Market" }
+          });
+        }
+        if (u.includes(`/checkout/sessions/${unsentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(unsentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        if (u.includes(`/checkout/sessions/${sentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(sentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        return prevFetch(url, opts);
+      };
+      try {
+        const pickupRes = await worker.fetch(
+          post("/api/order-status", { sessionId: pickupSid, email }),
+          env,
+          {}
+        );
+        const pickupData = await pickupRes.json();
+        eq(
+          pickupData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status pickup order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(pickupData.changeRequestEligible, true, "order-status pickup order is eligible");
+
+        const unsentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: unsentDigSid, email }),
+          env,
+          {}
+        );
+        const unsentData = await unsentRes.json();
+        eq(
+          unsentData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status unsent digital order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(unsentData.changeRequestEligible, true, "order-status unsent digital order is eligible");
+
+        const sentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: sentDigSid, email }),
+          env,
+          {}
+        );
+        const sentData = await sentRes.json();
+        eq(
+          sentData.allowedChangeActions,
+          [],
+          "order-status digital order with sent gift card returns allowedChangeActions: []"
+        );
+        eq(
+          sentData.changeRequestEligible,
+          false,
+          "order-status digital order with sent gift card returns changeRequestEligible: false"
+        );
+      } finally {
+        global.fetch = prevFetch;
+      }
+    }
 
     // 2. End-to-end acceptance by POST /api/orders/claims
     const fd = new FormData();

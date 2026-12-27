@@ -127,6 +127,7 @@
 .orders-claim-field select,
 .orders-claim-field textarea,
 .orders-claim-field input[type="text"],
+.orders-claim-field input[type="email"],
 .orders-claim-field input[type="file"] {
   width: 100%;
   padding: 10px 12px;
@@ -140,6 +141,7 @@
 
 .orders-claim-field [aria-invalid="true"],
 .orders-claim-field input[type="text"][aria-invalid="true"],
+.orders-claim-field input[type="email"][aria-invalid="true"],
 .orders-claim-field select[aria-invalid="true"],
 .orders-claim-field textarea[aria-invalid="true"] {
   border-color: var(--error);
@@ -156,6 +158,44 @@
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   background: var(--ink);
+}
+
+.orders-change-transfer-fields legend {
+  padding: 0 6px;
+  color: var(--whiskey);
+}
+
+.orders-change-transfer-fields .orders-claim-field:last-child {
+  margin-bottom: 0;
+}
+
+.orders-change-workshop-helper {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note[hidden] {
+  display: none;
+}
+
+.orders-change-workshop-note p {
+  margin: 0;
+}
+
+.orders-change-workshop-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--whiskey);
 }
 
 .orders-change-address-grid {
@@ -760,6 +800,12 @@
   color: var(--paper);
 }
 
+.orders-referral-rewards {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hide);
+}
+
 .orders-list {
   display: flex;
   flex-direction: column;
@@ -1135,34 +1181,25 @@
     display: none !important;
   }
 
-  body:has(.orders-card[data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) {
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"]) {
     background: #ffffff !important;
     color: #000000 !important;
   }
 
-  body:has(.orders-card[data-print-active="true"]) .site-header,
-  body:has(.orders-card[data-print-active="true"]) .site-footer,
-  body:has(.orders-card[data-print-active="true"]) .announcement-bar,
-  body:has(.orders-card[data-print-active="true"]) .order-status-header,
-  body:has(.orders-card[data-print-active="true"]) .order-lookup-card,
-  body:has(.orders-card[data-print-active="true"]) .orders-list-heading,
-  body:has(.orders-card[data-print-active="true"]) .orders-loyalty,
-  body:has(.orders-card[data-print-active="true"]) .orders-actions,
-  body:has(.orders-card[data-print-active="true"]) .orders-reorder-note,
-  body:has(.orders-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
-  body:has(.orders-card[data-print-active="true"]) .order-status-result:not([data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) .site-header,
-  body:has(.order-status-result[data-print-active="true"]) .site-footer,
-  body:has(.order-status-result[data-print-active="true"]) .announcement-bar,
-  body:has(.order-status-result[data-print-active="true"]) .order-status-header,
-  body:has(.order-status-result[data-print-active="true"]) .order-lookup-card,
-  body:has(.order-status-result[data-print-active="true"]) .orders-list-heading,
-  body:has(.order-status-result[data-print-active="true"]) .orders-loyalty,
-  body:has(.order-status-result[data-print-active="true"]) .orders-actions,
-  body:has(.order-status-result[data-print-active="true"]) .orders-reorder-note,
-  body:has(.order-status-result[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) .order-status-result:not([data-print-active="true"]) {
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"])
+    :is(
+      .site-header,
+      .site-footer,
+      .announcement-bar,
+      .order-status-header,
+      .order-lookup-card,
+      .orders-list-heading,
+      .orders-loyalty,
+      .orders-actions,
+      .orders-reorder-note,
+      .orders-card:not([data-print-active="true"]),
+      .order-status-result:not([data-print-active="true"])
+    ) {
     display: none !important;
   }
 
@@ -1197,10 +1234,7 @@
   .orders-card[data-print-gift="true"] .orders-gift-cards,
   .order-status-result[data-print-gift="true"] .order-status-total,
   .no-print,
-  .gift-receipt-claim-panel {
-    display: none !important;
-  }
-
+  .gift-receipt-claim-panel,
   .yl-copy-btn,
   .yl-track-btn,
   .orders-gift-resend-btn,
@@ -1395,17 +1429,29 @@
   max-width: 1120px;
 }
 
-.gift-receipt-layout {
+.gift-receipt-layout,
+.gift-resolution-grid {
   display: grid;
   grid-template-columns: 1fr;
+}
+
+.gift-receipt-layout {
   gap: 24px;
   align-items: start;
 }
 
 @media (min-width: 900px) {
   .gift-receipt-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.gift-receipt-track-strip,
+.gift-resolution-card,
+.gift-claim-confirmation {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
 }
 
 .gift-receipt-track-strip {
@@ -1416,9 +1462,6 @@
   gap: 8px 14px;
   padding: 10px 14px;
   margin: 0 0 18px;
-  border: 1px solid var(--hide);
-  border-radius: var(--radius);
-  background: var(--ink);
   font-size: 0.9rem;
 }
 
@@ -1466,8 +1509,6 @@
 }
 
 .gift-resolution-grid {
-  display: grid;
-  grid-template-columns: 1fr;
   gap: 10px;
 }
 
@@ -1483,32 +1524,19 @@
   gap: 10px;
   padding: 12px 14px;
   min-height: 44px;
-  border: 1px solid var(--hide);
-  border-radius: var(--radius);
-  background: var(--ink);
   cursor: pointer;
   font-size: 0.92rem;
   font-weight: 500;
 }
 
-.gift-resolution-card:has(input:checked) {
+.gift-resolution-card:has(input:checked),
+.gift-claim-confirmation {
   border-color: var(--whiskey);
 }
 
 .gift-resolution-card input[type="radio"] {
   margin-top: 3px;
   accent-color: var(--whiskey);
-}
-
-.orders-claim-field input[type="email"] {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius);
-  background: var(--ink);
-  color: var(--paper);
-  font: inherit;
-  min-height: 44px;
 }
 
 .gift-claim-submit-btn {
@@ -1519,9 +1547,6 @@
 .gift-claim-confirmation {
   margin-top: 14px;
   padding: 12px 14px;
-  border: 1px solid var(--whiskey);
-  border-radius: var(--radius);
-  background: var(--ink);
 }
 
 .gift-claim-confirmation p {
