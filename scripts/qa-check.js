@@ -1599,6 +1599,16 @@ try {
       );
     }
   }
+  var rootIndexRedirectRe =
+    /\[\[redirects\]\]\s*\n\s*from = "\/index\.html"\s*\n\s*to = "\/"\s*\n\s*status = 301\s*\n\s*force = true/;
+  if (rootIndexRedirectRe.test(procToml)) {
+    ok("/index.html is configured to 301 (force = true) to canonical /");
+  } else {
+    fail(
+      "netlify.toml is missing forced 301 redirect from /index.html to /",
+      'include ["/index.html", "/"] in cleanUrlRedirects() and re-run npm run build-security-headers'
+    );
+  }
   /* A catch-all here would sit in the same ordered list as the /api/* proxy
      that carries the entire money path. Never generate one. */
   if (/from = "\/\*"/.test(procToml)) {
@@ -4900,7 +4910,7 @@ try {
       fail(prod.id + ": Visible breadcrumb element", 'Missing <p class="breadcrumb">');
     } else {
       var crumbHtml = visibleBreadcrumbMatch[1];
-      var hasHome = crumbHtml.indexOf('<a href="../index.html">Home</a>') !== -1;
+      var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
       var hasShop = crumbHtml.indexOf('<a href="../shop.html">Shop</a>') !== -1;
       var hasCategory = crumbHtml.indexOf('href="../shop.html#' + prod.category + '"') !== -1;
       var hasProdName = crumbHtml.indexOf(escapeHtml(prod.name)) !== -1;
@@ -5628,6 +5638,114 @@ try {
       }
     }
   });
+
+  // Verify PDP section order (#pdpReviews after .pdp-info and before upsells)
+  // and that .pdp-related does not duplicate #pdpRitualSection companions.
+  var pdpOrderChecked = 0;
+  var pdpDedupeChecked = 0;
+  PRODUCTS.forEach(function (p) {
+    var pdpHtmlPath = path.join(ROOT, "products", p.id + ".html");
+    if (!fs.existsSync(pdpHtmlPath)) return;
+    var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
+    var infoIdx = pdpHtml.indexOf('class="pdp-info"');
+    var reviewsIdx = pdpHtml.indexOf('id="pdpReviews"');
+    var bundlesIdx = pdpHtml.indexOf('id="pdpBundlesSection"');
+    var ritualIdx = pdpHtml.indexOf('id="pdpRitualSection"');
+    var relatedIdx = pdpHtml.indexOf('class="pdp-related');
+    pdpOrderChecked++;
+
+    if (infoIdx === -1 || reviewsIdx === -1 || !(infoIdx < reviewsIdx)) {
+      fail(
+        p.id + ": #pdpReviews must appear after .pdp-info",
+        "Check renderProductPdpHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && !(reviewsIdx < bundlesIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpBundlesSection",
+        "Move renderPdpReviewsHtml above bundlesSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (ritualIdx !== -1 && !(reviewsIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpRitualSection",
+        "Move renderPdpReviewsHtml above ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && ritualIdx !== -1 && !(bundlesIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpBundlesSection must precede #pdpRitualSection",
+        "Keep bundlesSectionHtml before ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (relatedIdx !== -1 && !(reviewsIdx < relatedIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede .pdp-related",
+        "Keep renderPdpReviewsHtml before renderRelatedProductsHtml in scripts/build-site-data.js"
+      );
+    } else {
+      ok(p.id + ": PDP places #pdpReviews after .pdp-info and before upsell sections");
+    }
+
+    if (ritualIdx !== -1 && relatedIdx !== -1) {
+      pdpDedupeChecked++;
+      var ritualEnd = pdpHtml.indexOf("</section>", ritualIdx);
+      var ritualSlice = ritualEnd !== -1 ? pdpHtml.slice(ritualIdx, ritualEnd) : "";
+      var relatedEnd = pdpHtml.indexOf("</section>", relatedIdx);
+      var relatedSlice = relatedEnd !== -1 ? pdpHtml.slice(relatedIdx, relatedEnd) : "";
+
+      var ritualIds = [];
+      var ritualRe = /class="pdp-ritual-item[^"]*"\s+data-product-id="([^"]+)"/g;
+      var rm;
+      while ((rm = ritualRe.exec(ritualSlice)) !== null) {
+        if (rm[1] !== p.id) ritualIds.push(rm[1]);
+      }
+
+      var relatedIds = [];
+      var relatedRe = /class="card related-card"\s+data-id="([^"]+)"/g;
+      var relm;
+      while ((relm = relatedRe.exec(relatedSlice)) !== null) {
+        relatedIds.push(relm[1]);
+      }
+
+      var overlap = relatedIds.filter(function (id) {
+        return ritualIds.indexOf(id) !== -1;
+      });
+      if (ritualIds.length === 0 || relatedIds.length === 0) {
+        fail(
+          p.id + ": could not extract ritual or related IDs for deduplication check",
+          "Verify .pdp-ritual-item data-product-id and .related-card data-id markup"
+        );
+      } else if (overlap.length > 0) {
+        fail(
+          p.id + ": .pdp-related duplicates #pdpRitualSection item(s): " + overlap.join(", "),
+          "Filter ritual companion IDs out of renderRelatedProductsHtml"
+        );
+      } else {
+        ok(
+          p.id +
+            ": .pdp-related (" +
+            relatedIds.length +
+            " cards) has zero overlap with #pdpRitualSection (" +
+            ritualIds.length +
+            " companions)"
+        );
+      }
+    }
+  });
+  if (pdpOrderChecked >= 10 && pdpDedupeChecked >= 4) {
+    ok(
+      "PDP ordering (" +
+        pdpOrderChecked +
+        " pages) and ritual-related deduplication (" +
+        pdpDedupeChecked +
+        " pages) verified"
+    );
+  } else {
+    fail(
+      "PDP ordering/deduplication check covered too few pages (order=" +
+        pdpOrderChecked +
+        ", dedupe=" +
+        pdpDedupeChecked +
+        ")"
+    );
+  }
 
   // Verify CMS config declarations
   var cmsConfig = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
@@ -7077,12 +7195,152 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
      including the English majority, so its size is a shipped-bytes assertion,
      not a tidiness one: the day someone folds the phrase data back into it,
      this fails rather than the payload quietly tripling. */
+  var enLocaleDocForParity = fs.existsSync(path.join(ROOT, "assets/data/locales/en.json"))
+    ? JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8"))
+    : { phrases: {} };
+  var enPhrasesForParity = enLocaleDocForParity.phrases || {};
+  var parityCatalogPath = path.join(ROOT, "assets/data/catalog-config.json");
+  var parityFreeShipDollars = 40;
+  if (fs.existsSync(parityCatalogPath)) {
+    try {
+      var parityCfg = JSON.parse(fs.readFileSync(parityCatalogPath, "utf8"));
+      var rawShipThresh = Number(
+        parityCfg && parityCfg.shop && parityCfg.shop.freeShippingThreshold
+      );
+      if (Number.isFinite(rawShipThresh) && rawShipThresh >= 0) {
+        parityFreeShipDollars = rawShipThresh;
+      }
+    } catch {
+      /* fall back to default 40 */
+    }
+  }
+  var buildSiteDataForParity = require("./build-site-data.js");
+  var freeShipPhraseRe = buildSiteDataForParity.FREE_SHIPPING_FIGURE;
+
   expectedLocales.forEach(function (code) {
     var localeFile = path.join(ROOT, "assets/js/locales/" + code + ".js");
-    if (fs.existsSync(localeFile)) {
-      ok("assets/js/locales/" + code + ".js exists on disk");
-    } else {
+    var sourceJsonFile = path.join(ROOT, "assets/data/locales/" + code + ".json");
+    if (!fs.existsSync(localeFile)) {
       fail("assets/js/locales/" + code + ".js", "missing -- run npm run build-data");
+      return;
+    }
+    ok("assets/js/locales/" + code + ".js exists on disk");
+    if (!fs.existsSync(sourceJsonFile)) {
+      fail("assets/js/locales/" + code + ".js", "source JSON missing for parity check");
+      return;
+    }
+    try {
+      var sourceDoc = JSON.parse(fs.readFileSync(sourceJsonFile, "utf8"));
+      var resolvedLocale = require.resolve(localeFile);
+      delete require.cache[resolvedLocale];
+      var compiledDoc = require(resolvedLocale);
+      if (
+        !compiledDoc ||
+        typeof compiledDoc !== "object" ||
+        !compiledDoc.phrases ||
+        typeof compiledDoc.phrases !== "object"
+      ) {
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "exported module missing phrases object -- run npm run build-data"
+        );
+        return;
+      }
+      var srcPhrases = sourceDoc.phrases || {};
+      var cmpPhrases = compiledDoc.phrases;
+      var srcKeys = Object.keys(srcPhrases);
+      var cmpKeys = Object.keys(cmpPhrases);
+      if (!srcKeys.length) {
+        fail("assets/data/locales/" + code + ".json", "has no phrases to compare");
+        return;
+      }
+      var missingInCompiled = [];
+      var valueDiffs = [];
+      srcKeys.forEach(function (k) {
+        if (!Object.hasOwn(cmpPhrases, k)) {
+          missingInCompiled.push(k);
+        } else {
+          var expectedVal = srcPhrases[k];
+          if (
+            parityFreeShipDollars > 0 &&
+            typeof expectedVal === "string" &&
+            typeof enPhrasesForParity[k] === "string"
+          ) {
+            freeShipPhraseRe.lastIndex = 0;
+            if (freeShipPhraseRe.test(enPhrasesForParity[k])) {
+              expectedVal = buildSiteDataForParity.withFreeShippingFigure(
+                expectedVal,
+                parityFreeShipDollars
+              );
+            }
+          }
+          if (cmpPhrases[k] !== expectedVal) {
+            valueDiffs.push(k);
+          }
+        }
+      });
+      var extraInCompiled = cmpKeys.filter(function (k) {
+        return !Object.hasOwn(srcPhrases, k);
+      });
+      var metaDiffs = Object.keys(sourceDoc)
+        .filter(function (k) {
+          return k !== "phrases";
+        })
+        .filter(function (k) {
+          return JSON.stringify(compiledDoc[k]) !== JSON.stringify(sourceDoc[k]);
+        });
+      if (
+        missingInCompiled.length ||
+        extraInCompiled.length ||
+        valueDiffs.length ||
+        metaDiffs.length
+      ) {
+        var parts = [];
+        if (missingInCompiled.length) {
+          parts.push(
+            missingInCompiled.length +
+              " missing key(s) (" +
+              missingInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (extraInCompiled.length) {
+          parts.push(
+            extraInCompiled.length +
+              " extra key(s) (" +
+              extraInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (valueDiffs.length) {
+          parts.push(
+            valueDiffs.length + " mismatched value(s) (" + valueDiffs.slice(0, 5).join(", ") + ")"
+          );
+        }
+        if (metaDiffs.length) {
+          parts.push("metadata mismatch (" + metaDiffs.join(", ") + ")");
+        }
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "out of sync with assets/data/locales/" +
+            code +
+            ".json: " +
+            parts.join("; ") +
+            " -- run npm run build-data"
+        );
+      } else {
+        ok(
+          "assets/js/locales/" +
+            code +
+            ".js matches assets/data/locales/" +
+            code +
+            ".json (" +
+            srcKeys.length +
+            " phrases)"
+        );
+      }
+    } catch (err) {
+      fail("assets/js/locales/" + code + ".js", "parity check failed: " + err.message);
     }
   });
   if (fs.existsSync(localesBundlePath)) {
@@ -8442,7 +8700,7 @@ section("Secondary Page Breadcrumb Landmarks");
       return;
     }
     var crumbHtml = pMatch[1];
-    var hasHome = crumbHtml.indexOf('<a href="index.html">Home</a>') !== -1;
+    var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
     var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
     if (hasHome && hasCurrent) {
       ok(
@@ -8456,6 +8714,46 @@ section("Secondary Page Breadcrumb Landmarks");
       );
     }
   });
+})();
+
+/* ---------- Canonical homepage links: no storefront <a href> targets index.html ---------- */
+section("Canonical homepage links (no storefront <a href> targets index.html)");
+(function () {
+  var htmlTargets = PAGES.concat(generatedPages("products"), generatedPages("journal"), [
+    "assets/data/footer.html"
+  ]);
+  if (htmlTargets.length < 30) {
+    fail(
+      "homepage canonical link check has almost nothing to scan",
+      "expected 30+ storefront HTML files, got " + htmlTargets.length
+    );
+    return;
+  }
+  var indexHrefRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  var offending = [];
+  htmlTargets.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) return;
+    var text = fs.readFileSync(full, "utf8");
+    var m;
+    indexHrefRe.lastIndex = 0;
+    while ((m = indexHrefRe.exec(text))) {
+      var href = (m[1] != null ? m[1] : m[2] || "").trim();
+      var pathPart = href.split(/[?#]/)[0];
+      if (/^(?:\/|\.\.?\/)*index\.html$/i.test(pathPart)) {
+        offending.push(rel + " (" + href + ")");
+      }
+    }
+  });
+  if (offending.length === 0) {
+    ok("all " + htmlTargets.length + " storefront HTML files link to / instead of index.html");
+  } else {
+    fail(
+      "storefront HTML contains <a href> targeting index.html",
+      offending.slice(0, 15).join(", ") +
+        (offending.length > 15 ? " (+" + (offending.length - 15) + " more)" : "")
+    );
+  }
 })();
 
 /* ---------- Summary ---------- */

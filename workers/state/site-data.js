@@ -166,6 +166,7 @@ export async function loadProductIndex(env, ctx) {
       squareSkus: [],
       productIds: [],
       isTicket: true,
+      workshopId: ticket.workshopId,
       // Judged by events.json's own fetch time in the ledger, not
       // products.json's (workers/state/inventory.js syncInventory).
       ...(Number.isFinite(eventsFetchedAt) ? { fetchedAt: eventsFetchedAt } : {})

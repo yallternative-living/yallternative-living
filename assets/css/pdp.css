@@ -299,56 +299,6 @@ a.pdp-ritual-item-name:focus-visible {
   cursor: not-allowed;
 }
 
-/* Compact Modal Ritual Variant — sits on the dark lightbox scrim in both
-   Dark and Light modes, so header text above the card box stays warm-ivory. */
-.lightbox-ritual-wrap {
-  margin-top: 1.25rem;
-  width: 100%;
-  max-width: 600px;
-}
-
-.lightbox-ritual-wrap .pdp-ritual-header .eyebrow {
-  color: #e8b878;
-}
-
-.lightbox-ritual-wrap .pdp-ritual-title {
-  color: var(--on-fill);
-}
-
-.lightbox-ritual-wrap .pdp-ritual-sub {
-  font-size: 0.82rem;
-  margin: 0.2rem 0 0.5rem;
-  color: rgba(243, 234, 217, 0.82);
-}
-
-.pdp-ritual-compact {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: none;
-}
-
-.pdp-ritual-compact .pdp-ritual-card {
-  padding: 1rem;
-}
-
-.pdp-ritual-compact .pdp-ritual-title {
-  font-size: 1.15rem;
-}
-
-.pdp-ritual-compact .pdp-ritual-item {
-  padding: 8px 10px;
-  min-width: 140px;
-}
-
-.pdp-ritual-compact .pdp-ritual-item-thumb img {
-  width: 44px;
-  height: 44px;
-}
-
-.pdp-ritual-compact .pdp-ritual-total-price {
-  font-size: 1.15rem;
-}
-
 @media (max-width: 600px) {
   .pdp-ritual-items-grid {
     flex-direction: column;
@@ -626,9 +576,9 @@ a.pdp-ritual-item-name:focus-visible {
     padding-bottom: 72px;
   }
   /* The compare tray and the "new version" toast are pinned to the same
-     bottom edge. The bar is on screen from the first paint now, so they sit
-     on top of it instead of over it; main.js publishes the bar's measured
-     height as --pdp-sticky-h. */
+     bottom edge. Once the sticky bar becomes visible after scrolling past the
+     buy button, they sit on top of it instead of over it; main.js publishes
+     the bar's measured height as --pdp-sticky-h. */
   body.pdp-page:has(.pdp-sticky-bar.is-visible) .yl-compare-bar {
     bottom: calc(var(--pdp-sticky-h, 61px) + var(--space-2));
   }

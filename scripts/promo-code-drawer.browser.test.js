@@ -224,6 +224,9 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
 
+  const cachedCatalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  );
   const state = {
     base,
     requests: [],
@@ -237,12 +240,9 @@ async function run() {
        the drawer's own unit prices are what the totals assert against, so
        the estimate here only needs to agree with them. */
     subtotalFor(items) {
-      const catalog = JSON.parse(
-        fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-      );
       let cents = 0;
       for (const it of items || []) {
-        const p = (catalog.products || []).find((x) => x.id === it.id);
+        const p = (cachedCatalog.products || []).find((x) => x.id === it.id);
         if (!p) continue;
         let price = Number(p.price) || 0;
         if (p.variants && Array.isArray(p.variants.options) && it.variant) {

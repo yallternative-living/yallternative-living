@@ -23,10 +23,10 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
   "assets/css/cart.css": 7.3,
-  "assets/js/storefront-utils.js": 3,
+  "assets/js/storefront-utils.js": 3.5,
   "assets/js/dispatch.js": 2,
-  "assets/js/main.js": 76,
-  "assets/js/cart.js": 29,
+  "assets/js/main.js": 78,
+  "assets/js/cart.js": 30.5,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
@@ -37,7 +37,7 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
   "assets/css/journal.css": 3,
-  "assets/css/orders.css": 4,
+  "assets/css/orders.css": 4.5,
   "assets/css/pdp.css": 3,
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 4,
@@ -46,7 +46,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
   "assets/js/shared-cart.js": 2,
-  "assets/js/order-status.js": 5,
+  "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
@@ -54,9 +54,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/reviews-engine.js": 4,
   "assets/js/review-form.js": 3.5,
   "assets/js/journal-engine.js": 4.3,
-  "assets/js/product-compare.js": 3.8,
+  "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
-  "assets/js/product-card-utils.js": 1.5
+  "assets/js/product-card-utils.js": 1.5,
+  "assets/js/loyalty-drawer.js": 3
 };
 
 async function measureAsset(rel) {

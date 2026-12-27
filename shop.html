@@ -227,13 +227,13 @@
 </div>
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
-    <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
+    <a class="brand" href="/" aria-label="Y&#39;allternative Living home">
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
-      <li><a href="index.html">Home</a></li>
+      <li><a href="/">Home</a></li>
       <li><a href="shop.html" class="active" aria-current="page">Shop</a></li>
       <li><a href="events.html">Events</a></li>
       <li><a href="about.html">Our Story</a></li>
@@ -264,7 +264,7 @@
       <div class="shop-hero-layout">
         <div class="shop-hero-primary">
           <nav class="breadcrumb-nav" aria-label="Breadcrumb">
-            <p class="breadcrumb"><a href="index.html">Home</a> / <span aria-current="page">Shop</span></p>
+            <p class="breadcrumb"><a href="/">Home</a> / <span aria-current="page">Shop</span></p>
           </nav>
           <h1><!--YL:shop.heroTitle-->The Full Collection, Y&#39;all<!--/YL:shop.heroTitle--></h1>
         </div>
@@ -363,6 +363,16 @@
             <h3 class="shop-sheet-label"><!--YL:shop.filterUi.concernHeading-->Vibe<!--/YL:shop.filterUi.concernHeading--></h3>
             <div id="concernFilterWrap" class="concern-filter-wrap">
               <div id="concernFilterRow" class="filter-row concern-filter-row" role="group" aria-label="Filter by vibe"><button class="concern-pill active" type="button" data-concern="all" aria-pressed="true">All Vibes</button><button class="concern-pill" type="button" data-concern="sleep-relaxation" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🌙</span> Wind-Down &amp; Relaxation</button><button class="concern-pill" type="button" data-concern="sore-muscles" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🌿</span> After a Long Day</button><button class="concern-pill" type="button" data-concern="dry-skin" aria-pressed="false"><span class="concern-icon" aria-hidden="true">💧</span> Dry, Rough Skin</button><button class="concern-pill" type="button" data-concern="outdoor-defense" aria-pressed="false"><span class="concern-icon" aria-hidden="true">🏕️</span> Outdoor Defense</button><button class="concern-pill" type="button" data-concern="daily-glow" aria-pressed="false"><span class="concern-icon" aria-hidden="true">☀️</span> Daily Glow &amp; Hydration</button></div>
+            </div>
+          </div>
+          <div class="shop-sheet-group" id="shopSheetPriceSlot">
+            <h3 class="shop-sheet-label" id="priceFilterLabel"><!--YL:shop.filterUi.priceHeading-->Price<!--/YL:shop.filterUi.priceHeading--></h3>
+            <div id="priceFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="priceFilterLabel">
+              <button class="concern-pill active" type="button" data-price="all" aria-pressed="true">All Prices</button>
+              <button class="concern-pill" type="button" data-price="under-15" aria-pressed="false">Under $15</button>
+              <button class="concern-pill" type="button" data-price="15-25" aria-pressed="false">$15-$25</button>
+              <button class="concern-pill" type="button" data-price="25-40" aria-pressed="false">$25-$40</button>
+              <button class="concern-pill" type="button" data-price="40-plus" aria-pressed="false">$40+</button>
             </div>
           </div>
           <div class="shop-sheet-group shop-sheet-group-scent" id="shopSheetScentSlot">
@@ -1308,7 +1318,7 @@
       <div>
         <h3>Explore</h3>
         <ul>
-          <li><a href="/index.html">Home</a></li>
+          <li><a href="/">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
           <li><a href="/journal.html">Journal</a></li>

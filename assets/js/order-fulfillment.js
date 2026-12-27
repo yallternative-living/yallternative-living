@@ -203,7 +203,7 @@
     var s = String(raw || "")
       .trim()
       .toLowerCase();
-    if (s === "pickup" || s === "digital" || s === "ship") return s;
+    if (s === "pickup" || s === "digital" || s === "ship" || s === "workshop") return s;
     return "ship";
   }
 
@@ -319,7 +319,30 @@
     var steps;
     var activeIdx;
 
-    if (delivery === "digital") {
+    if (delivery === "workshop") {
+      var attended = isShippedOrDone;
+      activeIdx = 1;
+      steps = [
+        {
+          id: "placed",
+          state: "complete",
+          icon: "check",
+          labelKey: "orders.step.placed",
+          labelEn: "Order Placed",
+          subKey: placedShort ? null : "orders.step.placedSub",
+          subEn: placedShort || "Payment confirmed"
+        },
+        {
+          id: "workshop",
+          state: attended ? "complete" : "current",
+          icon: attended ? "check" : "pickup",
+          labelKey: attended ? "orders.step.attended" : "orders.step.seatReserved",
+          labelEn: attended ? "Attended" : "Seat Reserved",
+          subKey: attended ? "orders.step.complete" : "orders.step.seeYouWorkshop",
+          subEn: attended ? "Complete" : "See you at the workshop"
+        }
+      ];
+    } else if (delivery === "digital") {
       var digitalDone = isShippedOrDone;
       activeIdx = digitalDone ? 1 : 1;
       steps = [

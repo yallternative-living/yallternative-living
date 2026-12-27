@@ -62,11 +62,14 @@ import {
   signToken,
   verifyToken
 } from "../state/magic-link.js";
-import { balance } from "../state/loyalty.js";
+import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
-import { listChangeRequestsForOrders } from "../state/change-requests.js";
+import {
+  getAllowedChangeActions,
+  listChangeRequestsForOrders
+} from "../state/change-requests.js";
 import {
   listGiftCardDeliveriesForOrders,
   withGiftCardDeliveryEligibility
@@ -81,6 +84,7 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
+import { getReferralSummaryForBuyer } from "./referrals.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
@@ -339,27 +343,22 @@ export async function handleOrdersList(request, env, origin, ctx) {
     if (bucket) bucket.push(card);
     else giftCardsBySession.set(card.sessionId, [card]);
   }
-  const ordersWithClaims = orders.map((order) => ({
-    ...order,
-    claims: claimsBySession.get(order.sessionId) || [],
-    changeRequests: changeRequestsBySession.get(order.sessionId) || [],
-    giftCardDeliveries: giftCardsBySession.get(order.sessionId) || []
-  }));
-
-  let loyalty = null;
-  const site = await loadSiteSettings(env, ctx);
-  if (site.enableLoyaltyPoints !== false) {
-    const email = await emailForHash(env.STATE_DB, emailHash);
-    if (email) {
-      const points = await balance(env.STATE_DB, email);
-      loyalty = {
-        balance: points,
-        threshold: config.loyaltyThreshold,
-        rewardCents: config.loyaltyRewardCents,
-        pointsToReward: Math.max(0, config.loyaltyThreshold - points)
-      };
-    }
-  }
+  const ordersWithClaims = orders.map((order) => {
+    const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
+    const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
+    const allowedChangeActions = getAllowedChangeActions(order, {
+      changeRequests: orderChangeRequests,
+      giftCardDeliveries: orderGiftCards
+    });
+    return {
+      ...order,
+      claims: claimsBySession.get(order.sessionId) || [],
+      changeRequests: orderChangeRequests,
+      giftCardDeliveries: orderGiftCards,
+      allowedChangeActions,
+      changeRequestEligible: allowedChangeActions.length > 0
+    };
+  });
 
   let sessionToken = null;
   if (usingMagicLink) {
@@ -371,6 +370,20 @@ export async function handleOrdersList(request, env, origin, ctx) {
       ttlSeconds: ORDERS_SESSION_TTL_SECONDS
     });
     sessionToken = session.token;
+  }
+
+  let loyalty = null;
+  let referral = null;
+  const site = await loadSiteSettings(env, ctx);
+  const buyerEmail =
+    site.enableLoyaltyPoints !== false || site.enablePromoCodes !== false
+      ? await emailForHash(env.STATE_DB, emailHash)
+      : null;
+  if (site.enableLoyaltyPoints !== false && buyerEmail) {
+    loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
+  }
+  if (site.enablePromoCodes !== false && buyerEmail) {
+    referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
   }
 
   const claimSession = await signToken(config.signingSecret, {
@@ -388,6 +401,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };
+  if (referral) payload.referral = referral;
   if (sessionToken) payload.sessionToken = sessionToken;
 
   return json(payload, 200, origin, env);
