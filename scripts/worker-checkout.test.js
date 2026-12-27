@@ -1789,6 +1789,30 @@ async function runWorkerCheckoutTests() {
         payment_status: "unpaid",
         status: "open",
         ...SENSITIVE
+      },
+      // Product-page Buy Now order carrying metadata.yl_checkout_source = "buy_now".
+      cs_test_buynow00001: {
+        id: "cs_test_buynow00001",
+        amount_total: 2200,
+        amount_subtotal: 1200,
+        total_details: { amount_discount: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { yl_checkout_source: "buy_now" },
+        ...SENSITIVE
+      },
+      // Session with unexpected yl_checkout_source value coerces to "cart".
+      cs_test_badsrc00001: {
+        id: "cs_test_badsrc00001",
+        amount_total: 2200,
+        amount_subtotal: 1200,
+        total_details: { amount_discount: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { yl_checkout_source: "tampered" },
+        ...SENSITIVE
       }
     };
     const calls = [];
@@ -1851,6 +1875,28 @@ async function runWorkerCheckoutTests() {
         "digital",
         "order-summary: no address and no shipping charge is a digital order"
       );
+      const buyNowSummary = await worker.fetch(post({ sessionId: "cs_test_buynow00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(buyNowSummary.status, 200, "order-summary: buy_now session answers 200");
+      eq(
+        (await buyNowSummary.json()).checkoutSource,
+        "buy_now",
+        "order-summary: buy_now session returns checkoutSource buy_now"
+      );
+      const badSrcSummary = await worker.fetch(post({ sessionId: "cs_test_badsrc00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(
+        badSrcSummary.status,
+        200,
+        "order-summary: unknown yl_checkout_source session answers 200"
+      );
+      eq(
+        (await badSrcSummary.json()).checkoutSource,
+        "cart",
+        "order-summary: unknown yl_checkout_source coerces to cart"
+      );
     }
 
     // Happy path: promo code.
@@ -1870,6 +1916,11 @@ async function runWorkerCheckoutTests() {
       eq(data.paymentStatus, "paid", "order-summary: paymentStatus passed through, not defaulted");
       eq(data.status, "complete", "order-summary: status passed through, not defaulted");
       eq(data.fulfillment, "ship", "order-summary: an order with a shipping address ships");
+      eq(
+        data.checkoutSource,
+        "cart",
+        "order-summary: legacy session without yl_checkout_source defaults to cart"
+      );
       const text = JSON.stringify(data);
       for (const needle of [
         "shopper@example.com",
@@ -3776,6 +3827,53 @@ async function runWorkerCheckoutTests() {
       { min: "3", max: "5" },
       "custom box wrong count carries errorParams.min and errorParams.max"
     );
+  }
+
+  /* ==========================================================================
+     checkoutSource allow-list validation and metadata.yl_checkout_source
+     ========================================================================== */
+  {
+    const hostedBuyNow = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      checkoutSource: "buy_now"
+    });
+    eq(hostedBuyNow.status, 200, "hosted buy_now checkout succeeds");
+    eq(
+      hostedBuyNow.sessionParams.get("metadata[yl_checkout_source]"),
+      "buy_now",
+      "hosted buy_now sets metadata.yl_checkout_source = buy_now"
+    );
+
+    const embeddedBuyNow = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      uiMode: "embedded",
+      checkoutSource: "buy_now"
+    });
+    eq(embeddedBuyNow.status, 200, "embedded buy_now checkout succeeds");
+    eq(
+      embeddedBuyNow.sessionParams.get("metadata[yl_checkout_source]"),
+      "buy_now",
+      "embedded buy_now sets metadata.yl_checkout_source = buy_now"
+    );
+
+    for (const [label, source] of [
+      ["explicit cart", "cart"],
+      ["omitted", undefined],
+      ["uppercase BUY_NOW", "BUY_NOW"],
+      ["tampered string", "admin"],
+      ["empty string", ""],
+      ["non-string", 42]
+    ]) {
+      const body = { items: [{ id: "lavender-soak", qty: 1 }] };
+      if (source !== undefined) body.checkoutSource = source;
+      const res = await executeCheckout(body);
+      eq(res.status, 200, `checkout with ${label} checkoutSource succeeds`);
+      eq(
+        res.sessionParams.get("metadata[yl_checkout_source]"),
+        "cart",
+        `checkout with ${label} checkoutSource stores metadata.yl_checkout_source = cart`
+      );
+    }
   }
 
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);

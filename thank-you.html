@@ -72,13 +72,13 @@
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
-    <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
+    <a class="brand" href="/" aria-label="Y&#39;allternative Living home">
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
-      <li><a href="index.html">Home</a></li>
+      <li><a href="/">Home</a></li>
       <li><a href="shop.html">Shop</a></li>
       <li><a href="events.html">Events</a></li>
       <li><a href="about.html">Our Story</a></li>
@@ -167,13 +167,19 @@
             </p>
             <div class="pickup-calendar-pills" id="thankYouPickupCalendar" hidden>
               <a class="event-cal-btn" id="thankYouPickupGoogleCal" href="#" target="_blank" rel="noopener noreferrer">Google Calendar<span class="sr-only"> (opens in new tab)</span></a>
-              <a class="event-cal-btn" id="thankYouPickupIcs" href="#" download="market-pickup.ics">Apple / iCal (.ics)</a>
+              <a class="event-cal-btn" id="thankYouPickupIcs" href="#" download="market-pickup.ics" data-i18n="events.icalAppleCalendar">iCal / Apple Calendar (.ics)</a>
             </div>
           </div>
         </div>
 
         <p class="thank-you-pickup-fallback" id="thankYouPickupFallback" hidden>
           Need market hours or directions? View upcoming markets on our <a href="events.html">Events page</a>.
+        </p>
+
+        <div class="thank-you-workshop" id="thankYouWorkshopDetails" hidden></div>
+
+        <p class="thank-you-pickup-fallback" id="thankYouWorkshopFallback" hidden>
+          Your workshop seat is reserved. Check your confirmation email for venue details, or view upcoming workshops on our <a href="events.html">Events page</a>.
         </p>
 
         <div class="thank-you-loyalty-row" id="thankYouLoyaltyRow" hidden>
@@ -215,6 +221,34 @@
         </div>
       </div>
 
+      <section class="thank-you-referral-card" id="thankYouReferralCard" aria-label="Referral Program" hidden>
+        <div class="thank-you-referral-grid">
+          <div class="thank-you-referral-copy">
+            <span class="thank-you-referral-eyebrow">Share the Apothecary</span>
+            <h2 class="thank-you-referral-title">Give $5, Get $5</h2>
+            <p class="thank-you-referral-lede">Send a friend $5 off their first $20+ order. Once they check out, we email you a $5 off code automatically.</p>
+          </div>
+          <div class="thank-you-referral-controls">
+            <div class="thank-you-referral-input-row">
+              <label for="thankYouReferralLink" class="sr-only">Your personal referral link</label>
+              <input type="text" id="thankYouReferralLink" name="referralLink" class="thank-you-referral-input" readonly value="" aria-label="Referral Link">
+              <button type="button" class="btn btn-primary thank-you-referral-copy-btn" id="copyReferralLinkBtn">
+                <svg class="yl-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                <span class="copy-text">Copy Link</span>
+              </button>
+            </div>
+            <div class="thank-you-referral-meta-row">
+              <button type="button" class="btn btn-outline btn-sm thank-you-referral-share-btn" id="shareReferralBtn">
+                <svg class="yl-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+                <span>Share</span>
+              </button>
+              <p class="thank-you-referral-fallback">Or share code <code class="thank-you-referral-code" id="thankYouReferralCode"></code> &middot; Tracks in Your Orders</p>
+            </div>
+            <span class="sr-only" id="referralCopyStatus" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </section>
+
       <div class="thank-you-actions-wrap">
         <div class="hero-actions center thank-you-actions">
           <a class="btn btn-primary orders-history-link" id="thankYouOrdersLink" href="orders.html">
@@ -227,7 +261,7 @@
           </a>
         </div>
         <div class="thank-you-sub-actions">
-          <a class="thank-you-home-link" href="index.html">← Back To Home</a>
+          <a class="thank-you-home-link" href="/">← Back To Home</a>
         </div>
       </div>
 
@@ -317,7 +351,7 @@
       <div>
         <h3>Explore</h3>
         <ul>
-          <li><a href="/index.html">Home</a></li>
+          <li><a href="/">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
           <li><a href="/journal.html">Journal</a></li>

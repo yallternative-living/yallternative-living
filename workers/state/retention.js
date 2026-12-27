@@ -40,6 +40,7 @@ export const EMAIL_KINDS = [
   "recovery",
   "birthday",
   "loyalty-reward",
+  "referral-reward",
   "welcome-code"
 ];
 
@@ -56,6 +57,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   replenishment: "lifecycle",
   recovery: "lifecycle",
   "loyalty-reward": "lifecycle",
+  "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
   birthday: "birthday"
 });
@@ -550,20 +552,32 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
 }
 
 /**
- * Re-enables a single topic for a non-bounced, non-manually-suppressed address
- * without affecting any other topic's opt-out state. Public unauthenticated
- * forms MUST check `isSuppressed` first so they cannot silently override a
- * user's unsubscribe.
+ * Enables a single topic without affecting any other topic's opt-out state.
  *
+ * Refuses hard-bounced, manually suppressed, and already-suppressed addresses
+ * (global unsubscribe or per-topic opt-out) by default so public unauthenticated
+ * signup forms cannot silently override a user's unsubscribe. Authenticated
+ * flows with verified ownership may pass `{ allowSuppressedOverride: true }`
+ * to re-enable a non-bounced, non-manually-suppressed address.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email
+ * @param {string} topic
+ * @param {number} [now=Date.now()]
+ * @param {{ allowSuppressedOverride?: boolean }} [options]
  * @returns {Promise<{enabled: boolean, bounced: boolean}>}
  */
-export async function enableEmailTopic(db, email, topic, now = Date.now()) {
+export async function enableEmailTopic(db, email, topic, now = Date.now(), options = {}) {
   if (!isValidEmailTopic(topic)) {
     throw new TypeError(`retention: unknown email topic "${topic}".`);
   }
   const key = normalizeEmail(email);
   const reason = await suppressionReason(db, key);
   if (NON_OVERRIDABLE_REASONS.has(reason)) {
+    return { enabled: false, bounced: reason === "bounce" };
+  }
+  const allowOverride = Boolean(options && options.allowSuppressedOverride);
+  if (!allowOverride && (await isSuppressed(db, key, topic))) {
     return { enabled: false, bounced: reason === "bounce" };
   }
   for (const k of emailLookupKeys(key)) {

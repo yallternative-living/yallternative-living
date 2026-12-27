@@ -797,5 +797,337 @@ test("markScrollGutter skips removals when gutter is 0 and attribute is absent, 
   ]);
 });
 
+test("trapDialogTabFocus collapses named radio groups to one Tab stop and handles all-disabled radios", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const documentMock = { activeElement: null };
+  const sandbox = { window: {}, document: documentMock };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  const makeControl = (tagName, opts = {}) => {
+    const el = {
+      tagName: tagName.toUpperCase(),
+      id: opts.id || "",
+      type: opts.type || "",
+      name: opts.name || "",
+      checked: !!opts.checked,
+      disabled: !!opts.disabled,
+      hidden: !!opts.hidden,
+      tabIndex: typeof opts.tabIndex === "number" ? opts.tabIndex : 0,
+      focusCalls: 0,
+      getAttribute(k) {
+        if (k === "type") return el.type || null;
+        if (k === "name") return el.name || null;
+        return null;
+      },
+      hasAttribute(k) {
+        if (k === "disabled") return el.disabled;
+        if (k === "hidden") return el.hidden;
+        return false;
+      },
+      closest() {
+        return null;
+      },
+      focus() {
+        el.focusCalls++;
+        documentMock.activeElement = el;
+      }
+    };
+    return el;
+  };
+
+  const makeKeyEvent = (shiftKey = false) => ({
+    key: "Tab",
+    shiftKey,
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    }
+  });
+
+  // Case 1: checked radio in the middle of a named group is the sole radio Tab stop
+  const closeBtn = makeControl("button", { id: "pdpStickyVariantSheetClose" });
+  const radioS = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const radioM = makeControl("input", { type: "radio", name: "pdpStickyVariant", checked: true });
+  const radioL = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const container = { querySelectorAll: () => [closeBtn, radioS, radioM, radioL] };
+
+  documentMock.activeElement = radioM;
+  const tabFromRadio = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabFromRadio, container, "*");
+  assert.strictEqual(tabFromRadio.prevented, true, "Tab from checked radio wraps to close button");
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+
+  const tabFromClose = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabFromClose, container, "*");
+  assert.strictEqual(
+    tabFromClose.prevented,
+    false,
+    "Tab from close button allows native move to checked radio"
+  );
+
+  const shiftTabFromClose = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabFromClose, container, "*");
+  assert.strictEqual(
+    shiftTabFromClose.prevented,
+    true,
+    "Shift+Tab from close button wraps to checked radio"
+  );
+  assert.strictEqual(documentMock.activeElement, radioM);
+
+  const shiftTabFromRadio = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabFromRadio, container, "*");
+  assert.strictEqual(
+    shiftTabFromRadio.prevented,
+    false,
+    "Shift+Tab from checked radio allows native move to close button"
+  );
+
+  // Case 2: unchecked group (or checked radio disabled) falls back to first enabled radio
+  const disabledChecked = makeControl("input", {
+    type: "radio",
+    name: "pdpStickyVariant",
+    checked: true,
+    disabled: true
+  });
+  const firstEnabled = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const secondEnabled = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const fallbackContainer = {
+    querySelectorAll: () => [closeBtn, disabledChecked, firstEnabled, secondEnabled]
+  };
+  documentMock.activeElement = closeBtn;
+  const shiftWrap = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftWrap, fallbackContainer, "*");
+  assert.strictEqual(shiftWrap.prevented, true);
+  assert.strictEqual(
+    documentMock.activeElement,
+    firstEnabled,
+    "falls back to first enabled radio when no enabled radio is checked"
+  );
+
+  // Case 3: all radios disabled -> keeps focus on close button without throwing or escaping
+  const disA = makeControl("input", { type: "radio", name: "pdpStickyVariant", disabled: true });
+  const disB = makeControl("input", { type: "radio", name: "pdpStickyVariant", disabled: true });
+  const allDisabledContainer = { querySelectorAll: () => [closeBtn, disA, disB] };
+  documentMock.activeElement = closeBtn;
+  const tabOnlyClose = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabOnlyClose, allDisabledContainer, "*");
+  assert.strictEqual(
+    tabOnlyClose.prevented,
+    true,
+    "Tab trapped on close button when radios disabled"
+  );
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+  const shiftTabOnlyClose = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabOnlyClose, allDisabledContainer, "*");
+  assert.strictEqual(
+    shiftTabOnlyClose.prevented,
+    true,
+    "Shift+Tab trapped on close button when radios disabled"
+  );
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+});
+
+test("setSiblingsInert with ancestorAware marks non-header body children and non-exempt header siblings inert and coordinates overlapping claims", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const allNodes = [];
+  const makeNode = (tagName, id = "") => {
+    const attrs = {};
+    const node = {
+      tagName,
+      id,
+      parentNode: null,
+      children: [],
+      get attributes() {
+        return Object.keys(attrs).map((name) => ({ name, value: attrs[name] }));
+      },
+      hasAttribute: (k) => k in attrs,
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      appendChild(child) {
+        child.parentNode = node;
+        node.children.push(child);
+        return child;
+      }
+    };
+    allNodes.push(node);
+    return node;
+  };
+
+  const body = makeNode("BODY");
+  const skipLink = body.appendChild(makeNode("A", "skip"));
+  const header = body.appendChild(makeNode("HEADER", "siteHeader"));
+  const nav = header.appendChild(makeNode("NAV", "mainNav"));
+  const brand = nav.appendChild(makeNode("A", "brand"));
+  const navLinks = nav.appendChild(makeNode("UL", "navLinks"));
+  const navCta = nav.appendChild(makeNode("DIV", "navCta"));
+  const wishToggle = navCta.appendChild(makeNode("BUTTON", "wishToggle"));
+  const searchBtn = navCta.appendChild(makeNode("BUTTON", "globalSearchTrigger"));
+  const cartToggle = navCta.appendChild(makeNode("BUTTON", "cartToggle"));
+  const themeToggle = navCta.appendChild(makeNode("BUTTON", "themeToggle"));
+  const navToggle = navCta.appendChild(makeNode("BUTTON", "navToggle"));
+  const main = body.appendChild(makeNode("MAIN", "mainContent"));
+  const footer = body.appendChild(makeNode("FOOTER", "siteFooter"));
+  const unmanagedInert = body.appendChild(makeNode("SECTION", "preInert"));
+  unmanagedInert.setAttribute("inert", "");
+  const scriptEl = body.appendChild(makeNode("SCRIPT", "appScript"));
+
+  const sandbox = {
+    window: {},
+    document: {
+      body,
+      querySelectorAll(sel) {
+        const m = /^\[([a-z0-9-]+)="1"\]$/i.exec(sel);
+        if (!m) return [];
+        return allNodes.filter((n) => n.getAttribute(m[1]) === "1");
+      }
+    }
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  api.setSiblingsInert(true, [navLinks, navToggle], "data-nav-inert", { ancestorAware: true });
+
+  [skipLink, main, footer, brand, wishToggle, searchBtn, cartToggle, themeToggle].forEach((el) => {
+    assert.strictEqual(el.hasAttribute("inert"), true, `${el.id} must be inert`);
+    assert.strictEqual(el.getAttribute("data-nav-inert"), "1", `${el.id} must have data-nav-inert`);
+  });
+  [header, nav, navLinks, navCta, navToggle, scriptEl].forEach((el) => {
+    assert.strictEqual(el.hasAttribute("inert"), false, `${el.id} must remain non-inert`);
+    assert.strictEqual(el.getAttribute("data-nav-inert"), null, `${el.id} has no data-nav-inert`);
+  });
+  assert.strictEqual(unmanagedInert.hasAttribute("inert"), true);
+  assert.strictEqual(unmanagedInert.getAttribute("data-nav-inert"), null);
+
+  // Overlapping modal claim (e.g. cart drawer) on main
+  api.setSiblingsInert(true, [], "data-yl-cart-inert");
+  assert.strictEqual(main.getAttribute("data-yl-cart-inert"), "1");
+  assert.strictEqual(main.getAttribute("data-nav-inert"), "1");
+
+  // Closing mobile nav releases data-nav-inert without stripping cart's inert
+  api.setSiblingsInert(false, [navLinks, navToggle], "data-nav-inert", { ancestorAware: true });
+  [skipLink, footer, brand, wishToggle, searchBtn, cartToggle, themeToggle].forEach((el) => {
+    assert.strictEqual(el.getAttribute("data-nav-inert"), null, `${el.id} drops data-nav-inert`);
+  });
+  [brand, wishToggle, searchBtn, cartToggle, themeToggle].forEach((el) => {
+    assert.strictEqual(el.hasAttribute("inert"), false, `${el.id} un-inerts on drawer close`);
+  });
+  assert.strictEqual(main.getAttribute("data-nav-inert"), null);
+  assert.strictEqual(main.getAttribute("data-yl-cart-inert"), "1");
+  assert.strictEqual(main.hasAttribute("inert"), true, "main stays inert while cart claim holds");
+  assert.strictEqual(unmanagedInert.hasAttribute("inert"), true, "unmanaged inert preserved");
+
+  // Releasing cart claim clears remaining inert on body children
+  api.setSiblingsInert(false, [], "data-yl-cart-inert");
+  assert.strictEqual(main.hasAttribute("inert"), false);
+  assert.strictEqual(skipLink.hasAttribute("inert"), false);
+  assert.strictEqual(footer.hasAttribute("inert"), false);
+});
+
+test("trapDialogTabFocus with extraStops cycles Tab and Shift+Tab strictly between drawer controls and external toggle", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const documentMock = { activeElement: null };
+  const makeControl = (id, opts = {}) => ({
+    id,
+    tagName: opts.tagName || "A",
+    disabled: !!opts.disabled,
+    hidden: !!opts.hidden,
+    tabIndex: typeof opts.tabIndex === "number" ? opts.tabIndex : 0,
+    hasAttribute: (k) => (k === "inert" ? !!opts.inert : false),
+    getAttribute: () => null,
+    closest: () => null,
+    focus() {
+      documentMock.activeElement = this;
+    }
+  });
+
+  const firstLink = makeControl("firstLink");
+  const middleLink = makeControl("middleLink");
+  const langSelect = makeControl("mobileLangSelect", { tagName: "SELECT" });
+  const navToggle = makeControl("navToggle", { tagName: "BUTTON" });
+  const inertBtn = makeControl("wishToggle", { tagName: "BUTTON", inert: true });
+  const container = {
+    querySelectorAll: () => [firstLink, middleLink, langSelect]
+  };
+
+  const sandbox = { window: {}, document: documentMock };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  const makeTabEvent = (shiftKey) => ({
+    key: "Tab",
+    shiftKey: !!shiftKey,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    }
+  });
+
+  // Forward Tab from last drawer control (#mobileLangSelect) -> navToggle
+  documentMock.activeElement = langSelect;
+  const e1 = makeTabEvent(false);
+  api.trapDialogTabFocus(e1, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e1.defaultPrevented, true, "Tab from last drawer item prevents default");
+  assert.strictEqual(documentMock.activeElement, navToggle, "Tab from last item moves to toggle");
+
+  // Forward Tab from navToggle -> wraps to firstLink
+  const e2 = makeTabEvent(false);
+  api.trapDialogTabFocus(e2, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e2.defaultPrevented, true, "Tab from toggle prevents default");
+  assert.strictEqual(documentMock.activeElement, firstLink, "Tab from toggle wraps to first link");
+
+  // Forward Tab from firstLink -> allows native Tab to middleLink
+  const e3 = makeTabEvent(false);
+  api.trapDialogTabFocus(e3, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e3.defaultPrevented, false, "Tab inside drawer uses native tab order");
+
+  // Backward Shift+Tab from firstLink -> navToggle
+  documentMock.activeElement = firstLink;
+  const e4 = makeTabEvent(true);
+  api.trapDialogTabFocus(e4, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e4.defaultPrevented, true, "Shift+Tab from first link prevents default");
+  assert.strictEqual(
+    documentMock.activeElement,
+    navToggle,
+    "Shift+Tab from first link moves to toggle"
+  );
+
+  // Backward Shift+Tab from navToggle -> langSelect
+  const e5 = makeTabEvent(true);
+  api.trapDialogTabFocus(e5, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e5.defaultPrevented, true, "Shift+Tab from toggle prevents default");
+  assert.strictEqual(
+    documentMock.activeElement,
+    langSelect,
+    "Shift+Tab from toggle moves to last drawer control"
+  );
+
+  // Backward Shift+Tab from langSelect -> allows native Shift+Tab to middleLink
+  const e6 = makeTabEvent(true);
+  api.trapDialogTabFocus(e6, container, "a, button, select", { extraStops: [navToggle, inertBtn] });
+  assert.strictEqual(e6.defaultPrevented, false, "Shift+Tab inside drawer uses native tab order");
+
+  // Focus outside recovers to firstLink on Tab and navToggle on Shift+Tab
+  documentMock.activeElement = inertBtn;
+  const e7 = makeTabEvent(false);
+  api.trapDialogTabFocus(e7, container, "a, button, select", { extraStops: [navToggle] });
+  assert.strictEqual(e7.defaultPrevented, true);
+  assert.strictEqual(documentMock.activeElement, firstLink);
+
+  documentMock.activeElement = inertBtn;
+  const e8 = makeTabEvent(true);
+  api.trapDialogTabFocus(e8, container, "a, button, select", { extraStops: [navToggle] });
+  assert.strictEqual(e8.defaultPrevented, true);
+  assert.strictEqual(documentMock.activeElement, navToggle);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

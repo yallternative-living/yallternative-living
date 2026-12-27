@@ -366,6 +366,15 @@
       ]
     },
     {
+      "key": "cart.err_express_payment_unconfirmed",
+      "text": "Payment could not be confirmed.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_payment_unconfirmed",
+        "Payment could not be confirmed."
+      ]
+    },
+    {
       "key": "cart.err_express_pickup_unsupported",
       "text": "Market pick-up orders use standard Checkout so we can pin the market location.",
       "source": "workers/checkout.js",
@@ -382,11 +391,29 @@
       ]
     },
     {
+      "key": "cart.err_express_shipping_failed",
+      "text": "Unable to update shipping. Please check your address and try again.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_shipping_failed",
+        "Unable to update shipping. Please check your address and try again."
+      ]
+    },
+    {
       "key": "cart.err_express_shipping_tax_address_required",
       "text": "A valid US shipping address with ZIP code is required to calculate sales tax.",
       "source": "workers/checkout.js",
       "verify": [
         "express_shipping_tax_address_required"
+      ]
+    },
+    {
+      "key": "cart.err_express_tax_updated",
+      "text": "Sales tax updated your order total. Please complete your order using standard Checkout.",
+      "source": "assets/js/express-checkout.js",
+      "verify": [
+        "cart.err_express_tax_updated",
+        "Sales tax updated your order total. Please complete your order using standard Checkout."
       ]
     },
     {
@@ -612,10 +639,10 @@
     },
     {
       "key": "cart.giftNoteLabel",
-      "text": "Gift note message",
+      "text": "Gift note (optional)",
       "source": "assets/js/cart.js",
       "verify": [
-        "Gift note message"
+        "Gift note (optional)"
       ]
     },
     {
@@ -1192,6 +1219,14 @@
         "3 is the most you can compare. Take one out first."
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.pickOneMore",
+      "text": "1 picked — pick 1 more to compare",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "1 picked — pick 1 more to compare"
+      ]
     },
     {
       "key": "compare.ingredients",
@@ -1847,11 +1882,11 @@
     {
       "key": "nav.selectLanguage",
       "text": "Select language",
-      "source": "assets/js/main.js",
+      "source": "assets/js/translator.js",
       "verify": [
-        "langSelect.setAttribute(\"aria-label\", \"Select language\")"
+        "nav.selectLanguage"
       ],
-      "note": "aria-label of the language select in the mobile drawer"
+      "note": "aria-label of the desktop language dropdown menu"
     },
     {
       "key": "orders.badEmail",
@@ -1985,6 +2020,33 @@
       "source": "assets/js/orders.js",
       "verify": [
         "orders.changeBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelBtn",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtn"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelBtnAria",
+      "text": "Cancel order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelDialogTitle",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelDialogTitle"
       ],
       "note": "orders self-service localization"
     },
@@ -2941,7 +3003,7 @@
     },
     {
       "key": "orders.pointsToGo",
-      "text": "{points} more and a {reward} code lands in your inbox on its own.",
+      "text": "{points} more points until your next {reward} reward.",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.pointsToGo"
@@ -3230,7 +3292,7 @@
     {
       "key": "pdp.ritualDefaultTitle",
       "text": "Botanical Pairing",
-      "source": "assets/js/main.js",
+      "source": "scripts/build-site-data.js",
       "verify": [
         "Botanical Pairing"
       ]
@@ -3299,6 +3361,15 @@
       "source": "assets/js/promo-banner.js",
       "verify": [
         "promo.bannerDismiss"
+      ]
+    },
+    {
+      "key": "promo.bannerDismissed",
+      "text": "Promo banner dismissed",
+      "source": "assets/js/promo-banner.js",
+      "verify": [
+        "promo.bannerDismissed",
+        "Promo banner dismissed"
       ]
     },
     {
@@ -3419,6 +3490,24 @@
       "verify": [
         "reviews.postedOnEtsy",
         "posted on Etsy"
+      ]
+    },
+    {
+      "key": "reviews.sendErrorFallback",
+      "text": "Could not send your review right now. Please email it directly to",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "reviews.sendErrorFallback",
+        "Could not send your review right now. Please email it directly to"
+      ]
+    },
+    {
+      "key": "reviews.unconnectedFallback",
+      "text": "Review submissions aren't connected yet, so this wasn't sent. Please email your review to",
+      "source": "assets/js/review-form.js",
+      "verify": [
+        "reviews.unconnectedFallback",
+        "Review submissions aren't connected yet, so this wasn't sent. Please email your review to"
       ]
     },
     {
@@ -3925,6 +4014,15 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "status.partialRefund",
+      "text": "Part of this order was refunded.",
+      "source": "assets/js/order-status.js",
+      "verify": [
+        "status.partialRefund",
+        "Part of this order was refunded."
+      ]
+    },
+    {
       "key": "status.pending",
       "text": "Payment pending",
       "source": "assets/js/order-status.js",
@@ -4184,6 +4282,46 @@
       "note": "nextStepsLede(): $0, market pick-up with venue card shown"
     },
     {
+      "key": "thankYou.ledeWorkshop",
+      "text": "Your workshop seat is reserved. Your receipt is on its way by email from Stripe, and we've emailed your venue address, directions, and calendar links too.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        ", and we've emailed your venue address, directions, and calendar links too."
+      ],
+      "note": "nextStepsLede(): paid, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopCovered",
+      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living with your venue address, directions, and calendar links.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        " with your venue address, directions, and calendar links."
+      ],
+      "note": "nextStepsLede(): $0, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetails",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below, and we've emailed a copy to your inbox.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "invite links are below, and we've emailed a copy to your inbox."
+      ],
+      "note": "nextStepsLede(): paid, workshop with venue card shown"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetailsCovered",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, workshop with venue card shown"
+    },
+    {
       "key": "thankYou.ledeShip",
       "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and we'll send tracking the moment it ships.",
       "source": "assets/js/thank-you.js",
@@ -4435,6 +4573,14 @@
       "source": "assets/js/shop-tools.js",
       "verify": [
         "tpl.boxSlot"
+      ]
+    },
+    {
+      "key": "tpl.boxSoldOut",
+      "text": "{product} is currently sold out and couldn’t be preselected. Pick from the in-stock items below.",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.boxSoldOut"
       ]
     },
     {
@@ -6245,6 +6391,424 @@
         "wish.viewCartCheckout",
         "View Cart & Checkout"
       ]
+    },
+    {
+      "key": "compare.allergenBeeswax",
+      "text": "Beeswax",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenBeeswax"
+      ]
+    },
+    {
+      "key": "compare.allergenFragrance",
+      "text": "Fragrance",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenFragrance"
+      ]
+    },
+    {
+      "key": "compare.allergenSls",
+      "text": "Sodium Lauryl Sulfate (SLS)",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSls"
+      ]
+    },
+    {
+      "key": "compare.allergenSoy",
+      "text": "Soy",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSoy"
+      ]
+    },
+    {
+      "key": "gift.cartMaxDeliverOn",
+      "text": "Max 365 days ahead (ET).",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartMaxDeliverOn",
+        "Max 365 days ahead (ET)."
+      ]
+    },
+    {
+      "key": "gift.cartPastDeliverOn",
+      "text": "Send date passed (ET). Pick a new date or Send now.",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartPastDeliverOn",
+        "Send date passed (ET). Pick a new date or Send now."
+      ]
+    },
+    {
+      "key": "gift.cartSendOnEt",
+      "text": "Send on (ET)",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartSendOnEt",
+        "Send on (ET)"
+      ]
+    },
+    {
+      "key": "tpl.pdpVolumeDeal",
+      "text": "Mix & match: buy {min}+ {item} for {price} each — applied automatically in your cart.",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.pdpVolumeDeal"
+      ]
+    },
+    {
+      "key": "orders.rewardExpiresToday",
+      "text": "Expires today",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresToday"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardExpiresOneDay",
+      "text": "Expires in 1 day",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresOneDay"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardExpiresDays",
+      "text": "Expires in {days} days",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresDays"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityOrder",
+      "text": "Order #{id}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityOrder"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityClaimed",
+      "text": "Reward claimed",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityClaimed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityRestored",
+      "text": "Points restored",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityRestored"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityRefunded",
+      "text": "Order refunded",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityRefunded"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityDisputed",
+      "text": "Order disputed",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityDisputed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityBirthday",
+      "text": "Birthday bonus",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityBirthday"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityEarned",
+      "text": "Points earned",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityEarned"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityUsed",
+      "text": "Points used",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityUsed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsRemainAfterRedeem",
+      "text": "{remaining} points remain after redeeming one {reward} reward.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsRemainAfterRedeem"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsReadyToRedeem",
+      "text": "Ready to redeem for one {reward} reward.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsReadyToRedeem"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemPointsBtn",
+      "text": "Redeem {threshold} points for {reward}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemPointsBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemSessionExpired",
+      "text": "Your orders session expired. Request a fresh link to redeem points.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemSessionExpired"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemingPoints",
+      "text": "Issuing your reward code…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemingPoints"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemFailed",
+      "text": "Could not redeem points right now.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemFailed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemSuccess",
+      "text": "Reward code {code} is ready below.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemSuccess"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.activeRewardsHeading",
+      "text": "Active reward codes",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.activeRewardsHeading"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardAmountOff",
+      "text": "{amount} off",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardAmountOff"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copyCodeBtn",
+      "text": "Copy code",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copyCodeBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copiedCodeBtn",
+      "text": "Copied",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copiedCodeBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copiedCodeNotice",
+      "text": "Copied {code} to clipboard.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copiedCodeNotice"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.applyToCartBtn",
+      "text": "Apply to cart",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.applyToCartBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardAppliedNotice",
+      "text": "Applied {code} to your cart.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardAppliedNotice"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsHistoryHeading",
+      "text": "Points history",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsHistoryHeading"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColDate",
+      "text": "Date",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColDate"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColActivity",
+      "text": "Activity",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColActivity"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColPoints",
+      "text": "Points",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColPoints"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyAuthRequired",
+      "text": "Open your orders link to redeem Alt-Points.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.loyaltyAuthRequired"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyRedeemFailed",
+      "text": "Could not redeem Alt-Points right now.",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "cart.loyaltyRedeemFailed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyRedeeming",
+      "text": "Issuing reward…",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "cart.loyaltyRedeeming"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "loyalty.viewHistory",
+      "text": "View history",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "loyalty.viewHistory"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRewardsTitle",
+      "text": "{name} Rewards",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRewardsTitle"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyAvailable",
+      "text": "{balance} {name} available",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyAvailable"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyApplyBtn",
+      "text": "Apply {reward} reward",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyApplyBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRedeemBtn",
+      "text": "Redeem {threshold} pts for {reward}",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRedeemBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRedeemAnother",
+      "text": "Redeem {threshold} pts for another {reward}",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRedeemAnother"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyPointsToGo",
+      "text": "{points} more pts for {reward} off.",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyPointsToGo"
+      ],
+      "note": "loyalty vault 2026-12-26"
     }
   ]
 }
