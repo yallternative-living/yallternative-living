@@ -1122,31 +1122,53 @@ async function run() {
       throw new Error(`+5 stepper API call mismatch: ${JSON.stringify(apiLog.inventorySetCalls)}`);
     }
 
-    // Print Market Prep sheet populates #packing-slip-sheet safely AND cleans up on afterprint
-    const printResult = await page.evaluate(() => {
+    // Print Market Prep sheet stays populated past 2s during a non-blocking mobile print
+    // session, handles back-to-back clicks cleanly, and cleans up on afterprint
+    const printResult = await page.evaluate(async () => {
       let printed = 0;
       let htmlDuringPrint = "";
       const origPrint = window.print;
-      window.print = () => {
-        printed += 1;
+      try {
+        window.print = () => {
+          printed += 1;
+          const sheet = document.getElementById("packing-slip-sheet");
+          htmlDuringPrint = sheet ? sheet.innerHTML : "";
+        };
+        document.getElementById("inventory-print-prep").click();
+        await new Promise((r) => setTimeout(r, 2100));
         const sheet = document.getElementById("packing-slip-sheet");
-        htmlDuringPrint = sheet ? sheet.innerHTML : "";
-      };
-      document.getElementById("inventory-print-prep").click();
-      window.dispatchEvent(new window.Event("afterprint"));
-      window.print = origPrint;
-      const sheet = document.getElementById("packing-slip-sheet");
-      return {
-        printed,
-        htmlDuringPrint,
-        cleanedHidden: Boolean(sheet && sheet.hidden),
-        cleanedEmpty: Boolean(sheet && sheet.innerHTML === "")
-      };
+        const hiddenAfterDelay = Boolean(sheet && sheet.hidden);
+        const htmlAfterDelay = sheet ? sheet.innerHTML : "";
+
+        // Back-to-back print click before afterprint should detach prior listeners cleanly
+        document.getElementById("inventory-print-prep").click();
+        const hiddenAfterSecondClick = Boolean(sheet && sheet.hidden);
+        const htmlAfterSecondClick = sheet ? sheet.innerHTML : "";
+
+        window.dispatchEvent(new window.Event("afterprint"));
+        return {
+          printed,
+          htmlDuringPrint,
+          hiddenAfterDelay,
+          htmlAfterDelay,
+          hiddenAfterSecondClick,
+          htmlAfterSecondClick,
+          cleanedHidden: Boolean(sheet && sheet.hidden),
+          cleanedEmpty: Boolean(sheet && sheet.innerHTML === "")
+        };
+      } finally {
+        window.print = origPrint;
+      }
     });
     if (
-      printResult.printed !== 1 ||
+      printResult.printed !== 2 ||
       !printResult.htmlDuringPrint.includes("Market-Day Prep") ||
       !printResult.htmlDuringPrint.includes("Sleep Salve") ||
+      printResult.hiddenAfterDelay ||
+      !printResult.htmlAfterDelay.includes("Market-Day Prep") ||
+      !printResult.htmlAfterDelay.includes("Sleep Salve") ||
+      printResult.hiddenAfterSecondClick ||
+      !printResult.htmlAfterSecondClick.includes("Market-Day Prep") ||
       !printResult.cleanedHidden ||
       !printResult.cleanedEmpty
     ) {
