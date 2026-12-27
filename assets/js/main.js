@@ -15140,11 +15140,12 @@
        reserve was a fixed 72px, so on narrow phones the bar sat over the last
        footer line for good. Measure it instead. */
     function syncStickyReserve() {
-      var h = stickyBar.offsetHeight || 0;
-      /* At >=768px the bar is display:none, so its height is 0 -- and the
-         reserve measured on a phone stayed on the body after a rotate or a
-         window resize, leaving ~100px of dead space under every PDP footer.
-         Zero height means no bar, so no reserve. */
+      var isVisible = stickyBar.classList.contains("is-visible");
+      var h = isVisible ? stickyBar.offsetHeight || 0 : 0;
+      /* At >=768px the bar is display:none (offsetHeight === 0), and while the
+         bar is hidden (initial load or primary CTA in view) no reserve is
+         needed; clear inline bottom padding and --pdp-sticky-h so nothing
+         leaves stale dead space under the PDP footer. */
       if (!h) {
         document.body.style.paddingBottom = "";
         document.documentElement.style.removeProperty("--pdp-sticky-h");
@@ -15157,20 +15158,13 @@
       document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
     }
 
-    /* The bar is on screen whenever the page's own buy button is not: below
-       the fold as well as above it. It used to wait until the shopper had
-       scrolled PAST the buy box (`boundingClientRect.top < 0`), and the buy
-       box starts below the first screen on every phone, so from the first
-       paint down to the button there was no way to add the thing on screen
-       at all (first .is-visible at scrollY 1550 on frankincense-salve;
-       rendered audit 2026-12-11).
-
-       What is watched is the button, not the .pdp-actions row around it: a
-       sliver of that row (the wishlist heart, say) can be in view while the
-       button itself is not. "On screen" means at least 60% of the button,
-       measured below the sticky header that would otherwise count a button
-       hidden behind it as visible. One state for the two never to double up:
-       the real button showing means no bar, anything else means the bar. */
+    /* Show the sticky bar on mobile only after the shopper scrolls past the
+       primary buy button (or #giftCardConfigurator on the gift card PDP) above
+       the sticky header. Keeping it hidden on initial load avoids clipping
+       above-the-fold variant pills and prevents bottom chrome stacking before
+       scrolling. What is watched is the button itself, not the .pdp-actions
+       row around it: "on screen" means at least 60% of the button is visible
+       below the sticky header, so the bar and real button never double up. */
     var stickyAddLink = stickyBar.querySelector(".pdp-sticky-add-btn");
     var isGiftCardAnchor =
       !!stickyAddLink &&
@@ -15224,6 +15218,7 @@
         setStickySheetOpen(false, false);
         stickyBar.classList.remove("is-visible");
         stickyBar.setAttribute("aria-hidden", "true");
+        syncStickyReserve();
       }
     }
 
@@ -15252,7 +15247,10 @@
             var ctaOnScreen = useConfiguratorThreshold
               ? entry.isIntersecting
               : entry.isIntersecting && entry.intersectionRatio >= 0.6;
-            setStickyVisible(isMobile && !ctaOnScreen);
+            var scrolledPastCta = Boolean(
+              entry.boundingClientRect && entry.boundingClientRect.top < headerBottom
+            );
+            setStickyVisible(isMobile && !ctaOnScreen && scrolledPastCta);
           });
           if (replaced) {
             primaryCta = findPrimaryCta();
@@ -15268,6 +15266,37 @@
       ctaObserver.observe(primaryCta);
     }
     watchHeaderBottom(observePrimaryCta);
+
+    /* IntersectionObserver does not fire when a fast scroll or anchor jump
+       moves primaryCta from below the fold directly above the viewport (0 -> 0)
+       or back to top; a rAF-throttled passive scroll check covers those jumps. */
+    var stickyScrollRaf = 0;
+    function syncStickyFromPosition() {
+      stickyScrollRaf = 0;
+      if (!primaryCta || !primaryCta.isConnected) return;
+      if (typeof primaryCta.getBoundingClientRect !== "function") return;
+      var rect = primaryCta.getBoundingClientRect();
+      var vh = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
+      var hb = observedHeaderBottom >= 0 ? observedHeaderBottom : hdrBottom >= 0 ? hdrBottom : 0;
+      var seen = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, hb));
+      var ratio = rect.height > 0 ? seen / rect.height : 0;
+      var isIntersecting = seen > 0;
+      var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
+      var useCfg = isGiftCardAnchor && primaryCta.id === "giftCardConfigurator";
+      var ctaOnScreen = useCfg ? isIntersecting : isIntersecting && ratio >= 0.6;
+      setStickyVisible(isMobile && !ctaOnScreen && rect.top < hb);
+    }
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (stickyScrollRaf) return;
+        stickyScrollRaf =
+          typeof window.requestAnimationFrame === "function"
+            ? window.requestAnimationFrame(syncStickyFromPosition)
+            : setTimeout(syncStickyFromPosition, 16);
+      },
+      { passive: true }
+    );
     /* Selling out swaps the page's button. If the old one was off screen the
        observer had nothing more to report, and the bar stayed up over the new
        one: two "Sold Out" at once (live audit 2026-12-11). */
@@ -15412,9 +15441,9 @@
     window.Tawk_API.customStyle = Object.assign({}, prevStyle, {
       visibility: Object.assign({}, prevVis, {
         desktop: { position: "br", xOffset: 20, yOffset: 20 },
-        /* Clear of the bar, which is on screen from the first paint now and
-           is taller than its usual 61px where it wraps or the phone reports a
-           bottom safe-area inset. */
+        /* Clear of the bar once it activates after scrolling past the primary
+           buy button (the bar stays rendered with visibility:hidden on mobile,
+           so offsetHeight reflects wrapped layouts or safe-area insets). */
         mobile: {
           position: "br",
           xOffset: 14,
