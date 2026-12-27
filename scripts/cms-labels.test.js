@@ -1316,6 +1316,19 @@ assert(
 );
 const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
 assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+assert(
+  mobileMediaMatch[1].includes(
+    "bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+  ) && mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
+  "admin/admin.css @media (max-width: 768px) must keep narrow-viewport bottom-bar positioning and collection-list hiding"
+);
+const overlayTouchMediaMatch = adminCss.match(
+  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  overlayTouchMediaMatch,
+  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) overlay touch rules"
+);
 for (const mobileSelector of [
   ".fulfillment-link",
   ".admin-help-link",
@@ -1324,10 +1337,10 @@ for (const mobileSelector of [
   ".cms-error-card__dismiss"
 ]) {
   assert(
-    mobileMediaMatch[1].includes(mobileSelector) &&
-      mobileMediaMatch[1].includes("min-width: 44px") &&
-      mobileMediaMatch[1].includes("min-height: 44px"),
-    `admin/admin.css @media (max-width: 768px) must enforce 44x44px touch targets including ${mobileSelector}`
+    overlayTouchMediaMatch[1].includes(mobileSelector) &&
+      overlayTouchMediaMatch[1].includes("min-width: 44px") &&
+      overlayTouchMediaMatch[1].includes("min-height: 44px"),
+    `admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
   );
 }
 assert(
@@ -7786,13 +7799,13 @@ assert(
         adminCss.includes(
           "padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
         ) &&
-        mobileMediaMatch[1].includes(
+        overlayTouchMediaMatch[1].includes(
           'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
         ) &&
-        mobileMediaMatch[1].includes(
+        overlayTouchMediaMatch[1].includes(
           "padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
         ),
-      "admin/admin.css must reserve 64px desktop and 76px mobile bottom scroll padding on .app-shell .content in editor view"
+      "admin/admin.css must reserve 64px desktop and 76px touch/mobile bottom scroll padding on .app-shell .content in editor view"
     );
     assert(
       /#cms-claims-banner\s+\.cms-error-card__dismiss\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s.test(
