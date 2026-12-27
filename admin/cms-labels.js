@@ -3552,7 +3552,9 @@
   var PENDING_SINGLETON_FILES = {
     storeConfig: "assets/data/catalog-config.json",
     reviews: "assets/data/site-reviews.json",
-    content: "assets/data/content.json"
+    content: "assets/data/content.json",
+    quiz: "assets/data/quiz.json",
+    socialFeed: "assets/data/social-feed.json"
   };
 
   function createEmptyValidationOverlay() {
@@ -3563,7 +3565,9 @@
       deletedJournalIds: {},
       storeConfig: null,
       reviews: null,
-      content: null
+      content: null,
+      quiz: null,
+      socialFeed: null
     };
   }
 
@@ -3678,7 +3682,12 @@
       if (!parsed.id && target.slug) {
         parsed = Object.assign({}, parsed, { id: target.slug });
       }
-    } else if (target && target.kind !== "reviews" && Array.isArray(parsed)) {
+    } else if (
+      target &&
+      target.kind !== "reviews" &&
+      target.kind !== "socialFeed" &&
+      Array.isArray(parsed)
+    ) {
       return null;
     }
     return parsed;
@@ -3913,13 +3922,24 @@
     var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
     var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
     var mergedContentJson = session.content || pending.content || live.contentJson;
+    var mergedQuizJson =
+      session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
+    var mergedSocialFeedJson =
+      session.socialFeed || pending.socialFeed || (liveExtra ? liveExtra.socialFeedJson : null);
     var mergedExtraPayloads = liveExtra
       ? Object.assign({}, liveExtra, {
+          quizJson: mergedQuizJson,
+          socialFeedJson: mergedSocialFeedJson,
           draftProductRefsJson: { drafts: mergedDrafts },
           journalRefsJson: { posts: finalJournalPosts }
         })
-      : mergedDrafts.length > 0 || finalJournalPosts.length > 0
+      : mergedDrafts.length > 0 ||
+          finalJournalPosts.length > 0 ||
+          mergedQuizJson ||
+          mergedSocialFeedJson
         ? {
+            quizJson: mergedQuizJson,
+            socialFeedJson: mergedSocialFeedJson,
             draftProductRefsJson: { drafts: mergedDrafts },
             journalRefsJson: { posts: finalJournalPosts }
           }
@@ -3945,6 +3965,7 @@
       return false;
     }
     var categories = Array.isArray(ctx.categories) ? ctx.categories : [];
+    var concerns = Array.isArray(ctx.concerns) ? ctx.concerns : [];
     var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
     var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
     var products = Array.isArray(ctx.products) ? ctx.products : [];
@@ -3955,6 +3976,7 @@
       ctx.liveDataUnavailable &&
       !products.length &&
       !categories.length &&
+      !concerns.length &&
       !sales.length &&
       !bundles.length &&
       !volumePricing.length &&
@@ -3964,6 +3986,7 @@
     }
     var payload = {
       categories: categories,
+      concerns: concerns,
       sales: sales,
       bundles: bundles,
       products: products
@@ -4052,6 +4075,8 @@
           if (entry.kind === "storeConfig") nextOverlay.storeConfig = entry.data;
           else if (entry.kind === "reviews") nextOverlay.reviews = entry.data;
           else if (entry.kind === "content") nextOverlay.content = entry.data;
+          else if (entry.kind === "quiz") nextOverlay.quiz = entry.data;
+          else if (entry.kind === "socialFeed") nextOverlay.socialFeed = entry.data;
         }
       }
       var cachedKeys = Object.keys(pendingBranchPayloadCache);
@@ -4134,6 +4159,10 @@
       sessionValidationOverlay.reviews = plainData;
     } else if (target === "content") {
       sessionValidationOverlay.content = plainData;
+    } else if (target === "quiz") {
+      sessionValidationOverlay.quiz = plainData;
+    } else if (target === "socialFeed") {
+      sessionValidationOverlay.socialFeed = plainData;
     } else {
       return;
     }
@@ -4221,6 +4250,16 @@
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
+    var rawFreeGift =
+      configJson && configJson.shop && configJson.shop.freeGift !== undefined
+        ? configJson.shop.freeGift
+        : productsJson && productsJson.shop && productsJson.shop.freeGift !== undefined
+          ? productsJson.shop.freeGift
+          : null;
+    var freeGift =
+      rawFreeGift && typeof rawFreeGift === "object" && !Array.isArray(rawFreeGift)
+        ? rawFreeGift
+        : null;
     var rawThreshold =
       configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
         ? configJson.shop.freeShippingThreshold
@@ -4280,6 +4319,7 @@
       site: site,
       categoriesById: categoriesById,
       categoryIds: categoryIds,
+      concerns: concerns,
       concernsById: concernsById,
       productOrder: productOrder,
       siteReviews: siteReviews,
@@ -4288,6 +4328,7 @@
       journalPosts: journalPosts,
       socialFeedPosts: socialFeedPosts,
       etsyListingIds: null,
+      freeGift: freeGift,
       freeShippingThreshold: freeShippingThreshold,
       announcementText: announcementText,
       liveDataUnavailable: Boolean(offline)

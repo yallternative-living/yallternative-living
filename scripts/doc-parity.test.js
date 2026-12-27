@@ -1837,6 +1837,80 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
         doc.replace(/the live Quiz preview shows a `Weight` chip/i, "the editor saves it"),
       expectedSource: "admin/preview-templates.js",
       expectedToken: "Weight"
+    },
+    {
+      name: "reintroduced stale Vibe group heading in phone filter bar table",
+      mutate: (doc) => doc.replace("**Vibe filter label**", "**Vibe group heading**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Vibe group heading"
+    },
+    {
+      name: "missing Price filter label in phone filter bar table",
+      mutate: (doc) => doc.replace("**Price filter label**", "**Removed price label**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Price filter label"
+    },
+    {
+      name: "reintroduced stale The two customer-email settings heading",
+      mutate: (doc) =>
+        doc.replace(
+          "#### Customer email settings, automated email wording, and shipping cutoff controls",
+          "#### The two customer-email settings"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Customer email settings"
+    },
+    {
+      name: "missing customer email setting (workshop reminders)",
+      mutate: (doc) =>
+        doc.replace(
+          "**Emails to customers · Remind attendees before a workshop**",
+          "**Removed workshop reminder**"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableWorkshopReminders"
+    },
+    {
+      name: "missing Automated Email Messages field (Order confirmation email)",
+      mutate: (doc) =>
+        doc.replace("**Order confirmation email**", "**Removed confirmation email**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "orderConfirmationIntro"
+    },
+    {
+      name: "exposed hidden operational key lowStockThreshold under site.automations",
+      mutate: (doc) =>
+        doc.replace(
+          "The tracking email itself has no switch:",
+          "The lowStockThreshold key and tracking email itself have no switch:"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "lowStockThreshold"
+    },
+    {
+      name: "missing shipping cutoff control (Cutoff hour)",
+      mutate: (doc) =>
+        doc.replace("**Cutoff hour (0–23, Eastern Time)**", "**Removed cutoff hour**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "cutoffHour"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Price (USD)",
+      mutate: (doc) => doc.replace("Find the **Price** field", "Find the **Price (USD)** field"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Price (USD)"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Discounted unit price ($)",
+      mutate: (doc) => doc.replace("**Discounted unit price**:", "**Discounted unit price ($)**:"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Discounted unit price ($)"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Sale price ($)",
+      mutate: (doc) => doc.replace("Enter the **Sale price**", "Enter the **Sale price ($)**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Sale price ($)"
     }
   ];
 
@@ -1893,6 +1967,42 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (src) => src.replace(/opt\.scoreWeight/g, "opt.removedWeight"),
       expectedSource: "admin/preview-templates.js",
       expectedToken: "opt.scoreWeight"
+    },
+    {
+      name: "removed filterUi object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: filterUi", "- name: removedFilterUi"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "filterUi"
+    },
+    {
+      name: "removed enableReplenishmentEmails from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace("name: enableReplenishmentEmails", "name: removedReplenishmentEmails"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableReplenishmentEmails"
+    },
+    {
+      name: "removed automations object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: automations", "- name: removedAutomations"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "automations"
+    },
+    {
+      name: "removed dispatch object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: dispatch", "- name: removedDispatch"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "dispatch"
+    },
+    {
+      name: "removed squareSkus field from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: squareSkus", "- name: removedSquareSkus"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "squareSkus"
     }
   ];
 
@@ -2076,8 +2186,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
     {
       name: "reintroduced hidden key `mpn` in docs/EDITING-GUIDE.md",
       file: "docs/EDITING-GUIDE.md",
-      mutate: (src) =>
-        src.replace("Find the **Price (USD)** field", "Find the **Price (USD)** and mpn fields"),
+      mutate: (src) => src.replace("Find the **Price** field", "Find the **Price** and mpn fields"),
       expectedToken: "mpn"
     },
     {

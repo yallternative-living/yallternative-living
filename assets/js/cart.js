@@ -3287,7 +3287,7 @@
             )
           : "") +
         '<label class="yl-gift-note-lbl" for="yl-cart-giftmessage-input">Gift note (optional)</label>' +
-        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2">' +
+        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)…" maxlength="500" rows="2">' +
         escapeHtml(state.giftMessage || "") +
         "</textarea></div></div>";
     }

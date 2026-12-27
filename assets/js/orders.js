@@ -3897,7 +3897,7 @@
               { days: ageDays },
               "Heads up: this order was placed " +
                 ageDays +
-                " days ago. If it arrived more than 7 days ago, include delivery details in your notes or use Need help?."
+                ' days ago. If it arrived more than 7 days ago, include delivery details in your notes or use "Need help?".'
             )
           )
         );

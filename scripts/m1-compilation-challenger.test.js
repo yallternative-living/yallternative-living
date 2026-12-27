@@ -202,7 +202,7 @@ runTest("validateQuizData passes when recommendedProductIds contains valid produ
     questions: [
       {
         id: "q-vibe",
-        options: [{ value: "calm", recommendedProductIds: ["sleep-salve"] }]
+        options: [{ value: "calm", recommendedProductIds: ["sleep-salve"], scoreWeight: 5 }]
       }
     ]
   };
@@ -217,7 +217,9 @@ runTest("validateQuizData passes when recommendedProductIds contains valid bundl
     questions: [
       {
         id: "q-vibe",
-        options: [{ value: "calm-bundle", recommendedProductIds: ["bundle-sleep-kit"] }]
+        options: [
+          { value: "calm-bundle", recommendedProductIds: ["bundle-sleep-kit"], scoreWeight: 5 }
+        ]
       }
     ]
   };
@@ -235,7 +237,8 @@ runTest("validateQuizData passes with mixed product and bundle IDs", () => {
         options: [
           {
             value: "calm-mix",
-            recommendedProductIds: ["sleep-salve", "bundle-sleep-kit", "lavender-soak"]
+            recommendedProductIds: ["sleep-salve", "bundle-sleep-kit", "lavender-soak"],
+            scoreWeight: 5
           }
         ]
       }
@@ -254,7 +257,7 @@ runTest(
       questions: [
         {
           id: "q-vibe",
-          options: [{ value: "ghost", recommendedProductIds: ["phantom-potion"] }]
+          options: [{ value: "ghost", recommendedProductIds: ["phantom-potion"], scoreWeight: 5 }]
         }
       ]
     };
@@ -276,7 +279,7 @@ runTest("validateQuizData passes when categories contains valid category ID", ()
     questions: [
       {
         id: "q-vibe",
-        options: [{ value: "salve-lover", categories: ["salves", "soaks"] }]
+        options: [{ value: "salve-lover", categories: ["salves", "soaks"], scoreWeight: 5 }]
       }
     ]
   };
@@ -291,7 +294,7 @@ runTest("validateQuizData throws when categories contains non-existent category 
     questions: [
       {
         id: "q-vibe",
-        options: [{ value: "ghost-cat", categories: ["unknown-category-id"] }]
+        options: [{ value: "ghost-cat", categories: ["unknown-category-id"], scoreWeight: 5 }]
       }
     ]
   };
@@ -313,7 +316,7 @@ runTest(
       questions: [
         {
           id: "q-vibe",
-          options: [{ value: "opt", categories: ["any-cat"] }]
+          options: [{ value: "opt", categories: ["any-cat"], scoreWeight: 5 }]
         }
       ]
     };
@@ -336,7 +339,7 @@ runTest(
       questions: [
         {
           // omitted id
-          options: [{ recommendedProductIds: ["missing-item-id"] }] // omitted value
+          options: [{ recommendedProductIds: ["missing-item-id"], scoreWeight: 5 }] // omitted value
         }
       ]
     };
@@ -363,7 +366,8 @@ runTest(
             {
               value: "opt1",
               recommendedProductIds: "sleep-salve", // string instead of array
-              categories: null // null instead of array
+              categories: null, // null instead of array
+              scoreWeight: 5
             }
           ]
         }

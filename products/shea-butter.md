@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/shea-butter.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.
+Whipped thick with raw African shea and a lavender-forward blend. Massage into damp skin after your shower and let it soften rough heels and winter-dry patches overnight—a night ritual, not just a lotion.
 
 ## Options (Size)
 

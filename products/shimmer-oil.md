@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/shimmer-oil.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.
+Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend—one of three scents. Lightweight, fast-absorbing, and built for festivals, Pride, and shining harder than everyone in the room.
 
 ## Options (Scent)
 

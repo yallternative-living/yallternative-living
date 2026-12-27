@@ -5,7 +5,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/yallternative-gift-card.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-The perfect gift for the black sheep & bold hearts. Choose any amount from $10 to $500. No expiration date, delivered straight to their inbox.
+For the black sheep & bold hearts. Choose any amount from $10 to $500—emailed straight to their inbox, never expires.
 
 ## Options (Amount)
 

@@ -25,7 +25,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/frankincense-salve-alt3.jpg"
         }
       ],
-      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
+      "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in Landrum, SC.",
       "rating": {
         "value": 5,
         "count": 6
@@ -75,7 +75,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months."
+        "storage": "Store cool, dry, and out of direct sun or heat. Shelf life: 6–12 months."
       },
       "keywords": [
         "dry skin",
@@ -160,7 +160,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months."
+        "storage": "Keep sealed tight in a cool, dry place. Shelf life: 12 months."
       },
       "keywords": [
         "post-hike",
@@ -227,7 +227,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "storage": "Machine wash cold with like colors. Tumble dry low or hang dry for longevity."
+        "storage": "Machine wash cold with like colors. Tumble dry low or hang dry."
       },
       "sizeChart": {
         "fitNote": "Soft triblend racerback with a gently contoured drape. 1X offers more chest and hem ease than a standard XL (about one full size up from L) — size up for a looser fit.",
@@ -322,7 +322,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "storage": "Machine wash cold inside-out. Tumble dry low. Do not iron directly over screen-printed artwork."
+        "storage": "Machine wash cold, inside-out. Tumble dry low. Don't iron over the print."
       },
       "sizeChart": {
         "fitNote": "Unisex relaxed fit on soft 100% ring-spun cotton — true to size, or size up for an oversized look.",
@@ -411,7 +411,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 0
       },
       "usageGuide": {
-        "storage": "Store in a cool, dry spot away from direct heat. Shelf life is 12 months."
+        "storage": "Store cool and dry, away from heat. Shelf life: 12 months."
       },
       "keywords": [
         "unscented",
@@ -476,7 +476,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Store in a cool, dry place away from direct heat. Shelf life is 6–12 months."
+        "storage": "Store cool and dry, away from heat. Shelf life: 6–12 months."
       },
       "keywords": [
         "sleep",
@@ -536,7 +536,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "storage": "Store in a cool, dry place. Keep lid tightly sealed. Shelf life is 6–12 months."
+        "storage": "Store cool and dry with the lid sealed tight. Shelf life: 6–12 months."
       },
       "keywords": [
         "beard",
@@ -570,7 +570,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/cream-deodorant-alt1.jpg"
         }
       ],
-      "blurb": "A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.",
+      "blurb": "A rich, aluminum-free cream deodorant that melts on contact and dries smooth—no grease, no stickiness. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.",
       "ingredients": [
         "Shea Butter",
         "Mango Butter",
@@ -604,7 +604,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Keep the jar in a cool spot; the butters soften in summer heat and firm back up when cool. Shelf life is 12 months."
+        "storage": "Keep cool; the butters soften in summer heat and firm back up when chilled. Shelf life: 12 months."
       },
       "keywords": [
         "deodorant",
@@ -641,7 +641,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/shimmer-oil-alt3.jpg"
         }
       ],
-      "blurb": "Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.",
+      "blurb": "Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend—one of three scents. Lightweight, fast-absorbing, and built for festivals, Pride, and shining harder than everyone in the room.",
       "ingredients": [
         "Fractionated Coconut Oil",
         "Sweet Almond Oil",
@@ -693,7 +693,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Store upright at room temperature away from direct sunlight. Shelf life is 12 months."
+        "storage": "Store upright at room temperature, out of direct sun. Shelf life: 12 months."
       },
       "keywords": [
         "glow",
@@ -729,7 +729,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/shea-butter-alt2.jpg"
         }
       ],
-      "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
+      "blurb": "Whipped thick with raw African shea and a lavender-forward blend. Massage into damp skin after your shower and let it soften rough heels and winter-dry patches overnight—a night ritual, not just a lotion.",
       "rating": {
         "value": 4.5,
         "count": 2
@@ -776,7 +776,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Store at room temperature (below 80°F/27°C) to prevent melting. Shelf life is 6–12 months."
+        "storage": "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months."
       },
       "keywords": [
         "dry skin",
@@ -814,7 +814,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/hand-scrub-alt3.jpg"
         }
       ],
-      "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
+      "blurb": "Our 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.",
       "rating": {
         "value": 5,
         "count": 2
@@ -854,7 +854,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "storage": "Keep lid closed between uses to keep water out. Shelf life is 6–12 months."
+        "storage": "Keep the lid closed to keep water out. Shelf life: 6–12 months."
       },
       "keywords": [
         "hand scrub",
@@ -932,7 +932,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Keep pouch tightly sealed in a dry environment to prevent clumping. Shelf life is 12 months."
+        "storage": "Keep pouch sealed tight and dry to prevent clumping. Shelf life: 12 months."
       },
       "keywords": [
         "bath soak",
@@ -1072,7 +1072,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "storage": "Store in a cool spot out of direct car heat and direct sun. Shelf life is 12 months."
+        "storage": "Store cool, out of direct sun and car heat. Shelf life: 12 months."
       },
       "keywords": [
         "bug spray",
@@ -1133,7 +1133,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Keep jar sealed tightly and avoid introducing standing water into jar. Shelf life is 6–12 months."
+        "storage": "Keep tightly sealed and water-free. Shelf life: 6–12 months."
       },
       "keywords": [
         "sugar scrub",
@@ -1194,7 +1194,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Keep in a cool, dark place away from heat vents or direct sun. Shelf life is 6–12 months."
+        "storage": "Store cool and dark, away from heat vents or sun. Shelf life: 6–12 months."
       },
       "keywords": [
         "body butter",
@@ -1219,7 +1219,7 @@ window.YL_PRODUCTS = {
       "category": "ritual",
       "price": 14,
       "image": "assets/img/placeholder-coming-soon-1200.png",
-      "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.",
+      "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a guest who overstayed, or a Monday that won't quit. Inspired by Appalachian folk tradition—no smoke, no residue, no landlord complaints. Amber glass, blended in Landrum, SC.",
       "ingredients": [
         "Distilled Water",
         "Witch Hazel",
@@ -1227,7 +1227,7 @@ window.YL_PRODUCTS = {
         "Vegetable Glycerin",
         "Preservative"
       ],
-      "ingredientsNote": "Shake gently before each use. Mist doorways, corners, or yourself: anywhere the energy feels stuck. Keep pets out of the room while you spray and off misted surfaces or fabric until it is fully dry. Not one for a house with cats.",
+      "ingredientsNote": "Shake gently before use. Mist doorways, corners, or yourself—anywhere the energy feels stuck. Keep pets out of the room while spraying and off misted surfaces until dry. Skip if you live with cats.",
       "scent": "Fresh & Clean",
       "variants": {
         "name": "Size",
@@ -1259,7 +1259,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 2
       },
       "usageGuide": {
-        "storage": "Store upright in a cool, shaded area. Shelf life is 12 months."
+        "storage": "Store upright, cool, and shaded. Shelf life: 12 months."
       },
       "keywords": [
         "cleansing spray",
@@ -1285,7 +1285,7 @@ window.YL_PRODUCTS = {
       "category": "ritual",
       "price": 12,
       "image": "assets/img/placeholder-coming-soon-1200.png",
-      "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.",
+      "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Steep five minutes in a warm bath, then soak until the day stops mattering. Less mess than loose herbs, and each bag lasts 2–3 soaks before you compost it.",
       "ingredients": [
         "Dried Lavender Buds",
         "Chamomile Flowers",
@@ -1328,7 +1328,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 2
       },
       "usageGuide": {
-        "storage": "Keep unused tea bags in a dry, airtight jar or pouch. Shelf life is 12 months. Compost spent botanicals after 2–3 uses."
+        "storage": "Keep unused bags dry and airtight. Shelf life: 12 months. Compost spent bags after 2–3 uses."
       },
       "keywords": [
         "bath tea",
@@ -1381,7 +1381,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "storage": "Store at room temperature out of direct sunlight. Shelf life is 12 months."
+        "storage": "Store at room temperature, out of direct sun. Shelf life: 12 months."
       },
       "keywords": [
         "porch sweep",
@@ -1406,7 +1406,7 @@ window.YL_PRODUCTS = {
       "category": "potions",
       "price": 8,
       "image": "assets/img/not-today-satan-spell-bottle.jpg",
-      "blurb": "Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—\"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
+      "blurb": "Protection, banishing, boundaries—telling unwanted energy to kindly f*ck off. A corked, wax-sealed mini intention bottle with both keyring and necklace cord: \"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\"",
       "ingredients": [
         "Black Lava Salt",
         "Red Lava Salt",
@@ -1449,7 +1449,7 @@ window.YL_PRODUCTS = {
       "category": "potions",
       "price": 8,
       "image": "assets/img/hot-unbothered-spell-bottle.jpg",
-      "blurb": "Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—\"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
+      "blurb": "Attraction, sensuality, lust. A corked, wax-sealed mini intention bottle with both keyring and necklace cord—\"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.\"",
       "ingredients": [
         "Red Lava Salt",
         "Jasmine",
@@ -1492,7 +1492,7 @@ window.YL_PRODUCTS = {
     {
       "id": "yallternative-gift-card",
       "name": "Digital Gift Card",
-      "description": "The perfect gift for the black sheep & bold hearts. Choose any amount from $10 to $500. No expiration date, delivered straight to their inbox.",
+      "description": "For the black sheep & bold hearts. Choose any amount from $10 to $500—emailed straight to their inbox, never expires.",
       "featured": true,
       "category": "gift-cards",
       "price": 10,
@@ -1574,7 +1574,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 40,
-      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep re-ordering, the bourbon-vanilla scrub that gets your hands actually clean, and the bug spray nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
+      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the bug spray nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1590,7 +1590,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 23,
-      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever they were working on. Both in the same bourbon, vanilla and cedarwood, so it reads as one gift, not two things from two different aisles.",
+      "blurb": "Scent-matched on purpose. The beard salve softens the scruff; the hand scrub takes the grease off whatever they were working on. Both in bourbon, vanilla, and cedarwood, so it reads as one gift, not two random picks from different aisles.",
       "concerns": [
         "dry-skin",
         "daily-glow",
@@ -1606,7 +1606,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 34,
-      "blurb": "For unwinding after the kind of days that leave you running on fumes: massage the lavender shea butter into damp skin after a shower, then work the magnesium sleep salve into feet and shoulders and let lavender, chamomile and cedarwood take it from there. Built for night owls and overthinkers.",
+      "blurb": "For days that leave you running on fumes: smooth lavender shea butter onto damp skin after a shower, then massage magnesium sleep salve into feet and shoulders and let lavender, chamomile, and cedarwood take it from there. Built for night owls and overthinkers.",
       "concerns": [
         "sleep-relaxation",
         "sore-muscles",
@@ -1622,7 +1622,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 45,
-      "blurb": "The flagship rainbow-stag tee plus the shimmer oil built for exactly this: festivals, Pride, and anywhere you plan on shining harder than everyone around you. Pull the 'Y'all Means All' scent and wear the whole thing to the parade. Queer at the root, year-round.",
+      "blurb": "The flagship rainbow-stag tee plus the shimmer oil built for festivals, Pride, and shining harder than everyone in the room. Pick the 'Y'all Means All' scent and wear the whole thing to the parade. Queer at the root, year-round.",
       "concerns": [
         "daily-glow"
       ]
@@ -1671,7 +1671,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 15,
       "price": 46,
-      "blurb": "Can't decide? Try a little of everything. Four of our bestselling products bundled together for less than buying them one by one: the salve everybody re-orders, the bourbon-vanilla scrub, a lavender soak, and the bug spray that actually works. A full tour of the shop in one box.",
+      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free bug spray. A full tour of the shop in one box.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1689,7 +1689,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 43,
-      "blurb": "Built for when the Blue Ridge air turns crisp and you want a cozy evening wind-down: draw a warm tub with peppermint and black pepper backroad salts, condition dry cuticles and rough hands with our frankincense tin, and finish with thick whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
+      "blurb": "Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with our frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
       "concerns": [
         "sore-muscles",
         "dry-skin",
