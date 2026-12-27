@@ -1925,16 +1925,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-link {
     bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: calc(12px + env(safe-area-inset-left, 0px));
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .admin-help-link {
     bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: auto;
     right: calc(12px + env(safe-area-inset-right, 0px));
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .admin-help-link[data-cms-view="collection-list"],
@@ -1943,8 +1939,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: calc(12px + env(safe-area-inset-left, 0px));
     right: auto;
-    min-width: 44px;
-    min-height: 44px;
     padding: 5px 12px;
     font-size: 12px;
     line-height: 1.2;
@@ -1954,8 +1948,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: calc(8px + env(safe-area-inset-left, 0px));
     right: auto;
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .cms-overlay-dock {
@@ -2005,10 +1997,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     );
   }
 
-  body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
-  }
-
   .publish-now-control[data-cms-view="collection-list"],
   .publish-now-control[data-cms-view="tab-bar"],
   .publish-now-control[data-cms-view="workflow"] {
@@ -2027,19 +2015,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .publish-now-control[data-cms-view="editor"] .publish-now-status {
     max-width: 100%;
-  }
-
-  .publish-now-btn,
-  .publish-now-control[data-cms-view="editor"] .publish-now-btn {
-    min-width: 44px;
-    min-height: 44px;
-    box-sizing: border-box;
-    justify-content: center;
-  }
-
-  .cms-error-card__dismiss {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   .cms-banner-stack {
@@ -2313,6 +2288,26 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 @media (max-width: 768px), (pointer: coarse), (max-height: 500px) {
+  .fulfillment-link,
+  .admin-help-link,
+  .admin-help-link[data-cms-view="editor"],
+  .cms-error-card__dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .publish-now-btn,
+  .publish-now-control[data-cms-view="editor"] .publish-now-btn {
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    justify-content: center;
+  }
+
+  body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  }
+
   .fulfillment-btn,
   .fulfillment-btn--ghost,
   .fulfillment-tab,
