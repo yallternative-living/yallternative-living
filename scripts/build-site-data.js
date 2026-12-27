@@ -10864,7 +10864,7 @@ function renderSiteHeaderHtml(manifest, opts) {
        again. The decoded label is identical: "Y'allternative Living home".
        Keep the entity when editing, and use it for any future attribute
        that carries the brand name. */
-    '      <a class="brand" href="/index.html" aria-label="Y&#39;allternative Living home">\n' +
+    '      <a class="brand" href="/" aria-label="Y&#39;allternative Living home">\n' +
     "        " +
     logoPictureHtml("assets/img/logo.png", m, "desktop") +
     "\n" +
@@ -10874,7 +10874,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     '        <span class="brand-word">Y\'allternative <small>Living</small></span>\n' +
     "      </a>\n" +
     '      <ul class="nav-links" id="navLinks">\n' +
-    '        <li><a href="/index.html">Home</a></li>\n' +
+    '        <li><a href="/">Home</a></li>\n' +
     '        <li><a href="/shop.html"' +
     (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
@@ -11334,7 +11334,7 @@ function renderProductPdpHtml(
     renderSiteHeaderHtml(manifest, { enableJournal: !!c.enableJournal }) +
     '  <main id="main-content" class="container pdp-container">\n' +
     '    <nav class="breadcrumb-nav" aria-label="Breadcrumb">\n' +
-    '      <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#' +
+    '      <p class="breadcrumb"><a href="/">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#' +
     escapeHtml(product.category || "apothecary") +
     '">' +
     catLabel +
@@ -12399,7 +12399,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '    <section class="section-tight">\n' +
     '      <div class="container">\n' +
     '      <nav class="breadcrumb-nav" aria-label="Breadcrumb">\n' +
-    '        <p class="breadcrumb"><a href="/index.html">Home</a> / <a href="/journal.html">' +
+    '        <p class="breadcrumb"><a href="/">Home</a> / <a href="/journal.html">' +
     escapeHtml(journalTitle) +
     '</a> / <span aria-current="page">' +
     escapeHtml(rawTitle) +

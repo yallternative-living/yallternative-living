@@ -1392,6 +1392,16 @@ try {
       );
     }
   }
+  var rootIndexRedirectRe =
+    /\[\[redirects\]\]\s*\n\s*from = "\/index\.html"\s*\n\s*to = "\/"\s*\n\s*status = 301\s*\n\s*force = true/;
+  if (rootIndexRedirectRe.test(procToml)) {
+    ok("/index.html is configured to 301 (force = true) to canonical /");
+  } else {
+    fail(
+      "netlify.toml is missing forced 301 redirect from /index.html to /",
+      'include ["/index.html", "/"] in cleanUrlRedirects() and re-run npm run build-security-headers'
+    );
+  }
   /* A catch-all here would sit in the same ordered list as the /api/* proxy
      that carries the entire money path. Never generate one. */
   if (/from = "\/\*"/.test(procToml)) {
@@ -4693,7 +4703,7 @@ try {
       fail(prod.id + ": Visible breadcrumb element", 'Missing <p class="breadcrumb">');
     } else {
       var crumbHtml = visibleBreadcrumbMatch[1];
-      var hasHome = crumbHtml.indexOf('<a href="../index.html">Home</a>') !== -1;
+      var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
       var hasShop = crumbHtml.indexOf('<a href="../shop.html">Shop</a>') !== -1;
       var hasCategory = crumbHtml.indexOf('href="../shop.html#' + prod.category + '"') !== -1;
       var hasProdName = crumbHtml.indexOf(escapeHtml(prod.name)) !== -1;
@@ -8235,7 +8245,7 @@ section("Secondary Page Breadcrumb Landmarks");
       return;
     }
     var crumbHtml = pMatch[1];
-    var hasHome = crumbHtml.indexOf('<a href="index.html">Home</a>') !== -1;
+    var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
     var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
     if (hasHome && hasCurrent) {
       ok(
@@ -8249,6 +8259,46 @@ section("Secondary Page Breadcrumb Landmarks");
       );
     }
   });
+})();
+
+/* ---------- Canonical homepage links: no storefront <a href> targets index.html ---------- */
+section("Canonical homepage links (no storefront <a href> targets index.html)");
+(function () {
+  var htmlTargets = PAGES.concat(generatedPages("products"), generatedPages("journal"), [
+    "assets/data/footer.html"
+  ]);
+  if (htmlTargets.length < 30) {
+    fail(
+      "homepage canonical link check has almost nothing to scan",
+      "expected 30+ storefront HTML files, got " + htmlTargets.length
+    );
+    return;
+  }
+  var indexHrefRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  var offending = [];
+  htmlTargets.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) return;
+    var text = fs.readFileSync(full, "utf8");
+    var m;
+    indexHrefRe.lastIndex = 0;
+    while ((m = indexHrefRe.exec(text))) {
+      var href = (m[1] != null ? m[1] : m[2] || "").trim();
+      var pathPart = href.split(/[?#]/)[0];
+      if (/^(?:\/|\.\.?\/)*index\.html$/i.test(pathPart)) {
+        offending.push(rel + " (" + href + ")");
+      }
+    }
+  });
+  if (offending.length === 0) {
+    ok("all " + htmlTargets.length + " storefront HTML files link to / instead of index.html");
+  } else {
+    fail(
+      "storefront HTML contains <a href> targeting index.html",
+      offending.slice(0, 15).join(", ") +
+        (offending.length > 15 ? " (+" + (offending.length - 15) + " more)" : "")
+    );
+  }
 })();
 
 /* ---------- Summary ---------- */
