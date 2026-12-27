@@ -821,6 +821,18 @@
                     )
                   : "Full price confirmed — tap Express Checkout again to complete payment.";
               if (msgEl) msgEl.textContent = readyMsg;
+              var a11y =
+                (root && root.YL_A11y) || (typeof window !== "undefined" && window.YL_A11y) || null;
+              var movedFocus =
+                a11y && typeof a11y.focusFallback === "function"
+                  ? a11y.focusFallback([msgEl, wrap, gate.btn], { allowProgrammatic: true })
+                  : false;
+              if (!movedFocus && msgEl && typeof msgEl.focus === "function") {
+                if (typeof msgEl.setAttribute === "function") {
+                  msgEl.setAttribute("tabindex", "-1");
+                }
+                msgEl.focus();
+              }
               if (confirmBtn && confirmBtn.parentNode) {
                 confirmBtn.parentNode.removeChild(confirmBtn);
               }
