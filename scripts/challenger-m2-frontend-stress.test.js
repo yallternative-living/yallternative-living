@@ -58,127 +58,47 @@ function assert(condition, label, details) {
 // ---------------------------------------------------------------------------
 // Mock DOM Infrastructure
 // ---------------------------------------------------------------------------
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  let _hidden = false;
-  let elementId = "";
-  let elementValue = "";
-  let isChecked = false;
+const mockLocalStorage = createMockStorage();
 
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    get id() {
-      return elementId || attrs.get("id") || "";
-    },
-    set id(val) {
-      elementId = String(val);
-      attrs.set("id", String(val));
-    },
+const STRESS_MOCK_OPTS = {
+  computedInnerHTML: "elements",
+  overrides: {
+    _value: "",
     get value() {
-      return elementValue || attrs.get("value") || "";
+      return this._value || this.attributes.get("value") || "";
     },
     set value(val) {
-      elementValue = String(val);
-      attrs.set("value", String(val));
+      this._value = String(val);
+      this.attributes.set("value", String(val));
     },
+    _checked: false,
     get checked() {
-      return isChecked || attrs.get("checked") === "true" || attrs.has("checked");
+      return (
+        this._checked || this.attributes.get("checked") === "true" || this.attributes.has("checked")
+      );
     },
     set checked(val) {
-      isChecked = !!val;
-      if (val) attrs.set("checked", "true");
-      else attrs.delete("checked");
+      this._checked = !!val;
+      if (val) this.attributes.set("checked", "true");
+      else this.attributes.delete("checked");
     },
-    get hidden() {
-      return _hidden || attrs.has("hidden");
+    setAttribute: function (name, val) {
+      this.attributes.set(name, String(val));
+      if (name === "value") this._value = String(val);
+      if (name === "checked") this._checked = val === "true" || val === true || val === "";
+      if (name === "hidden") this.hidden = true;
     },
-    set hidden(val) {
-      _hidden = !!val;
-      if (val) attrs.set("hidden", "");
-      else attrs.delete("hidden");
-    },
-    setAttribute: (name, val) => {
-      attrs.set(name, String(val));
-      if (name === "id") elementId = String(val);
-      if (name === "value") elementValue = String(val);
-      if (name === "checked") isChecked = val === "true" || val === true || val === "";
-      if (name === "hidden") _hidden = true;
-    },
-    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
-    removeAttribute: (name) => {
-      attrs.delete(name);
-      if (name === "id") elementId = "";
-      if (name === "hidden") _hidden = false;
-      if (name === "checked") isChecked = false;
-    },
-    hasAttribute: (name) => attrs.has(name),
-    dataset: {},
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    get className() {
-      return Array.from(this.classList._list).join(" ");
-    },
-    set className(val) {
-      this.classList._list = new Set(String(val).split(/\s+/).filter(Boolean));
-    },
-    get href() {
-      return attrs.get("href") || "";
-    },
-    set href(val) {
-      attrs.set("href", String(val));
-    },
-    _innerHTML: "",
-    get innerHTML() {
-      if (children.length > 0) {
-        return children
-          .map((c) => {
-            if (c.tagName === "A") {
-              const href = c.getAttribute("href") || c.href || "";
-              const cls = c.className ? ` class="${c.className}"` : "";
-              return `<a href="${href}"${cls}>${c.textContent || c.innerHTML}</a>`;
-            }
-            if (c.tagName === "SPAN" || c.tagName === "DIV") {
-              const cls = c.className ? ` class="${c.className}"` : "";
-              return `<${c.tagName.toLowerCase()}${cls}>${c.textContent || c.innerHTML}</${c.tagName.toLowerCase()}>`;
-            }
-            return c.innerHTML || c.textContent || "";
-          })
-          .join("");
-      }
-      return this._innerHTML;
-    },
-    set innerHTML(val) {
-      this._innerHTML = val;
+    removeAttribute: function (name) {
+      this.attributes.delete(name);
+      if (name === "hidden") this.hidden = false;
+      if (name === "checked") this._checked = false;
     },
     _textContent: "",
     get textContent() {
-      if (children.length > 0) {
-        return children.map((c) => c.textContent).join("");
+      if (this.children.length > 0) {
+        return this.children.map((c) => c.textContent).join("");
       }
       return this._textContent;
     },
@@ -186,57 +106,11 @@ function createMockElement(tagName = "div") {
       this._textContent = String(val);
       this._innerHTML = String(val);
     },
-    parentNode: null,
-    children: children,
-    appendChild: function (child) {
-      child.parentNode = this;
-      children.push(child);
-      return child;
-    },
-    insertBefore: function (newChild, refChild) {
-      newChild.parentNode = this;
-      const idx = children.indexOf(refChild);
-      if (idx !== -1) {
-        children.splice(idx, 0, newChild);
-      } else {
-        children.unshift(newChild);
-      }
-      return newChild;
-    },
-    removeChild: function (child) {
-      const idx = children.indexOf(child);
-      if (idx !== -1) {
-        children.splice(idx, 1);
-        child.parentNode = null;
-      }
-      return child;
-    },
-    remove: function () {
-      if (this.parentNode) {
-        this.parentNode.removeChild(this);
-      }
-    },
-    _listeners: {},
-    addEventListener: function (type, fn) {
-      if (!this._listeners[type]) this._listeners[type] = [];
-      this._listeners[type].push(fn);
-    },
-    removeEventListener: function (type, fn) {
-      const list = this._listeners[type];
-      if (list) this._listeners[type] = list.filter((f) => f !== fn);
-    },
-    dispatchEvent: function (evt) {
-      const fns = this._listeners[evt.type] || [];
-      fns.forEach((fn) => fn(evt));
-      if (this.parentNode && evt.bubbles) {
-        this.parentNode.dispatchEvent(evt);
-      }
-    },
     querySelector: function (sel) {
       const results = this.querySelectorAll(sel);
       if (results.length > 0) return results[0];
       if (this.tagName === "DIALOG" || this.tagName === "ASIDE" || this.id === "yl-cart-drawer") {
-        const sub = createMockElement("div");
+        const sub = createEl("div");
         if (sel.startsWith("#")) sub.id = sel.substring(1);
         if (sel.startsWith(".")) sub.classList.add(sel.substring(1));
         this.appendChild(sub);
@@ -298,17 +172,16 @@ function createMockElement(tagName = "div") {
         curr = curr.parentNode;
       }
       return null;
-    },
-    focus: function () {}
-  };
-  return el;
-}
+    }
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, STRESS_MOCK_OPTS);
 
 const mockDocument = {
-  documentElement: createMockElement("html"),
-  body: createMockElement("body"),
+  documentElement: createEl("html"),
+  body: createEl("body"),
   createElement: (tag) => {
-    const el = createMockElement(tag);
+    const el = createEl(tag);
     if (tag.toLowerCase() === "dialog") {
       el.showModal = () => el.setAttribute("open", "true");
       el.close = () => el.removeAttribute("open");
@@ -349,8 +222,8 @@ const mockWindow = {
   },
   addEventListener: () => {},
   matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
-  YL_CONTENT: JSON.parse(JSON.stringify(contentJson)),
-  YL_PRODUCTS: JSON.parse(JSON.stringify(productsJson))
+  YL_CONTENT: structuredClone(contentJson),
+  YL_PRODUCTS: structuredClone(productsJson)
 };
 
 global.window = mockWindow;
@@ -398,27 +271,27 @@ function resetBody() {
 function setupQuizDOM(questions, selectedValues = {}) {
   resetBody();
 
-  const section = createMockElement("section");
+  const section = createEl("section");
   section.id = "apothecary-quiz-section";
 
-  const modal = createMockElement("dialog");
+  const modal = createEl("dialog");
   modal.id = "apothecary-quiz-modal";
   modal.showModal = () => modal.setAttribute("open", "true");
   modal.close = () => modal.removeAttribute("open");
 
-  const openBtn = createMockElement("button");
+  const openBtn = createEl("button");
   openBtn.id = "open-apothecary-quiz-btn";
 
-  const closeBtn = createMockElement("button");
+  const closeBtn = createEl("button");
   closeBtn.id = "close-apothecary-quiz-modal";
 
-  const resetBtn = createMockElement("button");
+  const resetBtn = createEl("button");
   resetBtn.id = "start-apothecary-quiz-btn";
 
-  const resultsContainer = createMockElement("div");
+  const resultsContainer = createEl("div");
   resultsContainer.id = "quiz-results-container";
 
-  const submitBtn = createMockElement("button");
+  const submitBtn = createEl("button");
   submitBtn.id = "quiz-submit-btn";
 
   section.appendChild(modal);
@@ -431,7 +304,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   // Build question steps with radio inputs
   if (Array.isArray(questions)) {
     questions.forEach((q, stepIdx) => {
-      const stepDiv = createMockElement("div");
+      const stepDiv = createEl("div");
       stepDiv.id = "quiz-step-" + (q.step || stepIdx + 1);
       stepDiv.classList.add("quiz-step");
 
@@ -439,7 +312,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
       const selectedVal = selectedValues[param] || selectedValues[q.id];
 
       (q.options || []).forEach((opt) => {
-        const radio = createMockElement("input");
+        const radio = createEl("input");
         radio.setAttribute("type", "radio");
         radio.setAttribute("name", param);
         radio.value = opt.value;
@@ -458,11 +331,11 @@ function setupQuizDOM(questions, selectedValues = {}) {
   } else {
     // Fallback static radio names (quiz-vibe, quiz-need, quiz-intent)
     ["quiz-vibe", "quiz-need", "quiz-intent"].forEach((name, stepIdx) => {
-      const stepDiv = createMockElement("div");
+      const stepDiv = createEl("div");
       stepDiv.id = "quiz-step-" + (stepIdx + 1);
       stepDiv.classList.add("quiz-step");
 
-      const radio = createMockElement("input");
+      const radio = createEl("input");
       radio.setAttribute("type", "radio");
       radio.setAttribute("name", name);
       radio.value = selectedValues[name] || "";
@@ -479,8 +352,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.1 Test Scenario 1: Gothic calm / hydration / treat myself
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "gothic-calm",
@@ -546,8 +419,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.2 Test Scenario 2: Ritual rest / muscle soak / gift bestie
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "ritual-rest",
@@ -578,8 +451,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.3 Test Scenario 3: Hexing energy / apparel / ritual bath
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "hexing-energy",
@@ -608,8 +481,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.4 Test Scenario 4: Daily soothe / herbal salve / treat myself
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "daily-soothe",
@@ -639,8 +512,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.4a A match with a size to choose: picked on the result, never for the shopper
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
   const frank = productsJson.products.find((p) => p.id === "frankincense-salve");
   const openSizes = ((frank && frank.variants && frank.variants.options) || []).filter(
     (o) => !o.soldOut
@@ -693,8 +566,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
      answer, a Southern Gothic Calm + Hydration shopper buying a gift sees
      the Backwoods Burnout Recovery Kit (gothic pick + a gift set, 9) rather
      than a lone Sleep Salve that only tied it on catalogue order. */
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
   const set = productsJson.bundles.find((b) => b.id === "night-ritual-set");
   assert(Boolean(set && set.name), "Scenario 4b: the night ritual set exists (subject present)");
   const dom = setupQuizDOM(contentJson.quiz.questions, {
@@ -727,8 +600,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.5 Adversarial Test: Out-of-Stock / Coming Soon Penalty (-20)
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  const testProducts = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  const testProducts = structuredClone(productsJson);
 
   // In Scenario 1, top products were shimmer-oil (10) and sleep-salve (9).
   // Set shimmer-oil and sleep-salve to stock: 0
@@ -784,7 +657,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
       loyaltyPointsName: "Alt-Points"
     }
   };
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   // Test with quiz: null
   let dom = setupQuizDOM(null, {
@@ -826,8 +699,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.7 Combinatorial Matrix Fuzz: All 48 Combinations of Vibe x Need x Intent
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const vibes = ["gothic-calm", "ritual-rest", "hexing-energy", "daily-soothe"];
   const needs = ["hydration", "muscle-soak", "herbal-salve", "apparel-lifestyle"];
@@ -884,17 +757,17 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.8 Step Navigation and Reset Button Wiring
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, { "quiz-vibe": "gothic-calm" });
 
-  const nextBtn = createMockElement("button");
+  const nextBtn = createEl("button");
   nextBtn.className = "quiz-next-step";
   nextBtn.setAttribute("data-next", "2");
   dom.section.appendChild(nextBtn);
 
-  const prevBtn = createMockElement("button");
+  const prevBtn = createEl("button");
   prevBtn.className = "quiz-prev-step";
   prevBtn.setAttribute("data-prev", "1");
   dom.section.appendChild(prevBtn);
@@ -932,7 +805,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
   );
 
   /* Next, from inside a question nobody answered, goes nowhere. */
-  const innerNext = createMockElement("button");
+  const innerNext = createEl("button");
   innerNext.className = "quiz-next-step";
   innerNext.setAttribute("data-next", "3");
   step2.appendChild(innerNext);
@@ -978,7 +851,7 @@ console.log("\n--- Category 2: Announcement Bar Configurations & Themes ---");
 function setupAnnouncementDOM(hasCountdownTicker = false) {
   resetBody();
   if (hasCountdownTicker) {
-    const ticker = createMockElement("div");
+    const ticker = createEl("div");
     ticker.id = "yl-countdown-ticker";
     mockDocument.body.appendChild(ticker);
   }

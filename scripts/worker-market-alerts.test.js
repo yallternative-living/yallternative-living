@@ -319,6 +319,26 @@ function subscribe(env, email, createdAt, consentText) {
       }
       const malformed = await worker.fetch(postJson("{not json"), env, noCtx);
       assert.equal(malformed.status, 400, "a malformed JSON body is a 400, not a 500");
+
+      const malformedForm = await worker.fetch(
+        new Request(`${SITE}/api/market-alerts`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "multipart/form-data",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: "not a valid multipart body"
+        }),
+        env,
+        noCtx
+      );
+      assert.equal(
+        malformedForm.status,
+        400,
+        "a malformed multipart form body is a 400, not a 500"
+      );
+      assert.deepEqual(await malformedForm.json(), { error: "Invalid request payload." });
     });
     assert.equal(subscribers(env).length, 0);
   });
@@ -793,7 +813,7 @@ function subscribe(env, email, createdAt, consentText) {
     );
   });
 
-  await it("a fresh POST /api/market-alerts re-enables only market for non-bounced, keeps bounced blocked, and hides prior status", async () => {
+  await it("an unauthenticated POST /api/market-alerts preserves prior unsubscribes and topic opt-outs while hiding status", async () => {
     const env = await makeEnv();
     await retention.suppressEmail(
       env.STATE_DB,
@@ -805,6 +825,12 @@ function subscribe(env, email, createdAt, consentText) {
       env.STATE_DB,
       "bounced-market@example.com",
       "bounce",
+      NOON_NY - 2000
+    );
+    await retention.setEmailPreferences(
+      env.STATE_DB,
+      "topic-optout-market@example.com",
+      { lifecycle: true, restock: false, market: false, birthday: false },
       NOON_NY - 2000
     );
 
@@ -820,18 +846,32 @@ function subscribe(env, email, createdAt, consentText) {
           env,
           noCtx
         );
+        const resTopicOptOut = await worker.fetch(
+          postJson({ email: "topic-optout-market@example.com" }),
+          env,
+          noCtx
+        );
         assert.equal(resUnsub.status, 200);
         assert.equal(resBounce.status, 200);
+        assert.equal(resTopicOptOut.status, 200);
+        const bodyUnsub = await resUnsub.json();
+        const bodyBounce = await resBounce.json();
+        const bodyTopicOptOut = await resTopicOptOut.json();
         assert.deepEqual(
-          await resUnsub.json(),
-          await resBounce.json(),
+          bodyUnsub,
+          bodyBounce,
           "market alert signup response is identical for unsubscribed and hard-bounced addresses"
+        );
+        assert.deepEqual(
+          bodyUnsub,
+          bodyTopicOptOut,
+          "market alert signup response is identical for globally unsubscribed and topic opted-out addresses"
         );
 
         assert.equal(
           await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "market"),
-          false,
-          "market topic re-enabled"
+          true,
+          "global unsubscribe stays enforced for market"
         );
         assert.equal(
           await retention.isSuppressed(env.STATE_DB, "returning-market@example.com", "lifecycle"),
@@ -849,6 +889,11 @@ function subscribe(env, email, createdAt, consentText) {
           "birthday stays opted out"
         );
         assert.equal(
+          await retention.isSuppressed(env.STATE_DB, "topic-optout-market@example.com", "market"),
+          true,
+          "per-topic market opt-out stays enforced"
+        );
+        assert.equal(
           await retention.isSuppressed(env.STATE_DB, "bounced-market@example.com", "market"),
           true,
           "hard-bounced address remains blocked"
@@ -860,11 +905,15 @@ function subscribe(env, email, createdAt, consentText) {
         );
 
         const result = await mod.runMarketReminders(env, noCtx, NOON_NY);
-        assert.equal(result.sent, 1, "re-opted-in shopper receives the market reminder");
-        assert.equal(result.skipped, 1, "hard-bounced address is skipped");
+        assert.equal(result.sent, 0, "no suppressed shopper receives the market reminder");
+        assert.equal(
+          result.skipped,
+          3,
+          "globally unsubscribed, topic opted-out, and hard-bounced addresses are skipped"
+        );
         assert.deepEqual(
           calls.resend.map((c) => c.message.to),
-          ["returning-market@example.com"]
+          []
         );
       },
       { events: { upcoming: [EVENTS.upcoming[0]], past: [] } }

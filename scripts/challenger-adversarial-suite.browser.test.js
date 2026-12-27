@@ -13,7 +13,7 @@
 const assert = require("assert");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const cart = require("../assets/js/cart.js");
 
@@ -44,24 +44,6 @@ async function runAsyncTest(name, fn) {
     console.error(`    ${err.message}`);
     throw err;
   }
-}
-
-// Local HTTP Server helper
-function createStaticServer(port = 8089) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(path.resolve(__dirname, ".."), {
-    // A PDP redirects to the shop grid on load; neutralise it so the PDP
-    // DOM and its interactions can be driven directly.
-    transform: (body, info) =>
-      info.pathname.startsWith("/products/") && info.pathname.endsWith(".html")
-        ? body
-            .toString("utf8")
-            .replace(/window\.location\.replace\(.*?\);/g, "/* redirect disabled for test */;")
-        : body
-  });
-  return listenLoopback(server, port);
 }
 
 (async () => {
@@ -434,7 +416,18 @@ function createStaticServer(port = 8089) {
   // no-undef for the file would also hide a genuine typo in the Node half.
   console.log("\n--- 3. R1: Mobile Sticky Bar Puppeteer Browser Verification ---");
 
-  const server = await createStaticServer(0);
+  const server = await startStaticServer({
+    root: path.resolve(__dirname, ".."),
+    port: 0,
+    // A PDP redirects to the shop grid on load; neutralise it so the PDP
+    // DOM and its interactions can be driven directly.
+    transform: (body, info) =>
+      info.pathname.startsWith("/products/") && info.pathname.endsWith(".html")
+        ? body
+            .toString("utf8")
+            .replace(/window\.location\.replace\(.*?\);/g, "/* redirect disabled for test */;")
+        : body
+  });
   const serverPort = server.address().port;
   const baseUrl = `http://127.0.0.1:${serverPort}`;
 

@@ -562,39 +562,34 @@ function extractActiveStripeWebhookEvents(src) {
   return { events: activeEvents };
 }
 
-/**
- * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
- *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
- */
-function checkStripeWebhookEventParity(root, { ok, fail }) {
+function checkStripeWebhookDocParity(
+  root,
+  { ok, fail },
+  { docPath, label, sectionStart, sectionEnd, sectionLabel, includePathsInSetupErrors = false }
+) {
   const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
   const doc = readRel(root, docPath, { fail });
   if (src === null || doc === null) return;
 
+  const fullLabel = `${label} (${srcPath} -> ${docPath})`;
+  const errorLabel = includePathsInSetupErrors ? fullLabel : label;
+
   const parsed = extractActiveStripeWebhookEvents(src);
   if (parsed.error) {
-    fail("Stripe webhook event parity", `${parsed.error} in ${srcPath}`);
+    fail(errorLabel, `${parsed.error} in ${srcPath}`);
     return;
   }
   const activeEvents = parsed.events;
 
   if (activeEvents.size === 0) {
-    fail("Stripe webhook event parity", `extracted 0 active Stripe webhook events from ${srcPath}`);
+    fail(errorLabel, `extracted 0 active Stripe webhook events from ${srcPath}`);
     return;
   }
 
-  const webhookSection = extractMarkdownSection(
-    doc,
-    /^### 4\. Register the Stripe webhook\b/m,
-    /^### /m
-  );
+  const webhookSection = extractMarkdownSection(doc, sectionStart, sectionEnd);
   if (!webhookSection) {
-    fail(
-      "Stripe webhook event parity",
-      `could not locate \`### 4. Register the Stripe webhook\` section in ${docPath}`
-    );
+    fail(errorLabel, `could not locate \`${sectionLabel}\` section in ${docPath}`);
     return;
   }
 
@@ -604,15 +599,27 @@ function checkStripeWebhookEventParity(root, { ok, fail }) {
 
   if (missingInDoc.length) {
     fail(
-      `Stripe webhook event parity (${srcPath} -> ${docPath})`,
+      fullLabel,
       `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
     );
     return;
   }
 
-  ok(
-    `Stripe webhook event parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
-  );
+  ok(`${label}: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`);
+}
+
+/**
+ * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
+ *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ */
+function checkStripeWebhookEventParity(root, reporters) {
+  checkStripeWebhookDocParity(root, reporters, {
+    docPath: "workers/README.md",
+    label: "Stripe webhook event parity",
+    sectionStart: /^### 4\. Register the Stripe webhook\b/m,
+    sectionEnd: /^### /m,
+    sectionLabel: "### 4. Register the Stripe webhook"
+  });
 }
 
 /**
@@ -1560,6 +1567,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const optimizeImagesPath = "scripts/optimize-images.js";
   const cmsPublishPath = ".github/workflows/cms-publish.yml";
   const cmsLabelsPath = "admin/cms-labels.js";
+  const cmsAuthWranglerPath = "cms-auth/wrangler.toml";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1574,6 +1582,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const optimizeImagesSrc = readRel(root, optimizeImagesPath, { fail });
   const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
   const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
+  const cmsAuthWranglerSrc = readRel(root, cmsAuthWranglerPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1587,7 +1596,8 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     shopHtml === null ||
     optimizeImagesSrc === null ||
     cmsPublishSrc === null ||
-    cmsLabelsSrc === null
+    cmsLabelsSrc === null ||
+    cmsAuthWranglerSrc === null
   ) {
     return;
   }
@@ -1699,8 +1709,51 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
+  // Non-vacuous extraction of ALLOWED_DOMAINS from cms-auth/wrangler.toml
+  const allowedDomainsMatch = /^\s*ALLOWED_DOMAINS\s*=\s*["']([^"']+)["']/m.exec(
+    cmsAuthWranglerSrc
+  );
+  const allowedDomains = allowedDomainsMatch
+    ? allowedDomainsMatch[1]
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean)
+    : [];
+  if (allowedDomains.length === 0) {
+    fail(
+      `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+      `could not extract non-empty ALLOWED_DOMAINS in ${cmsAuthWranglerPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous extraction of renderTawkChatHtml() empty-ID no-op contract from scripts/build-site-data.js
+  const renderTawkMatch = /\bfunction\s+renderTawkChatHtml\s*\([^)]*\)\s*\{/.exec(buildSrc);
+  const renderTawkBody = renderTawkMatch
+    ? extractBalancedBlock(
+        buildSrc,
+        renderTawkMatch.index + renderTawkMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    !renderTawkBody ||
+    !/\benableLiveChat\b/.test(renderTawkBody) ||
+    !/propertyId\s*=\s*chatOn\s*\?[^;]*:\s*""/.test(renderTawkBody) ||
+    !/widgetId\s*=\s*chatOn\s*\?[^;]*:\s*""/.test(renderTawkBody) ||
+    !/if\s*\(\s*!propertyId\s*\|\|\s*!widgetId\s*\)\s*return\s*;/.test(renderTawkBody)
+  ) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not verify renderTawkChatHtml() empty-ID no-op loader contract in ${buildPath}`
+    );
+    return;
+  }
+
   const section15 = extractMarkdownSection(doc, /^## 15\./m, /^## \d+\./m);
   const section18 = extractMarkdownSection(doc, /^## 18\./m, /^## \d+\./m);
+  const section19 = extractMarkdownSection(doc, /^## 19\./m, /^## \d+\./m);
   const section20 = extractMarkdownSection(doc, /^## 20\./m, /^## \d+\./m);
   if (!section15) {
     fail(
@@ -1713,6 +1766,13 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     fail(
       `Development guide parity (${shopHtmlPath} -> ${docPath})`,
       `could not locate Section 18 in ${docPath}`
+    );
+    return;
+  }
+  if (!section19) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not locate Section 19 in ${docPath}`
     );
     return;
   }
@@ -1923,26 +1983,84 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 11) Section 19 Tawk.to empty-ID no-op loader contract (scripts/build-site-data.js)
+  const section19Norm = section19.replace(/\s+/g, " ");
+  const staleTawkOmittedMatch =
+    /tawk\.to\s+script\s+is\s+(?:not\s+emitted|omitted)|does\s+not\s+emit\s+(?:the\s+)?tawk\.to\s+script/i.exec(
+      section19Norm
+    );
+  if (staleTawkOmittedMatch) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `stale claim "${staleTawkOmittedMatch[0]}" in ${docPath} Section 19 contradicts renderTawkChatHtml() empty-ID no-op loader in ${buildPath}`
+    );
+    foundFailure = true;
+  }
+  for (const [tokenLabel, tokenRe] of [
+    ["renderTawkChatHtml", /\brenderTawkChatHtml\b/],
+    ["propertyId", /\bpropertyId\b/],
+    ["widgetId", /\bwidgetId\b/],
+    ["no-op", /\bno-op\b/i],
+    ["CSP hash", /\bCSP\b[^.\n]{0,60}\bhash\b/i]
+  ]) {
+    if (!tokenRe.test(section19Norm)) {
+      fail(
+        `Development guide parity (${buildPath} -> ${docPath})`,
+        `missing "${tokenLabel}" explanation in ${docPath} Section 19 required by renderTawkChatHtml() in ${buildPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 12) Section 20 ALLOWED_DOMAINS parity with cms-auth/wrangler.toml
+  if (!allowedDomains.includes("localhost")) {
+    const staleLocalhostDomainMatch =
+      /ALLOWED_DOMAINS[^.\n]{0,80}\([^)]*\blocalhost\b[^)]*\)|ALLOWED_DOMAINS\s*=\s*["']?[^"'\n]*\blocalhost\b|yallternativeliving\.com\s*,\s*localhost/i.exec(
+        section20Norm
+      );
+    if (staleLocalhostDomainMatch) {
+      fail(
+        `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+        `stale ALLOWED_DOMAINS localhost entry "${staleLocalhostDomainMatch[0]}" in ${docPath} Section 20 contradicts ALLOWED_DOMAINS (${allowedDomains.join(",")}) in ${cmsAuthWranglerPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const host of allowedDomains) {
+    if (!section20Norm.includes(host)) {
+      fail(
+        `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+        `missing live ALLOWED_DOMAINS host "${host}" in ${docPath} Section 20 required by ${cmsAuthWranglerPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, gift card, and image optimizer contracts`
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
   );
 }
 
 /**
  * 11. Project i18n architecture parity: verifies that `PROJECT.md` does not
  *     reintroduce retired claims that `locales/en.js` loads on demand, that
- *     `assets/js/main.js` injects only two scripts, or that `data-i18n` is
- *     unused in shipped markup.
+ *     `assets/js/main.js` injects only two scripts, that `data-i18n` is
+ *     unused in shipped markup, or that `workers/checkout.js` passes no
+ *     `locale` to Stripe Checkout.
  */
 function checkProjectI18nParity(root, { ok, fail }) {
   const docPath = "PROJECT.md";
   const mainPath = "assets/js/main.js";
+  const cartPath = "assets/js/cart.js";
+  const checkoutPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
-  if (doc === null || mainSrc === null) return;
+  const cartSrc = readRel(root, cartPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  if (doc === null || mainSrc === null || cartSrc === null || checkoutSrc === null) return;
 
   // Non-vacuous source contract assertions on assets/js/main.js
   const eagerScripts = [
@@ -1955,6 +2073,35 @@ function checkProjectI18nParity(root, { ok, fail }) {
       fail(
         `Project i18n parity (${mainPath} -> ${docPath})`,
         `could not locate eager .async = false injection for ${label} in ${mainPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract assertions on assets/js/cart.js & workers/checkout.js
+  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc)) {
+    fail(
+      `Project i18n parity (${cartPath} -> ${docPath})`,
+      `could not locate locale: checkoutLocale() payload contract in ${cartPath}`
+    );
+    return;
+  }
+  const checkoutLocaleContracts = [
+    ["CHECKOUT_LOCALES", /\bconst\s+CHECKOUT_LOCALES\s*=\s*new\s+Set\s*\(/],
+    [
+      "STRIPE_LOCALES (es -> es-419, pt -> pt-BR)",
+      /\bconst\s+STRIPE_LOCALES\s*=\s*\{[^}]*\bes\s*:\s*["']es-419["'][^}]*\bpt\s*:\s*["']pt-BR["']/
+    ],
+    [
+      'params.append("locale", checkoutLocale)',
+      /params\.append\(\s*["']locale["']\s*,\s*checkoutLocale\s*\)/
+    ]
+  ];
+  for (const [label, re] of checkoutLocaleContracts) {
+    if (!re.test(checkoutSrc)) {
+      fail(
+        `Project i18n parity (${checkoutPath} -> ${docPath})`,
+        `could not locate ${label} contract in ${checkoutPath}`
       );
       return;
     }
@@ -2039,18 +2186,44 @@ function checkProjectI18nParity(root, { ok, fail }) {
     }
   }
 
+  // 3) Retired Stripe Checkout no-locale claim & positive locale-forwarding contract
+  const staleCheckoutLocaleRe =
+    /with\s+no\s+`?locale`?\s+passed|checkout\s+strings\s+are\s+out\s+of\s+reach/i;
+  for (const para of paragraphs) {
+    const m = staleCheckoutLocaleRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${cartPath}, ${checkoutPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts locale forwarding in ${cartPath} and CHECKOUT_LOCALES/STRIPE_LOCALES in ${checkoutPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const requiredCheckoutTokens = ["CHECKOUT_LOCALES", "STRIPE_LOCALES", "es-419", "pt-BR"];
+  const missingCheckoutTokens = requiredCheckoutTokens.filter((token) => !doc.includes(token));
+  if (missingCheckoutTokens.length) {
+    fail(
+      `Project i18n parity (${cartPath}, ${checkoutPath} -> ${docPath})`,
+      `missing ${missingCheckoutTokens.join(", ")} in ${docPath} (live Stripe Checkout locale forwarding contract in ${cartPath} and ${checkoutPath})`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath} and active data-i18n markup`
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
   );
 }
 
 /**
  * 12. Test infrastructure parity: verifies that `TEST_INFRA.md` does not
  *     reintroduce retired claims contradicting `translator-lazy-locales.browser.test.js`
- *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, or Spanish
- *     localization of `search.medicalNoteLede`.
+ *     Scenario 1, `i18n-new-strings.js` CMS-owned orphan pruning, Spanish
+ *     localization of `search.medicalNoteLede`, empty `QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`
+ *     in `scripts/search-enrich.test.js`, or the 0-hit live-catalogue canary in
+ *     `scripts/claims-review.test.js`.
  *
  *     Reads ONLY code/test/compiled-locale files (never live CMS JSON).
  */
@@ -2060,18 +2233,24 @@ function checkTestInfraParity(root, { ok, fail }) {
   const i18nNewPath = "scripts/i18n-new-strings.js";
   const mainPath = "assets/js/main.js";
   const esLocalePath = "assets/js/locales/es.js";
+  const searchEnrichTestPath = "scripts/search-enrich.test.js";
+  const claimsReviewTestPath = "scripts/claims-review.test.js";
 
   const doc = readRel(root, docPath, { fail });
   const lazyTestSrc = readRel(root, lazyTestPath, { fail });
   const i18nNewSrc = readRel(root, i18nNewPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
   const esLocaleSrc = readRel(root, esLocalePath, { fail });
+  const searchEnrichTestSrc = readRel(root, searchEnrichTestPath, { fail });
+  const claimsReviewTestSrc = readRel(root, claimsReviewTestPath, { fail });
   if (
     doc === null ||
     lazyTestSrc === null ||
     i18nNewSrc === null ||
     mainSrc === null ||
-    esLocaleSrc === null
+    esLocaleSrc === null ||
+    searchEnrichTestSrc === null ||
+    claimsReviewTestSrc === null
   ) {
     return;
   }
@@ -2111,6 +2290,24 @@ function checkTestInfraParity(root, { ok, fail }) {
     fail(
       `Test infra parity (${esLocalePath} -> ${docPath})`,
       `could not locate Spanish translation for search.medicalNoteLede in ${esLocalePath}`
+    );
+    return;
+  }
+  if (
+    !/assertDeep\(\s*rules\.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY\s*,\s*\[\s*\]/.test(
+      searchEnrichTestSrc
+    )
+  ) {
+    fail(
+      `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+      `could not locate QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] assertion in ${searchEnrichTestPath}`
+    );
+    return;
+  }
+  if (!/assertEqual\(\s*liveHits\.length\s*,\s*0\b/.test(claimsReviewTestSrc)) {
+    fail(
+      `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+      `could not locate liveHits.length === 0 canary assertion in ${claimsReviewTestPath}`
     );
     return;
   }
@@ -2168,10 +2365,63 @@ function checkTestInfraParity(root, { ok, fail }) {
     }
   }
 
+  // 4) Retired TODO(legal-brief) / 3-word QUERY_SIDE_BLOCKED_BY_BUILD_ONLY claim
+  const legalBriefStaleRe =
+    /(?:^|\s)#{1,6}\s+TODO\(legal-brief\)|TODO\(legal-brief\)\s*:\s*where\s+the\s+build\s+and\s+the\s+policy\s+currently\s+disagree|pins\s+it\s+at\s+exactly\s+those\s+three\s+words/i;
+  for (const para of paragraphs) {
+    const m = legalBriefStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY ([]) in ${searchEnrichTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const hasEmptyBuildOnlyDoc = paragraphs.some(
+    (p) =>
+      p.includes("QUERY_SIDE_BLOCKED_BY_BUILD_ONLY") &&
+      p.includes("[]") &&
+      p.includes("MEDICAL_QUERY_TERMS")
+  );
+  if (!hasEmptyBuildOnlyDoc) {
+    fail(
+      `Test infra parity (${searchEnrichTestPath} -> ${docPath})`,
+      `missing QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] / MEDICAL_QUERY_TERMS reconciliation in ${docPath} (live contract in ${searchEnrichTestPath})`
+    );
+    foundFailure = true;
+  }
+
+  // 5) Retired 1-hit live-catalogue canary claim
+  const canaryStaleRe =
+    /asserts\s+that\s+\*{0,2}exactly\s+one\*{0,2}\s+string[\s\S]{0,120}trips\s+a\s+new\s+category/i;
+  for (const para of paragraphs) {
+    const m = canaryStaleRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts 0-hit live-catalogue canary (liveHits.length === 0) in ${claimsReviewTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+  const hasZeroHitCanaryDoc = paragraphs.some(
+    (p) => /live-catalogue\s+canary/i.test(p) && /asserts\s+`?0`?\s+live\s+hits/i.test(p)
+  );
+  if (!hasZeroHitCanaryDoc) {
+    fail(
+      `Test infra parity (${claimsReviewTestPath} -> ${docPath})`,
+      `missing 0-hit live-catalogue canary ("asserts 0 live hits") in ${docPath} (live contract in ${claimsReviewTestPath})`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, and localized search.medicalNoteLede`
+    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, localized search.medicalNoteLede, empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and 0-hit live-catalogue canary`
   );
 }
 
@@ -2536,52 +2786,15 @@ function checkStateLayerContractParity(root, { ok, fail }) {
  * 17. Setup guide Stripe webhook event parity: `workers/routes/stripe-webhook.js`
  *     vs `docs/SETUP-GUIDE.md` Step 3.
  */
-function checkSetupGuideWebhookParity(root, { ok, fail }) {
-  const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "docs/SETUP-GUIDE.md";
-  const src = readRel(root, srcPath, { fail });
-  const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
-
-  const parsed = extractActiveStripeWebhookEvents(src);
-  if (parsed.error) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `${parsed.error} in ${srcPath}`
-    );
-    return;
-  }
-  const activeEvents = parsed.events;
-  if (activeEvents.size === 0) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `extracted 0 active Stripe webhook events from ${srcPath}`
-    );
-    return;
-  }
-
-  const step3 = extractMarkdownSection(doc, /^## Step 3:/m, /^## Step 4:/m);
-  if (!step3) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `could not locate \`## Step 3:\` section in ${docPath}`
-    );
-    return;
-  }
-
-  const missingInDoc = [...activeEvents].filter((evt) => !step3.includes("`" + evt + "`")).sort();
-
-  if (missingInDoc.length) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
-    );
-    return;
-  }
-
-  ok(
-    `Setup guide Stripe webhook parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
-  );
+function checkSetupGuideWebhookParity(root, reporters) {
+  checkStripeWebhookDocParity(root, reporters, {
+    docPath: "docs/SETUP-GUIDE.md",
+    label: "Setup guide Stripe webhook parity",
+    sectionStart: /^## Step 3:/m,
+    sectionEnd: /^## Step 4:/m,
+    sectionLabel: "## Step 3:",
+    includePathsInSetupErrors: true
+  });
 }
 
 /**
@@ -2746,7 +2959,739 @@ function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all nineteen zero-dependency code-to-documentation parity checks.
+ * 20. Fulfillment unfulfilled status parity: `WHERE status IN (...)` for the
+ *     `unfulfilled` scope in `workers/routes/fulfillment.js` vs the
+ *     `GET /api/unfulfilled-orders` row in `workers/README.md`.
+ */
+function checkFulfillmentUnfulfilledStatusParity(root, { ok, fail }) {
+  const srcPath = "workers/routes/fulfillment.js";
+  const docPath = "workers/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const unfulfilledMatch =
+    /if\s*\(\s*scope\s*===\s*["']unfulfilled["']\s*\)\s*\{[\s\S]{0,200}?WHERE\s+status\s+IN\s*\(([^)]+)\)/i.exec(
+      cleanSrc
+    );
+  const statuses = [];
+  if (unfulfilledMatch) {
+    const statusRe = /['"]([a-z0-9_-]+)['"]/gi;
+    let m;
+    while ((m = statusRe.exec(unfulfilledMatch[1])) !== null) {
+      if (!statuses.includes(m[1])) statuses.push(m[1]);
+    }
+  }
+  if (statuses.length === 0) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `extracted 0 statuses from unfulfilled WHERE status IN (...) clause in ${srcPath}`
+    );
+    return;
+  }
+
+  const rowMatch = /^\|\s*`GET \/api\/unfulfilled-orders`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!rowMatch) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `could not locate \`GET /api/unfulfilled-orders\` row in ${docPath}`
+    );
+    return;
+  }
+
+  const rowText = rowMatch[1];
+  const missingStatuses = statuses.filter((st) => !rowText.includes("`" + st + "`"));
+  if (missingStatuses.length) {
+    fail(
+      `Fulfillment unfulfilled status parity (${srcPath} -> ${docPath})`,
+      `missing unfulfilled status token(s) from ${srcPath} on \`GET /api/unfulfilled-orders\` row in ${docPath}: ${missingStatuses.join(", ")}`
+    );
+    return;
+  }
+
+  ok(
+    `Fulfillment unfulfilled status parity: ${statuses.join(", ")} in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 21. Promo redemptions parity: live exports in `workers/state/promo-redemptions.js`
+ *     and capped-promo / Express Checkout `pi_*` hold scope in `workers/checkout.js`
+ *     vs `workers/state/README.md`.
+ */
+function checkPromoRedemptionsParity(root, { ok, fail }) {
+  const srcPath = "workers/state/promo-redemptions.js";
+  const checkoutPath = "workers/checkout.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || checkoutSrc === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const liveExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanSrc)) !== null) {
+    liveExports.add(m[1]);
+  }
+  if (liveExports.size === 0) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `extracted 0 exported symbols from ${srcPath}`
+    );
+    return;
+  }
+
+  const cleanCheckout = stripJsComments(checkoutSrc);
+  if (
+    !/hasPromoRedemptionCap\s*\(\s*promoCodeMeta\s*\)/.test(cleanCheckout) ||
+    !/reservePromoRedemption\s*\([\s\S]{0,200}?sessionId\s*:\s*pi\.id\b/.test(cleanCheckout)
+  ) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `could not locate capped-promo (hasPromoRedemptionCap) and Express Checkout (sessionId: pi.id) reservePromoRedemption contracts in ${checkoutPath}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `promo-redemptions\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`promo-redemptions.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+
+  const keyExportsMatch = /- \*\*Key exports:\*\*([\s\S]*?)(?:\n- \*\*|\n\n|$)/.exec(section);
+  if (!keyExportsMatch) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`Key exports\` list in \`promo-redemptions.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  const strippedExportsText = keyExportsMatch[1].replace(/\([^)]*\)/g, "");
+  const docExports = new Set();
+  const tokenRe = /`([A-Za-z_$][A-Za-z0-9_$]*)`/g;
+  while ((m = tokenRe.exec(strippedExportsText)) !== null) {
+    docExports.add(m[1]);
+  }
+  if (docExports.size === 0) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `extracted 0 documented exports from \`promo-redemptions.js\` section of ${docPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  const missingInDoc = [...liveExports].filter((k) => !docExports.has(k)).sort();
+  const staleInDoc = [...docExports].filter((k) => !liveExports.has(k)).sort();
+
+  if (missingInDoc.length) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `undocumented export(s) from ${srcPath} missing in ${docPath}: ${missingInDoc.join(", ")}`
+    );
+    hadFailure = true;
+  }
+  if (staleInDoc.length) {
+    fail(
+      `Promo redemptions parity (${docPath} -> ${srcPath})`,
+      `stale export(s) in ${docPath} not found in ${srcPath}: ${staleInDoc.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  const inventoryRowMatch = /^\|\s*`promo-redemptions\.js`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!inventoryRowMatch) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `could not locate \`promo-redemptions.js\` module inventory row in ${docPath}`
+    );
+    hadFailure = true;
+  } else {
+    const rowText = inventoryRowMatch[1];
+    if (
+      !/\bcapped\b/i.test(rowText) ||
+      !/express\s+checkout/i.test(rowText) ||
+      !/pi_\*/.test(rowText)
+    ) {
+      fail(
+        `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+        `module inventory row for \`promo-redemptions.js\` in ${docPath} must document capped promo codes and Express Checkout \`pi_*\` scope from ${checkoutPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!/\bcapped\b/i.test(section)) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `missing capped promo code scope in \`promo-redemptions.js\` section of ${docPath} required by ${checkoutPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/express\s+checkout/i.test(section) || !/pi_\*/.test(section)) {
+    fail(
+      `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
+      `missing Express Checkout \`pi_*\` hold scope in \`promo-redemptions.js\` section of ${docPath} required by ${checkoutPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/\b14\s*(?:d|days?)\b/i.test(section)) {
+    fail(
+      `Promo redemptions parity (${srcPath} -> ${docPath})`,
+      `missing 14-day async hold window in \`promo-redemptions.js\` section of ${docPath} required by ${srcPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Promo redemptions parity: all ${liveExports.size} exports and capped/Express scope in ${srcPath} and ${checkoutPath} match ${docPath}`
+  );
+}
+
+/**
+ * 22. Stripe orders lookup parity: D1 short-ref resolution, Express Checkout
+ *     `pi_...` PaymentIntent lookup, Checkout Session `latest_charge` expansion,
+ *     and email verification fields in `workers/state/stripe-orders.js` vs
+ *     `workers/state/README.md`.
+ */
+function checkStripeOrdersLookupParity(root, { ok, fail }) {
+  const srcPath = "workers/state/stripe-orders.js";
+  const docPath = "workers/state/README.md";
+  const src = readRel(root, srcPath, { fail });
+  const doc = readRel(root, docPath, { fail });
+  if (src === null || doc === null) return;
+
+  const cleanSrc = stripJsComments(src);
+  const requiredSourceTokens = [
+    "findSessionIdByShortRef",
+    "isPaymentIntentId",
+    "expand[]=latest_charge",
+    "expand[]=line_items&expand[]=payment_intent.latest_charge",
+    "receipt_email",
+    "billing_details.email",
+    "customer_details.email",
+    "customer_email"
+  ];
+  const missingSourceTokens = requiredSourceTokens.filter((tok) => !cleanSrc.includes(tok));
+  if (missingSourceTokens.length) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate lookup contract token(s) in ${srcPath}: ${missingSourceTokens.join(", ")}`
+    );
+    return;
+  }
+
+  const section = extractMarkdownSection(doc, /^## `stripe-orders\.js`(?:\s|$)/m, /^## /m);
+  if (!section) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate \`## \`stripe-orders.js\`\` section in ${docPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  const staleExpandMatch =
+    /expand\[\]=line_items&expand\[\]=payment_intent(?!\.latest_charge)/.exec(section);
+  if (staleExpandMatch) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `stale expand query "${staleExpandMatch[0]}" in ${docPath} contradicts \`expand[]=line_items&expand[]=payment_intent.latest_charge\` in ${srcPath}`
+    );
+    hadFailure = true;
+  }
+
+  const inventoryRowMatch = /^\|\s*`stripe-orders\.js`\s*\|([^\n]*)\|$/m.exec(doc);
+  if (!inventoryRowMatch) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `could not locate \`stripe-orders.js\` module inventory row in ${docPath}`
+    );
+    hadFailure = true;
+  } else {
+    const rowText = inventoryRowMatch[1];
+    if (/verified by matching `customer_details\.email`/i.test(rowText)) {
+      fail(
+        `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+        `stale token "verified by matching \`customer_details.email\`" in ${docPath} inventory row omits Express Checkout and fallback email fields in ${srcPath}`
+      );
+      hadFailure = true;
+    }
+    if (!/pi_(?:\.\.\.|\*)/.test(rowText) || !/short[- ]ref/i.test(rowText)) {
+      fail(
+        `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+        `module inventory row for \`stripe-orders.js\` in ${docPath} must document \`pi_...\` PaymentIntents and D1 short refs from ${srcPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  const requiredDocTokens = [
+    "findSessionIdByShortRef",
+    "pi_...",
+    "expand[]=latest_charge",
+    "expand[]=line_items&expand[]=payment_intent.latest_charge",
+    "receipt_email",
+    "latest_charge.billing_details.email",
+    "customer_details.email",
+    "session.customer_email"
+  ];
+  const missingDocTokens = requiredDocTokens.filter((tok) => !section.includes(tok));
+  if (missingDocTokens.length) {
+    fail(
+      `Stripe orders lookup parity (${srcPath} -> ${docPath})`,
+      `missing order lookup contract token(s) from ${srcPath} in ${docPath}: ${missingDocTokens.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Stripe orders lookup parity: short-ref, pi_... Express, cs_... session, and email verification contracts in ${srcPath} match ${docPath}`
+  );
+}
+
+/**
+ * 23. Retired Netlify functions & loyalty ledger parity: verifies that
+ *     `workers/README.md` and `docs/STATE-LAYER.md` match `404` behavior (no
+ *     redirect rules) in `scripts/build-security-headers.js` and the live D1
+ *     `loyalty_ledger` module in `workers/state/loyalty.js`.
+ */
+function checkRetiredNetlifyAndLoyaltyDocParity(root, { ok, fail }) {
+  const headersSrcPath = "scripts/build-security-headers.js";
+  const loyaltySrcPath = "workers/state/loyalty.js";
+  const targetDocs = ["workers/README.md", "docs/STATE-LAYER.md"];
+
+  const headersSrc = readRel(root, headersSrcPath, { fail });
+  const loyaltySrc = readRel(root, loyaltySrcPath, { fail });
+  if (headersSrc === null || loyaltySrc === null) return;
+
+  // Non-vacuous source verification for scripts/build-security-headers.js
+  if (!headersSrc.includes("/.netlify/functions/") || !/\b404\b/.test(headersSrc)) {
+    fail(
+      `Retired Netlify & loyalty parity (${headersSrcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate /.netlify/functions/ 404 contract in ${headersSrcPath}`
+    );
+    return;
+  }
+  const cleanHeadersSrc = stripJsComments(headersSrc);
+  if (/\.netlify\/functions\/[\s\S]{0,120}\b410\b/.test(cleanHeadersSrc)) {
+    fail(
+      `Retired Netlify & loyalty parity (${headersSrcPath} -> ${targetDocs.join(", ")})`,
+      `unexpected 410 redirect rule for /.netlify/functions/ found in ${headersSrcPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source verification for workers/state/loyalty.js
+  const cleanLoyaltySrc = stripJsComments(loyaltySrc);
+  const loyaltyExports = new Set();
+  const exportRe =
+    /^export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/gm;
+  let m;
+  while ((m = exportRe.exec(cleanLoyaltySrc)) !== null) {
+    loyaltyExports.add(m[1]);
+  }
+  if (loyaltyExports.size === 0 || !cleanLoyaltySrc.includes("loyalty_ledger")) {
+    fail(
+      `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${targetDocs.join(", ")})`,
+      `could not locate live loyalty_ledger exports in ${loyaltySrcPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+  for (const docPath of targetDocs) {
+    const doc = readRel(root, docPath, { fail });
+    if (doc === null) {
+      hadFailure = true;
+      continue;
+    }
+
+    const stale410Match = /\b410(?:\s+Gone)?\b/i.exec(doc);
+    if (stale410Match) {
+      fail(
+        `Retired Netlify & loyalty parity (${headersSrcPath} -> ${docPath})`,
+        `stale "${stale410Match[0]}" claim in ${docPath} contradicts 404 behavior (no redirect rules) in ${headersSrcPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !doc.includes("/.netlify/functions/") ||
+      !/\b404\b/.test(doc) ||
+      !doc.includes(headersSrcPath)
+    ) {
+      fail(
+        `Retired Netlify & loyalty parity (${headersSrcPath} -> ${docPath})`,
+        `missing /.netlify/functions/ 404 or ${headersSrcPath} reference in ${docPath}`
+      );
+      hadFailure = true;
+    }
+
+    const staleNoLedgerMatch = /no\s+server-side\s+points\s+ledger/i.exec(doc);
+    if (staleNoLedgerMatch) {
+      fail(
+        `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${docPath})`,
+        `stale claim "${staleNoLedgerMatch[0]}" in ${docPath} contradicts live D1 loyalty_ledger in ${loyaltySrcPath}`
+      );
+      hadFailure = true;
+    }
+    if (!doc.includes("loyalty_ledger") || !doc.includes(loyaltySrcPath)) {
+      fail(
+        `Retired Netlify & loyalty parity (${loyaltySrcPath} -> ${docPath})`,
+        `missing "loyalty_ledger" or "${loyaltySrcPath}" reference in ${docPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `Retired Netlify & loyalty parity: 404 behavior in ${headersSrcPath} and live loyalty_ledger in ${loyaltySrcPath} match ${targetDocs.join(", ")}`
+  );
+}
+
+/**
+ * 24. Editing guide parity: verifies that `docs/EDITING-GUIDE.md` matches the
+ *     live `#cms-claims-banner` placement inside `.cms-overlay-dock`
+ *     (`admin/index.html`, `admin/admin.css`) and the editable Quiz `Weight`
+ *     (`scoreWeight`) field and preview chip (`admin/config.yml`,
+ *     `admin/preview-templates.js`) with only `value`, `id`, and `name` hidden.
+ *
+ *     Reads ONLY code/HTML/CSS/YAML source contracts and `docs/EDITING-GUIDE.md`
+ *     (never live CMS JSON files).
+ */
+function checkEditingGuideParity(root, { ok, fail }) {
+  const docPath = "docs/EDITING-GUIDE.md";
+  const adminIndexPath = "admin/index.html";
+  const adminCssPath = "admin/admin.css";
+  const adminConfigPath = "admin/config.yml";
+  const previewTemplatesPath = "admin/preview-templates.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const adminIndexSrc = readRel(root, adminIndexPath, { fail });
+  const adminCssSrc = readRel(root, adminCssPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const previewTemplatesSrc = readRel(root, previewTemplatesPath, { fail });
+  if (
+    doc === null ||
+    adminIndexSrc === null ||
+    adminCssSrc === null ||
+    adminConfigSrc === null ||
+    previewTemplatesSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract 1: #cms-claims-banner inside #cms-overlay-dock above #publish-now-control
+  const dockIdx = adminIndexSrc.indexOf('id="cms-overlay-dock"');
+  const claimsIdx = adminIndexSrc.indexOf('id="cms-claims-banner"');
+  const publishIdx = adminIndexSrc.indexOf('id="publish-now-control"');
+  const bannerStackIdx = adminIndexSrc.indexOf('class="cms-banner-stack"');
+  if (
+    dockIdx === -1 ||
+    bannerStackIdx === -1 ||
+    claimsIdx === -1 ||
+    publishIdx === -1 ||
+    !(dockIdx < bannerStackIdx && bannerStackIdx < claimsIdx && claimsIdx < publishIdx)
+  ) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not verify #cms-claims-banner inside .cms-banner-stack within #cms-overlay-dock above #publish-now-control in ${adminIndexPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 2: .cms-overlay-dock fixed to bottom-right in admin/admin.css
+  const dockCssMatch = /\.cms-overlay-dock\s*\{/.exec(adminCssSrc);
+  const dockCssBlock = dockCssMatch
+    ? extractBalancedBlock(adminCssSrc, dockCssMatch.index + dockCssMatch[0].length - 1, "{", "}")
+    : null;
+  if (
+    !dockCssBlock ||
+    !/\bposition\s*:\s*fixed\b/.test(dockCssBlock) ||
+    !/\bbottom\s*:/.test(dockCssBlock) ||
+    !/\bright\s*:/.test(dockCssBlock)
+  ) {
+    fail(
+      `Editing guide parity (${adminCssPath} -> ${docPath})`,
+      `could not verify bottom-right fixed positioning on .cms-overlay-dock in ${adminCssPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 3: editable scoreWeight field and hidden value/id/name keys in admin/config.yml
+  const scoreWeightMatch = /\bname:\s*scoreWeight\b/.exec(adminConfigSrc);
+  const scoreWeightOpenIdx = scoreWeightMatch
+    ? adminConfigSrc.lastIndexOf("{", scoreWeightMatch.index)
+    : -1;
+  const scoreWeightBlock =
+    scoreWeightOpenIdx !== -1
+      ? extractBalancedBlock(adminConfigSrc, scoreWeightOpenIdx, "{", "}")
+      : null;
+  const weightLabelMatch = scoreWeightBlock
+    ? /\blabel:\s*["']([^"']+)["']/.exec(scoreWeightBlock)
+    : null;
+  const weightWidgetMatch = scoreWeightBlock ? /\bwidget:\s*(\w+)/.exec(scoreWeightBlock) : null;
+  const weightDefaultMatch = scoreWeightBlock ? /\bdefault:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  const weightMinMatch = scoreWeightBlock ? /\bmin:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  const weightMaxMatch = scoreWeightBlock ? /\bmax:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  if (
+    !scoreWeightBlock ||
+    !weightLabelMatch ||
+    !weightWidgetMatch ||
+    weightWidgetMatch[1] !== "number" ||
+    !weightDefaultMatch ||
+    !weightMinMatch ||
+    !weightMaxMatch
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not extract editable number field scoreWeight (label/default/min/max) in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  const weightLabel = weightLabelMatch[1];
+  const weightDefault = weightDefaultMatch[1];
+  const weightMin = weightMinMatch[1];
+  const weightMax = weightMaxMatch[1];
+
+  const hiddenSlice = adminConfigSrc.slice(
+    scoreWeightOpenIdx + scoreWeightBlock.length,
+    scoreWeightOpenIdx + scoreWeightBlock.length + 600
+  );
+  const hiddenQuizKeys = ["value", "id", "name"];
+  for (const key of hiddenQuizKeys) {
+    const keyRe = new RegExp(`\\bname:\\s*${key}\\b[\\s\\S]{0,60}?\\bwidget:\\s*hidden\\b`);
+    if (!keyRe.test(hiddenSlice)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not locate hidden quiz key "${key}" (widget: hidden) after scoreWeight in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract 4: Weight preview chip in admin/preview-templates.js
+  if (
+    !/\bopt\.scoreWeight\b/.test(previewTemplatesSrc) ||
+    !new RegExp(`["']${weightLabel}:\\s*["']`).test(previewTemplatesSrc) ||
+    !/className:\s*["']cms-stat-pill["'][^;\n]{0,80}key:\s*["']weight["']/.test(previewTemplatesSrc)
+  ) {
+    fail(
+      `Editing guide parity (${previewTemplatesPath} -> ${docPath})`,
+      `could not locate opt.scoreWeight "${weightLabel}:" preview chip rendering in ${previewTemplatesPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous section extraction in docs/EDITING-GUIDE.md
+  const claimsSection = extractMarkdownSection(doc, /^### A note on wording\b/m, /^### /m);
+  const quizSection = extractMarkdownSection(
+    doc,
+    /^#### G\. Interactive Apothecary Product Quiz\b/m,
+    /^## /m
+  );
+  if (!claimsSection) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not locate "### A note on wording" section in ${docPath}`
+    );
+    return;
+  }
+  if (!quizSection) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate "#### G. Interactive Apothecary Product Quiz" section in ${docPath}`
+    );
+    return;
+  }
+
+  const docNorm = doc.replace(/\s+/g, " ");
+  const claimsNorm = claimsSection.replace(/\s+/g, " ");
+  const quizNorm = quizSection.replace(/\s+/g, " ");
+
+  let foundFailure = false;
+
+  // 1) Claims banner must not be placed at the top of the screen and must document bottom-right dock
+  const staleTopBannerMatch =
+    /warning\s+banner(?:\s*\([^)]*\))?\s+appears\s+at\s+the\s+top\s+of\s+the\s+screen|claims\s+warning\s+banner[^.\n]{0,200}\btop\s+of\s+the\s+screen\b/i.exec(
+      docNorm
+    );
+  if (staleTopBannerMatch) {
+    fail(
+      `Editing guide parity (${adminIndexPath}, ${adminCssPath} -> ${docPath})`,
+      `stale placement "${staleTopBannerMatch[0]}" in ${docPath} contradicts bottom-right .cms-overlay-dock placement of #cms-claims-banner in ${adminIndexPath} and ${adminCssPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\bbottom-right\b/i.test(claimsNorm)) {
+    fail(
+      `Editing guide parity (${adminCssPath} -> ${docPath})`,
+      `missing "bottom-right" placement for #cms-claims-banner in ${docPath} required by .cms-overlay-dock in ${adminCssPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/#cms-claims-banner/.test(claimsNorm) && !/\boverlay\s+dock\b/i.test(claimsNorm)) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `missing "#cms-claims-banner" / "overlay dock" reference in ${docPath} required by ${adminIndexPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 2) Quiz scoring weights must not be described as hidden/automatic, and must document Weight (scoreWeight) + preview chip + hidden keys
+  const staleHiddenWeightsMatch =
+    /scoring\s+weights[^.\n]{0,80}(?:managed\s+automatically|behind\s+the\s+scenes|hidden)|(?:DOM\s+IDs|input\s+names)[^.\n]{0,60}scoring\s+weights[^.\n]{0,80}(?:automatically|behind\s+the\s+scenes)/i.exec(
+      docNorm
+    );
+  if (staleHiddenWeightsMatch) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale claim "${staleHiddenWeightsMatch[0]}" in ${docPath} contradicts editable scoreWeight ("${weightLabel}") field in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  if (!new RegExp(`\\b${weightLabel}\\b`).test(quizNorm) || !/\bscoreWeight\b/.test(quizNorm)) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing editable "${weightLabel}" (scoreWeight) field documentation in ${docPath} Quiz section required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  if (
+    !new RegExp(`\\b${weightMin}\\b[^.\\n]{0,20}\\b${weightMax}\\b`).test(quizNorm) ||
+    !new RegExp(`default\\s+\`?${weightDefault}\`?`, "i").test(quizNorm)
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing scoreWeight range (${weightMin} to ${weightMax}) or default (${weightDefault}) in ${docPath} Quiz section required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\bpreview\b[^.\n]{0,80}\bWeight\b|\bWeight\b[^.\n]{0,40}\bchip\b/i.test(quizNorm)) {
+    fail(
+      `Editing guide parity (${previewTemplatesPath} -> ${docPath})`,
+      `missing "${weightLabel}" preview chip coverage in ${docPath} Quiz section required by ${previewTemplatesPath}`
+    );
+    foundFailure = true;
+  }
+  for (const key of hiddenQuizKeys) {
+    if (!new RegExp(`\`${key}\``).test(quizNorm)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing hidden internal quiz key "\`${key}\`" in ${docPath} Quiz section required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Editing guide parity: ${docPath} matches #cms-claims-banner bottom-right dock placement and editable Quiz scoreWeight ("${weightLabel}", ${weightMin}-${weightMax}, default ${weightDefault}) contracts`
+  );
+}
+
+/**
+ * 25. Journal hash redirect doc parity: verifies that `assets/js/journal-engine.js`
+ *     (`routeJournal()`) owns legacy `#post-` hash redirects (and `assets/js/main.js`
+ *     does not), and that `AGENTS.md` documents `routeJournal()` in
+ *     `assets/js/journal-engine.js` rather than attributing `#post-` redirects to
+ *     `main.js`.
+ */
+function checkJournalRedirectDocParity(root, { ok, fail }) {
+  const docPath = "AGENTS.md";
+  const journalPath = "assets/js/journal-engine.js";
+  const mainPath = "assets/js/main.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const journalSrc = readRel(root, journalPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  if (doc === null || journalSrc === null || mainSrc === null) return;
+
+  // Non-vacuous source contract assertions
+  const journalContracts = [
+    ["routeJournal()", /\bfunction\s+routeJournal\s*\(/],
+    ["#post-", /["']#post-["']/],
+    ["window.location.replace()", /window\.location\.replace\s*\(/]
+  ];
+  for (const [token, re] of journalContracts) {
+    if (!re.test(journalSrc)) {
+      fail(
+        `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+        `could not locate ${token} redirect contract in ${journalPath}`
+      );
+      return;
+    }
+  }
+  if (stripJsComments(mainSrc).includes("#post-")) {
+    fail(
+      `Journal redirect doc parity (${mainPath} -> ${docPath})`,
+      `unexpected #post- redirect handling found in ${mainPath}; update ${docPath} and ${journalPath} parity contract`
+    );
+    return;
+  }
+
+  const lines = doc.split(/\r?\n/);
+  let foundFailure = false;
+
+  // Negative drift guard: reject attributing #post- redirects to main.js
+  const staleMainRedirectRe =
+    /(?:`?(?:assets\/js\/)?main\.js`?[^.\n]{0,80}\bredirect|redirect[^.\n]{0,80}`?(?:assets\/js\/)?main\.js`?)/i;
+  for (const line of lines) {
+    if (!line.includes("#post-")) continue;
+    const m = staleMainRedirectRe.exec(line);
+    if (m) {
+      fail(
+        `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts routeJournal() #post- redirect ownership in ${journalPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // Positive check: AGENTS.md must name routeJournal() and assets/js/journal-engine.js for #post-
+  const hasJournalRedirectDoc = lines.some(
+    (line) =>
+      line.includes("journal.html#post-<slug>") &&
+      line.includes("routeJournal()") &&
+      line.includes("assets/js/journal-engine.js")
+  );
+  if (!hasJournalRedirectDoc) {
+    fail(
+      `Journal redirect doc parity (${journalPath} -> ${docPath})`,
+      `missing routeJournal() / assets/js/journal-engine.js attribution for journal.html#post-<slug> in ${docPath} (live contract in ${journalPath})`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Journal redirect doc parity: ${docPath} attributes journal.html#post-<slug> redirects to routeJournal() in ${journalPath}`
+  );
+}
+
+/**
+ * Runs all twenty-five zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -2771,6 +3716,12 @@ function runDocParityChecks(root, reporters) {
   checkSetupGuideWebhookParity(root, reporters);
   checkSetupGuideHiddenFieldsParity(root, reporters);
   checkOwnerGuideLoginLabelParity(root, reporters);
+  checkFulfillmentUnfulfilledStatusParity(root, reporters);
+  checkPromoRedemptionsParity(root, reporters);
+  checkStripeOrdersLookupParity(root, reporters);
+  checkRetiredNetlifyAndLoyaltyDocParity(root, reporters);
+  checkEditingGuideParity(root, reporters);
+  checkJournalRedirectDocParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -2798,6 +3749,12 @@ module.exports = {
   checkSetupGuideWebhookParity,
   checkSetupGuideHiddenFieldsParity,
   checkOwnerGuideLoginLabelParity,
+  checkFulfillmentUnfulfilledStatusParity,
+  checkPromoRedemptionsParity,
+  checkStripeOrdersLookupParity,
+  checkRetiredNetlifyAndLoyaltyDocParity,
+  checkEditingGuideParity,
+  checkJournalRedirectDocParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };

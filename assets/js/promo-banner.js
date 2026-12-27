@@ -927,6 +927,7 @@
       return ctx && typeof ctx.tr === "function" ? ctx.tr(key, null, fallback) : fallback;
     };
 
+    var addBtn = null;
     var confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
     confirmBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-confirm";
@@ -937,7 +938,30 @@
       opts.confirmLabel || tr("cart.continueFullPrice", "Continue at full price");
     confirmBtn.addEventListener("click", function () {
       if (opts.keepAfterConfirm) {
+        var hadFocus = isFocusInside(confirmBtn);
         if (typeof opts.onConfirm === "function") opts.onConfirm(wrap, msgEl, confirmBtn);
+        if (hadFocus && typeof document !== "undefined") {
+          var active = document.activeElement;
+          var btnDetached = !confirmBtn.parentNode || confirmBtn.isConnected === false;
+          var focusLost =
+            !active ||
+            active === document.body ||
+            active === document.documentElement ||
+            (btnDetached && isFocusInside(confirmBtn));
+          if (focusLost) {
+            var a11y = getA11y();
+            var recovered =
+              a11y && typeof a11y.focusFallback === "function"
+                ? a11y.focusFallback([msgEl, addBtn, btn, wrap], { allowProgrammatic: true })
+                : false;
+            if (!recovered && msgEl && typeof msgEl.focus === "function") {
+              if (typeof msgEl.setAttribute === "function") {
+                msgEl.setAttribute("tabindex", "-1");
+              }
+              msgEl.focus();
+            }
+          }
+        }
         return;
       }
       clearPdpConfirm(false);
@@ -954,7 +978,7 @@
       !opts.hideAddToCart &&
       (siblingAdd || typeof opts.onAddToCart === "function" || hasItemAdd)
     ) {
-      var addBtn = document.createElement("button");
+      addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "yl-buy-now-promo-btn yl-buy-now-promo-add";
       if (!opts.addLabel) {

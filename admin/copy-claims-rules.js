@@ -2,7 +2,7 @@
  * @fileoverview Shared English copy-claims rule table and matcher for
  * Y'allternative Living.
  *
- * Single source of truth for the 68 deterministic FDA / FTC / EPA / MoCRA
+ * Single source of truth for the 70 deterministic FDA / FTC / EPA / MoCRA
  * copy-claims rules (including all 8 regex patterns and "bites") used by both:
  *   - Browser live CMS authoring warnings (`admin/cms-labels.js`, via
  *     `window.CopyClaimsRules`), and
@@ -47,7 +47,7 @@
     "FTC § 5, with no MoCRA defence";
 
   /**
-   * Hard terms by category (68 rules across 7 categories, including 8 regex
+   * Hard terms by category (70 rules across 7 categories, including 8 regex
    * patterns and "bites"). Order matters only for readability; matching tries
    * patterns first and plain terms longest-first so "all natural" wins over
    * "natural" on the same span.
@@ -117,6 +117,16 @@
           {
             term: "helps you sleep",
             reason: "the FDA's aromatherapy guidance names this exact phrase as a drug claim"
+          },
+          {
+            term: "prescription",
+            reason:
+              "'prescription' reads as drug vocabulary and blocks site publishing in QA checks"
+          },
+          {
+            term: "prescriptions",
+            reason:
+              "'prescriptions' reads as drug vocabulary and blocks site publishing in QA checks"
           }
         ]
       },
@@ -326,7 +336,7 @@
      ("Safe to gift", "natural light", "organic cotton") doesn't cause alert
      fatigue while typing. Unambiguous phrases like "all natural" and all 8
      regex patterns remain active in live alerts, and post-publish review still
-     audits all 68 rules. */
+     audits all 70 rules. */
   var LIVE_EXCLUDED_TERMS = ["natural", "organic", "safe"];
 
   function escapeRegExp(value) {
