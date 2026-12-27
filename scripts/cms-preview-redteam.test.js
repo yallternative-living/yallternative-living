@@ -4053,6 +4053,271 @@ runTest("ProductPreview parity across all 22 catalog products in assets/data/pro
   resetCatalogData();
 });
 
+runTest(
+  "ProductPreview renders custom ritualTitle, ritualDefaults.title fallback, and Botanical Pairing default",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve" }],
+      content: { site: { ritualDefaults: { title: "Southern Ritual" } } }
+    });
+
+    // 1. Custom data.ritualTitle wins over site ritualDefaults.title
+    const vdomCustom = new ProductPreview({
+      entry: {
+        data: {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          pairsWith: ["frankincense-salve"],
+          ritualTitle: "  Evening Wind-Down  "
+        }
+      }
+    }).render();
+    const customHeadings = findNodesByClass(vdomCustom, "cms-pdp-heading").map(extractText);
+    assert(
+      customHeadings.includes("Complete the Ritual: Evening Wind-Down"),
+      `Expected custom ritual heading, got: ${JSON.stringify(customHeadings)}`
+    );
+
+    // 2. Blank or non-string data.ritualTitle falls back to site.ritualDefaults.title
+    ["", "   ", null, { toString: () => "evil" }].forEach((badTitle) => {
+      const vdomFallback = new ProductPreview({
+        entry: {
+          data: {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            pairsWith: ["frankincense-salve"],
+            ritualTitle: badTitle
+          }
+        }
+      }).render();
+      const headings = findNodesByClass(vdomFallback, "cms-pdp-heading").map(extractText);
+      assert(
+        headings.includes("Complete the Ritual: Southern Ritual"),
+        `Expected site ritualDefaults.title fallback, got: ${JSON.stringify(headings)}`
+      );
+      assert(!extractText(vdomFallback).includes("[object Object]"));
+    });
+
+    // 3. Missing or invalid ritualDefaults.title falls back to "Botanical Pairing"
+    setCatalogData({
+      content: { site: { ritualDefaults: Object.create({ title: "Inherited Prototype Title" }) } }
+    });
+    const vdomProto = new ProductPreview({
+      entry: {
+        data: {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          pairsWith: ["frankincense-salve"]
+        }
+      }
+    }).render();
+    const protoHeadings = findNodesByClass(vdomProto, "cms-pdp-heading").map(extractText);
+    assert(
+      protoHeadings.includes("Complete the Ritual: Botanical Pairing"),
+      `Inherited prototype title must be ignored, got: ${JSON.stringify(protoHeadings)}`
+    );
+
+    setCatalogData({
+      content: { site: { ritualDefaults: { title: { evil: true } } } }
+    });
+    const vdomDefault = new ProductPreview({
+      entry: {
+        data: {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          pairsWith: ["frankincense-salve"]
+        }
+      }
+    }).render();
+    const defaultHeadings = findNodesByClass(vdomDefault, "cms-pdp-heading").map(extractText);
+    assert(
+      defaultHeadings.includes("Complete the Ritual: Botanical Pairing"),
+      `Expected default Botanical Pairing heading, got: ${JSON.stringify(defaultHeadings)}`
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ProductPreview renders PDP scent row with and without scentProfile while excluding concerns",
+  () => {
+    resetCatalogData();
+
+    // 1. Scent without scentProfile renders .cms-pdp-note-row inside Scent Profile block
+    const vdomScentOnly = new ProductPreview({
+      entry: {
+        data: {
+          id: "eucalyptus-salve",
+          name: "Eucalyptus Salve",
+          scent: "Crisp Eucalyptus & Mint",
+          concerns: ["dry-skin", "muscle-tension"]
+        }
+      }
+    }).render();
+    const scentRowsOnly = findNodesByClass(vdomScentOnly, "cms-pdp-note-row").map(extractText);
+    assert(
+      scentRowsOnly.some(
+        (row) => row.includes("Scent:") && row.includes("Crisp Eucalyptus & Mint")
+      ),
+      `Expected Scent row without scentProfile, got: ${JSON.stringify(scentRowsOnly)}`
+    );
+    const fullTextOnly = extractText(vdomScentOnly);
+    assert(!fullTextOnly.includes("dry-skin"), "concerns must remain excluded from PDP preview");
+    assert(
+      !fullTextOnly.includes("muscle-tension"),
+      "concerns must remain excluded from PDP preview"
+    );
+
+    // 2. Scent alongside scentProfile renders Scent row plus note rows
+    const vdomBoth = new ProductPreview({
+      entry: {
+        data: {
+          id: "lavender-soak",
+          name: "Lavender Soak",
+          scent: "Herbal Lavender & Cedar",
+          scentProfile: {
+            top: "Lavender",
+            heart: "Clary Sage",
+            base: "Cedarwood",
+            intensity: "Moderate",
+            intensityScore: 3
+          }
+        }
+      }
+    }).render();
+    const bothRows = findNodesByClass(vdomBoth, "cms-pdp-note-row").map(extractText);
+    assert.strictEqual(bothRows.length, 4, "Scent + Top + Heart + Base rows render");
+    assert(bothRows[0].includes("Scent:") && bothRows[0].includes("Herbal Lavender & Cedar"));
+    assert(bothRows[1].includes("Top:") && bothRows[1].includes("Lavender"));
+
+    // 3. Adversarial non-string or blank scent renders nothing and does not throw
+    const vdomBadScent = new ProductPreview({
+      entry: {
+        data: {
+          id: "unscented-balm",
+          name: "Unscented Balm",
+          scent: { toString: () => "bad" }
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(vdomBadScent, "cms-pdp-note-row").length, 0);
+    assert(!extractText(vdomBadScent).includes("[object Object]"));
+  }
+);
+
+runTest(
+  "ProductPreview renders enabled Configure Card outline button for yallternative-gift-card and preserves regular button states",
+  () => {
+    resetCatalogData();
+
+    const findCardActionButtons = (vdom) =>
+      findNodesByType(vdom, "button").filter((b) =>
+        ((b.props && b.props.className) || "").split(" ").includes("btn")
+      );
+
+    const vdomGiftCard = new ProductPreview({
+      entry: {
+        data: {
+          id: "yallternative-gift-card",
+          name: "Digital Gift Card",
+          category: "gift-cards",
+          price: 25
+        }
+      }
+    }).render();
+    const gcButtons = findCardActionButtons(vdomGiftCard);
+    assert.strictEqual(gcButtons.length, 1, "Gift card renders one action button");
+    assert.strictEqual(gcButtons[0].props.type, "button", "Gift card CTA stays non-navigating");
+    assert.strictEqual(gcButtons[0].props.className, "btn btn-outline btn-sm");
+    assert.strictEqual(gcButtons[0].props.disabled, false, "Gift card CTA is enabled");
+    assert.strictEqual(extractText(gcButtons[0]).trim(), "Configure Card");
+
+    // Regular in-stock, comingSoon, sold-out, and non-string id products preserve expected CTA states
+    const vdomRegular = new ProductPreview({
+      entry: { data: { id: "sleep-salve", name: "Sleep Salve", price: 18, stock: 5 } }
+    }).render();
+    const regBtn = findCardActionButtons(vdomRegular)[0];
+    assert.strictEqual(regBtn.props.className, "btn btn-primary btn-sm");
+    assert.strictEqual(regBtn.props.disabled, false);
+    assert.strictEqual(extractText(regBtn).trim(), "Add to Cart");
+
+    const vdomComingSoon = new ProductPreview({
+      entry: { data: { id: "new-salve", name: "New Salve", price: 18, comingSoon: true } }
+    }).render();
+    const csBtn = findCardActionButtons(vdomComingSoon)[0];
+    assert.strictEqual(csBtn.props.className, "btn btn-outline btn-sm");
+    assert.strictEqual(csBtn.props.disabled, true);
+    assert.strictEqual(extractText(csBtn).trim(), "Coming Soon");
+
+    const vdomSoldOut = new ProductPreview({
+      entry: { data: { id: "empty-salve", name: "Empty Salve", price: 18, stock: 0 } }
+    }).render();
+    const soBtn = findCardActionButtons(vdomSoldOut)[0];
+    assert.strictEqual(soBtn.props.className, "btn btn-outline btn-sm");
+    assert.strictEqual(soBtn.props.disabled, true);
+    assert.strictEqual(extractText(soBtn).trim(), "Sold Out");
+
+    const vdomBadId = new ProductPreview({
+      entry: {
+        data: { id: { toString: () => "yallternative-gift-card" }, name: "Bad ID", price: 10 }
+      }
+    }).render();
+    const badIdBtn = findCardActionButtons(vdomBadId)[0];
+    assert.strictEqual(extractText(badIdBtn).trim(), "Add to Cart");
+  }
+);
+
+runTest(
+  "ProductPreview uses singular loyalty unit at 1 point and plural at 0 and 2+ points",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      content: {
+        site: {
+          enableLoyaltyPoints: true,
+          loyaltyPointsName: "Alt-Points",
+          loyaltyPointsSingular: "Alt-Point",
+          loyaltyPointsPerDollar: 1,
+          loyaltyBadgeEmoji: "★"
+        }
+      }
+    });
+
+    const badgeTextForPrice = (price) => {
+      const vdom = new ProductPreview({
+        entry: { data: { id: "loyalty-item", name: "Loyalty Item", price } }
+      }).render();
+      const badge = findNodesByClass(vdom, "alt-points-badge")[0];
+      assert(badge, `Expected .alt-points-badge for price ${price}`);
+      return extractText(badge).replace(/\s+/g, " ").trim();
+    };
+
+    assert.strictEqual(badgeTextForPrice(0), "★ Earn 0 Alt-Points", "0 points uses plural");
+    assert.strictEqual(badgeTextForPrice(1), "★ Earn 1 Alt-Point", "1 point uses singular");
+    assert.strictEqual(badgeTextForPrice(2), "★ Earn 2 Alt-Points", "2 points uses plural");
+    assert.strictEqual(badgeTextForPrice(15), "★ Earn 15 Alt-Points", "15 points uses plural");
+
+    // Custom singular/plural copy
+    setCatalogData({
+      content: {
+        site: {
+          enableLoyaltyPoints: true,
+          loyaltyPointsName: "Hex Stars",
+          loyaltyPointsSingular: "Hex Star",
+          loyaltyPointsPerDollar: 1,
+          loyaltyBadgeEmoji: "✦"
+        }
+      }
+    });
+    assert.strictEqual(badgeTextForPrice(1), "✦ Earn 1 Hex Star", "1 point uses custom singular");
+    assert.strictEqual(badgeTextForPrice(3), "✦ Earn 3 Hex Stars", "3 points uses custom plural");
+
+    resetCatalogData();
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
