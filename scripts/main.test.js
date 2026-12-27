@@ -4,109 +4,15 @@
  */
 /* global window */
 
-// Mock DOM environment for pure Node execution
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  let _hidden = false;
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    get hidden() {
-      return _hidden || attrs.has("hidden");
-    },
-    set hidden(val) {
-      _hidden = !!val;
-      if (val) attrs.set("hidden", "");
-      else attrs.delete("hidden");
-    },
-    setAttribute: (name, val) => {
-      attrs.set(name, String(val));
-      if (name === "hidden") _hidden = true;
-    },
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => {
-      attrs.delete(name);
-      if (name === "hidden") _hidden = false;
-    },
-    hasAttribute: (name) => attrs.has(name),
-    /* The three CSSStyleDeclaration methods main.js calls for custom
-       properties; plain `el.style.x = y` assignments still work as before. */
-    style: (function () {
-      const custom = new Map();
-      return {
-        setProperty: (name, val) => custom.set(name, String(val)),
-        removeProperty: (name) => custom.delete(name),
-        getPropertyValue: (name) => custom.get(name) || ""
-      };
-    })(),
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    get className() {
-      return Array.from(this.classList._list).join(" ");
-    },
-    set className(val) {
-      this.classList._list = new Set(String(val).split(/\s+/).filter(Boolean));
-    },
-    get href() {
-      return attrs.get("href") || "";
-    },
-    set href(val) {
-      attrs.set("href", String(val));
-    },
-    _innerHTML: "",
-    get innerHTML() {
-      if (children.length > 0) {
-        return children
-          .map((c) => {
-            if (c.tagName === "A") {
-              return `<a href="${c.getAttribute("href") || c.href || ""}">${c.textContent || c.innerHTML}</a>`;
-            }
-            return c.innerHTML || c.textContent || "";
-          })
-          .join("");
-      }
-      return this._innerHTML;
-    },
-    set innerHTML(val) {
-      this._innerHTML = val;
-    },
-    textContent: "",
-    _listeners: {},
-    addEventListener: function (type, fn) {
-      if (!this._listeners[type]) this._listeners[type] = [];
-      this._listeners[type].push(fn);
-    },
-    removeEventListener: function (type, fn) {
-      const list = this._listeners[type];
-      if (list) this._listeners[type] = list.filter((f) => f !== fn);
-    },
-    dispatchEvent: function (evt) {
-      const fns = this._listeners[evt.type] || [];
-      fns.forEach((fn) => fn(evt));
-    },
+// Mock DOM environment for pure Node execution
+const mockLocalStorage = createMockStorage();
+
+const MAIN_MOCK_OPTS = {
+  styleCustomProperties: true,
+  computedInnerHTML: true,
+  overrides: {
     closest: function (sel) {
       if (
         sel === "#quiz-submit-btn" &&
@@ -117,32 +23,19 @@ function createMockElement(tagName = "div") {
       if (sel === ".quiz-next-step" && this.classList.contains("quiz-next-step")) return this;
       if (sel === ".quiz-prev-step" && this.classList.contains("quiz-prev-step")) return this;
       return null;
-    },
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    insertBefore: (newNode) => {
-      children.unshift(newNode);
-      return newNode;
-    },
-    get children() {
-      return children;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-  return el;
-}
+    }
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, MAIN_MOCK_OPTS);
 
-const mockDocumentElement = createMockElement("html");
-const themeToggleEl = createMockElement("button");
-const wishBodyEl = createMockElement("div");
-const wishFootEl = createMockElement("div");
-const recentlyViewedSectionEl = createMockElement("section");
-const recentlyViewedTrackEl = createMockElement("div");
-const pdpRecentlyViewedSectionEl = createMockElement("section");
-const pdpRecentlyViewedTrackEl = createMockElement("div");
+const mockDocumentElement = createEl("html");
+const themeToggleEl = createEl("button");
+const wishBodyEl = createEl("div");
+const wishFootEl = createEl("div");
+const recentlyViewedSectionEl = createEl("section");
+const recentlyViewedTrackEl = createEl("div");
+const pdpRecentlyViewedSectionEl = createEl("section");
+const pdpRecentlyViewedTrackEl = createEl("div");
 
 recentlyViewedSectionEl.querySelector = (sel) => {
   if (
@@ -195,11 +88,11 @@ const mockDocument = {
     return null;
   },
   querySelectorAll: (sel) => {
-    if (sel === ".wish-count") return [createMockElement("span")];
+    if (sel === ".wish-count") return [createEl("span")];
     return [];
   },
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
+  createElement: (tag) => createEl(tag),
+  body: createEl("body"),
   addEventListener: () => {}
 };
 
@@ -1531,8 +1424,8 @@ assert(main.isWished("tshirt"), "legacy bare entry stays wished when variant rem
       }
     ]
   };
-  const mockDrawerEl = createMockElement("div");
-  const mockCountEl = createMockElement("span");
+  const mockDrawerEl = createEl("div");
+  const mockCountEl = createEl("span");
   elementsById.set("wishDrawer", mockDrawerEl);
   elementsById.set("wishCount", mockCountEl);
 
@@ -1721,6 +1614,232 @@ main._resetState();
   main.toggleWish("wish-test-salve", "1 oz");
   main.renderWishDrawer();
   eq(wishFootEl.hidden, true, "clearing the last saved item hides .wish-drawer-foot again");
+
+  // Bulk Add All to Cart: personal & shared filtering, button hiding, and closeWishDrawer ordering.
+  const prevWishDrawer = elementsById.get("wishDrawer");
+  const prevWishAddAllBtn = elementsById.get("wishAddAllBtn");
+  const prevYLCart = mockWindow.YLCart;
+  const prevHistory = mockWindow.history;
+  const mockWishDrawer = createMockElement("div");
+  const mockWishAddAllBtn = createMockElement("button");
+  mockWishDrawer.querySelector = (sel) => {
+    if (sel === ".wish-drawer-foot") return wishFootEl;
+    if (sel === "#wishAddAllBtn") return mockWishAddAllBtn;
+    return null;
+  };
+  elementsById.set("wishDrawer", mockWishDrawer);
+  elementsById.set("wishAddAllBtn", mockWishAddAllBtn);
+  mockWindow.history = { replaceState: () => {} };
+
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "wish-salve-ok",
+        name: "Wish Salve OK",
+        price: 20,
+        image: "assets/img/salve.jpg",
+        category: "salves",
+        stockByOption: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0, stock: 5 },
+            { label: "1 oz", priceDelta: -6, stock: 3 },
+            { label: "4 oz", priceDelta: 12, soldOut: true, stock: 0 }
+          ]
+        }
+      },
+      {
+        id: "wish-balm-ok",
+        name: "Wish Balm OK",
+        price: 15,
+        image: "assets/img/balm.jpg",
+        category: "balms",
+        stock: 4
+      },
+      {
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        price: 25,
+        image: "assets/img/gc.jpg",
+        category: "gifts"
+      },
+      {
+        id: "wish-coming-soon",
+        name: "Coming Soon Soap",
+        price: 12,
+        comingSoon: true,
+        category: "soaps"
+      },
+      {
+        id: "wish-sold-out",
+        name: "Sold Out Soak",
+        price: 18,
+        stock: 0,
+        category: "soaks"
+      },
+      {
+        id: "wish-out-of-stock-flag",
+        name: "Out Of Stock Oil",
+        price: 22,
+        inStock: false,
+        category: "oils"
+      },
+      {
+        id: "wish-all-variants-out",
+        name: "All Sizes Gone Tee",
+        price: 28,
+        category: "apparel",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, soldOut: true },
+            { label: "M", priceDelta: 0, soldOut: true }
+          ]
+        }
+      }
+    ]
+  };
+  main._resetState();
+
+  // Only ineligible personal items -> footer shown, #wishAddAllBtn hidden.
+  main.toggleWish("yallternative-gift-card", "");
+  main.toggleWish("wish-sold-out", "");
+  main.toggleWish("wish-coming-soon", "");
+  main.toggleWish("wish-out-of-stock-flag", "");
+  main.toggleWish("wish-all-variants-out", "S");
+  main.toggleWish("wish-salve-ok", "4 oz");
+  main.renderWishDrawer();
+  eq(wishFootEl.hidden, false, "ineligible-only personal wishlist still shows .wish-drawer-foot");
+  eq(
+    mockWishAddAllBtn.hidden,
+    true,
+    "#wishAddAllBtn is hidden when personal wishlist has zero eligible items"
+  );
+
+  let addedBatches = [];
+  let drawerWasClosedBeforeAdd = null;
+  mockWindow.YLCart = {
+    addItems: (items) => {
+      drawerWasClosedBeforeAdd =
+        !mockWishDrawer.classList.contains("open") && mockWishDrawer.hasAttribute("inert");
+      addedBatches.push(items);
+    }
+  };
+  mockWishDrawer.classList.add("open");
+  mockWishDrawer.removeAttribute("inert");
+  eq(
+    main.addAllWishlistToCart("personal"),
+    false,
+    "addAllWishlistToCart returns false when no personal items qualify"
+  );
+  eq(addedBatches.length, 0, "YLCart.addItems is not called when no personal items qualify");
+
+  // Mix eligible items with ineligible items -> #wishAddAllBtn shown, only eligible items added.
+  main.toggleWish("wish-salve-ok", "1 oz");
+  main.toggleWish("wish-balm-ok", "");
+  main.renderWishDrawer();
+  eq(
+    mockWishAddAllBtn.hidden,
+    false,
+    "#wishAddAllBtn is visible when personal wishlist has eligible items"
+  );
+  eq(
+    main.addAllWishlistToCart("personal"),
+    true,
+    "addAllWishlistToCart returns true for mixed personal wishlist"
+  );
+  eq(
+    drawerWasClosedBeforeAdd,
+    true,
+    "closeWishDrawer releases #wishDrawer before YLCart.addItems opens cart"
+  );
+  eq(addedBatches.length, 1, "personal bulk add dispatches a single YLCart.addItems call");
+  eq(
+    addedBatches[0].length,
+    2,
+    "personal bulk add filters out gift card, coming soon, and sold-out items"
+  );
+  eq(addedBatches[0][0].id, "wish-salve-ok", "first eligible line is wish-salve-ok");
+  eq(
+    addedBatches[0][0].price,
+    20,
+    "bulk cart line keeps base product.price separate from variantDelta"
+  );
+  eq(addedBatches[0][0].variantName, "Size", "bulk cart line resolves variantName");
+  eq(addedBatches[0][0].variantLabel, "1 oz", "bulk cart line resolves saved variantLabel");
+  eq(addedBatches[0][0].variantDelta, -6, "bulk cart line resolves variantDelta");
+  eq(addedBatches[0][0].maxQty, 3, "bulk cart line resolves sizeStockLeft maxQty");
+  eq(addedBatches[0][1].id, "wish-balm-ok", "second eligible line is wish-balm-ok");
+  eq(addedBatches[0][1].maxQty, 4, "bulk cart line resolves product stock maxQty");
+
+  // Shared-only wishlist (0 personal items): footer stays hidden while .wish-shared-add-all renders and works.
+  mockLocalStorage.clear();
+  main._resetState();
+  addedBatches = [];
+  drawerWasClosedBeforeAdd = null;
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search:
+      "?wishlist=" + encodeURIComponent("wish-salve-ok:1 oz,yallternative-gift-card,wish-sold-out"),
+    hash: ""
+  };
+  main.hydrateSharedWishlist();
+  eq(
+    wishFootEl.hidden,
+    true,
+    "shared-only wishlist keeps .wish-drawer-foot hidden when personal list is empty"
+  );
+  assert(
+    wishBodyEl.innerHTML.includes("wish-shared-add-all") &&
+      wishBodyEl.innerHTML.includes("Add All to Cart"),
+    "shared banner renders .wish-shared-add-all when shared list has eligible items"
+  );
+  mockWishDrawer.classList.add("open");
+  mockWishDrawer.removeAttribute("inert");
+  eq(
+    main.addAllWishlistToCart("shared"),
+    true,
+    "addAllWishlistToCart('shared') adds eligible shared items"
+  );
+  eq(
+    drawerWasClosedBeforeAdd,
+    true,
+    "shared bulk add closes #wishDrawer before calling YLCart.addItems"
+  );
+  eq(addedBatches.length, 1, "shared bulk add dispatches a single YLCart.addItems call");
+  eq(addedBatches[0].length, 1, "shared bulk add skips gift card and sold-out items");
+  eq(addedBatches[0][0].id, "wish-salve-ok", "shared bulk add includes eligible shared product");
+  eq(addedBatches[0][0].variantLabel, "1 oz", "shared bulk add preserves shared variant");
+
+  // Shared wishlist with zero eligible items omits .wish-shared-add-all.
+  main._resetState();
+  addedBatches = [];
+  mockWindow.location = {
+    origin: "https://yallternativeliving.com",
+    pathname: "/shop.html",
+    search: "?wishlist=" + encodeURIComponent("yallternative-gift-card,wish-sold-out"),
+    hash: ""
+  };
+  main.hydrateSharedWishlist();
+  assert(
+    !wishBodyEl.innerHTML.includes("wish-shared-add-all"),
+    "shared banner omits .wish-shared-add-all when zero shared items qualify"
+  );
+  eq(
+    main.addAllWishlistToCart("shared"),
+    false,
+    "addAllWishlistToCart('shared') returns false when zero shared items qualify"
+  );
+  eq(addedBatches.length, 0, "YLCart.addItems is not called when zero shared items qualify");
+
+  if (prevWishDrawer === undefined) elementsById.delete("wishDrawer");
+  else elementsById.set("wishDrawer", prevWishDrawer);
+  if (prevWishAddAllBtn === undefined) elementsById.delete("wishAddAllBtn");
+  else elementsById.set("wishAddAllBtn", prevWishAddAllBtn);
+  mockWindow.YLCart = prevYLCart;
+  mockWindow.history = prevHistory;
 
   mockWindow.YL_PRODUCTS = prevProducts;
   mockWindow.location = prevLocation;
@@ -2327,7 +2446,10 @@ const workshopSoldOut = main.eventCardHTML(
   Object.assign({}, workshopBase, { spots: 12, ticketId: "ticket-potions-night", liveSpots: 0 })
 );
 assert(
-  workshopSoldOut.includes("Sold Out") && !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
+  workshopSoldOut.includes("Sold out") &&
+    workshopSoldOut.includes("Join Waitlist") &&
+    workshopSoldOut.includes("yl-notify-toggle") &&
+    !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
   "a live count of 0 sells the workshop out"
 );
 assert(
@@ -2728,25 +2850,25 @@ console.log("\n--- Testing initPdpStickyBar (R1) ---");
 assert(typeof main.initPdpStickyBar === "function", "main.initPdpStickyBar is a function");
 
 // Mock elements for PDP Sticky Bar testing
-const testStickyBarEl = createMockElement("div");
+const testStickyBarEl = createEl("div");
 testStickyBarEl.setAttribute("id", "pdpStickyBar");
 testStickyBarEl.setAttribute("aria-hidden", "true");
 testStickyBarEl.offsetHeight = 61;
 
-const testActionsRowEl = createMockElement("div");
+const testActionsRowEl = createEl("div");
 testActionsRowEl.classList.add("pdp-actions");
 /* The page's own buy button. The bar watches THIS, not the row around it. */
-const testPrimaryCtaEl = createMockElement("button");
+const testPrimaryCtaEl = createEl("button");
 testPrimaryCtaEl.classList.add("pdp-cta-btn", "yl-add-item");
 testPrimaryCtaEl.isConnected = true;
-const testSiteHeaderEl = createMockElement("header");
+const testSiteHeaderEl = createEl("header");
 testSiteHeaderEl.getBoundingClientRect = () => ({ top: 38, bottom: 103, height: 65 });
 
-const testStickyPriceEl = createMockElement("p");
+const testStickyPriceEl = createEl("p");
 testStickyPriceEl.classList.add("pdp-sticky-price");
 testStickyPriceEl.textContent = "$13.99";
 
-const testStickyVariantSelect = createMockElement("select");
+const testStickyVariantSelect = createEl("select");
 testStickyVariantSelect.classList.add("pdp-sticky-variant-select", "variant-select");
 testStickyVariantSelect.setAttribute("data-base-price", "13.99");
 testStickyVariantSelect._listeners = {};
@@ -2755,26 +2877,26 @@ testStickyVariantSelect.addEventListener = (evt, fn) => {
   testStickyVariantSelect._listeners[evt].push(fn);
 };
 
-const opt1 = createMockElement("option");
+const opt1 = createEl("option");
 opt1.value = "2oz";
 opt1.setAttribute("data-delta", "0");
-const opt2 = createMockElement("option");
+const opt2 = createEl("option");
 opt2.value = "4oz";
 opt2.setAttribute("data-delta", "6.00");
 testStickyVariantSelect.options = [opt1, opt2];
 testStickyVariantSelect.selectedIndex = 0;
 testStickyVariantSelect.value = "2oz";
 
-const testStickyAddBtn = createMockElement("button");
+const testStickyAddBtn = createEl("button");
 testStickyAddBtn.classList.add("pdp-sticky-add-btn", "yl-add-item");
 testStickyAddBtn.setAttribute("data-item-id", "frankincense-salve");
 testStickyAddBtn.setAttribute("data-item-custom1-value", "2oz");
 testStickyAddBtn.setAttribute("data-item-price", "13.99");
 
-const testMainDetailsEl = createMockElement("div");
+const testMainDetailsEl = createEl("div");
 testMainDetailsEl.classList.add("pdp-details");
 
-const testMainSelect = createMockElement("select");
+const testMainSelect = createEl("select");
 testMainSelect.classList.add("variant-select");
 testMainSelect.setAttribute("data-base-price", "13.99");
 testMainSelect._listeners = {};
@@ -2782,22 +2904,22 @@ testMainSelect.addEventListener = (evt, fn) => {
   if (!testMainSelect._listeners[evt]) testMainSelect._listeners[evt] = [];
   testMainSelect._listeners[evt].push(fn);
 };
-const mOpt1 = createMockElement("option");
+const mOpt1 = createEl("option");
 mOpt1.value = "2oz";
 mOpt1.setAttribute("data-delta", "0");
-const mOpt2 = createMockElement("option");
+const mOpt2 = createEl("option");
 mOpt2.value = "4oz";
 mOpt2.setAttribute("data-delta", "6.00");
 testMainSelect.options = [mOpt1, mOpt2];
 testMainSelect.selectedIndex = 0;
 testMainSelect.value = "2oz";
 
-const testMainPriceEl = createMockElement("span");
+const testMainPriceEl = createEl("span");
 testMainPriceEl.classList.add("pdp-price");
 testMainPriceEl.textContent = "$13.99";
 testMainPriceEl.querySelector = () => null;
 
-const testMainAddBtn = createMockElement("button");
+const testMainAddBtn = createEl("button");
 testMainAddBtn.classList.add("yl-add-item");
 testMainAddBtn.setAttribute("data-item-id", "frankincense-salve");
 testMainAddBtn.setAttribute("data-item-custom1-value", "2oz");
@@ -3010,7 +3132,7 @@ assert(
    the replacement, or it would report "off screen" for ever and pin the bar
    over a button that is plainly visible. */
 mockWindow.innerWidth = 375;
-const replacementCtaEl = createMockElement("button");
+const replacementCtaEl = createEl("button");
 replacementCtaEl.classList.add("pdp-cta-btn");
 replacementCtaEl.isConnected = true;
 testPrimaryCtaEl.isConnected = false;
@@ -3098,12 +3220,12 @@ assert(
   const prevQsa = mockDocument.querySelectorAll;
   const prevContent = mockWindow.YL_CONTENT;
   try {
-    const pdpLayoutEl = createMockElement("article");
-    const pdpBadgeEl = createMockElement("span");
-    const pdpPtsValEl = createMockElement("span");
+    const pdpLayoutEl = createEl("article");
+    const pdpBadgeEl = createEl("span");
+    const pdpPtsValEl = createEl("span");
     pdpPtsValEl.textContent = "13";
     pdpBadgeEl.querySelector = (sel) => (sel === ".pts-val" ? pdpPtsValEl : null);
-    const pdpQtyEl = createMockElement("input");
+    const pdpQtyEl = createEl("input");
     pdpQtyEl.id = "pdpQty";
     pdpQtyEl.value = "1";
     pdpQtyEl.setAttribute("max", "10");
@@ -3168,19 +3290,19 @@ assert(
 })();
 
 // Gift card PDP: sticky bar links to #giftCardConfigurator and observes it with threshold: 0
-const gcStickyBarEl = createMockElement("div");
+const gcStickyBarEl = createEl("div");
 gcStickyBarEl.id = "pdpStickyBar";
 gcStickyBarEl.offsetHeight = 61;
-const gcStickyAnchorEl = createMockElement("a");
+const gcStickyAnchorEl = createEl("a");
 gcStickyAnchorEl.setAttribute("href", "#giftCardConfigurator");
 gcStickyBarEl.querySelector = (sel) => {
   if (sel === ".pdp-sticky-add-btn") return gcStickyAnchorEl;
   return null;
 };
-const gcConfiguratorEl = createMockElement("div");
+const gcConfiguratorEl = createEl("div");
 gcConfiguratorEl.id = "giftCardConfigurator";
 gcConfiguratorEl.isConnected = true;
-const gcFallbackCtaEl = createMockElement("button");
+const gcFallbackCtaEl = createEl("button");
 gcFallbackCtaEl.id = "addGiftCardBtn";
 gcFallbackCtaEl.isConnected = true;
 
@@ -3784,7 +3906,7 @@ const contentJson = JSON.parse(
 );
 ["enableOrderStatusLookup", "enableCountdownTicker", "enableApothecaryQuiz"].forEach((flag) => {
   assert(
-    Object.prototype.hasOwnProperty.call(contentJson.site, flag),
+    Object.hasOwn(contentJson.site, flag),
     `content.json still declares ${flag}, so main.js has something to read`
   );
 });
@@ -4152,7 +4274,7 @@ eq(
 // Fold-into-#yl-countdown-ticker branch: the CMS links must pass the same
 // scheme filter as the create-a-bar branch. A javascript: link renders its
 // segment as plain text; an ordinary path still gets an anchor.
-const tickerEl = createMockElement("div");
+const tickerEl = createEl("div");
 tickerEl.id = "yl-countdown-ticker";
 elementsById.set("yl-countdown-ticker", tickerEl);
 mockWindow.YL_CONTENT = {
@@ -4191,7 +4313,7 @@ assert(
   "announcementBar (folded) appends no <a> for an unsafe link"
 );
 
-const tickerEl2 = createMockElement("div");
+const tickerEl2 = createEl("div");
 tickerEl2.id = "yl-countdown-ticker";
 elementsById.set("yl-countdown-ticker", tickerEl2);
 mockWindow.YL_CONTENT = {
@@ -4314,41 +4436,41 @@ assert(
 );
 
 // Setup mock DOM for apothecary quiz
-const quizSection = createMockElement("section");
+const quizSection = createEl("section");
 quizSection.id = "apothecary-quiz-section";
 elementsById.set("apothecary-quiz-section", quizSection);
 
-const quizModal = createMockElement("dialog");
+const quizModal = createEl("dialog");
 quizModal.id = "apothecary-quiz-modal";
 elementsById.set("apothecary-quiz-modal", quizModal);
 
-const openBtn = createMockElement("button");
+const openBtn = createEl("button");
 openBtn.id = "open-apothecary-quiz-btn";
 elementsById.set("open-apothecary-quiz-btn", openBtn);
 
-const closeBtn = createMockElement("button");
+const closeBtn = createEl("button");
 closeBtn.id = "close-apothecary-quiz-modal";
 elementsById.set("close-apothecary-quiz-modal", closeBtn);
 
-const resetBtn = createMockElement("button");
+const resetBtn = createEl("button");
 resetBtn.id = "start-apothecary-quiz-btn";
 elementsById.set("start-apothecary-quiz-btn", resetBtn);
 
-const resultsContainer = createMockElement("div");
+const resultsContainer = createEl("div");
 resultsContainer.id = "quiz-results-container";
 elementsById.set("quiz-results-container", resultsContainer);
 
-const step1El = createMockElement("div");
+const step1El = createEl("div");
 step1El.id = "quiz-step-1";
 step1El.classList.add("quiz-step");
 elementsById.set("quiz-step-1", step1El);
 
-const step2El = createMockElement("div");
+const step2El = createEl("div");
 step2El.id = "quiz-step-2";
 step2El.classList.add("quiz-step");
 elementsById.set("quiz-step-2", step2El);
 
-const submitBtn = createMockElement("button");
+const submitBtn = createEl("button");
 submitBtn.id = "quiz-submit-btn";
 elementsById.set("quiz-submit-btn", submitBtn);
 
@@ -4401,7 +4523,7 @@ mockWindow.YL_PRODUCTS = {
 };
 
 // Mock radio selection in quizSection
-const mockRadioInput = createMockElement("input");
+const mockRadioInput = createEl("input");
 mockRadioInput.checked = true;
 mockRadioInput.value = "calm";
 quizSection.querySelector = (sel) => {
@@ -4691,7 +4813,7 @@ eq(resetBtn.hidden, true, "on the result, Reset steps aside for Take Quiz Again"
 // on submit and silently disable the quiz. main.js escapes it with its own
 // cssAttrEsc() -- never CSS.escape() -- so this mock and the browser run the
 // very same escaping.
-const quotedQuizSection = createMockElement("section");
+const quotedQuizSection = createEl("section");
 quotedQuizSection.id = "apothecary-quiz-section";
 elementsById.set("apothecary-quiz-section", quotedQuizSection);
 const quotedSelectors = [];
@@ -4743,7 +4865,7 @@ assert(
    form would still match in a browser (escapes are decoded inside strings
    too), but this mock DOM compares selectors literally, so pinning the
    literal form keeps the test and the browser agreeing on the same text. */
-const plainNameSection = createMockElement("section");
+const plainNameSection = createEl("section");
 plainNameSection.id = "apothecary-quiz-section";
 elementsById.set("apothecary-quiz-section", plainNameSection);
 const plainNameSelectors = [];
@@ -4787,7 +4909,7 @@ assert(
 /* A raw newline, CR or form feed also ends a CSS string (as a bad-string
    token), so querySelector() throws on it exactly as on a bare quote. The
    quote-and-backslash-only escaper let those through. */
-const lineBreakSection = createMockElement("section");
+const lineBreakSection = createEl("section");
 lineBreakSection.id = "apothecary-quiz-section";
 elementsById.set("apothecary-quiz-section", lineBreakSection);
 const lineBreakSelectors = [];
@@ -4837,7 +4959,7 @@ assert(
    used to look for quiz-undefined, find nothing, and score the FIRST answer
    whatever was picked. Here the shopper picks the second answer of such a
    question, which is weighted to win. */
-const cmsQuestionSection = createMockElement("section");
+const cmsQuestionSection = createEl("section");
 cmsQuestionSection.id = "apothecary-quiz-section";
 elementsById.set("apothecary-quiz-section", cmsQuestionSection);
 const cmsQuestionSelectors = [];
@@ -5119,8 +5241,8 @@ eq(
 
 /* ---------- renderUgcFeed & Behold.so Integration ---------- */
 (async function testUgcFeed() {
-  const grid = createMockElement("div");
-  const section = createMockElement("section");
+  const grid = createEl("div");
+  const section = createEl("section");
   section.style = { display: "none" };
 
   // 1. With enableSocialFeed = false, nothing is rendered
@@ -5166,8 +5288,8 @@ eq(
   );
 
   // 3. Behold.so live feed fetching with normalized card rendering
-  const beholdGrid = createMockElement("div");
-  const beholdSection = createMockElement("section");
+  const beholdGrid = createEl("div");
+  const beholdSection = createEl("section");
   beholdSection.style = { display: "none" };
   window.YL_CONTENT = {
     site: { enableSocialFeed: true, instagramFeedId: "test-behold-id" }
@@ -5262,8 +5384,8 @@ eq(
   );
 
   // 4. Behold fetch failure falls back to static posts
-  const failGrid = createMockElement("div");
-  const failSection = createMockElement("section");
+  const failGrid = createEl("div");
+  const failSection = createEl("section");
   failSection.style = { display: "none" };
   global.fetch = function () {
     return Promise.reject(new Error("Network error"));
@@ -5285,8 +5407,8 @@ eq(
   // 5. A Behold permalink is a third-party value: only an https instagram.com
   //    URL earns a "View Post" link. Protocol-relative and foreign hosts get
   //    the card with no anchor at all.
-  const hostGrid = createMockElement("div");
-  const hostSection = createMockElement("section");
+  const hostGrid = createEl("div");
+  const hostSection = createEl("section");
   hostSection.style = { display: "none" };
   global.fetch = function () {
     return Promise.resolve({
@@ -5400,8 +5522,8 @@ eq(
 
   const prevContent = window.YL_CONTENT;
   const prevSocialFeed = window.YL_SOCIAL_FEED;
-  const gateGrid = createMockElement("div");
-  const gateSection = createMockElement("section");
+  const gateGrid = createEl("div");
+  const gateSection = createEl("section");
   gateSection.style = { display: "none" };
   window.YL_CONTENT = { site: { enableSocialFeed: true, instagramFeedId: "" } };
   window.YL_SOCIAL_FEED = {
@@ -5516,8 +5638,8 @@ eq(
         false,
         `shouldFetchLiveSocialFeed: blocks non-production host "${nonProdHost}"`
       );
-      const localGrid = createMockElement("div");
-      const localSection = createMockElement("section");
+      const localGrid = createEl("div");
+      const localSection = createEl("section");
       localSection.style = { display: "none" };
       main.renderUgcFeed(localGrid, localSection);
       eq(
@@ -5539,8 +5661,8 @@ eq(
       false,
       "shouldFetchLiveSocialFeed: blocks webdriver even on production host"
     );
-    const wdGrid = createMockElement("div");
-    const wdSection = createMockElement("section");
+    const wdGrid = createEl("div");
+    const wdSection = createEl("section");
     wdSection.style = { display: "none" };
     main.renderUgcFeed(wdGrid, wdSection);
     eq(
@@ -5691,7 +5813,7 @@ eq(
   // Shared dialog Tab focus-trap helper (trapDialogTabFocus)
   (function testTrapDialogTabFocus() {
     function makeFocusControl(name, opts = {}) {
-      const ctrl = createMockElement(opts.tag || "button");
+      const ctrl = createEl(opts.tag || "button");
       ctrl.id = name;
       if (opts.disabled) {
         ctrl.disabled = true;
@@ -5955,14 +6077,14 @@ eq(
       "falls back to general for unknown/hostile topic"
     );
 
-    const topicSel = createMockElement("select");
+    const topicSel = createEl("select");
     topicSel.value = "general";
-    const orgInput = createMockElement("input");
-    const qtyInput = createMockElement("input");
-    const bulkWrap = createMockElement("fieldset");
+    const orgInput = createEl("input");
+    const qtyInput = createEl("input");
+    const bulkWrap = createEl("fieldset");
     bulkWrap.hidden = true;
     bulkWrap.querySelectorAll = () => [orgInput, qtyInput];
-    const form = createMockElement("form");
+    const form = createEl("form");
     form.querySelector = (sel) => {
       if (sel.includes("topic")) return topicSel;
       if (sel.includes("contactBulkFields")) return bulkWrap;

@@ -30,17 +30,9 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // Ephemeral port: several suites run in parallel in the integration pool.
-  return listenLoopback(createSiteServer(ROOT), 0);
-}
 
 let passed = 0;
 let failed = 0;
@@ -228,10 +220,13 @@ async function storedPromo(page) {
 }
 
 async function run() {
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
 
+  const cachedCatalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  );
   const state = {
     base,
     requests: [],
@@ -245,12 +240,9 @@ async function run() {
        the drawer's own unit prices are what the totals assert against, so
        the estimate here only needs to agree with them. */
     subtotalFor(items) {
-      const catalog = JSON.parse(
-        fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-      );
       let cents = 0;
       for (const it of items || []) {
-        const p = (catalog.products || []).find((x) => x.id === it.id);
+        const p = (cachedCatalog.products || []).find((x) => x.id === it.id);
         if (!p) continue;
         let price = Number(p.price) || 0;
         if (p.variants && Array.isArray(p.variants.options) && it.variant) {

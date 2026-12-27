@@ -54,7 +54,7 @@
  * an error.
  */
 
-import { addOnHand, deductOnHand } from "./inventory.js";
+import { addOnHand, deductOnHand, normalizeHolds as mergeLines } from "./inventory.js";
 import { isOptionCounted, optionKey, optionsOf, unitFor, unitId } from "./stock-units.js";
 
 /** square_sales rows older than this are swept; a refund later than that is a hand adjustment. */
@@ -203,16 +203,7 @@ export function expandLine(resolved, qty, index) {
 }
 
 /** Sums duplicate product ids into one line each, dropping non-positive qty. */
-export function mergeLines(lines) {
-  const byProduct = new Map();
-  for (const line of Array.isArray(lines) ? lines : []) {
-    if (!line || typeof line.productId !== "string") continue;
-    const qty = Math.floor(Number(line.qty));
-    if (!Number.isFinite(qty) || qty <= 0) continue;
-    byProduct.set(line.productId, (byProduct.get(line.productId) || 0) + qty);
-  }
-  return [...byProduct].map(([productId, qty]) => ({ productId, qty }));
-}
+export { mergeLines };
 
 function assertOrderId(orderId) {
   if (typeof orderId !== "string" || !orderId.trim() || orderId.length > 255) {

@@ -55,10 +55,15 @@ function stripeStub(body, status) {
   const { giftNoteLink, giftNotesOf, handleGiftNote, renderGiftNoteHtml } = mod;
 
   console.log("\n--- giftNotesOf ---");
-  await it("returns nothing for an order with no gift text", () => {
+  await it("returns nothing for a non-gift order, and returns a price-free slip entry for blank-note gift orders", () => {
     assert.deepStrictEqual(giftNotesOf(session({})), []);
-    assert.deepStrictEqual(giftNotesOf(session({ is_gift_order: "true", gift_message: "  " })), []);
     assert.deepStrictEqual(giftNotesOf(null), []);
+    assert.deepStrictEqual(giftNotesOf(session({ is_gift_order: "true", gift_message: "  " })), [
+      { kind: "order", message: "", recipient: "", sender: "" }
+    ]);
+    assert.deepStrictEqual(giftNotesOf(session({ is_gift_order: "true" })), [
+      { kind: "order", message: "", recipient: "", sender: "" }
+    ]);
   });
   await it("collects the order-level note and every gift-card note", () => {
     const notes = giftNotesOf(
@@ -1026,6 +1031,74 @@ function stripeStub(body, status) {
     } finally {
       global.fetch = realFetch;
     }
+  });
+
+  await it("renders a clean 4x6 printable gift receipt card without an empty message paragraph for blank-note gift orders", () => {
+    const s = session({ is_gift_order: "true", gift_message: "", hide_prices: "true" });
+    const notes = giftNotesOf(s);
+    assert.strictEqual(notes.length, 1);
+    const html = renderGiftNoteHtml(s, notes);
+    assert.ok(html.includes("A little something for you"), "includes greeting heading");
+    assert.ok(!html.includes('<p class="msg">'), "omits empty message paragraph");
+    assert.ok(html.includes("Gift receipt"), "renders price-free gift receipt note");
+    assert.ok(html.includes("4&times;6 in"), "retains 4x6 card layout");
+  });
+
+  await it("emails printable gift slip link for blank-note gift orders and displays gift wrap + hide-prices badges in owner email", async () => {
+    const sent = [];
+    const realFetch = global.fetch;
+    global.fetch = async (url, init) => {
+      sent.push({ url: String(url), init });
+      return { ok: true, status: 200, json: async () => ({ id: "email_blank_gift" }) };
+    };
+    const giftSess = {
+      id: SESSION_ID,
+      amount_subtotal: 6800,
+      amount_total: 6800,
+      customer_details: { name: "Alex Buyer", email: "alex@example.com" },
+      shipping_details: {
+        name: "Alex Buyer",
+        address: {
+          line1: "10 Main St",
+          city: "Landrum",
+          state: "SC",
+          postal_code: "29356",
+          country: "US"
+        }
+      },
+      metadata: {
+        is_gift_order: "true",
+        gift_message: "",
+        gift_wrap: "true",
+        hide_prices: "true"
+      }
+    };
+    try {
+      const out = await webhook.emailGiftNoteLink(giftSess, {
+        MAGIC_LINK_SECRET: SECRET,
+        SITE_ORIGIN: ORIGIN,
+        ORDER_NOTIFY_EMAIL: "savanna@example.com",
+        RESEND_API_KEY: "re_test"
+      });
+      assert.strictEqual(out && out.emailed, "savanna@example.com");
+      assert.strictEqual(out && out.notes, 1);
+      const body = JSON.parse(sent[0].init.body);
+      assert.ok(body.text.includes("Gift wrap: YES"), "gift slip email text notes gift wrap");
+      assert.ok(body.text.includes("HIDE PRICES"), "gift slip email text notes hide prices");
+      assert.ok(body.html.includes("GIFT WRAP"), "gift slip email html shows GIFT WRAP badge");
+      assert.ok(body.html.includes("HIDE PRICES"), "gift slip email html shows HIDE PRICES badge");
+    } finally {
+      global.fetch = realFetch;
+    }
+
+    const ownerMail = webhook.ownerOrderEmail(giftSess, [TANK_LINE], { giftNoteEmailed: true });
+    assert.ok(ownerMail.text.includes("[GIFT WRAP]"), "owner text email shows gift wrap indicator");
+    assert.ok(
+      ownerMail.text.includes("[HIDE PRICES]"),
+      "owner text email shows hide prices indicator"
+    );
+    assert.ok(ownerMail.html.includes("GIFT WRAP"), "owner html email shows GIFT WRAP badge");
+    assert.ok(ownerMail.html.includes("HIDE PRICES"), "owner html email shows HIDE PRICES badge");
   });
 
   console.log(`\nworker-gift-note.test.js: ${passed} passed, ${failed} failed`);

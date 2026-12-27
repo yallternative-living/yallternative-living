@@ -388,18 +388,21 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
     async prepareRecord(db, { order, validated }) {
       if (
         validated.requestType === "edit_address" &&
-        (order.delivery === "pickup" || order.delivery === "digital")
+        (order.delivery === "pickup" ||
+          order.delivery === "digital" ||
+          order.delivery === "workshop")
       ) {
         return {
           conflict: {
             status: 409,
             body: {
-              error: "Shipping address updates are not available for pickup or digital orders."
+              error:
+                "Shipping address updates are not available for pickup, workshop, or digital orders."
             }
           }
         };
       }
-      if (validated.requestType === "cancel_order" && order.delivery === "digital") {
+      if (validated.requestType === "cancel_order") {
         const alreadySent = await db
           .prepare(
             "SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1"

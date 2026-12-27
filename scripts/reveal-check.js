@@ -32,7 +32,7 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const PORT = 8087;
 const ROOT = path.resolve(__dirname, "..");
@@ -53,13 +53,6 @@ function check(name, ok, detail) {
     failures.push(`${name}${detail ? " -- " + detail : ""}`);
     console.log(`  ✗ ${name}${detail ? " -- " + detail : ""}`);
   }
-}
-
-function createStaticServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(ROOT), PORT);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -104,7 +97,7 @@ async function assertReal(page, label) {
 
 (async () => {
   console.log("Starting scroll-reveal regression gate...\n");
-  const server = await createStaticServer();
+  const server = await startStaticServer({ root: ROOT, port: PORT });
   const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
 
   try {

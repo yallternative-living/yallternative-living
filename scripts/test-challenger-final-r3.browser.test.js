@@ -18,18 +18,7 @@ const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
-
-function createTestServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(path.resolve(__dirname, ".."));
-  return listenLoopback(server, 0).then(() => ({
-    url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((r) => server.close(r))
-  }));
-}
+const { startStaticServer } = require("./serve.js");
 
 function assert(condition, message) {
   if (!condition) {
@@ -42,8 +31,8 @@ async function runEmpiricalChallengerTests() {
   console.log("🚀 Starting Final Empirical Challenger Adversarial Test Suite");
   console.log("===============================================================\n");
 
-  const server = await createTestServer();
-  const baseUrl = server.url;
+  const server = await startStaticServer({ root: path.resolve(__dirname, "..") });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`📡 Local static server active on ${baseUrl}\n`);
 
   const browser = await puppeteer.launch({
@@ -591,7 +580,7 @@ async function runEmpiricalChallengerTests() {
     console.log("===============================================================\n");
   } finally {
     await browser.close();
-    await server.close();
+    await new Promise((r) => server.close(r));
   }
 }
 

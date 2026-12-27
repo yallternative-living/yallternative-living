@@ -200,7 +200,7 @@ async function withMocks(fn, options = {}) {
       // share a path and answer different shapes -- a list versus one object.
       if (u.includes("payment_intent=")) {
         calls.sessionLookups.push(u);
-        const found = Object.prototype.hasOwnProperty.call(options, "session")
+        const found = Object.hasOwn(options, "session")
           ? options.session
           : { id: "cs_test_shipped", customer_details: { email: "Parcel@Example.com" } };
         return { ok: true, status: 200, json: async () => ({ data: found ? [found] : [] }) };
@@ -246,7 +246,7 @@ async function withMocks(fn, options = {}) {
       }
       const wanted = new URL(u).searchParams.get("email_address");
       const known = options.kit || {};
-      const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
+      const subscribers = Object.hasOwn(known, wanted)
         ? [{ id: 1, email_address: wanted, state: known[wanted] }]
         : [];
       return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
@@ -1436,6 +1436,20 @@ async function testRoutes() {
     "...and links back to the form to try again"
   );
 
+  // Malformed multipart form body on /api/birthday-club -> 400 (not 500)
+  const badBdayFormReq = new Request("https://example.com/api/birthday-club", {
+    method: "POST",
+    headers: { "Content-Type": "multipart/form-data" },
+    body: "not a valid multipart payload"
+  });
+  const badBdayFormRes = await handleBirthdayClub(badBdayFormReq, directEnv, origin);
+  eq(badBdayFormRes.status, 400, "malformed multipart form on /api/birthday-club returns 400");
+  const badBdayFormHtml = await badBdayFormRes.text();
+  assert(
+    badBdayFormHtml.includes("Invalid request payload."),
+    "malformed multipart form on /api/birthday-club surfaces the 400 message"
+  );
+
   // --- /api/welcome-code -------------------------------------------------
   // The code is EMAILED, never returned: welcome.html asks for an address
   // because Kit's redirect does not carry one, so the address in the request
@@ -1784,6 +1798,27 @@ async function testRoutes() {
     );
     eq(calls.promoBodies.length, 1, "plain-HTML form signup still mints a welcome code");
     eq(calls.resend.length, 1, "plain-HTML form signup still sends the welcome email");
+
+    const badNewsletterFormReq = new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "multipart/form-data",
+        "X-Forwarded-For": freshIp()
+      },
+      body: "not a valid multipart payload"
+    });
+    const badNewsletterFormRes = await worker.fetch(badNewsletterFormReq, formSignupEnv, noCtx);
+    eq(
+      badNewsletterFormRes.status,
+      400,
+      "malformed multipart form on /api/newsletter-signup returns 400"
+    );
+    const badNewsletterFormHtml = await badNewsletterFormRes.text();
+    assert(
+      badNewsletterFormHtml.includes("Invalid request payload."),
+      "malformed multipart form on /api/newsletter-signup surfaces the 400 message"
+    );
   });
 
   // Returning customer on /api/newsletter-signup -> neutral 200, no code minted or emailed
@@ -3514,7 +3549,7 @@ async function testFrontEnd() {
       setAttribute: (k, v) => {
         attrs[k] = String(v);
       },
-      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
       removeAttribute: (k) => {
         delete attrs[k];
       },
@@ -4751,16 +4786,52 @@ async function testTopicPreferenceCenter() {
     "not globally suppressed when topics remain on"
   );
 
-  // Global opt-out suppresses all four topics, then re-enabling one topic leaves the other three off.
+  // Global opt-out suppresses all four topics; default enableEmailTopic refuses
+  // suppressed addresses, while an explicit authenticated override re-enables only that topic.
   await state.suppressEmail(db, "global@example.com", "unsubscribe");
   for (const t of state.EMAIL_TOPICS) {
     eq(await state.isSuppressed(db, "global@example.com", t), true, `global opt-out blocks ${t}`);
   }
-  await state.enableEmailTopic(db, "global@example.com", "restock");
+  const blockedEnable = await state.enableEmailTopic(db, "global@example.com", "restock");
+  eq(
+    blockedEnable,
+    { enabled: false, bounced: false },
+    "enableEmailTopic refuses globally unsubscribed address by default"
+  );
+  for (const t of state.EMAIL_TOPICS) {
+    eq(
+      await state.isSuppressed(db, "global@example.com", t),
+      true,
+      `default enableEmailTopic keeps ${t} suppressed`
+    );
+  }
+  const topicOptOutBlocked = await state.enableEmailTopic(db, "selective@example.com", "lifecycle");
+  eq(
+    topicOptOutBlocked,
+    { enabled: false, bounced: false },
+    "enableEmailTopic refuses per-topic opted-out address by default"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "lifecycle"),
+    true,
+    "per-topic opt-out stays suppressed on default enableEmailTopic"
+  );
+  const overrideEnable = await state.enableEmailTopic(
+    db,
+    "global@example.com",
+    "restock",
+    Date.now(),
+    { allowSuppressedOverride: true }
+  );
+  eq(
+    overrideEnable,
+    { enabled: true, bounced: false },
+    "enableEmailTopic with allowSuppressedOverride re-enables restock"
+  );
   eq(
     await state.isSuppressed(db, "global@example.com", "restock"),
     false,
-    "enableEmailTopic re-enables restock"
+    "enableEmailTopic override clears restock suppression"
   );
   eq(
     await state.isSuppressed(db, "global@example.com", "lifecycle"),
@@ -5033,12 +5104,18 @@ async function testTopicPreferenceCenter() {
     }
   });
 
-  // --- Birthday club signup re-enables only birthday for non-bounced, blocks bounced, anti-enumeration ---
+  // --- Unauthenticated birthday club signup preserves prior opt-outs, blocks bounced, anti-enumeration ---
   const bdayEnv = await makeEnv();
   const bdayDb = bdayEnv.STATE_DB;
   const morning = Date.UTC(2026, 5, 14, 14, 0, 0);
   await state.suppressEmail(bdayDb, "returning-bday@example.com", "unsubscribe", morning - 5000);
   await state.suppressEmail(bdayDb, "bounced-bday@example.com", "bounce", morning - 5000);
+  await state.setEmailPreferences(
+    bdayDb,
+    "topic-optout-bday@example.com",
+    { lifecycle: true, restock: false, market: false, birthday: false },
+    morning - 5000
+  );
   // Seed an order for bounced-bday so we can also verify transactional order-link stays blocked
   const bouncedHash = await state.hashEmail("bounced-bday@example.com");
   await ordersState.recordOrderRow(bdayDb, {
@@ -5073,18 +5150,30 @@ async function testTopicPreferenceCenter() {
       noCtx
     );
     const bodyBounced = await resBounced.json();
+    const resTopicOptOut = await worker.fetch(
+      post("/api/birthday-club", { email: "topic-optout-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyTopicOptOut = await resTopicOptOut.json();
     eq(resNormal.status, 200, "previously unsubscribed birthday signup returns 200");
     eq(resBounced.status, 200, "hard-bounced birthday signup returns 200 (anti-enumeration)");
+    eq(resTopicOptOut.status, 200, "per-topic opted-out birthday signup returns 200");
     eq(
       bodyNormal,
       bodyBounced,
       "birthday signup response is identical for unsubscribed and hard-bounced addresses"
     );
+    eq(
+      bodyNormal,
+      bodyTopicOptOut,
+      "birthday signup response is identical for globally unsubscribed and topic opted-out addresses"
+    );
 
     eq(
       await state.isSuppressed(bdayDb, "returning-bday@example.com", "birthday"),
-      false,
-      "birthday re-enabled"
+      true,
+      "unauthenticated birthday signup preserves global unsubscribe for birthday"
     );
     eq(
       await state.isSuppressed(bdayDb, "returning-bday@example.com", "lifecycle"),
@@ -5102,20 +5191,25 @@ async function testTopicPreferenceCenter() {
       "market stays off"
     );
     eq(
+      await state.isSuppressed(bdayDb, "topic-optout-bday@example.com", "birthday"),
+      true,
+      "unauthenticated birthday signup preserves per-topic birthday opt-out"
+    );
+    eq(
       await state.isSuppressed(bdayDb, "bounced-bday@example.com", "birthday"),
       true,
       "hard-bounced stays blocked"
     );
 
-    // Scheduled birthday run mints + drains ONLY for returning-bday, never bounced-bday
+    // Scheduled birthday run sends nothing to globally unsubscribed, topic opted-out, or hard-bounced addresses
     const bdayRun = await emails.runBirthdayClub(bdayEnv, noCtx, morning);
-    eq(bdayRun.queued, 1, "runBirthdayClub queues birthday reward for re-opted-in member only");
+    eq(bdayRun.queued, 0, "runBirthdayClub queues no birthday reward for suppressed members");
     const drained = await emails.drainEmailQueue(bdayEnv, noCtx, morning + 1000, 10);
-    eq(drained.sent, 1, "birthday reward email is delivered");
+    eq(drained.sent, 0, "no birthday reward email is delivered to suppressed addresses");
     eq(
       calls.resend.map((c) => c.message.to),
-      ["returning-bday@example.com"],
-      "only the non-bounced re-opted-in member receives the birthday reward"
+      [],
+      "no suppressed member receives a birthday reward"
     );
 
     // Transactional order link remains blocked for hard-bounced address
@@ -5170,7 +5264,9 @@ async function testRedTeamSuppressionAndLoyalty() {
   );
   eq(manualEnable.enabled, false, "enableEmailTopic cannot override manual suppression");
 
-  // payOutLoyalty refuses to debit Alt-Points when lifecycle topic is suppressed
+  // payOutLoyalty mints & stores the $5 reward in loyalty_rewards even when
+  // lifecycle emails are suppressed, skipping ONLY enqueueEmail so earned
+  // points are never stranded.
   await loyalty.credit(env.STATE_DB, {
     email: "no-lifecycle@example.com",
     orderId: "cs_pts_seed",
@@ -5182,22 +5278,333 @@ async function testRedTeamSuppressionAndLoyalty() {
     { lifecycle: false, restock: true, market: false, birthday: false },
     now
   );
-  const payout = await emails.payOutLoyalty(
-    env,
+  const origLoyaltyFetch = globalThis.fetch;
+  let deactivatedPromos = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = String(init.method || "GET").toUpperCase();
+    if (u.endsWith("/v1/promotion_codes") && method === "POST") {
+      return new Response(
+        JSON.stringify({
+          id: "promo_suppressed_1",
+          code: "ALT5-SUP1",
+          active: true,
+          expires_at: Math.floor(now / 1000) + 30 * 86400
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/v1/promotion_codes/promo_suppressed_1") && method === "GET") {
+      return new Response(
+        JSON.stringify({
+          id: "promo_suppressed_1",
+          code: "ALT5-SUP1",
+          active: true,
+          times_redeemed: 0
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("/v1/promotion_codes/promo_suppressed_1") && method === "POST") {
+      deactivatedPromos.push("promo_suppressed_1");
+      return new Response(JSON.stringify({ id: "promo_suppressed_1", active: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    throw new Error(`unexpected fetch in suppressed loyalty test: ${method} ${u}`);
+  };
+  try {
+    const payout = await emails.payOutLoyalty(
+      { ...env, STRIPE_SECRET_KEY: "sk_test_dummy" },
+      env.STATE_DB,
+      { email: "no-lifecycle@example.com", orderId: "cs_pts_seed" },
+      now
+    );
+    eq(payout.paid, true, "payOutLoyalty mints reward for lifecycle-suppressed user");
+    eq(payout.code, "ALT5-SUP1", "payOutLoyalty returns minted code for suppressed user");
+    eq(payout.emailSuppressed, true, "payOutLoyalty flags emailSuppressed=true");
+    eq(
+      await loyalty.balance(env.STATE_DB, "no-lifecycle@example.com"),
+      20,
+      "lifecycle-suppressed user debits 100 points and keeps 20 remaining"
+    );
+    const queuedSuppressed = await env.STATE_DB.prepare(
+      "SELECT COUNT(*) AS n FROM email_queue WHERE email = ? AND kind = 'loyalty-reward'"
+    )
+      .bind("no-lifecycle@example.com")
+      .first();
+    eq(
+      Number(queuedSuppressed && queuedSuppressed.n),
+      0,
+      "payOutLoyalty does NOT queue a suppressed lifecycle email"
+    );
+    const vaultRewards = await loyalty.listActiveRewards(
+      env.STATE_DB,
+      "no-lifecycle@example.com",
+      now
+    );
+    eq(vaultRewards.length, 1, "suppressed user sees active $5 reward in loyalty_rewards vault");
+    eq(vaultRewards[0].code, "ALT5-SUP1", "vault stores exact minted promo code");
+
+    // Revoking the refunded order deactivates Stripe promo, marks vault row revoked, and restores points
+    const rev = await emails.revokeLoyaltyForOrder(
+      { ...env, STRIPE_SECRET_KEY: "sk_test_dummy" },
+      "cs_pts_seed",
+      "order_refunded",
+      now + 1000
+    );
+    eq(rev.revoked, true, "revokeLoyaltyForOrder revokes suppressed user order");
+    eq(rev.promoDeactivated, true, "revokeLoyaltyForOrder deactivates Stripe promo code");
+    eq(rev.restoredPayoutPoints, 100, "revokeLoyaltyForOrder restores 100 payout points");
+    eq(deactivatedPromos, ["promo_suppressed_1"], "Stripe deactivatePromotionCode called");
+    const afterRevokeVault = await loyalty.listActiveRewards(
+      env.STATE_DB,
+      "no-lifecycle@example.com",
+      now + 1000
+    );
+    eq(afterRevokeVault.length, 0, "revoked reward is removed from active vault");
+    const revokedRow = await loyalty.findRewardForOrder(env.STATE_DB, "cs_pts_seed");
+    eq(revokedRow && revokedRow.status, "revoked", "loyalty_rewards row marked revoked");
+  } finally {
+    globalThis.fetch = origLoyaltyFetch;
+  }
+
+  // POST /api/loyalty/redeem & statement/rewards snapshot tests
+  const redeemEmail = "redeemer@example.com";
+  await loyalty.credit(env.STATE_DB, {
+    email: redeemEmail,
+    orderId: "cs_redeem_seed",
+    points: 140
+  });
+  await retention.recordOrder(
     env.STATE_DB,
-    { email: "no-lifecycle@example.com", orderId: "cs_pts_payout" },
+    {
+      orderId: "cs_redeem_seed",
+      email: redeemEmail,
+      productIds: ["frankincense-salve"],
+      categories: ["salves"]
+    },
     now
   );
-  eq(
-    payout,
-    { paid: false, reason: "suppressed" },
-    "payOutLoyalty skips lifecycle-suppressed user"
+  const magicLink = await import("../workers/state/magic-link.js");
+  const redeemHash = await retention.hashEmail(redeemEmail);
+  const sessToken = await magicLink.signToken(env.MAGIC_LINK_SECRET, {
+    subject: await magicLink.sealSubject(env.MAGIC_LINK_SECRET, redeemHash),
+    purpose: "orders-session",
+    ttlSeconds: 1800
+  });
+  const workerMod = await import("../workers/checkout.js");
+  const workerFetch = workerMod.default.fetch;
+
+  // 1) Unauthenticated redeem is rejected with 403 (C-1 boundary)
+  const unauthRes = await workerFetch(
+    new Request("https://api.example.test/api/loyalty/redeem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: env.SITE_ORIGIN },
+      body: JSON.stringify({ email: redeemEmail })
+    }),
+    env,
+    { waitUntil() {} }
   );
-  eq(
-    await loyalty.balance(env.STATE_DB, "no-lifecycle@example.com"),
-    120,
-    "lifecycle-suppressed user retains full Alt-Points balance"
+  eq(unauthRes.status, 403, "POST /api/loyalty/redeem rejects raw email without token (403)");
+
+  // 2) Authenticated balance via Bearer orders-session returns entries + rewards + canRedeem
+  const balRes = await workerFetch(
+    new Request("https://api.example.test/api/loyalty-balance", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: env.SITE_ORIGIN,
+        Authorization: `Bearer ${sessToken.token}`
+      },
+      body: "{}"
+    }),
+    env,
+    { waitUntil() {} }
   );
+  eq(balRes.status, 200, "POST /api/loyalty-balance accepts Bearer orders-session");
+  const balData = await balRes.json();
+  eq(balData.balance, 140, "loyalty-balance returns balance");
+  eq(balData.canRedeem, true, "loyalty-balance returns canRedeem=true at 140 pts");
+  assert(
+    Array.isArray(balData.entries) && balData.entries.length === 1,
+    "loyalty-balance returns ledger entries"
+  );
+  assert(Array.isArray(balData.rewards), "loyalty-balance returns active rewards array");
+
+  // 3) Concurrent POST /api/loyalty/redeem on 140 pts: exactly ONE succeeds, second gets 409
+  let mintCounter = 0;
+  const origRedeemFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/v1/promotion_codes") && String(init.method || "").toUpperCase() === "POST") {
+      mintCounter++;
+      return new Response(
+        JSON.stringify({
+          id: `promo_manual_${mintCounter}`,
+          code: `ALT5-M${mintCounter}K2`,
+          active: true,
+          expires_at: Math.floor(Date.now() / 1000) + 30 * 86400
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error(`unexpected fetch in redeem test: ${u}`);
+  };
+  try {
+    const redeemEnv = { ...env, STRIPE_SECRET_KEY: "sk_test_dummy" };
+    const [r1, r2] = await Promise.all([
+      workerFetch(
+        new Request("https://api.example.test/api/loyalty/redeem", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: env.SITE_ORIGIN,
+            Authorization: `Bearer ${sessToken.token}`
+          },
+          body: JSON.stringify({ idempotencyKey: "concurrent-key-1" })
+        }),
+        redeemEnv,
+        { waitUntil() {} }
+      ),
+      workerFetch(
+        new Request("https://api.example.test/api/loyalty/redeem", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: env.SITE_ORIGIN,
+            Authorization: `Bearer ${sessToken.token}`
+          },
+          body: JSON.stringify({ idempotencyKey: "concurrent-key-2" })
+        }),
+        redeemEnv,
+        { waitUntil() {} }
+      )
+    ]);
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    eq(statuses, [200, 409], "concurrent redeem prevents double-spend (one 200, one 409)");
+    eq(mintCounter, 1, "Stripe promotion code minted exactly once");
+    const okRes = r1.status === 200 ? r1 : r2;
+    const okBody = await okRes.json();
+    eq(okBody.ok, true, "successful redeem returns ok=true");
+    eq(okBody.reward.code, "ALT5-M1K2", "successful redeem returns minted code");
+    eq(okBody.promo.amountOffCents, 500, "successful redeem returns $5 promo verdict");
+    eq(okBody.loyalty.balance, 40, "successful redeem updates balance to 40");
+    eq(okBody.loyalty.rewards.length, 1, "successful redeem includes active reward in vault");
+    eq(okBody.loyalty.entries.length, 2, "successful redeem includes earn + debit entries");
+
+    // 4) Idempotent retry with same idempotencyKey returns existing reward without extra debit
+    const retryRes = await workerFetch(
+      new Request("https://api.example.test/api/loyalty/redeem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: env.SITE_ORIGIN,
+          Authorization: `Bearer ${sessToken.token}`
+        },
+        body: JSON.stringify({
+          idempotencyKey: r1.status === 200 ? "concurrent-key-1" : "concurrent-key-2"
+        })
+      }),
+      redeemEnv,
+      { waitUntil() {} }
+    );
+    eq(retryRes.status, 200, "idempotent redeem retry returns 200");
+    const retryBody = await retryRes.json();
+    eq(retryBody.duplicate, true, "idempotent redeem retry flags duplicate=true");
+    eq(retryBody.reward.code, "ALT5-M1K2", "idempotent redeem retry returns same code");
+    eq(mintCounter, 1, "idempotent retry does not call Stripe again");
+
+    // 5) Cross-email IDOR guard (Red-team #452 C1): attacker with 0 pts passing
+    //    victim's idempotencyKey must NOT receive victim's active reward code
+    const attackerEmail = "attacker-zero@example.com";
+    await retention.recordOrder(
+      env.STATE_DB,
+      {
+        orderId: "cs_attacker_zero",
+        email: attackerEmail,
+        productIds: ["salve-a"],
+        categories: []
+      },
+      now
+    );
+    const attackerToken = await magicLink.signToken(env.MAGIC_LINK_SECRET, {
+      subject: await magicLink.sealSubject(
+        env.MAGIC_LINK_SECRET,
+        await retention.hashEmail(attackerEmail)
+      ),
+      purpose: "orders-session",
+      ttlSeconds: 1800
+    });
+    const usedKey = r1.status === 200 ? "concurrent-key-1" : "concurrent-key-2";
+    const idorRes = await workerFetch(
+      new Request("https://api.example.test/api/loyalty/redeem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: env.SITE_ORIGIN,
+          Authorization: `Bearer ${attackerToken.token}`
+        },
+        body: JSON.stringify({ idempotencyKey: usedKey })
+      }),
+      redeemEnv,
+      { waitUntil() {} }
+    );
+    eq(idorRes.status, 409, "cross-email idempotencyKey replay is rejected with 409 (no IDOR)");
+    const idorBody = await idorRes.json();
+    assert(
+      !JSON.stringify(idorBody).includes("ALT5-M1K2"),
+      "cross-email idempotencyKey replay never leaks victim's Stripe code"
+    );
+
+    // 6) Refund clawback of manual reward (Red-team #452 C3): refunding the
+    //    earning order revokes the manually minted (order_id IS NULL) reward
+    let deactivatedManualPromo = null;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (
+        u.endsWith("/v1/promotion_codes/promo_manual_1") &&
+        (!init.method || init.method === "GET")
+      ) {
+        return new Response(
+          JSON.stringify({ id: "promo_manual_1", active: true, times_redeemed: 0 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (
+        u.endsWith("/v1/promotion_codes/promo_manual_1") &&
+        String(init.method || "").toUpperCase() === "POST"
+      ) {
+        deactivatedManualPromo = "promo_manual_1";
+        return new Response(
+          JSON.stringify({ id: "promo_manual_1", active: false, times_redeemed: 0 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`unexpected fetch in manual clawback test: ${u}`);
+    };
+    const manualRevoke = await emails.revokeLoyaltyForOrder(
+      redeemEnv,
+      "cs_redeem_seed",
+      "order_refunded",
+      now + 1000
+    );
+    eq(manualRevoke.revoked, true, "refund reverses cs_redeem_seed points");
+    eq(
+      deactivatedManualPromo,
+      "promo_manual_1",
+      "refund deactivates manually redeemed unspent reward in Stripe"
+    );
+    eq(manualRevoke.clawedBackVaultCount, 1, "clawedBackVaultCount=1 for manual reward");
+    eq(
+      await loyalty.balance(env.STATE_DB, redeemEmail),
+      0,
+      "balance returns to 0 after manual reward clawback"
+    );
+  } finally {
+    globalThis.fetch = origRedeemFetch;
+  }
 
   // mintAndSendWelcomeCode stops before calling Stripe for a suppressed address
   let promoFetchCalls = 0;

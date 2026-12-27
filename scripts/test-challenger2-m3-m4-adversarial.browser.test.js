@@ -76,73 +76,29 @@ console.log("===================================================================
 
   const eventListeners = new Map();
 
-  function createMockElement(tagName = "div") {
-    const attrs = new Map();
-    const children = [];
-    const el = {
-      tagName: tagName.toUpperCase(),
-      attributes: attrs,
-      setAttribute: function (name, val) {
-        attrs.set(name, String(val));
-        this[name] = String(val);
-      },
-      getAttribute: function (name) {
-        return attrs.has(name)
-          ? attrs.get(name)
-          : this[name] !== undefined
-            ? String(this[name])
-            : null;
-      },
-      removeAttribute: function (name) {
-        attrs.delete(name);
-        delete this[name];
-      },
-      hasAttribute: function (name) {
-        return attrs.has(name) || this[name] !== undefined;
-      },
-      style: {},
-      children,
-      childNodes: children,
-      classList: {
-        _list: new Set(),
-        add: function (...names) {
-          names.forEach((n) => this._list.add(n));
-        },
-        remove: function (...names) {
-          names.forEach((n) => this._list.delete(n));
-        },
-        contains: function (name) {
-          return this._list.has(name);
-        }
-      },
-      innerHTML: "",
-      textContent: "",
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      appendChild: function (child) {
-        children.push(child);
-        return child;
-      },
-      querySelector: () => createMockElement("div"),
-      querySelectorAll: () => [],
+  const { createMockElement } = require("./lib/mock-dom.js");
+
+  const PREFETCH_MOCK_OPTS = {
+    reflectAttributes: true,
+    overrides: {
       closest: function (selector) {
         if (selector === "a[href]" && this.tagName === "A" && this.hasAttribute("href")) {
           return this;
         }
         return null;
       }
-    };
-    return el;
-  }
+    }
+  };
+  const createEl = (tagName = "div") => createMockElement(tagName, PREFETCH_MOCK_OPTS);
 
-  const mockHead = createMockElement("head");
+  const mockHead = createEl("head");
   const mockDocument = {
-    documentElement: createMockElement("html"),
+    documentElement: createEl("html"),
     head: mockHead,
-    body: createMockElement("body"),
-    createElement: (tag) => createMockElement(tag),
-    getElementById: () => createMockElement("div"),
-    querySelector: () => createMockElement("div"),
+    body: createEl("body"),
+    createElement: (tag) => createEl(tag),
+    getElementById: () => createEl("div"),
+    querySelector: () => createEl("div"),
     querySelectorAll: () => [],
     addEventListener: (event, handler, options) => {
       if (!eventListeners.has(event)) {
@@ -216,7 +172,7 @@ console.log("===================================================================
   controller.clearPrefetchCache();
   mockHead.children.length = 0;
 
-  const quickHoverLink = createMockElement("a");
+  const quickHoverLink = createEl("a");
   quickHoverLink.setAttribute("href", "/products/rapid-hover-test.html");
   quickHoverLink.href = "https://yallternativeliving.com/products/rapid-hover-test.html";
 
@@ -236,7 +192,7 @@ console.log("===================================================================
   );
 
   // Scenario B: Sustained hover > 70ms (Must Trigger Prefetch)
-  const sustainedLink = createMockElement("a");
+  const sustainedLink = createEl("a");
   sustainedLink.setAttribute("href", "/products/sustained-hover-test.html");
   sustainedLink.href = "https://yallternativeliving.com/products/sustained-hover-test.html";
 
@@ -265,7 +221,7 @@ console.log("===================================================================
   dispatchDocEvent("pointerleave", sustainedLink);
 
   // Scenario C: Keyboard Focus-in / Focus-out Debounce
-  const focusLink = createMockElement("a");
+  const focusLink = createEl("a");
   focusLink.setAttribute("href", "/products/focus-hover-test.html");
   focusLink.href = "https://yallternativeliving.com/products/focus-hover-test.html";
 
@@ -282,7 +238,7 @@ console.log("===================================================================
   controller.clearPrefetchCache();
   mockHead.children.length = 0;
 
-  const dataSaverLink = createMockElement("a");
+  const dataSaverLink = createEl("a");
   dataSaverLink.setAttribute("href", "/products/data-saver-test.html");
   dataSaverLink.href = "https://yallternativeliving.com/products/data-saver-test.html";
 
@@ -307,7 +263,7 @@ console.log("===================================================================
   connectionState.saveData = false;
   connectionState.effectiveType = "2g";
 
-  const twoGLink = createMockElement("a");
+  const twoGLink = createEl("a");
   twoGLink.setAttribute("href", "/products/2g-network-test.html");
   twoGLink.href = "https://yallternativeliving.com/products/2g-network-test.html";
 
@@ -393,7 +349,7 @@ console.log("===================================================================
   ];
 
   invalidCandidates.forEach((item) => {
-    const link = createMockElement("a");
+    const link = createEl("a");
     link.setAttribute("href", item.href);
     link.href = item.full;
     const cleanUrl = controller._getCleanCandidateUrl(link);
@@ -403,7 +359,7 @@ console.log("===================================================================
     );
   });
 
-  const nofollowLink = createMockElement("a");
+  const nofollowLink = createEl("a");
   nofollowLink.setAttribute("href", "/about.html");
   nofollowLink.setAttribute("rel", "nofollow");
   nofollowLink.href = "https://yallternativeliving.com/about.html";
@@ -412,7 +368,7 @@ console.log("===================================================================
     "Exclusion verified: rel='nofollow'"
   );
 
-  const downloadLink = createMockElement("a");
+  const downloadLink = createEl("a");
   downloadLink.setAttribute("href", "/docs/guide.pdf");
   downloadLink.setAttribute("download", "guide.pdf");
   downloadLink.href = "https://yallternativeliving.com/docs/guide.pdf";
@@ -421,7 +377,7 @@ console.log("===================================================================
     "Exclusion verified: download attribute"
   );
 
-  const noPrefetchLink = createMockElement("a");
+  const noPrefetchLink = createEl("a");
   noPrefetchLink.setAttribute("href", "/contact.html");
   noPrefetchLink.setAttribute("data-no-prefetch", "true");
   noPrefetchLink.href = "https://yallternativeliving.com/contact.html";
@@ -435,7 +391,7 @@ console.log("===================================================================
   controller.clearPrefetchCache();
   mockHead.children.length = 0;
 
-  const dedupLink = createMockElement("a");
+  const dedupLink = createEl("a");
   dedupLink.setAttribute("href", "/products/dedup-test.html");
   dedupLink.href = "https://yallternativeliving.com/products/dedup-test.html";
 
@@ -478,7 +434,7 @@ console.log("===================================================================
   global.HTMLScriptElement.supports = () => false; // Disable Speculation Rules
   controller.clearPrefetchCache();
 
-  const fallbackLink = createMockElement("a");
+  const fallbackLink = createEl("a");
   fallbackLink.setAttribute("href", "/products/fallback-test.html");
   fallbackLink.href = "https://yallternativeliving.com/products/fallback-test.html";
 

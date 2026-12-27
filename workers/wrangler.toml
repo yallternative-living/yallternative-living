@@ -175,6 +175,7 @@ LOYALTY_REWARD_CENTS = "500"
 STRIPE_WELCOME_COUPON_ID = "bp6jmXLh"    # "Welcome 10%", 10% off once (created 2026-09-02)
 STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"   # "Birthday $5", $5.00 off once (created 2026-09-02)
 # STRIPE_LOYALTY_COUPON_ID = "promo_coupon_id_here"
+# STRIPE_REFERRAL_COUPON_ID = "promo_coupon_id_here" # falls back to LOYALTY / BIRTHDAY $5 coupon
 
 # Public Kit newsletter form ID (matches site.kitFormAction in
 # assets/data/content.json -- not a secret). When KIT_API_KEY is set,

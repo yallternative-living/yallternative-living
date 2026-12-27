@@ -296,6 +296,188 @@ async function auditControlFamilies(page, routeLabel) {
   }, routeLabel);
 }
 
+async function verifyEditorScrollAndClaimsDismiss(page, label, isMobile) {
+  // Sveltia CMS progressively renders fields as the scroll container moves down.
+  for (let step = 0; step < 12; step++) {
+    const hasProductId = await page.evaluate(() => {
+      const content = document.querySelector(".app-shell .content");
+      if (content) content.scrollTop = content.scrollHeight;
+      return Boolean(document.querySelector('[data-key-path="id"] input'));
+    });
+    if (hasProductId) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
+  const scrollCheck = await page.evaluate(() => {
+    const content = document.querySelector(".app-shell .content");
+    const helpLink = document.getElementById("admin-help-link");
+    const publishControl = document.getElementById("publish-now-control");
+    const publishBtn = document.getElementById("publish-now-btn");
+    const productIdInput =
+      document.querySelector('[data-key-path="id"] input') ||
+      Array.from(document.querySelectorAll('.app-shell section[role="group"]'))
+        .find((sec) => {
+          const h = sec.querySelector("h4, label");
+          return h && /Product ID/i.test(h.textContent || "");
+        })
+        ?.querySelector("input");
+
+    if (!content || !productIdInput || !helpLink || !publishControl || !publishBtn) {
+      return {
+        missing: {
+          content: !content,
+          productIdInput: !productIdInput,
+          helpLink: !helpLink,
+          publishControl: !publishControl,
+          publishBtn: !publishBtn
+        }
+      };
+    }
+
+    const prevPublishHidden = publishControl.hidden;
+    publishControl.hidden = false;
+    content.scrollTop = content.scrollHeight;
+
+    const paddingBottom = parseFloat(window.getComputedStyle(content).paddingBottom) || 0;
+    const inputRect = productIdInput.getBoundingClientRect();
+    const helpRect = helpLink.getBoundingClientRect();
+    const publishRect = publishBtn.getBoundingClientRect();
+
+    const cx = inputRect.left + inputRect.width / 2;
+    const cy = inputRect.top + inputRect.height / 2;
+    const hitCenter = document.elementFromPoint(cx, cy);
+    const hitLeft = document.elementFromPoint(inputRect.left + 12, cy);
+    const hitRight = document.elementFromPoint(inputRect.right - 12, cy);
+
+    const describeEl = (el) =>
+      el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+    const result = {
+      paddingBottom,
+      inputRect: {
+        top: inputRect.top,
+        bottom: inputRect.bottom,
+        left: inputRect.left,
+        right: inputRect.right
+      },
+      helpRect: { top: helpRect.top, bottom: helpRect.bottom },
+      publishRect: { top: publishRect.top, bottom: publishRect.bottom },
+      centerHitsInput: hitCenter === productIdInput || productIdInput.contains(hitCenter),
+      leftHitsInput: hitLeft === productIdInput || productIdInput.contains(hitLeft),
+      rightHitsInput: hitRight === productIdInput || productIdInput.contains(hitRight),
+      hitCenterDesc: describeEl(hitCenter),
+      hitLeftDesc: describeEl(hitLeft),
+      hitRightDesc: describeEl(hitRight)
+    };
+
+    publishControl.hidden = prevPublishHidden;
+    content.scrollTop = 0;
+    return result;
+  });
+
+  if (scrollCheck.missing) {
+    throw new Error(
+      `[${label}] Missing elements for Product ID scroll check: ${JSON.stringify(scrollCheck.missing)}`
+    );
+  }
+  const minExpectedPadding = isMobile ? 74 : 62;
+  if (scrollCheck.paddingBottom < minExpectedPadding) {
+    throw new Error(
+      `[${label}] Expected .app-shell .content padding-bottom >= ${minExpectedPadding}px in editor view, got ${scrollCheck.paddingBottom}px`
+    );
+  }
+  if (
+    scrollCheck.inputRect.bottom > scrollCheck.helpRect.top + 0.5 ||
+    scrollCheck.inputRect.bottom > scrollCheck.publishRect.top + 0.5
+  ) {
+    throw new Error(
+      `[${label}] Product ID overlaps fixed bottom overlays at max scroll: ${JSON.stringify(scrollCheck)}`
+    );
+  }
+  if (!scrollCheck.centerHitsInput || !scrollCheck.leftHitsInput || !scrollCheck.rightHitsInput) {
+    throw new Error(
+      `[${label}] elementFromPoint on Product ID at max scroll was intercepted: ${JSON.stringify(scrollCheck)}`
+    );
+  }
+
+  // Trigger live claims warning banner and verify 44x44px dismiss button hides it
+  const prevValue = await page.evaluate(() => {
+    const blurb =
+      document.querySelector('[data-key-path="blurb"] textarea, [data-key-path="blurb"] input') ||
+      document.querySelector('.app-shell input[role="textbox"]');
+    if (!blurb) return null;
+    const original = blurb.value;
+    const proto =
+      blurb.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(blurb, `${original} heals eczema fast`);
+    blurb.dispatchEvent(new Event("input", { bubbles: true }));
+    return original;
+  });
+  if (prevValue === null) {
+    throw new Error(`[${label}] Could not find copy input to trigger #cms-claims-banner`);
+  }
+
+  await page.waitForFunction(
+    () => {
+      const b = document.getElementById("cms-claims-banner");
+      return b && !b.hidden && b.querySelector(".cms-error-card__dismiss");
+    },
+    { timeout: 6000 }
+  );
+
+  const dismissAudit = await page.evaluate(() => {
+    const banner = document.getElementById("cms-claims-banner");
+    const btn = banner ? banner.querySelector(".cms-error-card__dismiss") : null;
+    if (!btn) return { found: false };
+    const r = btn.getBoundingClientRect();
+    return {
+      found: true,
+      type: btn.getAttribute("type"),
+      ariaLabel: btn.getAttribute("aria-label"),
+      width: r.width,
+      height: r.height
+    };
+  });
+
+  if (!dismissAudit.found) {
+    throw new Error(`[${label}] #cms-claims-banner missing .cms-error-card__dismiss button`);
+  }
+  if (dismissAudit.ariaLabel !== "Dismiss claims heads-up") {
+    throw new Error(
+      `[${label}] #cms-claims-banner dismiss button has unexpected aria-label: ${dismissAudit.ariaLabel}`
+    );
+  }
+  if (dismissAudit.width < 43.5 || dismissAudit.height < 43.5) {
+    throw new Error(
+      `[${label}] #cms-claims-banner dismiss button below 44x44px: ${JSON.stringify(dismissAudit)}`
+    );
+  }
+
+  await page.click("#cms-claims-banner .cms-error-card__dismiss");
+  const hiddenAfterDismiss = await page.evaluate(() => {
+    const banner = document.getElementById("cms-claims-banner");
+    return Boolean(banner && banner.hidden);
+  });
+  if (!hiddenAfterDismiss) {
+    throw new Error(`[${label}] Clicking #cms-claims-banner dismiss button did not hide banner`);
+  }
+
+  // Restore original field value so subsequent route checks remain clean
+  await page.evaluate((original) => {
+    const blurb =
+      document.querySelector('[data-key-path="blurb"] textarea, [data-key-path="blurb"] input') ||
+      document.querySelector('.app-shell input[role="textbox"]');
+    if (!blurb) return;
+    const proto =
+      blurb.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(blurb, original);
+    blurb.dispatchEvent(new Event("input", { bubbles: true }));
+  }, prevValue);
+  await new Promise((r) => setTimeout(r, 260));
+}
+
 async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
   const label = `${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
@@ -324,6 +506,8 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     });
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
     await new Promise((r) => setTimeout(r, 400));
+
+    await verifyEditorScrollAndClaimsDismiss(page, label, true);
 
     const editorAudit = await page.evaluate(() => {
       const shell = document.querySelector(".app-shell");
@@ -1100,8 +1284,11 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
     ) {
       throw new Error(`Desktop 1280x800 baseline altered unexpectedly: ${JSON.stringify(desktop)}`);
     }
+
+    await verifyEditorScrollAndClaimsDismiss(page, "1280x800", false);
+
     console.log(
-      `  ✓ 1280x800 desktop baseline unchanged (input=${desktop.inputFontSize}px/${Math.round(desktop.inputHeight)}px, toolbar=${Math.round(desktop.backHeight)}px, previewBtn=${Math.round(desktop.themeBtnHeight)}px)`
+      `  ✓ 1280x800 desktop baseline unchanged (input=${desktop.inputFontSize}px/${Math.round(desktop.inputHeight)}px, toolbar=${Math.round(desktop.backHeight)}px, previewBtn=${Math.round(desktop.themeBtnHeight)}px) + Product ID scroll clearance & claims dismiss verified`
     );
   } finally {
     await page.close();
