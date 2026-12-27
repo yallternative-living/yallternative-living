@@ -343,6 +343,22 @@
         (desc ? "<small>" + desc + "</small>" : "") +
         "</span></label>"
       );
+    },
+
+    hydrateDialog(dialog) {
+      if (!dialog || dialog._ylHydrated) return false;
+      var tpl = dialog.querySelector?.("template");
+      if (!tpl || !tpl.content) {
+        dialog._ylHydrated = true;
+        return false;
+      }
+      dialog.appendChild(tpl.content.cloneNode(true));
+      tpl.remove();
+      dialog._ylHydrated = true;
+      var tx = resolveGlobal("YL_TRANSLATOR"),
+        lang = tx?.getCurrentLanguage?.();
+      if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
+      return true;
     }
   };
 

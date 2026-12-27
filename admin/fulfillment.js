@@ -1616,6 +1616,7 @@
     var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
     if (cr.request_type === "cancel_order") return "Cancellation requested";
     if (cr.request_type === "edit_address") return "Address update requested";
+    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
     return "Change requested";
   }
 
@@ -1679,12 +1680,18 @@
         "</div>"
       : "";
 
+    var isSeatTransfer = cr.request_type === "transfer_seat";
     banner.innerHTML =
       '<div class="order-hold-message">' +
-      "<strong>HOLD SHIPMENT:</strong> " +
-      escapeHtml(crLabel) +
-      crRef +
-      " &mdash; check your inbox before packing or printing a label." +
+      (isSeatTransfer
+        ? "<strong>WORKSHOP SEAT TRANSFER:</strong> " +
+          escapeHtml(crLabel) +
+          crRef +
+          " &mdash; check your inbox to update the attendee roster before marking fulfilled."
+        : "<strong>HOLD SHIPMENT:</strong> " +
+          escapeHtml(crLabel) +
+          crRef +
+          " &mdash; check your inbox before packing or printing a label.") +
       "</div>" +
       actionsHtml;
 

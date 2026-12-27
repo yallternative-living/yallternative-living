@@ -29,6 +29,13 @@
 
   function setSnapshot(snapshot, token) {
     if (snapshot && typeof snapshot === "object") {
+      if (
+        !Array.isArray(snapshot.activeRewards) &&
+        cache.snapshot &&
+        Array.isArray(cache.snapshot.activeRewards)
+      ) {
+        snapshot = Object.assign({}, snapshot, { activeRewards: cache.snapshot.activeRewards });
+      }
       cache.snapshot = snapshot;
       cache.error = "";
       cache.failedToken = "";
@@ -127,17 +134,48 @@
     var threshold = Number(snap.threshold) || 100;
     var rewardCents = Number(snap.rewardCents) || 500;
     var rewards = Array.isArray(snap.rewards) ? snap.rewards : [];
+    var refRewards = Array.isArray(snap.activeRewards)
+      ? snap.activeRewards.filter(function (rw) {
+          return rw && rw.code;
+        })
+      : [];
     var promosAllowed = ctx.promosAllowed !== false;
     var canRedeem =
       promosAllowed && (snap.canRedeem === true || (snap.canRedeem !== false && bal >= threshold));
     var applied = promosAllowed ? ctx.appliedPromo : null;
     var appliedMatchesReward =
       applied &&
-      rewards.some(function (rw) {
+      rewards.concat(refRewards).some(function (rw) {
         return rw && String(rw.code).toUpperCase() === String(applied.code).toUpperCase();
       });
     var activeReward = promosAllowed && rewards.length > 0 ? rewards[0] : null;
+    var activeRefRewards = promosAllowed ? refRewards : [];
     var rewardWhole = moneyWhole(rewardCents);
+
+    function renderApplyRow(rw) {
+      var cents = rw.amountCents || rewardCents;
+      return (
+        '<div class="yl-cart-lv-code-row">' +
+        '<span class="yl-cart-lv-code-wrap"><code class="yl-cart-lv-code">' +
+        esc(rw.code) +
+        '</code> <span class="yl-cart-lv-off">(' +
+        esc(moneyDollars(cents)) +
+        ")</span></span>" +
+        '<button type="button" class="yl-cart-lv-apply" data-code="' +
+        esc(rw.code) +
+        '" data-cents="' +
+        esc(String(cents)) +
+        '">' +
+        esc(
+          tr(
+            "tpl.cartLoyaltyApplyBtn",
+            { reward: moneyWhole(cents) },
+            "Apply " + moneyWhole(cents) + " reward"
+          )
+        ) +
+        "</button></div>"
+      );
+    }
 
     var html =
       '<div class="yl-cart-loyalty-card yl-cart-loyalty-vault">' +
@@ -167,28 +205,11 @@
         '<button type="button" class="yl-cart-lv-rm">' +
         esc(tr("cart.remove", "Remove")) +
         "</button></div>";
-    } else if (activeReward && activeReward.code) {
-      var rwOff = moneyDollars(activeReward.amountCents || rewardCents);
-      html +=
-        '<div class="yl-cart-lv-code-row">' +
-        '<span class="yl-cart-lv-code-wrap"><code class="yl-cart-lv-code">' +
-        esc(activeReward.code) +
-        '</code> <span class="yl-cart-lv-off">(' +
-        esc(rwOff) +
-        ")</span></span>" +
-        '<button type="button" class="yl-cart-lv-apply" data-code="' +
-        esc(activeReward.code) +
-        '" data-cents="' +
-        esc(String(activeReward.amountCents || rewardCents)) +
-        '">' +
-        esc(
-          tr(
-            "tpl.cartLoyaltyApplyBtn",
-            { reward: moneyWhole(activeReward.amountCents || rewardCents) },
-            "Apply " + moneyWhole(activeReward.amountCents || rewardCents) + " reward"
-          )
-        ) +
-        "</button></div>";
+    } else {
+      if (activeReward && activeReward.code) html += renderApplyRow(activeReward);
+      for (var ri = 0; ri < activeRefRewards.length; ri++) {
+        html += renderApplyRow(activeRefRewards[ri]);
+      }
     }
 
     if (canRedeem) {
@@ -209,7 +230,7 @@
         ">" +
         esc(cache.redeeming ? tr("cart.loyaltyRedeeming", "Issuing reward…") : redeemLabel) +
         "</button>";
-    } else if (!activeReward && !appliedMatchesReward) {
+    } else if (!activeReward && !activeRefRewards.length && !appliedMatchesReward) {
       var toGo = Math.max(0, threshold - bal);
       html +=
         '<div class="yl-cart-loyalty-summary"><span>' +
@@ -234,21 +255,23 @@
 
   function bind(footEl, ctx) {
     if (!footEl) return;
-    var applyBtn = footEl.querySelector(".yl-cart-lv-apply");
-    if (applyBtn) {
-      applyBtn.addEventListener("click", function () {
-        var code = applyBtn.getAttribute("data-code") || "";
-        var cents = Number(applyBtn.getAttribute("data-cents")) || 500;
-        if (!code) return;
-        ctx.applyPromoCode({
-          valid: true,
-          code: code,
-          kind: "amount",
-          amountOffCents: cents,
-          minimumAmountCents: 0,
-          firstTimeOnly: false
+    var applyBtns = footEl.querySelectorAll(".yl-cart-lv-apply");
+    for (var i = 0; i < applyBtns.length; i++) {
+      (function (applyBtn) {
+        applyBtn.addEventListener("click", function () {
+          var code = applyBtn.getAttribute("data-code") || "";
+          var cents = Number(applyBtn.getAttribute("data-cents")) || 500;
+          if (!code) return;
+          ctx.applyPromoCode({
+            valid: true,
+            code: code,
+            kind: "amount",
+            amountOffCents: cents,
+            minimumAmountCents: 0,
+            firstTimeOnly: false
+          });
         });
-      });
+      })(applyBtns[i]);
     }
     var rmBtn = footEl.querySelector(".yl-cart-lv-rm");
     if (rmBtn) {
@@ -271,7 +294,7 @@
           .redeemLoyaltyPoints({ idempotencyKey: idemKey })
           .then(function (data) {
             cache.redeeming = false;
-            if (data && data.loyalty) cache.snapshot = data.loyalty;
+            if (data && data.loyalty) setSnapshot(data.loyalty);
             ctx.render();
           })
           .catch(function (err) {

@@ -1171,6 +1171,7 @@ var PAIRS = [
   ["rose-text", "ink-2", 4.5, "rose-text on card background"],
   ["whiskey", "ink", 4.5, "whiskey accent text on primary background"],
   ["whiskey", "ink-2", 4.5, "whiskey accent text on card background"],
+  ["whiskey", "ink-3", 4.5, "whiskey accent text on raised card surface"],
   ["on-fill", "rose-dim", 4.5, "button text on filled rose button"],
   // Reverse of the "whiskey accent text" pair above: whiskey as a solid
   // FILL with ink as the text sitting on top (the cart badge). Added
@@ -1181,6 +1182,7 @@ var PAIRS = [
   ["ink", "whiskey", 4.5, "badge/button text on whiskey fill (e.g. cart badge)"],
   ["paper-dim", "ink", 4.5, "muted body text on primary background"],
   ["paper-dim", "ink-2", 4.5, "muted body text on card background"],
+  ["paper-dim", "ink-3", 4.5, "muted body text on raised card surface"],
   ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"],
   ["control-border", "ink", 3.0, "interactive control border on primary background"],
   ["control-border", "ink-2", 3.0, "interactive control border on card background"],
@@ -1220,6 +1222,211 @@ var PAIRS = [
     else fail(label, "below " + spec[2] + ":1 floor");
   });
 });
+
+// Static CSS guard: flag fractional `opacity` paired with text `color: var(--...)`
+// on non-disabled, non-hidden active selectors. Stacking fractional opacity over
+// muted semantic tokens (like --paper-dim or --whiskey) silently drags light-mode
+// contrast below WCAG 2.2 AA 4.5:1.
+function splitTopLevelSelectors(selectorText) {
+  var parts = [];
+  var cur = "";
+  var parenDepth = 0;
+  var bracketDepth = 0;
+  var quote = null;
+  for (var i = 0; i < selectorText.length; i++) {
+    var ch = selectorText[i];
+    if (quote) {
+      cur += ch;
+      if (ch === "\\" && i + 1 < selectorText.length) {
+        cur += selectorText[++i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === "(") {
+      parenDepth++;
+      cur += ch;
+    } else if (ch === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      cur += ch;
+    } else if (ch === "[") {
+      bracketDepth++;
+      cur += ch;
+    } else if (ch === "]") {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      cur += ch;
+    } else if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function combineNestedSelector(parentSel, childSel) {
+  if (!parentSel) return childSel;
+  var parents = splitTopLevelSelectors(parentSel);
+  var children = splitTopLevelSelectors(childSel);
+  var combined = [];
+  parents.forEach(function (p) {
+    children.forEach(function (c) {
+      if (c.indexOf("&") !== -1) combined.push(c.replace(/&/g, p));
+      else combined.push(p + " " + c);
+    });
+  });
+  return combined.join(", ");
+}
+
+function isExemptOpacitySelector(sel) {
+  // Disabled controls, hidden/sr-only elements, decorative pseudo-elements/separators,
+  // and non-text media/icons are exempt from the active text opacity guard.
+  return (
+    /:disabled\b|\[disabled\b|\[aria-disabled=["']?true["']?\]|\.is-disabled\b|\.is-sold-out\b/i.test(
+      sel
+    ) ||
+    /\[hidden\b|\.sr-only\b|\.visually-hidden\b|\.is-hidden\b/i.test(sel) ||
+    /::(?:before|after)\b|\bsvg\b|\bimg\b|\.hero-separator\b|\.lightbox-close\b/i.test(sel)
+  );
+}
+
+function findFractionalTextOpacityHits(cssText, relPath) {
+  // Strip CSS comments while preserving newlines so reported line numbers match the file.
+  var stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, function (m) {
+    return m.replace(/[^\n]/g, " ");
+  });
+  var hits = [];
+  var stack = [];
+  var buf = "";
+  var bufStartLine = 1;
+  var line = 1;
+  var quote = null;
+
+  for (var i = 0; i < stripped.length; i++) {
+    var ch = stripped[i];
+    if (ch === "\n") line++;
+    if (quote) {
+      buf += ch;
+      if (ch === "\\" && i + 1 < stripped.length) {
+        var next = stripped[++i];
+        if (next === "\n") line++;
+        buf += next;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      if (!buf.trim()) bufStartLine = line;
+      quote = ch;
+      buf += ch;
+      continue;
+    }
+    if (ch === "{") {
+      var prelude = buf.trim().replace(/\s+/g, " ");
+      var parent = stack.length ? stack[stack.length - 1] : null;
+      var isAtRule = /^@/.test(prelude);
+      var isExemptAtRule =
+        Boolean(parent && parent.isExemptAtRule) ||
+        /^@(?:keyframes|-webkit-keyframes|starting-style)\b/i.test(prelude);
+      var effectiveSelector = isAtRule
+        ? parent
+          ? parent.effectiveSelector
+          : ""
+        : combineNestedSelector(parent ? parent.effectiveSelector : "", prelude);
+      stack.push({
+        prelude: prelude,
+        effectiveSelector: effectiveSelector,
+        decls: "",
+        startLine: bufStartLine,
+        isAtRule: isAtRule,
+        isExemptAtRule: isExemptAtRule
+      });
+      buf = "";
+      bufStartLine = line;
+    } else if (ch === "}") {
+      var frame = stack.pop();
+      if (frame) {
+        frame.decls += buf;
+        if (!frame.isAtRule && !frame.isExemptAtRule && frame.effectiveSelector) {
+          var opMatch = frame.decls.match(/(?:^|;)\s*opacity\s*:\s*(0?\.\d+)\b/i);
+          var colorMatch = frame.decls.match(/(?:^|;)\s*color\s*:\s*var\(--([a-z0-9-]+)\b/i);
+          if (opMatch && colorMatch) {
+            var opVal = parseFloat(opMatch[1]);
+            if (opVal > 0 && opVal < 1) {
+              var activeSelectors = splitTopLevelSelectors(frame.effectiveSelector).filter(
+                function (sel) {
+                  return !isExemptOpacitySelector(sel);
+                }
+              );
+              if (activeSelectors.length) {
+                hits.push({
+                  file: relPath,
+                  line: frame.startLine,
+                  selector: activeSelectors.join(", "),
+                  opacity: opMatch[1],
+                  token: "--" + colorMatch[1]
+                });
+              }
+            }
+          }
+        }
+      }
+      buf = "";
+      bufStartLine = line;
+    } else if (ch === ";") {
+      if (stack.length) stack[stack.length - 1].decls += buf + ";";
+      buf = "";
+      bufStartLine = line;
+    } else {
+      if (!buf.trim() && !/\s/.test(ch)) bufStartLine = line;
+      buf += ch;
+    }
+  }
+  return hits;
+}
+
+var cssDir = path.join(ROOT, "assets/css");
+var cssFiles = fs
+  .readdirSync(cssDir)
+  .filter(function (f) {
+    return f.endsWith(".css");
+  })
+  .sort();
+if (!cssFiles.length) {
+  fail("CSS text-opacity guard", "no CSS files found in assets/css/");
+} else {
+  var opacityHits = [];
+  cssFiles.forEach(function (fileName) {
+    var relPath = "assets/css/" + fileName;
+    var text = fs.readFileSync(path.join(cssDir, fileName), "utf8");
+    opacityHits = opacityHits.concat(findFractionalTextOpacityHits(text, relPath));
+  });
+  if (!opacityHits.length) {
+    ok(
+      "no fractional opacity paired with text color tokens on active selectors (" +
+        cssFiles.length +
+        " stylesheets checked)"
+    );
+  } else {
+    opacityHits.forEach(function (hit) {
+      fail(
+        "CSS fractional text opacity: " + hit.file + ":" + hit.line + " (" + hit.selector + ")",
+        "combines color: var(" +
+          hit.token +
+          ") with opacity: " +
+          hit.opacity +
+          " -- use a full-opacity semantic color token instead"
+      );
+    });
+  }
+}
 
 /* ---------- 9) DOMAIN placeholder not shipped ---------- */
 section("Live-domain placeholder");

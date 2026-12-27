@@ -1358,6 +1358,14 @@
   // Gift Card Modal controller (Native Dialog Pattern)
   var giftModal = byId("giftCardModal");
   if (giftModal) {
+    function openGiftModal(opener) {
+      window.YL_UTILS?.hydrateDialog?.(giftModal);
+      window.YL_INIT_GIFT_CARD?.();
+      giftModal._ylOpener = opener;
+      giftModal._ylCartHandoff = false;
+      giftModal.showModal();
+    }
+
     // 1. Open modal via CTA buttons or by clicking the gift card product card itself
     document.addEventListener("click", function (e) {
       var target = e.target.closest('a[href="#gift-cards"]');
@@ -1369,14 +1377,13 @@
       }
       if (target) {
         e.preventDefault();
-        giftModal._ylOpener =
+        openGiftModal(
           document.activeElement &&
-          document.activeElement !== document.body &&
-          document.activeElement !== document.documentElement
+            document.activeElement !== document.body &&
+            document.activeElement !== document.documentElement
             ? document.activeElement
-            : target;
-        giftModal._ylCartHandoff = false;
-        giftModal.showModal();
+            : target
+        );
         /* Focus the first amount preset, not the email field two-thirds of
            the way down: focusing the field scrolled the dialog so its title,
            close button and amount preview opened off-screen on phones. */
@@ -1400,13 +1407,12 @@
       }
     });
 
-    // 2. Close modal via close button
-    var closeBtn = byId("closeGiftModalBtn");
-    if (closeBtn) {
-      closeBtn.addEventListener("click", () => {
+    // 2. Close modal via close button (delegated so it works after lazy template hydration)
+    giftModal.addEventListener("click", (e) => {
+      if (e.target?.closest?.("#closeGiftModalBtn")) {
         giftModal.close();
-      });
-    }
+      }
+    });
 
     // 3. Fallback light-dismiss for older browsers that lack native closedby support
     if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
@@ -1436,9 +1442,7 @@
 
     // 5. Automatically open if hash matches on load
     if (window.location.hash === "#gift-cards") {
-      giftModal._ylOpener = null;
-      giftModal._ylCartHandoff = false;
-      giftModal.showModal();
+      openGiftModal(null);
     }
   }
 
@@ -4551,7 +4555,6 @@
       "</div>" +
       '<div class="lightbox-dots" id="lightboxDots"></div>' +
       '<div class="sr-only" id="lightboxStatus" aria-live="polite" aria-atomic="true"></div>';
-    document.body.appendChild(dialog);
 
     var currentImages = [];
     var currentAlts = [];
@@ -4801,6 +4804,7 @@
       // Nothing to enlarge: opening an empty viewer shows the reader a blank
       // modal they then have to dismiss.
       if (!currentImages.length) return;
+      if (!dialog.parentNode) document.body.appendChild(dialog);
       var resolvedLabel =
         typeof dialogLabel === "string" && dialogLabel.trim()
           ? dialogLabel.trim()
@@ -4907,7 +4911,25 @@
   if (shopTools) shopTools.initCustomBox();
 
   /* ---------- Restock / Launch Alert Modal Controller ---------- */
+  function bindRestockState(state) {
+    if (!state.form) {
+      state.form = byId("restockAlertForm");
+      state.emailInput = byId("restock-email-input");
+      state.errorSpan = byId("restockEmailError");
+      state.successMsg = byId("restockSuccessMessage");
+      state.submitBtn = byId("restockSubmitBtn");
+    }
+    if (state.form && !state.formBound) {
+      state.formBound = true;
+      state.form.addEventListener("submit", (e) => {
+        handleRestockFormSubmit(e, state);
+      });
+    }
+  }
+
   function openRestockModal(productId, state, variant, fallback) {
+    window.YL_UTILS?.hydrateDialog?.(state.modal);
+    bindRestockState(state);
     state.lastFocusedElement = document.activeElement;
 
     // Reset state
@@ -5163,26 +5185,14 @@
       handleRestockModalKeydown(e, state);
     });
 
-    if (state.form) {
-      state.form.addEventListener("submit", (e) => {
-        handleRestockFormSubmit(e, state);
-      });
-    }
+    bindRestockState(state);
   }
 
   function initRestockAlertModal() {
     var modal = byId("restock-alert-modal");
     if (!modal) return;
 
-    var state = {
-      modal: modal,
-      lastFocusedElement: null,
-      form: byId("restockAlertForm"),
-      emailInput: byId("restock-email-input"),
-      errorSpan: byId("restockEmailError"),
-      successMsg: byId("restockSuccessMessage"),
-      submitBtn: byId("restockSubmitBtn")
-    };
+    var state = { modal: modal, lastFocusedElement: null };
 
     setupRestockAlertModalTriggers(state);
   }
@@ -6457,6 +6467,45 @@
       if (bundlesSection) bundlesSection.style.display = "none";
       return;
     }
+    var tpl = bundlesList.querySelector?.("template");
+    var hash = window.location?.hash || "";
+    var hashTargetsBundles = /^#(?:gift-sets|(?:set|bundle)-)/.test(hash);
+    if (
+      tpl &&
+      !(query && query.trim()) &&
+      (!concern || concern === "all") &&
+      (!scent || scent === "all") &&
+      (!price || price === "all") &&
+      !(tags && tags.length) &&
+      !(excludeAllergens && excludeAllergens.length) &&
+      !hashTargetsBundles &&
+      window.YL_UTILS?.observeNear
+    ) {
+      if (bundlesSection) bundlesSection.style.display = "";
+      if (!tpl._o) {
+        var hydrateBundles = () => {
+          if (bundlesSection && bundlesSection.style.display === "none") return;
+          if (tpl._o) tpl._o.disconnect();
+          tpl.remove();
+          renderBundles(data);
+        };
+        tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
+        if (!tpl._h && typeof window.addEventListener === "function") {
+          tpl._h = () => {
+            if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
+              hydrateBundles();
+              window.removeEventListener("hashchange", tpl._h);
+            }
+          };
+          window.addEventListener("hashchange", tpl._h);
+        }
+      }
+      return;
+    }
+    if (tpl?._o) tpl._o.disconnect();
+    if (tpl?._h && typeof window.removeEventListener === "function") {
+      window.removeEventListener("hashchange", tpl._h);
+    }
     var pMap = getProductMap();
     var filteredBundles = filterBundlesList(
       data.bundles,
@@ -6573,27 +6622,40 @@
     var label =
       (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
       (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
-    var items = p.ingredients
-      .map((i) => {
-        return "<li>" + attrEsc(i) + "</li>";
-      })
-      .join("");
-    var note = p.ingredientsNote
-      ? '<p class="ingredients-note">' + attrEsc(p.ingredientsNote) + "</p>"
-      : "";
     return (
-      '<details class="card-ingredients">' +
-      "<summary>" +
+      '<details class="card-ingredients" data-ingredients-for="' +
+      attrEsc(p.id) +
+      '"><summary>' +
       attrEsc(label) +
-      "</summary>" +
-      "<ul>" +
-      items +
-      "</ul>" +
-      note +
-      '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>' +
-      "</details>"
+      "</summary></details>"
     );
   }
+
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      var el = e.target;
+      if (!el?.open || !el.classList?.contains("card-ingredients") || el.querySelector?.("ul"))
+        return;
+      var p = getProductMap().get(
+        el.getAttribute("data-ingredients-for") || el.closest?.(".card")?.getAttribute("data-id")
+      );
+      if (!p?.ingredients?.length) return;
+      el.insertAdjacentHTML(
+        "beforeend",
+        "<ul>" +
+          p.ingredients.map((i) => "<li>" + attrEsc(i) + "</li>").join("") +
+          "</ul>" +
+          (p.ingredientsNote
+            ? '<p class="ingredients-note">' + attrEsc(p.ingredientsNote) + "</p>"
+            : "") +
+          '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>'
+      );
+      var lang = window.YL_TRANSLATOR?.getCurrentLanguage?.();
+      if (lang && lang !== "en") window.YL_TRANSLATOR.translateTree?.(el, lang);
+    },
+    true
+  );
 
   function getDispatchBadgeHTML(p) {
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
@@ -6689,7 +6751,7 @@
         '">' +
         '<svg class="yl-icon" width="14" height="14" ' +
         _S.a +
-        '><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' +
+        '><path d="M18 20V10M12 20V4M6 20v-6"/></svg>' +
         "<span>" +
         (comparing ? "Comparing" : "Compare") +
         "</span></button>";
@@ -6874,7 +6936,7 @@
       var p = products[i];
       var card = cards[i];
       if (!card) continue;
-      var cBtn = card.querySelector(".card-compare-btn");
+      var cBtn = compareIds.length && card.querySelector(".card-compare-btn");
       if (cBtn) {
         var cmp = compareIds.includes(p.id);
         cBtn.classList.toggle("is-comparing", cmp);
@@ -10876,7 +10938,15 @@
       if (!card) return;
       card.setAttribute("tabindex", "-1");
       card.focus({ preventScroll: true });
-      card.scrollIntoView({ block: "center" });
+      card.scrollIntoView({ behavior: "instant", block: "center" });
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(function () {
+          card.scrollIntoView({ behavior: "instant", block: "center" });
+          window.requestAnimationFrame(function () {
+            card.scrollIntoView({ behavior: "instant", block: "center" });
+          });
+        });
+      }
     }
     if (document.readyState === "complete") showSetFromHash();
     else window.addEventListener("load", showSetFromHash);
@@ -11003,6 +11073,7 @@
 
       var lastTrigger = null;
       var isOpen = false;
+      var savedSheetY = 0;
 
       function setExpanded(open) {
         [filterOpenBtn, sortOpenBtn].forEach((b) => {
@@ -11022,6 +11093,7 @@
           a11y.announce("", { container: sheet });
         }
         isOpen = true;
+        savedSheetY = window.scrollY;
         noteSheetOpened();
         document.body.classList.add("shop-sheet-open");
         setExpanded(true);
@@ -11075,6 +11147,8 @@
         if (anchorWhenSheetCloses) {
           anchorWhenSheetCloses = false;
           anchorResults();
+        } else if (window.scrollY !== savedSheetY) {
+          window.scrollTo({ top: savedSheetY, behavior: "instant" });
         }
       }
 
@@ -11873,7 +11947,18 @@
   }
 
   renderUgcFeed(socialFeedGrid, homeSocialFeedSection);
-  renderUgcFeed(shopSocialFeedGrid, shopSocialFeedSection);
+  if (shopSocialFeedGrid && shopSocialFeedSection) {
+    var hydrateShopSocial = () => renderUgcFeed(shopSocialFeedGrid, shopSocialFeedSection);
+    var socialAnchor =
+      shopSocialFeedSection.style?.display === "none"
+        ? shopSocialFeedSection.previousElementSibling || shopSocialFeedSection
+        : shopSocialFeedSection;
+    if (window.location?.hash === "#shopSocialFeed" || !window.YL_UTILS?.observeNear) {
+      hydrateShopSocial();
+    } else {
+      window.YL_UTILS.observeNear(socialAnchor, hydrateShopSocial);
+    }
+  }
 
   /* ---------- Journal Engine (extracted to assets/js/journal-engine.js) ---------- */
   var journalEngine = (function () {
@@ -13547,12 +13632,14 @@
     if (!modal) return;
     modal.setAttribute("data-yl-keep-open-on-cart", "1");
 
-    var input = byId("globalSearchInput");
-    var clearBtn = byId("globalSearchClearBtn");
-    var closeBtn = byId("globalSearchCloseBtn");
-    var chipsSection = byId("globalSearchChipsSection");
-    var resultsList = byId("globalSearchResultsList");
-    var resultCount = byId("globalSearchResultCount");
+    var input = null;
+    var clearBtn = null;
+    var closeBtn = null;
+    var chipsSection = null;
+    var resultsList = null;
+    var resultCount = null;
+    var bodyBound = false;
+    var bindSearchModalBody = function () {};
 
     var lastFocusedElement = null;
     var debounceTimer = null;
@@ -13569,6 +13656,8 @@
     });
 
     function openModal(initialQuery) {
+      window.YL_UTILS?.hydrateDialog?.(modal);
+      bindSearchModalBody();
       if (window.YLCart && typeof window.YLCart.close === "function") window.YLCart.close();
       if (typeof closeWishDrawer === "function") closeWishDrawer();
       var openNav = qs(".nav-links.open");
@@ -14297,56 +14386,11 @@
       }
     });
 
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function (e) {
-        e.preventDefault();
-        closeModal();
-      });
-    }
-
-    if (clearBtn) {
-      clearBtn.addEventListener("click", function (e) {
-        e.preventDefault();
-        if (input) {
-          input.value = "";
-          triggerSearch("");
-          input.focus();
-        }
-      });
-    }
-
     modal.addEventListener("click", function (e) {
       if (e.target === modal) {
         closeModal();
       }
     });
-
-    if (input) {
-      input.addEventListener("input", function () {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(function () {
-          triggerSearch(input.value);
-        }, 150);
-      });
-
-      input.addEventListener("keydown", function (e) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          selectOption(selectedIndex + 1, true);
-        } else if (e.key === "ArrowUp") {
-          e.preventDefault();
-          selectOption(selectedIndex <= 0 ? currentItems.length - 1 : selectedIndex - 1, true);
-        } else if (e.key === "Enter") {
-          if (selectedIndex >= 0) {
-            e.preventDefault();
-            executeOption(selectedIndex);
-          } else if (currentItems.length > 0) {
-            e.preventDefault();
-            executeOption(0);
-          }
-        }
-      });
-    }
 
     // Focus trapping and modal keydown handler
     modal.addEventListener("keydown", function (e) {
@@ -14470,190 +14514,250 @@
       }, 1000);
     }
 
-    // Variant Picker and Add to Cart interactions
-    if (resultsList) {
-      resultsList.addEventListener("click", function (e) {
-        if (
-          lastSuccessfulSearch &&
-          e.target.closest(".search-item-main, .search-add-btn, .search-variant-chip")
-        ) {
-          recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
-        }
-        // 1. Variant Trigger Button click
-        var variantTrigger = e.target.closest(".search-variant-trigger");
-        if (variantTrigger) {
+    bindSearchModalBody = function () {
+      if (bodyBound) return;
+      input = byId("globalSearchInput");
+      clearBtn = byId("globalSearchClearBtn");
+      closeBtn = byId("globalSearchCloseBtn");
+      chipsSection = byId("globalSearchChipsSection");
+      resultsList = byId("globalSearchResultsList");
+      resultCount = byId("globalSearchResultCount");
+      if (!input && !resultsList) return;
+      bodyBound = true;
+
+      if (closeBtn) {
+        closeBtn.addEventListener("click", function (e) {
           e.preventDefault();
-          e.stopPropagation();
-          var actionWrap = variantTrigger.closest(".search-item-action");
-          if (actionWrap) {
-            var picker = actionWrap.querySelector(".search-variant-picker");
-            if (picker) {
-              var allOpenActions = resultsList.querySelectorAll(".search-item-action.is-expanded");
-              allOpenActions.forEach(function (openAction) {
-                if (openAction !== actionWrap) {
-                  openAction.classList.remove("is-expanded");
-                  var otherTrigger = openAction.querySelector(".search-variant-trigger");
-                  if (otherTrigger) otherTrigger.setAttribute("aria-expanded", "false");
-                  var otherPicker = openAction.querySelector(".search-variant-picker");
-                  if (otherPicker) otherPicker.hidden = true;
-                }
-              });
+          closeModal();
+        });
+      }
 
-              actionWrap.classList.add("is-expanded");
-              variantTrigger.setAttribute("aria-expanded", "true");
-              picker.hidden = false;
-
-              var chips = Array.from(
-                picker.querySelectorAll(".search-variant-chip:not([disabled])")
-              );
-              if (chips.length > 0) {
-                chips.forEach(function (c, idx) {
-                  c.setAttribute("tabindex", idx === 0 ? "0" : "-1");
-                });
-                setTimeout(function () {
-                  chips[0].focus();
-                }, 30);
-              }
-            }
-          }
-          return;
-        }
-
-        // 2. Variant Chip click
-        var chip = e.target.closest(".search-variant-chip");
-        if (chip) {
+      if (clearBtn) {
+        clearBtn.addEventListener("click", function (e) {
           e.preventDefault();
-          e.stopPropagation();
-          if (chip.disabled || chip.classList.contains("is-sold-out")) {
-            return;
+          if (input) {
+            input.value = "";
+            triggerSearch("");
+            input.focus();
           }
+        });
+      }
 
-          var itemId = chip.getAttribute("data-item-id");
-          var variantName = chip.getAttribute("data-variant-name") || "";
-          var variantLabel = chip.getAttribute("data-variant-label") || "";
-          var variantDelta = Number(chip.getAttribute("data-variant-delta")) || 0;
+      if (input) {
+        input.addEventListener("input", function () {
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(function () {
+            triggerSearch(input.value);
+          }, 150);
+        });
 
-          /* Gift set: record this group's answer, and only add once every
-             group has one. Until then the hint says which choice is still
-             outstanding and focus moves to it. */
-          if (chip.hasAttribute("data-bundle-product-id")) {
-            handleBundleChipClick(chip);
-            return;
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            selectOption(selectedIndex + 1, true);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            selectOption(selectedIndex <= 0 ? currentItems.length - 1 : selectedIndex - 1, true);
+          } else if (e.key === "Enter") {
+            if (selectedIndex >= 0) {
+              e.preventDefault();
+              executeOption(selectedIndex);
+            } else if (currentItems.length > 0) {
+              e.preventDefault();
+              executeOption(0);
+            }
           }
+        });
+      }
 
-          var index = getSearchIndex();
-          var prod = (index.products || []).find(function (p) {
-            return p.id === itemId;
-          });
-
-          var liveMap = getProductMap();
-          var liveProd = liveMap ? liveMap.get(itemId) : null;
-          var resolvedMaxQty =
-            liveProd && typeof liveProd.stock === "number" && liveProd.stock > 0
-              ? liveProd.stock
-              : prod && typeof prod.stock === "number" && prod.stock > 0
-                ? prod.stock
-                : null;
-          if (prod) {
-            if (
-              typeof window !== "undefined" &&
-              window.YLCart &&
-              typeof window.YLCart.addItem === "function"
-            ) {
-              window.YLCart.addItem({
-                id: prod.id,
-                name: prod.name,
-                price: prod.price,
-                image: prod.image,
-                category: prod.category,
-                variantName: variantName || (prod.variants ? prod.variants.name : ""),
-                variantLabel: variantLabel,
-                variantDelta: variantDelta,
-                maxQty: resolvedMaxQty,
-                qty: 1
-              });
-            }
-
-            var chipPicker = chip.closest(".search-variant-picker");
-            if (chipPicker) {
-              var allChips = chipPicker.querySelectorAll(".search-variant-chip");
-              allChips.forEach(function (c) {
-                c.setAttribute("aria-checked", c === chip ? "true" : "false");
-              });
-            }
-            chip.classList.add("is-added");
-            var originalText = chip.textContent;
-            chip.textContent = "✓ Added";
-            setTimeout(function () {
-              chip.classList.remove("is-added");
-              chip.textContent = originalText;
-            }, 1000);
+      // Variant Picker and Add to Cart interactions
+      if (resultsList) {
+        resultsList.addEventListener("click", function (e) {
+          if (
+            lastSuccessfulSearch &&
+            e.target.closest(".search-item-main, .search-add-btn, .search-variant-chip")
+          ) {
+            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
           }
-          return;
-        }
-
-        // 3. Regular Add Button click (single items; exclude links like Notify me)
-        var addBtn = e.target.closest(
-          ".search-add-btn:not(.search-variant-trigger):not(.search-notify-link)"
-        );
-        if (addBtn) {
-          addBtn.classList.add("is-added");
-          var orig = addBtn.textContent;
-          addBtn.textContent = "✓ Added";
-          setTimeout(function () {
-            addBtn.classList.remove("is-added");
-            addBtn.textContent = orig;
-          }, 1200);
-        }
-      });
-
-      // Keyboard navigation for chips inside picker
-      resultsList.addEventListener("keydown", function (e) {
-        var chip = e.target.closest(".search-variant-chip");
-        if (chip) {
-          var picker = chip.closest(".search-variant-picker");
-          if (!picker) return;
-          var actionWrap = picker.closest(".search-item-action");
-          var chips = Array.from(picker.querySelectorAll(".search-variant-chip:not([disabled])"));
-          var currentIdx = chips.indexOf(chip);
-
-          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-            e.preventDefault();
-            if (chips.length > 0) {
-              var nextIdx = (currentIdx + 1) % chips.length;
-              chips.forEach(function (c, idx) {
-                c.setAttribute("tabindex", idx === nextIdx ? "0" : "-1");
-              });
-              chips[nextIdx].focus();
-            }
-          } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-            e.preventDefault();
-            if (chips.length > 0) {
-              var prevIdx = (currentIdx - 1 + chips.length) % chips.length;
-              chips.forEach(function (c, idx) {
-                c.setAttribute("tabindex", idx === prevIdx ? "0" : "-1");
-              });
-              chips[prevIdx].focus();
-            }
-          } else if (e.key === " " || e.key === "Enter" || e.key === "Spacebar") {
-            e.preventDefault();
-            chip.click();
-          } else if (e.key === "Escape") {
+          // 1. Variant Trigger Button click
+          var variantTrigger = e.target.closest(".search-variant-trigger");
+          if (variantTrigger) {
             e.preventDefault();
             e.stopPropagation();
+            var actionWrap = variantTrigger.closest(".search-item-action");
             if (actionWrap) {
-              actionWrap.classList.remove("is-expanded");
-              picker.hidden = true;
-              var trigger = actionWrap.querySelector(".search-variant-trigger");
-              if (trigger) {
-                trigger.setAttribute("aria-expanded", "false");
-                trigger.focus();
+              var picker = actionWrap.querySelector(".search-variant-picker");
+              if (picker) {
+                var allOpenActions = resultsList.querySelectorAll(
+                  ".search-item-action.is-expanded"
+                );
+                allOpenActions.forEach(function (openAction) {
+                  if (openAction !== actionWrap) {
+                    openAction.classList.remove("is-expanded");
+                    var otherTrigger = openAction.querySelector(".search-variant-trigger");
+                    if (otherTrigger) otherTrigger.setAttribute("aria-expanded", "false");
+                    var otherPicker = openAction.querySelector(".search-variant-picker");
+                    if (otherPicker) otherPicker.hidden = true;
+                  }
+                });
+
+                actionWrap.classList.add("is-expanded");
+                variantTrigger.setAttribute("aria-expanded", "true");
+                picker.hidden = false;
+
+                var chips = Array.from(
+                  picker.querySelectorAll(".search-variant-chip:not([disabled])")
+                );
+                if (chips.length > 0) {
+                  chips.forEach(function (c, idx) {
+                    c.setAttribute("tabindex", idx === 0 ? "0" : "-1");
+                  });
+                  setTimeout(function () {
+                    chips[0].focus();
+                  }, 30);
+                }
+              }
+            }
+            return;
+          }
+
+          // 2. Variant Chip click
+          var chip = e.target.closest(".search-variant-chip");
+          if (chip) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (chip.disabled || chip.classList.contains("is-sold-out")) {
+              return;
+            }
+
+            var itemId = chip.getAttribute("data-item-id");
+            var variantName = chip.getAttribute("data-variant-name") || "";
+            var variantLabel = chip.getAttribute("data-variant-label") || "";
+            var variantDelta = Number(chip.getAttribute("data-variant-delta")) || 0;
+
+            /* Gift set: record this group's answer, and only add once every
+             group has one. Until then the hint says which choice is still
+             outstanding and focus moves to it. */
+            if (chip.hasAttribute("data-bundle-product-id")) {
+              handleBundleChipClick(chip);
+              return;
+            }
+
+            var index = getSearchIndex();
+            var prod = (index.products || []).find(function (p) {
+              return p.id === itemId;
+            });
+
+            var liveMap = getProductMap();
+            var liveProd = liveMap ? liveMap.get(itemId) : null;
+            var resolvedMaxQty =
+              liveProd && typeof liveProd.stock === "number" && liveProd.stock > 0
+                ? liveProd.stock
+                : prod && typeof prod.stock === "number" && prod.stock > 0
+                  ? prod.stock
+                  : null;
+            if (prod) {
+              if (
+                typeof window !== "undefined" &&
+                window.YLCart &&
+                typeof window.YLCart.addItem === "function"
+              ) {
+                window.YLCart.addItem({
+                  id: prod.id,
+                  name: prod.name,
+                  price: prod.price,
+                  image: prod.image,
+                  category: prod.category,
+                  variantName: variantName || (prod.variants ? prod.variants.name : ""),
+                  variantLabel: variantLabel,
+                  variantDelta: variantDelta,
+                  maxQty: resolvedMaxQty,
+                  qty: 1
+                });
+              }
+
+              var chipPicker = chip.closest(".search-variant-picker");
+              if (chipPicker) {
+                var allChips = chipPicker.querySelectorAll(".search-variant-chip");
+                allChips.forEach(function (c) {
+                  c.setAttribute("aria-checked", c === chip ? "true" : "false");
+                });
+              }
+              chip.classList.add("is-added");
+              var originalText = chip.textContent;
+              chip.textContent = "✓ Added";
+              setTimeout(function () {
+                chip.classList.remove("is-added");
+                chip.textContent = originalText;
+              }, 1000);
+            }
+            return;
+          }
+
+          // 3. Regular Add Button click (single items; exclude links like Notify me)
+          var addBtn = e.target.closest(
+            ".search-add-btn:not(.search-variant-trigger):not(.search-notify-link)"
+          );
+          if (addBtn) {
+            addBtn.classList.add("is-added");
+            var orig = addBtn.textContent;
+            addBtn.textContent = "✓ Added";
+            setTimeout(function () {
+              addBtn.classList.remove("is-added");
+              addBtn.textContent = orig;
+            }, 1200);
+          }
+        });
+
+        // Keyboard navigation for chips inside picker
+        resultsList.addEventListener("keydown", function (e) {
+          var chip = e.target.closest(".search-variant-chip");
+          if (chip) {
+            var picker = chip.closest(".search-variant-picker");
+            if (!picker) return;
+            var actionWrap = picker.closest(".search-item-action");
+            var chips = Array.from(picker.querySelectorAll(".search-variant-chip:not([disabled])"));
+            var currentIdx = chips.indexOf(chip);
+
+            if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+              e.preventDefault();
+              if (chips.length > 0) {
+                var nextIdx = (currentIdx + 1) % chips.length;
+                chips.forEach(function (c, idx) {
+                  c.setAttribute("tabindex", idx === nextIdx ? "0" : "-1");
+                });
+                chips[nextIdx].focus();
+              }
+            } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+              e.preventDefault();
+              if (chips.length > 0) {
+                var prevIdx = (currentIdx - 1 + chips.length) % chips.length;
+                chips.forEach(function (c, idx) {
+                  c.setAttribute("tabindex", idx === prevIdx ? "0" : "-1");
+                });
+                chips[prevIdx].focus();
+              }
+            } else if (e.key === " " || e.key === "Enter" || e.key === "Spacebar") {
+              e.preventDefault();
+              chip.click();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (actionWrap) {
+                actionWrap.classList.remove("is-expanded");
+                picker.hidden = true;
+                var trigger = actionWrap.querySelector(".search-variant-trigger");
+                if (trigger) {
+                  trigger.setAttribute("aria-expanded", "false");
+                  trigger.focus();
+                }
               }
             }
           }
-        }
-      });
-    }
+        });
+      }
+    };
+    bindSearchModalBody();
   }
   initGlobalSearchModal();
 
@@ -15477,6 +15581,90 @@
     });
   }
 
+  function swapPdpGalleryImage(src, activeThumb) {
+    if (!src) return;
+    var safe = safeImageSrc(src);
+    if (!safe) return;
+    var doc = document;
+    var mainImg = byId("pdpMainImage");
+    if (!mainImg) return;
+    var gallery =
+      (typeof mainImg.closest === "function" && mainImg.closest(".pdp-gallery")) ||
+      qs(".pdp-gallery");
+    var normalized = String(safe).replace(/^(?:\/+|\.\.?\/)+/, "");
+    var resolvedUrl = rootAbsImage(normalized);
+    var thumbs =
+      gallery && typeof gallery.querySelectorAll === "function"
+        ? Array.from(gallery.querySelectorAll(".pdp-thumb"))
+        : [];
+    var matchedThumb =
+      activeThumb ||
+      thumbs.find(function (t) {
+        return (
+          String(
+            (typeof t.getAttribute === "function" && t.getAttribute("data-image")) || ""
+          ).replace(/^(?:\/+|\.\.?\/)+/, "") === normalized
+        );
+      }) ||
+      null;
+    var productId =
+      gallery && typeof gallery.getAttribute === "function"
+        ? gallery.getAttribute("data-product-id")
+        : "";
+    var product = productId ? getProductMap().get(productId) : null;
+    var picture = typeof mainImg.closest === "function" ? mainImg.closest("picture") : null;
+    var fallbackSwap = function () {
+      if (picture && typeof picture.querySelectorAll === "function") {
+        Array.from(picture.querySelectorAll("source")).forEach(function (s) {
+          s.remove();
+        });
+      }
+      mainImg.src = resolvedUrl;
+    };
+    if (product) {
+      var idx = matchedThumb ? parseInt(matchedThumb.getAttribute("data-idx"), 10) || 0 : 0;
+      var alt =
+        (matchedThumb && matchedThumb.getAttribute("data-alt")) ||
+        (idx > 0
+          ? product.name + ", photo " + (idx + 1)
+          : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
+      var html = pictureHTML(product, {
+        imagePath: normalized,
+        width: 800,
+        height: 800,
+        loading: "eager",
+        sizes: "(max-width: 820px) 100vw, 50vw",
+        alt: alt
+      });
+      var wrap = doc.createElement("div");
+      wrap.innerHTML = html;
+      var fresh = wrap.firstElementChild;
+      var target = picture || mainImg;
+      if (fresh && typeof target.replaceWith === "function") {
+        var freshImg = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
+        if (freshImg) {
+          freshImg.id = "pdpMainImage";
+          freshImg.className = "pdp-main-image";
+        }
+        target.replaceWith(fresh);
+      } else {
+        fallbackSwap();
+      }
+    } else {
+      fallbackSwap();
+    }
+    if (gallery && gallery.dataset) {
+      gallery.dataset.currentImage = resolvedUrl;
+    }
+    if (thumbs.length) {
+      thumbs.forEach(function (t) {
+        var active = Boolean(matchedThumb && t === matchedThumb);
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+  }
+
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
     var doc = document;
     var formattedPrice = formatMoney(newPrice);
@@ -15516,8 +15704,7 @@
       if (basePrice > 0) btn.setAttribute("data-item-price", basePrice.toFixed(2));
     });
     if (optImg) {
-      var mainImgEl = doc.getElementById("pdpMainImage");
-      if (mainImgEl) mainImgEl.src = optImg;
+      swapPdpGalleryImage(optImg);
     }
     syncPdpVariantActions(val, Boolean(soldOut));
     var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
@@ -15788,49 +15975,14 @@
 
     // Gallery: thumbnails swap the main photo; the main photo opens the lightbox.
     var gallery = qs(".pdp-gallery");
-    var mainImg = byId("pdpMainImage");
-    if (gallery && mainImg) {
+    if (gallery && byId("pdpMainImage")) {
       var productId = gallery.getAttribute("data-product-id");
-      var product = getProductMap().get(productId);
       var thumbs = gallery.querySelectorAll(".pdp-thumb");
       thumbs.forEach(function (thumb) {
         thumb.addEventListener("click", function () {
           var src = thumb.getAttribute("data-image");
           if (!src) return;
-          var picture = mainImg.closest("picture");
-          if (product) {
-            var idx = parseInt(thumb.getAttribute("data-idx"), 10) || 0;
-            var alt =
-              thumb.getAttribute("data-alt") ||
-              (idx > 0
-                ? product.name + ", photo " + (idx + 1)
-                : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
-            var html = pictureHTML(product, {
-              imagePath: src.replace(/^\//, ""),
-              width: 800,
-              height: 800,
-              loading: "eager",
-              sizes: "(max-width: 820px) 100vw, 50vw",
-              alt: alt
-            });
-            var wrap = document.createElement("div");
-            wrap.innerHTML = html;
-            var fresh = wrap.firstElementChild;
-            var freshImg = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
-            if (freshImg) {
-              freshImg.id = "pdpMainImage";
-              freshImg.className = "pdp-main-image";
-            }
-            (picture || mainImg).replaceWith(fresh);
-            mainImg = freshImg || fresh;
-          } else {
-            mainImg.src = src;
-          }
-          thumbs.forEach(function (t) {
-            var active = t === thumb;
-            t.classList.toggle("is-active", active);
-            t.setAttribute("aria-pressed", active ? "true" : "false");
-          });
+          swapPdpGalleryImage(src, thumb);
         });
       });
       /* Step to the next/previous photo by activating its thumbnail, so the
@@ -15885,7 +16037,9 @@
           var all = (gallery.getAttribute("data-images") || "").split("|").filter(Boolean);
           var current = (byId("pdpMainImage") || {}).currentSrc || all[0];
           var activeThumb = gallery.querySelector(".pdp-thumb.is-active");
-          var chosen = activeThumb ? activeThumb.getAttribute("data-image") : all[0];
+          var swapped = (gallery.dataset && gallery.dataset.currentImage) || "";
+          var chosen = swapped || (activeThumb ? activeThumb.getAttribute("data-image") : all[0]);
+          if (chosen && all.indexOf(chosen) === -1) all = [chosen].concat(all);
           if (typeof window.openLightbox === "function" && all.length) {
             window.openLightbox(all, chosen || current, productId);
           }

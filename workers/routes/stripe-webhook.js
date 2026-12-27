@@ -72,6 +72,7 @@ import {
   releasePromoRedemption
 } from "../state/promo-redemptions.js";
 import { markRewardStatus } from "../state/loyalty.js";
+import { markReferralRewardRedeemed } from "../state/referrals.js";
 import {
   creditLoyaltyForOrder,
   retentionConfig,
@@ -914,7 +915,7 @@ function matchPickupEvent(events, pickupMarket) {
   return list.find((ev) => ev && pickupLabelFor(ev) === pickupMarket) || null;
 }
 
-function pickupEventLocation(evt) {
+export function pickupEventLocation(evt) {
   if (!evt) return "";
   const venue = oneLine(evt.venue);
   const address = oneLine(evt.address);
@@ -928,7 +929,7 @@ function pickupEventLocation(evt) {
   return zip && !where.includes(zip) ? `${where} ${zip}` : where;
 }
 
-function pickupGoogleMapsUrl(evt) {
+export function pickupGoogleMapsUrl(evt) {
   const dest = pickupEventLocation(evt) || oneLine(evt && evt.name);
   if (!dest) return "";
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
@@ -1004,13 +1005,14 @@ function matchWorkshopEvents(events, workshopIds) {
   return matched;
 }
 
-function workshopGoogleCalendarUrl(evt) {
+export function workshopGoogleCalendarUrl(evt) {
   if (!evt) return "";
-  const startRaw = String(evt.date || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
-  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
-    ? String(evt.endDate).trim()
-    : startRaw;
+  const rawStart = String(evt.date || "").trim();
+  const startMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawStart);
+  if (!startMatch) return "";
+  const startRaw = startMatch[1];
+  const endMatch = /^(\d{4}-\d{2}-\d{2})/.exec(String(evt.endDate || "").trim());
+  const endRaw = endMatch ? endMatch[1] : startRaw;
   const startStamp = startRaw.replace(/-/g, "");
   const endStamp = nextDayStamp(endRaw);
   if (!endStamp) return "";
@@ -1553,6 +1555,14 @@ async function settleRedemption(session, env) {
     } catch (err) {
       console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
     }
+    try {
+      await markReferralRewardRedeemed(env.STATE_DB, metadata.promo_id);
+    } catch (err) {
+      console.warn(
+        "stripe-webhook: referral_attributions mark redeemed failed:",
+        err && err.message
+      );
+    }
   } else if (
     env &&
     env.STATE_DB &&
@@ -1599,6 +1609,14 @@ async function settleRedemption(session, env) {
         await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
       } catch (err) {
         console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      }
+      try {
+        await markReferralRewardRedeemed(env.STATE_DB, promoId);
+      } catch (err) {
+        console.warn(
+          "stripe-webhook: referral_attributions mark redeemed failed:",
+          err && err.message
+        );
       }
     }
   }
