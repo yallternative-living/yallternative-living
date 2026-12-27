@@ -1055,6 +1055,7 @@ section {
   padding-top: 16px;
   border-top: 1px solid color-mix(in srgb, var(--hide) 70%, transparent);
   width: 100%;
+  text-align: center;
 }
 
 @media (max-width: 1024px) {
@@ -1824,8 +1825,10 @@ section {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.55);
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+      background: rgba(255, 255, 255, 0.8);
+      box-shadow:
+        0 0 0 1.5px rgba(0, 0, 0, 0.55),
+        0 1px 3px rgba(0, 0, 0, 0.4);
       transition:
         background 0.2s ease,
         transform 0.2s ease;
@@ -2068,7 +2071,6 @@ section {
    price/Add to Cart button for space on every single card. */
 .card-ingredients {
   &:first-of-type {
-    margin-top: auto;
     border-top: 1px solid var(--hide);
   }
 
@@ -2147,10 +2149,6 @@ section {
   display: flex;
   flex-direction: column;
   gap: 6px;
-
-  .card-ingredients ~ & {
-    margin-top: 0;
-  }
 
   & .card-foot-row {
     margin-top: auto;
@@ -2426,7 +2424,6 @@ section {
 .thank-you-lede,
 .welcome-footnote,
 .review-prompt-card p,
-.custom-box-head p,
 .events-invite-organizer,
 .hero-order-status .lede {
   width: fit-content;
@@ -2606,12 +2603,13 @@ section {
 }
 
 .reviews-select {
-  appearance: auto;
-  background: var(--ink-2);
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--control-border);
   border-radius: 20px;
-  padding: 7px 14px;
+  padding: 7px 32px 7px 14px;
   font-size: 0.84rem;
   font-weight: 500;
   min-height: 36px;
@@ -2633,6 +2631,7 @@ section {
 
 @media (max-width: 768px) {
   .reviews-select-group,
+  .reviews-select-group .yl-select-wrap,
   .reviews-select {
     width: 100%;
   }
@@ -3798,6 +3797,9 @@ section {
   gap: 8px 14px;
   margin-top: 8px;
   min-width: 0;
+}
+.wish-item-actions .btn-sm {
+  min-height: 44px;
 }
 
 .wish-item-actions .btn {
@@ -6653,6 +6655,11 @@ dialog.gift-modal::backdrop {
   transform: scale(2);
   cursor: zoom-out;
 }
+.lightbox-modal.is-zoomed .lightbox-prev,
+.lightbox-modal.is-zoomed .lightbox-next {
+  opacity: 0;
+  pointer-events: none;
+}
 .lightbox-prev,
 .lightbox-next {
   position: absolute;
@@ -6956,10 +6963,20 @@ dialog.gift-modal::backdrop {
   }
 
   .safety-form .safety-check input {
-    width: var(--touch-target-min);
-    height: var(--touch-target-min);
-    min-width: var(--touch-target-min);
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    margin: 0;
+  }
+
+  .not-found-chips .search-chip,
+  .not-found-links a {
     min-height: var(--touch-target-min);
+  }
+
+  .not-found-search-kbd {
+    display: none;
   }
 }
 
@@ -7047,7 +7064,7 @@ dialog.gift-modal::backdrop {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center top;
+  object-position: center center;
   display: block;
   transition: transform 0.5s ease;
 }
@@ -8349,18 +8366,21 @@ dialog.global-search-modal::backdrop {
 
 .global-search-clear-btn:hover {
   color: var(--paper);
-  transform: scale(1.1);
+  background: var(--ink-3);
+  transform: scale(1.06);
 }
 
 .global-search-close-btn {
   background: none;
   border: none;
+  border-left: 1px solid var(--hide);
   color: var(--paper-dim);
   font-size: 1.5rem;
   line-height: 1;
   cursor: pointer;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 6px 10px 6px 14px;
+  margin-left: 6px;
+  border-radius: 0 6px 6px 0;
   transition:
     color 0.15s ease,
     transform 0.15s ease;
@@ -9069,6 +9089,10 @@ dialog.global-search-modal::backdrop {
   cursor: pointer;
   text-decoration: line-through;
   text-decoration-style: dashed;
+}
+.pdp-variant-option.is-sold-out small {
+  display: inline-block;
+  text-decoration: none;
 }
 .pdp-variant-option.is-sold-out:has(input:disabled) {
   opacity: 0.62;
@@ -10605,15 +10629,41 @@ dialog.yl-compare-modal::backdrop {
   width: 100%;
   max-width: 220px;
   min-height: 38px;
-  padding: 6px 26px 6px 10px;
+  padding: 6px 32px 6px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--control-border);
   background-color: var(--ink-3);
+  -webkit-appearance: none;
+  appearance: none;
   color: var(--paper);
   font-family: inherit;
   font-size: var(--font-size-xs);
   line-height: 1.3;
   cursor: pointer;
+}
+.yl-select-wrap {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+.yl-select-wrap-block {
+  display: flex;
+  width: 100%;
+}
+.yl-compare-table .yl-select-wrap-block {
+  max-width: 220px;
+}
+.yl-select-wrap::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--whiskey);
+  border-bottom: 1.5px solid var(--whiskey);
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
 }
 
 .yl-compare-variant-select:hover {
@@ -11624,5 +11674,13 @@ dialog.yl-compare-modal::backdrop {
     forced-color-adjust: none;
     background: Highlight;
     border-color: Highlight;
+  }
+
+  .reviews-select,
+  .yl-compare-variant-select {
+    appearance: auto;
+  }
+  .yl-select-wrap::after {
+    display: none;
   }
 }

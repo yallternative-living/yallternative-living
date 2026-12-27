@@ -190,7 +190,9 @@
               .map((o) => (o.soldOut ? "<span" + so(o) + ">" + txt(o) + "</span>" : txt(o)))
               .join(", ");
           return (
-            '<select class="yl-compare-variant-select" data-compare-variant-for="' +
+            '<span class="yl-select-wrap yl-select-wrap-block"><select class="yl-compare-variant-select" name="compare-variant-' +
+            esc(p.id) +
+            '" data-compare-variant-for="' +
             esc(p.id) +
             '"' +
             tpl("tpl.cmpVar", { variant: vn, product: p.name }, 1) +
@@ -211,7 +213,7 @@
                 );
               })
               .join("") +
-            "</select>"
+            "</select></span>"
           );
         }) +
         row("Scent Profile", (p) => {

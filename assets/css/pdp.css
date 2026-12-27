@@ -590,6 +590,16 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
+@media (max-width: 360px) {
+  .pdp-sticky-info {
+    flex: 1 1 60px;
+    min-width: 60px;
+  }
+  .pdp-sticky-variant-trigger {
+    max-width: 106px;
+  }
+}
+
 @media (max-width: 767px) {
   body.pdp-page {
     padding-bottom: 72px;
@@ -864,7 +874,8 @@ a.pdp-ritual-item-name:focus-visible {
   gap: 12px;
 }
 .pdp-gc textarea {
-  height: 44px;
+  min-height: 64px;
+  height: auto;
   padding: 10px 14px;
 }
 .pdp-gc .gift-optional-grid {
@@ -877,6 +888,10 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-layout-gc .gift-card-actions {
   margin-top: 2px;
+}
+.pdp-layout-gc .pdp-main-image {
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: var(--ink);
 }
 .pdp-layout-gc h2 {
   font-size: 1.25rem;
@@ -942,6 +957,9 @@ a.pdp-ritual-item-name:focus-visible {
     border-width: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+  .pdp-layout[data-category="apparel"] .pdp-main-image {
+    object-position: 50% 18%;
   }
   .pdp-layout .pdp-thumbs {
     gap: 8px;
@@ -1067,13 +1085,13 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-freshness-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
+  gap: 6px;
+  padding: 6px 12px;
   background: oklch(from var(--whiskey) l c h / 0.12);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.35);
   border-radius: 999px;
   color: var(--whiskey);
-  font-size: 0.82rem;
+  font-size: clamp(0.74rem, 3.3vw, 0.82rem);
   font-weight: 600;
   width: fit-content;
 }
