@@ -31,6 +31,11 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const PRODUCT_ID = "tank-top";
@@ -75,7 +80,7 @@ function patchedCatalogScript(counts) {
   );
 }
 
-async function openPdp(browser, base, counts, live) {
+async function openPdp(browser, base, counts, live, opts = {}) {
   /* A context of its own per page: the first visit registers sw.js, and a
      second page in the same context is then served the catalogue by the
      service worker, past the interception below -- unpatched, so every
@@ -83,7 +88,11 @@ async function openPdp(browser, base, counts, live) {
      counted per size at all. */
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  await page.setViewport({ width: 1200, height: 900, deviceScaleFactor: 1 });
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1200, height: 900, deviceScaleFactor: 1 });
+  }
   await page.evaluateOnNewDocument(() => {
     try {
       localStorage.clear();
@@ -373,6 +382,67 @@ async function run() {
         `badge=${state.liveBadge}`
       );
       check("the quantity box is disabled", state.qtyDisabled === true);
+      await page.browserContext().close();
+    }
+
+    console.log("\n5. mobile viewport (390x844) per-size stock picker, overflow & touch controls");
+    {
+      const page = await openPdp(
+        browser,
+        base,
+        { L: 2, "1X": 3 },
+        { available: 4, tracked: true, options: { S: 0, M: 0, L: 1, "1X": 3 } },
+        { mobile: "iphone" }
+      );
+      await page.waitForSelector(".pdp-details .pdp-live-stock", { timeout: 10000 });
+      const overflowBefore = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] tank-top PDP has zero horizontal overflow",
+        !overflowBefore.hasOverflow,
+        JSON.stringify(overflowBefore)
+      );
+      const touch = await inspectTouchControls(
+        page,
+        ['label[for="pdpVariant2"]', 'label[for="pdpVariant3"]', "#pdpAddToCart", "#pdpBuyNow"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] size labels, Add to Cart, and Buy Now fit viewport with usable touch targets",
+        touch.ok,
+        JSON.stringify(touch.results)
+      );
+
+      const first = await readPdp(page);
+      check(
+        '[mobile 390x844] initial size L shows "Only 1 left" and cap 1',
+        first.selected === "L" && first.liveBadge === "Only 1 left" && first.qtyMax === "1",
+        JSON.stringify({ selected: first.selected, badge: first.liveBadge, qtyMax: first.qtyMax })
+      );
+
+      await page.click('label[for="pdpVariant3"]');
+      await page.waitForFunction(
+        () => {
+          const b = document.querySelector(".pdp-details .pdp-live-stock");
+          return b && b.textContent.trim() === "Only 3 left";
+        },
+        { timeout: 5000 }
+      );
+      const second = await readPdp(page);
+      check(
+        '[mobile 390x844] tapping 1X updates badge to "Only 3 left" and cap to 3',
+        second.selected === "1X" && second.liveBadge === "Only 3 left" && second.qtyMax === "3",
+        JSON.stringify({
+          selected: second.selected,
+          badge: second.liveBadge,
+          qtyMax: second.qtyMax
+        })
+      );
+      const overflowAfter = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] zero horizontal overflow after size switch",
+        !overflowAfter.hasOverflow,
+        JSON.stringify(overflowAfter)
+      );
       await page.browserContext().close();
     }
   } finally {
