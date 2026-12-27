@@ -1401,6 +1401,46 @@ for (const requiredHelpLabel of [
   );
 }
 
+const helpCss = fs.readFileSync(path.join(ROOT, "admin/help.css"), "utf8");
+assert(
+  /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*"/i.test(helpHtml),
+  "admin/help.html viewport meta tag must include viewport-fit=cover"
+);
+assert(
+  /<body\s+id="top">/i.test(helpHtml) &&
+    /<header\s+class="top-bar">[\s\S]*?class="back"[\s\S]*?href="#top"[\s\S]*?<\/header>/i.test(
+      helpHtml
+    ),
+  "admin/help.html must define id=top and a sticky top-bar header with .back and a #top anchor"
+);
+for (const insetToken of [
+  "env(safe-area-inset-top",
+  "env(safe-area-inset-bottom",
+  "env(safe-area-inset-left",
+  "env(safe-area-inset-right"
+]) {
+  assert(helpCss.includes(insetToken), `admin/help.css must include ${insetToken}`);
+}
+assert(
+  /\.top-bar\s*\{[^}]*position\s*:\s*sticky[^}]*top\s*:\s*0/is.test(helpCss),
+  "admin/help.css must style .top-bar with position: sticky; top: 0"
+);
+assert(
+  /section\[id\]\s*\{[^}]*scroll-margin-top\s*:[^;]*env\(safe-area-inset-top/is.test(helpCss),
+  "admin/help.css must set scroll-margin-top with env(safe-area-inset-top) on section[id]"
+);
+assert(
+  /a:focus-visible\s*\{[^}]*outline\s*:\s*2px\s+solid\s+var\(--accent\)[^}]*outline-offset\s*:\s*2px/is.test(
+    helpCss
+  ),
+  "admin/help.css must define a:focus-visible with a 2px solid var(--accent) outline and 2px offset"
+);
+assert(
+  /\.back,\s*\n\.back-to-top\s*\{[^}]*min-height\s*:\s*44px/is.test(helpCss) &&
+    /nav\s+a\s*\{[^}]*min-height\s*:\s*44px/is.test(helpCss),
+  "admin/help.css must enforce min-height: 44px on .back, .back-to-top, and nav a"
+);
+
 /* Validate CMS navigation paths in docs/EDITING-GUIDE.md against labels from
    admin/config.yml and admin UI screens, while ignoring external UI paths
    (e.g. Stripe → ..., Square Dashboard → ...). */
