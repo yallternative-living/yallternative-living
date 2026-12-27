@@ -349,7 +349,7 @@
             className: "yl-compare-modal",
             id: "ylCompareModal",
             innerHTML:
-              '<div class="yl-compare-modal-inner"><div class="yl-compare-modal-head"><h2 id="ylCompareModalTitle">Compare Products</h2><button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button></div><div class="yl-compare-modal-body" id="ylCompareModalBody"></div></div>'
+              '<div class="yl-compare-modal-head"><h2 id="ylCompareModalTitle">Compare Products</h2><button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button></div><div class="yl-compare-modal-body" id="ylCompareModalBody"></div>'
           });
           modal.setAttribute("aria-labelledby", "ylCompareModalTitle");
           modal.setAttribute("closedby", "any");

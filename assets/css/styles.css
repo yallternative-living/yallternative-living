@@ -12048,18 +12048,25 @@ dialog.yl-compare-modal::backdrop {
   border-color: var(--control-border);
 }
 
-.yl-compare-modal-body,
-.yl-compare-table-wrap {
+.yl-compare-modal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+
+.yl-compare-modal-body > p {
+  margin: 0;
   padding: var(--space-4) var(--space-5);
 }
 
 .yl-compare-table {
   width: 100%;
   min-width: 520px;
-  border-collapse: collapse;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--font-size-sm);
   color: var(--paper);
   text-align: left;
@@ -12072,16 +12079,74 @@ dialog.yl-compare-modal::backdrop {
   vertical-align: top;
 }
 
+.yl-compare-table thead tr {
+  height: 1px;
+}
+
 .yl-compare-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: inherit;
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-display);
   font-size: var(--font-size-md);
   border-bottom: 1.5px solid var(--hide);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="light"] .yl-compare-table thead th {
+  box-shadow: 0 2px 8px rgba(38, 29, 20, 0.08);
+}
+
+.yl-compare-table thead th:first-child {
+  width: 148px;
+  min-width: 140px;
+  left: 0;
+  z-index: 3;
+  border-right: 1px solid var(--hide);
+}
+
+.yl-compare-col-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  height: 100%;
+}
+
+.yl-compare-col-head > a:first-child {
+  display: inline-block;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.yl-compare-prod-name {
+  display: block;
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.yl-compare-prod-name:hover,
+.yl-compare-prod-name:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.yl-compare-remove-btn {
+  margin-top: auto;
+  align-self: flex-start;
 }
 
 .yl-compare-table tbody th {
-  width: 140px;
+  width: 148px;
+  min-width: 140px;
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -12105,12 +12170,13 @@ dialog.yl-compare-modal::backdrop {
 }
 
 .yl-compare-table img {
+  display: block;
   width: 72px;
   height: 72px;
   object-fit: cover;
   border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
-  margin-bottom: var(--space-2);
+  margin-bottom: 0;
 }
 
 .yl-compare-variant-select {
@@ -12219,6 +12285,10 @@ dialog.yl-compare-modal::backdrop {
     min-height: 44px;
     font-size: max(16px, 1rem);
   }
+
+  .yl-compare-remove-btn {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 600px) {
@@ -12227,9 +12297,12 @@ dialog.yl-compare-modal::backdrop {
     padding: var(--space-2) var(--space-3);
   }
 
-  .yl-compare-modal-body,
-  .yl-compare-table-wrap {
-    padding: var(--space-3);
+  .yl-compare-modal-head {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .yl-compare-table {
+    table-layout: auto;
   }
 
   .yl-compare-table th,
@@ -12237,8 +12310,24 @@ dialog.yl-compare-modal::backdrop {
     padding: var(--space-2) var(--space-3);
   }
 
+  .yl-compare-table thead th:first-child,
   .yl-compare-table tbody th {
-    width: 108px;
+    width: 104px;
+    min-width: 104px;
+  }
+
+  .yl-compare-table thead th:not(:first-child),
+  .yl-compare-table tbody td {
+    min-width: 156px;
+  }
+
+  .yl-compare-table img {
+    width: 56px;
+    height: 56px;
+  }
+
+  .yl-compare-prod-name {
+    font-size: var(--font-size-sm);
   }
 }
 
