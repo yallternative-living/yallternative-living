@@ -960,5 +960,166 @@ test("trapDialogTabFocus with extraStops cycles Tab and Shift+Tab strictly betwe
   assert.strictEqual(documentMock.activeElement, navToggle);
 });
 
+test("createDockHeightSync batches reads before writes and skips redundant writes when unchanged", () => {
+  const ops = [];
+  let dockHeight = 180;
+  let drawerHeight = 800;
+  const props = {};
+  const attrs = {};
+  const drawer = {
+    get clientHeight() {
+      ops.push("read:clientHeight");
+      return drawerHeight;
+    },
+    style: {
+      setProperty(k, v) {
+        ops.push("write:setProperty:" + k + "=" + v);
+        props[k] = v;
+      },
+      removeProperty(k) {
+        ops.push("write:removeProperty:" + k);
+        delete props[k];
+      },
+      getPropertyValue(k) {
+        return props[k] || "";
+      }
+    },
+    hasAttribute(k) {
+      return Object.hasOwn(attrs, k);
+    },
+    toggleAttribute(k, force) {
+      ops.push("write:toggleAttribute:" + k + "=" + !!force);
+      if (force) attrs[k] = "";
+      else delete attrs[k];
+    }
+  };
+  const dock = {
+    get offsetHeight() {
+      ops.push("read:offsetHeight");
+      return dockHeight;
+    }
+  };
+
+  const sync = a11y.createDockHeightSync(0.6);
+  sync(drawer, dock);
+  assert.deepStrictEqual(
+    ops,
+    ["read:offsetHeight", "read:clientHeight", "write:setProperty:--yl-cart-dock-h=180px"],
+    "reads both offsetHeight and clientHeight before writing and skips false toggleAttribute when absent"
+  );
+  assert.strictEqual(props["--yl-cart-dock-h"], "180px");
+  assert.strictEqual(drawer.hasAttribute("data-yl-dock-tall"), false);
+
+  ops.length = 0;
+  sync(drawer, dock);
+  assert.deepStrictEqual(
+    ops,
+    ["read:offsetHeight", "read:clientHeight"],
+    "skips style and attribute writes when height and tall state are unchanged"
+  );
+
+  ops.length = 0;
+  dockHeight = 360;
+  drawerHeight = 520;
+  sync(drawer, dock);
+  assert.deepStrictEqual(ops, [
+    "read:offsetHeight",
+    "read:clientHeight",
+    "write:setProperty:--yl-cart-dock-h=360px",
+    "write:toggleAttribute:data-yl-dock-tall=true"
+  ]);
+  assert.strictEqual(drawer.hasAttribute("data-yl-dock-tall"), true);
+
+  ops.length = 0;
+  sync(drawer, dock);
+  assert.deepStrictEqual(ops, ["read:offsetHeight", "read:clientHeight"]);
+
+  ops.length = 0;
+  dockHeight = 180;
+  drawerHeight = 800;
+  sync(drawer, dock);
+  assert.deepStrictEqual(ops, [
+    "read:offsetHeight",
+    "read:clientHeight",
+    "write:setProperty:--yl-cart-dock-h=180px",
+    "write:toggleAttribute:data-yl-dock-tall=false"
+  ]);
+  assert.strictEqual(drawer.hasAttribute("data-yl-dock-tall"), false);
+});
+
+test("markScrollGutter skips removals when gutter is 0 and attribute is absent, and sets/clears cleanly when present", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const ops = [];
+  const attrs = {};
+  const props = {};
+  let clientW = 390;
+  const html = {
+    get clientWidth() {
+      ops.push("read:clientWidth");
+      return clientW;
+    },
+    hasAttribute(k) {
+      return Object.hasOwn(attrs, k);
+    },
+    setAttribute(k, v) {
+      ops.push("write:setAttribute:" + k);
+      attrs[k] = String(v);
+    },
+    removeAttribute(k) {
+      ops.push("write:removeAttribute:" + k);
+      delete attrs[k];
+    },
+    style: {
+      getPropertyValue(k) {
+        return props[k] || "";
+      },
+      setProperty(k, v) {
+        ops.push("write:setProperty:" + k + "=" + v);
+        props[k] = v;
+      },
+      removeProperty(k) {
+        ops.push("write:removeProperty:" + k);
+        delete props[k];
+      }
+    }
+  };
+  const sandbox = {
+    window: {},
+    document: { documentElement: html }
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  api.markScrollGutter({ innerWidth: 390 }, false);
+  assert.deepStrictEqual(
+    ops,
+    ["read:clientWidth"],
+    "gutter === 0 with absent attribute performs no removeAttribute or removeProperty"
+  );
+
+  ops.length = 0;
+  clientW = 1184;
+  api.markScrollGutter({ innerWidth: 1200 }, false);
+  assert.deepStrictEqual(ops, [
+    "read:clientWidth",
+    "write:setAttribute:data-yl-scroll-gutter",
+    "write:setProperty:--yl-scroll-gutter=16px"
+  ]);
+
+  ops.length = 0;
+  api.markScrollGutter({ innerWidth: 1200 }, false);
+  assert.deepStrictEqual(ops, ["read:clientWidth"]);
+
+  ops.length = 0;
+  clientW = 1200;
+  api.markScrollGutter({ innerWidth: 1200 }, false);
+  assert.deepStrictEqual(ops, [
+    "read:clientWidth",
+    "write:removeAttribute:data-yl-scroll-gutter",
+    "write:removeProperty:--yl-scroll-gutter"
+  ]);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

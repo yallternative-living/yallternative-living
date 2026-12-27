@@ -679,6 +679,7 @@ daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
 - `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
 - `order digest` — daily owner pick-list digest
 - `market reminders` — daily day-before local market reminders
+- `workshop reminders` — daily day-before transactional pre-workshop reminders (`runWorkshopReminders`)
 - `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
 - `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
 - `email queue drain` — hourly marketing email queue drain

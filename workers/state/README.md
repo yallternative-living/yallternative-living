@@ -9,7 +9,7 @@
 
 26 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 20` across 29 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 22` across 29 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
 sync, order history, claims and change requests, scheduled gift card deliveries,
 retention/automation tables, and resilient cached reads of the storefront's own
@@ -25,7 +25,7 @@ Object SQLite are emulated on `node:sqlite`).
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
 | `analytics-sends.js` | D1 (`analytics_sends`) | Permanent per-session claim preventing duplicate Umami revenue reporting |
-| `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel and shipping-address edit requests (`YL-CR-...`) |
+| `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel, shipping-address edit, and workshop seat transfer requests (`YL-CR-...`) |
 | `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
 | `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
 | `gift-card-deliveries.js` | D1 (`gift_card_deliveries`) | Scheduled digital gift card delivery queue and self-serve resend tracking (never stores plaintext codes) |
@@ -35,8 +35,8 @@ Object SQLite are emulated on `node:sqlite`).
 | `loyalty.js` | D1 (`loyalty_ledger`, `loyalty_rewards`) | Append-only Alt-Points ledger with atomic balance-checked debits and self-serve reward vault |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
 | `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
-| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 20`, 29 tables) |
-| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
+| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 22`, 29 tables) |
+| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
@@ -265,7 +265,7 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (`SCHEMA_VERSION = 20`, 29 tables, transcribed into
+Applies `workers/schema.sql` (`SCHEMA_VERSION = 22`, 29 tables, transcribed into
 `SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
 files at runtime). This includes the two route-owned D1 tables (`adverse_events`
 from `workers/routes/safety-report.js` and `market_alert_subscribers` from
@@ -436,8 +436,8 @@ reporting.
 Owns `order_emails` (90-day retention) so the hourly ship-notice sweep tells
 each customer once even as it re-scans the last 45 days of PaymentIntents.
 
-- **Key exports:** `SHIP_NOTICE`, `orderEmailSent`, `recordOrderEmail`,
-  `sweepOrderEmails`.
+- **Key exports:** `SHIP_NOTICE`, `WORKSHOP_REMINDER`, `workshopReminderSendId`,
+  `orderEmailSent`, `recordOrderEmail`, `sweepOrderEmails`.
 - **Contract:** Written **after** Resend accepts the message (the opposite of
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.
@@ -450,9 +450,9 @@ Stripe coupons alongside gift cards, and Express Checkout `pi_*` PaymentIntents
 enforce `max_redemptions` limits atomically across concurrent checkouts.
 
 - **Key exports:** `PROMO_HOLD_TTL_MS` (35m), `ASYNC_PROMO_HOLD_MS` (14d),
-  `countPromoRedemptions`, `isPromoExhaustedInD1`, `hasPromoRedemptionCap`,
-  `reservePromoRedemption`, `commitPromoRedemption`, `releasePromoRedemption`,
-  `extendPromoRedemption`, `sweepStalePromoHolds`.
+  `countPromoRedemptions`, `hasCommittedPromoRedemption`, `isPromoExhaustedInD1`,
+  `hasPromoRedemptionCap`, `reservePromoRedemption`, `commitPromoRedemption`,
+  `releasePromoRedemption`, `extendPromoRedemption`, `sweepStalePromoHolds`.
 - **Contract:** Counts committed plus non-stale active holds in D1 alongside
   Stripe's own `times_redeemed`. Standard Checkout Session holds expire after
   35m (`PROMO_HOLD_TTL_MS`); unexpiring Express Checkout `pi_*` PaymentIntents
@@ -474,7 +474,7 @@ Owns `order_claims` for `POST /api/orders/claims` (`damaged`, `wrong_item`,
 ## `change-requests.js` — D1, pre-fulfillment order change requests
 
 Owns `order_change_requests` for `POST /api/orders/change-request`
-(`cancel_order`, `edit_address`).
+(`cancel_order`, `edit_address`, `transfer_seat`).
 
 - **Key exports:** `CHANGE_REQUEST_TYPES`, `CLOSED_CHANGE_REQUEST_STATUSES`,
   `findOrderForChangeRequest`, `findActiveChangeRequest`, `recordChangeRequest`,

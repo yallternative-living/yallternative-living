@@ -9,7 +9,7 @@
 
 import { findOrderForEmailHash, text } from "./orders.js";
 
-export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
+export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
 export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
 
@@ -113,9 +113,23 @@ export function getAllowedChangeActions(order, context = {}) {
   );
   if (hasActiveChange) return [];
 
-  const delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
+  let delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
     .trim()
     .toLowerCase();
+  if (!delivery && Array.isArray(order.items) && order.items.length > 0) {
+    const allTickets = order.items.every(
+      (it) =>
+        it &&
+        typeof it === "object" &&
+        (String(it.kind || "")
+          .trim()
+          .toLowerCase() === "ticket" ||
+          String(it.productId || "")
+            .trim()
+            .startsWith("ticket-"))
+    );
+    if (allTickets) delivery = "workshop";
+  }
 
   // Mixed orders (ship/pickup/workshop + digital gift card) also emit
   // gift_card_deliveries rows that send immediately on payment; never allow
@@ -127,7 +141,10 @@ export function getAllowedChangeActions(order, context = {}) {
       )
   );
 
-  if (delivery === "digital" || delivery === "pickup" || delivery === "workshop") {
+  if (delivery === "workshop") {
+    return hasSentGiftCard ? ["transfer_seat"] : ["transfer_seat", "cancel_order"];
+  }
+  if (delivery === "digital" || delivery === "pickup") {
     return hasSentGiftCard ? [] : ["cancel_order"];
   }
 

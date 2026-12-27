@@ -106,8 +106,8 @@ export async function getReferralAttribution(db, sessionId) {
     .prepare(
       `SELECT referred_session_id, referrer_canonical, referrer_email_hash,
               referred_canonical_hash, friend_code, friend_promo_id,
-              reward_promo_id, reward_code, reward_email_id, status,
-              created_at, updated_at
+              reward_promo_id, reward_code, reward_email_id, reward_expires_at,
+              status, created_at, updated_at
        FROM referral_attributions WHERE referred_session_id = ? LIMIT 1`
     )
     .bind(String(sessionId).trim())
@@ -149,9 +149,9 @@ export async function saveReferralAttribution(db, record, now = Date.now()) {
       `INSERT OR IGNORE INTO referral_attributions
          (referred_session_id, referrer_canonical, referrer_email_hash,
           referred_canonical_hash, friend_code, friend_promo_id,
-          reward_promo_id, reward_code, reward_email_id, status,
-          created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          reward_promo_id, reward_code, reward_email_id, reward_expires_at,
+          status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       record.referredSessionId,
@@ -163,6 +163,9 @@ export async function saveReferralAttribution(db, record, now = Date.now()) {
       record.rewardPromoId || null,
       record.rewardCode || null,
       record.rewardEmailId || null,
+      Number.isFinite(Number(record.rewardExpiresAt)) && Number(record.rewardExpiresAt) > 0
+        ? Math.round(Number(record.rewardExpiresAt))
+        : null,
       record.status || "rewarded",
       now,
       now
@@ -269,7 +272,109 @@ export async function getReferralStats(db, referrerCanonical) {
   for (const row of list) {
     if (!row) continue;
     completedReferrals += 1;
-    if (row.status === "rewarded") earnedRewards += 1;
+    if (row.status === "rewarded" || row.status === "redeemed") earnedRewards += 1;
   }
   return { completedReferrals, earnedRewards };
+}
+
+/**
+ * Lists unexpired, unredeemed, non-revoked referral rewards for one referrer,
+ * newest first.
+ *
+ * @param {object} db D1 binding
+ * @param {string} referrerCanonical
+ * @param {number} [now]
+ * @param {number} [limit]
+ * @param {number} [amountCents]
+ * @returns {Promise<Array<{code: string, promoId: string|null, amountCents: number, expiresAt: number, createdAt: number}>>}
+ */
+export async function listActiveReferralRewards(
+  db,
+  referrerCanonical,
+  now = Date.now(),
+  limit = 20,
+  amountCents = 500
+) {
+  if (!db || !referrerCanonical) return [];
+  const cap = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  const nowSec = Math.floor(now / 1000);
+  const fallbackTtlMs = 30 * 86400 * 1000;
+  const rows = await db
+    .prepare(
+      `SELECT reward_code, reward_promo_id, reward_expires_at, created_at
+       FROM referral_attributions
+       WHERE referrer_canonical = ?
+         AND status = 'rewarded'
+         AND reward_code IS NOT NULL
+         AND reward_code != ''
+         AND (
+           (reward_expires_at IS NOT NULL AND reward_expires_at > ?)
+           OR (reward_expires_at IS NULL AND created_at + ? > ?)
+         )
+       ORDER BY created_at DESC
+       LIMIT ?`
+    )
+    .bind(referrerCanonical, nowSec, fallbackTtlMs, now, cap)
+    .all();
+  return ((rows && rows.results) || []).map((row) => ({
+    code: String(row.reward_code),
+    promoId: row.reward_promo_id ? String(row.reward_promo_id) : null,
+    amountCents: Number(amountCents) || 500,
+    expiresAt:
+      row.reward_expires_at != null
+        ? Number(row.reward_expires_at)
+        : Math.floor((Number(row.created_at) + fallbackTtlMs) / 1000),
+    createdAt: Number(row.created_at) || 0
+  }));
+}
+
+/**
+ * Marks a minted referral reward as redeemed once spent at checkout.
+ *
+ * @param {object} db D1 binding
+ * @param {string} rewardPromoId
+ * @param {number} [now]
+ * @returns {Promise<{redeemed: boolean}>}
+ */
+export async function markReferralRewardRedeemed(db, rewardPromoId, now = Date.now()) {
+  const pid = typeof rewardPromoId === "string" ? rewardPromoId.trim() : "";
+  if (!db || !pid) return { redeemed: false };
+  const res = await db
+    .prepare(
+      `UPDATE referral_attributions
+       SET status = 'redeemed', updated_at = ?
+       WHERE reward_promo_id = ? AND status = 'rewarded'`
+    )
+    .bind(now, pid)
+    .run();
+  return { redeemed: Number(res && res.meta && res.meta.changes) > 0 };
+}
+
+/**
+ * Looks up a referral attribution row by its minted referrer reward
+ * `reward_promo_id` so preview and checkout paths can reject codes whose
+ * attribution was already redeemed or revoked in D1.
+ *
+ * @param {object} db D1 binding
+ * @param {string} rewardPromoId
+ * @returns {Promise<{referredSessionId: string, status: string, rewardExpiresAt: number|null}|null>}
+ */
+export async function getReferralAttributionByRewardPromoId(db, rewardPromoId) {
+  const pid = typeof rewardPromoId === "string" ? rewardPromoId.trim() : "";
+  if (!db || !pid) return null;
+  const row = await db
+    .prepare(
+      `SELECT referred_session_id, status, reward_expires_at
+       FROM referral_attributions
+       WHERE reward_promo_id = ?
+       LIMIT 1`
+    )
+    .bind(pid)
+    .first();
+  if (!row) return null;
+  return {
+    referredSessionId: String(row.referred_session_id),
+    status: String(row.status),
+    rewardExpiresAt: row.reward_expires_at != null ? Number(row.reward_expires_at) : null
+  };
 }
