@@ -1,16 +1,16 @@
 {
   "eyebrow": "Apothecary Matchmaker",
   "title": "Find Your Custom Self-Care Match",
-  "subtitle": "Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or potion match.",
+  "subtitle": "Answer 4 quick questions in our popup quiz to discover your personalized, allergen-safe salve, soak, or potion match.",
   "buttonText": "Take the Quiz",
-  "modalTitle": "Your Three Questions",
-  "modalSubtitle": "Answer 3 quick questions to discover your personalized salve, soak, or potion match.",
+  "modalTitle": "Your Apothecary Quiz",
+  "modalSubtitle": "Answer 4 quick questions to discover your personalized, allergen-safe salve, soak, or potion match.",
   "questions": [
     {
       "id": "vibe",
       "name": "quiz-vibe",
       "step": 1,
-      "title": "Step 1 of 3: Choose Your Current Vibe / Mood",
+      "title": "Step 1 of 4: Choose Your Current Vibe / Mood",
       "options": [
         {
           "value": "gothic-calm",
@@ -99,7 +99,7 @@
       "id": "need",
       "name": "quiz-need",
       "step": 2,
-      "title": "Step 2 of 3: Primary Skin or Self-Care Need",
+      "title": "Step 2 of 4: Primary Skin or Self-Care Need",
       "options": [
         {
           "value": "hydration",
@@ -179,7 +179,7 @@
       "id": "intent",
       "name": "quiz-intent",
       "step": 3,
-      "title": "Step 3 of 3: What is Your Purpose Today?",
+      "title": "Step 3 of 4: What is Your Purpose Today?",
       "options": [
         {
           "value": "treat-myself",
@@ -222,6 +222,53 @@
           "matchBundles": false,
           "matchFeatured": false,
           "scoreWeight": 12
+        }
+      ]
+    },
+    {
+      "id": "allergens",
+      "name": "quiz-allergens",
+      "step": 4,
+      "type": "multi",
+      "optional": true,
+      "title": "Step 4 of 4: Any Ingredients to Avoid? (Optional)",
+      "subtitle": "Check any sensitivities to filter them out, or choose No Sensitivities.",
+      "options": [
+        {
+          "value": "none",
+          "label": "No Sensitivities",
+          "description": "Show all matching apothecary picks",
+          "exclusive": true
+        },
+        {
+          "value": "tree-nuts",
+          "label": "Tree Nuts / Almond Oil",
+          "description": "Sweet almond & nut oils"
+        },
+        {
+          "value": "beeswax",
+          "label": "Beeswax",
+          "description": "Beeswax salves & balms"
+        },
+        {
+          "value": "baking-soda",
+          "label": "Baking Soda",
+          "description": "Sodium bicarbonate"
+        },
+        {
+          "value": "essential-oils",
+          "label": "Essential Oils",
+          "description": "Botanical oil blends"
+        },
+        {
+          "value": "lanolin",
+          "label": "Lanolin",
+          "description": "Wool-derived balm base"
+        },
+        {
+          "value": "sls",
+          "label": "SLS",
+          "description": "Sodium lauryl sulfate"
         }
       ]
     }

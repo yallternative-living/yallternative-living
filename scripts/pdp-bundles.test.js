@@ -423,12 +423,42 @@ for (const p of catalog.products) {
   }
 }
 
-assert(eligibleChecked >= 10, `Checked ${eligibleChecked} eligible generated PDPs`);
-assert(omittedChecked >= 5, `Checked ${omittedChecked} omitted generated PDPs`);
 assert(
-  ritualOrderChecked >= 8,
-  `Checked ${ritualOrderChecked} generated PDPs with ritual sections`
+  catalog.products.length > 0 && eligibleChecked + omittedChecked === catalog.products.length,
+  `Checked all ${catalog.products.length} live generated PDPs (${eligibleChecked} eligible, ${omittedChecked} omitted, ${ritualOrderChecked} with ritual sections)`
 );
+
+/* 2b. Verify subject floors against frozen fixture catalog */
+{
+  const fixtureCatalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureById = Object.fromEntries(fixtureCatalog.products.map((p) => [p.id, p]));
+  let fixtureEligible = 0;
+  let fixtureOmitted = 0;
+  let fixtureRitual = 0;
+  for (const p of fixtureCatalog.products) {
+    const expected = build.getPdpBundleSavings(
+      p,
+      fixtureCatalog.bundles,
+      fixtureById,
+      fixtureCatalog.shop,
+      fixtureCatalog.products,
+      {}
+    );
+    if (expected.bundles.length > 0 || Boolean(expected.customBox)) {
+      fixtureEligible++;
+    } else {
+      fixtureOmitted++;
+    }
+    if (Array.isArray(p.pairsWith) && p.pairsWith.some((id) => Boolean(fixtureById[id]))) {
+      fixtureRitual++;
+    }
+  }
+  assert(fixtureEligible >= 10, `Fixture catalog has ${fixtureEligible} eligible PDPs`);
+  assert(fixtureOmitted >= 5, `Fixture catalog has ${fixtureOmitted} omitted PDPs`);
+  assert(fixtureRitual >= 8, `Fixture catalog has ${fixtureRitual} PDPs with ritual pairings`);
+}
 
 /* 3. Verify main.js hash regex and pdp.css rules */
 const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");

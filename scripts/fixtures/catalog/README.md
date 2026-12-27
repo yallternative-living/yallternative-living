@@ -4,8 +4,11 @@ Copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
 `assets/data/content.json`, `assets/data/events.json`, `assets/js/search-data.js`,
 `assets/data/quiz.json`, `assets/data/site-reviews.json` and the posts in
 `assets/data/journal/`, for suites that test CODE against a realistic catalogue:
-cart pricing, checkout, CMS previews, gift wrap, workshops, event deep-links,
-merchant feeds, search ranking, and the quiz.
+cart pricing, checkout, CMS previews, gift wrap, free gifts, workshops, event
+deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
+
+`products.json` and `quiz.json` carry the current `allergens`, `shop.freeGift`,
+`shop.giftWrap`, and Step 4 allergen-exclusion schemas.
 
 `events.json` keeps fixed future `upcoming` entries alongside `workshops` and
 `past` so calendar, deep-link, and workshop tests stay deterministic even when

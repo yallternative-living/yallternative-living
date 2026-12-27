@@ -5158,7 +5158,7 @@ eq(
   )
     .questions.map((q, i) => main.quizParamName(q, i))
     .join(","),
-  "quiz-vibe,quiz-need,quiz-intent",
+  "quiz-vibe,quiz-need,quiz-intent,quiz-allergens",
   "quizParamName keeps the shipped quiz's input names"
 );
 eq(main.quizParamName({ id: "mood" }, 0), "quiz-mood", "quizParamName falls back to quiz-<id>");

@@ -115,11 +115,15 @@ const quiz = JSON.parse(
 );
 const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
 const catalogue = loadCatalogue();
+const singleChoiceQuestions = questions.filter((q) => q.type !== "multi");
+const allergenQuestion = questions.find((q) => q.type === "multi");
 assert(typeof main.rankQuizItems === "function", "main.js exports the scorer the shop runs");
 assert(
-  questions.length === 3 &&
+  questions.length === 4 &&
+    singleChoiceQuestions.length === 3 &&
+    Boolean(allergenQuestion) &&
     questions.every((q) => Array.isArray(q.options) && q.options.length > 1),
-  "the shipped quiz asks three questions with answers to choose from",
+  "the fixture quiz asks three single-choice questions plus Step 4 allergens with answers to choose from",
   JSON.stringify(questions.map((q) => (q.options || []).length))
 );
 assert(
@@ -132,7 +136,7 @@ if (failed || typeof main.rankQuizItems !== "function") {
   process.exit(1);
 }
 
-const [vibeQ, needQ, purposeQ] = questions;
+const [vibeQ, needQ, purposeQ] = singleChoiceQuestions;
 const byId = new Map(catalogue.items.map((i) => [i.id, i]));
 
 /* Every way of answering, with what came first and whether anything shared
@@ -143,7 +147,7 @@ for (const vibe of vibeQ.options) {
   for (const need of needQ.options) {
     for (const purpose of purposeQ.options) {
       const ranked = main.rankQuizItems(
-        questions,
+        singleChoiceQuestions,
         [vibe.value, need.value, purpose.value],
         catalogue.items
       );
@@ -376,43 +380,45 @@ console.log("\n6. the scorer's rules, on fixtures");
 
 console.log("\n7. allergen exclusions & URL state helpers");
 {
-  const shippedQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
-  const shippedProductsData = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  const fixtureQuiz = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/quiz.json"), "utf8")
   );
-  const shippedProducts = shippedProductsData.products || [];
-  const shippedBundles = (shippedProductsData.bundles || []).map((b) =>
+  const fixtureProductsData = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureProducts = fixtureProductsData.products || [];
+  const fixtureBundles = (fixtureProductsData.bundles || []).map((b) =>
     Object.assign({}, b, { isBundle: true })
   );
-  const shippedItems = shippedProducts.concat(shippedBundles);
-  const prodById = new Map(shippedProducts.map((p) => [p.id, p]));
+  const fixtureItems = fixtureProducts.concat(fixtureBundles);
+  const prodById = new Map(fixtureProducts.map((p) => [p.id, p]));
   const CANONICAL = ["tree-nuts", "beeswax", "baking-soda", "essential-oils", "lanolin", "sls"];
 
-  const step4 = (shippedQuiz.questions || []).find((q) => q.type === "multi");
+  const step4 = (fixtureQuiz.questions || []).find((q) => q.type === "multi");
   assert(
     !!step4 &&
       CANONICAL.every((k) => step4.options.some((o) => o.value === k)) &&
       step4.options.some((o) => o.exclusive),
-    "shipped quiz.json has Step 4 with all 6 canonical allergens plus an exclusive No Sensitivities option"
+    "fixture quiz.json has Step 4 with all 6 canonical allergens plus an exclusive No Sensitivities option"
   );
 
   // Leaving Step 4 unchecked produces the exact same top-match rankings as the 3-step quiz.
   let sameTopMatch = true;
-  const threeStepQs = shippedQuiz.questions.filter((q) => q.type !== "multi");
+  const threeStepQs = fixtureQuiz.questions.filter((q) => q.type !== "multi");
   for (const v of threeStepQs[0].options) {
     for (const n of threeStepQs[1].options) {
       for (const p of threeStepQs[2].options) {
-        const r3 = main.rankQuizItems(threeStepQs, [v.value, n.value, p.value], shippedItems);
+        const r3 = main.rankQuizItems(threeStepQs, [v.value, n.value, p.value], fixtureItems);
         const r4Empty = main.rankQuizItems(
-          shippedQuiz.questions,
+          fixtureQuiz.questions,
           [v.value, n.value, p.value, []],
-          shippedItems,
+          fixtureItems,
           []
         );
         const r4None = main.rankQuizItems(
-          shippedQuiz.questions,
+          fixtureQuiz.questions,
           [v.value, n.value, p.value, ["none"]],
-          shippedItems,
+          fixtureItems,
           ["none"]
         );
         if (r3[0]?.item?.id !== r4Empty[0]?.item?.id || r3[0]?.item?.id !== r4None[0]?.item?.id) {
@@ -436,9 +442,9 @@ console.log("\n7. allergen exclusions & URL state helpers");
   let leakFound = null;
   for (const excl of exclCombos) {
     const ranked = main.rankQuizItems(
-      shippedQuiz.questions,
+      fixtureQuiz.questions,
       ["gothic-calm", "muscle-soak", "ritual-bath", excl],
-      shippedItems,
+      fixtureItems,
       excl
     );
     for (const r of ranked) {
@@ -533,7 +539,7 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "encodeQuizState builds compact sorted ?quiz= parameter",
     encoded
   );
-  const parsed = qh.parseQuizState("?quiz=" + encoded, shippedQuiz.questions);
+  const parsed = qh.parseQuizState("?quiz=" + encoded, fixtureQuiz.questions);
   assert(
     !!parsed &&
       parsed.singleVals.join(".") === "gothic-calm.muscle-soak.ritual-bath" &&
@@ -541,10 +547,10 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "parseQuizState validates and restores answers and allergen exclusions"
   );
   assert(
-    qh.parseQuizState("?quiz=bad.value.here", shippedQuiz.questions) === null &&
+    qh.parseQuizState("?quiz=bad.value.here", fixtureQuiz.questions) === null &&
       qh.parseQuizState(
         "?quiz=gothic-calm.muscle-soak.ritual-bath~not-an-allergen",
-        shippedQuiz.questions
+        fixtureQuiz.questions
       ) === null,
     "parseQuizState rejects invalid answer or allergen tokens"
   );
