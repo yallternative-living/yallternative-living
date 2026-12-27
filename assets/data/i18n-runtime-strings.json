@@ -5960,7 +5960,7 @@
     },
     {
       "key": "tpl.searchResultsFound",
-      "text": "Found {products} products, {events} events, and {faqs} FAQs for {query}",
+      "text": "Found {products}, {events}, and {faqs} for {query}",
       "source": "assets/js/main.js",
       "verify": [
         "tpl.searchResultsFound"
@@ -5969,7 +5969,7 @@
     },
     {
       "key": "tpl.searchResultsFoundWithJournal",
-      "text": "Found {products} products, {journal} articles, {events} events, and {faqs} FAQs for {query}",
+      "text": "Found {products}, {journal}, {events}, and {faqs} for {query}",
       "source": "assets/js/main.js",
       "verify": [
         "tpl.searchResultsFoundWithJournal"

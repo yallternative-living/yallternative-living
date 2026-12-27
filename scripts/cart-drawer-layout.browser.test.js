@@ -621,11 +621,37 @@ async function testDesktopSingleScroller(browser, base) {
     `band=${m.band}`
   );
 
-  // Expand options and Tab forward + Shift+Tab backward across all controls in the drawer.
-  await page.evaluate(() => {
-    const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
-    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  // Expand options and verify aria-expanded + panel[hidden] toggle in lockstep, then Tab through.
+  const optsToggleStates = await page.evaluate(() => {
+    const read = () => {
+      const t = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+      const p = document.getElementById("yl-cart-options-panel");
+      return {
+        expanded: t ? t.getAttribute("aria-expanded") : null,
+        hidden: p ? p.hasAttribute("hidden") : null
+      };
+    };
+    const before = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const afterOpen = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const afterClose = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const reOpened = read();
+    return { before, afterOpen, afterClose, reOpened };
   });
+  check(
+    `${tag}: .yl-cart-options-toggle flips aria-expanded and #yl-cart-options-panel[hidden] together`,
+    optsToggleStates.before.expanded === "false" &&
+      optsToggleStates.before.hidden === true &&
+      optsToggleStates.afterOpen.expanded === "true" &&
+      optsToggleStates.afterOpen.hidden === false &&
+      optsToggleStates.afterClose.expanded === "false" &&
+      optsToggleStates.afterClose.hidden === true &&
+      optsToggleStates.reOpened.expanded === "true" &&
+      optsToggleStates.reOpened.hidden === false,
+    JSON.stringify(optsToggleStates)
+  );
   await sleep(150);
   await page.focus("#yl-cart-drawer .yl-cart-close");
   const focusViolations = [];
@@ -2006,6 +2032,37 @@ async function testFreeGiftLine(browser, base) {
       above.lines === 1 &&
       above.cartLines === 1,
     JSON.stringify(above)
+  );
+  const milestoneLabels = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dr = drawer.getBoundingClientRect();
+    const labels = Array.from(drawer.querySelectorAll(".yl-cart-milestone-label"));
+    const rects = labels.map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        text: el.textContent.trim(),
+        left: Math.round(r.left * 100) / 100,
+        right: Math.round(r.right * 100) / 100
+      };
+    });
+    let minGap = Infinity;
+    for (let i = 1; i < rects.length; i++) {
+      minGap = Math.min(minGap, rects[i].left - rects[i - 1].right);
+    }
+    const inside = rects.every((r) => r.left >= dr.left - 0.5 && r.right <= dr.right + 0.5);
+    return {
+      count: rects.length,
+      rects,
+      minGap,
+      inside,
+      drawerLeft: dr.left,
+      drawerRight: dr.right
+    };
+  });
+  check(
+    `${tag}: milestone labels stay inside drawer bounds with >=8px gap`,
+    milestoneLabels.count >= 2 && milestoneLabels.inside && milestoneLabels.minGap >= 8,
+    JSON.stringify(milestoneLabels)
   );
   await page.close();
 }

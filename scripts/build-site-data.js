@@ -10217,7 +10217,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '          <div class="gift-fields-grid gift-optional-grid">\n' +
       '            <div class="field">\n' +
       '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
@@ -10654,14 +10654,14 @@ function renderPdpReviewsHtml(p, reviews, options) {
       "</div>\n" +
       '          <div class="reviews-select-group">\n' +
       '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
-      '            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
+      '            <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
       '              <option value="newest">Sort: Newest first</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
       '              <option value="photos"' +
       (photoCount === 0 ? " disabled" : "") +
       ">Sort: With photos first</option>\n" +
-      "            </select>\n" +
+      "            </select></span>\n" +
       "          </div>\n" +
       "        </div>\n" +
       '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
@@ -11589,6 +11589,8 @@ function renderProductPdpHtml(
        the better one. */
     '    <article class="pdp-layout' +
     (product.id === "yallternative-gift-card" ? " pdp-layout-gc" : "") +
+    '" data-category="' +
+    escapeHtml(product.category || "") +
     '">\n' +
     renderPdpGalleryHtml(product, manifest) +
     '      <div class="pdp-details">\n' +

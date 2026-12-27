@@ -530,12 +530,14 @@
   max-width: 100%;
   width: fit-content;
   min-height: 36px;
-  padding: 4px 26px 4px 10px;
+  padding: 4px 32px 4px 10px;
   margin-top: 2px;
   font-size: 0.82rem;
   font-family: inherit;
   color: var(--paper);
   background-color: var(--ink-3);
+  -webkit-appearance: none;
+  appearance: none;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -1530,6 +1532,18 @@
 }
 .yl-cart-milestone-pin.is-reached .yl-cart-milestone-label {
   font-weight: 600;
+}
+@media (max-width: 440px) {
+  .yl-cart-milestones,
+  .yl-cart-ship {
+    padding-inline: 14px;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(-84%, 6px);
+  }
+  .yl-cart-milestone-pin .yl-cart-milestone-label {
+    font-size: 0.6rem;
+  }
 }
 
 .yl-cart-name-link {
@@ -2539,4 +2553,9 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
 .yl-buy-now-promo-msg:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .yl-cart-variant-select {
+    appearance: auto;
+  }
 }

@@ -2637,7 +2637,7 @@
             vName + " for " + it.name
           );
           variantHTML =
-            '<select class="yl-cart-variant-select" name="cart-variant" data-cart-action="variant" data-key="' +
+            '<span class="yl-select-wrap"><select class="yl-cart-variant-select" name="cart-variant" data-cart-action="variant" data-key="' +
             escapeHtml(key) +
             '" aria-label="' +
             escapeHtml(vAria) +
@@ -2659,7 +2659,7 @@
                 );
               })
               .join("") +
-            "</select>";
+            "</select></span>";
         } else if (variantText) {
           variantHTML =
             '<span class="yl-cart-variant">' +
@@ -2797,7 +2797,7 @@
           escapeHtml(tr("cart.shippingFree", "Free")) +
           "</span></div>" +
           (selGift
-            ? '<select class="yl-cart-variant-select yl-cart-gift-select" name="free_gift_formula" data-cart-action="free-gift-select" aria-label="' +
+            ? '<span class="yl-select-wrap yl-select-wrap-block"><select class="yl-cart-variant-select yl-cart-gift-select" name="free_gift_formula" data-cart-action="free-gift-select" aria-label="' +
               escapeHtml(tr("cart.freeGiftFormulaLabel", "Choose free salve formula")) +
               '">' +
               freeGift.options
@@ -2812,7 +2812,7 @@
                     "</option>"
                 )
                 .join("") +
-              "</select>" +
+              "</select></span>" +
               (selGift.allergens.length
                 ? '<div class="yl-cart-gift-allergens">' +
                   selGift.allergens
@@ -3902,7 +3902,9 @@
         var price = upsellPrice(p, chosen);
         var selectHtml =
           opts && opts.length > 1
-            ? '<select class="yl-cart-upsell-variant" aria-label="' +
+            ? '<select class="yl-cart-upsell-variant" name="upsell-variant-' +
+              escapeHtml(p.id) +
+              '" aria-label="' +
               escapeHtml(((p.variants && p.variants.name) || "Option") + " for " + p.name) +
               '"' +
               (slot.added ? " disabled" : "") +
