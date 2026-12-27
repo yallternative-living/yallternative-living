@@ -219,10 +219,17 @@ async function run() {
 
     await page.evaluate(() => window.YLCart.close());
     await page.evaluate(() => document.querySelector(".pdp-media img, #pdpMainImage").click());
-    await page.waitForSelector("#modalRitualSection", { timeout: 5000 });
-    const modal = await ritual(page, "#modalRitualSection");
-    check("the photo viewer quotes the same", modal.first === want, modal);
-    check("...and the same total", modal.total === after.total, modal);
+    await page.waitForSelector("#imageLightboxModal[open] #lightboxImage", { timeout: 5000 });
+    const lightboxState = await page.evaluate(() => ({
+      open: !!document.querySelector("#imageLightboxModal[open]"),
+      hasRitualWrap: !!document.getElementById("lightboxRitualWrap"),
+      hasModalRitual: !!document.getElementById("modalRitualSection")
+    }));
+    check(
+      "the photo viewer opens cleanly without a duplicate ritual upsell",
+      lightboxState.open && !lightboxState.hasRitualWrap && !lightboxState.hasModalRitual,
+      lightboxState
+    );
     await page.browserContext().close();
 
     console.log("\nA sold-out product leaves the ritual");

@@ -7,7 +7,7 @@
 > trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md).
 
-25 small ES modules that give the Worker the server-side state a static site
+26 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
 exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 20` across 29 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
@@ -20,7 +20,7 @@ and active in production. Run the core state tests with
 `node scripts/worker-state.test.js` (no network, no `wrangler`; D1 and Durable
 Object SQLite are emulated on `node:sqlite`).
 
-## Module inventory (25 modules)
+## Module inventory (26 modules)
 
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `job-state.js` | D1 (`job_state`) | Daily/monthly cron markers (`nyClock`) and transient D1 retry helpers |
 | `loyalty.js` | D1 (`loyalty_ledger`, `loyalty_rewards`) | Append-only Alt-Points ledger with atomic balance-checked debits and self-serve reward vault |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
+| `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
 | `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 20`, 29 tables) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
@@ -304,6 +305,20 @@ and `assets/js/cart.js` (asserted together by `scripts/stock-units.test.js`).
   whole-number `stock`; each option then gets its own `<productId>::<optionKey>`
   row in `inventory` and `square_catalog`, while product-level `stock` is
   ignored.
+
+## `merchant-variants.js` — stateless, Merchant Center & Schema.org variant mapping
+
+Defines the single variant-attribute mapping registry shared by the live Worker
+feed (`workers/routes/live-feeds.js`) and the static build
+(`scripts/build-site-data.js`, asserted together by
+`scripts/merchant-feed-parity.test.js`).
+
+- **Key exports:** `VARIANT_ATTR_MAX_LEN`, `VARIANT_OVERRIDE_KEYS`,
+  `VARIANT_DIMENSION_REGISTRY`, `truncateFeedAttr`, `resolveVariantDimension`,
+  `resolveVariantOptionAttrs`, `variantFeedId`.
+- **Contract:** Pure ESM with zero Node built-in imports. Maps `scent` to
+  `pattern`, `blend` to `material`, emits `g:product_detail` where configured,
+  and caps `<g:id>` values at 50 characters with trailing hyphens trimmed.
 
 ## `tickets.js` — stateless, workshop tickets as catalog entries
 
