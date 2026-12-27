@@ -1515,6 +1515,107 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "Hostile javascript: tracking URL is rejected"
   );
 
+  // Exported shared order helpers: safeHttpUrl, formatOrderAmount, formatOrderPlacedAt
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"),
+    "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400",
+    "safeHttpUrl preserves valid https URL"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("http://example.com/track"),
+    "http://example.com/track",
+    "safeHttpUrl preserves valid http URL"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("/track/123", "https://example.org/orders.html"),
+    "https://example.org/track/123",
+    "safeHttpUrl resolves relative paths against explicit base"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("javascript:alert(1)"),
+    "",
+    "safeHttpUrl rejects javascript: protocol"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("mailto:orders@yallternativeliving.com"),
+    "",
+    "safeHttpUrl rejects mailto: protocol"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("data:text/html,<script>alert(1)</script>"),
+    "",
+    "safeHttpUrl rejects data: protocol"
+  );
+  assert.strictEqual(fulfillmentMod.safeHttpUrl(""), "", "safeHttpUrl returns empty for empty str");
+  assert.strictEqual(fulfillmentMod.safeHttpUrl(null), "", "safeHttpUrl returns empty for null");
+
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(4200, "usd"),
+    "$42",
+    "formatOrderAmount omits .00 for whole USD dollars"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(4250),
+    "$42.50",
+    "formatOrderAmount defaults currency to USD and formats cents"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(0, "USD"),
+    "$0",
+    "formatOrderAmount formats zero cents as $0"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount("not-a-number", "usd"),
+    "",
+    "formatOrderAmount returns empty string for non-finite cents"
+  );
+  assert.ok(
+    fulfillmentMod.formatOrderAmount(1999, "eur").includes("19"),
+    "formatOrderAmount formats non-USD currency via Intl.NumberFormat"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(1234, "INVALID_CUR"),
+    "INVALID_CUR 12.34",
+    "formatOrderAmount falls back cleanly for invalid currency codes"
+  );
+
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt(0),
+    "",
+    "formatOrderPlacedAt returns empty string for 0"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt(-100),
+    "",
+    "formatOrderPlacedAt returns empty string for negative timestamp"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt("bad"),
+    "",
+    "formatOrderPlacedAt returns empty string for NaN"
+  );
+  const enPlaced = fulfillmentMod.formatOrderPlacedAt(1797638400);
+  const esPlaced = fulfillmentMod.formatOrderPlacedAt(1797638400, "es");
+  assert.ok(enPlaced.includes("2026"), "formatOrderPlacedAt renders year in default locale");
+  assert.ok(esPlaced.includes("2026"), "formatOrderPlacedAt renders year in es locale");
+  assert.ok(
+    /diciembre/i.test(esPlaced),
+    "formatOrderPlacedAt renders Spanish month name when locale is 'es'"
+  );
+  const origToLocaleDateString = Date.prototype.toLocaleDateString;
+  try {
+    Date.prototype.toLocaleDateString = function () {
+      throw new Error("Intl unavailable");
+    };
+    assert.strictEqual(
+      fulfillmentMod.formatOrderPlacedAt(1797638400),
+      new Date(1797638400 * 1000).toISOString().slice(0, 10),
+      "formatOrderPlacedAt falls back to ISO date when toLocaleDateString throws"
+    );
+  } finally {
+    Date.prototype.toLocaleDateString = origToLocaleDateString;
+  }
+
   // Mode-aware steppers (ship, pickup, digital, legacy null)
   const shipModel = fulfillmentMod.buildFulfillmentModel({
     status: "shipped",

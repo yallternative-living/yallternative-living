@@ -17,6 +17,7 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./storefront-utils.js")
       : {});
+  var deltaForLabel = utils.deltaForLabel;
   var EXPRESS_URL = "/api/express-checkout";
   var STRIPE_MIN_CHARGE_CENTS = 50;
   var controllers = {};
@@ -191,19 +192,6 @@
       return data.error.trim();
     }
     return "Unable to update shipping. Please check your address and try again.";
-  }
-
-  function deltaForLabel(optionsStr, label) {
-    if (!optionsStr || !label) return 0;
-    var parts = String(optionsStr).split("|");
-    for (var i = 0; i < parts.length; i++) {
-      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
-      if (m && m[1] === label) {
-        var val = parseFloat(m[3]) || 0;
-        return m[2] === "-" ? -val : val;
-      }
-    }
-    return 0;
   }
 
   /**
