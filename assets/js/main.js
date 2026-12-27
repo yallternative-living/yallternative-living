@@ -6088,14 +6088,50 @@
     );
   }
 
-  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens) {
+  function matchesPriceBand(price, band) {
+    if (!band || band === "all") return true;
+    var n = Number(price);
+    if (!Number.isFinite(n)) return false;
+    if (band === "under-15") return n < 15;
+    if (band === "15-25") return n >= 15 && n < 25;
+    if (band === "25-40") return n >= 25 && n < 40;
+    if (band === "40-plus") return n >= 40;
+    return true;
+  }
+
+  function productMatchesPrice(p, band) {
+    if (!band || band === "all") return true;
+    if (!p || typeof p.price !== "number") return false;
+    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    var open = opts.filter((o) => {
+      return o && !o.soldOut;
+    });
+    var pool = open.length ? open : opts;
+    if (pool.length) {
+      return pool.some((o) => {
+        return matchesPriceBand(p.price + (Number(o.priceDelta) || 0), band);
+      });
+    }
+    return matchesPriceBand(cardDisplayPrice(p), band);
+  }
+
+  function bundleBasePrice(b, pMap) {
+    var full = (b.productIds || []).reduce((sum, id) => {
+      var p = pMap ? pMap.get(id) : null;
+      return sum + (p ? p.originalPrice || p.price || 0 : 0);
+    }, 0);
+    return bundlePriceFor(b, full, 0);
+  }
+
+  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens, price) {
     var c = (concern || "all").trim();
     return (bundles || []).filter((b) => {
       if (
         !isBundleAvailable(b, pMap) ||
         !bundleMatchesScent(b, scent, pMap) ||
         !bundleMatchesAttributes(b, tags, excl, pMap) ||
-        (c !== "all" && !b.concerns?.includes(c))
+        (c !== "all" && !b.concerns?.includes(c)) ||
+        (price && price !== "all" && !matchesPriceBand(bundleBasePrice(b, pMap), price))
       )
         return false;
       if (!q) return true;
@@ -6324,7 +6360,7 @@
     });
   });
 
-  function renderBundles(data, query, concern, scent, tags, excludeAllergens) {
+  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price) {
     var bundlesList = byId("bundlesList");
     var bundlesSection = qs(".bundles-section");
     if (!bundlesList) return;
@@ -6342,7 +6378,9 @@
       concern,
       scent,
       tags,
-      excludeAllergens
+      excludeAllergens,
+      null,
+      price
     );
 
     if (!filteredBundles.length) {
@@ -8938,6 +8976,7 @@
     var state = {
       filter: "all",
       concern: "all",
+      price: "all",
       sort: sortSelect ? sortSelect.value : "featured",
       query: "",
       scent: "all",
@@ -8948,6 +8987,7 @@
     };
 
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+    var priceRow = byId("priceFilterRow");
     var attrWrap = byId("attributeFiltersWrap");
     var tagRow = byId("tagFilterRow");
     var allergenRow = byId("allergenFilterRow");
@@ -9905,18 +9945,14 @@
           state.scent,
           state.tags,
           state.excl,
-          qCtx.expandedTokens
+          qCtx.expandedTokens,
+          state.price
         );
 
         if (typeof sortProducts === "function" && state.sort && state.sort !== "featured") {
           filteredBundles = sortProducts(
             filteredBundles.map(function (b) {
-              var full = (b.productIds || []).reduce(function (sum, id) {
-                var p = pMap ? pMap.get(id) : null;
-                return sum + (p ? p.originalPrice || p.price || 0 : 0);
-              }, 0);
-              var bundlePrice = bundlePriceFor(b, full, 0);
-              return Object.assign({}, b, { price: bundlePrice });
+              return Object.assign({}, b, { price: bundleBasePrice(b, pMap) });
             }),
             state.sort
           );
@@ -9969,6 +10005,12 @@
           });
         }
 
+        if (state.price && state.price !== "all") {
+          filtered = filtered.filter((p) => {
+            return productMatchesPrice(p, state.price);
+          });
+        }
+
         if (state.scent && state.scent !== "all") {
           filtered = filtered.filter((p) => {
             return (p.scent || "") === state.scent;
@@ -10018,7 +10060,15 @@
         state.lastResultCount = sortedProducts.length;
 
         if (!medicalOnly && state.filter === "all") {
-          renderBundles(window.YL_PRODUCTS, q, state.concern, state.scent, state.tags, state.excl);
+          renderBundles(
+            window.YL_PRODUCTS,
+            q,
+            state.concern,
+            state.scent,
+            state.tags,
+            state.excl,
+            state.price
+          );
         } else {
           if (bundlesSection) bundlesSection.style.display = "none";
         }
@@ -10219,6 +10269,9 @@
       if (state.concern !== "all") {
         chips.push({ kind: "concern", label: concernLabel[state.concern] || state.concern });
       }
+      if (state.price !== "all") {
+        chips.push({ kind: "price", label: btnLabel(priceRow, "data-price", state.price) });
+      }
       if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
       state.tags.forEach((t) => {
         chips.push({ kind: "tag", value: t, label: btnLabel(tagRow, "data-tag", t) });
@@ -10287,6 +10340,9 @@
       } else if (kind === "concern" && concernRow) {
         allPill = concernRow.querySelector('.concern-pill[data-concern="all"]');
         if (allPill) allPill.click();
+      } else if (kind === "price" && priceRow) {
+        allPill = priceRow.querySelector('.concern-pill[data-price="all"]');
+        if (allPill) allPill.click();
       } else if (kind === "scent" && scentSelect) {
         scentSelect.value = "all";
         scentSelect.dispatchEvent(new Event("change"));
@@ -10332,6 +10388,18 @@
         if (nextConcern === state.concern) return;
         state.concern = nextConcern;
         syncBtns(concernRow, "data-concern", [state.concern]);
+        renderFromUser();
+      });
+    }
+
+    if (priceRow) {
+      priceRow.addEventListener("click", (e) => {
+        var btn = e.target.closest(".concern-pill[data-price]");
+        if (!btn) return;
+        var nextPrice = btn.getAttribute("data-price");
+        if (nextPrice === state.price) return;
+        state.price = nextPrice;
+        syncBtns(priceRow, "data-price", [state.price]);
         renderFromUser();
       });
     }
@@ -10387,6 +10455,7 @@
         };
         setOrDrop("category", state.filter, state.filter === "all");
         setOrDrop("concern", state.concern, state.concern === "all");
+        setOrDrop("price", state.price, state.price === "all");
         setOrDrop("scent", state.scent, state.scent === "all");
         setOrDrop("tags", state.tags.join(","), !state.tags.length);
         setOrDrop("exclude", state.excl.join(","), !state.excl.length);
@@ -10420,6 +10489,7 @@
     function clearFilters() {
       state.filter = "all";
       state.concern = "all";
+      state.price = "all";
       state.scent = "all";
       state.tags = [];
       state.excl = [];
@@ -10431,6 +10501,7 @@
       if (scentSelectEl) scentSelectEl.value = "all";
       syncBtns(row, "data-filter", ["all"]);
       syncBtns(concernRow, "data-concern", ["all"]);
+      syncBtns(priceRow, "data-price", ["all"]);
       syncAttrButtons();
     }
 
@@ -10591,6 +10662,17 @@
         if (urlScent && scentSelect && selectHasOption(scentSelect, urlScent)) {
           scentSelect.value = urlScent;
           state.scent = urlScent;
+        }
+        var urlPrice = searchParams.get("price");
+        if (
+          urlPrice &&
+          priceRow &&
+          [...priceRow.querySelectorAll("[data-price]")].some((b) => {
+            return b.getAttribute("data-price") === urlPrice;
+          })
+        ) {
+          state.price = urlPrice;
+          syncBtns(priceRow, "data-price", [urlPrice]);
         }
         var readListParam = function (key, root, attr, dest) {
           var raw = searchParams.get(key);

@@ -2869,6 +2869,7 @@ singletons:
                   required: false,
                   hint: "What to call the secondary filter row across the shop (e.g. Vibe). Updates the mobile filter panel heading."
                 }
+              - { name: priceHeading, label: "Price filter label", widget: string, required: false, hint: "Heading for the price-range filter pills inside the filter panel. Standard: Price." }
               - { name: formulaHeading, label: "Formula & sensitivities label", widget: string, required: false, hint: "Heading for the Vegan, Essential Oil Free, Unscented, and Sensitive Safe filter row. Standard: Formula & Sensitivities." }
               - { name: allergenHeading, label: "Allergen exclusions label", widget: string, required: false, hint: "Heading for the Avoid Ingredients allergen filter row. Standard: Avoid Ingredients." }
               - { name: inStockOnly, label: "In-Stock Only toggle", widget: string, required: false, hint: "Label for the button that hides Coming Soon and Sold Out items. Standard: In-Stock Only." }

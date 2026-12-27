@@ -10651,6 +10651,7 @@ const DEFAULT_SHOP_FILTER_UI = {
   sheetTitle: "Filter & sort",
   categoryHeading: "Category",
   concernHeading: "Vibe",
+  priceHeading: "Price",
   formulaHeading: "Formula & Sensitivities",
   allergenHeading: "Avoid Ingredients",
   inStockOnly: "In-Stock Only",
