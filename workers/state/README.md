@@ -7,9 +7,9 @@
 > trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md).
 
-24 small ES modules that give the Worker the server-side state a static site
+25 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 18` across 26 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 19` across 28 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
 sync, order history, claims and change requests, scheduled gift card deliveries,
 retention/automation tables, and resilient cached reads of the storefront's own
@@ -20,7 +20,7 @@ and active in production. Run the core state tests with
 `node scripts/worker-state.test.js` (no network, no `wrangler`; D1 and Durable
 Object SQLite are emulated on `node:sqlite`).
 
-## Module inventory (24 modules)
+## Module inventory (25 modules)
 
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
@@ -34,11 +34,12 @@ Object SQLite are emulated on `node:sqlite`).
 | `job-state.js` | D1 (`job_state`) | Daily/monthly cron markers (`nyClock`) and transient D1 retry helpers |
 | `loyalty.js` | D1 (`loyalty_ledger`) | Append-only Alt-Points ledger with atomic balance-checked debits |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
-| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 18`, 26 tables) |
+| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 19`, 28 tables) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks promo-code holds/commits when stacked with gift cards in ephemeral coupons |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
+| `referrals.js` | D1 (`referral_codes`, `referral_attributions`) | Give-$5/Get-$5 buyer referral codes, friend order attributions, reward tracking, and refund/dispute revocations |
 | `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
 | `retention.js` | D1 (7 retention tables) | Order signals, delayed email queue, suppression list, per-topic preferences, contacts, birthday club, welcome codes |
 | `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, and `events.json` |
@@ -256,7 +257,7 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (`SCHEMA_VERSION = 18`, 26 tables, transcribed into
+Applies `workers/schema.sql` (`SCHEMA_VERSION = 19`, 28 tables, transcribed into
 `SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
 files at runtime). This includes the two route-owned D1 tables (`adverse_events`
 from `workers/routes/safety-report.js` and `market_alert_subscribers` from

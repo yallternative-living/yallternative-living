@@ -218,6 +218,108 @@
     var pickupGoogleCalEl = document.getElementById("thankYouPickupGoogleCal");
     var pickupIcsEl = document.getElementById("thankYouPickupIcs");
     var pickupFallbackEl = document.getElementById("thankYouPickupFallback");
+    var referralCardEl = document.getElementById("thankYouReferralCard");
+    var referralLinkInputEl = document.getElementById("thankYouReferralLink");
+    var referralCodeEl = document.getElementById("thankYouReferralCode");
+    var referralCopyBtnEl = document.getElementById("copyReferralLinkBtn");
+    var referralShareBtnEl = document.getElementById("shareReferralBtn");
+    var referralCopyStatusEl = document.getElementById("referralCopyStatus");
+    var referralShareUrl = "";
+    var referralCodeValue = "";
+    var referralLoadedForSession = "";
+
+    function promoCodesEnabled() {
+      var site =
+        typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
+          ? window.YL_CONTENT.site
+          : null;
+      return !site || site.enablePromoCodes !== false;
+    }
+
+    function hideReferralCard() {
+      if (referralCardEl) referralCardEl.hidden = true;
+    }
+
+    function copyReferralText(text, btn, defaultLabel) {
+      if (!text) return;
+      var finish = function () {
+        var labelSpan = btn ? btn.querySelector(".copy-text") || btn.querySelector("span") : null;
+        if (labelSpan) labelSpan.textContent = "Copied!";
+        if (referralCopyStatusEl) referralCopyStatusEl.textContent = "Referral link copied.";
+        if (typeof window.setTimeout === "function") {
+          window.setTimeout(function () {
+            if (labelSpan) labelSpan.textContent = defaultLabel;
+          }, 1800);
+        }
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).then(finish, finish);
+      } else {
+        if (referralLinkInputEl && typeof referralLinkInputEl.select === "function") {
+          referralLinkInputEl.select();
+        }
+        finish();
+      }
+    }
+
+    if (referralCopyBtnEl) {
+      referralCopyBtnEl.addEventListener("click", function () {
+        copyReferralText(referralShareUrl, referralCopyBtnEl, "Copy Link");
+      });
+    }
+    if (referralShareBtnEl) {
+      referralShareBtnEl.addEventListener("click", function () {
+        if (!referralShareUrl) return;
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          navigator
+            .share({
+              title: "Give $5, Get $5 at Y'allternative Living",
+              text:
+                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living with code " +
+                referralCodeValue +
+                ":",
+              url: referralShareUrl
+            })
+            .catch(function () {});
+        } else {
+          copyReferralText(referralShareUrl, referralCopyBtnEl, "Copy Link");
+        }
+      });
+    }
+
+    function loadReferralCard(confirmedSessionId) {
+      if (!referralCardEl || !confirmedSessionId || !promoCodesEnabled()) {
+        hideReferralCard();
+        return;
+      }
+      if (referralLoadedForSession === confirmedSessionId && referralShareUrl) {
+        referralCardEl.hidden = false;
+        return;
+      }
+      referralLoadedForSession = confirmedSessionId;
+      fetch("/api/referral", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: confirmedSessionId })
+      })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .then(function (data) {
+          if (!data || data.configured !== true || !data.shareUrl || !data.code) {
+            hideReferralCard();
+            return;
+          }
+          referralShareUrl = String(data.shareUrl);
+          referralCodeValue = String(data.code);
+          if (referralLinkInputEl) referralLinkInputEl.value = referralShareUrl;
+          if (referralCodeEl) referralCodeEl.textContent = referralCodeValue;
+          referralCardEl.hidden = false;
+        })
+        .catch(function () {
+          hideReferralCard();
+        });
+    }
 
     function tr(key, vars, fallback) {
       var t = typeof window !== "undefined" ? window.YL_T : null;
@@ -424,6 +526,7 @@
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
+      hideReferralCard();
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
       /* Two different facts, and they used to share one sentence. The
          Worker never answering says nothing about the payment; the Worker
@@ -495,6 +598,7 @@
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
+      hideReferralCard();
       /* Hidden only when focus is elsewhere: hiding the button someone just
          pressed dropped keyboard focus to <body>. */
       if (retryWrap) {
@@ -686,6 +790,7 @@
                   ? Math.floor(Math.floor(Math.max(0, netGoodsCents) / 100) * loyaltyCfg.rate)
                   : 0;
             renderLoyaltyEarned(loyaltyCfg, earnedPts);
+            loadReferralCard(sessionId);
             confirmedState = {
               kind: kind,
               covered: covered,

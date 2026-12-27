@@ -5080,11 +5080,13 @@
     var urlPromo = "";
     if (root.location?.search) {
       var params = new URLSearchParams(root.location.search);
-      if (params.has("promo") || params.has("code")) {
+      if (params.has("promo") || params.has("code") || params.has("ref")) {
         if (siteCfg.enablePromoCodes !== false) {
-          urlPromo = normalizePromoCode(params.get("promo") || params.get("code") || "");
+          urlPromo = normalizePromoCode(
+            params.get("promo") || params.get("code") || params.get("ref") || ""
+          );
         }
-        stripQueryParams(params, ["promo", "code"]);
+        stripQueryParams(params, ["promo", "code", "ref"]);
       }
       var market = params.get("pickup_market") || params.get("pickup");
       /* Only a market that is actually on the calendar switches pickup on,

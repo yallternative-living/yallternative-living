@@ -81,6 +81,7 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
+import { getReferralSummaryForBuyer } from "./referrals.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
@@ -347,18 +348,23 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }));
 
   let loyalty = null;
+  let referral = null;
   const site = await loadSiteSettings(env, ctx);
-  if (site.enableLoyaltyPoints !== false) {
-    const email = await emailForHash(env.STATE_DB, emailHash);
-    if (email) {
-      const points = await balance(env.STATE_DB, email);
-      loyalty = {
-        balance: points,
-        threshold: config.loyaltyThreshold,
-        rewardCents: config.loyaltyRewardCents,
-        pointsToReward: Math.max(0, config.loyaltyThreshold - points)
-      };
-    }
+  const buyerEmail =
+    site.enableLoyaltyPoints !== false || site.enablePromoCodes !== false
+      ? await emailForHash(env.STATE_DB, emailHash)
+      : null;
+  if (site.enableLoyaltyPoints !== false && buyerEmail) {
+    const points = await balance(env.STATE_DB, buyerEmail);
+    loyalty = {
+      balance: points,
+      threshold: config.loyaltyThreshold,
+      rewardCents: config.loyaltyRewardCents,
+      pointsToReward: Math.max(0, config.loyaltyThreshold - points)
+    };
+  }
+  if (site.enablePromoCodes !== false && buyerEmail) {
+    referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
   }
 
   let sessionToken = null;
@@ -388,6 +394,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };
+  if (referral) payload.referral = referral;
   if (sessionToken) payload.sessionToken = sessionToken;
 
   return json(payload, 200, origin, env);

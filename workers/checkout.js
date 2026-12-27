@@ -278,6 +278,7 @@ import {
   renderUnsubscribeErrorResponse,
   wantsUnsubscribeHtml
 } from "./routes/retention.js";
+import { handleReferralIssue } from "./routes/referrals.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
   hasPromoRedemptionCap,
@@ -2180,6 +2181,7 @@ const ROUTES = {
   // button (below); the POST it submits applies the new date.
   "/birthday-club/confirm": handleBirthdayConfirm,
   "/loyalty-balance": handleLoyaltyBalance,
+  "/referral": handleReferralIssue,
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
   "/orders/request-link": handleOrdersRequestLink,

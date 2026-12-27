@@ -78,6 +78,7 @@ import {
   scheduleOrderSequence,
   scheduleRecoveryEmail
 } from "./retention-emails.js";
+import { attributeReferralForOrder, revokeReferralForOrder } from "./referrals.js";
 import { hashEmail, recordOrder } from "../state/retention.js";
 import {
   cancelScheduledGiftCardDeliveries,
@@ -1765,6 +1766,11 @@ async function handleChargeRefunded(charge, env, ctx) {
   } catch (err) {
     console.warn("stripe-webhook: refund loyalty revoke failed:", err && err.message);
   }
+  try {
+    await revokeReferralForOrder(env, session.id, "order_refunded");
+  } catch (err) {
+    console.warn("stripe-webhook: refund referral revoke failed:", err && err.message);
+  }
   if (!redemptions.length) {
     return revoked.cancelledDeliveries > 0 || revoked.voided.length > 0 ? { revoked } : null;
   }
@@ -2163,6 +2169,7 @@ export async function handleDisputeCreated(dispute, env, ctx) {
         (disputedSession && disputedSession.id) || (order && order.session_id) || "";
       if (loyaltyOrderId) {
         await revokeLoyaltyForOrder(env, loyaltyOrderId, "order_disputed");
+        await revokeReferralForOrder(env, loyaltyOrderId, "order_disputed");
       }
     } catch (err) {
       console.warn("stripe-webhook: dispute gift-card revoke failed:", err && err.message);
@@ -2547,6 +2554,11 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
     outcome.loyalty = await creditPoints(session, env, ctx);
   } catch (err) {
     failures.push(`loyalty: ${err && err.message}`);
+  }
+  try {
+    outcome.referral = await attributeReferralForOrder(env, ctx, session);
+  } catch (err) {
+    failures.push(`referral: ${err && err.message}`);
   }
   try {
     outcome.orderHistory = await persistOrder(session, env);
