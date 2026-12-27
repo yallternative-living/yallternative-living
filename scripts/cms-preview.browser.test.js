@@ -892,6 +892,145 @@ async function run() {
       "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
     );
 
+    // 1b-2. QuizPreview allergen filter parity (Step 4 multi-select, badges, checkboxes, exclusive badge, option icons, dark & light themes)
+    const quizParityCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const QuizPreview = previews.quiz;
+      const quizData = await fetch("/assets/data/quiz.json").then((r) => r.json());
+      const quizWithIcons = structuredClone(quizData);
+      quizWithIcons.questions[0].options[0].icon = "🌙";
+      quizWithIcons.questions[3].options[0].icon = "🌿";
+
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const walk = (node, fn) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach((n) => walk(n, fn));
+          return;
+        }
+        fn(node);
+        getChildren(node).forEach((child) => walk(child, fn));
+      };
+      const findByClass = (tree, cls) => {
+        const out = [];
+        walk(tree, (n) => {
+          const c = (n.props && n.props.className) || "";
+          if (typeof c === "string" && c.split(/\s+/).includes(cls)) out.push(n);
+        });
+        return out;
+      };
+      const collectText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join(" ");
+        return getChildren(node).map(collectText).join(" ");
+      };
+
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-quiz-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-quiz-preview-host";
+      document.body.appendChild(host);
+
+      const inst = new QuizPreview({ entry: { data: quizWithIcons } });
+      if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+
+      const themeResults = {};
+      for (const theme of ["dark", "light"]) {
+        inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+        const tree = inst.render();
+        const steps = findByClass(tree, "cms-quiz-step");
+        const step1 = steps[0];
+        const step4 = steps[3];
+        const step1Pills = findByClass(step1, "cms-stat-pill").map(collectText);
+        const step1Icons = findByClass(step1, "cms-quiz-option-icon").map(collectText);
+        const step4MultiBadges = findByClass(step4, "cms-quiz-badge-multi").map(collectText);
+        const step4OptBadges = findByClass(step4, "cms-quiz-badge-optional").map(collectText);
+        const step4Checkboxes = findByClass(step4, "cms-quiz-checkbox");
+        const step4Pills = findByClass(step4, "cms-stat-pill").map(collectText);
+        const step4Exclusive = findByClass(step4, "cms-quiz-exclusive-badge").map(collectText);
+        const step4Icons = findByClass(step4, "cms-quiz-option-icon").map(collectText);
+
+        host.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "cms-preview-wrapper";
+        wrap.setAttribute("data-preview-theme", theme);
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "cms-quiz-badge cms-quiz-badge-multi";
+        badgeEl.textContent = "Multi-select filter";
+        const boxEl = document.createElement("span");
+        boxEl.className = "cms-quiz-checkbox";
+        wrap.appendChild(badgeEl);
+        wrap.appendChild(boxEl);
+        host.appendChild(wrap);
+        const badgeStyle = window.getComputedStyle(badgeEl);
+        const boxStyle = window.getComputedStyle(boxEl);
+
+        themeResults[theme] = {
+          stepCount: steps.length,
+          step1HasWeight: step1Pills.some((t) => t.includes("Weight:")),
+          step1Icon: step1Icons[0] || "",
+          step4MultiBadge: step4MultiBadges[0] || "",
+          step4OptBadge: step4OptBadges[0] || "",
+          step4CheckboxCount: step4Checkboxes.length,
+          step4HasWeight: step4Pills.some((t) => t.includes("Weight:")),
+          step4ExclusiveCount: step4Exclusive.length,
+          step4ExclusiveText: step4Exclusive[0] || "",
+          step4Icon: step4Icons[0] || "",
+          badgeColor: badgeStyle.color,
+          badgeBg: badgeStyle.backgroundColor,
+          badgePointerEvents: badgeStyle.pointerEvents,
+          boxWidth: boxStyle.width,
+          boxHeight: boxStyle.height,
+          boxPointerEvents: boxStyle.pointerEvents
+        };
+      }
+
+      if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+      styleEl.remove();
+      host.remove();
+      return themeResults;
+    });
+
+    for (const theme of ["dark", "light"]) {
+      const r = quizParityCheck[theme];
+      if (
+        r.stepCount !== 4 ||
+        !r.step1HasWeight ||
+        r.step1Icon !== "🌙" ||
+        r.step4MultiBadge !== "Multi-select filter" ||
+        r.step4OptBadge !== "Optional" ||
+        r.step4CheckboxCount !== 7 ||
+        r.step4HasWeight ||
+        r.step4ExclusiveCount !== 1 ||
+        r.step4ExclusiveText !== "Clears other choices" ||
+        r.step4Icon !== "🌿" ||
+        r.badgePointerEvents !== "none" ||
+        r.boxPointerEvents !== "none" ||
+        r.boxWidth !== "18px" ||
+        r.boxHeight !== "18px"
+      ) {
+        throw new Error(`QuizPreview allergen parity (${theme}) failed: ${JSON.stringify(r)}`);
+      }
+    }
+    if (quizParityCheck.dark.badgeColor === quizParityCheck.light.badgeColor) {
+      throw new Error(
+        `QuizPreview badge color must adapt between dark and light themes: ${JSON.stringify(quizParityCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ QuizPreview renders Step 4 allergen filter parity (badges, inert checkboxes, exclusive badge, option icons, zero Weight pills) in Dark and Light themes"
+    );
+
     // 1c. ContentPreview storefront experience cards (loyalty, dispatch, promo, emails),
     // formatted social platform labels, and multi-paragraph story/bio splitting in dark & light themes
     const storefrontPreviewCheck = await page.evaluate(async () => {

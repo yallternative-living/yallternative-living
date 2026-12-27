@@ -3468,6 +3468,258 @@ runTest(
 );
 
 runTest(
+  "QuizPreview renders Step 4 allergen multi-select parity, exclusive badge, option icons, and suppresses Weight chips",
+  () => {
+    resetCatalogData();
+    const quizData = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/quiz.json"), "utf8")
+    );
+    const inst = new QuizPreview({ entry: { data: quizData } });
+    inst.componentDidMount();
+    const vdom = inst.render();
+    const steps = findNodesByClass(vdom, "cms-quiz-step");
+    assert.strictEqual(steps.length, 4, "All 4 steps from assets/data/quiz.json must render");
+
+    // Steps 1-3 remain single-select with Weight chips and no checkboxes or step badges
+    for (let i = 0; i < 3; i++) {
+      assert.strictEqual(
+        steps[i].props["data-step-type"],
+        "single",
+        `Step ${i + 1} must be single-select`
+      );
+      assert.strictEqual(
+        findNodesByClass(steps[i], "cms-quiz-badge-multi").length,
+        0,
+        `Step ${i + 1} must not show Multi-select filter badge`
+      );
+      assert.strictEqual(
+        findNodesByClass(steps[i], "cms-quiz-badge-optional").length,
+        0,
+        `Step ${i + 1} must not show Optional badge`
+      );
+      assert.strictEqual(
+        findNodesByClass(steps[i], "cms-quiz-checkbox").length,
+        0,
+        `Step ${i + 1} must not render checkboxes`
+      );
+      const stepCards = findNodesByClass(steps[i], "cms-mini-card");
+      assert(stepCards.length > 0, `Step ${i + 1} must render option cards`);
+      stepCards.forEach((card, cIdx) => {
+        const pills = findNodesByClass(card, "cms-stat-pill").map(extractText);
+        assert(
+          pills.some((t) => t.startsWith("Weight: ")),
+          `Step ${i + 1} option ${cIdx + 1} must retain its Weight pill`
+        );
+      });
+    }
+
+    // Step 4 (allergens): multi-select badges, inert checkboxes, exclusive badge, zero Weight pills
+    const step4 = steps[3];
+    assert.strictEqual(
+      step4.props["data-step-type"],
+      "multi",
+      "Step 4 must have data-step-type=multi"
+    );
+    const step4MultiBadges = findNodesByClass(step4, "cms-quiz-badge-multi").map(extractText);
+    const step4OptBadges = findNodesByClass(step4, "cms-quiz-badge-optional").map(extractText);
+    assert.deepStrictEqual(
+      step4MultiBadges,
+      ["Multi-select filter"],
+      "Step 4 must render Multi-select filter badge"
+    );
+    assert.deepStrictEqual(step4OptBadges, ["Optional"], "Step 4 must render Optional badge");
+
+    const step4Cards = findNodesByClass(step4, "cms-mini-card");
+    assert.strictEqual(step4Cards.length, 7, "Step 4 must render all 7 allergen option cards");
+    step4Cards.forEach((card, idx) => {
+      const checkboxes = findNodesByClass(card, "cms-quiz-checkbox");
+      assert.strictEqual(
+        checkboxes.length,
+        1,
+        `Step 4 option ${idx + 1} must render an inert checkbox`
+      );
+      assert.strictEqual(
+        checkboxes[0].props["aria-hidden"],
+        "true",
+        "Preview checkbox indicator must be aria-hidden and inert"
+      );
+      const pills = findNodesByClass(card, "cms-stat-pill").map(extractText);
+      assert(
+        !pills.some((t) => t.includes("Weight:")),
+        `Step 4 option ${idx + 1} must suppress Weight chips`
+      );
+      assert.strictEqual(
+        findNodesByClass(card, "cms-quiz-rule-chips").length,
+        0,
+        `Step 4 option ${idx + 1} must not render an empty rule-chips container`
+      );
+    });
+
+    const noSensBadges = findNodesByClass(step4Cards[0], "cms-quiz-exclusive-badge").map(
+      extractText
+    );
+    assert.deepStrictEqual(
+      noSensBadges,
+      ["Clears other choices"],
+      "No Sensitivities must display the Clears other choices exclusive badge"
+    );
+    for (let i = 1; i < step4Cards.length; i++) {
+      assert.strictEqual(
+        findNodesByClass(step4Cards[i], "cms-quiz-exclusive-badge").length,
+        0,
+        `Non-exclusive Step 4 option ${i + 1} must not display an exclusive badge`
+      );
+    }
+
+    // Standalone optional single-select, implicit-optional multi-select, and opt.icon rendering
+    const customInst = new QuizPreview({
+      entry: {
+        data: {
+          title: "Custom Quiz",
+          questions: [
+            {
+              title: "Optional Single Step",
+              type: "single",
+              optional: true,
+              options: [
+                { label: "Moonlit Calm", icon: "🌙", scoreWeight: 7 },
+                { label: "Blank Icon Option", icon: "   ", scoreWeight: 3 }
+              ]
+            },
+            {
+              title: "Multi Without Explicit Optional Flag",
+              type: "multi",
+              options: [
+                { label: "No Sensitivities", icon: "🌿", exclusive: true },
+                { label: "Beeswax", icon: 42 }
+              ]
+            }
+          ]
+        }
+      }
+    });
+    const customVdom = customInst.render();
+    const customSteps = findNodesByClass(customVdom, "cms-quiz-step");
+    assert.strictEqual(
+      findNodesByClass(customSteps[0], "cms-quiz-badge-multi").length,
+      0,
+      "Optional single-select step must not show Multi-select filter badge"
+    );
+    assert.strictEqual(
+      findNodesByClass(customSteps[0], "cms-quiz-badge-optional").length,
+      1,
+      "Optional single-select step must show Optional badge"
+    );
+    const singleCards = findNodesByClass(customSteps[0], "cms-mini-card");
+    const icon0 = findNodesByClass(singleCards[0], "cms-quiz-option-icon");
+    assert.strictEqual(icon0.length, 1, "Single-select option with icon must render icon span");
+    assert.strictEqual(extractText(icon0[0]), "🌙", "Option icon must render emoji text");
+    assert.strictEqual(
+      findNodesByClass(singleCards[1], "cms-quiz-option-icon").length,
+      0,
+      "Whitespace-only icon must not render icon span"
+    );
+
+    // Multi step without explicit optional: true still shows both badges (build-site-data.js parity)
+    assert.strictEqual(
+      findNodesByClass(customSteps[1], "cms-quiz-badge-multi").length,
+      1,
+      "Multi step must show Multi-select filter badge"
+    );
+    assert.strictEqual(
+      findNodesByClass(customSteps[1], "cms-quiz-badge-optional").length,
+      1,
+      "Multi step must implicitly show Optional badge even when optional is omitted"
+    );
+    const multiCards = findNodesByClass(customSteps[1], "cms-mini-card");
+    const multiIcon0 = findNodesByClass(multiCards[0], "cms-quiz-option-icon");
+    assert.strictEqual(multiIcon0.length, 1, "Multi-select option with icon must render icon span");
+    assert.strictEqual(
+      extractText(multiIcon0[0]),
+      "🌿",
+      "Multi-select icon must render emoji text"
+    );
+    assert.strictEqual(
+      findNodesByClass(multiCards[1], "cms-quiz-option-icon").length,
+      0,
+      "Non-string icon must not render icon span"
+    );
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "admin/config.yml quiz schema declares type, optional, exclusive, and optional scoreWeight without condition rules",
+  () => {
+    const configText = fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8");
+    const cfg = yaml.load(configText);
+    assert.deepStrictEqual(
+      cfg.backend && cfg.backend.auth_methods,
+      ["oauth", "token"],
+      "backend.auth_methods must remain [oauth, token]"
+    );
+    const quiz = (cfg.singletons || []).find((s) => s && s.name === "quiz");
+    assert(quiz, "quiz singleton must exist in admin/config.yml");
+    const questionsField = (quiz.fields || []).find((f) => f && f.name === "questions");
+    assert(questionsField, "quiz.questions field must exist");
+    const qFields = questionsField.fields || [];
+    const typeField = qFields.find((f) => f && f.name === "type");
+    const optionalField = qFields.find((f) => f && f.name === "optional");
+    const optionsField = qFields.find((f) => f && f.name === "options");
+    const qIdField = qFields.find((f) => f && f.name === "id");
+    const qNameField = qFields.find((f) => f && f.name === "name");
+
+    assert(typeField && typeField.widget === "select", "quiz question type must be a select field");
+    assert.strictEqual(typeField.required, false, "quiz question type must be optional");
+    const typeValues = (typeField.options || []).map((o) =>
+      typeof o === "string" ? o : o && o.value
+    );
+    assert(
+      typeValues.includes("single") && typeValues.includes("multi"),
+      "quiz question type select must include single and multi values"
+    );
+
+    assert(
+      optionalField && optionalField.widget === "boolean",
+      "quiz question optional must be a boolean field"
+    );
+    assert.strictEqual(optionalField.required, false, "quiz question optional must be optional");
+
+    const optFields = (optionsField && optionsField.fields) || [];
+    const exclusiveField = optFields.find((f) => f && f.name === "exclusive");
+    const weightField = optFields.find((f) => f && f.name === "scoreWeight");
+    const optValField = optFields.find((f) => f && f.name === "value");
+
+    assert(
+      exclusiveField && exclusiveField.widget === "boolean",
+      "quiz option exclusive must be a boolean field"
+    );
+    assert.strictEqual(exclusiveField.required, false, "quiz option exclusive must be optional");
+    assert(weightField, "quiz option scoreWeight must exist");
+    assert.strictEqual(
+      weightField.required,
+      false,
+      "quiz option scoreWeight must be required: false so filter options save cleanly"
+    );
+    assert(
+      qIdField &&
+        qIdField.widget === "hidden" &&
+        qNameField &&
+        qNameField.widget === "hidden" &&
+        optValField &&
+        optValField.widget === "hidden",
+      "Internal quiz keys (id, name, value) must remain hidden"
+    );
+    assert(
+      qFields.every((f) => !f.condition) && optFields.every((f) => !f.condition),
+      "Quiz schema fields must not use Sveltia condition rules"
+    );
+  }
+);
+
+runTest(
   "SocialFeedPreview subscribes to catalogState and resolves missing productName (including Shop fallback link)",
   () => {
     resetCatalogData();

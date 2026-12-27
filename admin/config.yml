@@ -3300,6 +3300,23 @@ singletons:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
           - { name: step, label: "Step number", widget: number, value_type: int, min: 1, max: 20, hint: "The order the questions are asked in, starting at 1." }
+          - name: type
+            label: "Step mode"
+            widget: select
+            required: false
+            default: single
+            options:
+              - { label: "Single-select", value: single }
+              - { label: "Multi-select filter", value: multi }
+            hint: "Single-select scores answers toward product matches. Multi-select filter lets shoppers check multiple sensitivities without affecting scores."
+          - {
+              name: optional,
+              label: "Optional step",
+              widget: boolean,
+              default: false,
+              required: false,
+              hint: "Allows shoppers to continue past this step without picking an answer."
+            }
           - name: options
             label: Answers
             widget: list
@@ -3316,6 +3333,14 @@ singletons:
                   required: false
                 }
               - { name: icon, label: "Emoji", widget: string, required: false }
+              - {
+                  name: exclusive,
+                  label: "Clears other choices",
+                  widget: boolean,
+                  default: false,
+                  required: false,
+                  hint: "On a multi-select filter step, picking this answer unchecks every other choice (e.g. No Sensitivities)."
+                }
               # Picks from the live vibe filters under Shop & Catalog Settings,
               # the same way a product's "Product vibes" does, so a filter
               # added there can be chosen here at once. The build refuses a
@@ -3412,6 +3437,7 @@ singletons:
                   value_type: int,
                   min: 1,
                   max: 100,
+                  required: false,
                   hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
                 }
               # Internal quiz keys: hidden so editors cannot accidentally break
