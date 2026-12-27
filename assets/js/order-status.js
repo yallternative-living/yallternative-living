@@ -13,9 +13,14 @@
   "use strict";
 
   function makeOrderStatus(shared) {
-    var { byId, attrEsc, safeLinkUrl, formatMoney, setTpl, siteFlagEnabled } = shared;
+    var { byId, attrEsc, safeLinkUrl, setTpl, siteFlagEnabled } = shared;
     var isFn = (v) => typeof v === "function";
     var trim = (v) => String(v == null ? "" : v).trim();
+    var getFulfillment = () =>
+      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./order-fulfillment.js")
+        : null);
 
     function maskEmail(email) {
       var parts = String(email).split("@");
@@ -161,44 +166,22 @@
       return next;
     }
 
-    /** Cents + ISO currency -> "$42" / "$42.50" for USD (formatMoney, like every other
-        price on the site); Intl for other currencies, with a plain fallback when Intl
-        has no data for the code. */
-    function formatOrderAmount(cents, currency) {
-      var value = Number(cents);
-      if (!isFinite(value)) return "";
-      var code = String(currency || "usd").toUpperCase();
-      if (code === "USD") return formatMoney(value / 100);
-      try {
-        return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(
-          value / 100
-        );
-      } catch (e) {
-        void e;
-        return code + " " + (value / 100).toFixed(2);
-      }
-    }
+    var formatOrderAmount = (cents, currency) => {
+      var mod = getFulfillment();
+      return mod && isFn(mod.formatOrderAmount) ? mod.formatOrderAmount(cents, currency) : "";
+    };
 
-    /** Stripe sends `created` as Unix seconds. Rendered in the visitor's zone. */
-    function formatOrderPlacedAt(placedAt) {
-      var seconds = Number(placedAt);
-      if (!isFinite(seconds) || seconds <= 0) return "";
-      var date = new Date(seconds * 1000);
-      if (isNaN(date.getTime())) return "";
+    var formatOrderPlacedAt = (placedAt) => {
+      var mod = getFulfillment();
+      if (!mod || !isFn(mod.formatOrderPlacedAt)) return "";
+      var locale;
       try {
-        return date.toLocaleDateString(
-          localStorage.getItem("yl-lang") === "es" ? "es" : undefined,
-          {
-            year: "numeric",
-            month: "long",
-            day: "numeric"
-          }
-        );
+        locale = localStorage.getItem("yl-lang") === "es" ? "es" : undefined;
       } catch (e) {
         void e;
-        return date.toISOString().slice(0, 10);
       }
-    }
+      return mod.formatOrderPlacedAt(placedAt, locale);
+    };
 
     /**
      * Writes the Worker's answer into `container`.

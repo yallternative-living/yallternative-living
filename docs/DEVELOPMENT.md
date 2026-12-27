@@ -1342,10 +1342,13 @@ the widget can be turned on at any time from `/admin` → **Site Settings**
 available to staff it. **Only turn it on when someone can answer it** — an
 unanswered chat bubble looks worse than no chat at all.
 
-When `enableLiveChat` is `false`, the Tawk.to script is not emitted on site
-pages. When enabled, `scripts/build-security-headers.js` adds `embed.tawk.to`
-and `*.tawk.to` to the CSP, and Tawk.to is disclosed in `privacy.html` as a
-third-party processor.
+When `enableLiveChat` is `false`, `renderTawkChatHtml` in
+`scripts/build-site-data.js` still emits the inline Tawk.to loader on site
+pages with empty `propertyId` and `widgetId` strings; the loader's guard exits
+immediately as a no-op so the page CSP inline-script hash stays stable across
+builds without requesting `embed.tawk.to`. When enabled,
+`scripts/build-security-headers.js` adds `embed.tawk.to` and `*.tawk.to` to the
+CSP, and Tawk.to is disclosed in `privacy.html` as a third-party processor.
 
 **The steps that were originally needed to turn it on (kept for reference):**
 
@@ -1487,8 +1490,11 @@ command documented in `admin/index.html`) or `/admin` will refuse to load.
         (or via `wrangler secret put GITHUB_CLIENT_ID` and
         `wrangler secret put GITHUB_CLIENT_SECRET` in `cms-auth/`), add
         `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as **Secrets** (from step 1).
-        `ALLOWED_DOMAINS` is already set in `wrangler.toml` (`yallternativeliving.com,localhost`)
-        and restricts token issuance to this site.
+        `ALLOWED_DOMAINS` is already set in `cms-auth/wrangler.toml`
+        (`yallternativeliving.com,www.yallternativeliving.com`) and restricts
+        token issuance to the production hosts. `localhost` is intentionally
+        excluded because `sveltia-auth.js` prefixes each host with `https://`
+        and revokes tokens for non-matching origins.
      4. **Connect the URLs.** The Worker URL is already configured in
         `admin/config.yml` as `backend.base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev`.
         Set the GitHub OAuth App's **Redirect URI** (formerly "Authorization
