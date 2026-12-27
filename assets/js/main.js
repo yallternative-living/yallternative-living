@@ -6690,17 +6690,22 @@
 
   function renderPointsBadgeHTML(price, loyalty) {
     if (!loyalty || !loyalty.enabled) return "";
-    var pts = loyaltyPointsForPrice(price, 1, loyalty);
-    var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    var badge = utils.formatLoyaltyBadgeText
+      ? utils.formatLoyaltyBadgeText(price, loyalty)
+      : (function () {
+          var pts = loyaltyPointsForPrice(price, 1, loyalty);
+          var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+          return {
+            points: pts,
+            unit: unit,
+            text: loyalty.emoji + " Earn " + pts + " " + unit
+          };
+        })();
     return (
       '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
-      i18nVarsAttr({ emoji: loyalty.emoji, points: String(pts), unit: unit }) +
+      i18nVarsAttr({ emoji: loyalty.emoji, points: String(badge.points), unit: badge.unit }) +
       '">' +
-      attrEsc(loyalty.emoji) +
-      " Earn " +
-      pts +
-      " " +
-      attrEsc(unit) +
+      attrEsc(badge.text) +
       "</span>"
     );
   }

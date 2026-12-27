@@ -4965,8 +4965,9 @@
   };
 
   var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-    var prompt =
-      isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
+    var prompt = utils.promoCodePromptFor
+      ? utils.promoCodePromptFor(siteCfg)
+      : isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
         ? siteCfg.promoCodePrompt.trim()
         : "Add promo code";
     var tagIcon = cartSvg("tag", 14);

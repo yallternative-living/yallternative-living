@@ -9,6 +9,7 @@
     assign = Object.assign,
     err = (m) => new Error(m),
     str = (v) => String(v ?? ""),
+    strTrim = (v) => (typeof v == "string" ? v.trim() : ""),
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
     posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
@@ -105,10 +106,10 @@
       var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {},
         n = "Alt-Point";
       return {
-        name: s.loyaltyPointsName || n + "s",
-        singular: s.loyaltyPointsSingular || n,
+        name: strTrim(s.loyaltyPointsName) || n + "s",
+        singular: strTrim(s.loyaltyPointsSingular) || n,
         rate: posNum(s.loyaltyPointsPerDollar) || 1,
-        emoji: s.loyaltyBadgeEmoji || "★",
+        emoji: strTrim(s.loyaltyBadgeEmoji) || "★",
         enabled: s.enableLoyaltyPoints !== false
       };
     },
@@ -119,6 +120,18 @@
         : 0,
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
+
+    formatLoyaltyBadgeText(price, c = api.getLoyaltyConfig()) {
+      var pts = api.loyaltyPointsForPrice(price, 1, c);
+      var unit = pts === 1 && c.singular ? c.singular : c.name;
+      return {
+        points: pts,
+        unit: unit,
+        text: c.emoji + " Earn " + pts + " " + unit
+      };
+    },
+
+    promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
 
     escapeHtml: (s) =>
       str(s).replace(

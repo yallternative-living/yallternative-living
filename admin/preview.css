@@ -628,6 +628,168 @@ body {
   color: var(--paper-dim);
 }
 
+.cms-copy-paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cms-copy-paragraphs .cms-pdp-copy {
+  margin: 0;
+}
+
+/* Storefront Experience & Timing Preview Cards */
+.cms-storefront-grid {
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.cms-storefront-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.cms-storefront-card.is-inactive {
+  opacity: 0.68;
+}
+
+.cms-storefront-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cms-storefront-card-head strong {
+  font-size: 0.84rem;
+  color: var(--paper);
+}
+
+.cms-storefront-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: var(--paper-dim);
+}
+
+.cms-storefront-status.is-active {
+  color: var(--whiskey);
+}
+
+.cms-storefront-status.is-paused {
+  color: var(--paper-dim);
+}
+
+.cms-storefront-preview-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cms-loyalty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(214, 155, 92, 0.14);
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  color: var(--whiskey);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-loyalty-pill {
+  background: rgba(127, 74, 19, 0.1);
+  border-color: rgba(127, 74, 19, 0.42);
+  color: var(--whiskey);
+}
+
+.cms-dispatch-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.cms-promo-prompt-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+  cursor: default;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cms-promo-prompt-box.is-paused {
+  border-style: dashed;
+  color: var(--paper-dim);
+}
+
+.cms-promo-prompt-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+}
+
+.cms-promo-prompt-box.is-paused .cms-promo-prompt-icon {
+  color: var(--paper-dim);
+}
+
+.cms-promo-prompt-text {
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--hide);
+}
+
+.cms-email-schedule {
+  display: flex;
+  flex-direction: column;
+}
+
+.cms-email-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+}
+
+.cms-email-row:first-child {
+  padding-top: 0;
+}
+
+.cms-email-row:last-child {
+  padding-bottom: 0;
+}
+
+.cms-email-row + .cms-email-row {
+  border-top: 1px solid var(--hide);
+}
+
+.cms-email-row.is-paused .cms-email-row-copy {
+  opacity: 0.72;
+}
+
 .cms-milestone-list {
   display: flex;
   flex-direction: column;
