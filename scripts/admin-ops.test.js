@@ -545,6 +545,33 @@ console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks
       fulfillmentSrc.includes('typeof rollbackValue === "string" && input'),
     "admin/fulfillment.js cleans up Market Prep print sheet via printSheetHtml and rolls back failed steppers"
   );
+
+  // Mobile non-blocking print regression: printSheetHtml must use event-driven cleanup, never a fixed timeout
+  const printFnStart = fulfillmentSrc.indexOf("function printSheetHtml(");
+  const printFnEnd = fulfillmentSrc.indexOf("function printPackingSlip(", printFnStart);
+  const printSheetHtmlSrc =
+    printFnStart !== -1 && printFnEnd > printFnStart
+      ? fulfillmentSrc.slice(printFnStart, printFnEnd)
+      : "";
+  assert(
+    printSheetHtmlSrc.length > 0 &&
+      !printSheetHtmlSrc.includes("setTimeout(") &&
+      printSheetHtmlSrc.includes('"afterprint"') &&
+      printSheetHtmlSrc.includes('"pagehide"') &&
+      printSheetHtmlSrc.includes('matchMedia("print")'),
+    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia) with no fixed setTimeout"
+  );
+
+  const wipeFnStart = fulfillmentSrc.indexOf("function wipeWorkspacePii(");
+  const wipeFnEnd = fulfillmentSrc.indexOf("function handleSessionReset(", wipeFnStart);
+  const wipeWorkspacePiiSrc =
+    wipeFnStart !== -1 && wipeFnEnd > wipeFnStart
+      ? fulfillmentSrc.slice(wipeFnStart, wipeFnEnd)
+      : "";
+  assert(
+    wipeWorkspacePiiSrc.length > 0 && wipeWorkspacePiiSrc.includes("activePrintCleanup()"),
+    "wipeWorkspacePii tears down active print listeners on sign-out/session reset"
+  );
 }
 
 /* ============================================================================
@@ -772,7 +799,7 @@ const adminSession = require("../admin/admin-session.js");
 {
   const mem = {};
   const fakeStorage = {
-    getItem: (k) => (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null),
+    getItem: (k) => (Object.hasOwn(mem, k) ? mem[k] : null),
     setItem: (k, v) => {
       mem[k] = String(v);
     },
@@ -1180,7 +1207,15 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           if (sel === ".empty-state") {
             return node.className.split(/\s+/).includes("empty-state");
           }
+          if (sel === "table") return node.tagName === "TABLE";
           if (sel === "caption") return node.tagName === "CAPTION";
+          if (sel === "thead") return node.tagName === "THEAD";
+          if (sel === "thead tr") {
+            return node.tagName === "TR" && node.parentNode && node.parentNode.tagName === "THEAD";
+          }
+          if (sel === "tbody tr") {
+            return node.tagName === "TR" && node.parentNode && node.parentNode.tagName === "TBODY";
+          }
           if (sel === "thead th") {
             return (
               node.tagName === "TH" &&
@@ -1343,7 +1378,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   const mockWin = {
     document: mockDoc,
     localStorage: {
-      getItem: (k) => (Object.prototype.hasOwnProperty.call(storageMap, k) ? storageMap[k] : null),
+      getItem: (k) => (Object.hasOwn(storageMap, k) ? storageMap[k] : null),
       setItem: (k, v) => {
         storageMap[k] = String(v);
       },
@@ -1841,7 +1876,7 @@ async function runSessionRecoveryTests() {
       global.window = {
         location: { hostname: "yallternativeliving.com", hash: "" },
         localStorage: {
-          getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+          getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
           removeItem: (k) => {
             delete store[k];
           }
@@ -2108,8 +2143,36 @@ async function runSessionRecoveryTests() {
       h.tabInventory.click();
       await flushMicrotasks();
 
+      const table = h.els.app.querySelector("table");
+      assert(Boolean(table), "inventory table renders a <table>");
+      eq(
+        table && table.getAttribute("role"),
+        "table",
+        'inventory <table> carries explicit role="table" to preserve semantics on mobile'
+      );
+
       const caption = h.els.app.querySelector("caption");
       assert(Boolean(caption && caption.textContent.trim()), "inventory table renders a <caption>");
+
+      const thead = h.els.app.querySelector("thead");
+      const tbody = h.els.app.querySelector("tbody");
+      eq(
+        thead && thead.getAttribute("role"),
+        "rowgroup",
+        'inventory <thead> carries explicit role="rowgroup"'
+      );
+      eq(
+        tbody && tbody.getAttribute("role"),
+        "rowgroup",
+        'inventory <tbody> carries explicit role="rowgroup"'
+      );
+
+      const headerRow = h.els.app.querySelector("thead tr");
+      eq(
+        headerRow && headerRow.getAttribute("role"),
+        "row",
+        'inventory <thead> <tr> carries explicit role="row"'
+      );
 
       const colHeaders = h.els.app.querySelectorAll("thead th");
       eq(colHeaders.length, 6, "inventory table renders 6 column headers");
@@ -2117,12 +2180,27 @@ async function runSessionRecoveryTests() {
         colHeaders.every((th) => th.getAttribute("scope") === "col"),
         'all inventory table <thead> <th> cells carry scope="col"'
       );
+      assert(
+        colHeaders.every((th) => th.getAttribute("role") === "columnheader"),
+        'all inventory table <thead> <th> cells carry explicit role="columnheader"'
+      );
+
+      const bodyRows = h.els.app.querySelectorAll("tbody tr");
+      eq(bodyRows.length, 2, "inventory table renders 2 body rows");
+      assert(
+        bodyRows.every((tr) => tr.getAttribute("role") === "row"),
+        'all inventory table <tbody> <tr> rows carry explicit role="row"'
+      );
 
       const rowHeaders = h.els.app.querySelectorAll("tbody th");
       eq(rowHeaders.length, 2, "inventory table renders <th scope=row> for each product row");
       assert(
         rowHeaders.every((th) => th.getAttribute("scope") === "row"),
         'all inventory product cells carry scope="row"'
+      );
+      assert(
+        rowHeaders.every((th) => th.getAttribute("role") === "rowheader"),
+        'all inventory product cells carry explicit role="rowheader"'
       );
 
       const firstRow = h.els.app.querySelector(".inventory-row");
@@ -2194,8 +2272,13 @@ async function runSessionRecoveryTests() {
         "updated .inventory-available-badge includes In stock text label"
       );
 
-      // Mobile card labels on inventory cells
+      // Mobile card labels and explicit cell roles on inventory cells
       const labeledCells = h.els.app.querySelectorAll("tbody td");
+      eq(labeledCells.length, 10, "inventory table renders 5 data cells per product row");
+      assert(
+        labeledCells.every((td) => td.getAttribute("role") === "cell"),
+        'all inventory table <tbody> <td> cells carry explicit role="cell"'
+      );
       assert(
         labeledCells.length >= 5 &&
           labeledCells.some((td) => td.getAttribute("data-label") === "On Hand") &&
@@ -2216,35 +2299,59 @@ async function runSessionRecoveryTests() {
       "admin/index.html groups secondary header actions into collapsible mobile menu"
     );
 
-    const mobileMediaIdx = adminCss.indexOf("@media (max-width: 600px)");
-    const mobileCss = mobileMediaIdx !== -1 ? adminCss.slice(mobileMediaIdx) : "";
+    const layoutMediaMatch = adminCss.match(
+      /@media\s*\(max-width:\s*768px\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const layoutCss = layoutMediaMatch ? layoutMediaMatch[1] : "";
+    const touchMediaMatch = adminCss.match(
+      /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const touchCss = touchMediaMatch ? touchMediaMatch[1] : "";
+    const landscapeMediaMatch = adminCss.match(
+      /@media\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const landscapeCss = landscapeMediaMatch ? landscapeMediaMatch[1] : "";
     assert(
-      mobileCss.includes("font-size: 16px") &&
-        mobileCss.includes(".fulfillment-filter-input") &&
-        mobileCss.includes(".fulfillment-form input") &&
-        mobileCss.includes(".fulfillment-form select") &&
-        mobileCss.includes(".inventory-input"),
-      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes below 600px"
+      touchCss.includes("font-size: 16px") &&
+        touchCss.includes(".fulfillment-filter-input") &&
+        touchCss.includes(".fulfillment-form input") &&
+        touchCss.includes(".fulfillment-form select") &&
+        touchCss.includes(".inventory-input"),
+      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes on narrow, coarse-pointer, and short viewports"
     );
     assert(
-      mobileCss.includes("min-height: 44px") &&
-        mobileCss.includes("min-width: 44px") &&
-        mobileCss.includes(".fulfillment-btn--ghost") &&
-        mobileCss.includes(".fulfillment-chip") &&
-        mobileCss.includes(".btn-copy-email") &&
-        mobileCss.includes(".btn-print-slip") &&
-        mobileCss.includes(".inventory-step-btn") &&
-        mobileCss.includes(".inventory-save-btn") &&
-        mobileCss.includes(".fulfillment-inline-recovery-btn") &&
-        mobileCss.includes(".btn-retry"),
-      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls below 600px"
+      touchCss.includes("min-height: 44px") &&
+        touchCss.includes("min-width: 44px") &&
+        touchCss.includes(".fulfillment-btn--ghost") &&
+        touchCss.includes(".fulfillment-chip") &&
+        touchCss.includes(".btn-copy-email") &&
+        touchCss.includes(".btn-print-slip") &&
+        touchCss.includes(".inventory-step-btn") &&
+        touchCss.includes(".inventory-save-btn") &&
+        touchCss.includes(".fulfillment-inline-recovery-btn") &&
+        touchCss.includes(".btn-retry"),
+      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls on narrow, coarse-pointer, and short viewports"
     );
     assert(
-      mobileCss.includes(".fulfillment-status-chips") &&
-        mobileCss.includes("flex-wrap: nowrap") &&
-        mobileCss.includes("overflow-x: auto") &&
-        mobileCss.includes("tr.inventory-row[hidden]"),
-      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
+      layoutCss.includes(".fulfillment-status-chips") &&
+        layoutCss.includes("flex-wrap: nowrap") &&
+        layoutCss.includes("overflow-x: auto") &&
+        layoutCss.includes("tr.inventory-row[hidden]"),
+      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on narrow and short viewports"
+    );
+    assert(
+      landscapeCss.includes(".fulfillment-workspace__panel") &&
+        landscapeCss.includes("overflow-y: auto") &&
+        landscapeCss.includes(".fulfillment-workspace__header") &&
+        landscapeCss.includes("flex-wrap: nowrap") &&
+        landscapeCss.includes(".fulfillment-workspace__body") &&
+        landscapeCss.includes("overflow-y: visible"),
+      "admin/admin.css compacts the header and scrolls panel chrome on short viewports (max-height: 500px)"
+    );
+    assert(
+      layoutCss.includes("content: attr(data-label);") &&
+        layoutCss.includes('content: attr(data-label) / ""'),
+      'admin/admin.css includes CSS Content Level 3 empty alt text (content: attr(data-label) / "") after fallback on mobile inventory cell labels'
     );
 
     // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class

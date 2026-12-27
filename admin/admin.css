@@ -313,6 +313,10 @@ html[data-theme="light"] .fulfillment-link {
   );
 }
 
+body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+}
+
 /* Persistent publish status bar & "Publish Now" button: anchored bottom-right
    inside .cms-overlay-dock and shown whenever saved cms/* edits are waiting to
    batch-publish, actively publishing, or stopped by a site check. Switches to a
@@ -585,6 +589,19 @@ html[data-theme="light"] .fulfillment-link {
   background: rgba(255, 255, 255, 0.22);
   outline: 2px solid #f0c28a;
   outline-offset: 1px;
+}
+
+#cms-claims-banner .cms-error-card__header {
+  margin-bottom: 0;
+}
+
+#cms-claims-banner .cms-claims-banner__text {
+  margin: 0;
+}
+
+#cms-claims-banner .cms-error-card__dismiss {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .cms-error-card__list {
@@ -1981,6 +1998,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     );
   }
 
+  body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  }
+
   .publish-now-control[data-cms-view="collection-list"],
   .publish-now-control[data-cms-view="tab-bar"],
   .publish-now-control[data-cms-view="workflow"] {
@@ -2030,7 +2051,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px), (max-height: 500px) {
   .fulfillment-workspace {
     padding: 0;
   }
@@ -2102,26 +2123,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     justify-content: flex-start;
   }
 
-  .fulfillment-btn,
-  .fulfillment-btn--ghost,
-  .fulfillment-tab,
-  .fulfillment-chip,
-  .fulfillment-filter-input,
-  .fulfillment-workspace .btn-copy-email,
-  .fulfillment-workspace .btn-print-slip,
-  .fulfillment-workspace .inventory-step-btn,
-  .fulfillment-workspace .inventory-input,
-  .fulfillment-workspace .inventory-save-btn,
-  .fulfillment-workspace .fulfillment-inline-recovery-btn,
-  .fulfillment-workspace .order-hold-btn,
-  .fulfillment-workspace .order-hold-confirm-btn,
-  .fulfillment-workspace .order-hold-cancel-btn,
-  .fulfillment-workspace .btn-retry {
-    min-height: 44px;
-    min-width: 44px;
-    box-sizing: border-box;
-  }
-
   .fulfillment-workspace__actions .fulfillment-btn--ghost {
     padding: 6px 11px;
   }
@@ -2140,15 +2141,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .fulfillment-form button {
     flex: 0 0 auto;
     width: 100%;
-    min-height: 44px;
-    min-width: 44px;
-  }
-
-  .fulfillment-filter-input,
-  .fulfillment-workspace .fulfillment-form input,
-  .fulfillment-workspace .fulfillment-form select,
-  .fulfillment-workspace .inventory-input {
-    font-size: 16px;
   }
 
   .fulfillment-tabs {
@@ -2167,7 +2159,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-status-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 6px;
   }
@@ -2197,7 +2188,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     padding: 6px 12px;
   }
 
-  /* Responsive stacked Live Inventory cards below 600px */
+  /* Responsive stacked Live Inventory cards on narrow and short viewports */
   .fulfillment-workspace .inventory-table-wrap {
     overflow-x: visible;
     border: none;
@@ -2224,7 +2215,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }
@@ -2275,6 +2266,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .fulfillment-workspace .inventory-table tbody td.inventory-cell::before {
     content: attr(data-label);
+    content: attr(data-label) / "";
     display: block;
     font-size: 11px;
     font-weight: 700;
@@ -2310,6 +2302,88 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .inventory-save-btn {
     flex: 1 0 auto;
     padding: 6px 14px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse), (max-height: 500px) {
+  .fulfillment-btn,
+  .fulfillment-btn--ghost,
+  .fulfillment-tab,
+  .fulfillment-chip,
+  .fulfillment-filter-input,
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .fulfillment-form button,
+  .fulfillment-workspace .btn-copy-email,
+  .fulfillment-workspace .btn-print-slip,
+  .fulfillment-workspace .inventory-step-btn,
+  .fulfillment-workspace .inventory-input,
+  .fulfillment-workspace .inventory-save-btn,
+  .fulfillment-workspace .fulfillment-inline-recovery-btn,
+  .fulfillment-workspace .order-hold-btn,
+  .fulfillment-workspace .order-hold-confirm-btn,
+  .fulfillment-workspace .order-hold-cancel-btn,
+  .fulfillment-workspace .btn-retry {
+    min-height: 44px;
+    min-width: 44px;
+    box-sizing: border-box;
+  }
+
+  .fulfillment-filter-input,
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .inventory-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 500px) {
+  .fulfillment-workspace__panel {
+    overflow-y: auto;
+  }
+
+  .fulfillment-workspace__header {
+    flex-wrap: nowrap;
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .fulfillment-workspace__title-group {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .fulfillment-workspace__title-group h1 {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fulfillment-workspace__summary {
+    display: none;
+  }
+
+  .fulfillment-workspace__actions {
+    width: auto;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .fulfillment-tabs {
+    padding: 0 12px;
+  }
+
+  .fulfillment-filter-bar {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+
+  .fulfillment-workspace__body {
+    flex: 1 0 auto;
+    overflow-y: visible;
+    padding: 10px 12px 16px;
   }
 }
 

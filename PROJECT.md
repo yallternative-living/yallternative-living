@@ -234,9 +234,13 @@ selectors are excluded from both halves). Re-derive, never quote:
   `<meta name="description">`, `og:title` and `og:description` stay English.
 - **Search does not follow the UI language.** The index is English-only:
   under `es`, "dormir" and "pomada" both return 0 rows.
-- **Checkout strings are out of reach.** `workers/checkout.js` returns English
-  JSON error strings and hands Stripe English `display_name` and
-  `terms_of_service_acceptance` text, with no `locale` passed.
+- **Checkout UI follows the shopper's locale; Worker strings stay English.**
+  `assets/js/cart.js` sends `locale` in the checkout payload, and
+  `workers/checkout.js` validates `body.locale` against `CHECKOUT_LOCALES`,
+  maps `es` to `es-419` and `pt` to `pt-BR` via `STRIPE_LOCALES`, and appends
+  `locale` to the Stripe Checkout parameters so Stripe renders its payment page
+  in the shopper's language. Worker JSON error strings, `display_name`, and
+  `terms_of_service_acceptance` text stay English.
 - **CLS is not zero.** `/` measures 0.0036 and `/?lang=es` 0.0094 -- the
   injected selector adds ~0.006. Both are far below the 0.1 "good" threshold,
   but "0 CLS" was never true and is not claimed here.

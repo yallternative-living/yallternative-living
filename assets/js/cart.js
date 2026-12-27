@@ -24,7 +24,9 @@
     loyaltyPointsForCents,
     getProductMap: getCartProductMap,
     escapeHtml,
-    safeLinkUrl
+    safeLinkUrl,
+    pickupLabelFor,
+    deltaForLabel
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -283,22 +285,6 @@
      workers/checkout.js enforces (GIFT_CARD_MIN / GIFT_CARD_MAX). */
   var GIFT_CARD_MIN_DOLLARS = 10;
   var GIFT_CARD_MAX_DOLLARS = 500;
-
-  // Parse Snipcart-style custom-field options ("M[+0.00]|L[+2.00]") and return
-  // the price delta for a chosen label. Keeps the cart reading the exact same
-  // attribute the buttons already emit.
-  var deltaForLabel = (optionsStr, label) => {
-    if (!optionsStr || !label) return 0;
-    var parts = optionsStr.split("|");
-    for (var i = 0; i < parts.length; i++) {
-      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
-      if (m && m[1] === label) {
-        var val = parseFloat(m[3]) || 0;
-        return m[2] === "-" ? -val : val;
-      }
-    }
-    return 0;
-  };
 
   // cap: an optional per-product ceiling (from data-item-max-quantity, a
   // real stock count -- see main.js's addToCartHTML()), always additionally
@@ -735,7 +721,8 @@
     giftCardCodes,
     isGiftOrder,
     giftMessage,
-    discountCode
+    discountCode,
+    giftOptions
   ) => {
     var payload = {
       items: (items || []).map((it) => {
@@ -785,6 +772,9 @@
     if (isGiftOrder) {
       setDual("isGiftOrder", "is_gift_order", true);
       if (giftMessage) setDual("giftMessage", "gift_message", String(giftMessage).slice(0, 500));
+      var gOpts = giftOptions || {};
+      setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
+      if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
     }
     return payload;
   };
@@ -896,14 +886,16 @@
     );
   };
 
-  /* Alt-Points redemption is switched off end to end. The old redeem-points
-     endpoint is gone (it is deleted and mints nothing), so there is no
-     voucher to hand back and nothing left to call: the whole helper went with
-     it. All that survives is the redeemLoyaltyPoints stub on the public
-     surface, so a cached page or an old inline handler gets a clean rejection
-     instead of a TypeError. The wallet helpers below stay for the same
-     reason. */
-  var REDEEM_UNAVAILABLE = "Alt-Points redemption is not available yet.";
+  var ORDERS_SESSION_KEY = "yl_orders_session_token";
+  var getOrdersSessionToken = () => {
+    try {
+      return (
+        (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ORDERS_SESSION_KEY)) || ""
+      );
+    } catch {
+      return "";
+    }
+  };
 
   /* Generate a shareable link that encodes the current cart state. */
   var generateShareCartUrl = (items) => {
@@ -1048,6 +1040,9 @@
     var subCents = Math.round((Number(physSub) || 0) * 100);
     return subCents >= Math.round(threshold * 100) ? { name: name, threshold: threshold } : null;
   };
+
+  var giftWrapConfig = () =>
+    utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
 
   var calculateMilestoneStatus = (physSub, milestones, isPickup) => {
     var list = isArr(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
@@ -1204,15 +1199,16 @@
   var isFatalPromoReason = (r) => PROMO_FATAL_REASONS.includes(r);
 
   var PROMO_CHECK_TIMEOUT_MS = 15000;
-  var checkPromoCode = (code, items) => {
+  var checkPromoCode = (code, items, giftOpts) => {
     var clean = normalizePromoCode(code);
     if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
     var err = (msg, reason) => Object.assign(new Error(msg), { reason });
-    return postJson(
-      PROMO_PREVIEW_URL,
-      { code: clean, items: toCheckoutPayload(items).items },
-      PROMO_CHECK_TIMEOUT_MS
-    ).then(
+    var payload = { code: clean, items: toCheckoutPayload(items).items };
+    if (giftOpts && giftOpts.isGiftOrder && giftOpts.giftWrap) {
+      payload.isGiftOrder = true;
+      payload.giftWrap = true;
+    }
+    return postJson(PROMO_PREVIEW_URL, payload, PROMO_CHECK_TIMEOUT_MS).then(
       (r) => {
         if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
         if (!r.ok || !r.data || typeof r.data !== "object") {
@@ -1259,7 +1255,10 @@
       normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
       Boolean(ships && o.isGiftOrder),
       o.giftMessage,
-      normalized.id === GIFT_CARD_ID ? null : o.discountCode
+      normalized.id === GIFT_CARD_ID ? null : o.discountCode,
+      ships && o.isGiftOrder
+        ? { giftWrap: Boolean(o.giftWrap), hidePrices: o.hidePrices !== false }
+        : null
     );
     if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
@@ -1272,9 +1271,32 @@
     return payload;
   };
 
+  var makeCartLine = (item) => {
+    var line = {
+      id: item.id,
+      name: item.name || item.id,
+      price: Number(item.price) || 0,
+      image: item.image || "",
+      category: item.category || "",
+      variantName: item.variantName || "",
+      variantLabel: item.variantLabel || item.variant || "",
+      variantDelta: Number(item.variantDelta) || 0,
+      maxQty: item.maxQty || null,
+      qty: Number(item.qty) > 0 ? Number(item.qty) : 1
+    };
+    var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
+    if (addBundleChoices) line.bundleVariants = addBundleChoices;
+    if (isArr(item.boxProductIds) && item.boxProductIds.length) {
+      var boxIds = item.boxProductIds.map((pid) => (isStr(pid) ? pid.trim() : "")).filter(Boolean);
+      if (boxIds.length) line.boxProductIds = boxIds;
+    }
+    return line;
+  };
+
   // Expose the pure helpers to Node for testing without touching the DOM layer.
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      makeCartLine,
       sanitizeStoredItems,
       lineKey,
       bundleVariantKey,
@@ -1322,6 +1344,7 @@
       getShippingMilestones,
       calculateMilestoneStatus,
       freeGiftFor,
+      giftWrapConfig,
       pickupLabelFor,
       pickupOptionText,
       pickupDetailFor,
@@ -1367,6 +1390,8 @@
       upsellHold: null,
       isGiftOrder: false,
       giftMessage: "",
+      giftWrap: false,
+      hidePrices: true,
       isPickup: false,
       pickupMarket: "",
       optionsOpen: null,
@@ -1392,6 +1417,8 @@
   var PROMO_RECHECK_MS = 15 * 60 * 1000;
   var GIFT_ORDER_KEY = "yl_is_gift_order";
   var GIFT_MESSAGE_KEY = "yl_gift_message";
+  var GIFT_WRAP_KEY = "yl_gift_wrap";
+  var HIDE_PRICES_KEY = "yl_hide_prices";
   var PICKUP_KEY = "yl_cart_is_pickup";
   var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
 
@@ -1403,24 +1430,14 @@
     PROMO_STORAGE_KEY,
     GIFT_ORDER_KEY,
     GIFT_MESSAGE_KEY,
+    GIFT_WRAP_KEY,
+    HIDE_PRICES_KEY,
     PICKUP_KEY,
     PICKUP_MARKET_KEY
   ];
 
   /* Shown when there are no upcoming markets to choose from (see render()). */
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
-
-  function pickupLabelFor(evt) {
-    if (!evt) return "";
-    return (
-      (evt.name || "Pop-up Market") +
-      " — " +
-      (evt.dateLabel || "") +
-      " (" +
-      (evt.location || "Landrum, SC") +
-      ")"
-    );
-  }
 
   /* What the pick-up <select> SHOWS for a market. The option's value stays
      the canonical label above -- it is what state, the deep link in main.js
@@ -1730,6 +1747,8 @@
     state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
     state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
     state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
+    state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
+    state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
     state.isPickup = lsGet(PICKUP_KEY) === "true";
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     var upcoming = upcomingPickupEvents();
@@ -1773,6 +1792,8 @@
     lsPut(PROMO_STORAGE_KEY, state.appliedPromo ? JSON.stringify(state.appliedPromo) : "");
     lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
     lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
+    lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
+    lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
     lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
     lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
   };
@@ -2133,13 +2154,17 @@
         ? FLAT_SHIPPING
         : 0;
 
+    var gwCfg = giftWrapConfig();
+    var giftWrapCost =
+      physSub > 0 && state.isGiftOrder && state.giftWrap && gwCfg ? gwCfg.price : 0;
     var buyingGC = buyingGiftCard();
     var siteCfg = siteConf();
     var promoEnabled = siteCfg.enablePromoCodes !== false;
     var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
-    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
+    var goodsCents = Math.round(sub * 100) + Math.round(giftWrapCost * 100);
+    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, goodsCents / 100) : 0;
 
-    var remGoodsCents = Math.max(0, Math.round(sub * 100) - Math.round(promoDiscount * 100));
+    var remGoodsCents = Math.max(0, goodsCents - Math.round(promoDiscount * 100));
     var shipCents = Math.round(shippingCost * 100);
     var maxCoverableCents = remGoodsCents + shipCents;
     var gcDiscountCents = 0;
@@ -2162,6 +2187,7 @@
     return {
       subtotal: sub,
       physicalSubtotal: physSub,
+      giftWrapCost: giftWrapCost,
       shippingCost: shippingCost,
       gcDiscount: gcDiscount,
       gcShares: gcShares,
@@ -2735,44 +2761,70 @@
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
-    /* Alt-Points credit server-side on paid orders; show whole-dollar preview. */
+    /* Alt-Points credit server-side on paid orders; show whole-dollar preview
+       or the live vault/redemption panel when an orders session is active. */
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
+    var ordersSess = loyalty.enabled ? getOrdersSessionToken() : "";
     if (loyalty.enabled) {
-      var promoOff =
-        siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
-          ? promoDiscountFor(state.appliedPromo, sub)
-          : 0;
-      var gcGoodsOff = buyingGiftCard()
-        ? 0
-        : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
-      var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
-      var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
-      if (earnedPts > 0) {
-        var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
-        var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
-        loyaltyHTML =
-          '<div class="yl-cart-loyalty-card"' +
-          (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
-          '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
-          escapeHtml(
-            tr(
-              "tpl.cartLoyaltyEarn",
-              { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
-              loyalty.emoji + " This order earns __PTS__ " + ptsLabel
-            )
-          ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
-          '</span></div><div class="yl-cart-loyalty-summary"><span>' +
-          escapeHtml(
-            tr(
-              "tpl.cartLoyaltyRate",
-              { unit: loyalty.name },
-              "100 " + loyalty.name + " = $5 off code emailed automatically."
-            )
-          ) +
-          '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
-          escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
-          "</a></div></div>";
+      var lvCtx = ordersSess
+        ? {
+            sessionToken: ordersSess,
+            loyalty,
+            appliedPromo: state.appliedPromo,
+            promosAllowed: siteCfg.enablePromoCodes !== false && !buyingGiftCard(),
+            escapeHtml,
+            tr,
+            render,
+            applyPromoCode,
+            removePromo,
+            redeemLoyaltyPoints
+          }
+        : null;
+      if (lvCtx && root.YL_LOYALTY_DRAWER) {
+        loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
+      } else if (lvCtx) {
+        loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
+          (m) => m.ensureLoaded(lvCtx),
+          () => {}
+        );
+      }
+      if (!loyaltyHTML) {
+        var promoOff =
+          siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
+            ? promoDiscountFor(state.appliedPromo, sub)
+            : 0;
+        var gcGoodsOff = buyingGiftCard()
+          ? 0
+          : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
+        var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
+        var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
+        if (earnedPts > 0) {
+          var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+          var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          loyaltyHTML =
+            '<div class="yl-cart-loyalty-card"' +
+            (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
+            '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
+            escapeHtml(
+              tr(
+                "tpl.cartLoyaltyEarn",
+                { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+                loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+              )
+            ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
+            '</span></div><div class="yl-cart-loyalty-summary"><span>' +
+            escapeHtml(
+              tr(
+                "tpl.cartLoyaltyRate",
+                { unit: loyalty.name },
+                "100 " + loyalty.name + " = $5 off code emailed automatically."
+              )
+            ) +
+            '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
+            escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
+            "</a></div></div>";
+        }
       }
     }
 
@@ -2959,29 +3011,47 @@
        own message to its recipient.) The tick itself is kept in state, so
        adding something that ships brings it back as the shopper left it. */
     var giftOrderHTML = "";
+    var gwCfg = giftWrapConfig();
     if (enableGiftOrders && hasPhysical) {
+      var giftOpt = utils.renderGiftOptionRow;
       giftOrderHTML =
-        '<div class="yl-cart-giftorder-wrap">' +
+        '<div class="yl-cart-giftorder-wrap' +
+        (state.isGiftOrder ? " is-active" : "") +
+        '">' +
         '<label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
         '<input type="checkbox" id="yl-cart-giftorder-checkbox" name="gift_order"' +
         (state.isGiftOrder ? " checked" : "") +
-        ">" +
-        '<span class="yl-cart-giftorder-custom-check" aria-hidden="true"></span>' +
-        '<span class="yl-cart-giftorder-title">' +
+        '><span class="yl-cart-giftorder-title">' +
         cartSvg("gift", 14) +
-        " This order is a gift</span>" +
-        "</label>" +
+        " This order is a gift</span></label>" +
         '<div class="yl-cart-giftmessage-container"' +
         (state.isGiftOrder ? ' style="display: block;"' : ' style="display: none;"') +
         ">" +
-        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2" aria-label="Gift note message">' +
+        giftOpt(
+          "yl-cart-hideprices-checkbox",
+          "hide_prices",
+          state.hidePrices !== false,
+          "Hide prices on packing slip",
+          "Recipient receives a price-free gift slip, even without a note."
+        ) +
+        (gwCfg
+          ? giftOpt(
+              "yl-cart-giftwrap-checkbox",
+              "gift_wrap",
+              state.giftWrap,
+              escapeHtml(gwCfg.label),
+              gwCfg.description ? escapeHtml(gwCfg.description) : "",
+              "+" + money(gwCfg.price)
+            )
+          : "") +
+        '<label class="yl-gift-note-lbl" for="yl-cart-giftmessage-input">Gift note (optional)</label>' +
+        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2">' +
         escapeHtml(state.giftMessage || "") +
-        "</textarea>" +
-        "</div>" +
-        "</div>";
+        "</textarea></div></div>";
     }
 
     var totals = cartTotals();
+    var giftWrapCost = totals.giftWrapCost || 0;
     var shippingCost = totals.shippingCost;
     var gcShares = totals.gcShares || [];
     var buyingGC = totals.buyingGiftCard;
@@ -3089,6 +3159,11 @@
       '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
       money(sub) +
       "</strong></div>" +
+      (giftWrapCost > 0
+        ? '<div class="yl-cart-subtotal yl-cart-total-giftwrap"><span>Gift wrap</span><strong>' +
+          money(giftWrapCost) +
+          "</strong></div>"
+        : "") +
       '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>Shipping</span><strong>' +
       (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", "Free"))) +
       "</strong></div>" +
@@ -3340,21 +3415,36 @@
     bindGcRemove(footEl, GC_TOGGLE, false);
 
     bindPromoControls();
+    if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
 
-    var giftOrderCb = footQuery("#yl-cart-giftorder-checkbox");
+    var bindGiftCb = (id, fn) => {
+      var sel = "#yl-cart-" + id + "-checkbox";
+      var cb = footQuery(sel);
+      if (cb) {
+        cb.addEventListener("change", () => {
+          var msg = fn(cb.checked);
+          save();
+          render();
+          restoreFooterFocus(sel);
+          announce(msg);
+        });
+      }
+    };
+    bindGiftCb("giftorder", (on) => {
+      state.isGiftOrder = on;
+      if (!on) state.giftWrap = false;
+      state.optionsOpen = true;
+      return on ? "Gift order on." : "Gift order off.";
+    });
+    bindGiftCb("hideprices", (on) => {
+      state.hidePrices = on;
+      return on ? "Prices hidden." : "Prices shown.";
+    });
+    bindGiftCb("giftwrap", (on) => {
+      state.giftWrap = on;
+      return on ? "Gift wrap added." : "Gift wrap removed.";
+    });
     var giftMsgInput = footQuery("#yl-cart-giftmessage-input");
-    if (giftOrderCb) {
-      giftOrderCb.addEventListener("change", () => {
-        state.isGiftOrder = giftOrderCb.checked;
-        state.optionsOpen = true;
-        save();
-        render();
-        restoreFooterFocus("#yl-cart-giftorder-checkbox");
-        announce(
-          state.isGiftOrder ? "Gift order on. A gift note can be added below." : "Gift order off."
-        );
-      });
-    }
     if (giftMsgInput) {
       giftMsgInput.addEventListener("input", () => {
         state.giftMessage = giftMsgInput.value.slice(0, 500);
@@ -4126,6 +4216,11 @@
 
   var lastExpressCtx = null;
 
+  var giftPayloadOpts = () => ({
+    giftWrap: !!(state.giftWrap && giftWrapConfig()),
+    hidePrices: state.hidePrices !== false
+  });
+
   var buildCartCheckoutBody = (includePickup) => {
     var ships = state.items.some((it) => !shipsNothing(it));
     var body = toCheckoutPayload(
@@ -4136,7 +4231,8 @@
         : null,
       state.isGiftOrder && ships,
       state.giftMessage,
-      promoCodeToSend()
+      promoCodeToSend(),
+      state.isGiftOrder && ships ? giftPayloadOpts() : null
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
@@ -4183,6 +4279,8 @@
             : null,
           isGiftOrder: state.isGiftOrder,
           giftMessage: state.giftMessage,
+          hidePrices: state.hidePrices !== false,
+          giftWrap: false,
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),
@@ -4541,27 +4639,10 @@
 
   /* ---------------- Public add methods ---------------- */
 
-  var makeCartLine = (item) => {
-    return {
-      id: item.id,
-      name: item.name || item.id,
-      price: Number(item.price) || 0,
-      image: item.image || "",
-      category: item.category || "",
-      variantName: item.variantName || "",
-      variantLabel: item.variantLabel || item.variant || "",
-      variantDelta: Number(item.variantDelta) || 0,
-      maxQty: item.maxQty || null,
-      qty: Number(item.qty) > 0 ? Number(item.qty) : 1
-    };
-  };
-
   var addItem = (item) => {
     if (!item || !item.id || bundleAddBlocked(item)) return;
     ensureDrawer();
     var line = makeCartLine(item);
-    var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
-    if (addBundleChoices) line.bundleVariants = addBundleChoices;
     var askedQty = line.qty;
     applyOptionStock(line);
     var before = lineQty(line);
@@ -4578,7 +4659,7 @@
     ensureDrawer();
     var capped = [];
     itemsArray.forEach((item) => {
-      if (!item || !item.id) return;
+      if (!item || !item.id || bundleAddBlocked(item)) return;
       var line = makeCartLine(item);
       applyOptionStock(line);
       var asked = line.qty;
@@ -4656,7 +4737,7 @@
   };
 
   var promoCodeToSend = () => {
-    return siteConf().enablePromoCodes === false || !state.appliedPromo
+    return siteConf().enablePromoCodes === false || !state.appliedPromo || buyingGiftCard()
       ? null
       : state.appliedPromo.code;
   };
@@ -4770,7 +4851,15 @@
       pendingPromo("");
       render();
       restoreFooterFocus(".yl-cart-promo-input");
-      runPromo((pb, c) => pb.applyFromDrawer(code, c));
+      runPromo(
+        (pb, c) => pb.applyFromDrawer(code, c),
+        () => {
+          state.promoLoading = false;
+          state.promoError = promoCopy("unavailable");
+          render();
+          restoreFooterFocus(".yl-cart-promo-input");
+        }
+      );
     };
     bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
     var removeBtn = footQuery(".yl-cart-promo-remove");
@@ -4814,7 +4903,8 @@
     promoCartSig = cartSignature(state.items);
     save();
     render();
-    var off = money(promoDiscountFor(normalized, subtotal(state.items)));
+    var t = cartTotals();
+    var off = money(promoDiscountFor(normalized, t.subtotal + (t.giftWrapCost || 0)));
     announce(
       tr(
         "tpl.promoApplied",
@@ -4836,11 +4926,13 @@
   var promoCartSig = null;
   var promoRevalidateTimer = null;
   var cartSignature = (items) => {
-    return (items || [])
-      .map((it) =>
-        [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
-      )
-      .join("|");
+    return (
+      (items || [])
+        .map((it) =>
+          [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
+        )
+        .join("|") + (state.isGiftOrder && state.giftWrap ? "|gw" : "")
+    );
   };
   var schedulePromoRevalidate = () => {
     var sig = cartSignature(state.items);
@@ -4883,13 +4975,19 @@
     return true;
   };
 
-  /* Kept on the public surface so an old inline handler or a cached page
-     gets a rejected promise rather than a TypeError. It never touches the
-     network: redeem-points is deleted and mints nothing, and deducting the
-     wallet balance for a voucher that will never exist is worse than doing
-     nothing at all. */
-  function redeemLoyaltyPoints() {
-    return Promise.reject(new Error(REDEEM_UNAVAILABLE));
+  function redeemLoyaltyPoints(opts) {
+    var o = opts && typeof opts === "object" ? opts : {};
+    var tok = (isStr(o.sessionToken) && o.sessionToken.trim()) || getOrdersSessionToken();
+    var hasPts = isStr(o.email) && o.email.trim() && isStr(o.token) && o.token.trim();
+    if (!tok && !hasPts) {
+      return Promise.reject(
+        new Error(tr("cart.loyaltyAuthRequired", "Open your orders link to redeem Alt-Points."))
+      );
+    }
+    var ctx = { sessionToken: tok, tr, applyPromoCode };
+    var mod = root.YL_LOYALTY_DRAWER || (cjsReq ? cjsReq("./loyalty-drawer.js") : null);
+    if (mod && typeof mod.redeem === "function") return mod.redeem(o, ctx);
+    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(o, ctx));
   }
 
   var noticeBlockHTML = (withUndo) => {
@@ -5080,11 +5178,13 @@
     var urlPromo = "";
     if (root.location?.search) {
       var params = new URLSearchParams(root.location.search);
-      if (params.has("promo") || params.has("code")) {
+      if (params.has("promo") || params.has("code") || params.has("ref")) {
         if (siteCfg.enablePromoCodes !== false) {
-          urlPromo = normalizePromoCode(params.get("promo") || params.get("code") || "");
+          urlPromo = normalizePromoCode(
+            params.get("promo") || params.get("code") || params.get("ref") || ""
+          );
         }
-        stripQueryParams(params, ["promo", "code"]);
+        stripQueryParams(params, ["promo", "code", "ref"]);
       }
       var market = params.get("pickup_market") || params.get("pickup");
       /* Only a market that is actually on the calendar switches pickup on,
@@ -5269,7 +5369,16 @@
       pendingPromo,
       normalizePromoCode,
       normalizeAppliedPromo,
-      checkPromoCode,
+      checkPromoCode: (code, items, giftOpts) =>
+        checkPromoCode(
+          code,
+          items,
+          giftOpts !== undefined
+            ? giftOpts
+            : state.isGiftOrder && state.giftWrap && items === state.items && !shipsNothing(items)
+              ? { isGiftOrder: true, giftWrap: true }
+              : null
+        ),
       applyPromoCode,
       promoDiscountFor,
       promoReasonClass,
@@ -5286,7 +5395,7 @@
   var runPromo = (fn, fb) =>
     loadModule("promo-banner", "YL_PROMO_BANNER").then(
       (pb) => fn(pb, promoCtx()),
-      () => fb
+      () => (typeof fb === "function" ? fb() : fb)
     );
 
   var syncPromoBanner = () => {

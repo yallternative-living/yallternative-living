@@ -305,7 +305,7 @@ const {
     id: "cms-validation-banner",
     hidden: false,
     attributes: {},
-    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(mockBanner.attributes, k),
+    hasAttribute: (k) => Object.hasOwn(mockBanner.attributes, k),
     setAttribute: (k, v) => {
       mockBanner.attributes[k] = v;
     },
@@ -437,7 +437,7 @@ const {
     firstChild: null,
     textContent: "",
     attributes: {},
-    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(fakeBanner.attributes, k),
+    hasAttribute: (k) => Object.hasOwn(fakeBanner.attributes, k),
     setAttribute: (k, v) => {
       fakeBanner.attributes[k] = v;
     },
@@ -500,6 +500,515 @@ const {
 }
 
 console.log("✓ dismissPreSaveErrorDialog suppresses only pre-save validation error modals");
+
+// 2d. Test restoring focus when dismissing #cms-validation-banner (WCAG 2.2 SC 2.4.3)
+console.log("--- 2d. Testing validation banner focus restoration on dismiss ---");
+
+{
+  const { restoreValidationBannerFocus, clearPreSaveBannerOnEdit, syncVariantValidationBanner } =
+    cmsLabels;
+
+  assert.strictEqual(
+    typeof restoreValidationBannerFocus,
+    "function",
+    "admin/cms-labels.js must export restoreValidationBannerFocus"
+  );
+
+  function createMockDom() {
+    const body = { tagName: "BODY", isConnected: true, focus() {} };
+    const documentElement = { tagName: "HTML", isConnected: true, focus() {} };
+    const doc = {
+      body,
+      documentElement,
+      activeElement: body,
+      buttons: [],
+      fields: [],
+      headings: [],
+      publishBtn: null,
+      banner: null,
+      createElement(tag) {
+        const listeners = {};
+        const attributes = {};
+        const el = {
+          tagName: String(tag).toUpperCase(),
+          className: "",
+          textContent: "",
+          hidden: false,
+          disabled: false,
+          isConnected: true,
+          parentNode: null,
+          children: [],
+          attributes,
+          ownerDocument: doc,
+          get firstChild() {
+            return this.children[0] || null;
+          },
+          appendChild(child) {
+            child.parentNode = this;
+            this.children.push(child);
+            return child;
+          },
+          removeChild(child) {
+            const idx = this.children.indexOf(child);
+            if (idx !== -1) {
+              this.children.splice(idx, 1);
+              child.parentNode = null;
+            }
+            return child;
+          },
+          setAttribute(k, v) {
+            this.attributes[k] = String(v);
+          },
+          getAttribute(k) {
+            return Object.hasOwn(this.attributes, k) ? this.attributes[k] : null;
+          },
+          hasAttribute(k) {
+            return Object.hasOwn(this.attributes, k);
+          },
+          addEventListener(type, fn) {
+            if (!listeners[type]) listeners[type] = [];
+            listeners[type].push(fn);
+          },
+          click() {
+            const fns = listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          contains(target) {
+            if (target === this) return true;
+            for (const child of this.children) {
+              if (
+                child === target ||
+                (typeof child.contains === "function" && child.contains(target))
+              ) {
+                return true;
+              }
+            }
+            return false;
+          },
+          closest() {
+            return null;
+          },
+          focus() {
+            this.focusCount = (this.focusCount || 0) + 1;
+            doc.activeElement = this;
+          },
+          scrollIntoView() {}
+        };
+        return el;
+      },
+      getElementById(id) {
+        if (id === "cms-validation-banner") return doc.banner;
+        if (id === "publish-now-btn") return doc.publishBtn;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#cms-validation-banner") return doc.banner;
+        if (sel === "#publish-now-btn") return doc.publishBtn;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "button") return doc.buttons;
+        if (sel.includes("input")) return doc.fields;
+        if (sel === "h1, h2") return doc.headings;
+        return [];
+      }
+    };
+
+    const banner = doc.createElement("div");
+    banner.id = "cms-validation-banner";
+    banner.hidden = true;
+    banner.classList = {
+      classes: new Set(),
+      add(c) {
+        this.classes.add(c);
+      },
+      remove(c) {
+        this.classes.delete(c);
+      },
+      contains(c) {
+        return this.classes.has(c);
+      }
+    };
+    doc.banner = banner;
+
+    function findDismissButton() {
+      const stack = [...banner.children];
+      while (stack.length) {
+        const node = stack.shift();
+        if (node.className === "cms-error-card__dismiss") return node;
+        if (node.children && node.children.length) stack.push(...node.children);
+      }
+      return null;
+    }
+
+    return { doc, banner, findDismissButton };
+  }
+
+  function makeControl(doc, overrides) {
+    const el = doc.createElement((overrides && overrides.tagName) || "button");
+    Object.assign(el, overrides || {});
+    if (overrides && overrides.attributes) {
+      for (const [k, v] of Object.entries(overrides.attributes)) {
+        el.setAttribute(k, v);
+      }
+    }
+    return el;
+  }
+
+  // 1) Restores saved activeElement when dismissing a blocked-save error banner
+  {
+    const { doc, banner, findDismissButton } = createMockDom();
+    const titleInput = makeControl(doc, { tagName: "INPUT", type: "text", id: "product-name" });
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    doc.buttons = [saveBtn];
+    doc.fields = [titleInput];
+    doc.activeElement = titleInput;
+
+    let threw = false;
+    try {
+      handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            data: {
+              id: "bad-salve",
+              name: "Bad Salve",
+              price: null,
+              category: "salves",
+              ingredients: []
+            }
+          }
+        },
+        { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+      );
+    } catch {
+      threw = true;
+    }
+    assert.strictEqual(threw, true, "Blocked preSave validation must throw");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      titleInput,
+      "Blocked preSave validation must capture prior activeElement in preSaveBannerState.returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      banner,
+      "Blocked preSave validation must move focus to #cms-validation-banner"
+    );
+
+    // Repeated blocked save while focus is inside #cms-validation-banner preserves returnFocusEl
+    const firstDismissBtn = findDismissButton();
+    assert(firstDismissBtn, "Dismissible error banner must render .cms-error-card__dismiss");
+    doc.activeElement = firstDismissBtn;
+    try {
+      handlePreSaveValidate(
+        {
+          entry: {
+            collection: "products",
+            data: {
+              id: "bad-salve",
+              name: "Bad Salve",
+              price: null,
+              category: "salves",
+              ingredients: []
+            }
+          }
+        },
+        { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+      );
+    } catch {
+      // Expected throw
+    }
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      titleInput,
+      "Repeated blocked save while focus is inside banner must preserve original returnFocusEl"
+    );
+
+    const dismissBtn = findDismissButton();
+    assert(dismissBtn, "Dismiss button must exist after repeated blocked save");
+    doc.activeElement = dismissBtn;
+    preSaveBannerState.pendingBannerFocus = true;
+    dismissBtn.click();
+
+    assert.strictEqual(banner.hidden, true, "Dismissing banner must hide #cms-validation-banner");
+    assert.strictEqual(preSaveBannerState.active, false, "Dismissing banner must clear active");
+    assert.strictEqual(
+      preSaveBannerState.suppressErrorDialog,
+      false,
+      "Dismissing banner must clear suppressErrorDialog"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Dismissing banner must clear pendingBannerFocus"
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Dismissing banner must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      titleInput,
+      "Dismissing banner must restore focus to the saved activeElement"
+    );
+  }
+
+  // 2) Ignores body, documentElement, banner descendants, and open dialogs when capturing activeElement
+  {
+    const { doc, banner } = createMockDom();
+    const openDialogBtn = makeControl(doc, {
+      tagName: "BUTTON",
+      closest(sel) {
+        if (sel.includes("dialog")) {
+          return { tagName: "DIALOG", open: true, hasAttribute: () => true };
+        }
+        return null;
+      }
+    });
+    for (const ignoredEl of [doc.body, doc.documentElement, banner, openDialogBtn]) {
+      preSaveBannerState.returnFocusEl = null;
+      doc.activeElement = ignoredEl;
+      try {
+        handlePreSaveValidate(
+          {
+            entry: {
+              collection: "products",
+              data: {
+                id: "bad-salve",
+                name: "Bad Salve",
+                price: null,
+                category: "salves",
+                ingredients: []
+              }
+            }
+          },
+          { banner, hash: "#/collections/products/entries/bad-salve", context: {} }
+        );
+      } catch {
+        // Expected throw
+      }
+      assert.strictEqual(
+        preSaveBannerState.returnFocusEl,
+        null,
+        "Ignored activeElement targets must not be captured as returnFocusEl"
+      );
+    }
+    preSaveBannerState.active = false;
+    preSaveBannerState.suppressErrorDialog = false;
+  }
+
+  // 3) Detached or disabled trigger falls back: Save button -> #publish-now-btn -> editor field -> heading
+  {
+    const { doc, banner } = createMockDom();
+    const detachedTrigger = makeControl(doc, { tagName: "BUTTON", isConnected: false });
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    const publishBtn = makeControl(doc, { tagName: "BUTTON", id: "publish-now-btn" });
+    const hiddenInput = makeControl(doc, { tagName: "INPUT", type: "hidden" });
+    const disabledInput = makeControl(doc, { tagName: "INPUT", type: "text", disabled: true });
+    const overlayInput = makeControl(doc, {
+      tagName: "INPUT",
+      type: "text",
+      closest(sel) {
+        return sel.includes("#cms-overlay-dock") ? { id: "cms-overlay-dock" } : null;
+      }
+    });
+    const editorInput = makeControl(doc, { tagName: "INPUT", type: "text", id: "price-field" });
+    const editorHeading = makeControl(doc, { tagName: "H1", textContent: "Edit Product" });
+
+    doc.buttons = [saveBtn];
+    doc.publishBtn = publishBtn;
+    doc.fields = [hiddenInput, disabledInput, overlayInput, editorInput];
+    doc.headings = [editorHeading];
+
+    // Detached trigger -> falls back to enabled Save button
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      saveBtn,
+      "Detached trigger must fall back to findEditorSaveButton"
+    );
+    assert.strictEqual(doc.activeElement, saveBtn, "Focus must move to Save button");
+
+    // Disabled Save button -> falls back to enabled & visible #publish-now-btn
+    saveBtn.disabled = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      publishBtn,
+      "Disabled Save button must fall back to visible, enabled #publish-now-btn"
+    );
+    assert.strictEqual(doc.activeElement, publishBtn, "Focus must move to #publish-now-btn");
+
+    // Hidden #publish-now-btn -> falls back to first enabled editor field
+    publishBtn.hidden = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      editorInput,
+      "Hidden #publish-now-btn must fall back to first enabled editor field"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      editorInput,
+      "Focus must move to first enabled editor field"
+    );
+
+    // Disabled editor field -> falls back to visible heading with tabindex="-1"
+    editorInput.disabled = true;
+    assert.strictEqual(
+      restoreValidationBannerFocus(banner, detachedTrigger),
+      editorHeading,
+      "When no fields are enabled, must fall back to visible editor heading"
+    );
+    assert.strictEqual(
+      editorHeading.getAttribute("tabindex"),
+      "-1",
+      "Heading fallback must receive tabindex=-1 before focus"
+    );
+    assert.strictEqual(doc.activeElement, editorHeading, "Focus must move to editor heading");
+  }
+
+  // 4) Warning-only banner dismissal restores focus to fallback when Save becomes disabled
+  {
+    const { doc, banner, findDismissButton } = createMockDom();
+    const saveBtn = makeControl(doc, { tagName: "BUTTON", textContent: "Save" });
+    const publishBtn = makeControl(doc, { tagName: "BUTTON", id: "publish-now-btn" });
+    doc.buttons = [saveBtn];
+    doc.publishBtn = publishBtn;
+    doc.activeElement = saveBtn;
+
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          data: {
+            id: "warn-salve",
+            name: "Warn Salve",
+            price: 16,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"],
+            rating: { value: 4.9, count: 3 }
+          }
+        }
+      },
+      {
+        banner,
+        hash: "#/collections/products/entries/warn-salve",
+        context: { liveDataUnavailable: true }
+      }
+    );
+
+    assert.strictEqual(
+      banner.hidden,
+      false,
+      "Warning-only save must display the validation banner"
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      saveBtn,
+      "Warning-only save must capture the triggering Save button"
+    );
+
+    // Sveltia disables Save after a warning-only save succeeds
+    saveBtn.disabled = true;
+    const dismissBtn = findDismissButton();
+    assert(dismissBtn, "Warning-only banner must render .cms-error-card__dismiss");
+    doc.activeElement = dismissBtn;
+    dismissBtn.click();
+
+    assert.strictEqual(banner.hidden, true, "Dismissing warning banner must hide it");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Dismissing warning banner must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      doc.activeElement,
+      publishBtn,
+      "Dismissing warning banner when Save is disabled must fall back to #publish-now-btn"
+    );
+  }
+
+  // 5) State cleanup on valid save, user edit, and route change
+  {
+    const { doc, banner } = createMockDom();
+    const trigger = makeControl(doc, { tagName: "INPUT", type: "text" });
+    doc.activeElement = trigger;
+
+    // Valid save clears returnFocusEl
+    preSaveBannerState.active = true;
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    handlePreSaveValidate(
+      {
+        entry: {
+          collection: "products",
+          data: {
+            id: "clean-salve",
+            name: "Clean Salve",
+            price: 16,
+            category: "salves",
+            ingredients: ["Olive oil", "Beeswax"]
+          }
+        }
+      },
+      { banner, hash: "#/collections/products/entries/clean-salve", context: {} }
+    );
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Valid save must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Valid save must clear pendingBannerFocus"
+    );
+
+    // User edit clears returnFocusEl
+    preSaveBannerState.active = true;
+    preSaveBannerState.suppressErrorDialog = true;
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    clearPreSaveBannerOnEdit();
+    assert.strictEqual(preSaveBannerState.active, false, "User edit must clear active");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "User edit must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "User edit must clear pendingBannerFocus"
+    );
+
+    // Route change clears returnFocusEl (while same route preserves it)
+    preSaveBannerState.active = true;
+    preSaveBannerState.route = "#/collections/products/entries/clean-salve";
+    preSaveBannerState.pendingBannerFocus = true;
+    preSaveBannerState.returnFocusEl = trigger;
+    syncVariantValidationBanner(doc, "#/collections/products/entries/clean-salve");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      trigger,
+      "Same-route sync must preserve returnFocusEl while pre-save banner is active"
+    );
+    syncVariantValidationBanner(doc, "#/collections/products");
+    assert.strictEqual(preSaveBannerState.active, false, "Route change must clear active");
+    assert.strictEqual(
+      preSaveBannerState.returnFocusEl,
+      null,
+      "Route change must clear returnFocusEl"
+    );
+    assert.strictEqual(
+      preSaveBannerState.pendingBannerFocus,
+      false,
+      "Route change must clear pendingBannerFocus"
+    );
+  }
+}
+
+console.log("✓ Validation banner dismiss focus restoration & state cleanup verified");
 
 // 3. Test admin/config.yml invariants
 console.log("--- 3. Testing admin/config.yml invariants ---");
@@ -1946,7 +2455,7 @@ for (const tabBarHash of [
   const saveBtn = {
     id: "",
     textContent: "Save",
-    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs1, k) ? attrs1[k] : null),
+    getAttribute: (k) => (Object.hasOwn(attrs1, k) ? attrs1[k] : null),
     setAttribute: (k, v) => {
       attrs1[k] = String(v);
     }
@@ -1955,7 +2464,7 @@ for (const tabBarHash of [
   const customBtn = {
     id: "",
     textContent: "Save",
-    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs2, k) ? attrs2[k] : null),
+    getAttribute: (k) => (Object.hasOwn(attrs2, k) ? attrs2[k] : null),
     setAttribute: (k, v) => {
       attrs2[k] = String(v);
     }
@@ -4061,7 +4570,7 @@ assert(
         attrs[k] = String(v);
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       removeAttribute(k) {
         delete attrs[k];
@@ -4083,7 +4592,7 @@ assert(
       navigator: { webdriver: false },
       __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
       localStorage: {
-        getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+        getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
         setItem: (k, v) => {
           store[k] = String(v);
         },
@@ -4821,7 +5330,7 @@ assert(
       global.document = undefined;
       const liveData = makeLivePayloads(40);
       global.fetch = async (url) => {
-        if (Object.prototype.hasOwnProperty.call(liveData, url)) {
+        if (Object.hasOwn(liveData, url)) {
           return { ok: true, status: 200, json: async () => liveData[url] };
         }
         return { ok: false, status: 404, json: async () => null };
@@ -5077,7 +5586,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) => (Object.prototype.hasOwnProperty.call(ghStore, k) ? ghStore[k] : null),
+          getItem: (k) => (Object.hasOwn(ghStore, k) ? ghStore[k] : null),
           setItem: (k, v) => {
             ghStore[k] = String(v);
           },
@@ -5386,8 +5895,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) =>
-            Object.prototype.hasOwnProperty.call(draftGhStore, k) ? draftGhStore[k] : null,
+          getItem: (k) => (Object.hasOwn(draftGhStore, k) ? draftGhStore[k] : null),
           setItem: (k, v) => {
             draftGhStore[k] = String(v);
           },
@@ -5831,8 +6339,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) =>
-            Object.prototype.hasOwnProperty.call(bridgeGhStore, k) ? bridgeGhStore[k] : null,
+          getItem: (k) => (Object.hasOwn(bridgeGhStore, k) ? bridgeGhStore[k] : null),
           setItem: (k, v) => {
             bridgeGhStore[k] = String(v);
           },
@@ -6568,9 +7075,9 @@ assert(
     console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
   }
 
-  // 12. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
+  // 12. Expanded live DOM claims banner: 70-rule parity, multi-collection scanning,
   //     field label reporting, non-copy filtering, and debouncing
-  console.log("--- 12. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
+  console.log("--- 12. Testing expanded live CMS claims banner & 70-rule copy-claims parity ---");
   {
     const browserClaimsRules = require("../admin/copy-claims-rules.js");
     const nodeClaimsRules = require("./lib/copy-claims-rules.js");
@@ -6583,7 +7090,7 @@ assert(
       CLAIMS_SCAN_DEBOUNCE_MS
     } = cmsLabels;
 
-    // 11a. Single-source 68-rule parity & browser bundle guardrails
+    // 11a. Single-source 70-rule parity & browser bundle guardrails
     assert.strictEqual(
       browserClaimsRules.CLAIM_TABLE,
       nodeClaimsRules.CLAIM_TABLE,
@@ -6591,7 +7098,7 @@ assert(
     );
     const flatBrowser = browserClaimsRules.flattenTerms(browserClaimsRules.CLAIM_TABLE);
     const flatNode = nodeClaimsRules.flattenTerms(nodeClaimsRules.CLAIM_TABLE);
-    assert.strictEqual(flatBrowser.length, 68, "Shared CLAIM_TABLE must contain all 68 rules");
+    assert.strictEqual(flatBrowser.length, 70, "Shared CLAIM_TABLE must contain all 70 rules");
     assert.strictEqual(
       flatBrowser.length,
       flatNode.length,
@@ -6605,6 +7112,11 @@ assert(
     assert(
       flatBrowser.some((r) => r.term === "bites" && r.category === "pesticide"),
       "Shared CLAIM_TABLE must include 'bites' under pesticide"
+    );
+    assert(
+      flatBrowser.some((r) => r.term === "prescription" && r.category === "drug") &&
+        flatBrowser.some((r) => r.term === "prescriptions" && r.category === "drug"),
+      "Shared CLAIM_TABLE must include 'prescription' and 'prescriptions' under drug"
     );
     assert.deepStrictEqual(
       flatBrowser.map((r) => r.term).sort(),
@@ -6633,7 +7145,25 @@ assert(
       "admin/index.html must load copy-claims-rules.js before cms-labels.js"
     );
 
-    // 11b. All 8 regex patterns, 'bites', and alert-fatigue bare-word exclusions
+    // 11b. All 8 regex patterns, 'bites', 'prescription', and alert-fatigue bare-word exclusions
+    assert(
+      browserClaimsRules
+        .findLiveClaimMatches("Take our quiz for your custom apothecary prescription.")
+        .includes("prescription"),
+      "findLiveClaimMatches must flag 'prescription'"
+    );
+    assert(
+      browserClaimsRules
+        .findLiveClaimMatches("No prescriptions required for our daily balms.")
+        .includes("prescriptions"),
+      "findLiveClaimMatches must flag plural 'prescriptions'"
+    );
+    assert(
+      findClaimTermsInText("Non-prescription botanical balm for daily comfort").includes(
+        "prescription"
+      ),
+      "Live claims matcher must catch hyphenated 'Non-prescription'"
+    );
     assert(
       findClaimTermsInText("Keeps mosquitoes and bites away on the porch").includes("bites"),
       "Live claims matcher must catch 'bites'"
@@ -7059,15 +7589,233 @@ assert(
     assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
     assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
 
-    // 11g. Help page reflects expanded behavior and collapsed sections note
+    // 11g. Live claims banner flags "prescription" while editing FAQ/copy fields
+    const faqPrescriptionControl = {
+      tagName: "TEXTAREA",
+      type: "textarea",
+      value: "No prescription is needed for any of our handmade salves.",
+      disabled: false,
+      readOnly: false,
+      getAttribute(name) {
+        return name === "aria-label" ? "FAQ Answer" : null;
+      },
+      closest() {
+        return null;
+      }
+    };
+    const faqPrescriptionMsg = inspectEditorClaimInputs(
+      {
+        querySelectorAll() {
+          return [faqPrescriptionControl];
+        }
+      },
+      "#/collections/storeConfig/entries/catalog-config"
+    );
+    assert(
+      faqPrescriptionMsg.includes('"prescription"') && faqPrescriptionMsg.includes("FAQ Answer"),
+      "Live claims banner must flag 'prescription' with field label while editing"
+    );
+
+    // 11h. Claims banner dismiss button, hide/re-show state, and route reset
+    {
+      function makeMockEl(tagName) {
+        const el = {
+          tagName: String(tagName || "div").toUpperCase(),
+          className: "",
+          type: "",
+          _textContent: "",
+          hidden: false,
+          attributes: {},
+          listeners: {},
+          childNodes: [],
+          get textContent() {
+            if (this.childNodes.length) {
+              return this.childNodes.map((c) => c.textContent).join("");
+            }
+            return this._textContent;
+          },
+          set textContent(val) {
+            this._textContent = String(val == null ? "" : val);
+            this.childNodes = [];
+          },
+          setAttribute(name, value) {
+            this.attributes[name] = String(value);
+          },
+          getAttribute(name) {
+            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+          },
+          addEventListener(type, fn) {
+            if (!this.listeners[type]) this.listeners[type] = [];
+            this.listeners[type].push(fn);
+          },
+          click() {
+            const fns = this.listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          appendChild(child) {
+            this.childNodes.push(child);
+            return child;
+          }
+        };
+        return el;
+      }
+
+      const domBanner = makeMockEl("div");
+      domBanner.hidden = true;
+      let activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin fast."
+        })
+      ];
+      const domDoc = {
+        createElement(tag) {
+          return makeMockEl(tag);
+        },
+        querySelectorAll() {
+          return activeControls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? domBanner : null;
+        }
+      };
+
+      const routeA = "#/collections/products/entries/woodland-salve";
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(domBanner.hidden, false, "DOM claims banner must show when claim matched");
+      assert.strictEqual(domBanner.childNodes.length, 1, "DOM claims banner must render a header");
+      const header = domBanner.childNodes[0];
+      assert.strictEqual(header.className, "cms-error-card__header");
+      const textNode = header.childNodes[0];
+      const dismissBtn = header.childNodes[1];
+      assert(
+        textNode && textNode.textContent.includes('"Soothes inflamed"'),
+        "Claims banner header must include warning text"
+      );
+      assert(dismissBtn && dismissBtn.tagName === "BUTTON", "Claims banner must render a button");
+      assert.strictEqual(dismissBtn.type, "button", "Dismiss control must be type=button");
+      assert.strictEqual(
+        dismissBtn.className,
+        "cms-error-card__dismiss",
+        "Dismiss control must use .cms-error-card__dismiss"
+      );
+      assert.strictEqual(
+        dismissBtn.getAttribute("aria-label"),
+        "Dismiss claims heads-up",
+        "Dismiss button must have accessible aria-label"
+      );
+
+      // Clicking Dismiss hides the banner and keeps it hidden on repeated scans of the same claim
+      dismissBtn.click();
+      assert.strictEqual(domBanner.hidden, true, "Clicking Dismiss must hide #cms-claims-banner");
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        true,
+        "Repeated scan with same claim on same route must keep banner dismissed"
+      );
+
+      // A new or changed claim re-shows the banner
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin and keeps mosquitoes away."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "New or changed claim text must re-show #cms-claims-banner"
+      );
+
+      // Dismiss again, then clear all claims -> re-entering same claim must show banner
+      domBanner.childNodes[0].childNodes[1].click();
+      assert.strictEqual(domBanner.hidden, true, "Second dismissal must hide banner");
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Warm pine and beeswax scent."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(domBanner.hidden, true, "Resolving claims must keep banner hidden");
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin and keeps mosquitoes away."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "Re-introducing a claim after resolving all claims must re-show banner"
+      );
+
+      // Dismiss, leave route, and re-enter with the same claim -> must show banner again
+      domBanner.childNodes[0].childNodes[1].click();
+      assert.strictEqual(domBanner.hidden, true, "Dismissal before route exit must hide banner");
+      syncClaimsWarningBanner(domDoc, "#/collections/products");
+      assert.strictEqual(domBanner.hidden, true, "Non-editor route must hide banner");
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "Re-entering editor route after leaving must reset dismissal and show banner"
+      );
+
+      // Clean up module state
+      syncClaimsWarningBanner(domDoc, "#/collections/products");
+    }
+
+    // 11h. Editor bottom scroll padding & claims dismiss CSS invariants
+    assert(
+      adminCss.includes(
+        'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
+      ) &&
+        adminCss.includes(
+          "padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+        ) &&
+        mobileMediaMatch[1].includes(
+          'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
+        ) &&
+        mobileMediaMatch[1].includes(
+          "padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+        ),
+      "admin/admin.css must reserve 64px desktop and 76px mobile bottom scroll padding on .app-shell .content in editor view"
+    );
+    assert(
+      /#cms-claims-banner\s+\.cms-error-card__dismiss\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s.test(
+        adminCss
+      ),
+      "admin/admin.css must size #cms-claims-banner .cms-error-card__dismiss to at least 44x44px"
+    );
+
+    // 11i. Help page reflects expanded behavior, collapsed sections note, bottom-right position, and dismissal
     const helpPlain = screenText(helpHtml);
     assert(
       helpPlain.includes("any open field across the editor") &&
         helpPlain.includes("collapsed sections are checked once opened"),
       "admin/help.html must document the expanded live banner and collapsed sections behavior"
     );
+    assert(
+      helpPlain.includes("bottom-right corner") &&
+        helpPlain.includes("dismiss it while drafting") &&
+        !helpPlain.includes("banner appears at the top") &&
+        !helpPlain.includes("banner at the top of the editor"),
+      "admin/help.html must state that claims and pre-save banners appear in the bottom-right corner and that the live claims banner can be dismissed"
+    );
 
-    console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
+    console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
   }
 
   console.log("==================================================");

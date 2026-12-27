@@ -14,18 +14,54 @@
 
   var SVG_NS = "http://www.w3.org/2000/svg";
 
-  function defaultSafeLinkUrl(value) {
+  function safeHttpUrl(value, base) {
     if (typeof value !== "string" || !value) return "";
     try {
-      var base =
-        typeof window !== "undefined" && window.location && window.location.href
+      var originBase =
+        base ||
+        (typeof window !== "undefined" && window.location && window.location.href
           ? window.location.href
-          : "https://yallternativeliving.com/orders.html";
-      var url = new URL(value, base);
+          : "https://yallternativeliving.com/orders.html");
+      var url = new URL(value, originBase);
       return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
     } catch (e) {
       void e;
       return "";
+    }
+  }
+
+  function formatOrderAmount(cents, currency) {
+    var value = Number(cents);
+    if (!isFinite(value)) return "";
+    var code = String(currency || "usd").toUpperCase();
+    if (code === "USD") {
+      var whole = Math.round(value);
+      return whole % 100 === 0 ? "$" + whole / 100 : "$" + (whole / 100).toFixed(2);
+    }
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(
+        value / 100
+      );
+    } catch (e) {
+      void e;
+      return code + " " + (value / 100).toFixed(2);
+    }
+  }
+
+  function formatOrderPlacedAt(seconds, locale) {
+    var n = Number(seconds);
+    if (!isFinite(n) || n <= 0) return "";
+    var date = new Date(n * 1000);
+    if (isNaN(date.getTime())) return "";
+    try {
+      return date.toLocaleDateString(locale || undefined, {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      });
+    } catch (e) {
+      void e;
+      return date.toISOString().slice(0, 10);
     }
   }
 
@@ -55,7 +91,7 @@
    * @returns {?{url: string, carrier: string, trackingNumber: string}}
    */
   function parseTrackingInfo(rawUrl, safeLinkUrlFn) {
-    var safe = (typeof safeLinkUrlFn === "function" ? safeLinkUrlFn : defaultSafeLinkUrl)(
+    var safe = (typeof safeLinkUrlFn === "function" ? safeLinkUrlFn : safeHttpUrl)(
       String(rawUrl || "")
     );
     if (!safe) return null;
@@ -167,7 +203,7 @@
     var s = String(raw || "")
       .trim()
       .toLowerCase();
-    if (s === "pickup" || s === "digital" || s === "ship") return s;
+    if (s === "pickup" || s === "digital" || s === "ship" || s === "workshop") return s;
     return "ship";
   }
 
@@ -283,7 +319,30 @@
     var steps;
     var activeIdx;
 
-    if (delivery === "digital") {
+    if (delivery === "workshop") {
+      var attended = isShippedOrDone;
+      activeIdx = 1;
+      steps = [
+        {
+          id: "placed",
+          state: "complete",
+          icon: "check",
+          labelKey: "orders.step.placed",
+          labelEn: "Order Placed",
+          subKey: placedShort ? null : "orders.step.placedSub",
+          subEn: placedShort || "Payment confirmed"
+        },
+        {
+          id: "workshop",
+          state: attended ? "complete" : "current",
+          icon: attended ? "check" : "pickup",
+          labelKey: attended ? "orders.step.attended" : "orders.step.seatReserved",
+          labelEn: attended ? "Attended" : "Seat Reserved",
+          subKey: attended ? "orders.step.complete" : "orders.step.seeYouWorkshop",
+          subEn: attended ? "Complete" : "See you at the workshop"
+        }
+      ];
+    } else if (delivery === "digital") {
       var digitalDone = isShippedOrDone;
       activeIdx = digitalDone ? 1 : 1;
       steps = [
@@ -765,6 +824,9 @@
   }
 
   var api = {
+    safeHttpUrl: safeHttpUrl,
+    formatOrderAmount: formatOrderAmount,
+    formatOrderPlacedAt: formatOrderPlacedAt,
     parseTrackingInfo: parseTrackingInfo,
     formatDate: formatDate,
     buildFulfillmentModel: buildFulfillmentModel,

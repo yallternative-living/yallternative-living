@@ -486,8 +486,8 @@ async function runMilestone1AdversarialSuite() {
   // 2.3: Prototype Pollution Injection Attacks
   runTest("2.3.1: parseSharedCartParam is impervious to Prototype Pollution attacks", () => {
     // Ensure clean prototype baseline
-    assert.strictEqual(Object.prototype.hasOwnProperty.call(Object.prototype, "polluted"), false);
-    assert.strictEqual(Object.prototype.hasOwnProperty.call(Object.prototype, "isAdmin"), false);
+    assert.strictEqual(Object.hasOwn(Object.prototype, "polluted"), false);
+    assert.strictEqual(Object.hasOwn(Object.prototype, "isAdmin"), false);
 
     const pollutionPayloads = [
       "__proto__:1:polluted",
@@ -510,12 +510,12 @@ async function runMilestone1AdversarialSuite() {
 
     // Verify Object.prototype was NOT polluted
     assert.strictEqual(
-      Object.prototype.hasOwnProperty.call(Object.prototype, "polluted"),
+      Object.hasOwn(Object.prototype, "polluted"),
       false,
       "Object.prototype.polluted must not exist"
     );
     assert.strictEqual(
-      Object.prototype.hasOwnProperty.call(Object.prototype, "isAdmin"),
+      Object.hasOwn(Object.prototype, "isAdmin"),
       false,
       "Object.prototype.isAdmin must not exist"
     );

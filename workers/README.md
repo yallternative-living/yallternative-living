@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **36 active backend endpoints** (`/checkout` plus the 35 entries in `ROUTES`
+all **38 active backend endpoints** (`/checkout` plus the 37 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -24,6 +24,7 @@ live behind the same router:
 | `POST /api/square-webhook`            | Square POS events (`payment.updated`, `order.updated`, `refund.updated`): syncs market sales and full refunds with the D1 inventory ledger |
 | `POST /api/order-status`              | `{sessionId, email}` -> a real order, rate-limited 5/min per IP                     |
 | `POST /api/order-summary`             | `{sessionId}` -> the settled totals for the thank-you page                          |
+| `POST /api/referral`                  | `{sessionId}` -> creates/returns the buyer's stable Give-$5/Get-$5 referral link and friend Stripe Promotion Code (rate-limited; never exposes buyer email) |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
 | `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
@@ -37,13 +38,14 @@ live behind the same router:
 | `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code (never in response); `{token}` -> verifies signed inbox claim token and returns `{code}` for `welcome.html` |
 | `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
-| `POST /api/loyalty-balance`           | `{email, token}` -> Alt-Points balance; the signed token is REQUIRED                |
+| `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
+| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
-| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
+| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
@@ -69,15 +71,18 @@ inventory and per-module storage contracts).
 [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
 the way it does and what it costs on the free plan.
 
-**`netlify/functions/` no longer exists.** Its four handlers moved here, because
+**`netlify/functions/` no longer exists.** Its handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
 Function cannot reach, and because audit H-23 found the Netlify free plan pauses
-_every_ project at its monthly credit cap, the Stripe webhook included. The
-four old URLs answer `410 Gone` at the edge (see the rules in
-`scripts/build-security-headers.js`). `redeem-points` was not ported at all:
-audit C-1 found it minted real, cash-like store credit for anyone who could POST
-to it, and there is no server-side points ledger for a rebuilt version to spend
-from.
+_every_ project at its monthly credit cap, the Stripe webhook included. Netlify
+reserves the `/.netlify/functions/` path prefix and rejects redirect rules on
+it, so `scripts/build-security-headers.js` emits no redirect rules for the old
+URLs and the deleted functions answer `404` on their own. The legacy
+`redeem-points` function was deleted rather than ported (audit C-1 found it
+minted real, cash-like store credit from client-side `localStorage`); loyalty
+points are now tracked in the live append-only D1 `loyalty_ledger` table via
+`workers/state/loyalty.js` (earning on verified Stripe webhooks and spending
+atomically via `debit()`).
 
 `cms-auth/sveltia-auth.js` is the **CMS sign-in service**, the permanent "Sign in
 with GitHub" button for the Sveltia CMS product editor at `/admin`. It replaces
@@ -473,7 +478,8 @@ by a signed token, all 503 without `STATE_DB`):
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
-| `POST /api/loyalty-balance` | `{email, token}`    | The signed `points` token from a post-purchase email. A balance is never readable by email alone.              |
+| `POST /api/loyalty-balance` | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token from a post-purchase email. Returns balance, points history (`entries`), and active `loyalty_rewards` (`rewards`). Never readable by email alone. |
+| `POST /api/loyalty/redeem`  | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token + matching email (never raw email alone). Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
 
 ### 2b-ii. The order history (`/orders.html`)
 
@@ -591,6 +597,7 @@ and the codes are what customers actually type.
 | `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
 | `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
 | `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
+| `STRIPE_REFERRAL_COUPON_ID`       | unset; falls back to `STRIPE_LOYALTY_COUPON_ID` / `STRIPE_BIRTHDAY_COUPON_ID`                                               | Optional dedicated $5 Stripe Coupon ID for Give-$5/Get-$5 referral friend & referrer promotion codes (`workers/routes/referrals.js`).                                                                           |
 | `LOYALTY_REDEEM_THRESHOLD`        | `"100"` (set in `workers/wrangler.toml`)                                                                                    | Points that trigger an automatic loyalty payout.                                                                                                                                                                |
 | `LOYALTY_REWARD_CENTS`            | `"500"` (set in `workers/wrangler.toml`)                                                                                    | What a loyalty payout is worth in cents. Must match the coupon's own amount.                                                                                                                                    |
 | `KIT_FORM_ID`                     | `"9867317"` (set in `workers/wrangler.toml`, matches `site.kitFormAction`)                                                  | Public Kit newsletter form ID. With `KIT_API_KEY`, attaches new subscribers to this form via Kit v4; without `KIT_API_KEY`, `/api/newsletter-signup` submits to Kit's public form endpoint (503 if neither set). |
@@ -881,6 +888,8 @@ logged only.
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/client-report.js` telemetry  | `client-error:cart`             | A browser JS error matching `cart.js` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
+| `routes/retention-emails.js` loyalty | `loyalty:negative-balance:<session id>` | A refunded or disputed order reversed Alt-Points whose minted reward code(s) had already been spent, leaving the customer ledger negative. |
+| `routes/referrals.js` clawback       | `referral:redeemed-clawback:<session id>` | A refunded or disputed referred order's $5 referrer reward code was already redeemed; attribution was locked as `revoked_redeemed`. |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
 | `routes/square-webhook.js` sale      | `square-short:<product id>`     | The register sold more of a product than the site had; the count stopped at zero.        |
