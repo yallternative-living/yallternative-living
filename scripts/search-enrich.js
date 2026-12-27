@@ -209,16 +209,10 @@ function shippedSynonymKeys(rel) {
   } catch {
     return [];
   }
-  /* Anchor on the assignment, not on the first brace: the file opens with a
-     JSDoc block containing "{!Object}", and starting there parses nothing. */
-  const marker = "window.YL_SEARCH_INDEX = ";
-  const at = raw.indexOf(marker);
-  if (at === -1) return [];
-  const start = at + marker.length;
-  const end = raw.lastIndexOf("}");
-  if (end <= start) return [];
   try {
-    const index = JSON.parse(raw.slice(start, end + 1));
+    const sandbox = {};
+    new Function("window", raw)(sandbox);
+    const index = sandbox.YL_SEARCH_INDEX || {};
     return Object.keys(index.synonyms || {});
   } catch {
     return [];
