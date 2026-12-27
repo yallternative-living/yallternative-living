@@ -5809,6 +5809,351 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ Store config category & concern deletion warnings verified");
 
+  // ---------------------------------------------------------------------------
+  // shop.freeGift validation & product draft free-gift reference warnings
+  // ---------------------------------------------------------------------------
+  console.log("--- shop.freeGift validation & product draft reference warnings ---");
+  {
+    const freeGiftCtx = {
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        {
+          id: "oos-salve",
+          name: "Out of Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: false
+        },
+        {
+          id: "zero-stock-salve",
+          name: "Zero Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          stock: 0
+        },
+        {
+          id: "coming-soon-salve",
+          name: "Coming Soon Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          comingSoon: true
+        }
+      ],
+      productsById: {
+        "frankincense-salve": {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        "oos-salve": {
+          id: "oos-salve",
+          name: "Out of Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: false
+        },
+        "zero-stock-salve": {
+          id: "zero-stock-salve",
+          name: "Zero Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          stock: 0
+        },
+        "coming-soon-salve": {
+          id: "coming-soon-salve",
+          name: "Coming Soon Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          comingSoon: true
+        }
+      },
+      draftProductsById: {
+        "draft-salve": {
+          id: "draft-salve",
+          name: "Draft Salve",
+          draft: true
+        }
+      },
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve"]
+      }
+    };
+
+    // Valid active freeGift passes with zero issues
+    const validFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Handcrafted Pocket Salve",
+            options: ["frankincense-salve", "sleep-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(validFg.valid, true, "Valid freeGift config must pass");
+    assert.strictEqual(
+      validFg.issues.filter((i) => i.fieldPath.startsWith("shop.freeGift")).length,
+      0,
+      "Valid freeGift config must emit zero freeGift issues"
+    );
+
+    // Threshold 0 turns promotion off cleanly even when name is blank and options are unavailable
+    const offFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 0,
+            name: "",
+            options: ["unknown-id", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      offFg.valid,
+      true,
+      "storeConfig with freeGift.threshold: 0 must return valid: true"
+    );
+    assert.strictEqual(
+      offFg.issues.filter((i) => i.fieldPath.startsWith("shop.freeGift")).length,
+      0,
+      "freeGift.threshold: 0 must emit zero freeGift errors or warnings"
+    );
+
+    // Invalid thresholds: non-numeric, fractional, negative, over-1000
+    for (const [desc, badThreshold] of [
+      ["blank string", ""],
+      ["null", null],
+      ["non-numeric string", "abc"],
+      ["boolean", true],
+      ["fractional", 59.5],
+      ["negative", -10],
+      ["over 1000", 1001]
+    ]) {
+      const issues = rules.validateFreeGift(
+        { threshold: badThreshold, name: "Free Salve", options: ["frankincense-salve"] },
+        freeGiftCtx
+      );
+      const tErrors = issues.filter(
+        (i) => i.ruleId === "free-gift-threshold" && i.severity === "error"
+      );
+      assert.strictEqual(
+        tErrors.length,
+        1,
+        `Invalid freeGift threshold (${desc}) must emit 1 blocking free-gift-threshold error`
+      );
+      assert.strictEqual(tErrors[0].fieldPath, "shop.freeGift.threshold");
+    }
+
+    // Broken combined storeConfig: threshold -10, blank name, unknown + drafted + OOS + coming-soon
+    const brokenFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: -10,
+            name: "",
+            options: ["unknown-salve", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(brokenFg.valid, false, "Broken freeGift config must return valid: false");
+    const brokenErrIds = brokenFg.errors.map((e) => e.ruleId);
+    const brokenWarnIds = brokenFg.warnings.map((w) => w.ruleId);
+    for (const expectedErr of [
+      "free-gift-threshold",
+      "free-gift-option-unknown",
+      "free-gift-no-available-options"
+    ]) {
+      assert(
+        brokenErrIds.includes(expectedErr),
+        `Expected blocking error "${expectedErr}", got: ${JSON.stringify(brokenErrIds)}`
+      );
+    }
+    for (const expectedWarn of [
+      "free-gift-name-blank",
+      "free-gift-option-draft",
+      "free-gift-option-out-of-stock",
+      "free-gift-option-coming-soon"
+    ]) {
+      assert(
+        brokenWarnIds.includes(expectedWarn),
+        `Expected warning "${expectedWarn}", got: ${JSON.stringify(brokenWarnIds)}`
+      );
+    }
+
+    // Duplicate option IDs are blocked
+    const dupFg = rules.validateFreeGift(
+      {
+        threshold: 60,
+        name: "Free Salve",
+        options: ["frankincense-salve", "frankincense-salve"]
+      },
+      freeGiftCtx
+    );
+    assert(
+      dupFg.some((i) => i.ruleId === "free-gift-option-duplicate" && i.severity === "error"),
+      "Duplicate free gift option ID must emit blocking free-gift-option-duplicate error"
+    );
+    assert(
+      !dupFg.some((i) => i.ruleId === "free-gift-no-available-options"),
+      "Duplicate of a valid live option must not emit free-gift-no-available-options"
+    );
+
+    // Mixed live + unavailable options warn but do not block
+    const mixedFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Salve",
+            options: ["frankincense-salve", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      mixedFg.valid,
+      true,
+      "Mixed live + unavailable options must warn without blocking when at least one option is live and in stock"
+    );
+    assert.strictEqual(
+      mixedFg.warnings.filter((w) => w.fieldPath === "shop.freeGift.options").length,
+      3,
+      "Each unavailable option (draft, OOS, coming-soon) must emit a warning"
+    );
+
+    // Offline (liveDataUnavailable: true) skips cross-file product lookups gracefully
+    const offlineFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Salve",
+            options: ["frankincense-salve", "sleep-salve"]
+          }
+        }
+      },
+      { productsById: {}, draftProductsById: {}, liveDataUnavailable: true }
+    );
+    assert.strictEqual(
+      offlineFg.valid,
+      true,
+      "Offline freeGift validation must skip cross-file product lookups gracefully"
+    );
+
+    // Product draft reference warning: drafting frankincense-salve with another live option remaining
+    const draftFgRes = rules.validateEntry(
+      "products",
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        price: 18,
+        ingredients: ["Beeswax"],
+        draft: true
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      draftFgRes.valid,
+      true,
+      "Drafting a free gift option must remain saveable (non-blocking warning)"
+    );
+    const fgDraftWarns = draftFgRes.warnings.filter(
+      (w) => w.ruleId === "product-draft-referenced-free-gift"
+    );
+    assert.strictEqual(
+      fgDraftWarns.length,
+      1,
+      "Drafting frankincense-salve must emit product-draft-referenced-free-gift warning"
+    );
+    assert(
+      fgDraftWarns[0].message.includes("shop.freeGift.options"),
+      "Warning must name shop.freeGift.options"
+    );
+    assert(
+      !/leaves zero/i.test(fgDraftWarns[0].message),
+      "Warning must not say zero options remain when sleep-salve is still live and in stock"
+    );
+
+    // Drafting the last remaining live in-stock free gift option highlights zero remaining options
+    const lastOptionCtx = Object.assign({}, freeGiftCtx, {
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "oos-salve"]
+      }
+    });
+    const lastDraftRes = rules.validateProductDraftReferences(
+      { id: "frankincense-salve", name: "Frankincense Salve", draft: true },
+      lastOptionCtx
+    );
+    const lastFgWarn = lastDraftRes.find((w) => w.ruleId === "product-draft-referenced-free-gift");
+    assert(lastFgWarn, "Drafting the last live in-stock free gift option must emit warning");
+    assert(
+      /zero live in-stock/i.test(lastFgWarn.message),
+      "Warning must highlight when drafting leaves zero live in-stock gift options"
+    );
+
+    // No free gift draft warning when freeGift threshold is 0
+    const offDraftCtx = Object.assign({}, freeGiftCtx, {
+      freeGift: {
+        threshold: 0,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve"]
+      }
+    });
+    const offDraftRes = rules.validateProductDraftReferences(
+      { id: "frankincense-salve", name: "Frankincense Salve", draft: true },
+      offDraftCtx
+    );
+    assert.strictEqual(
+      offDraftRes.filter((w) => w.ruleId === "product-draft-referenced-free-gift").length,
+      0,
+      "Drafting a product must not emit free gift warning when freeGift.threshold is 0"
+    );
+  }
+  console.log("✓ shop.freeGift validation & product draft reference warnings verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

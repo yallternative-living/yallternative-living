@@ -3696,6 +3696,85 @@
       );
     }
 
+    // 8. catalog-config.json shop.freeGift.options
+    var freeGift =
+      ctx.freeGift && typeof ctx.freeGift === "object" && !Array.isArray(ctx.freeGift)
+        ? ctx.freeGift
+        : null;
+    if (freeGift && freeGift.enabled !== false) {
+      var rawFgThreshold = freeGift.threshold;
+      var fgThreshold =
+        rawFgThreshold === null || rawFgThreshold === undefined || rawFgThreshold === ""
+          ? NaN
+          : Number(rawFgThreshold);
+      if (Number.isFinite(fgThreshold) && fgThreshold > 0 && Array.isArray(freeGift.options)) {
+        var fgOptions = [];
+        for (var fgIdx = 0; fgIdx < freeGift.options.length; fgIdx++) {
+          var fgOpt =
+            typeof freeGift.options[fgIdx] === "string" ? freeGift.options[fgIdx].trim() : "";
+          if (fgOpt && fgOptions.indexOf(fgOpt) === -1) {
+            fgOptions.push(fgOpt);
+          }
+        }
+        if (fgOptions.indexOf(id) !== -1) {
+          var otherFgIds = fgOptions.filter(function (optId) {
+            return optId !== id;
+          });
+          var fgLookup = {};
+          if (ctx.productsById && typeof ctx.productsById === "object") {
+            var mapKeys = Object.keys(ctx.productsById);
+            for (var mk = 0; mk < mapKeys.length; mk++) {
+              fgLookup[mapKeys[mk]] = ctx.productsById[mapKeys[mk]];
+            }
+          }
+          for (var fp = 0; fp < products.length; fp++) {
+            if (products[fp] && products[fp].id) {
+              fgLookup[products[fp].id] = products[fp];
+            }
+          }
+          var remainingAvailable = 0;
+          for (var oi = 0; oi < otherFgIds.length; oi++) {
+            var otherProd = fgLookup[otherFgIds[oi]];
+            if (
+              otherProd &&
+              otherProd.draft !== true &&
+              !otherProd.comingSoon &&
+              otherProd.inStock !== false &&
+              !(typeof otherProd.stock === "number" && otherProd.stock <= 0)
+            ) {
+              remainingAvailable++;
+            }
+          }
+          var leavesZeroOptions =
+            otherFgIds.length === 0 || (!ctx.liveDataUnavailable && remainingAvailable === 0);
+          issues.push(
+            makeIssue(
+              "product-draft-referenced-free-gift",
+              "warning",
+              "Save as draft",
+              "draft",
+              leavesZeroOptions
+                ? "'" +
+                    productLabel +
+                    "' is listed in Free gift options (shop.freeGift.options), and drafting it leaves zero live in-stock free gift options."
+                : "'" +
+                    productLabel +
+                    "' is listed in Free gift options (shop.freeGift.options).",
+              leavesZeroOptions
+                ? "Heads up: the site build will remove '" +
+                    productLabel +
+                    "' from compiled free gift options and hide the milestone free gift tier while no live in-stock option remains. Add another in-stock option under Shop & Catalog Settings -> Free gift, or publish '" +
+                    productLabel +
+                    "' again to restore it."
+                : "Heads up: the site build will automatically remove '" +
+                    productLabel +
+                    "' from compiled free gift options while it is a draft and restore it when you publish it again."
+            )
+          );
+        }
+      }
+    }
+
     return issues;
   }
 
@@ -4381,6 +4460,290 @@
   }
 
   /**
+   * Validates shop.freeGift settings in assets/data/catalog-config.json.
+   *
+   * Mirrors admin/config.yml bounds (threshold integer 0..1000), warns on
+   * blank names or drafted/out-of-stock/coming-soon options, blocks unknown
+   * or duplicate option IDs, and blocks non-empty option lists with zero live
+   * in-stock products so the storefront milestone bar never promises a gift
+   * that cart.js / workers/checkout.js silently drop.
+   */
+  function validateFreeGift(freeGift, context) {
+    var issues = [];
+    if (freeGift === null || freeGift === undefined || freeGift === false) return issues;
+
+    if (typeof freeGift !== "object" || Array.isArray(freeGift)) {
+      issues.push(
+        makeIssue(
+          "free-gift-object",
+          "error",
+          "Free gift",
+          "shop.freeGift",
+          "Free gift settings are malformed and could not be read.",
+          "Re-enter the Free gift threshold, name, and options in Shop & Catalog Settings."
+        )
+      );
+      return issues;
+    }
+
+    if (freeGift.enabled === false) {
+      return issues;
+    }
+
+    var ctx = context || {};
+    var rawThreshold = freeGift.threshold;
+    var isBlankThreshold =
+      rawThreshold === null ||
+      rawThreshold === undefined ||
+      (typeof rawThreshold === "string" && !rawThreshold.trim());
+    var thresholdValid = false;
+    var parsedThreshold = NaN;
+
+    if (isBlankThreshold || typeof rawThreshold === "boolean" || typeof rawThreshold === "object") {
+      issues.push(
+        makeIssue(
+          "free-gift-threshold",
+          "error",
+          "Free gift -> Free gift threshold",
+          "shop.freeGift.threshold",
+          "Free gift threshold must be a whole dollar amount from $0 to $1,000.",
+          "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+        )
+      );
+    } else {
+      parsedThreshold = Number(rawThreshold);
+      if (!Number.isFinite(parsedThreshold)) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold must be a whole dollar amount from $0 to $1,000.",
+            "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+          )
+        );
+      } else if (!Number.isInteger(parsedThreshold)) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold must be a whole dollar amount without cents.",
+            "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+          )
+        );
+      } else if (parsedThreshold < 0) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold cannot be negative.",
+            "Enter 0 to turn the free gift off, or a whole dollar amount from $1 to $1,000."
+          )
+        );
+      } else if (parsedThreshold > 1000) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold cannot exceed $1,000.",
+            "Enter a whole dollar amount from $0 to $1,000."
+          )
+        );
+      } else {
+        thresholdValid = true;
+      }
+    }
+
+    // Threshold 0 turns the promotion off cleanly with zero free gift errors or warnings.
+    if (thresholdValid && parsedThreshold === 0) {
+      return issues;
+    }
+
+    var rawName = freeGift.name;
+    if (typeof rawName !== "string" || !rawName.trim()) {
+      issues.push(
+        makeIssue(
+          "free-gift-name-blank",
+          "warning",
+          "Free gift -> Free gift name",
+          "shop.freeGift.name",
+          'Free gift name is blank, so the storefront will fall back to "Free Handcrafted Pocket Salve".',
+          "Enter a custom Free gift name if you want different copy, or leave it blank to use the default."
+        )
+      );
+    }
+
+    if (freeGift.options !== undefined && freeGift.options !== null) {
+      if (!Array.isArray(freeGift.options)) {
+        issues.push(
+          makeIssue(
+            "free-gift-options-array",
+            "error",
+            "Free gift -> Free gift options",
+            "shop.freeGift.options",
+            "Free gift options must be a list of product IDs.",
+            "Select one or more products in Free gift options, or clear the list."
+          )
+        );
+      } else if (freeGift.options.length > 0) {
+        var seenOptionIds = {};
+        var uniqueOptionIds = [];
+        var hasMalformedOption = false;
+
+        for (var i = 0; i < freeGift.options.length; i++) {
+          var rawOpt = freeGift.options[i];
+          var optId = typeof rawOpt === "string" ? rawOpt.trim() : "";
+          if (!optId) {
+            hasMalformedOption = true;
+            issues.push(
+              makeIssue(
+                "free-gift-option-unknown",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                "Free gift option #" + (i + 1) + " is blank or invalid.",
+                "Remove the blank entry and select active products in Free gift options."
+              )
+            );
+            continue;
+          }
+          if (seenOptionIds[optId]) {
+            issues.push(
+              makeIssue(
+                "free-gift-option-duplicate",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                'Free gift option "' + optId + '" is listed more than once.',
+                "Remove the duplicate product from Free gift options."
+              )
+            );
+            continue;
+          }
+          seenOptionIds[optId] = true;
+          uniqueOptionIds.push(optId);
+        }
+
+        // Skip cross-file product lookups gracefully when offline or catalog data wasn't loaded.
+        var hasCatalogData =
+          !ctx.liveDataUnavailable &&
+          ((ctx.productsById && typeof ctx.productsById === "object") ||
+            Array.isArray(ctx.products));
+
+        if (hasCatalogData) {
+          var productsMap = {};
+          if (ctx.productsById && typeof ctx.productsById === "object") {
+            var pKeys = Object.keys(ctx.productsById);
+            for (var pk = 0; pk < pKeys.length; pk++) {
+              productsMap[pKeys[pk]] = ctx.productsById[pKeys[pk]];
+            }
+          }
+          if (Array.isArray(ctx.products)) {
+            for (var pi = 0; pi < ctx.products.length; pi++) {
+              var prodEntry = ctx.products[pi];
+              if (prodEntry && prodEntry.id && !productsMap[prodEntry.id]) {
+                productsMap[prodEntry.id] = prodEntry;
+              }
+            }
+          }
+
+          var availableCount = 0;
+          for (var u = 0; u < uniqueOptionIds.length; u++) {
+            var id = uniqueOptionIds[u];
+            var prod = productsMap[id];
+            var draftProd = getDraftProduct(ctx, id);
+
+            if ((prod && prod.draft === true) || (!prod && draftProd)) {
+              var draftEntry = prod && prod.draft === true ? prod : draftProd;
+              var draftLabel =
+                draftEntry && draftEntry.name ? draftEntry.name + " (" + id + ")" : id;
+              issues.push(
+                makeIssue(
+                  "free-gift-option-draft",
+                  "warning",
+                  "Free gift -> Free gift options",
+                  "shop.freeGift.options",
+                  'Free gift option "' +
+                    draftLabel +
+                    '" is saved as a draft and is hidden from shoppers.',
+                  "Publish the product again to restore it as a free gift option, or remove it from Free gift options."
+                )
+              );
+            } else if (!prod) {
+              issues.push(
+                makeIssue(
+                  "free-gift-option-unknown",
+                  "error",
+                  "Free gift -> Free gift options",
+                  "shop.freeGift.options",
+                  'Free gift option "' + id + '" does not match any product in the catalog.',
+                  "Remove the unknown product ID and choose active products in Free gift options."
+                )
+              );
+            } else {
+              var prodLabel = prod.name ? prod.name + " (" + id + ")" : id;
+              var isComingSoon = Boolean(prod.comingSoon);
+              var isOutOfStock =
+                prod.inStock === false || (typeof prod.stock === "number" && prod.stock <= 0);
+              if (isComingSoon) {
+                issues.push(
+                  makeIssue(
+                    "free-gift-option-coming-soon",
+                    "warning",
+                    "Free gift -> Free gift options",
+                    "shop.freeGift.options",
+                    'Free gift option "' +
+                      prodLabel +
+                      '" is marked Coming soon and is hidden from shoppers.',
+                    "Launch the product or pick an in-stock product in Free gift options."
+                  )
+                );
+              } else if (isOutOfStock) {
+                issues.push(
+                  makeIssue(
+                    "free-gift-option-out-of-stock",
+                    "warning",
+                    "Free gift -> Free gift options",
+                    "shop.freeGift.options",
+                    'Free gift option "' +
+                      prodLabel +
+                      '" is out of stock and is hidden from shoppers.',
+                    "Restock the product or pick another in-stock product in Free gift options."
+                  )
+                );
+              } else {
+                availableCount++;
+              }
+            }
+          }
+
+          if ((uniqueOptionIds.length > 0 || hasMalformedOption) && availableCount === 0) {
+            issues.push(
+              makeIssue(
+                "free-gift-no-available-options",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                "None of the configured Free gift options are currently published and in stock, so shoppers who reach the threshold would receive no gift.",
+                "Add at least one published, in-stock product to Free gift options, restock/publish an existing option, or set Free gift threshold to 0 to pause the promotion."
+              )
+            );
+          }
+        }
+      }
+    }
+
+    return issues;
+  }
+
+  /**
    * Validates the storeConfig singleton (assets/data/catalog-config.json).
    */
   function validateStoreConfig(configData, context) {
@@ -4399,6 +4762,14 @@
       .concat(validateVolumePricing(data.volumePricing, categoryIds, ctx.products))
       .concat(
         validateCustomBox(data.shop && data.shop.customBox, categoryIds, ctx.products, {
+          liveDataUnavailable: ctx.liveDataUnavailable
+        })
+      )
+      .concat(
+        validateFreeGift(data.shop && data.shop.freeGift, {
+          products: ctx.products,
+          productsById: ctx.productsById,
+          draftProductsById: ctx.draftProductsById,
           liveDataUnavailable: ctx.liveDataUnavailable
         })
       )
@@ -5075,6 +5446,7 @@
     isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
     countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
     validateCustomBox: validateCustomBox,
+    validateFreeGift: validateFreeGift,
     validateGiftWrap: validateGiftWrap,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,

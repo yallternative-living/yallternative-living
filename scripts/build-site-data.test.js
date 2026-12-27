@@ -4615,6 +4615,157 @@ assert(
     "freeGiftConfig defaults blank threshold/name to $60 and Free Handcrafted Pocket Salve"
   );
 
+  /* applyFreeGiftToCatalog keeps milestone when at least one configured option is live & in stock,
+     and strips milestone + disables compiled freeGift + logs warning when zero options are valid. */
+  const giftWithValidOption = buildScript.applyFreeGiftToCatalog({
+    products: [
+      { id: "frankincense-salve", name: "Frankincense Salve", inStock: true },
+      { id: "sleep-salve", name: "Sleep Salve", inStock: false }
+    ],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve"]
+      },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+      ]
+    }
+  });
+  eq(
+    giftWithValidOption.shop.shippingMilestones.length,
+    2,
+    "applyFreeGiftToCatalog keeps the milestone gift tier when at least one configured option is live and in stock"
+  );
+  eq(
+    giftWithValidOption.shop.freeGift.threshold,
+    60,
+    "applyFreeGiftToCatalog keeps compiled freeGift active when a valid option exists"
+  );
+
+  const origConsoleWarn = console.warn;
+  const capturedGiftWarns = [];
+  console.warn = (...args) => capturedGiftWarns.push(args.join(" "));
+  let giftAllUnavailable;
+  try {
+    giftAllUnavailable = buildScript.applyFreeGiftToCatalog({
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", inStock: false },
+        { id: "beard-salve", name: "Beard Salve", inStock: true, comingSoon: true },
+        { id: "zero-salve", name: "Zero Salve", inStock: true, stock: 0 }
+      ],
+      shop: {
+        freeShippingThreshold: 40,
+        freeGift: {
+          threshold: 60,
+          name: "Free Handcrafted Pocket Salve",
+          options: ["sleep-salve", "beard-salve", "zero-salve"]
+        },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    });
+  } finally {
+    console.warn = origConsoleWarn;
+  }
+  eq(
+    giftAllUnavailable.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the milestone gift tier when zero configured options are live and in stock"
+  );
+  eq(
+    giftAllUnavailable.shop.freeGift.enabled,
+    false,
+    "applyFreeGiftToCatalog disables compiled freeGift when zero configured options are live and in stock"
+  );
+  eq(
+    giftAllUnavailable.shop.freeGift.threshold,
+    0,
+    "applyFreeGiftToCatalog zeroes compiled freeGift threshold when zero configured options remain"
+  );
+  assert(
+    capturedGiftWarns.some((w) => /WARNING free gift/i.test(w)),
+    "applyFreeGiftToCatalog logs a build warning when disabling free gift due to zero valid options"
+  );
+
+  /* dropRemovedProducts cleans shop.freeGift.options and never emits options: [] with an active threshold. */
+  const shopPartialRemoved = {
+    freeGift: {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve",
+      options: ["a", "gone"]
+    }
+  };
+  const partialGiftDrop = buildScript.dropRemovedProducts({
+    products: [{ id: "a", inStock: true }],
+    bundles: [],
+    shop: shopPartialRemoved
+  });
+  eq(
+    shopPartialRemoved.freeGift.options,
+    ["a"],
+    "dropRemovedProducts strips drafted/removed IDs from shop.freeGift.options"
+  );
+  eq(
+    shopPartialRemoved.freeGift.threshold,
+    60,
+    "dropRemovedProducts keeps freeGift active when live options remain"
+  );
+  assert(
+    partialGiftDrop.notes.some((n) => /free gift/i.test(n) && /gone/.test(n)),
+    "dropRemovedProducts emits a build note when stripping a removed free gift option"
+  );
+
+  const shopAllRemoved = {
+    freeGift: {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve",
+      options: ["gone", "also-gone"]
+    },
+    shippingMilestones: [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+    ]
+  };
+  const allGiftDrop = buildScript.dropRemovedProducts({
+    products: [{ id: "a", inStock: true }],
+    bundles: [],
+    shop: shopAllRemoved
+  });
+  eq(
+    shopAllRemoved.freeGift.options,
+    [],
+    "dropRemovedProducts removes all drafted/deleted IDs from shop.freeGift.options"
+  );
+  eq(
+    shopAllRemoved.freeGift.enabled,
+    false,
+    "dropRemovedProducts disables compiled freeGift instead of leaving options: [] with an active threshold"
+  );
+  eq(
+    shopAllRemoved.freeGift.threshold,
+    0,
+    "dropRemovedProducts zeroes threshold when all configured free gift options were removed"
+  );
+  assert(
+    allGiftDrop.notes.some((n) => /free gift is OFF/i.test(n) && /gone/.test(n)),
+    "dropRemovedProducts logs a build note when all configured free gift options are removed"
+  );
+  const afterAllDropCatalog = buildScript.applyFreeGiftToCatalog({
+    products: [{ id: "a", inStock: true }],
+    shop: shopAllRemoved
+  });
+  eq(
+    afterAllDropCatalog.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the gift milestone after dropRemovedProducts removes all configured options"
+  );
+
   /* A rating stays only while a listing or a review backs it. */
   const rated = [
     { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
