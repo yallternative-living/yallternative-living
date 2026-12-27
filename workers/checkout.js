@@ -1634,6 +1634,9 @@ function applyFreeGift(
         p.inStock !== false &&
         productStock(p, availability) !== 0
     );
+  if (optionIds.length && !validOptions.length) {
+    return;
+  }
   const chosen = validOptions.find((p) => String(p.id) === requestedId) || validOptions[0] || null;
 
   metadata.free_gift = "true";

@@ -1072,8 +1072,12 @@
     var subCents = Math.round((Number(physSub) || 0) * 100);
     if (subCents < Math.round(threshold * 100)) return null;
     var byId = getCartProductMap(getCatalog() || {});
-    var options = (fg && isArr(fg.options) ? fg.options : []).reduce((acc, rawId) => {
-      var p = isStr(rawId) && byId.get(rawId.trim());
+    var rawOpts =
+      fg && isArr(fg.options)
+        ? fg.options.map((id) => (isStr(id) ? id.trim() : "")).filter(Boolean)
+        : [];
+    var options = rawOpts.reduce((acc, rawId) => {
+      var p = byId.get(rawId);
       if (p && !p.comingSoon && p.inStock !== false && p.stock !== 0)
         acc.push({
           id: p.id,
@@ -1086,6 +1090,7 @@
         });
       return acc;
     }, []);
+    if (rawOpts.length && !options.length) return null;
     return { name: name, threshold: threshold, options: options };
   };
   var selectedFreeGiftOption = (fg) =>
@@ -2022,7 +2027,10 @@
         return setGiftRecipientEmail(el.getAttribute("data-key"), el.value);
       if ((el = closestAct("free-gift-select"))) {
         state.freeGiftId = el.value;
-        return updateFreeGift("free-gift-select");
+        updateFreeGift("free-gift-select");
+        var selOpt = selectedFreeGiftOption(freeGiftFor(physicalSubtotal(state.items)));
+        if (selOpt) announce("Free salve changed to " + selOpt.name + ".");
+        return;
       }
       var sel = e.target?.closest?.(".yl-cart-upsell-variant");
       var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
