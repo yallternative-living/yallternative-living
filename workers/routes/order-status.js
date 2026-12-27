@@ -35,6 +35,7 @@ import { isLineReorderable } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
+import { giftReceiptLink } from "./gift-receipt.js";
 import { retentionConfig } from "./retention-emails.js";
 
 export const ORDER_STATUS_RATE_LIMIT = { limit: 5, period: 60 };
@@ -174,11 +175,17 @@ export async function handleOrderStatus(request, env, origin) {
   let changeRequests = [];
   let changeRequestEligible = false;
   let items = order.items;
+  let isGiftOrder = Boolean(order.isGiftOrder);
+  let hidePrices = Boolean(order.hidePrices);
+  let giftReceiptToken = null;
+  let giftReceiptUrl = null;
 
   if (emailHash && env && env.STATE_DB && config.signingSecret) {
     await ensureSchema(env.STATE_DB);
     const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
     if (d1Order) {
+      if (d1Order.isGiftOrder) isGiftOrder = true;
+      if (d1Order.hidePrices) hidePrices = true;
       const claimSession = await signToken(config.signingSecret, {
         subject: await sealSubject(config.signingSecret, emailHash),
         purpose: ORDER_CLAIM_TOKEN_PURPOSE,
@@ -205,6 +212,20 @@ export async function handleOrderStatus(request, env, origin) {
         !isShipped &&
         !order.refund &&
         order.disputed !== true;
+    }
+  }
+
+  if ((isGiftOrder || hidePrices) && config.signingSecret) {
+    try {
+      const giftLink = await giftReceiptLink(
+        config.signingSecret,
+        order.sessionId,
+        config.siteOrigin
+      );
+      giftReceiptToken = giftLink.token;
+      giftReceiptUrl = giftLink.url;
+    } catch {
+      // Non-fatal if session id cannot be signed.
     }
   }
 
@@ -238,6 +259,10 @@ export async function handleOrderStatus(request, env, origin) {
       refund: order.refund,
       // true while the card issuer has a dispute open on the charge
       disputed: order.disputed === true,
+      isGiftOrder,
+      hidePrices,
+      giftReceiptToken,
+      giftReceiptUrl,
       claimToken,
       claimTokenExpiresAt,
       claims,

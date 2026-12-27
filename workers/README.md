@@ -29,7 +29,8 @@ live behind the same router:
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
 | `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
-| `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
+| `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email; prints short order ref + signed gift-receipt URL when `hide_prices` is active) |
+| `GET /api/gift-receipt`               | `?token=<gift_receipt>` (or Bearer) -> price-free, PII-free gift receipt payload (order number, date, fulfillment status, tracking link, items, active claims) for gift recipients; rate-limited per IP and per order |
 | `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
 | `POST /api/market-alerts`             | `{email}` (JSON or form post) -> stores a market-date reminder subscriber with consent text in D1 |
 | `GET/POST /api/unsubscribe`           | `?t=<token>` -> 4-topic email preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global unsubscribe (`email_suppression`); GET renders the JS-free preference form without mutating D1, POST saves topic choices or opts out globally (RFC 8058 one-click) |

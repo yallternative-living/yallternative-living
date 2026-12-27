@@ -1192,6 +1192,15 @@
     border-top-color: #cccccc !important;
   }
 
+  .orders-card[data-print-gift="true"] .orders-item-unit-price,
+  .orders-card[data-print-gift="true"] .orders-total,
+  .orders-card[data-print-gift="true"] .orders-gift-cards,
+  .order-status-result[data-print-gift="true"] .order-status-total,
+  .no-print,
+  .gift-receipt-claim-panel {
+    display: none !important;
+  }
+
   .yl-copy-btn,
   .yl-track-btn,
   .orders-gift-resend-btn,
@@ -1358,6 +1367,169 @@
 
 .orders-gift-feedback.is-error {
   color: var(--error, var(--rose-text));
+}
+
+/* ---- orders.html: gift receipt badge, two-column recipient view & claim panel ---- */
+.orders-gift-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--whiskey);
+  background: var(--ink);
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.gift-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.container-sm.container-gift-receipt {
+  max-width: 1120px;
+}
+
+.gift-receipt-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .gift-receipt-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.gift-receipt-track-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.9rem;
+}
+
+.gift-receipt-track-strip a {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.gift-receipt-track-strip a:hover,
+.gift-receipt-track-strip a:focus-visible {
+  text-decoration: underline;
+}
+
+.gift-receipt-section-label {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.gift-claim-heading {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+}
+
+.gift-claim-subtitle {
+  margin: 0 0 18px;
+  font-size: 0.92rem;
+  color: var(--paper-dim);
+}
+
+.gift-resolution-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.gift-resolution-fieldset legend {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.gift-resolution-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 520px) {
+  .gift-resolution-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gift-resolution-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  min-height: 44px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.gift-resolution-card:has(input:checked) {
+  border-color: var(--whiskey);
+}
+
+.gift-resolution-card input[type="radio"] {
+  margin-top: 3px;
+  accent-color: var(--whiskey);
+}
+
+.orders-claim-field input[type="email"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  min-height: 44px;
+}
+
+.gift-claim-submit-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.gift-claim-confirmation {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.gift-claim-confirmation p {
+  margin: 0 0 4px;
+}
+
+.gift-claim-confirmation p:last-child {
+  margin-bottom: 0;
 }
 
 

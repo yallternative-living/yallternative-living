@@ -25,6 +25,8 @@
 
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { escapeHtml } from "./http.js";
+import { shortOrderRef } from "../state/orders.js";
+import { giftReceiptLink } from "./gift-receipt.js";
 import {
   MIN_SECRET_LENGTH,
   bytesToBase64Url,
@@ -153,13 +155,24 @@ const PAGE_STYLE = `
   .msg { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
   .receipt { font-style: italic; font-size: 14px; color: #5b4d3d; margin: 0; }
   .from { font-style: italic; font-size: 14px; margin: 0.3in 0 0; }
+  .slip-meta { font-family: system-ui, sans-serif; font-size: 10px; line-height: 1.45; color: #5b4d3d; border-top: 1px solid #d8cfbd; padding-top: 0.14in; margin: 0.2in 0 0; overflow-wrap: anywhere; }
   .foot { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b4d3d; text-align: center; margin-top: 0.3in; }
   .empty { max-width: 32em; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5; }
   @media print { .toolbar { display: none; } body { background: #fff; } .sheet { padding: 0; gap: 0; } .card { box-shadow: none; border: none; page-break-after: always; min-height: 5.5in; } }
 `;
 
-export function renderGiftNoteHtml(session, notes) {
+export function renderGiftNoteHtml(session, notes, opts = {}) {
   const buyer = firstNameOf(session);
+  const orderRef = opts && opts.orderRef ? String(opts.orderRef) : "";
+  const giftReceiptUrl = opts && opts.giftReceiptUrl ? String(opts.giftReceiptUrl) : "";
+  const slipHtml =
+    orderRef || giftReceiptUrl
+      ? '<p class="slip-meta">' +
+        (orderRef ? "Order #" + escapeHtml(orderRef) : "") +
+        (orderRef && giftReceiptUrl ? "<br>" : "") +
+        (giftReceiptUrl ? "Gift receipt &amp; exchanges: " + escapeHtml(giftReceiptUrl) : "") +
+        "</p>"
+      : "";
   const cards = notes
     .map((n, idx) => {
       const to = n.recipient ? escapeHtml(n.recipient) : "";
@@ -180,6 +193,7 @@ export function renderGiftNoteHtml(session, notes) {
           : '<p class="receipt">Gift receipt &middot; prices omitted</p>') +
         (from ? '<p class="from">&mdash; ' + escapeHtml(from) + "</p>" : "") +
         "</div>" +
+        (n.kind === "order" ? slipHtml : "") +
         '<p class="foot">Small-batch self-care &middot; y&#39;all means all</p>' +
         "</article>"
       );
@@ -302,5 +316,18 @@ export async function handleGiftNote(request, env) {
       200
     );
   }
-  return htmlResponse(renderGiftNoteHtml(session, notes), 200);
+  const metadata = (session && session.metadata) || {};
+  const hidePrices =
+    metadata.hide_prices === "true" ||
+    (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
+  let slipOpts = {};
+  if (hidePrices) {
+    const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+    const receipt = await giftReceiptLink(secret, sessionId, siteOrigin);
+    slipOpts = {
+      orderRef: shortOrderRef(sessionId),
+      giftReceiptUrl: receipt.url
+    };
+  }
+  return htmlResponse(renderGiftNoteHtml(session, notes, slipOpts), 200);
 }
