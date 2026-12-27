@@ -1,0 +1,469 @@
+/**
+ * @fileoverview Browser regression test verifying that untouched `/new` entries
+ * in Sveltia CMS (`#/collections/products/new` and `#/collections/journal/new`)
+ * exit cleanly without opening `#unsaved-guard-dialog`, while editing any field
+ * (text input or custom Svelte switch) arms the unsaved-changes guard on both
+ * mobile (`375x812`) and desktop (`1440x900`).
+ *
+ * Auto-discovered by scripts/run-integration-tests.js via the *.browser.test.js
+ * naming contract.
+ */
+
+const puppeteer = require("puppeteer");
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const ROOT_DIR = path.resolve(__dirname, "..");
+const SAVE_SCREENSHOTS = process.env.SAVE_SCREENSHOTS === "1";
+
+const MOCK_REPO_FILES = [
+  "assets/data/products/cleansing-spray.json",
+  "assets/data/catalog-config.json",
+  "assets/data/content.json",
+  "assets/img/logo.png"
+];
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+};
+
+function buildMockTree() {
+  return MOCK_REPO_FILES.map((relPath) => {
+    const absPath = path.join(ROOT_DIR, relPath);
+    if (!fs.existsSync(absPath)) {
+      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+    }
+    const buf = fs.readFileSync(absPath);
+    const sha = crypto.createHash("sha1").update(buf).digest("hex");
+    return {
+      path: relPath,
+      mode: "100644",
+      type: "blob",
+      sha,
+      size: buf.length
+    };
+  });
+}
+
+function readAdminCsp() {
+  const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
+  const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
+  if (!match || !match[1].trim()) {
+    throw new Error("_headers has no Content-Security-Policy for /admin/*");
+  }
+  return match[1].trim();
+}
+
+function installGitHubMock(page, tree) {
+  page.on("request", (req) => {
+    const url = req.url();
+    if (!url.includes("api.github.com")) {
+      return req.continue();
+    }
+    if (req.method() === "OPTIONS") {
+      return req.respond({ status: 204, headers: CORS_HEADERS });
+    }
+    if (url.endsWith("/user")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          login: "savanna",
+          name: "Savanna",
+          email: "savanna@example.com"
+        })
+      });
+    }
+    if (url.includes("/git/trees/")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ sha: "tree123", tree, truncated: false })
+      });
+    }
+    if (
+      url.includes("/repos/yallternative-living/yallternative-living") &&
+      !url.includes("/graphql")
+    ) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ permissions: { push: true }, default_branch: "main" })
+      });
+    }
+    if (url.includes("/graphql")) {
+      let body;
+      try {
+        body = JSON.parse(req.postData() || "{}");
+      } catch {
+        body = {};
+      }
+      const query = body.query || "";
+      if (query.includes("pullRequests")) {
+        return req.respond({
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: "application/json",
+          body: JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } })
+        });
+      }
+      if (query.includes("history(first: 1)")) {
+        return req.respond({
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: "application/json",
+          body: JSON.stringify({
+            data: {
+              repository: {
+                ref: {
+                  target: {
+                    history: {
+                      nodes: [{ oid: "deadbeef1234", message: "init" }]
+                    }
+                  }
+                }
+              }
+            }
+          })
+        });
+      }
+      if (
+        query.includes("blob_") ||
+        query.includes("object(oid:") ||
+        query.includes("object(expression:")
+      ) {
+        const repoObj = {};
+        const re = /(\w+):\s*object\((?:oid:\s*"([^"]+)"|expression:\s*"([^"]+)")\)/g;
+        let m;
+        while ((m = re.exec(query)) !== null) {
+          const alias = m[1];
+          const oid = m[2];
+          const expr = m[3];
+          const entry = oid
+            ? tree.find((t) => t.sha === oid)
+            : tree.find((t) => expr && expr.endsWith(":" + t.path));
+          if (entry) {
+            repoObj[alias] = {
+              text: fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+            };
+          }
+        }
+        return req.respond({
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: "application/json",
+          body: JSON.stringify({ data: { repository: repoObj } })
+        });
+      }
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ data: {} })
+      });
+    }
+    return req.respond({
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({})
+    });
+  });
+}
+
+async function waitForEditorReady(page, timeout = 15000) {
+  await page.waitForFunction(
+    () => {
+      const discardBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
+        (b) => (b.textContent || "").trim() === "Discard" && !b.disabled
+      );
+      if (discardBtn) {
+        discardBtn.click();
+        return false;
+      }
+      const backBtn = document.querySelector('.app-shell button[aria-label="Cancel Editing"]');
+      const saveBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
+        (b) => (b.textContent || "").trim() === "Save"
+      );
+      const inputs = Array.from(document.querySelectorAll('.app-shell input[role="textbox"]'));
+      const hasVisibleInput = inputs.some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && !el.disabled;
+      });
+      return Boolean(backBtn && saveBtn && hasVisibleInput);
+    },
+    { timeout }
+  );
+  await new Promise((r) => setTimeout(r, 350));
+}
+
+async function navigateHash(page, targetHash) {
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, targetHash);
+  await new Promise((r) => setTimeout(r, 350));
+}
+
+async function getGuardSnapshot(page) {
+  return page.evaluate(() => {
+    const dlg = document.getElementById("unsaved-guard-dialog");
+    const saveBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
+      (b) => (b.textContent || "").trim() === "Save"
+    );
+    return {
+      hash: window.location.hash,
+      dialogOpen: Boolean(dlg && (dlg.open || dlg.hasAttribute("open"))),
+      saveEnabled: Boolean(
+        saveBtn && !saveBtn.disabled && saveBtn.getAttribute("aria-disabled") !== "true"
+      )
+    };
+  });
+}
+
+async function clickCancelEditing(page) {
+  const clicked = await page.evaluate(() => {
+    const btn = document.querySelector('.app-shell button[aria-label="Cancel Editing"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  });
+  if (!clicked) {
+    throw new Error("Could not find Cancel Editing button in .app-shell");
+  }
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+async function typeIntoFirstVisibleTextbox(page, text) {
+  await page.evaluate(() => {
+    const inputs = Array.from(document.querySelectorAll('.app-shell input[role="textbox"]'));
+    const target = inputs.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !el.disabled && !el.readOnly;
+    });
+    if (!target) {
+      throw new Error("No visible editable textbox found in editor");
+    }
+    target.focus();
+  });
+  await page.keyboard.type(text);
+  await new Promise((r) => setTimeout(r, 250));
+}
+
+async function verifyViewport(browser, baseUrl, tree, viewport, tag) {
+  const label = `${tag} (${viewport.width}x${viewport.height})`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    // 1. Untouched products/new -> Save is enabled by defaults, but Cancel Editing exits cleanly
+    await page.goto(`${baseUrl}/admin/index.html#/collections/products/new`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForEditorReady(page);
+    const untouchedProductBefore = await getGuardSnapshot(page);
+    if (!untouchedProductBefore.saveEnabled) {
+      throw new Error(
+        `[${label}] Expected Sveltia Save button to be enabled on untouched products/new so this regression test exercises the real bug`
+      );
+    }
+    await clickCancelEditing(page);
+    const untouchedProductAfter = await getGuardSnapshot(page);
+    if (untouchedProductAfter.dialogOpen) {
+      throw new Error(
+        `[${label}] Untouched products/new must NOT open #unsaved-guard-dialog on Cancel Editing`
+      );
+    }
+    if (untouchedProductAfter.hash.endsWith("/new")) {
+      throw new Error(
+        `[${label}] Untouched products/new failed to exit route (still at ${untouchedProductAfter.hash})`
+      );
+    }
+    if (SAVE_SCREENSHOTS) {
+      await page.screenshot({ path: `/tmp/new-entry-clean-exit-${tag}.png` });
+    }
+
+    // 2. Edited products/new (typing) -> Cancel Editing opens #unsaved-guard-dialog
+    await navigateHash(page, "#/collections/products/new");
+    await waitForEditorReady(page);
+    await typeIntoFirstVisibleTextbox(page, "Test Balm");
+    await clickCancelEditing(page);
+    const editedProductGuard = await getGuardSnapshot(page);
+    if (!editedProductGuard.dialogOpen) {
+      throw new Error(
+        `[${label}] Edited products/new MUST open #unsaved-guard-dialog on Cancel Editing`
+      );
+    }
+    if (!editedProductGuard.hash.includes("/collections/products/new")) {
+      throw new Error(
+        `[${label}] Guarded products/new navigated away prematurely (${editedProductGuard.hash})`
+      );
+    }
+    if (SAVE_SCREENSHOTS) {
+      await page.screenshot({ path: `/tmp/new-entry-edited-guard-${tag}.png` });
+    }
+
+    // Stay & Keep Editing closes dialog and keeps user on /new
+    await page.click("#unsaved-guard-stay");
+    await new Promise((r) => setTimeout(r, 200));
+    const afterStay = await getGuardSnapshot(page);
+    if (afterStay.dialogOpen || !afterStay.hash.includes("/collections/products/new")) {
+      throw new Error(
+        `[${label}] Stay & Keep Editing must close dialog and keep route on products/new: ${JSON.stringify(afterStay)}`
+      );
+    }
+
+    // Cancel Editing again -> Leave Without Saving exits cleanly
+    await clickCancelEditing(page);
+    await page.click("#unsaved-guard-leave");
+    await new Promise((r) => setTimeout(r, 400));
+    const afterLeave = await getGuardSnapshot(page);
+    if (afterLeave.dialogOpen || afterLeave.hash.endsWith("/new")) {
+      throw new Error(
+        `[${label}] Leave Without Saving must close dialog and exit products/new: ${JSON.stringify(afterLeave)}`
+      );
+    }
+
+    // 3. Re-entering products/new in the same session must start clean again
+    await navigateHash(page, "#/collections/products/new");
+    await waitForEditorReady(page);
+    await clickCancelEditing(page);
+    const reenteredClean = await getGuardSnapshot(page);
+    if (reenteredClean.dialogOpen || reenteredClean.hash.endsWith("/new")) {
+      throw new Error(
+        `[${label}] Re-entered untouched products/new must exit cleanly: ${JSON.stringify(reenteredClean)}`
+      );
+    }
+
+    // 4. Custom Svelte switch toggle on products/new arms the guard
+    await navigateHash(page, "#/collections/products/new");
+    await waitForEditorReady(page);
+    const toggledSwitch = await page.evaluate(() => {
+      const sw = Array.from(document.querySelectorAll('.app-shell button[role="switch"]')).find(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        }
+      );
+      if (!sw) return false;
+      sw.click();
+      return true;
+    });
+    if (!toggledSwitch) {
+      throw new Error(`[${label}] Expected at least one visible [role="switch"] on products/new`);
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    await clickCancelEditing(page);
+    const afterSwitchGuard = await getGuardSnapshot(page);
+    if (!afterSwitchGuard.dialogOpen) {
+      throw new Error(
+        `[${label}] Toggling a Svelte [role="switch"] on products/new MUST arm #unsaved-guard-dialog`
+      );
+    }
+    await page.click("#unsaved-guard-leave");
+    await new Promise((r) => setTimeout(r, 400));
+
+    // 5. Untouched journal/new exits cleanly without dialog
+    await navigateHash(page, "#/collections/journal/new");
+    await waitForEditorReady(page);
+    const untouchedJournalBefore = await getGuardSnapshot(page);
+    if (!untouchedJournalBefore.saveEnabled) {
+      throw new Error(
+        `[${label}] Expected Sveltia Save button to be enabled on untouched journal/new`
+      );
+    }
+    await clickCancelEditing(page);
+    const untouchedJournalAfter = await getGuardSnapshot(page);
+    if (untouchedJournalAfter.dialogOpen || untouchedJournalAfter.hash.endsWith("/new")) {
+      throw new Error(
+        `[${label}] Untouched journal/new must exit cleanly without #unsaved-guard-dialog: ${JSON.stringify(untouchedJournalAfter)}`
+      );
+    }
+
+    // 6. Edited journal/new opens #unsaved-guard-dialog and leaves on Leave Without Saving
+    await navigateHash(page, "#/collections/journal/new");
+    await waitForEditorReady(page);
+    await typeIntoFirstVisibleTextbox(page, "Field Notes");
+    await clickCancelEditing(page);
+    const editedJournalGuard = await getGuardSnapshot(page);
+    if (!editedJournalGuard.dialogOpen) {
+      throw new Error(
+        `[${label}] Edited journal/new MUST open #unsaved-guard-dialog on Cancel Editing`
+      );
+    }
+    await page.click("#unsaved-guard-leave");
+    await new Promise((r) => setTimeout(r, 400));
+    const afterJournalLeave = await getGuardSnapshot(page);
+    if (afterJournalLeave.dialogOpen || afterJournalLeave.hash.endsWith("/new")) {
+      throw new Error(
+        `[${label}] Leave Without Saving must exit journal/new: ${JSON.stringify(afterJournalLeave)}`
+      );
+    }
+
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label}: untouched products/new & journal/new exit cleanly; text & switch edits trigger unsaved guard`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function run() {
+  console.log("Starting Sveltia CMS New-Entry Unsaved Guard Browser Test...");
+  const tree = buildMockTree();
+  const adminCsp = readAdminCsp();
+  const server = createStaticServer(ROOT_DIR, {
+    headers: (info) =>
+      info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {}
+  });
+  let browser;
+  try {
+    await listenLoopback(server, 0);
+    const { port } = server.address();
+    const baseUrl = `http://localhost:${port}`;
+
+    browser = await puppeteer.launch({
+      headless: "new",
+      args: ["--no-sandbox", "--disable-setuid-sandbox"]
+    });
+
+    await verifyViewport(browser, baseUrl, tree, { width: 375, height: 812 }, "mobile");
+    await verifyViewport(browser, baseUrl, tree, { width: 1440, height: 900 }, "desktop");
+
+    console.log("All CMS new-entry unsaved guard checks passed.");
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+}
+
+run().catch((err) => {
+  console.error("Test failed:", err);
+  process.exit(1);
+});

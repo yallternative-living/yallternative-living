@@ -42,8 +42,8 @@ live behind the same router:
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
-| `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards) via Resend (`workers/routes/gift-card-deliveries.js`) |
-| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
+| `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
+| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
@@ -54,8 +54,9 @@ live behind the same router:
 
 Everything else 404s as JSON. JSON API responses are `Cache-Control: no-store`
 (public feeds `/api/catalog.json` and `/api/merchant-feed.xml` send public cache
-headers, and `/api/gift-note`, `GET /api/unsubscribe`, and
-`GET /api/birthday-club/confirm` render HTML), and CORS is the apex + www
+headers, and `/api/gift-note`, `GET/POST /api/unsubscribe` (for HTML
+preference-center form submissions), and `GET /api/birthday-club/confirm` render
+HTML), and CORS is the apex + www
 allowlist with `Vary: Origin`. Snipcart is fully removed (see
 `docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
@@ -67,15 +68,18 @@ inventory and per-module storage contracts).
 [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
 the way it does and what it costs on the free plan.
 
-**`netlify/functions/` no longer exists.** Its four handlers moved here, because
+**`netlify/functions/` no longer exists.** Its handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
 Function cannot reach, and because audit H-23 found the Netlify free plan pauses
-_every_ project at its monthly credit cap, the Stripe webhook included. The
-four old URLs answer `410 Gone` at the edge (see the rules in
-`scripts/build-security-headers.js`). `redeem-points` was not ported at all:
-audit C-1 found it minted real, cash-like store credit for anyone who could POST
-to it, and there is no server-side points ledger for a rebuilt version to spend
-from.
+_every_ project at its monthly credit cap, the Stripe webhook included. Netlify
+reserves the `/.netlify/functions/` path prefix and rejects redirect rules on
+it, so `scripts/build-security-headers.js` emits no redirect rules for the old
+URLs and the deleted functions answer `404` on their own. The legacy
+`redeem-points` function was deleted rather than ported (audit C-1 found it
+minted real, cash-like store credit from client-side `localStorage`); loyalty
+points are now tracked in the live append-only D1 `loyalty_ledger` table via
+`workers/state/loyalty.js` (earning on verified Stripe webhooks and spending
+atomically via `debit()`).
 
 `cms-auth/sveltia-auth.js` is the **CMS sign-in service**, the permanent "Sign in
 with GitHub" button for the Sveltia CMS product editor at `/admin`. It replaces
@@ -282,11 +286,10 @@ option above, and overkill for a single small Worker). Workers Builds
 (Option A) is Cloudflare's own answer for "I want CI/CD but don't want
 to write a workflow file", a real, reasonable choice, just not the
 one with the longest track record, which is why Option B leads above
-for this particular file. Also skipped on purpose given this project's
-size: a separate staging environment with its own routes/secrets
-(Cloudflare's textbook recommendation for production Workers) --
-reasonable to add later if this ever outgrows "one small business's
-checkout endpoint," not worth the extra accounts/complexity today.
+for this particular file. For isolated test-mode validation, `workers/wrangler.toml`
+also defines a configured `[env.staging]` environment (`yallternative-checkout-staging`,
+deployed manually via `npx wrangler deploy --env staging` with `crons = []` and
+separate Stripe test-mode secrets; see section 7 below).
 
 Either option: that's the whole client-side contract, `assets/js/cart.js`
 already POSTs `{ items: [{ id, qty, variant }] }` here and redirects the
@@ -464,9 +467,9 @@ it, and **defined** when it is unset: an unset coupon id means the route reports
 `configured: false` and the job logs and does nothing, rather than minting codes
 against something that is not there.
 
-**Routes** (all in `workers/routes/retention.js`; all but the confirm link's
-GET are `POST`, all rate-limited by IP or gated by a signed token, all 503
-without `STATE_DB`):
+**Routes** (all in `workers/routes/retention.js`; all but `GET /api/unsubscribe`
+and `GET /api/birthday-club/confirm` are `POST`, all rate-limited by IP or gated
+by a signed token, all 503 without `STATE_DB`):
 
 | Route                       | Body                | Notes                                                                                                          |
 | --------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -748,16 +751,18 @@ Stripe Dashboard. Subject: `New order $30 -- 1× <first line> +N more`.
   (`ORDER_NOTIFY_EMAIL` -> `RESTOCK_NOTIFY_EMAIL` -> the contact address).
 
 **The size/scent confirmation** (`emailSizeConfirmation` in
-`routes/stripe-webhook.js`, on `checkout.session.completed`). A bundle and a
-build-your-own box are each ONE line, and neither lets the shopper pick a size:
-`checkout.js` only records an option for a plain product line. So when a paid
-order contains a bundle or a box whose contents have `variants`, the buyer gets
-one email opening with `site.automations.sizeConfirmationIntro`, listing what
-needs choosing and its options, with `reply_to` set to the shop address so an
-answer arrives as an ordinary reply. It is transactional, **no unsubscribe
-link, no suppression check**, and keyed `size-confirm-<session id>` at Resend,
-so a redelivered webhook asks once. A plain order, or a bundle whose contents
-have no variants, gets nothing.
+`routes/stripe-webhook.js`, on `checkout.session.completed`). `workers/checkout.js`
+records shopper variant choices for bundles (`bundleVariants` via
+`resolveBundleVariantChoices`) and build-your-own boxes (`custom_box_N_choices`
+metadata), so most orders already carry every member's selection. When a paid
+order still contains a bundle or custom box whose contents have unchosen
+`variants`, the buyer gets one email opening with
+`site.automations.sizeConfirmationIntro`, listing what needs choosing and its
+options, with `reply_to` set to the shop address so an answer arrives as an
+ordinary reply. It is transactional, **no unsubscribe link, no suppression
+check**, and keyed `size-confirm-<session id>` at Resend, so a redelivered
+webhook asks once. A plain order, a bundle/box whose choices were all recorded
+at checkout, or a bundle whose contents have no variants gets nothing.
 
 | Var                       | Default                                                                      | What it does                                                    |
 | ------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -1352,8 +1357,10 @@ that used to be documented limits are now closed:
 
 What is still true and worth knowing:
 
-- **A hold is released after 24 hours, not sooner.** The Durable Object's alarm
-  sweeps reservations older than a Stripe session's maximum life. A shopper who
+- **Standard holds are released after 24 hours; async-payment holds extend to 14 days.** The Durable Object's alarm
+  sweeps reservations older than a Stripe session's maximum life (24h), while
+  delayed-notification payment methods (e.g., ACH/SEPA) call `extend()` to hold
+  the balance for 14 days (`ASYNC_PAYMENT_HOLD_MS`) while payment clears. A shopper who
   abandons a checkout normally gets the money back immediately (Stripe sends
   `checkout.session.expired`); the alarm is the backstop for an event that never
   arrives.

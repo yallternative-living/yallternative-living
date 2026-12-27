@@ -169,6 +169,7 @@
 
   var catalogState = {
     categories: Object.create(null),
+    concernsById: Object.create(null),
     salesByCategory: Object.create(null),
     bundlesById: Object.create(null),
     productsById: Object.create(null),
@@ -192,6 +193,7 @@
   function resetCatalogData() {
     catalogLoadGen += 1;
     catalogState.categories = initDefaultCategories();
+    catalogState.concernsById = Object.create(null);
     catalogState.salesByCategory = Object.create(null);
     catalogState.bundlesById = Object.create(null);
     catalogState.productsById = Object.create(null);
@@ -233,6 +235,15 @@
         }
       });
       catalogState.categories = nextCats;
+    }
+    if (Array.isArray(cfg.concerns)) {
+      var nextConcerns = Object.create(null);
+      cfg.concerns.slice(0, 60).forEach(function (c) {
+        if (c && typeof c === "object" && typeof c.id === "string" && c.id.trim()) {
+          nextConcerns[c.id.trim()] = c;
+        }
+      });
+      catalogState.concernsById = nextConcerns;
     }
     if (Array.isArray(cfg.sales)) {
       var nextSales = Object.create(null);
@@ -326,6 +337,7 @@
     catalogLoadGen += 1;
     if (
       Array.isArray(opts.categories) ||
+      Array.isArray(opts.concerns) ||
       Array.isArray(opts.sales) ||
       Array.isArray(opts.bundles) ||
       Array.isArray(opts.volumePricing)
@@ -441,6 +453,11 @@
   function resolveBundleById(bundleId) {
     if (typeof bundleId !== "string" || !bundleId.trim()) return null;
     return safeLookup(catalogState.bundlesById, bundleId.trim(), null);
+  }
+
+  function resolveConcernById(concernId) {
+    if (typeof concernId !== "string" || !concernId.trim()) return null;
+    return safeLookup(catalogState.concernsById, concernId.trim(), null);
   }
 
   function preventLinkClick(e) {
@@ -1338,11 +1355,11 @@
         if (
           selectedOption &&
           typeof selectedOption.stock === "number" &&
-          isFinite(selectedOption.stock) &&
-          selectedOption.stock > 0 &&
-          selectedOption.stock <= LOW_STOCK_THRESHOLD
+          isFinite(selectedOption.stock)
         ) {
-          lowStockCount = Math.floor(selectedOption.stock);
+          if (selectedOption.stock > 0 && selectedOption.stock <= LOW_STOCK_THRESHOLD) {
+            lowStockCount = Math.floor(selectedOption.stock);
+          }
         } else if (
           typeof data.stock === "number" &&
           isFinite(data.stock) &&
@@ -1789,7 +1806,11 @@
               b.type,
               { key: k },
               listItems.map(function (itemTokens, idx) {
-                return h("li", { key: idx }, renderInlineTokensToVdom(itemTokens, k + "-li-" + idx));
+                return h(
+                  "li",
+                  { key: idx },
+                  renderInlineTokensToVdom(itemTokens, k + "-li-" + idx)
+                );
               })
             )
           );
@@ -1835,7 +1856,32 @@
   }
 
   function computeBundlePreviewPrice(bundle) {
-    if (!bundle || typeof bundle !== "object") return null;
+    if (!bundle || typeof bundle !== "object") {
+      return { price: null, fullPrice: null, savingsPercent: null };
+    }
+
+    var fullPrice = null;
+    if (Array.isArray(bundle.productIds) && bundle.productIds.length > 0) {
+      var baseSum = 0;
+      var allResolved = true;
+      for (var i = 0; i < bundle.productIds.length; i++) {
+        var prod = resolveProductById(bundle.productIds[i]);
+        if (!prod) {
+          allResolved = false;
+          break;
+        }
+        var origPrice = Number(prod.originalPrice);
+        var compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
+        if (!isFinite(compPrice) || compPrice <= 0) {
+          allResolved = false;
+          break;
+        }
+        baseSum += compPrice;
+      }
+      if (allResolved && baseSum > 0) {
+        fullPrice = Math.round(baseSum * 100) / 100;
+      }
+    }
 
     var rawPrice = bundle.price;
     var hasExplicitPrice =
@@ -1846,39 +1892,45 @@
     if (hasExplicitPrice) {
       var explicitNum = Number(rawPrice);
       if (isFinite(explicitNum) && explicitNum > 0) {
-        return Math.round(explicitNum * 100) / 100;
+        var bundlePrice = Math.round(explicitNum * 100) / 100;
+        var explicitSavings = null;
+        if (fullPrice !== null && fullPrice > bundlePrice) {
+          var pct = Math.round(((fullPrice - bundlePrice) / fullPrice) * 100);
+          if (pct > 0) explicitSavings = pct;
+        }
+        return {
+          price: bundlePrice,
+          fullPrice: fullPrice,
+          savingsPercent: explicitSavings
+        };
       }
-    }
-
-    if (!Array.isArray(bundle.productIds) || bundle.productIds.length === 0) {
-      return null;
-    }
-
-    var baseSum = 0;
-    for (var i = 0; i < bundle.productIds.length; i++) {
-      var prod = resolveProductById(bundle.productIds[i]);
-      if (!prod) return null;
-      var origPrice = Number(prod.originalPrice);
-      var compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
-      if (!isFinite(compPrice) || compPrice <= 0) return null;
-      baseSum += compPrice;
     }
 
     var rawDisc = Number(bundle.discountPercent);
     var discountPercent = isFinite(rawDisc) ? Math.max(0, Math.min(99, rawDisc)) : 0;
+    var roundedDisc = Math.round(discountPercent);
+    var fallbackSavings = roundedDisc > 0 ? roundedDisc : null;
+
+    if (fullPrice === null) {
+      return { price: null, fullPrice: null, savingsPercent: fallbackSavings };
+    }
 
     var computed;
     if (sharedUtils && typeof sharedUtils.bundlePriceFor === "function") {
       computed = sharedUtils.bundlePriceFor(
         { price: null, discountPercent: discountPercent },
-        baseSum,
+        fullPrice,
         0
       );
     } else {
-      computed = Math.round(baseSum * (1 - discountPercent / 100) * 100) / 100;
+      computed = Math.round(fullPrice * (1 - discountPercent / 100) * 100) / 100;
     }
 
-    return isFinite(computed) && computed > 0 ? computed : null;
+    return {
+      price: isFinite(computed) && computed > 0 ? computed : null,
+      fullPrice: fullPrice,
+      savingsPercent: fallbackSavings
+    };
   }
 
   var StoreConfigPreview = createClass({
@@ -2119,9 +2171,7 @@
           " items (" +
           customBoxPctDisplay +
           "% off)" +
-          (customBoxEligibleCount !== null
-            ? " \u00b7 " + customBoxEligibleCount + " eligible"
-            : "")
+          (customBoxEligibleCount !== null ? " \u00b7 " + customBoxEligibleCount + " eligible" : "")
         : "";
 
       return h(
@@ -2351,8 +2401,15 @@
                   "div",
                   { className: "cms-card-grid" },
                   bundles.map(function (b, idx) {
-                    var computedPrice = computeBundlePreviewPrice(b);
-                    var priceStr = computedPrice !== null ? "$" + computedPrice.toFixed(2) : "";
+                    var bundlePricing = computeBundlePreviewPrice(b);
+                    var priceStr =
+                      bundlePricing && bundlePricing.price !== null
+                        ? "$" + bundlePricing.price.toFixed(2)
+                        : "";
+                    var savingsPercent =
+                      bundlePricing && bundlePricing.savingsPercent > 0
+                        ? bundlePricing.savingsPercent
+                        : 0;
                     var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
                     return h(
                       "div",
@@ -2368,9 +2425,7 @@
                         { className: "cms-mini-card-meta" },
                         prodCount +
                           (prodCount === 1 ? " item" : " items") +
-                          (Number(b.discountPercent) > 0
-                            ? " · Save " + Math.round(Number(b.discountPercent)) + "%"
-                            : "")
+                          (savingsPercent > 0 ? " · Save " + savingsPercent + "%" : "")
                       ),
                       safeString(b.blurb)
                         ? h("p", { className: "cms-mini-card-copy" }, safeString(b.blurb))
@@ -2839,6 +2894,7 @@
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var prodLabel =
                       linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
+                    var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
 
                     return h(
                       "article",
@@ -2847,7 +2903,7 @@
                         "div",
                         { className: "cms-review-head" },
                         h("span", { className: "cms-review-stars", "aria-hidden": "true" }, stars),
-                        r.verifiedBuyer
+                        isVerified
                           ? h("span", { className: "cms-journal-tag" }, "Verified Buyer")
                           : null,
                         r.featured
@@ -2998,6 +3054,14 @@
     { key: "orderLinkIntro", label: "Order history login link email" }
   ];
 
+  var ANNOUNCEMENT_ACCENTS = ["default", "whiskey", "moss", "lavender", "rust"];
+
+  function normalizeAnnouncementAccent(raw) {
+    if (typeof raw !== "string") return "default";
+    var val = raw.trim().toLowerCase();
+    return ANNOUNCEMENT_ACCENTS.indexOf(val) !== -1 ? val : "default";
+  }
+
   function safeObj(val) {
     return val && typeof val === "object" && !Array.isArray(val) ? val : {};
   }
@@ -3018,9 +3082,32 @@
       })
       .slice(0, 12);
 
+    var announcementAccent = normalizeAnnouncementAccent(announcement.accent);
+    var announcementLink = sanitizeLinkUrl(announcement.link);
+    var announcementProps = {
+      className:
+        "cms-banner-bar cms-banner-announcement" +
+        (announcementAccent !== "default" ? " announcement-accent-" + announcementAccent : "")
+    };
+    if (announcementAccent !== "default") {
+      announcementProps["data-banner-accent"] = announcementAccent;
+    }
+
+    var seasonalLink = sanitizeLinkUrl(seasonal.link);
+    var showInHeader = Boolean(seasonal.showInHeader);
+    var showInCart = Boolean(seasonal.showInCart);
+
     var logoImg =
       typeof site.logoDesktop === "string" && site.logoDesktop.trim()
         ? resolveAssetUrl(getAsset, site.logoDesktop.trim())
+        : null;
+    var logoMobileImg =
+      typeof site.logoMobile === "string" && site.logoMobile.trim()
+        ? resolveAssetUrl(getAsset, site.logoMobile.trim())
+        : null;
+    var ogImg =
+      typeof site.ogImage === "string" && site.ogImage.trim()
+        ? resolveAssetUrl(getAsset, site.ogImage.trim())
         : null;
 
     return h(
@@ -3029,17 +3116,67 @@
       announcement.enabled
         ? h(
             "div",
-            { className: "cms-banner-bar cms-banner-announcement" },
-            h("strong", null, "Announcement: "),
-            safeString(announcement.text, "Announcement enabled (add text)")
+            announcementProps,
+            h(
+              "span",
+              { className: "cms-banner-copy" },
+              h("strong", null, "Announcement: "),
+              safeString(announcement.text, "Announcement enabled (add text)")
+            ),
+            announcementLink
+              ? h(
+                  "span",
+                  { className: "cms-banner-link", "data-banner-link": announcementLink },
+                  "→ " + announcementLink
+                )
+              : null
           )
         : null,
       seasonal.enabled
         ? h(
             "div",
             { className: "cms-banner-bar cms-banner-seasonal" },
-            h("strong", null, "Seasonal Notice: "),
-            safeString(seasonal.text, "Seasonal notice enabled (add text)")
+            h(
+              "span",
+              { className: "cms-banner-copy" },
+              h("strong", null, "Seasonal Notice: "),
+              safeString(seasonal.text, "Seasonal notice enabled (add text)")
+            ),
+            seasonalLink
+              ? h(
+                  "span",
+                  { className: "cms-banner-link", "data-banner-link": seasonalLink },
+                  "→ " + seasonalLink
+                )
+              : null,
+            h(
+              "span",
+              { className: "cms-banner-badges" },
+              showInHeader
+                ? h(
+                    "span",
+                    { className: "cms-banner-pill", "data-seasonal-placement": "header" },
+                    "Header"
+                  )
+                : null,
+              showInCart
+                ? h(
+                    "span",
+                    { className: "cms-banner-pill", "data-seasonal-placement": "cart" },
+                    "Cart Drawer"
+                  )
+                : null,
+              !showInHeader && !showInCart
+                ? h(
+                    "span",
+                    {
+                      className: "cms-banner-pill is-inactive",
+                      "data-seasonal-placement": "none"
+                    },
+                    "No placement active"
+                  )
+                : null
+            )
           )
         : null,
       h(
@@ -3081,16 +3218,49 @@
         socialKeys.length > 0
           ? h("p", { className: "cms-muted-note" }, "Social profiles: " + socialKeys.join(", "))
           : null,
-        logoImg
+        logoImg || logoMobileImg || ogImg
           ? h(
               "div",
-              { className: "cms-subblock" },
-              h("img", {
-                className: "cms-brand-logo-thumb",
-                src: logoImg,
-                alt: safeString(site.logoDesktopAlt, "Site logo"),
-                loading: "lazy"
-              })
+              { className: "cms-subblock cms-brand-media-grid" },
+              logoImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "logoDesktop" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Desktop Logo"),
+                    h("img", {
+                      className: "cms-brand-logo-thumb",
+                      src: logoImg,
+                      alt: safeString(site.logoDesktopAlt, "Site logo"),
+                      loading: "lazy"
+                    })
+                  )
+                : null,
+              logoMobileImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "logoMobile" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Mobile Logo"),
+                    h("img", {
+                      className: "cms-brand-logo-thumb",
+                      src: logoMobileImg,
+                      alt: safeString(site.logoMobileAlt, "Mobile logo"),
+                      loading: "lazy"
+                    })
+                  )
+                : null,
+              ogImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "ogImage" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Social Share (OG)"),
+                    h("img", {
+                      className: "cms-brand-og-thumb",
+                      src: ogImg,
+                      alt: safeString(site.ogImageAlt, "Link preview image"),
+                      loading: "lazy"
+                    })
+                  )
+                : null
             )
           : null,
         safeString(site.footerTagline)
@@ -3168,6 +3338,10 @@
       typeof home.heroImage === "string" && home.heroImage.trim()
         ? resolveAssetUrl(getAsset, home.heroImage.trim())
         : null;
+    var featureImg =
+      typeof home.featureImage === "string" && home.featureImage.trim()
+        ? resolveAssetUrl(getAsset, home.featureImage.trim())
+        : null;
     var badgesObj = safeObj(home.badges);
     var trustBadges = [];
     for (var bIdx = 1; bIdx <= 4; bIdx++) {
@@ -3213,13 +3387,22 @@
             )
           : null
       ),
-      safeString(story.title) || safeString(story.body)
+      safeString(story.title) || safeString(story.body) || featureImg
         ? h(
             "section",
-            { className: "cms-section-card" },
+            { className: "cms-section-card", "data-content-card": "home-story" },
             h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
             safeString(story.title)
               ? h("h2", { className: "cms-section-title" }, safeString(story.title))
+              : null,
+            featureImg
+              ? h("img", {
+                  className: "cms-story-img",
+                  src: featureImg,
+                  alt: safeString(home.featureImageAlt, safeString(story.title, "Story photo")),
+                  loading: "lazy",
+                  "data-home-media": "featureImage"
+                })
               : null,
             safeString(story.body)
               ? h("p", { className: "cms-pdp-copy" }, safeString(story.body))
@@ -3862,6 +4045,7 @@
                         })
                         .slice(0, MAX_QUIZ_OPTIONS)
                     : [];
+                  var stepSubtitle = safeString(q.subtitle);
                   return h(
                     "div",
                     { className: "cms-quiz-step", key: qIdx },
@@ -3870,6 +4054,9 @@
                       { className: "cms-quiz-step-title" },
                       safeString(q.title, "Step " + (qIdx + 1))
                     ),
+                    stepSubtitle
+                      ? h("p", { className: "cms-muted-note cms-quiz-step-subtitle" }, stepSubtitle)
+                      : null,
                     h(
                       "div",
                       { className: "cms-card-grid" },
@@ -3902,6 +4089,68 @@
                             ? bundle.name.trim()
                             : id;
                         });
+                        var hasWeight =
+                          typeof opt.scoreWeight === "number" && isFinite(opt.scoreWeight);
+                        var weightText = hasWeight
+                          ? "Weight: " + opt.scoreWeight
+                          : "Weight: 5 (default)";
+                        var shopConcernId = safeString(opt.shopConcern);
+                        var shopConcernObj = shopConcernId
+                          ? resolveConcernById(shopConcernId)
+                          : null;
+                        var shopConcernLabel =
+                          shopConcernObj &&
+                          typeof shopConcernObj.name === "string" &&
+                          shopConcernObj.name.trim()
+                            ? shopConcernObj.name.trim()
+                            : shopConcernId;
+                        var optCategoryIds = Array.isArray(opt.categories)
+                          ? opt.categories
+                              .map(function (id) {
+                                return safeString(id);
+                              })
+                              .filter(Boolean)
+                              .slice(0, MAX_TAG_PILLS)
+                          : [];
+                        var ruleChips = [
+                          h("span", { className: "cms-stat-pill", key: "weight" }, weightText)
+                        ];
+                        if (shopConcernLabel) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "concern" },
+                              "Shop shelf: " + shopConcernLabel
+                            )
+                          );
+                        }
+                        optCategoryIds.forEach(function (catId, cIdx) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "cat-" + cIdx },
+                              "Category: " + resolveCategoryLabel(catId)
+                            )
+                          );
+                        });
+                        if (opt.matchBundles) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "match-bundles" },
+                              "Matches gift bundles"
+                            )
+                          );
+                        }
+                        if (opt.matchFeatured) {
+                          ruleChips.push(
+                            h(
+                              "span",
+                              { className: "cms-stat-pill", key: "match-featured" },
+                              "Matches featured products"
+                            )
+                          );
+                        }
                         return h(
                           "div",
                           { className: "cms-mini-card", key: oIdx },
@@ -3922,7 +4171,8 @@
                                     ? recProdCount + (recProdCount === 1 ? " product" : " products")
                                     : "",
                                   recBundleCount
-                                    ? recBundleCount + (recBundleCount === 1 ? " bundle" : " bundles")
+                                    ? recBundleCount +
+                                      (recBundleCount === 1 ? " bundle" : " bundles")
                                     : ""
                                 ]
                                   .filter(Boolean)
@@ -3942,7 +4192,8 @@
                                 { className: "cms-mini-card-meta cms-quiz-rec-bundles" },
                                 "Bundles: " + recBundleNames.join(", ")
                               )
-                            : null
+                            : null,
+                          h("div", { className: "cms-chip-list cms-quiz-rule-chips" }, ruleChips)
                         );
                       })
                     )

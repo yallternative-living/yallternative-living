@@ -87,7 +87,22 @@ const liveChecks = [
   ["CI workflow parity", docParity.checkCiWorkflowParity],
   ["Browser analytics event parity", docParity.checkBrowserAnalyticsParity],
   ["Owner alert parity", docParity.checkOwnerAlertParity],
-  ["Development guide parity", docParity.checkDevelopmentGuideParity]
+  ["Development guide parity", docParity.checkDevelopmentGuideParity],
+  ["Project i18n parity", docParity.checkProjectI18nParity],
+  ["Test infra parity", docParity.checkTestInfraParity],
+  ["Accessibility gate doc parity", docParity.checkA11yGateDocParity],
+  ["Gift card ledger RPC parity", docParity.checkGiftCardLedgerRpcParity],
+  ["Gift card deliveries export parity", docParity.checkGiftCardDeliveriesExportParity],
+  ["State layer contract parity", docParity.checkStateLayerContractParity],
+  ["Setup guide Stripe webhook parity", docParity.checkSetupGuideWebhookParity],
+  ["Setup guide hidden fields parity", docParity.checkSetupGuideHiddenFieldsParity],
+  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity],
+  ["Fulfillment unfulfilled status parity", docParity.checkFulfillmentUnfulfilledStatusParity],
+  ["Promo redemptions parity", docParity.checkPromoRedemptionsParity],
+  ["Stripe orders lookup parity", docParity.checkStripeOrdersLookupParity],
+  ["Retired Netlify & loyalty parity", docParity.checkRetiredNetlifyAndLoyaltyDocParity],
+  ["Editing guide parity", docParity.checkEditingGuideParity],
+  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -438,7 +453,14 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "workers/routes/retention.js",
       "assets/js/welcome.js",
       "reviews.html",
-      "workers/state/migrations.js"
+      "workers/state/migrations.js",
+      "admin/config.yml",
+      "admin/index.html",
+      "shop.html",
+      "scripts/optimize-images.js",
+      ".github/workflows/cms-publish.yml",
+      "admin/cms-labels.js",
+      "cms-auth/wrangler.toml"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -451,7 +473,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
     assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
   });
 
-  // Negative fixtures: each retired claim must fail naming source contract, stale token, and docs/DEVELOPMENT.md
+  // Negative fixtures: each retired claim must fail naming source contract, stale/missing token, and docs/DEVELOPMENT.md
   const regressions = [
     {
       name: "hand-edit products.json instruction",
@@ -483,13 +505,140 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         "\n**Where the data lives.** `orders` in D1 (schema v8; `workers/state/orders.js`).\n",
       expectedSource: "workers/state/migrations.js",
       expectedToken: "schema v8"
+    },
+    {
+      name: "retired Page Wording / Global Site Assets & Configurations CMS menu",
+      snippet:
+        "\nEnter the ID in `/admin` -> Page Wording -> Global Site Assets & Configurations.\n",
+      expectedSource: "admin/config.yml",
+      expectedToken: "Page Wording"
+    },
+    {
+      name: "retired pre-1.0 Sveltia CMS warning",
+      snippet: "\n**Honest disclosure, this is pre-1.0 software.**\n",
+      expectedSource: "admin/index.html",
+      expectedToken: "pre-1.0"
+    },
+    {
+      name: "gift card $10 listed as a preset button in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          "preset amounts (`$25`, `$50`, `$100`, `$200`)",
+          "preset amounts ($10, $25, $50, $100, $200)"
+        ),
+      expectedSource: "shop.html",
+      expectedToken: "$10"
+    },
+    {
+      name: "missing Send on / #giftDeliverOn coverage in Section 18",
+      mutate: (doc) =>
+        doc.replace(/#giftDeliverOn|Send on|deliverOn/gi, "scheduled delivery omitted"),
+      expectedSource: "shop.html",
+      expectedToken: "#giftDeliverOn"
+    },
+    {
+      name: "JPEG and PNG only image optimizer claim in Section 15",
+      mutate: (doc) =>
+        doc.replace(
+          /Accepts `\.jpg`, `\.jpeg`, `\.png`, and `\.webp` source files[^\n]*/,
+          "Supports JPEGs and PNGs."
+        ),
+      expectedSource: "scripts/optimize-images.js",
+      expectedToken: "Supports JPEGs and PNGs"
+    },
+    {
+      name: "missing .webp source format mention in Section 15",
+      mutate: (doc) =>
+        doc.replace(/^## 15\.[\s\S]*?(?=^## 16\.)/m, (sec) => sec.replace(/\.webp/gi, ".png")),
+      expectedSource: "scripts/optimize-images.js",
+      expectedToken: ".webp"
+    },
+    {
+      name: "stale Sign in with Token label",
+      snippet: '\nUse **Option B — "Sign in with Token"** as a fallback.\n',
+      expectedSource: "admin/cms-labels.js",
+      expectedToken: "Sign in with Token"
+    },
+    {
+      name: "stale Social Media Feed collection label",
+      snippet: "\nYou will see **Social Media Feed** in the sidebar.\n",
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Media Feed"
+    },
+    {
+      name: "conflicting un-deployed Option B cms-auth/ wording in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "The OAuth login popup (Option A) needs no CSP change",
+          "The OAuth login popup (Option B) needs no CSP change"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Option B"
+    },
+    {
+      name: "missing debounce and batch-and-publish jobs in Section 20",
+      mutate: (doc) =>
+        doc.replace(/^## 20\.[\s\S]*?(?=^## 21\.)/m, (sec) =>
+          sec.replace(/\bdebounce\b/g, "wait").replace(/\bbatch-and-publish\b/g, "merge")
+        ),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "debounce"
+    },
+    {
+      name: "stale Tawk.to script not emitted claim in Section 19",
+      mutate: (doc) =>
+        doc.replace(
+          /^## 19\.[\s\S]*?(?=^## 20\.)/m,
+          (sec) =>
+            sec +
+            "\nWhen `enableLiveChat` is `false`, the Tawk.to script is not emitted on site pages.\n"
+        ),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "Tawk.to script is not emitted"
+    },
+    {
+      name: "missing renderTawkChatHtml explanation in Section 19",
+      mutate: (doc) =>
+        doc.replace(/^## 19\.[\s\S]*?(?=^## 20\.)/m, (sec) =>
+          sec.replace(/\brenderTawkChatHtml\b/g, "chatRenderer")
+        ),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "renderTawkChatHtml"
+    },
+    {
+      name: "stale localhost in ALLOWED_DOMAINS in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "yallternativeliving.com,www.yallternativeliving.com",
+          "yallternativeliving.com,localhost"
+        ),
+      expectedSource: "cms-auth/wrangler.toml",
+      expectedToken: "localhost"
+    },
+    {
+      name: "missing live ALLOWED_DOMAINS host www.yallternativeliving.com in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "yallternativeliving.com,www.yallternativeliving.com",
+          "yallternativeliving.com"
+        ),
+      expectedSource: "cms-auth/wrangler.toml",
+      expectedToken: "www.yallternativeliving.com"
     }
   ];
 
-  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+  regressions.forEach(({ name, snippet, mutate, expectedSource, expectedToken }) => {
     withTempDir((dir) => {
       seedDevGuideFixture(dir);
-      fs.appendFileSync(path.join(dir, "docs/DEVELOPMENT.md"), snippet, "utf8");
+      const docFile = path.join(dir, "docs/DEVELOPMENT.md");
+      if (mutate) {
+        const before = fs.readFileSync(docFile, "utf8");
+        const after = mutate(before);
+        assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify doc`);
+        fs.writeFileSync(docFile, after, "utf8");
+      } else {
+        fs.appendFileSync(docFile, snippet, "utf8");
+      }
 
       const c = makeCollector();
       docParity.checkDevelopmentGuideParity(dir, c);
@@ -504,6 +653,1382 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Vacuous-extraction guard: missing ALLOWED_DOMAINS in cms-auth/wrangler.toml must fail
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const wranglerFile = path.join(dir, "cms-auth/wrangler.toml");
+    const before = fs.readFileSync(wranglerFile, "utf8");
+    const after = before.replace(/^\s*ALLOWED_DOMAINS\s*=.*$/m, "# ALLOWED_DOMAINS removed");
+    assert.notStrictEqual(after, before, "wrangler mutator must modify file");
+    fs.writeFileSync(wranglerFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected vacuous-extraction failure when ALLOWED_DOMAINS missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("cms-auth/wrangler.toml") &&
+          f.includes("ALLOWED_DOMAINS") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "failure must name cms-auth/wrangler.toml, ALLOWED_DOMAINS, and docs/DEVELOPMENT.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Vacuous-extraction guard: refactored renderTawkChatHtml in scripts/build-site-data.js must fail
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const buildFile = path.join(dir, "scripts/build-site-data.js");
+    const before = fs.readFileSync(buildFile, "utf8");
+    const after = before.replace(
+      "function renderTawkChatHtml(site)",
+      "function renderRemovedChat(site)"
+    );
+    assert.notStrictEqual(after, before, "build-site-data mutator must modify file");
+    fs.writeFileSync(buildFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected vacuous-extraction failure when renderTawkChatHtml missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/build-site-data.js") &&
+          f.includes("renderTawkChatHtml") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "failure must name scripts/build-site-data.js, renderTawkChatHtml, and docs/DEVELOPMENT.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
+test("Project i18n parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
+  function seedProjectFixture(dir) {
+    [
+      "PROJECT.md",
+      "assets/js/main.js",
+      "assets/js/cart.js",
+      "workers/checkout.js",
+      "faq.html",
+      "reviews.html"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: retired claims must fail naming source file, stale token, and PROJECT.md
+  const regressions = [
+    {
+      name: "on-demand English dictionary claim",
+      snippet:
+        "\nKeeping dictionaries separate from the core avoids parsing translation tables on every English page view.\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "avoids parsing translation tables on every English page view"
+    },
+    {
+      name: "two-script injection claim",
+      snippet: "\n- `assets/js/main.js` injects both scripts with `.async = false`.\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "injects both scripts"
+    },
+    {
+      name: "unused data-i18n claim",
+      snippet: "\n- **`data-i18n` is not used in the shipped markup.**\n",
+      expectedSource: "faq.html",
+      expectedToken: "data-i18n"
+    },
+    {
+      name: "retired Stripe Checkout no-locale claim",
+      snippet:
+        "\n- **Checkout strings are out of reach.** `workers/checkout.js` returns English JSON error strings, with no `locale` passed.\n",
+      expectedSource: "workers/checkout.js",
+      expectedToken: "Checkout strings are out of reach"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedProjectFixture(dir);
+      fs.appendFileSync(path.join(dir, "PROJECT.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkProjectI18nParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("PROJECT.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixture: omitting Stripe locale mapping tokens from PROJECT.md must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const docPath = path.join(dir, "PROJECT.md");
+    const mutated = fs.readFileSync(docPath, "utf8").replace(/es-419/g, "REDACTED_LOCALE");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when es-419 is omitted from PROJECT.md");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/checkout.js") && f.includes("es-419") && f.includes("PROJECT.md")
+      ),
+      "failure must name workers/checkout.js, es-419, and PROJECT.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: stripping data-i18n from shipped HTML must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    ["faq.html", "reviews.html"].forEach((rel) => {
+      const p = path.join(dir, rel);
+      fs.writeFileSync(
+        p,
+        fs.readFileSync(p, "utf8").replace(/\bdata-i18n=/g, "data-other="),
+        "utf8"
+      );
+    });
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 data-i18n attributes exist");
+    assert.ok(
+      c.fails.some((f) => f.includes("0 data-i18n") && f.includes("PROJECT.md")),
+      "failure must report 0 data-i18n attributes and PROJECT.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: removing locale: checkoutLocale() from assets/js/cart.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const cartPath = path.join(dir, "assets/js/cart.js");
+    const mutated = fs
+      .readFileSync(cartPath, "utf8")
+      .replace(/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/, "removedLocale: null");
+    fs.writeFileSync(cartPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when cart.js omits checkoutLocale");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart.js") &&
+          f.includes("locale: checkoutLocale()") &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name assets/js/cart.js, locale: checkoutLocale(), and PROJECT.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: removing Stripe locale append from workers/checkout.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const checkoutPath = path.join(dir, "workers/checkout.js");
+    const mutated = fs
+      .readFileSync(checkoutPath, "utf8")
+      .replace(/params\.append\(\s*["']locale["']\s*,\s*checkoutLocale\s*\)/, "/* removed */");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when workers/checkout.js omits params.append('locale', checkoutLocale)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes('params.append("locale", checkoutLocale)') &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name workers/checkout.js, params.append, and PROJECT.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Test infra parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
+  function seedTestInfraFixture(dir) {
+    [
+      "TEST_INFRA.md",
+      "scripts/translator-lazy-locales.browser.test.js",
+      "scripts/i18n-new-strings.js",
+      "assets/js/main.js",
+      "assets/js/locales/es.js",
+      "scripts/search-enrich.test.js",
+      "scripts/claims-review.test.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: retired claims must fail naming source file, stale token, and TEST_INFRA.md
+  const regressions = [
+    {
+      name: "Scenario 1 empty registry claim",
+      snippet:
+        "\nAn English visit requests NO `/assets/js/locales/*.js` at all and leaves the registry empty.\n",
+      expectedSource: "scripts/translator-lazy-locales.browser.test.js",
+      expectedToken: "requests NO `/assets/js/locales/*.js`"
+    },
+    {
+      name: "i18n:new never-deletes orphan claim",
+      snippet: "\n- **ORPHANED** dictionary keys. Reported only. Nothing is ever deleted.\n",
+      expectedSource: "scripts/i18n-new-strings.js",
+      expectedToken: "Nothing is ever deleted"
+    },
+    {
+      name: "English-only medical-query note claim",
+      snippet:
+        "\n- **The note is English in both shipped locales.** It has **no dictionary key**.\n",
+      expectedSource: "assets/js/locales/es.js",
+      expectedToken: "The note is English in both shipped locales"
+    },
+    {
+      name: "resolved TODO(legal-brief) claim",
+      snippet:
+        "\n### TODO(legal-brief): where the build and the policy currently disagree\n\n`scripts/search-enrich.test.js` pins it at exactly those three words.\n",
+      expectedSource: "scripts/search-enrich.test.js",
+      expectedToken: "TODO(legal-brief)"
+    },
+    {
+      name: "retired 1-hit live-catalogue canary claim",
+      snippet:
+        "\nA pin asserts that **exactly one** string in `assets/data/products.json` trips a new category today.\n",
+      expectedSource: "scripts/claims-review.test.js",
+      expectedToken: "exactly one"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedTestInfraFixture(dir);
+      fs.appendFileSync(path.join(dir, "TEST_INFRA.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkTestInfraParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) && f.includes(expectedToken) && f.includes("TEST_INFRA.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and TEST_INFRA.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source check: removing search.medicalNoteLede from es.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const esPath = path.join(dir, "assets/js/locales/es.js");
+    const mutated = fs
+      .readFileSync(esPath, "utf8")
+      .replace(/"search\.medicalNoteLede"\s*:\s*"[^"]+"/, '"search.removedKey": "x"');
+    fs.writeFileSync(esPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when es.js lacks medicalNoteLede");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/locales/es.js") &&
+          f.includes("search.medicalNoteLede") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name assets/js/locales/es.js, search.medicalNoteLede, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] assertion must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const searchTestPath = path.join(dir, "scripts/search-enrich.test.js");
+    const mutated = fs
+      .readFileSync(searchTestPath, "utf8")
+      .replace(
+        /assertDeep\(\s*rules\.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY\s*,\s*\[\s*\]/,
+        'assertDeep(rules.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, ["wound"]'
+      );
+    fs.writeFileSync(searchTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when search-enrich.test.js no longer asserts []"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/search-enrich.test.js") &&
+          f.includes("QUERY_SIDE_BLOCKED_BY_BUILD_ONLY") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name scripts/search-enrich.test.js, QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating liveHits.length === 0 canary assertion must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const claimsTestPath = path.join(dir, "scripts/claims-review.test.js");
+    const mutated = fs
+      .readFileSync(claimsTestPath, "utf8")
+      .replace(/assertEqual\(\s*liveHits\.length\s*,\s*0\b/, "assertEqual(liveHits.length, 1");
+    fs.writeFileSync(claimsTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when claims-review.test.js no longer asserts 0 live hits"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/claims-review.test.js") &&
+          f.includes("liveHits.length === 0") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name scripts/claims-review.test.js, liveHits.length === 0, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
+test("Accessibility gate doc parity passes on clean fixture and rejects missing tokens and vacuous sources", () => {
+  function seedA11yFixture(dir) {
+    ["AGENTS.md", "scripts/a11y-check.js"].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedA11yFixture(dir);
+    const c = makeCollector();
+    docParity.checkA11yGateDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: omitting each required token from AGENTS.md ### Accessibility Gate must fail
+  ["admin/index.html", "PAGE_SKIP_RULES", "domcontentloaded", "assertZoomableViewport()"].forEach(
+    (token) => {
+      withTempDir((dir) => {
+        seedA11yFixture(dir);
+        const agentsPath = path.join(dir, "AGENTS.md");
+        const src = fs.readFileSync(agentsPath, "utf8");
+        const mutated = src.split(token).join("REDACTED_TOKEN");
+        assert.notStrictEqual(mutated, src, "mutation must remove " + token);
+        fs.writeFileSync(agentsPath, mutated, "utf8");
+
+        const c = makeCollector();
+        docParity.checkA11yGateDocParity(dir, c);
+        assert.ok(c.fails.length > 0, `expected failure when ${token} is omitted from AGENTS.md`);
+        assert.ok(
+          c.fails.some(
+            (f) =>
+              f.includes("scripts/a11y-check.js") && f.includes(token) && f.includes("AGENTS.md")
+          ),
+          `failure must name scripts/a11y-check.js, ${token}, and AGENTS.md: ${c.fails.join("; ")}`
+        );
+      });
+    }
+  );
+
+  // Non-vacuous source check: removing assertZoomableViewport from scripts/a11y-check.js must fail
+  withTempDir((dir) => {
+    seedA11yFixture(dir);
+    const a11yPath = path.join(dir, "scripts/a11y-check.js");
+    const mutated = fs
+      .readFileSync(a11yPath, "utf8")
+      .replace(/function\s+assertZoomableViewport\s*\(/, "function removedCheck(");
+    fs.writeFileSync(a11yPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkA11yGateDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when assertZoomableViewport is missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/a11y-check.js") &&
+          f.includes("assertZoomableViewport()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name scripts/a11y-check.js, assertZoomableViewport(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented and stale RPC_METHODS in gift-card-ledger.js vs workers/state/README.md", () => {
+  // Undocumented RPC added to source
+  withTempDir((dir) => {
+    const ledgerPath = copyRel(dir, "workers/state/gift-card-ledger.js");
+    copyRel(dir, "workers/state/README.md");
+    const src = fs.readFileSync(ledgerPath, "utf8");
+    const mutated = src.replace('  "audit"\n]);', '  "audit",\n  "undocumentedRpc"\n]);');
+    assert.notStrictEqual(mutated, src, "RPC_METHODS mutation must apply");
+    fs.writeFileSync(ledgerPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardLedgerRpcParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected RPC parity failure for undocumented method");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-ledger.js") &&
+          f.includes("undocumentedRpc") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, missing RPC, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Stale RPC documented in README
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/gift-card-ledger.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "await card.audit();",
+      "await card.audit();\nawait card.staleRemovedRpc();"
+    );
+    assert.notStrictEqual(mutated, doc, "README RPC mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardLedgerRpcParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected RPC parity failure for stale method");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-ledger.js") &&
+          f.includes("staleRemovedRpc") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, stale RPC, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects undocumented and stale exports in gift-card-deliveries.js vs workers/state/README.md", () => {
+  // Undocumented export added to source
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/gift-card-deliveries.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.appendFileSync(srcPath, "\nexport function undocumentedDeliveryHelper() { return true; }\n");
+
+    const c = makeCollector();
+    docParity.checkGiftCardDeliveriesExportParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected export parity failure for undocumented symbol");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-deliveries.js") &&
+          f.includes("undocumentedDeliveryHelper") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, missing export, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Stale export in README
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/gift-card-deliveries.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "`hasPendingCancelRequest`.",
+      "`hasPendingCancelRequest`, `staleRemovedExport`."
+    );
+    assert.notStrictEqual(mutated, doc, "README export mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkGiftCardDeliveriesExportParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected export parity failure for stale symbol");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/gift-card-deliveries.js") &&
+          f.includes("staleRemovedExport") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source file, stale export, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md", () => {
+  const seedStateLayerFixture = (dir) => {
+    copyRel(dir, "docs/STATE-LAYER.md");
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "workers/routes/retention-emails.js");
+  };
+
+  // 1) Reintroduced retired min(applied, refunded) claim
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    fs.appendFileSync(docPath, "\nPartial refunds restore min(applied, refunded).\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale min(applied, refunded) claim");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("min(applied, refunded)") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, stale token, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 2) Missing revokePurchasedGiftCards
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs
+      .readFileSync(docPath, "utf8")
+      .replace(/revokePurchasedGiftCards/g, "removedFn");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when revokePurchasedGiftCards is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("revokePurchasedGiftCards") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, revokePurchasedGiftCards, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 3) Missing 14-day async-payment extend() contract
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs.readFileSync(docPath, "utf8").replace(/extend\(\)/g, "removedMethod()");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when extend() is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("extend()") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, extend(), and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 4) Missing metadata.recovery_cart and storefront fallback
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const mutated = fs
+      .readFileSync(docPath, "utf8")
+      .replace(/metadata\.recovery_cart/g, "metadata.removed_key")
+      .replace(/\/shop\.html\?cart=[^`\s)]*&recovery=1/g, "/removed-fallback");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length >= 2, "expected failures for missing recovery_cart and fallback URL");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/retention-emails.js") &&
+          f.includes("metadata.recovery_cart") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name retention-emails.js, metadata.recovery_cart, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/retention-emails.js") &&
+          f.includes("/shop.html?cart=...&recovery=1") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name retention-emails.js, fallback URL, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+});
+
+test("Setup guide Stripe webhook parity passes on clean fixture and detects removed events", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const c = makeCollector();
+    docParity.checkSetupGuideWebhookParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture: removing an active event from docs/SETUP-GUIDE.md fails
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace("`payment_intent.succeeded`", "`removed_event`");
+    assert.notStrictEqual(mutated, doc, "webhook removal mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideWebhookParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when Stripe webhook event is removed");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("payment_intent.succeeded") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name source, missing event, and docs/SETUP-GUIDE.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Setup guide hidden fields parity passes on clean fixture and rejects owner-editable hidden fields", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: hidden integration field documented as owner-editable in /admin
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    fs.appendFileSync(
+      setupPath,
+      "\nEdit `kitFormAction` directly in `/admin` under Switches & branding.\n",
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when hidden field is documented as editable");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("kitFormAction") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, kitFormAction, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: reverting Step 9 to the stale Integration codes bullet fails
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace(
+      /-\s+\*\*Integration codes[\s\S]*?(?=\n\s*-\s+\*\*Feature switches)/,
+      "- **Integration codes**, Kit link, live chat IDs, analytics ID."
+    );
+    assert.notStrictEqual(mutated, doc, "stale bullet mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure on stale Integration codes bullet");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("umamiWebsiteId") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, hidden field, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous extraction guard (0 widget: hidden fields in Connection codes)
+  withTempDir((dir) => {
+    const cfgPath = copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const cfg = fs.readFileSync(cfgPath, "utf8");
+    const mutated = cfg.replace(/widget:\s*hidden/g, "widget: string");
+    assert.notStrictEqual(mutated, cfg, "widget mutation must apply");
+    fs.writeFileSync(cfgPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 hidden fields extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 widget: hidden") &&
+          f.includes("admin/config.yml") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must report 0 extracted hidden fields, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token", () => {
+  const guideFiles = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "admin/cms-labels.js");
+    guideFiles.forEach((rel) => copyRel(dir, rel));
+    const c = makeCollector();
+    docParity.checkOwnerGuideLoginLabelParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: reintroducing "Sign in with Token" in any of the 3 owner guides fails
+  guideFiles.forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "admin/cms-labels.js");
+      guideFiles.forEach((rel) => copyRel(dir, rel));
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nOr click **Sign in with Token** on the login page.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkOwnerGuideLoginLabelParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when stale label added to ${targetDoc}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("admin/cms-labels.js") &&
+            f.includes("Sign in with Token") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name admin/cms-labels.js, Sign in with Token, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("Fulfillment unfulfilled status parity passes on clean fixture and rejects omitted status or vacuous source", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/fulfillment.js");
+    copyRel(dir, "workers/README.md");
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: omit `paid` from GET /api/unfulfilled-orders row in workers/README.md
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/fulfillment.js");
+    const docPath = copyRel(dir, "workers/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "lists `processing` and `paid` orders",
+      "lists `processing` orders"
+    );
+    assert.notStrictEqual(mutated, doc, "doc mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when `paid` status is omitted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/fulfillment.js") &&
+          f.includes("paid") &&
+          f.includes("workers/README.md")
+      ),
+      "failure must name source, missing status, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: vacuous source guard when unfulfilled WHERE clause is missing
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/routes/fulfillment.js");
+    copyRel(dir, "workers/README.md");
+    fs.writeFileSync(srcPath, "export async function handleUnfulfilledOrders() {}\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkFulfillmentUnfulfilledStatusParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 statuses extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 statuses") &&
+          f.includes("workers/routes/fulfillment.js") &&
+          f.includes("workers/README.md")
+      ),
+      "failure must report 0 extracted statuses, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Promo redemptions parity passes on clean fixture and detects export, scope, and vacuous-source drift", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: undocumented export in promo-redemptions.js
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.appendFileSync(srcPath, "\nexport function undocumentedPromoHelper() {}\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for undocumented export");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/promo-redemptions.js") &&
+          f.includes("undocumentedPromoHelper") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing export, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: narrowing scope in workers/state/README.md back to gift-card stacking only
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc
+      .replace(/Express Checkout `pi_\*` PaymentIntents/g, "ephemeral coupons")
+      .replace(/capped promo codes/gi, "stacked promo codes");
+    assert.notStrictEqual(mutated, doc, "scope mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when capped/Express scope is narrowed");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/checkout.js") && f.includes("workers/state/README.md")
+      ),
+      "failure must name workers/checkout.js and workers/state/README.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous source guard when 0 exports extracted
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
+    copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.writeFileSync(srcPath, "// no exports\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkPromoRedemptionsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when 0 exports extracted");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("0 exported symbols") &&
+          f.includes("workers/state/promo-redemptions.js") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must report 0 extracted symbols, source, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Stripe orders lookup parity passes on clean fixture and detects stale expand, missing tokens, and vacuous source", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    copyRel(dir, "workers/state/README.md");
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: stale expand[]=line_items&expand[]=payment_intent without .latest_charge
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace(
+      "expand[]=line_items&expand[]=payment_intent.latest_charge",
+      "expand[]=line_items&expand[]=payment_intent"
+    );
+    assert.notStrictEqual(mutated, doc, "expand mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale expand query");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("expand[]=line_items&expand[]=payment_intent") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, stale token, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: missing findSessionIdByShortRef or receipt_email in section
+  withTempDir((dir) => {
+    copyRel(dir, "workers/state/stripe-orders.js");
+    const docPath = copyRel(dir, "workers/state/README.md");
+    const doc = fs.readFileSync(docPath, "utf8");
+    const mutated = doc.replace("findSessionIdByShortRef", "removedHelper");
+    assert.notStrictEqual(mutated, doc, "helper mutation must apply");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when findSessionIdByShortRef is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("findSessionIdByShortRef") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing token, and target doc: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 3: vacuous source guard when lookup tokens are absent from stripe-orders.js
+  withTempDir((dir) => {
+    const srcPath = copyRel(dir, "workers/state/stripe-orders.js");
+    copyRel(dir, "workers/state/README.md");
+    fs.writeFileSync(srcPath, "export async function lookupOrder() { return null; }\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeOrdersLookupParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when source contract is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/state/stripe-orders.js") &&
+          f.includes("findSessionIdByShortRef") &&
+          f.includes("workers/state/README.md")
+      ),
+      "failure must name source, missing contract token, and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Retired Netlify & loyalty parity passes on clean fixture and rejects 410 Gone, no-ledger claim, and vacuous sources", () => {
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    copyRel(dir, "scripts/build-security-headers.js");
+    copyRel(dir, "workers/state/loyalty.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+    const c = makeCollector();
+    docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: reintroducing 410 Gone in either target doc fails
+  ["workers/README.md", "docs/STATE-LAYER.md"].forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "scripts/build-security-headers.js");
+      copyRel(dir, "workers/state/loyalty.js");
+      copyRel(dir, "workers/README.md");
+      copyRel(dir, "docs/STATE-LAYER.md");
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nThe old Netlify URLs answer 410 Gone at the edge.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when 410 Gone added to ${targetDoc}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("scripts/build-security-headers.js") &&
+            f.includes("410 Gone") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name source, 410 Gone, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixture 2: reintroducing "no server-side points ledger" fails
+  ["workers/README.md", "docs/STATE-LAYER.md"].forEach((targetDoc) => {
+    withTempDir((dir) => {
+      copyRel(dir, "scripts/build-security-headers.js");
+      copyRel(dir, "workers/state/loyalty.js");
+      copyRel(dir, "workers/README.md");
+      copyRel(dir, "docs/STATE-LAYER.md");
+      fs.appendFileSync(
+        path.join(dir, targetDoc),
+        "\nThere is no server-side points ledger yet.\n",
+        "utf8"
+      );
+
+      const c = makeCollector();
+      docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+      assert.ok(
+        c.fails.length > 0,
+        `expected failure when stale no-ledger claim added to ${targetDoc}`
+      );
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("workers/state/loyalty.js") &&
+            f.includes("no server-side points ledger") &&
+            f.includes(targetDoc)
+        ),
+        `failure must name loyalty.js, stale claim, and ${targetDoc}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixture 3: vacuous source guard when loyalty.js has no exports
+  withTempDir((dir) => {
+    copyRel(dir, "scripts/build-security-headers.js");
+    const loyaltyPath = copyRel(dir, "workers/state/loyalty.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+    fs.writeFileSync(loyaltyPath, "// empty\n", "utf8");
+
+    const c = makeCollector();
+    docParity.checkRetiredNetlifyAndLoyaltyDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when loyalty.js has no exports");
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/state/loyalty.js") && f.includes("loyalty_ledger")),
+      "failure must name loyalty.js and loyalty_ledger: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("Editing guide parity passes on clean fixture and rejects stale claims and vacuous sources", () => {
+  function seedEditingGuideFixture(dir) {
+    [
+      "docs/EDITING-GUIDE.md",
+      "admin/index.html",
+      "admin/admin.css",
+      "admin/config.yml",
+      "admin/preview-templates.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedEditingGuideFixture(dir);
+    const c = makeCollector();
+    docParity.checkEditingGuideParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: stale claims or missing live contracts must fail
+  const docRegressions = [
+    {
+      name: "stale top-of-screen claims warning banner placement",
+      mutate: (doc) =>
+        doc.replace(
+          "appears in the bottom-right overlay dock above the publish bar",
+          "appears at the top of the screen"
+        ),
+      expectedSource: "admin/index.html",
+      expectedToken: "top of the screen"
+    },
+    {
+      name: "missing bottom-right placement in claims section",
+      mutate: (doc) => doc.replace(/bottom-right/gi, "floating"),
+      expectedSource: "admin/admin.css",
+      expectedToken: "bottom-right"
+    },
+    {
+      name: "stale automatic hidden scoring weights claim",
+      mutate: (doc) =>
+        doc.replace(
+          "Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!",
+          "All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoring weights"
+    },
+    {
+      name: "missing editable Weight (scoreWeight) documentation in Quiz section",
+      mutate: (doc) => doc.replace(/\bscoreWeight\b/g, "removedField"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoreWeight"
+    },
+    {
+      name: "missing Weight preview chip documentation in Quiz section",
+      mutate: (doc) =>
+        doc.replace(/the live Quiz preview shows a `Weight` chip/i, "the editor saves it"),
+      expectedSource: "admin/preview-templates.js",
+      expectedToken: "Weight"
+    }
+  ];
+
+  docRegressions.forEach(({ name, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditingGuideFixture(dir);
+      const docFile = path.join(dir, "docs/EDITING-GUIDE.md");
+      const before = fs.readFileSync(docFile, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify doc`);
+      fs.writeFileSync(docFile, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditingGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/EDITING-GUIDE.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Vacuous-extraction guards: removing any source contract must fail
+  const vacuousCases = [
+    {
+      name: "removed #cms-claims-banner from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="cms-claims-banner"', 'id="cms-other-banner"'),
+      expectedSource: "admin/index.html",
+      expectedToken: "#cms-claims-banner"
+    },
+    {
+      name: "removed bottom/right positioning from .cms-overlay-dock in admin/admin.css",
+      file: "admin/admin.css",
+      mutate: (src) => src.replace(/\.cms-overlay-dock\s*\{/, ".cms-other-dock {"),
+      expectedSource: "admin/admin.css",
+      expectedToken: ".cms-overlay-dock"
+    },
+    {
+      name: "removed scoreWeight from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("name: scoreWeight", "name: removedWeight"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoreWeight"
+    },
+    {
+      name: "removed Weight preview chip from admin/preview-templates.js",
+      file: "admin/preview-templates.js",
+      mutate: (src) => src.replace(/opt\.scoreWeight/g, "opt.removedWeight"),
+      expectedSource: "admin/preview-templates.js",
+      expectedToken: "opt.scoreWeight"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditingGuideFixture(dir);
+      const targetFile = path.join(dir, file);
+      const before = fs.readFileSync(targetFile, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(targetFile, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditingGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected vacuous-extraction failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/EDITING-GUIDE.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("Journal redirect doc parity passes on clean fixture and rejects stale main.js claims and vacuous sources", () => {
+  function seedJournalFixture(dir) {
+    ["AGENTS.md", "assets/js/journal-engine.js", "assets/js/main.js"].forEach((rel) =>
+      copyRel(dir, rel)
+    );
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: reintroducing main.js as #post- redirect handler in AGENTS.md must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const agentsPath = path.join(dir, "AGENTS.md");
+    const mutated = fs
+      .readFileSync(agentsPath, "utf8")
+      .replace(
+        "`routeJournal()` in `assets/js/journal-engine.js` redirects",
+        "`main.js` redirects"
+      );
+    fs.writeFileSync(agentsPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when AGENTS.md attributes #post- to main.js");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("main.js") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, main.js, and AGENTS.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: omitting routeJournal() attribution from AGENTS.md must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const agentsPath = path.join(dir, "AGENTS.md");
+    const mutated = fs.readFileSync(agentsPath, "utf8").replace(/routeJournal\(\)/g, "REDACTED()");
+    fs.writeFileSync(agentsPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when routeJournal() is omitted from AGENTS.md");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("routeJournal()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, routeJournal(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check 1: removing routeJournal() from assets/js/journal-engine.js must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const journalPath = path.join(dir, "assets/js/journal-engine.js");
+    const mutated = fs
+      .readFileSync(journalPath, "utf8")
+      .replace(/function\s+routeJournal\s*\(/, "function removedRouter(");
+    fs.writeFileSync(journalPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when routeJournal() is missing from journal-engine.js"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("routeJournal()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, routeJournal(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check 2: adding #post- routing into assets/js/main.js must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const mainPath = path.join(dir, "assets/js/main.js");
+    fs.appendFileSync(mainPath, '\nvar legacyHash = "#post-";\n', "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when assets/js/main.js handles #post-"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("assets/js/main.js") && f.includes("#post-") && f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/main.js, #post-, and AGENTS.md: " + c.fails.join("; ")
+    );
   });
 });
 
@@ -524,7 +2049,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 25 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -542,8 +2067,23 @@ test("node scripts/qa-check.js --hygiene-only runs all 10 parity checks and exit
     res.stdout.includes("Worker HTTP route parity") &&
       res.stdout.includes("D1 schema parity") &&
       res.stdout.includes("Owner alert parity") &&
-      res.stdout.includes("Development guide parity"),
-    "expected parity checks in --hygiene-only output"
+      res.stdout.includes("Development guide parity") &&
+      res.stdout.includes("Project i18n parity") &&
+      res.stdout.includes("Test infra parity") &&
+      res.stdout.includes("Accessibility gate doc parity") &&
+      res.stdout.includes("Gift card ledger RPC parity") &&
+      res.stdout.includes("Gift card deliveries export parity") &&
+      res.stdout.includes("State layer contract parity") &&
+      res.stdout.includes("Setup guide Stripe webhook parity") &&
+      res.stdout.includes("Setup guide hidden fields parity") &&
+      res.stdout.includes("Owner guide login label parity") &&
+      res.stdout.includes("Fulfillment unfulfilled status parity") &&
+      res.stdout.includes("Promo redemptions parity") &&
+      res.stdout.includes("Stripe orders lookup parity") &&
+      res.stdout.includes("Retired Netlify & loyalty parity") &&
+      res.stdout.includes("Editing guide parity") &&
+      res.stdout.includes("Journal redirect doc parity"),
+    "expected all parity checks in --hygiene-only output"
   );
 });
 

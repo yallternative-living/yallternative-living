@@ -72,10 +72,10 @@ upstream response's own headers through on a proxy rule, and nothing in
 `_headers` matches `/porch-light/…` to override it.
 
 `sw.js` has an explicit skip for `/porch-light/`: the script ends in `.js`, and
-the service worker's network-first branch would otherwise refetch it with
-`cache: "reload"` on **every** page load, bypassing that 24-hour cache, and
-then keep a third-party script in this site's own cache across deploys. A test
-pins the skip.
+the service worker's network-first branch would otherwise revalidate it with
+`cache: "no-cache"` on **every** page load, bypassing fresh 24-hour disk-cache
+hits, and then keep a third-party script in this site's own cache across
+deploys. A test pins the skip.
 
 ### Do Not Track and Global Privacy Control are not honoured
 

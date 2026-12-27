@@ -964,6 +964,56 @@ const SAMPLE_CONTEXT = {
       .some((i) => i.ruleId === "quiz-dangling-product"),
     "Quiz dangling recommendedProductIds fails"
   );
+
+  // Quiz scoreWeight validation (zero, negative, NaN, Infinity, null, empty/non-numeric strings fail; positive integers & omitted pass)
+  for (const badWeight of [0, -1, -5, Number.NaN, Number.POSITIVE_INFINITY, null, "", "5"]) {
+    const badQuiz = {
+      questions: [
+        {
+          id: "vibe",
+          options: [
+            {
+              value: "gothic-calm",
+              label: "Southern Gothic Calm",
+              recommendedProductIds: ["sleep-salve"],
+              scoreWeight: badWeight
+            }
+          ]
+        }
+      ]
+    };
+    const refIssues = rules.validateQuizReferences(badQuiz, SAMPLE_CONTEXT);
+    assert(
+      refIssues.some(
+        (i) =>
+          i.ruleId === "quiz-invalid-score-weight" &&
+          i.severity === "error" &&
+          i.fieldPath === "questions.0.options.0.scoreWeight"
+      ),
+      `validateQuizReferences must block invalid scoreWeight (${String(badWeight)})`
+    );
+    const entryRes = rules.validateEntry("quiz", badQuiz, SAMPLE_CONTEXT);
+    assert(
+      !entryRes.valid && entryRes.errors.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+      `validateEntry("quiz") must reject invalid scoreWeight (${String(badWeight)})`
+    );
+  }
+  for (const goodWeight of [1, 5, 12, undefined]) {
+    const opt = {
+      value: "gothic-calm",
+      label: "Southern Gothic Calm",
+      recommendedProductIds: ["sleep-salve"]
+    };
+    if (goodWeight !== undefined) opt.scoreWeight = goodWeight;
+    const goodQuiz = { questions: [{ id: "vibe", options: [opt] }] };
+    const refIssues = rules.validateQuizReferences(goodQuiz, SAMPLE_CONTEXT);
+    assert(
+      !refIssues.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+      `validateQuizReferences must allow scoreWeight (${String(goodWeight)})`
+    );
+    const entryRes = rules.validateEntry("quiz", goodQuiz, SAMPLE_CONTEXT);
+    assert(entryRes.valid, `validateEntry("quiz") must accept scoreWeight (${String(goodWeight)})`);
+  }
 }
 
 console.log("✓ All 12 rules verified for valid and invalid payloads");
@@ -1220,6 +1270,13 @@ console.log(
     );
     assert(entry.field.min < entry.field.max, `${fieldPath} min must be < max`);
   }
+  const quizScoreWeightField = numberFields.find(
+    (n) => n.path === "quiz.questions.options.scoreWeight"
+  );
+  assert(
+    quizScoreWeightField && quizScoreWeightField.field.min >= 1,
+    "quiz.questions.options.scoreWeight must enforce min >= 1 in admin/config.yml"
+  );
 
   // Variant label & qualifyingVariant patterns
   const productsCol = config.collections.find((c) => c.name === "products");
@@ -4649,6 +4706,624 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     }
   }
   console.log("✓ SERP 155-char blurb limits and cross-entry uniqueness verified");
+
+  // ---------------------------------------------------------------------------
+  // 23. Store FAQ structure, whitespace, and duplicate validation
+  // ---------------------------------------------------------------------------
+  console.log("--- 23. Store FAQ structure, whitespace, and duplicate validation ---");
+  {
+    assert.strictEqual(
+      typeof rules.validateStoreFaq,
+      "function",
+      "validateStoreFaq must be exported on CmsValidationRules"
+    );
+
+    // Non-array / omitted faq returns 0 issues cleanly (partial fixtures)
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(undefined),
+      [],
+      "Omitted faq must return zero issues"
+    );
+    assert.deepStrictEqual(rules.validateStoreFaq(null), [], "Null faq must return zero issues");
+    const partialStoreRes = rules.validateEntry("storeConfig", { sales: [] }, {});
+    assert.strictEqual(
+      partialStoreRes.valid,
+      true,
+      "Partial storeConfig fixture omitting faq must pass validation"
+    );
+
+    // Valid FAQ entries pass directly and via validateEntry("storeConfig", ...)
+    const validFaqs = [
+      {
+        category: "Shipping & Markets",
+        question: "Where do you ship from?",
+        answer: "Landrum, SC. Most orders ship in 1-3 business days."
+      },
+      {
+        category: "Returns & Orders",
+        question: "What is your return policy?",
+        answer: "Unopened items can be exchanged within 14 days."
+      }
+    ];
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(validFaqs),
+      [],
+      "Valid FAQ entries must return zero issues"
+    );
+    const validStoreFaqRes = rules.validateEntry("storeConfig", { faq: validFaqs }, {});
+    assert.strictEqual(
+      validStoreFaqRes.valid,
+      true,
+      "storeConfig with valid FAQ entries must pass validateEntry"
+    );
+
+    // Production catalog-config.json FAQs must pass with zero issues
+    const liveCatalogConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    assert.deepStrictEqual(
+      rules.validateStoreFaq(liveCatalogConfig.faq),
+      [],
+      "Production catalog-config.json FAQs must pass validateStoreFaq with zero issues"
+    );
+
+    // Empty faq array blocks save with fieldPath "faq"
+    const emptyFaqRes = rules.validateEntry("storeConfig", { faq: [] }, {});
+    assert.strictEqual(emptyFaqRes.valid, false, "Empty faq array must block save");
+    assert.strictEqual(emptyFaqRes.errors.length, 1, "Empty faq array must emit one error");
+    assert.strictEqual(emptyFaqRes.errors[0].ruleId, "store-faq-empty");
+    assert.strictEqual(emptyFaqRes.errors[0].severity, "error");
+    assert.strictEqual(emptyFaqRes.errors[0].fieldPath, "faq");
+
+    // Blank / whitespace-only questions and answers block save without duplicate noise
+    const blankFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: "", answer: "   \n\t  " },
+          { question: "   ", answer: "Valid answer" },
+          { question: "Valid question?", answer: "" }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(
+      blankFaqRes.valid,
+      false,
+      "Blank or whitespace-only FAQ questions/answers must block save"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-required" && e.fieldPath === "faq.0.question"
+      ),
+      "Empty question at index 0 must report store-faq-question-required on faq.0.question"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-answer-required" && e.fieldPath === "faq.0.answer"
+      ),
+      "Whitespace-only answer at index 0 must report store-faq-answer-required on faq.0.answer"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-required" && e.fieldPath === "faq.1.question"
+      ),
+      "Whitespace-only question at index 1 must report store-faq-question-required on faq.1.question"
+    );
+    assert(
+      blankFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-answer-required" && e.fieldPath === "faq.2.answer"
+      ),
+      "Empty answer at index 2 must report store-faq-answer-required on faq.2.answer"
+    );
+    assert(
+      !blankFaqRes.errors.some((e) => e.ruleId === "store-faq-duplicate-question"),
+      "Multiple blank questions must NOT emit redundant duplicate-question errors"
+    );
+    assert(
+      !blankFaqRes.errors.some((e) => e.ruleId === "store-faq-question-whitespace"),
+      "Whitespace-only question must NOT emit redundant leading/trailing-whitespace error"
+    );
+
+    // Leading or trailing whitespace on question blocks save
+    const paddedFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: " Where do you ship from?", answer: "Landrum, SC." },
+          { question: "Do you offer local pickup?  ", answer: "Yes, at upcoming markets." }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(paddedFaqRes.valid, false, "Padded FAQ questions must block save");
+    assert(
+      paddedFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.0.question"
+      ),
+      "Leading space on question must report store-faq-question-whitespace on faq.0.question"
+    );
+    assert(
+      paddedFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.1.question"
+      ),
+      "Trailing space on question must report store-faq-question-whitespace on faq.1.question"
+    );
+
+    // Exact and case-variant duplicate questions block save
+    const dupFaqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        faq: [
+          { question: "Where do you ship from?", answer: "Landrum, SC." },
+          { question: "Where do you ship from?", answer: "Still Landrum, SC." },
+          { question: "where do you ship from?", answer: "Case-variant duplicate." },
+          { question: "  WHERE DO YOU SHIP FROM? ", answer: "Padded case-variant duplicate." }
+        ]
+      },
+      {}
+    );
+    assert.strictEqual(dupFaqRes.valid, false, "Duplicate FAQ questions must block save");
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.1.question"
+      ),
+      "Exact duplicate question must report store-faq-duplicate-question on faq.1.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.2.question"
+      ),
+      "Case-variant duplicate question must report store-faq-duplicate-question on faq.2.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-duplicate-question" && e.fieldPath === "faq.3.question"
+      ),
+      "Padded case-variant duplicate must report store-faq-duplicate-question on faq.3.question"
+    );
+    assert(
+      dupFaqRes.errors.some(
+        (e) => e.ruleId === "store-faq-question-whitespace" && e.fieldPath === "faq.3.question"
+      ),
+      "Padded duplicate must also report store-faq-question-whitespace on faq.3.question"
+    );
+  }
+  console.log("✓ Store FAQ structure, whitespace, and duplicate validation verified");
+
+  // ---------------------------------------------------------------------------
+  // 24. Plain-language value formatting & human-readable CMS field labels
+  // ---------------------------------------------------------------------------
+  console.log("--- 24. Plain-language validation copy & human-readable CMS labels ---");
+  {
+    // formatDisplayValue covers null, undefined, blank strings, numbers, strings, booleans, arrays, objects
+    assert.strictEqual(rules.formatDisplayValue(null), "blank", "null formats as blank");
+    assert.strictEqual(rules.formatDisplayValue(undefined), "blank", "undefined formats as blank");
+    assert.strictEqual(rules.formatDisplayValue(""), "blank", "empty string formats as blank");
+    assert.strictEqual(rules.formatDisplayValue("   "), "blank", "whitespace formats as blank");
+    assert.strictEqual(rules.formatDisplayValue(0), "0", "0 formats cleanly");
+    assert.strictEqual(rules.formatDisplayValue(-5), "-5", "negative number formats cleanly");
+    assert.strictEqual(rules.formatDisplayValue(NaN), "not a number", "NaN formats cleanly");
+    assert.strictEqual(
+      rules.formatDisplayValue("http://example.com"),
+      '"http://example.com"',
+      "non-empty string formats cleanly with quotes"
+    );
+    assert.strictEqual(rules.formatDisplayValue([]), "blank", "empty array formats as blank");
+    assert.strictEqual(
+      rules.formatDisplayValue(["a"]),
+      "a list",
+      "non-empty array formats cleanly"
+    );
+    assert.strictEqual(
+      rules.formatDisplayValue({}),
+      "an unexpected value",
+      "object formats cleanly"
+    );
+
+    // Zero JSON.stringify calls remain in admin/cms-validation-rules.js
+    const rulesSource = fs.readFileSync(path.join(ROOT, "admin/cms-validation-rules.js"), "utf8");
+    assert(
+      !rulesSource.includes("JSON.stringify"),
+      "admin/cms-validation-rules.js must not use JSON.stringify in user-facing validation copy"
+    );
+
+    // Blank product price reads "(currently blank)" instead of "(currently null)"
+    const blankPriceIssues = rules.validateProductPrice({ id: "test-salve", price: null });
+    assert.strictEqual(blankPriceIssues.length, 1, "Blank product price emits 1 issue");
+    assert(
+      blankPriceIssues[0].message.includes("currently blank") &&
+        !blankPriceIssues[0].message.includes("null"),
+      "Blank product price message must read 'currently blank' without 'null': " +
+        blankPriceIssues[0].message
+    );
+
+    // Blank sale price reads "(currently blank)"
+    const blankSaleIssues = rules.validateProductSale({
+      id: "test-salve",
+      price: 16,
+      sale: { price: null, label: "Spring Sale" }
+    });
+    const salePriceIssue = blankSaleIssues.find((i) => i.ruleId === "product-sale-price");
+    assert(salePriceIssue, "Blank sale price emits product-sale-price");
+    assert(
+      salePriceIssue.message.includes("currently blank") &&
+        !salePriceIssue.message.includes("null"),
+      "Blank sale price message must read 'currently blank': " + salePriceIssue.message
+    );
+
+    // Invalid social link formats cleanly
+    const badSocialIssues = rules.validateSiteSocial({ instagram: "http://instagram.com/test" });
+    assert.strictEqual(badSocialIssues.length, 1, "Invalid social link emits 1 issue");
+    assert(
+      badSocialIssues[0].message.includes('currently "http://instagram.com/test"'),
+      "Invalid social link formats value cleanly: " + badSocialIssues[0].message
+    );
+
+    // pairsWith, ritualTitle, estimatedBatchDate, and qualifyingVariant use CMS field labels
+    const pairSelfIssues = rules.validatePairsWithProduct(
+      { id: "sleep-salve", pairsWith: ["sleep-salve"] },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      pairSelfIssues.length === 1 &&
+        pairSelfIssues[0].message.includes("Pairs well with") &&
+        !pairSelfIssues[0].message.includes("pairsWith"),
+      "Self-pairing message must use 'Pairs well with' instead of 'pairsWith': " +
+        (pairSelfIssues[0] && pairSelfIssues[0].message)
+    );
+
+    const badRitualIssues = rules.validatePairsWithProduct(
+      { id: "sleep-salve", ritualTitle: "   " },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      badRitualIssues.length === 1 &&
+        badRitualIssues[0].message.includes("Ritual section headline") &&
+        !badRitualIssues[0].message.includes("ritualTitle"),
+      "Ritual title message must use 'Ritual section headline' instead of 'ritualTitle': " +
+        (badRitualIssues[0] && badRitualIssues[0].message)
+    );
+
+    const badBatchIssues = rules.validateProductEstimatedBatchDate({
+      id: "sleep-salve",
+      estimatedBatchDate: "   "
+    });
+    assert(
+      badBatchIssues.length === 1 &&
+        badBatchIssues[0].message.includes("Expected launch or restock") &&
+        !badBatchIssues[0].message.includes("estimatedBatchDate"),
+      "Batch date message must use 'Expected launch or restock' instead of 'estimatedBatchDate': " +
+        (badBatchIssues[0] && badBatchIssues[0].message)
+    );
+
+    const badQvIssues = rules.validateVolumePricing(
+      [
+        {
+          id: "salve-deal",
+          name: "Salve 3-Pack",
+          category: "salves",
+          minQuantity: 3,
+          unitPrice: 12,
+          qualifyingVariant: "2oz | bad"
+        }
+      ],
+      ["salves"],
+      []
+    );
+    const qvCharsIssue = badQvIssues.find((i) => i.ruleId === "volume-pricing-variant-chars");
+    const qvOzIssue = badQvIssues.find((i) => i.ruleId === "volume-pricing-variant-oz");
+    assert(qvCharsIssue && qvOzIssue, "Malformed qualifyingVariant emits both rules");
+    assert(
+      qvCharsIssue.message.includes("Qualifying variant") &&
+        !qvCharsIssue.message.includes("qualifyingVariant"),
+      "Forbidden chars message must use 'Qualifying variant': " + qvCharsIssue.message
+    );
+    assert(
+      qvOzIssue.message.includes("Qualifying variant") &&
+        !qvOzIssue.message.includes("qualifyingVariant") &&
+        qvOzIssue.message.includes('currently "2oz | bad"'),
+      "Malformed oz message must use 'Qualifying variant' and plain-language value: " +
+        qvOzIssue.message
+    );
+
+    // Workshop ticketing messages format invalid values cleanly
+    const badWorkshopIssues = rules.validateWorkshopTicketing({
+      workshops: [
+        { name: "Salve Making", price: -10, spots: 1.5, ticketUrl: "javascript:alert(1)" }
+      ]
+    });
+    const wsPrice = badWorkshopIssues.find((i) => i.ruleId === "workshop-ticket-price-invalid");
+    const wsSpots = badWorkshopIssues.find((i) => i.ruleId === "workshop-ticket-spots-invalid");
+    const wsUrl = badWorkshopIssues.find((i) => i.ruleId === "workshop-ticket-url-unsafe");
+    assert(wsPrice && wsPrice.message.includes("currently -10"), "Workshop price formats cleanly");
+    assert(wsSpots && wsSpots.message.includes("currently 1.5"), "Workshop spots formats cleanly");
+    assert(
+      wsUrl && wsUrl.message.includes('currently "javascript:alert(1)"'),
+      "Workshop ticketUrl formats cleanly"
+    );
+  }
+  console.log("✓ Plain-language validation copy and human-readable CMS labels verified");
+
+  // Cross-collection "prescription" pre-save blocking (matches scripts/qa-check.js /prescription/i)
+  console.log("--- Cross-collection 'prescription' pre-save blocking ---");
+  {
+    const faqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: { freeShippingThreshold: 40 },
+        faq: [
+          {
+            question: "Are your salves a prescription?",
+            answer: "No prescriptions are required for any item."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    const faqPrescriptionIssues = faqRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(faqRes.valid, false, "storeConfig FAQ with prescription must be blocked");
+    assert.strictEqual(
+      faqPrescriptionIssues.length,
+      2,
+      "Both FAQ question ('prescription') and answer ('prescriptions') must emit copy-prescription-word"
+    );
+    assert.strictEqual(faqPrescriptionIssues[0].fieldPath, "faq.0.question");
+    assert.strictEqual(faqPrescriptionIssues[0].field, "FAQ #1 -> Question");
+    assert.strictEqual(faqPrescriptionIssues[1].fieldPath, "faq.0.answer");
+    assert.strictEqual(faqPrescriptionIssues[1].field, "FAQ #1 -> Answer");
+    assert(
+      faqPrescriptionIssues[0].fix && faqPrescriptionIssues[0].fix.length > 0,
+      "copy-prescription-word must include plain-language fix guidance"
+    );
+
+    // Content page copy (case-insensitive & hyphenated non-prescription)
+    const contentRes = rules.validateEntry(
+      "content",
+      {
+        home: {
+          heroTitle: "Prescription strength comfort",
+          heroSubtitle: "A non-prescription daily ritual."
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    const contentPrescriptionIssues = contentRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(
+      contentRes.valid,
+      false,
+      "content copy with Prescription/non-prescription must be blocked"
+    );
+    assert.strictEqual(
+      contentPrescriptionIssues.length,
+      2,
+      "Both capitalized 'Prescription' and 'non-prescription' in content must be flagged"
+    );
+    assert(
+      !contentPrescriptionIssues[0].message.includes("heroTitle"),
+      "content prescription message must use readable field label instead of raw camelCase key"
+    );
+
+    // Events
+    const eventsRes = rules.validateEntry(
+      "events",
+      {
+        upcoming: [
+          {
+            name: "Spring Market",
+            startDate: "2027-04-10",
+            endDate: "2027-04-10",
+            description: "Stop by for your apothecary prescription."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !eventsRes.valid &&
+        eventsRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "upcoming.0.description"
+        ),
+      "events entry with 'prescription' must be blocked"
+    );
+
+    // Reviews (wrapped and array forms)
+    const reviewsRes = rules.validateEntry(
+      "reviews",
+      {
+        reviews: [
+          {
+            name: "Ada",
+            date: "2026-09-01",
+            text: "Better than any prescriptions I have tried."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !reviewsRes.valid &&
+        reviewsRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "reviews.0.text"
+        ),
+      "reviews entry with 'prescriptions' must be blocked"
+    );
+    const reviewsArrayRes = rules.validateEntry(
+      "reviews",
+      [{ name: "Ada", date: "2026-09-01", text: "My favorite prescription salve." }],
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !reviewsArrayRes.valid &&
+        reviewsArrayRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "reviews.0.text"
+        ),
+      "array-form reviews entry with 'prescription' must be blocked"
+    );
+
+    // Journal post
+    const journalRes = rules.validateEntry(
+      "journal",
+      {
+        title: "Winter Skincare Notes",
+        slug: "winter-skincare-notes",
+        date: "2026-12-01",
+        body: "No prescription needed for soft winter skin."
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !journalRes.valid &&
+        journalRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "body"
+        ),
+      "journal post with 'prescription' must be blocked"
+    );
+
+    // Social feed
+    const socialRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "post-1",
+            caption: "Your cozy evening prescription."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !socialRes.valid &&
+        socialRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "posts.0.caption"
+        ),
+      "socialFeed entry with 'prescription' must be blocked"
+    );
+
+    // Product copy
+    const productRes = rules.validateEntry(
+      "products",
+      {
+        id: "cedar-balm",
+        name: "Cedar Balm",
+        category: "salves",
+        price: 18,
+        blurb: "A gentle non-prescription balm for dry hands.",
+        ingredients: "Shea butter, beeswax, cedarwood oil"
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !productRes.valid &&
+        productRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "blurb"
+        ),
+      "product entry with 'non-prescription' must be blocked"
+    );
+
+    // Quiz non-subtitle field is caught, while subtitle & modalSubtitle do NOT duplicate quiz-copy-prescription
+    const quizSubtitleRes = rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Get your custom apothecary prescription.",
+        modalSubtitle: "Answer 3 quick questions for your prescription.",
+        questions: [
+          {
+            id: "q1",
+            prompt: "Which prescription vibe fits your evening?",
+            options: []
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      quizSubtitleRes.errors.filter((i) => i.ruleId === "quiz-copy-prescription").length,
+      2,
+      "quiz.subtitle and quiz.modalSubtitle must continue emitting quiz-copy-prescription"
+    );
+    const quizCrossIssues = quizSubtitleRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(
+      quizCrossIssues.length,
+      1,
+      "quiz.subtitle and quiz.modalSubtitle must not emit duplicate copy-prescription-word errors"
+    );
+    assert.strictEqual(quizCrossIssues[0].fieldPath, "questions.0.prompt");
+
+    // content.search.extraSynonyms must not emit duplicate copy-prescription-word errors
+    const searchSynRes = rules.validateEntry(
+      "content",
+      {
+        search: {
+          extraSynonyms: [{ key: "salve", terms: ["prescription"] }]
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      searchSynRes.errors.some((i) => i.ruleId === "search-synonyms-banned-term"),
+      "content.search.extraSynonyms must still emit search-synonyms-banned-term"
+    );
+    assert.strictEqual(
+      searchSynRes.errors.filter((i) => i.ruleId === "copy-prescription-word").length,
+      0,
+      "content.search.extraSynonyms must not emit duplicate copy-prescription-word errors"
+    );
+
+    // Live repo CMS data must pass validatePrescriptionCopy cleanly
+    const liveFiles = [
+      ["storeConfig", "assets/data/catalog-config.json"],
+      ["content", "assets/data/content.json"],
+      ["events", "assets/data/events.json"],
+      ["reviews", "assets/data/site-reviews.json"],
+      ["quiz", "assets/data/quiz.json"],
+      ["socialFeed", "assets/data/social-feed.json"]
+    ];
+    for (const [target, relPath] of liveFiles) {
+      const fullPath = path.join(ROOT, relPath);
+      if (!fs.existsSync(fullPath)) continue;
+      const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+      const liveIssues = rules.validatePrescriptionCopy(target, parsed);
+      assert.strictEqual(
+        liveIssues.length,
+        0,
+        "Live repo " + relPath + " must pass validatePrescriptionCopy cleanly"
+      );
+    }
+    const productsDir = path.join(ROOT, "assets/data/products");
+    if (fs.existsSync(productsDir)) {
+      for (const file of fs.readdirSync(productsDir)) {
+        if (!file.endsWith(".json")) continue;
+        const parsed = JSON.parse(fs.readFileSync(path.join(productsDir, file), "utf8"));
+        assert.strictEqual(
+          rules.validatePrescriptionCopy("products", parsed).length,
+          0,
+          "Live repo product " + file + " must pass validatePrescriptionCopy cleanly"
+        );
+      }
+    }
+    const journalDir = path.join(ROOT, "assets/data/journal");
+    if (fs.existsSync(journalDir)) {
+      for (const file of fs.readdirSync(journalDir)) {
+        if (!file.endsWith(".json")) continue;
+        const parsed = JSON.parse(fs.readFileSync(path.join(journalDir, file), "utf8"));
+        assert.strictEqual(
+          rules.validatePrescriptionCopy("journal", parsed).length,
+          0,
+          "Live repo journal " + file + " must pass validatePrescriptionCopy cleanly"
+        );
+      }
+    }
+  }
+  console.log("✓ Cross-collection 'prescription' pre-save blocking verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

@@ -23,7 +23,14 @@
  *   Never logs submitter emails, names, or message bodies.
  */
 
-import { ClientError, clientIp, escapeHtml, json, stripControlChars } from "./http.js";
+import {
+  ClientError,
+  clientIp,
+  escapeHtml,
+  json,
+  readRequestBody,
+  stripControlChars
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { sendEmail } from "./gift-cards.js";
@@ -39,8 +46,7 @@ import {
   MAX_PHOTO_REQUEST_BYTES,
   MAX_TEXT_FORM_BYTES,
   encodeValidatedPhotos,
-  isPhotoFormEntry,
-  readBoundedRequest
+  isPhotoFormEntry
 } from "./photo-uploads.js";
 
 export const DEFAULT_CONTACT_EMAIL = CANONICAL_HELLO_EMAIL;
@@ -258,42 +264,18 @@ function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
 
 export async function parseSubmission(request, options = {}) {
   const includeFiles = Boolean(options && options.includeFiles);
-  const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
-  const maxBytes = includeFiles ? MAX_REVIEW_REQUEST_BYTES : MAX_TEXT_FORM_BYTES;
-  const tooLargeMsg = includeFiles
-    ? "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos."
-    : "Form submission is too large. Please shorten your message and try again.";
-  if (ct.includes("application/json")) {
-    const bounded = await readBoundedRequest(request, maxBytes, tooLargeMsg);
-    let body;
-    try {
-      body = await bounded.json();
-    } catch (err) {
-      throw new ClientError("Invalid form payload.", 400, undefined, { cause: err });
-    }
-    const fields = body && typeof body === "object" ? body : {};
-    return includeFiles ? { fields, files: [] } : fields;
-  }
-  if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
-    const bounded = await readBoundedRequest(request, maxBytes, tooLargeMsg);
-    let form;
-    try {
-      form = await bounded.formData();
-    } catch (err) {
-      throw new ClientError("Invalid form submission.", 400, undefined, { cause: err });
-    }
-    const out = {};
-    const files = [];
-    for (const [k, v] of form.entries()) {
-      if (typeof v === "string") {
-        if (!(k in out)) out[k] = v;
-      } else if (includeFiles && isPhotoFormEntry(k, v)) {
-        files.push(v);
-      }
-    }
-    return includeFiles ? { fields: out, files } : out;
-  }
-  throw new ClientError("Unsupported content type.", 415);
+  const { data, files } = await readRequestBody(request, {
+    maxBytes: includeFiles ? MAX_REVIEW_REQUEST_BYTES : MAX_TEXT_FORM_BYTES,
+    tooLargeMessage: includeFiles
+      ? "Uploaded photos exceed the 10 MB total size limit. Please upload smaller photos."
+      : "Form submission is too large. Please shorten your message and try again.",
+    invalidJsonMessage: "Invalid form payload.",
+    invalidFormMessage: "Invalid form submission.",
+    strictContentType: true,
+    keepFirstDuplicate: true,
+    fileFilter: includeFiles ? isPhotoFormEntry : null
+  });
+  return includeFiles ? { fields: data, files } : data;
 }
 
 /**

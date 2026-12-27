@@ -30,8 +30,7 @@
  * only `"market"` for non-bounced addresses without altering other topics.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
-import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
+import { ClientError, clientIp, escapeHtml, json, readRequestBody } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
@@ -75,29 +74,6 @@ export const DEFAULT_REMINDER_INTRO =
 /* ------------------------------------------------------ POST /api/market-alerts */
 
 /**
- * Body reader that accepts BOTH a JSON fetch and a plain HTML form post, so
- * the events-page form still works with JavaScript switched off. Same shape as
- * the reader in routes/retention.js and routes/safety-report.js.
- *
- * @returns {Promise<{data: object, isForm: boolean}>}
- */
-async function readBody(request) {
-  const bounded = await readBoundedRequest(
-    request,
-    MAX_TEXT_FORM_BYTES,
-    "Request body is too large."
-  );
-  const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-  if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
-    const form = await bounded.formData();
-    const data = {};
-    for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
-    return { data, isForm: true };
-  }
-  return { data: await readJson(bounded, "Invalid request payload."), isForm: false };
-}
-
-/**
  * Stores one subscriber. Idempotent by primary key: a second signup from the
  * same address writes nothing and still reports success -- refreshing the page
  * must not look like a failure, and "you are already on this list" is not a
@@ -130,7 +106,7 @@ export async function handleMarketAlerts(request, env, origin) {
   }
   let parsed;
   try {
-    parsed = await readBody(request);
+    parsed = await readRequestBody(request);
   } catch (err) {
     if (err instanceof ClientError) {
       return json({ error: err.message }, err.status || 400, origin, env);

@@ -40,7 +40,7 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 4. **[ ] Contact Form, Customer Reviews & Restock Alerts (Built-In Worker Routes + Resend)** — no Formspree account needed; all three forms post directly to your first-party Cloudflare Worker routes (`/api/contact`, `/api/review`, and `/api/restock`) and deliver emails through Resend
 5. **[ ] Gift Card Emails (Resend)** — required for the built-in gift-card system to actually send the redeemable code
 6. **[ ] Customer Live Chat (Tawk.to - Optional)**
-7. **[ ] Store Management (Sveltia CMS)** — log in at `/admin` with GitHub. Log in **today** by pasting a GitHub token ("Sign in with Token"), or set up the permanent one-click "Sign in with GitHub" button. **Not** via Netlify (its old Git Gateway login is deprecated). See SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
+7. **[ ] Store Management (Sveltia CMS)** — log in at `/admin` with GitHub. Log in **today** by pasting a GitHub token ("Sign In Using Access Token"), or set up the permanent one-click "Sign in with GitHub" button. **Not** via Netlify (its old Git Gateway login is deprecated). See SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
 8. **[ ] Market Register (Square)** — you already have the account. Create a developer application in it and give every item a SKU equal to its product ID; then market sales and online sales count down the same shelf. See SETUP-GUIDE.md Step 10 / `workers/README.md` 2g
 
 ---

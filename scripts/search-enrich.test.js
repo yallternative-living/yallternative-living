@@ -154,7 +154,7 @@ function product(over) {
   });
   assertDeep(plan.removed, ["deleted-product"], "a product gone from products.json is removed");
   assert(
-    !Object.prototype.hasOwnProperty.call(plan.carried, "deleted-product"),
+    !Object.hasOwn(plan.carried, "deleted-product"),
     "and is not carried into the next document"
   );
 }
@@ -750,7 +750,7 @@ function product(over) {
             })
             .then(function (run3) {
               assert(
-                !Object.prototype.hasOwnProperty.call(run3.document, "second"),
+                !Object.hasOwn(run3.document, "second"),
                 "a deleted product drops out of the enrichment file"
               );
               assertDeep(run3.plan.removed, ["second"], "and the removal is reported");

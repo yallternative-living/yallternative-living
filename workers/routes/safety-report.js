@@ -55,7 +55,15 @@
  * tail is not where it belongs.
  */
 
-import { ClientError, clientIp, json, readJson, escapeHtml } from "./http.js";
+import {
+  ClientError,
+  cleanText,
+  clientIp,
+  escapeHtml,
+  isFormContentType,
+  json,
+  readRequestBody
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -114,24 +122,14 @@ const MAX_PRODUCT_ID = 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Control characters (CR/LF included) never reach a header, subject or row. */
-function clean(value) {
-  return (
-    String(value === null || value === undefined ? "" : value)
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
-      .trim()
-  );
-}
-
 /** Single-line fields: newlines collapse too, so nothing can fake a field break. */
 function line(value, max) {
-  return clean(value).replace(/\s+/g, " ").slice(0, max);
+  return cleanText(value).replace(/\s+/g, " ").slice(0, max);
 }
 
 /** The description keeps its paragraph breaks; only the control chars go. */
 function block(value, max) {
-  return clean(value).slice(0, max);
+  return cleanText(value, max);
 }
 
 function pick(value, allowed) {
@@ -166,42 +164,6 @@ async function hashIp(env, ip) {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
     .slice(0, 32);
-}
-
-/**
- * Body reader that accepts BOTH a JSON fetch and a plain HTML form post, so the
- * form on safety.html still works with JavaScript switched off. Same shape as
- * the retention routes' reader; checkboxes arrive repeated, so `getAll` is used
- * for the ones that can.
- *
- * @returns {Promise<{data: object, outcomes: string[], isForm: boolean}>}
- */
-import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
-
-async function readBody(request) {
-  const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-  const isForm =
-    type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data");
-  const bounded = await readBoundedRequest(
-    request,
-    MAX_TEXT_FORM_BYTES,
-    "Report submission is too large. Please shorten your description and try again."
-  );
-  if (isForm) {
-    let form;
-    try {
-      form = await bounded.formData();
-    } catch (err) {
-      throw new ClientError("Invalid request payload.", 400, undefined, { cause: err });
-    }
-    const data = {};
-    for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
-    const outcomes = form.getAll("outcomes").filter((v) => typeof v === "string");
-    return { data, outcomes, isForm: true };
-  }
-  const data = await readJson(bounded, "Invalid request payload.");
-  const outcomes = Array.isArray(data.outcomes) ? data.outcomes : [];
-  return { data, outcomes, isForm: false };
 }
 
 /**
@@ -383,10 +345,7 @@ export function reporterEmailBody(reference) {
 }
 
 export async function handleSafetyReport(request, env, origin) {
-  const ctHeader = String(request.headers.get("Content-Type") || "").toLowerCase();
-  const initialIsForm =
-    ctHeader.includes("application/x-www-form-urlencoded") ||
-    ctHeader.includes("multipart/form-data");
+  const initialIsForm = isFormContentType(request);
   const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
 
   let isForm = initialIsForm;
@@ -432,14 +391,19 @@ export async function handleSafetyReport(request, env, origin) {
 
   let bodyParsed;
   try {
-    bodyParsed = await readBody(request);
+    bodyParsed = await readRequestBody(request, {
+      tooLargeMessage:
+        "Report submission is too large. Please shorten your description and try again.",
+      multiValueFields: ["outcomes"]
+    });
   } catch (err) {
     if (err instanceof ClientError && isForm) {
       return done({ error: err.message }, err.status || 400);
     }
     throw err;
   }
-  const { data, outcomes: rawOutcomes } = bodyParsed;
+  const { data, multi } = bodyParsed;
+  const rawOutcomes = multi.outcomes;
   isForm = bodyParsed.isForm;
 
   /* Honeypot. Everywhere else on this site a caught bot gets the same answer

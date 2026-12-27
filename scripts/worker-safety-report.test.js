@@ -630,10 +630,7 @@ async function testStorage() {
   const columns = env.STATE_DB.prepare("SELECT * FROM adverse_events LIMIT 1");
   assert(columns, "adverse_events is queryable");
   const anyRow = await rowFor(env, body.reference);
-  assert(
-    !Object.prototype.hasOwnProperty.call(anyRow, "ip"),
-    "there is no raw-IP column to accidentally fill later"
-  );
+  assert(!Object.hasOwn(anyRow, "ip"), "there is no raw-IP column to accidentally fill later");
 
   // Two reports do not collide, and the second is a separate row.
   await withResend(async () => {

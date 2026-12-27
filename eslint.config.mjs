@@ -1,6 +1,21 @@
 import js from "@eslint/js";
 import globals from "globals";
 
+const SCRIPT_RESTRICTED_SYNTAX = [
+  {
+    selector:
+      "CallExpression[callee.object.name='JSON'][callee.property.name='parse'][arguments.length=1][arguments.0.type='CallExpression'][arguments.0.callee.object.name='JSON'][arguments.0.callee.property.name='stringify'][arguments.0.arguments.length=1]",
+    message:
+      "Use structuredClone(value) instead of JSON.parse(JSON.stringify(value)) for deep cloning in Node 24 scripts."
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='apply'][callee.object.object.name='Math'][callee.object.property.name=/^(min|max)$/]",
+    message:
+      "Use spread syntax (Math.min(...arr) / Math.max(...arr)) instead of Math.min/max.apply(...) in Node 24 scripts."
+  }
+];
+
 export default [
   {
     ignores: [
@@ -34,6 +49,10 @@ export default [
         ...globals.node,
         ...globals.es2022
       }
+    },
+    rules: {
+      "prefer-object-has-own": "error",
+      "no-restricted-syntax": ["error", ...SCRIPT_RESTRICTED_SYNTAX]
     }
   },
   {
@@ -82,6 +101,7 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...SCRIPT_RESTRICTED_SYNTAX,
         {
           selector:
             "CallExpression[callee.property.name=/^replace(All)?$/][arguments.length>1] > .arguments:nth-child(2):not(Literal, FunctionExpression, ArrowFunctionExpression, TemplateLiteral[expressions.length=0])",

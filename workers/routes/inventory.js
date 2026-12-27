@@ -108,8 +108,8 @@ export async function handleInventory(request, env, origin, ctx) {
  * catalog's own `stock` exactly as it did before the ledger existed. (A
  * workshop ticket does not get that fallback: see uncountedTickets.)
  */
-export async function availabilityForCheckout(env, catalog) {
-  if (!env.STATE_DB) return null;
+export async function availabilityForCheckout(env, catalog, onError) {
+  if (!env || !env.STATE_DB) return null;
   try {
     const tracked = trackedProductsOf(catalog && catalog.products);
     if (!tracked.length) return new Map();
@@ -124,7 +124,11 @@ export async function availabilityForCheckout(env, catalog) {
       tracked.map((p) => p.id)
     );
   } catch (err) {
-    warnFailOpen("reading availability", err);
+    if (typeof onError === "function") {
+      onError(err);
+    } else {
+      warnFailOpen("reading availability", err);
+    }
     return null;
   }
 }
