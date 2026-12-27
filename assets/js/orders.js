@@ -38,6 +38,7 @@
   var CLAIMS_ENDPOINT = "/api/orders/claims";
   var CHANGE_REQUEST_ENDPOINT = "/api/orders/change-request";
   var GIFT_CARD_RESEND_ENDPOINT = "/api/orders/gift-card-resend";
+  var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var US_STATES = [
     ["AL", "Alabama"],
     ["AK", "Alaska"],
@@ -771,42 +772,141 @@
     return name || "Alt-Points";
   }
 
+  function readSavedSessionToken() {
+    try {
+      return (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+    } catch (e) {
+      void e;
+      return "";
+    }
+  }
+
+  function formatShortDate(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n <= 0) return "";
+    var d = new Date(n);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleDateString(inSpanish() ? "es" : undefined, {
+        month: "short",
+        day: "numeric"
+      });
+    } catch (e) {
+      void e;
+      return d.toISOString().slice(5, 10);
+    }
+  }
+
+  function formatRewardExpiry(expiresAtSec) {
+    var exp = Number(expiresAtSec);
+    if (!isFinite(exp) || exp <= 0) return "";
+    var days = Math.ceil((exp * 1000 - Date.now()) / 86400000);
+    if (days <= 0) return tr("orders.rewardExpiresToday", null, "Expires today");
+    if (days === 1) return tr("orders.rewardExpiresOneDay", null, "Expires in 1 day");
+    return tr("orders.rewardExpiresDays", { days: days }, "Expires in " + days + " days");
+  }
+
+  function formatLoyaltyActivity(entry) {
+    var reason = String((entry && entry.reason) || "").toLowerCase();
+    var oid = entry && typeof entry.orderId === "string" ? entry.orderId.trim() : "";
+    if (reason === "order" && oid) {
+      var shortId = oid
+        .replace(/^cs_(?:test|live)_/, "")
+        .slice(-8)
+        .toUpperCase();
+      return tr("orders.loyaltyActivityOrder", { id: shortId }, "Order #" + shortId);
+    }
+    if (reason === "redemption") {
+      return tr("orders.loyaltyActivityClaimed", null, "Reward claimed");
+    }
+    if (reason === "payout_restored" || reason === "redemption_failed") {
+      return tr("orders.loyaltyActivityRestored", null, "Points restored");
+    }
+    if (reason === "order_refunded" || reason === "refund") {
+      return tr("orders.loyaltyActivityRefunded", null, "Order refunded");
+    }
+    if (reason === "order_disputed") {
+      return tr("orders.loyaltyActivityDisputed", null, "Order disputed");
+    }
+    if (reason === "birthday") {
+      return tr("orders.loyaltyActivityBirthday", null, "Birthday bonus");
+    }
+    return Number(entry && entry.points) >= 0
+      ? tr("orders.loyaltyActivityEarned", null, "Points earned")
+      : tr("orders.loyaltyActivityUsed", null, "Points used");
+  }
+
+  function formatDollarsFull(cents) {
+    var n = Number(cents);
+    if (!isFinite(n) || n <= 0) return "";
+    return "$" + (Math.round(n) / 100).toFixed(2);
+  }
+
   /**
-   * Renders the loyalty points balance card for the order history view.
+   * Renders the loyalty points balance card, active reward codes vault, manual
+   * redemption button, and points history table for the order history view.
    *
-   * @param {!Object} loyalty Loyalty account data containing balance and reward thresholds.
+   * @param {!Object} loyalty Loyalty account snapshot from GET /api/orders.
    * @return {!HTMLElement} The rendered loyalty balance container DOM node.
    */
   function renderLoyalty(loyalty) {
-    var box = el("div", "orders-loyalty");
+    var box = el("section", "orders-loyalty");
+    box.setAttribute("aria-labelledby", "orders-loyalty-heading");
     var points = Number(loyalty.balance) || 0;
+    var threshold = Number(loyalty.threshold) || 100;
+    var rewardCents = Number(loyalty.rewardCents) || 500;
     var name = getLoyaltyPointsName();
-    box.appendChild(
-      el(
-        "p",
-        "orders-loyalty-balance",
-        tr("orders.points", { name: name, points: points }, name + " balance: " + points)
-      )
-    );
+    var reward = money(rewardCents, "usd") || "$5";
     var toGo = Number(loyalty.pointsToReward);
-    var reward = money(loyalty.rewardCents, "usd");
-    if (isFinite(toGo) && toGo > 0 && reward) {
-      box.appendChild(
+    var canRedeem =
+      loyalty.canRedeem === true || (loyalty.canRedeem !== false && points >= threshold);
+    var rewards = Array.isArray(loyalty.rewards) ? loyalty.rewards : [];
+    var entries = Array.isArray(loyalty.entries) ? loyalty.entries : [];
+
+    var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
+    var balP = el("p", "orders-loyalty-balance", balText);
+    balP.id = "orders-loyalty-heading";
+    box.appendChild(balP);
+
+    var head = el("div", "orders-loyalty-head");
+    var summary = el("div", "orders-loyalty-summary");
+
+    if (canRedeem) {
+      var remaining = Math.max(0, points - threshold);
+      summary.appendChild(
         el(
           "p",
-          "muted",
+          "muted orders-loyalty-sub",
+          remaining > 0
+            ? tr(
+                "orders.pointsRemainAfterRedeem",
+                { remaining: remaining, reward: reward },
+                remaining + " points remain after redeeming one " + reward + " reward."
+              )
+            : tr(
+                "orders.pointsReadyToRedeem",
+                { reward: reward },
+                "Ready to redeem for one " + reward + " reward."
+              )
+        )
+      );
+    } else if (isFinite(toGo) && toGo > 0 && reward) {
+      summary.appendChild(
+        el(
+          "p",
+          "muted orders-loyalty-sub",
           tr(
             "orders.pointsToGo",
             { points: toGo, reward: reward },
-            toGo + " more and a " + reward + " code lands in your inbox on its own."
+            toGo + " more points until your next " + reward + " reward."
           )
         )
       );
     } else if (reward) {
-      box.appendChild(
+      summary.appendChild(
         el(
           "p",
-          "muted",
+          "muted orders-loyalty-sub",
           tr(
             "orders.pointsReady",
             null,
@@ -815,6 +915,230 @@
         )
       );
     }
+    head.appendChild(summary);
+
+    var statusEl = el("p", "orders-loyalty-status");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+
+    if (canRedeem) {
+      var redeemBtn = el(
+        "button",
+        "btn btn-primary orders-loyalty-redeem-btn",
+        tr(
+          "orders.redeemPointsBtn",
+          { threshold: threshold, reward: reward },
+          "Redeem " + threshold + " points for " + reward
+        )
+      );
+      redeemBtn.type = "button";
+      redeemBtn.addEventListener("click", function () {
+        var sessionToken = readSavedSessionToken();
+        if (!sessionToken) {
+          statusEl.textContent = tr(
+            "orders.redeemSessionExpired",
+            null,
+            "Your orders session expired. Request a fresh link to redeem points."
+          );
+          statusEl.classList.add("is-error");
+          return;
+        }
+        redeemBtn.disabled = true;
+        statusEl.classList.remove("is-error");
+        statusEl.textContent = tr("orders.redeemingPoints", null, "Issuing your reward code…");
+        var idemKey =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : "ord-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+        fetch(LOYALTY_REDEEM_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + sessionToken
+          },
+          body: JSON.stringify({ idempotencyKey: idemKey })
+        })
+          .then(function (r) {
+            return r.json().then(function (j) {
+              return { ok: r.ok, data: j };
+            });
+          })
+          .then(function (res) {
+            if (!res.ok || !res.data || !res.data.ok) {
+              throw new Error(
+                (res.data && res.data.error) ||
+                  tr("orders.redeemFailed", null, "Could not redeem points right now.")
+              );
+            }
+            var nextLoyalty = res.data.loyalty || loyalty;
+            if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
+            if (
+              typeof window !== "undefined" &&
+              window.YL_LOYALTY_DRAWER &&
+              typeof window.YL_LOYALTY_DRAWER.setSnapshot === "function"
+            ) {
+              window.YL_LOYALTY_DRAWER.setSnapshot(nextLoyalty);
+            }
+            var nextBox = renderLoyalty(nextLoyalty);
+            var nextStatus = nextBox.querySelector(".orders-loyalty-status");
+            if (nextStatus && res.data.reward && res.data.reward.code) {
+              nextStatus.textContent = tr(
+                "orders.redeemSuccess",
+                { code: res.data.reward.code },
+                "Reward code " + res.data.reward.code + " is ready below."
+              );
+            }
+            if (box.parentNode) box.parentNode.replaceChild(nextBox, box);
+          })
+          .catch(function (err) {
+            redeemBtn.disabled = false;
+            statusEl.classList.add("is-error");
+            statusEl.textContent =
+              (err && err.message) ||
+              tr("orders.redeemFailed", null, "Could not redeem points right now.");
+          });
+      });
+      head.appendChild(redeemBtn);
+    }
+
+    box.appendChild(head);
+    box.appendChild(statusEl);
+
+    if (rewards.length > 0) {
+      var vaultWrap = el("div", "orders-loyalty-rewards");
+      vaultWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.activeRewardsHeading", null, "Active reward codes")
+        )
+      );
+      for (var i = 0; i < rewards.length; i++) {
+        (function (rw) {
+          if (!rw || !rw.code) return;
+          var row = el("div", "orders-loyalty-reward-row");
+          var info = el("div", "orders-loyalty-reward-info");
+          info.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
+          var offText = formatDollarsFull(rw.amountCents || rewardCents);
+          if (offText) {
+            info.appendChild(
+              el(
+                "span",
+                "orders-loyalty-reward-amount",
+                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
+              )
+            );
+          }
+          var expText = formatRewardExpiry(rw.expiresAt);
+          if (expText) {
+            info.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
+          }
+          row.appendChild(info);
+
+          var actions = el("div", "orders-loyalty-reward-actions");
+          var copyLabel = tr("orders.copyCodeBtn", null, "Copy code");
+          var copyBtn = el("button", "btn orders-loyalty-copy-btn", copyLabel);
+          copyBtn.type = "button";
+          copyBtn.addEventListener("click", function () {
+            var codeStr = String(rw.code);
+            var done = function () {
+              copyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
+              statusEl.classList.remove("is-error");
+              statusEl.textContent = tr(
+                "orders.copiedCodeNotice",
+                { code: codeStr },
+                "Copied " + codeStr + " to clipboard."
+              );
+              setTimeout(function () {
+                copyBtn.textContent = copyLabel;
+              }, 1800);
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(codeStr).then(done, done);
+            } else {
+              done();
+            }
+          });
+          actions.appendChild(copyBtn);
+
+          var applyBtn = el(
+            "button",
+            "btn btn-primary orders-loyalty-apply-btn",
+            tr("orders.applyToCartBtn", null, "Apply to cart")
+          );
+          applyBtn.type = "button";
+          applyBtn.addEventListener("click", function () {
+            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+              var applied = window.YLCart.applyPromoCode({
+                valid: true,
+                code: String(rw.code),
+                kind: "amount",
+                amountOffCents: Number(rw.amountCents) || rewardCents,
+                minimumAmountCents: 0,
+                firstTimeOnly: false
+              });
+              if (applied) {
+                statusEl.classList.remove("is-error");
+                statusEl.textContent = tr(
+                  "orders.rewardAppliedNotice",
+                  { code: String(rw.code) },
+                  "Applied " + String(rw.code) + " to your cart."
+                );
+                if (typeof window.YLCart.open === "function") window.YLCart.open();
+              }
+            }
+          });
+          actions.appendChild(applyBtn);
+          row.appendChild(actions);
+          vaultWrap.appendChild(row);
+        })(rewards[i]);
+      }
+      box.appendChild(vaultWrap);
+    }
+
+    if (entries.length > 0) {
+      var histWrap = el("div", "orders-loyalty-history");
+      histWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.pointsHistoryHeading", null, "Points history")
+        )
+      );
+      var tableWrap = el("div", "orders-loyalty-table-wrap");
+      var table = el("table", "orders-loyalty-table");
+      var thead = document.createElement("thead");
+      var headRow = document.createElement("tr");
+      headRow.appendChild(el("th", "", tr("orders.historyColDate", null, "Date")));
+      headRow.appendChild(el("th", "", tr("orders.historyColActivity", null, "Activity")));
+      headRow.appendChild(
+        el("th", "orders-loyalty-pts-col", tr("orders.historyColPoints", null, "Points"))
+      );
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      var tbody = document.createElement("tbody");
+      var shown = Math.min(entries.length, 15);
+      for (var j = 0; j < shown; j++) {
+        var entry = entries[j] || {};
+        var trEl = document.createElement("tr");
+        trEl.appendChild(el("td", "orders-loyalty-date-cell", formatShortDate(entry.createdAt)));
+        trEl.appendChild(el("td", "orders-loyalty-activity-cell", formatLoyaltyActivity(entry)));
+        var ptsVal = Number(entry.points) || 0;
+        var ptsCell = el(
+          "td",
+          "orders-loyalty-pts-cell " + (ptsVal >= 0 ? "is-credit" : "is-debit"),
+          (ptsVal > 0 ? "+" : "") + ptsVal
+        );
+        trEl.appendChild(ptsCell);
+        tbody.appendChild(trEl);
+      }
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      histWrap.appendChild(tableWrap);
+      box.appendChild(histWrap);
+    }
+
     return box;
   }
 

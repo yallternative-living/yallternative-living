@@ -23,11 +23,19 @@
  *   customer.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import { bearerToken, ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
-import { balance } from "../state/loyalty.js";
+import { burnToken, openSubject, signToken, verifyToken } from "../state/magic-link.js";
+import {
+  buildLoyaltySnapshot,
+  credit,
+  debit,
+  getRewardById,
+  recordReward
+} from "../state/loyalty.js";
+import { emailForHash } from "../state/orders.js";
+import { createPromotionCode } from "./stripe.js";
 import {
   EMAIL_TOPICS,
   canonicalEmailForDedupe,
@@ -51,6 +59,7 @@ import {
   birthdayChangeEmail,
   mintAndSendWelcomeCode,
   retentionConfig,
+  REWARD_CODE_DAYS,
   sendMarketingEmail,
   WELCOME_CLAIM_PURPOSE,
   WELCOME_CLAIM_TTL_SECONDS,
@@ -65,6 +74,8 @@ export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
 export const WELCOME_CODE_RATE_LIMIT = { limit: 5, period: 60 };
 export const BIRTHDAY_RATE_LIMIT = { limit: 5, period: 60 };
 export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
+export const LOYALTY_REDEEM_RATE_LIMIT = { limit: 10, period: 60 };
+const ORDERS_SESSION_PURPOSE = "orders-session";
 
 /**
  * Body reader that accepts BOTH a JSON fetch and a plain HTML form post, so
@@ -1533,19 +1544,56 @@ export async function handleBirthdayConfirm(request, env) {
 
 /* -------------------------------------------------- POST /api/loyalty-balance */
 
+async function readOptionalJson(request) {
+  const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
+  if (!ct.includes("application/json")) return {};
+  const text = await request.text();
+  if (!text || !text.trim()) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    throw new ClientError("Invalid request payload.", 400, { cause: err });
+  }
+}
+
+async function resolveOrdersSessionEmail(env, config, token) {
+  if (!token) return null;
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) return null;
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return null;
+  await ensureSchema(env.STATE_DB);
+  return emailForHash(env.STATE_DB, emailHash);
+}
+
+function buildRewardPromoVerdict(reward) {
+  return {
+    valid: true,
+    code: reward.code,
+    promotionCodeId: reward.promoId,
+    kind: "amount",
+    amountOffCents: reward.amountCents,
+    percentOff: null,
+    minimumAmountCents: 0,
+    firstTimeOnly: false,
+    expiresAt: reward.expiresAt
+  };
+}
+
 /**
- * Reads an Alt-Points balance.
+ * Reads an Alt-Points balance, recent ledger statement, and active reward codes.
  *
- * REQUIRES BOTH the address and a signed `points` token that was emailed to
- * that address. Balance-by-email-alone would let anyone type a customer's
- * address into a form and learn what they have spent; that is the shape of the
- * bug audit finding C-1 was about, in read-only form.
+ * REQUIRES EITHER:
+ *  - a signed `orders-session` Bearer token (minted when a customer opens their
+ *    emailed orders link), OR
+ *  - BOTH the email address and a signed `points` token emailed to that address.
  *
- * The token is NOT burned. It reads, it does not spend, and a link at the foot
- * of an email has to keep working on the second click.
+ * Balance-by-email-alone is refused (audit finding C-1).
  */
 export async function handleLoyaltyBalance(request, env, origin) {
-  const body = await readJson(request);
   const config = retentionConfig(env);
   if (!env.STATE_DB || !config.signingSecret) {
     return stateUnavailable(origin, env, "Points are temporarily unavailable.");
@@ -1555,31 +1603,197 @@ export async function handleLoyaltyBalance(request, env, origin) {
     return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
   }
 
+  const headerToken = bearerToken(request);
+  const body = headerToken ? await readOptionalJson(request) : await readJson(request);
   let email;
-  try {
-    email = normalizeEmail(body.email);
-  } catch {
-    throw new ClientError("Please enter a valid email address.");
-  }
-  const check = await verifyToken(config.signingSecret, String(body.token || ""), {
-    purpose: "points"
-  });
-  // One message for every refusal. Saying "expired" versus "wrong email" tells
-  // a caller which half they got right.
-  if (!check.valid || check.email !== email) {
-    return json({ error: "That points link is not valid any more." }, 403, origin, env);
+
+  if (headerToken) {
+    email = await resolveOrdersSessionEmail(env, config, headerToken);
+    if (!email) {
+      return json({ error: "That points session is not valid any more." }, 403, origin, env);
+    }
+  } else {
+    try {
+      email = normalizeEmail(body.email);
+    } catch {
+      throw new ClientError("Please enter a valid email address.");
+    }
+    const check = await verifyToken(config.signingSecret, String(body.token || ""), {
+      purpose: "points"
+    });
+    // One message for every refusal. Saying "expired" versus "wrong email" tells
+    // a caller which half they got right.
+    if (!check.valid || check.email !== email) {
+      return json({ error: "That points link is not valid any more." }, 403, origin, env);
+    }
+    await ensureSchema(env.STATE_DB);
   }
 
-  await ensureSchema(env.STATE_DB);
-  const points = await balance(env.STATE_DB, email);
+  const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config);
+  return json(snapshot, 200, origin, env);
+}
+
+/* --------------------------------------------------- POST /api/loyalty/redeem */
+
+const BAD_REDEEM_AUTH_MESSAGE = "Please open your orders link to redeem Alt-Points.";
+
+/**
+ * Redeems 100 Alt-Points for a single-use expiring $5 Stripe promotion code,
+ * persists it in `loyalty_rewards`, and returns the code plus updated statement.
+ *
+ * Authenticates via signed `orders-session` Bearer token OR signed `points`
+ * token + matching email. Never debits by raw email alone (audit C-1).
+ */
+export async function handleLoyaltyRedeem(request, env, origin) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return stateUnavailable(origin, env, "Rewards are temporarily unavailable.");
+  }
+
+  if (await limited(request, env, "loyalty-redeem", LOYALTY_REDEEM_RATE_LIMIT)) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const headerToken = bearerToken(request);
+  const body = await readOptionalJson(request);
+  let email = null;
+
+  const sessionToken =
+    headerToken || (typeof body.sessionToken === "string" ? body.sessionToken.trim() : "");
+  if (sessionToken) {
+    email = await resolveOrdersSessionEmail(env, config, sessionToken);
+  } else if (body && typeof body.email === "string" && typeof body.token === "string") {
+    let candidate;
+    try {
+      candidate = normalizeEmail(body.email);
+    } catch {
+      candidate = "";
+    }
+    if (candidate) {
+      const check = await verifyToken(config.signingSecret, body.token, { purpose: "points" });
+      if (check.valid && check.email === candidate) {
+        await ensureSchema(env.STATE_DB);
+        email = candidate;
+      }
+    }
+  }
+
+  if (!email) {
+    return json({ error: BAD_REDEEM_AUTH_MESSAGE }, 403, origin, env);
+  }
+
+  if (!config.loyaltyCouponId || !env.STRIPE_SECRET_KEY) {
+    return stateUnavailable(origin, env, "Rewards are temporarily unavailable.");
+  }
+
+  const now = Date.now();
+  const rawKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  const safeKey = /^[A-Za-z0-9_-]{8,64}$/.test(rawKey) ? rawKey : crypto.randomUUID();
+  const refId = `loyalty-redeem-${safeKey}`;
+
+  const spent = await debit(
+    env.STATE_DB,
+    { email, points: config.loyaltyThreshold, reason: "redemption", refId },
+    now
+  );
+  if (!spent.ok) {
+    if (spent.reason === "duplicate") {
+      const existing = await getRewardById(env.STATE_DB, refId);
+      if (existing) {
+        const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config, now);
+        return json(
+          {
+            ok: true,
+            duplicate: true,
+            reward: existing,
+            promo: buildRewardPromoVerdict(existing),
+            loyalty: snapshot
+          },
+          200,
+          origin,
+          env
+        );
+      }
+      return json(
+        { error: "This redemption is already being processed. Please refresh in a moment." },
+        409,
+        origin,
+        env
+      );
+    }
+    return json(
+      {
+        error: `You need at least ${config.loyaltyThreshold} Alt-Points to redeem a reward.`,
+        balance: spent.balance,
+        threshold: config.loyaltyThreshold
+      },
+      409,
+      origin,
+      env
+    );
+  }
+
+  const hash = await hashEmail(email);
+  const expiresAt = Math.floor(now / 1000) + REWARD_CODE_DAYS * 86400;
+  let promo;
+  try {
+    promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.loyaltyCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        metadata: { purpose: "loyalty", email_hash: hash, ref_id: refId }
+      },
+      refId
+    );
+  } catch (err) {
+    console.error("loyalty: Stripe promo mint failed:", err && err.message);
+    promo = null;
+  }
+
+  if (!promo || !promo.code || !promo.id) {
+    // Refund the atomic debit so a transient Stripe error never loses points.
+    await credit(
+      env.STATE_DB,
+      {
+        email,
+        points: config.loyaltyThreshold,
+        orderId: `refund:${refId}`,
+        reason: "redemption_failed"
+      },
+      Date.now()
+    );
+    return json(
+      { error: "Could not issue your reward code right now. Your points were not spent." },
+      502,
+      origin,
+      env
+    );
+  }
+
+  const { reward } = await recordReward(
+    env.STATE_DB,
+    {
+      id: refId,
+      email,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      pointsSpent: config.loyaltyThreshold,
+      orderId: null,
+      expiresAt: Number(promo.expires_at) || expiresAt
+    },
+    now
+  );
+
+  const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config, now);
   return json(
     {
-      balance: points,
-      threshold: config.loyaltyThreshold,
-      rewardCents: config.loyaltyRewardCents,
-      // How many more points until the Worker mints a code on its own. There is
-      // nothing to click: redemption is automatic (see payOutLoyalty).
-      pointsToReward: Math.max(0, config.loyaltyThreshold - points)
+      ok: true,
+      reward,
+      promo: buildRewardPromoVerdict(reward),
+      loyalty: snapshot
     },
     200,
     origin,

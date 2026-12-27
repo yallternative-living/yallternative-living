@@ -619,4 +619,29 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at);
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id);
 
+-- ---------------------------------------------------------------------------
+-- v19 (2026-12-26): loyalty_rewards -- self-serve Alt-Points reward vault.
+--
+-- Stores minted single-use expiring Stripe promotion codes issued either
+-- automatically by payOutLoyalty (including for lifecycle-unsubscribed buyers
+-- so earned points are never stranded) or manually via POST /api/loyalty/redeem.
+-- `id` matches the corresponding debit `ref_id` in `loyalty_ledger` so retries
+-- stay idempotent.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS loyalty_rewards (
+  id           TEXT PRIMARY KEY,
+  email        TEXT NOT NULL,
+  code         TEXT NOT NULL,
+  promo_id     TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  points_spent INTEGER NOT NULL CHECK (points_spent > 0),
+  order_id     TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('active','redeemed','revoked')),
+  expires_at   INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
+
 

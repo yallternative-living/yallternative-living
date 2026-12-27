@@ -80,8 +80,11 @@
  * delivery queue and self-serve resend tracking (never stores plaintext codes).
  * v18 (2026-12-26) added `'cancelled'` to `gift_card_deliveries.status` CHECK
  * constraint so refunded/disputed orders cancel scheduled deliveries.
+ * v19 (2026-12-26) added `loyalty_rewards` -- self-serve Alt-Points reward
+ * vault storing minted Stripe promotion codes and statuses (`active`,
+ * `redeemed`, `revoked`).
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -360,7 +363,23 @@ export const SCHEMA_STATEMENTS = [
   PRIMARY KEY (session_id, unit_key)
 )`,
   `CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at)`,
-  `CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id)`
+  `CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id)`,
+  // v19: self-serve Alt-Points reward vault (see workers/schema.sql and workers/state/loyalty.js)
+  `CREATE TABLE IF NOT EXISTS loyalty_rewards (
+  id           TEXT PRIMARY KEY,
+  email        TEXT NOT NULL,
+  code         TEXT NOT NULL,
+  promo_id     TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  points_spent INTEGER NOT NULL CHECK (points_spent > 0),
+  order_id     TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('active','redeemed','revoked')),
+  expires_at   INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`
 ];
 
 /**

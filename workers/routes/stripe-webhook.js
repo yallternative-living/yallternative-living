@@ -71,6 +71,7 @@ import {
   extendPromoRedemption,
   releasePromoRedemption
 } from "../state/promo-redemptions.js";
+import { markRewardStatus } from "../state/loyalty.js";
 import {
   creditLoyaltyForOrder,
   retentionConfig,
@@ -1362,6 +1363,11 @@ async function settleRedemption(session, env) {
       }
     } catch (err) {
       console.error("stripe-webhook: D1 promo_redemptions settle failed:", err && err.message);
+    }
+    try {
+      await markRewardStatus(env.STATE_DB, { promoId: metadata.promo_id }, "redeemed");
+    } catch (err) {
+      console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
     }
   }
 

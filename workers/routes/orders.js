@@ -62,7 +62,7 @@ import {
   signToken,
   verifyToken
 } from "../state/magic-link.js";
-import { balance } from "../state/loyalty.js";
+import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
@@ -351,13 +351,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
   if (site.enableLoyaltyPoints !== false) {
     const email = await emailForHash(env.STATE_DB, emailHash);
     if (email) {
-      const points = await balance(env.STATE_DB, email);
-      loyalty = {
-        balance: points,
-        threshold: config.loyaltyThreshold,
-        rewardCents: config.loyaltyRewardCents,
-        pointsToReward: Math.max(0, config.loyaltyThreshold - points)
-      };
+      loyalty = await buildLoyaltySnapshot(env.STATE_DB, email, config);
     }
   }
 
