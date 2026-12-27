@@ -69,11 +69,11 @@ right down", "helps with eczema") or a bug-repellent promise ("keeps the
 mosquitoes off"):
 
 - **Live pre-save claims warning banner in `/admin`:** While you type in any
-  open field across the editor, a live warning banner appears at the top of the
-  screen before you save if a phrase matches a health or pesticide claim
-  (collapsed sections are checked as soon as you open them; see `Help` inside
-  `/admin` for a quick summary). It never changes your words and still lets you
-  save.
+  open field across the editor, a live warning banner (`#cms-claims-banner`)
+  appears in the bottom-right overlay dock above the publish bar before you
+  save if a phrase matches a health or pesticide claim (collapsed sections are
+  checked as soon as you open them; see `Help` inside `/admin` for a quick
+  summary). It never changes your words and still lets you save.
 - **Post-save email review:** After you save, a second check reads only the
   wording you just changed — not the whole shop, and never anything you left
   alone. If anything slipped through, you get an email with your own sentence
@@ -526,7 +526,8 @@ Shoppers on the Shop page can take a 3-step quiz to find their personalized prod
      - **Recommended products**: Specific products to recommend when chosen.
      - **Recommended gift sets**: Curated gift sets to recommend when chosen.
      - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
-4. All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!
+     - **Weight** (`scoreWeight`): An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
+4. Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!
 
 ---
 

@@ -33,7 +33,7 @@ import {
   hasSentGiftCardDelivery,
   listChangeRequestsForOrders
 } from "../state/change-requests.js";
-import { REORDERABLE_KINDS } from "../state/orders.js";
+import { isLineReorderable } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
@@ -59,7 +59,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     }));
   }
   const used = new Set();
@@ -86,7 +88,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     };
   });
 }
@@ -240,11 +244,12 @@ export async function handleOrderStatus(request, env, origin) {
         trackingUrl: order.fulfilment.trackingUrl,
         shippedAt: order.fulfilment.shippedAt
       },
-      // "ship" | "pickup" | "digital", the market for a pick-up, and
-      // "full" | "partial" | "" for a refund: the page's words for an order
-      // depend on all three (see orderStatusPlainWords in main.js).
+      // "ship" | "pickup" | "digital" | "workshop", the market for a pick-up,
+      // and "full" | "partial" | "" for a refund: the page's words for an order
+      // depend on all three (see orderStatusPlainWords in order-status.js).
       delivery: order.delivery,
       pickupMarket: order.pickupMarket,
+      workshopIds: Array.isArray(order.workshopIds) ? order.workshopIds : [],
       refund: order.refund,
       // true while the card issuer has a dispute open on the charge
       disputed: order.disputed === true,

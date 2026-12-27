@@ -35,7 +35,7 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -50,19 +50,6 @@ const LOCALES_DELAY_MS = 1800;
 const EARLY_SAMPLE_MS = 400;
 /* Ceiling for the post-arrival poll. */
 const SETTLE_TIMEOUT_MS = 12000;
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  /* A read that fails is retried once by serve.js (a transient
-     EMFILE/EAGAIN on a loaded runner) and a second failure answers 500
-     with a body that names the code. On 2026-09-09 a CI run of Scenario A
-     saw a document with no <html lang>, no nav and no script requests --
-     the shape of an error body, not the site -- and the old "Server
-     error" said nothing about why. */
-  return listenLoopback(createSiteServer(ROOT), PORT);
-}
 
 let passed = 0;
 let failed = 0;
@@ -111,7 +98,7 @@ async function waitForSpanishNav(page, timeoutMs) {
 const EXPECTED_ES = { Shop: "Tienda", Events: "Eventos", Contact: "Contacto" };
 
 async function main() {
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT, port: PORT });
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
   console.log(`\n=== Translator script-order race regression (${base}) ===\n`);

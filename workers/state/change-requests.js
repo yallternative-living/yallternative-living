@@ -127,7 +127,7 @@ export function getAllowedChangeActions(order, context = {}) {
     return ["cancel_order"];
   }
 
-  if (delivery === "pickup") {
+  if (delivery === "pickup" || delivery === "workshop") {
     return ["cancel_order"];
   }
 

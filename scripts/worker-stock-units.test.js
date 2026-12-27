@@ -406,7 +406,7 @@ async function run() {
     );
 
     // A size the catalogue itself says is at zero.
-    const zeroCatalog = JSON.parse(JSON.stringify(catalog));
+    const zeroCatalog = structuredClone(catalog);
     zeroCatalog.products[0].variants.options[0].stock = 0;
     const zeroEnv = await makeEnv();
     const zero = await checkout(
@@ -479,7 +479,7 @@ async function run() {
     );
 
     /* When every size of a member is soldOut, the box is refused with 400. */
-    const soldOutSalveCatalog = JSON.parse(JSON.stringify(catalog));
+    const soldOutSalveCatalog = structuredClone(catalog);
     soldOutSalveCatalog.products[1].variants.options.forEach((o) => {
       o.soldOut = true;
     });
@@ -501,7 +501,7 @@ async function run() {
 
     /* A member in two scents at one price, counted separately (Rose 1,
        Sage 3): the box must say which, and holds the one it says. */
-    const scentCatalog = JSON.parse(JSON.stringify(catalog));
+    const scentCatalog = structuredClone(catalog);
     scentCatalog.products.push({
       id: "scented-body",
       name: "Scented Body",

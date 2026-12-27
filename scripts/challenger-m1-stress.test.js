@@ -13,6 +13,7 @@
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
 const cartEngine = require("../assets/js/cart.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 let totalPassed = 0;
 let totalFailed = 0;
@@ -972,78 +973,8 @@ async function testCartDOMAdversarial() {
   console.log("SUITE 4: DOM Lifecycle, Storage Failures & URL State");
   console.log("=======================================================");
 
-  function createMockElement(tagName = "div") {
-    const attrs = new Map();
-    const children = [];
-    const listeners = {};
-    const el = {
-      tagName: tagName.toUpperCase(),
-      attributes: attrs,
-      setAttribute: (name, val) => attrs.set(name, String(val)),
-      getAttribute: (name) => attrs.get(name) || null,
-      removeAttribute: (name) => attrs.delete(name),
-      hasAttribute: (name) => attrs.has(name),
-      dataset: {},
-      style: {},
-      classList: {
-        _list: new Set(),
-        add: function (...names) {
-          names.forEach((n) => this._list.add(n));
-        },
-        remove: function (...names) {
-          names.forEach((n) => this._list.delete(n));
-        },
-        contains: function (name) {
-          return this._list.has(name);
-        }
-      },
-      _innerHTML: "",
-      get innerHTML() {
-        return this._innerHTML;
-      },
-      set innerHTML(val) {
-        this._innerHTML = val;
-      },
-      textContent: "",
-      addEventListener: (evt, cb) => {
-        if (!listeners[evt]) listeners[evt] = [];
-        listeners[evt].push(cb);
-      },
-      removeEventListener: () => {},
-      dispatchEvent: (evt) => {
-        const type = typeof evt === "string" ? evt : evt.type;
-        const list = listeners[type] || [];
-        list.forEach((cb) => cb(evt));
-      },
-      appendChild: (child) => {
-        children.push(child);
-        return child;
-      },
-      insertBefore: (newNode) => {
-        children.push(newNode);
-        return newNode;
-      },
-      get children() {
-        return children;
-      },
-      querySelector: function (sel) {
-        if (!this._mockQs) this._mockQs = {};
-        if (!this._mockQs[sel]) {
-          this._mockQs[sel] = createMockElement("div");
-          if (sel.startsWith("#")) {
-            this._mockQs[sel].id = sel.substring(1);
-          }
-        }
-        return this._mockQs[sel];
-      },
-      querySelectorAll: function (sel) {
-        return [this.querySelector(sel)];
-      },
-      closest: () => null,
-      focus: () => {}
-    };
-    return el;
-  }
+  const createEl = (tagName = "div") =>
+    createMockElement(tagName, { autoCreateQuerySelector: true });
 
   const mockStorageMap = new Map();
   let throwOnStorage = null; // 'SecurityError' or 'QuotaExceededError' or null
@@ -1082,12 +1013,12 @@ async function testCartDOMAdversarial() {
   };
 
   const mockDoc = {
-    documentElement: createMockElement("html"),
-    createElement: (tag) => createMockElement(tag),
-    body: createMockElement("body"),
+    documentElement: createEl("html"),
+    createElement: (tag) => createEl(tag),
+    body: createEl("body"),
     addEventListener: () => {},
     readyState: "complete",
-    querySelectorAll: () => [createMockElement("div")]
+    querySelectorAll: () => [createEl("div")]
   };
 
   let replacedUrl;

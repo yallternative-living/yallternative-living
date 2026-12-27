@@ -402,13 +402,16 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
       if (!allowedActions.includes(validated.requestType)) {
         if (
           validated.requestType === "edit_address" &&
-          (order.delivery === "pickup" || order.delivery === "digital")
+          (order.delivery === "pickup" ||
+            order.delivery === "digital" ||
+            order.delivery === "workshop")
         ) {
           return {
             conflict: {
               status: 409,
               body: {
-                error: "Shipping address updates are not available for pickup or digital orders."
+                error:
+                  "Shipping address updates are not available for pickup, workshop, or digital orders."
               }
             }
           };

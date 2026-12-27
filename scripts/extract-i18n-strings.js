@@ -50,6 +50,7 @@ const puppeteer = require("puppeteer");
 const { digestEnglish } = require("./build-site-data.js");
 const {
   DOM_SKIP_RULES,
+  installDomSkipHelper,
   buildTemplateMatchers,
   matchingTemplateKey,
   openSearchModal,
@@ -114,20 +115,6 @@ function collectPages() {
 function inPageCollect(opts) {
   const skipRules = opts.skipRules;
 
-  function shouldSkipElement(el) {
-    if (!el || el.nodeType !== 1) return false;
-    const tag = el.tagName ? el.tagName.toUpperCase() : "";
-    if (skipRules.tags.indexOf(tag) !== -1) return true;
-    if (el.id && skipRules.ids.indexOf(el.id) !== -1) return true;
-    if (el.getAttribute && el.getAttribute("translate") === "no") return true;
-    if (el.classList) {
-      for (let i = 0; i < skipRules.classes.length; i++) {
-        if (el.classList.contains(skipRules.classes[i])) return true;
-      }
-    }
-    return false;
-  }
-
   const excluded = [];
   (opts.excludedSelectors || []).forEach(function (sel) {
     let nodes;
@@ -173,14 +160,16 @@ function inPageCollect(opts) {
   }
 
   if (document.title) push(document.title, "title", document.documentElement);
-  if (!document.body || shouldSkipElement(document.body)) return found;
+  if (!document.body || window.__ylShouldSkipElement(document.body, skipRules)) return found;
 
   const walker = document.createTreeWalker(
     document.body,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
     {
       acceptNode: function (n) {
-        if (n.nodeType === 1 && shouldSkipElement(n)) return NodeFilter.FILTER_REJECT;
+        if (n.nodeType === 1 && window.__ylShouldSkipElement(n, skipRules)) {
+          return NodeFilter.FILTER_REJECT;
+        }
         return NodeFilter.FILTER_ACCEPT;
       }
     }
@@ -350,6 +339,7 @@ async function collectFrom(browser, origin, pageName, surface) {
       waitUntil: "networkidle2",
       timeout: 45000
     });
+    await installDomSkipHelper(page);
     const isLegal = LEGAL_PAGES.indexOf(pageName) !== -1;
     const opts = {
       excludedSelectors: EXCLUDED_SELECTORS,

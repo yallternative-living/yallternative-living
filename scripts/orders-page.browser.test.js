@@ -28,17 +28,9 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // Ephemeral port: several suites run in parallel in the integration pool.
-  return listenLoopback(createSiteServer(ROOT), 0);
-}
 
 let passed = 0;
 let failed = 0;
@@ -152,7 +144,9 @@ async function pageWith(browser, base, scenario) {
     claims: [],
     changeRequests: [],
     giftCardResends: [],
-    orderStatus: []
+    orderStatus: [],
+    loyaltyRedeem: [],
+    loyaltyBalance: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -263,6 +257,38 @@ async function pageWith(browser, base, scenario) {
             };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/loyalty/redeem") {
+      seen.loyaltyRedeem.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyRedeem === "function"
+          ? scenario.loyaltyRedeem({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyRedeem || { status: 403, body: { error: "Unauthenticated" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/loyalty-balance") {
+      seen.loyaltyBalance.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyBalance === "function"
+          ? scenario.loyaltyBalance({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyBalance || { status: 404, body: { error: "Not mocked" } };
+      return respond(answer.status, answer.body);
+    }
     if (pathname && pathname.startsWith("/api/orders")) {
       const headers = req.headers();
       seen.list.push({
@@ -327,7 +353,7 @@ async function main() {
     !!(variantProduct && liveOption)
   );
   check("control: the catalog has a plain in-stock product", !!plainProduct);
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   console.log(`\n=== orders.html (${base}) ===\n`);
 
@@ -2442,6 +2468,821 @@ async function main() {
       gcPage.pageErrors.join(" | ")
     );
     await gcPage.context.close();
+
+    // ------------------------------------------------------------------
+    // Scenario 11: Gift card button Label in Name (EN/ES) & focus fallback
+    // ------------------------------------------------------------------
+    console.log("Scenario 11: gift card button Label in Name (EN/ES) & focus fallback");
+    const GC_A11Y_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_gc_a11y_order",
+          placedAt: 1760100000,
+          amountTotalCents: 10000,
+          currency: "usd",
+          status: "paid",
+          delivery: "digital",
+          items: [
+            {
+              name: "Digital Gift Card",
+              option: "$25",
+              quantity: 4,
+              amountTotalCents: 10000,
+              unitAmountCents: 2500
+            }
+          ],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-sched",
+              amountCents: 2500,
+              recipientEmail: "sched-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-08-20",
+              deliverAt: 1818766800,
+              status: "scheduled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: true
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-sent",
+              amountCents: 2500,
+              recipientEmail: "resend-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 4,
+              lastResentAt: 1760100120,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: false
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-limit",
+              amountCents: 2500,
+              recipientEmail: "limit-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 5,
+              lastResentAt: 1760100180,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "resend_limit_reached",
+              requiresConfirmation: false
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-retry",
+              amountCents: 2500,
+              recipientEmail: "retry-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 1,
+              lastResentAt: 1760100100,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: false
+            }
+          ]
+        }
+      ],
+      loyalty: null,
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.gc-a11y-claim-token.sig"
+    };
+
+    const gcA11yPage = await pageWith(browser, base, {
+      list: { status: 200, body: GC_A11Y_ORDERS },
+      giftCardResend: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        if (parsedBody.unit_key === "u-sent") {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              action: "resent",
+              delivery: {
+                sessionId: "cs_gc_a11y_order",
+                unitKey: "u-sent",
+                amountCents: 2500,
+                recipientEmail: "resend-a11y@example.com",
+                senderName: "Alex",
+                deliverOn: null,
+                deliverAt: 1760100000,
+                status: "sent",
+                sentAt: 1760100060,
+                resendCount: 5,
+                lastResentAt: 1760100999,
+                maxResends: 5,
+                cooldownSeconds: 300,
+                canAct: false,
+                blockedReason: "resend_limit_reached",
+                requiresConfirmation: false
+              }
+            }
+          };
+        }
+        if (parsedBody.unit_key === "u-sched") {
+          return {
+            status: 409,
+            body: {
+              ok: false,
+              error: "This gift card delivery was cancelled and cannot be resent.",
+              delivery: {
+                sessionId: "cs_gc_a11y_order",
+                unitKey: "u-sched",
+                amountCents: 2500,
+                recipientEmail: "sched-a11y@example.com",
+                senderName: "Alex",
+                deliverOn: "2027-08-20",
+                deliverAt: 1818766800,
+                status: "cancelled",
+                sentAt: null,
+                resendCount: 0,
+                lastResentAt: null,
+                maxResends: 5,
+                cooldownSeconds: 300,
+                canAct: false,
+                blockedReason: "cancelled",
+                requiresConfirmation: false
+              }
+            }
+          };
+        }
+        return {
+          status: 500,
+          body: { ok: false, error: "Temporary delivery outage." }
+        };
+      }
+    });
+
+    await gcA11yPage.page.goto(`${base}/orders.html?token=v1.gc-a11y.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const gcA11yReady = await waitFor(
+      gcA11yPage.page,
+      () => document.querySelectorAll(".orders-gift-card-row").length === 4
+    );
+    check("four gift card rows rendered for a11y & focus fallback scenario", !!gcA11yReady);
+
+    const readGiftBtnLabels = () =>
+      gcA11yPage.page.evaluate(() => {
+        const keys = ["u-sched", "u-sent", "u-limit"];
+        return keys.map((unitKey) => {
+          const btn = document.querySelector(
+            `.orders-gift-card-row[data-unit-key="${unitKey}"] .orders-gift-resend-btn`
+          );
+          const visible = btn ? btn.textContent.trim() : "";
+          const aria = btn ? btn.getAttribute("aria-label") || "" : "";
+          const tpl = btn ? btn.getAttribute("data-i18n-tpl-aria-label") || "" : "";
+          return {
+            unitKey,
+            visible,
+            aria,
+            tpl,
+            labelInName: Boolean(visible && aria.toLowerCase().includes(visible.toLowerCase())),
+            startsWithLabel: Boolean(
+              visible && aria.toLowerCase().startsWith(visible.toLowerCase())
+            )
+          };
+        });
+      });
+
+    const enLabels = await readGiftBtnLabels();
+    check(
+      "EN gift card action buttons start aria-label with exact visible text for scheduled, resend, and resend_limit_reached",
+      enLabels.length === 3 &&
+        enLabels.every((r) => r.labelInName && r.startsWithLabel) &&
+        enLabels[0].visible === "Send now" &&
+        enLabels[0].aria === "Send now: gift card to sched-a11y@example.com" &&
+        enLabels[0].tpl === "orders.giftSendNowAria" &&
+        enLabels[1].visible === "Resend gift card" &&
+        enLabels[1].aria === "Resend gift card to resend-a11y@example.com" &&
+        enLabels[1].tpl === "orders.giftResendAria" &&
+        enLabels[2].visible === "Resend limit reached" &&
+        enLabels[2].aria === "Resend limit reached for limit-a11y@example.com" &&
+        enLabels[2].tpl === "orders.giftResendLimitAria",
+      JSON.stringify(enLabels)
+    );
+
+    // Switch live to Spanish and verify Label in Name + no stale aria-labels
+    await gcA11yPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("es", { persist: false });
+      }
+    });
+    const esLabels = await readGiftBtnLabels();
+    check(
+      "ES gift card action buttons start aria-label with exact visible text for scheduled, resend, and resend_limit_reached",
+      esLabels.length === 3 &&
+        esLabels.every((r) => r.labelInName && r.startsWithLabel) &&
+        esLabels[0].visible === "Enviar ahora" &&
+        esLabels[0].aria === "Enviar ahora: tarjeta de regalo a sched-a11y@example.com" &&
+        esLabels[1].visible === "Reenviar tarjeta de regalo" &&
+        esLabels[1].aria === "Reenviar tarjeta de regalo a resend-a11y@example.com" &&
+        esLabels[2].visible === "Límite de reenvíos alcanzado" &&
+        esLabels[2].aria === "Límite de reenvíos alcanzado para limit-a11y@example.com",
+      JSON.stringify(esLabels)
+    );
+
+    // Switch back to EN for focus fallback assertions
+    await gcA11yPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("en", { persist: false });
+      }
+    });
+
+    // 1) Resending u-sent transitions to resend_limit_reached (disabled button) -> focus moves to .orders-gift-feedback
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sent"] .orders-gift-resend-btn'
+    );
+    const limitFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-sent"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || !btn.disabled) return null;
+      return {
+        btnDisabled: btn.disabled,
+        btnHidden: btn.hidden,
+        btnText: btn.textContent.trim(),
+        btnAria: btn.getAttribute("aria-label") || "",
+        fbTabindex: fb.getAttribute("tabindex"),
+        activeIsFeedback: document.activeElement === fb,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "send response entering resend_limit_reached focuses .orders-gift-feedback with tabindex=-1 and updates aria-label",
+      !!limitFocusState &&
+        limitFocusState.btnDisabled &&
+        !limitFocusState.btnHidden &&
+        limitFocusState.btnText === "Resend limit reached" &&
+        limitFocusState.btnAria === "Resend limit reached for resend-a11y@example.com" &&
+        limitFocusState.fbTabindex === "-1" &&
+        limitFocusState.activeIsFeedback,
+      JSON.stringify(limitFocusState)
+    );
+
+    // 2) Early-sending u-sched returns cancelled (hidden button) -> focus moves to .orders-gift-feedback
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sched"] .orders-gift-resend-btn'
+    );
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sched"] .orders-gift-confirm-send'
+    );
+    const cancelledFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-sched"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || !btn.hidden) return null;
+      return {
+        btnHidden: btn.hidden,
+        fbTabindex: fb.getAttribute("tabindex"),
+        activeIsFeedback: document.activeElement === fb,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "send response entering hidden cancelled state focuses .orders-gift-feedback with tabindex=-1 instead of dropping to body",
+      !!cancelledFocusState &&
+        cancelledFocusState.btnHidden &&
+        cancelledFocusState.fbTabindex === "-1" &&
+        cancelledFocusState.activeIsFeedback,
+      JSON.stringify(cancelledFocusState)
+    );
+
+    // 3) Transient 500 on u-retry keeps actionBtn enabled -> focus returns to actionBtn for immediate retry
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-retry"] .orders-gift-resend-btn'
+    );
+    const retryFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-retry"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || btn.disabled) return null;
+      return {
+        btnDisabled: btn.disabled,
+        btnHidden: btn.hidden,
+        activeIsBtn: document.activeElement === btn,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "transient send error leaving button enabled restores focus to the action button",
+      !!retryFocusState &&
+        !retryFocusState.btnDisabled &&
+        !retryFocusState.btnHidden &&
+        retryFocusState.activeIsBtn,
+      JSON.stringify(retryFocusState)
+    );
+
+    check(
+      "no uncaught page errors during gift card a11y & focus fallback scenario",
+      gcA11yPage.pageErrors.length === 0,
+      gcA11yPage.pageErrors.join(" | ")
+    );
+    await gcA11yPage.context.close();
+
+    /* ----------------------------------------------------------------------
+       Scenario 12: Gift set & custom box reorder hydration, sold-out skips,
+       and legacy rebuild links
+       ---------------------------------------------------------------------- */
+    console.log(
+      "\nScenario 12: gift set & custom box reorder hydration, sold-out skips, and legacy rebuild links"
+    );
+    const variantBundle = (catalog.bundles || []).find((b) => {
+      if (!b || b.inStock === false || !Array.isArray(b.productIds) || !b.productIds.length) {
+        return false;
+      }
+      const members = b.productIds.map((pid) => catalog.products.find((p) => p && p.id === pid));
+      if (members.some((m) => !m || m.inStock === false || m.comingSoon)) return false;
+      return members.some(
+        (m) =>
+          m.variants &&
+          Array.isArray(m.variants.options) &&
+          m.variants.options.some((o) => o && !o.soldOut)
+      );
+    });
+    const bundleChoices = {};
+    if (variantBundle) {
+      variantBundle.productIds.forEach((pid) => {
+        const m = catalog.products.find((p) => p && p.id === pid);
+        const open =
+          m && m.variants && Array.isArray(m.variants.options)
+            ? m.variants.options.find((o) => o && !o.soldOut)
+            : null;
+        if (open) bundleChoices[pid] = open.label;
+      });
+    }
+    const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+    const boxEligibleCats = Array.isArray(boxCfg.eligibleCategories)
+      ? boxCfg.eligibleCategories
+      : [];
+    const boxCandidates = catalog.products.filter(
+      (p) =>
+        p &&
+        p.inStock !== false &&
+        !p.comingSoon &&
+        p.id !== "yallternative-gift-card" &&
+        p.id !== "gift-card" &&
+        (!boxEligibleCats.length || boxEligibleCats.includes(p.category))
+    );
+    const boxMemberProducts = boxCandidates.slice(0, Number(boxCfg.minItems) || 3);
+    const boxIds = boxMemberProducts.map((p) => p.id);
+    const boxVariants = {};
+    boxMemberProducts.forEach((p) => {
+      const open =
+        p.variants && Array.isArray(p.variants.options)
+          ? p.variants.options.find((o) => o && !o.soldOut)
+          : null;
+      if (open) boxVariants[p.id] = open.label;
+    });
+
+    check(
+      "live catalog has a variant-bearing bundle and eligible custom-box products for kit reorder test",
+      Boolean(variantBundle && Object.keys(bundleChoices).length > 0 && boxIds.length >= 3)
+    );
+
+    const kitOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_kits_valid",
+          placedAt: 1759000000,
+          amountTotalCents: 9500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 100, // intentionally stale to confirm live kit pricing
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: bundleChoices,
+              reorderable: true
+            },
+            {
+              name: `Build-Your-Own Box (${boxIds.length} items)`,
+              quantity: 1,
+              unitCents: 100,
+              productId: "custom-box",
+              variant: "",
+              kind: "custom-box",
+              boxProductIds: boxIds,
+              ...(Object.keys(boxVariants).length ? { bundleVariants: boxVariants } : {}),
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_legacy",
+          placedAt: 1758000000,
+          amountTotalCents: 4500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              reorderable: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_soldout_member",
+          placedAt: 1757000000,
+          amountTotalCents: 6300,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            },
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: {
+                ...bundleChoices,
+                [Object.keys(bundleChoices)[0]]: "Nonexistent Sold-Out Option"
+              },
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 20, threshold: 100, rewardCents: 500, pointsToReward: 80 },
+      claims: [],
+      claimToken: "v1.mock-kit-claim-token.sig"
+    };
+
+    const kitPage = await pageWith(browser, base, {
+      list: { status: 200, body: kitOrdersPayload }
+    });
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 1. Reorder valid gift-set + custom-box
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_valid"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 2, {
+      timeout: 5000
+    });
+    const reorderedKits = await kitPage.page.evaluate(() => {
+      const d = document.getElementById("yl-cart-drawer");
+      return {
+        items: window.YLCart.items(),
+        drawerOpen: Boolean(
+          d &&
+          (d.matches(":popover-open") ||
+            d.getAttribute("data-open") === "true" ||
+            d.classList.contains("open"))
+        ),
+        noteText: document
+          .querySelector(".orders-card:nth-child(1) .orders-reorder-note")
+          .textContent.trim(),
+        hasRebuildLink: Boolean(
+          document.querySelector(".orders-card:nth-child(1) .orders-rebuild-link")
+        )
+      };
+    });
+    const sortObj = (obj) =>
+      Object.fromEntries(
+        Object.keys(obj || {})
+          .sort()
+          .map((k) => [k, obj[k]])
+      );
+    const reorderedSet = reorderedKits.items.find((i) => i.id === `bundle-${variantBundle.id}`);
+    const reorderedBox = reorderedKits.items.find((i) => i.id === "custom-box");
+    check(
+      "reordering a gift set adds bundle-<id> with saved bundleVariants and live kit price",
+      Boolean(
+        reorderedSet &&
+        reorderedSet.price > 1 &&
+        JSON.stringify(sortObj(reorderedSet.bundleVariants)) ===
+          JSON.stringify(sortObj(bundleChoices))
+      ),
+      JSON.stringify(reorderedSet)
+    );
+    check(
+      "reordering a custom box adds custom-box with saved boxProductIds, bundleVariants, and live price",
+      Boolean(
+        reorderedBox &&
+        reorderedBox.price > 1 &&
+        JSON.stringify(reorderedBox.boxProductIds) === JSON.stringify(boxIds) &&
+        (!Object.keys(boxVariants).length ||
+          JSON.stringify(sortObj(reorderedBox.bundleVariants)) ===
+            JSON.stringify(sortObj(boxVariants)))
+      ),
+      JSON.stringify(reorderedBox)
+    );
+    check(
+      "reordering valid kits opens cart drawer with no rebuild link needed",
+      reorderedKits.drawerOpen && !reorderedKits.hasRebuildLink,
+      JSON.stringify({
+        drawerOpen: reorderedKits.drawerOpen,
+        hasRebuildLink: reorderedKits.hasRebuildLink
+      })
+    );
+
+    // Reload to prove sanitizeStoredItems keeps both hydrated kit lines
+    await kitPage.page.reload({ waitUntil: "networkidle2" });
+    const afterReloadKits = await kitPage.page.evaluate(() =>
+      window.YLCart ? window.YLCart.items() : []
+    );
+    check(
+      "reordered gift set and custom box survive page reload without being dropped by sanitizeStoredItems",
+      afterReloadKits.length === 2 &&
+        afterReloadKits.some((i) => i.id === `bundle-${variantBundle.id}`) &&
+        afterReloadKits.some((i) => i.id === "custom-box"),
+      JSON.stringify(afterReloadKits)
+    );
+
+    // Clear cart and reload orders list for legacy + sold-out tests
+    await kitPage.page.evaluate(() => window.YLCart && window.YLCart.clear());
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token-2.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 2. Legacy gift set (reorderable: false) shows shop.html rebuild link
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_legacy"]');
+    const legacyResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(2) .orders-rebuild-link");
+      return {
+        cartCount: window.YLCart ? window.YLCart.count() : -1,
+        linkHref: link ? link.getAttribute("href") : null,
+        linkText: link ? link.textContent.trim() : ""
+      };
+    });
+    check(
+      "legacy gift set without saved choices skips cart add and shows direct shop.html rebuild link",
+      legacyResult.cartCount === 0 &&
+        legacyResult.linkHref === "shop.html" &&
+        legacyResult.linkText.length > 0,
+      JSON.stringify(legacyResult)
+    );
+
+    // 3. Gift set with sold-out/unknown member option is skipped cleanly while plain product is added + rebuild link shown
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_soldout_member"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 1, {
+      timeout: 5000
+    });
+    const soldOutResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(3) .orders-rebuild-link");
+      return {
+        items: window.YLCart ? window.YLCart.items() : [],
+        linkHref: link ? link.getAttribute("href") : null
+      };
+    });
+    check(
+      "kit with unavailable member option is skipped while valid product is added and shop.html rebuild link is shown",
+      soldOutResult.items.length === 1 &&
+        soldOutResult.items[0].id === plainProduct.id &&
+        soldOutResult.linkHref === "shop.html",
+      JSON.stringify(soldOutResult)
+    );
+    check(
+      "no uncaught page errors during kit reorder flow",
+      kitPage.pageErrors.length === 0,
+      kitPage.pageErrors.join(" | ")
+    );
+    await kitPage.context.close();
+
+    // --- Alt-Points statement, reward vault, manual redemption, and cart drawer ---
+    console.log("\n--- Alt-Points statement, reward vault, and cart drawer ---");
+    const initialLoyalty = {
+      balance: 140,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 0,
+      canRedeem: true,
+      entries: [
+        {
+          id: "loy_1",
+          points: 80,
+          reason: "order",
+          orderId: "cs_test_newest",
+          createdAt: Date.UTC(2026, 11, 20)
+        },
+        {
+          id: "loy_2",
+          points: -100,
+          reason: "redemption",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 14)
+        },
+        {
+          id: "loy_3",
+          points: 160,
+          reason: "order",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 12)
+        }
+      ],
+      rewards: [
+        {
+          id: "rw_1",
+          code: "ALT5-8K2M",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: 1760500000
+        }
+      ]
+    };
+    const afterRedeemLoyalty = {
+      balance: 40,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 60,
+      canRedeem: false,
+      entries: [
+        {
+          id: "loy_4",
+          points: -100,
+          reason: "redemption",
+          orderId: null,
+          createdAt: Date.now()
+        },
+        ...initialLoyalty.entries
+      ],
+      rewards: [
+        {
+          id: "rw_2",
+          code: "ALT5-NEW1",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: Math.floor(Date.now() / 1000)
+        },
+        ...initialLoyalty.rewards
+      ]
+    };
+    let currentLoyalty = initialLoyalty;
+    const loyPage = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "sess_loyalty_vault_tok",
+          loyalty: initialLoyalty
+        }
+      },
+      loyaltyBalance: () => ({ status: 200, body: currentLoyalty }),
+      loyaltyRedeem: () => {
+        currentLoyalty = afterRedeemLoyalty;
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            reward: afterRedeemLoyalty.rewards[0],
+            promo: {
+              valid: true,
+              code: "ALT5-NEW1",
+              kind: "amount",
+              amountOffCents: 500,
+              minimumAmountCents: 0,
+              firstTimeOnly: false
+            },
+            loyalty: afterRedeemLoyalty
+          }
+        };
+      }
+    });
+    await loyPage.page.goto(`${base}/orders.html?token=loyalty_tok#list`, {
+      waitUntil: "networkidle0"
+    });
+    const vaultInitial = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const code = document.querySelector(".orders-loyalty-code");
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      const redeemBtn = document.querySelector(".orders-loyalty-redeem-btn");
+      if (!bal || !code || !rows.length || !redeemBtn) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codeText: code.textContent.trim(),
+        historyRows: rows.length,
+        redeemText: redeemBtn.textContent.trim(),
+        hasCopy: !!document.querySelector(".orders-loyalty-copy-btn"),
+        hasApply: !!document.querySelector(".orders-loyalty-apply-btn")
+      };
+    });
+    check(
+      "Alt-Points vault renders balance (140), active code (ALT5-8K2M), Copy/Apply buttons, redeem CTA, and history table",
+      !!vaultInitial &&
+        /140/.test(vaultInitial.balText) &&
+        vaultInitial.codeText === "ALT5-8K2M" &&
+        vaultInitial.historyRows === 3 &&
+        vaultInitial.hasCopy &&
+        vaultInitial.hasApply &&
+        /100/.test(vaultInitial.redeemText),
+      JSON.stringify(vaultInitial)
+    );
+
+    // Click Redeem 100 points for $5
+    await loyPage.page.click(".orders-loyalty-redeem-btn");
+    const vaultAfterRedeem = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const codes = Array.from(document.querySelectorAll(".orders-loyalty-code")).map((el) =>
+        el.textContent.trim()
+      );
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      if (!bal || !/40/.test(bal.textContent) || !codes.includes("ALT5-NEW1")) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codes,
+        historyRows: rows.length,
+        redeemGone: !document.querySelector(".orders-loyalty-redeem-btn")
+      };
+    });
+    check(
+      "manual Redeem calls POST /api/loyalty/redeem with Bearer token, updates balance to 40, and adds ALT5-NEW1 to vault & history",
+      !!vaultAfterRedeem &&
+        loyPage.seen.loyaltyRedeem.length === 1 &&
+        loyPage.seen.loyaltyRedeem[0].auth === "Bearer sess_loyalty_vault_tok" &&
+        vaultAfterRedeem.codes.includes("ALT5-NEW1") &&
+        vaultAfterRedeem.codes.includes("ALT5-8K2M") &&
+        vaultAfterRedeem.historyRows === 4 &&
+        vaultAfterRedeem.redeemGone,
+      JSON.stringify({ vaultAfterRedeem, seen: loyPage.seen.loyaltyRedeem })
+    );
+
+    // Seed an item in cart (keeping drawer closed) and click Apply to cart on ALT5-NEW1
+    await loyPage.page.evaluate((prod) => {
+      if (window.YLCart && typeof window.YLCart.addItem === "function") {
+        window.YLCart.addItem({ id: prod.id, name: prod.name, price: prod.price, qty: 1 });
+        if (typeof window.YLCart.close === "function") window.YLCart.close();
+      }
+    }, plainProduct);
+    await loyPage.page.click(".orders-loyalty-apply-btn");
+    const drawerAfterApply = await waitFor(loyPage.page, () => {
+      const drawer = document.querySelector(".yl-cart-drawer.is-open, #yl-cart-drawer.is-open");
+      const foot = document.getElementById("yl-cart-foot");
+      const applied = localStorage.getItem("yl_applied_promo");
+      if (!foot || !applied) return null;
+      const html = foot.innerHTML || "";
+      if (!html.includes("ALT5-NEW1")) return null;
+      return {
+        open: !!drawer,
+        appliedCode: JSON.parse(applied).code,
+        hasVault: html.includes("yl-cart-loyalty-vault")
+      };
+    });
+    check(
+      "clicking Apply to cart applies ALT5-NEW1 to localStorage and opens cart drawer with live Alt-Points vault",
+      !!drawerAfterApply &&
+        drawerAfterApply.appliedCode === "ALT5-NEW1" &&
+        drawerAfterApply.hasVault,
+      JSON.stringify(drawerAfterApply)
+    );
+    check(
+      "no uncaught page errors during Alt-Points vault & cart drawer flow",
+      loyPage.pageErrors.length === 0,
+      loyPage.pageErrors.join(" | ")
+    );
+    await loyPage.context.close();
 
     /* ----------------------------------------------------------------------
        11. Server-driven order change action capabilities (EN & ES, history + lookup)

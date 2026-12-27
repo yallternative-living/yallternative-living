@@ -1,0 +1,316 @@
+/**
+ * @fileoverview Browser integration tests for the Give-$5/Get-$5 referral program:
+ *   1. thank-you.html shows the Give $5, Get $5 card on confirmed orders with
+ *      copyable share link and fallback friend code, and hides it on unconfirmed
+ *      visits or when enablePromoCodes is switched off.
+ *   2. orders.html renders the Refer a Friend card with personal link, referral
+ *      count, and earned reward count above the order list.
+ *   3. shop.html?ref=<code> captures the code into sessionStorage and
+ *      auto-applies the $5 discount in the cart drawer when subtotal >= $20.
+ *
+ * Run: node scripts/referrals-ui.browser.test.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+const puppeteer = require("puppeteer");
+const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const CHROME_PATH =
+  process.env.CHROME_PATH ||
+  (fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined);
+
+let passed = 0;
+let failed = 0;
+
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    console.error(`  ✗ FAIL: ${desc}${extra ? " — " + extra : ""}`);
+  }
+}
+
+async function run() {
+  const server = await listenLoopback(createSiteServer(ROOT), 0);
+  const { port } = server.address();
+  const BASE = `http://127.0.0.1:${port}`;
+  const browser = await puppeteer.launch({
+    headless: "new",
+    executablePath: CHROME_PATH,
+    args: ["--no-sandbox", "--disable-setuid-sandbox"]
+  });
+
+  try {
+    // 1. Confirmed thank-you.html shows Give $5, Get $5 card
+    console.log("1. thank-you.html confirmed vs unconfirmed referral card");
+    {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u.endsWith("/api/order-summary")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              found: true,
+              sessionId: "cs_test_refui12345",
+              status: "complete",
+              paymentStatus: "paid",
+              amountTotalCents: 4200,
+              amountSubtotalCents: 4200,
+              amountDiscountCents: 0,
+              giftCardAppliedCents: 0,
+              createdAt: 1761329640,
+              currency: "usd",
+              fulfillment: "ship"
+            })
+          });
+        }
+        if (u.endsWith("/api/referral")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              configured: true,
+              code: "YALL-7K4M",
+              shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+              discountCents: 500,
+              minimumCents: 2000
+            })
+          });
+        }
+        return req.continue();
+      });
+
+      await page.goto(`${BASE}/thank-you.html?session_id=cs_test_refui12345`, {
+        waitUntil: "networkidle2"
+      });
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById("thankYouReferralCard");
+          return el && !el.hidden;
+        },
+        { timeout: 5000 }
+      );
+
+      const state = await page.evaluate(() => {
+        const card = document.getElementById("thankYouReferralCard");
+        const input = document.getElementById("thankYouReferralLink");
+        const code = document.getElementById("thankYouReferralCode");
+        return {
+          visible: Boolean(card && !card.hidden),
+          link: input ? input.value : "",
+          code: code ? code.textContent.trim() : ""
+        };
+      });
+      check("confirmed order shows referral card", state.visible);
+      check(
+        "referral link input populated",
+        state.link === "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+        state.link
+      );
+      check("fallback friend code populated", state.code === "YALL-7K4M", state.code);
+
+      await page.click("#copyReferralLinkBtn");
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector("#copyReferralLinkBtn .copy-text");
+          return el && el.textContent.trim() === "Copied!";
+        },
+        { timeout: 3000 }
+      );
+      const copiedLabel = await page.$eval("#copyReferralLinkBtn .copy-text", (el) =>
+        el.textContent.trim()
+      );
+      check("Copy Link button updates to Copied!", copiedLabel === "Copied!", copiedLabel);
+      await page.close();
+    }
+
+    // 1b. Unconfirmed thank-you.html hides referral card
+    {
+      const page = await browser.newPage();
+      await page.goto(`${BASE}/thank-you.html`, { waitUntil: "networkidle2" });
+      const hidden = await page.$eval("#thankYouReferralCard", (el) => el.hidden);
+      check("unconfirmed thank-you visit hides referral card", hidden === true);
+      await page.close();
+    }
+
+    // 2. orders.html renders Refer a Friend card above the order list
+    console.log("2. orders.html Refer a Friend card");
+    {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("/api/orders?token=")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              orders: [
+                {
+                  sessionId: "cs_test_ord_1",
+                  placedAt: 1761329640,
+                  amountTotalCents: 3800,
+                  currency: "usd",
+                  status: "paid",
+                  items: [
+                    {
+                      name: "Hush Y'all Sleep Salve",
+                      quantity: 1,
+                      unitCents: 2800,
+                      productId: "sleep-salve",
+                      kind: "product",
+                      reorderable: true
+                    }
+                  ]
+                }
+              ],
+              loyalty: { balance: 38, threshold: 100, rewardCents: 500, pointsToReward: 62 },
+              referral: {
+                code: "YALL-7K4M",
+                shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                completedReferrals: 2,
+                earnedRewards: 2,
+                discountCents: 500,
+                minimumCents: 2000
+              },
+              claims: [],
+              changeRequests: [],
+              giftCardDeliveries: []
+            })
+          });
+        }
+        return req.continue();
+      });
+
+      await page.goto(`${BASE}/orders.html?token=testtoken123`, { waitUntil: "networkidle2" });
+      await page.waitForSelector(".orders-referral", { timeout: 5000 });
+      const info = await page.evaluate(() => {
+        const refCard = document.querySelector(".orders-referral");
+        const list = document.querySelector(".orders-list");
+        const vals = Array.from(document.querySelectorAll(".orders-referral-stat-val")).map((n) =>
+          n.textContent.trim()
+        );
+        const input = document.querySelector(".orders-referral-input");
+        const pos =
+          refCard && list
+            ? Boolean(refCard.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
+            : false;
+        return {
+          exists: Boolean(refCard),
+          aboveList: pos,
+          vals,
+          link: input ? input.value : ""
+        };
+      });
+      check("orders.html renders Refer a Friend card", info.exists);
+      check("Refer a Friend card renders above the order list", info.aboveList);
+      check(
+        "Refer a Friend card displays completed referrals and earned rewards",
+        info.vals[0] === "2" && info.vals[1] === "2",
+        JSON.stringify(info.vals)
+      );
+      check(
+        "Refer a Friend card shows share link",
+        info.link === "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+        info.link
+      );
+      await page.close();
+    }
+
+    // 3. shop.html?ref=YALL-7K4M captures code and auto-applies $5 off in cart drawer
+    console.log("3. ?ref= capture and cart drawer auto-apply");
+    {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      let previewCalls = 0;
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u.endsWith("/api/promo-preview")) {
+          previewCalls += 1;
+          const body = JSON.parse(req.postData() || "{}");
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              valid: true,
+              code: body.code || "YALL-7K4M",
+              kind: "amount",
+              amountOffCents: 500,
+              estimatedDiscountCents: 500,
+              minimumAmountCents: 2000,
+              firstTimeOnly: true,
+              label: "$5 off"
+            })
+          });
+        }
+        return req.continue();
+      });
+
+      await page.goto(`${BASE}/shop.html?ref=YALL-7K4M`, { waitUntil: "networkidle2" });
+      const urlAfter = page.url();
+      const storedPending = await page.evaluate(() =>
+        sessionStorage.getItem("yl_pending_welcome_promo")
+      );
+      check("?ref= stripped from address bar", !urlAfter.includes("ref="), urlAfter);
+      check(
+        "?ref= code stored in pending promo storage",
+        storedPending === "YALL-7K4M",
+        storedPending
+      );
+
+      // Add a $20+ item to cart and verify promo-preview is called and $5 discount applied
+      await page.evaluate(() => {
+        const catalog = window.YL_PRODUCTS && window.YL_PRODUCTS.products;
+        const item = (catalog || []).find((p) => p.inStock !== false && p.price >= 20);
+        if (item && window.YLCart) {
+          window.YLCart.add({
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            qty: 1
+          });
+        }
+      });
+      await page.waitForFunction(
+        () => {
+          const applied = localStorage.getItem("yl_applied_promo") || "";
+          return applied.includes("YALL-7K4M");
+        },
+        { timeout: 5000 }
+      );
+      check("promo-preview called for ?ref= code", previewCalls >= 1, String(previewCalls));
+      const appliedPromo = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("yl_applied_promo") || "null")
+      );
+      check(
+        "cart drawer auto-applies $5 referral discount",
+        Boolean(
+          appliedPromo && appliedPromo.code === "YALL-7K4M" && appliedPromo.amountOffCents === 500
+        ),
+        JSON.stringify(appliedPromo)
+      );
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`\nreferrals-ui.browser.test.js: ${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

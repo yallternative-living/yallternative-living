@@ -612,10 +612,10 @@
     },
     {
       "key": "cart.giftNoteLabel",
-      "text": "Gift note message",
+      "text": "Gift note (optional)",
       "source": "assets/js/cart.js",
       "verify": [
-        "Gift note message"
+        "Gift note (optional)"
       ]
     },
     {
@@ -2741,6 +2741,14 @@
       ]
     },
     {
+      "key": "orders.giftResendLimitAria",
+      "text": "Resend limit reached for {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResendLimitAria"
+      ]
+    },
+    {
       "key": "orders.giftResentConfirm",
       "text": "Gift card resent to {email}.",
       "source": "assets/js/orders.js",
@@ -2774,7 +2782,7 @@
     },
     {
       "key": "orders.giftSendNowAria",
-      "text": "Send gift card now to {email}",
+      "text": "Send now: gift card to {email}",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.giftSendNowAria"
@@ -2960,7 +2968,7 @@
     },
     {
       "key": "orders.pointsToGo",
-      "text": "{points} more and a {reward} code lands in your inbox on its own.",
+      "text": "{points} more points until your next {reward} reward.",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.pointsToGo"
@@ -4201,6 +4209,46 @@
         "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
       ],
       "note": "nextStepsLede(): $0, market pick-up with venue card shown"
+    },
+    {
+      "key": "thankYou.ledeWorkshop",
+      "text": "Your workshop seat is reserved. Your receipt is on its way by email from Stripe, and we've emailed your venue address, directions, and calendar links too.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        ", and we've emailed your venue address, directions, and calendar links too."
+      ],
+      "note": "nextStepsLede(): paid, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopCovered",
+      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living with your venue address, directions, and calendar links.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        " with your venue address, directions, and calendar links."
+      ],
+      "note": "nextStepsLede(): $0, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetails",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below, and we've emailed a copy to your inbox.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "invite links are below, and we've emailed a copy to your inbox."
+      ],
+      "note": "nextStepsLede(): paid, workshop with venue card shown"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetailsCovered",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, workshop with venue card shown"
     },
     {
       "key": "thankYou.ledeShip",
@@ -6264,6 +6312,357 @@
         "wish.viewCartCheckout",
         "View Cart & Checkout"
       ]
+    },
+    {
+      "key": "orders.rewardExpiresToday",
+      "text": "Expires today",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresToday"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardExpiresOneDay",
+      "text": "Expires in 1 day",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresOneDay"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardExpiresDays",
+      "text": "Expires in {days} days",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardExpiresDays"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityOrder",
+      "text": "Order #{id}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityOrder"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityClaimed",
+      "text": "Reward claimed",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityClaimed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityRestored",
+      "text": "Points restored",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityRestored"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityRefunded",
+      "text": "Order refunded",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityRefunded"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityDisputed",
+      "text": "Order disputed",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityDisputed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityBirthday",
+      "text": "Birthday bonus",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityBirthday"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityEarned",
+      "text": "Points earned",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityEarned"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.loyaltyActivityUsed",
+      "text": "Points used",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.loyaltyActivityUsed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsRemainAfterRedeem",
+      "text": "{remaining} points remain after redeeming one {reward} reward.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsRemainAfterRedeem"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsReadyToRedeem",
+      "text": "Ready to redeem for one {reward} reward.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsReadyToRedeem"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemPointsBtn",
+      "text": "Redeem {threshold} points for {reward}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemPointsBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemSessionExpired",
+      "text": "Your orders session expired. Request a fresh link to redeem points.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemSessionExpired"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemingPoints",
+      "text": "Issuing your reward code…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemingPoints"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemFailed",
+      "text": "Could not redeem points right now.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemFailed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemSuccess",
+      "text": "Reward code {code} is ready below.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.redeemSuccess"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.activeRewardsHeading",
+      "text": "Active reward codes",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.activeRewardsHeading"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardAmountOff",
+      "text": "{amount} off",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardAmountOff"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copyCodeBtn",
+      "text": "Copy code",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copyCodeBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copiedCodeBtn",
+      "text": "Copied",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copiedCodeBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.copiedCodeNotice",
+      "text": "Copied {code} to clipboard.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.copiedCodeNotice"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.applyToCartBtn",
+      "text": "Apply to cart",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.applyToCartBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.rewardAppliedNotice",
+      "text": "Applied {code} to your cart.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.rewardAppliedNotice"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.pointsHistoryHeading",
+      "text": "Points history",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pointsHistoryHeading"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColDate",
+      "text": "Date",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColDate"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColActivity",
+      "text": "Activity",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColActivity"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.historyColPoints",
+      "text": "Points",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.historyColPoints"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyAuthRequired",
+      "text": "Open your orders link to redeem Alt-Points.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.loyaltyAuthRequired"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyRedeemFailed",
+      "text": "Could not redeem Alt-Points right now.",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "cart.loyaltyRedeemFailed"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "cart.loyaltyRedeeming",
+      "text": "Issuing reward…",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "cart.loyaltyRedeeming"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "loyalty.viewHistory",
+      "text": "View history",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "loyalty.viewHistory"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRewardsTitle",
+      "text": "{name} Rewards",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRewardsTitle"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyAvailable",
+      "text": "{balance} {name} available",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyAvailable"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyApplyBtn",
+      "text": "Apply {reward} reward",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyApplyBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRedeemBtn",
+      "text": "Redeem {threshold} pts for {reward}",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRedeemBtn"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyRedeemAnother",
+      "text": "Redeem {threshold} pts for another {reward}",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyRedeemAnother"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "tpl.cartLoyaltyPointsToGo",
+      "text": "{points} more pts for {reward} off.",
+      "source": "assets/js/loyalty-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltyPointsToGo"
+      ],
+      "note": "loyalty vault 2026-12-26"
     }
   ]
 }

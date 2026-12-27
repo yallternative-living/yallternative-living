@@ -14,7 +14,7 @@ const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -107,10 +107,8 @@ async function waitForDrawerClosed(page) {
 }
 
 function startServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  server = createSiteServer(ROOT, {
+  return startStaticServer({
+    root: ROOT,
     // A PDP redirects to the shop grid on load; neutralise it so the PDP
     // DOM and its interactions can be driven directly.
     transform: (body, info) =>
@@ -119,8 +117,8 @@ function startServer() {
             .toString("utf8")
             .replace(/window\.location\.replace\(.*?\);/g, "/* redirect neutralized for test */;")
         : body
-  });
-  return listenLoopback(server, 0).then(() => {
+  }).then((s) => {
+    server = s;
     serverPort = server.address().port;
     BASE = `http://127.0.0.1:${serverPort}`;
     console.log(`Test server running at ${BASE}`);

@@ -144,7 +144,7 @@ function changesBetween(baseDoc, headDoc, fields) {
 {
   const base = { products: [product()] };
 
-  const unchanged = changesBetween(base, JSON.parse(JSON.stringify(base)));
+  const unchanged = changesBetween(base, structuredClone(base));
   assertEqual(unchanged.length, 0, "an identical file yields nothing to review");
 
   const added = changesBetween(base, {

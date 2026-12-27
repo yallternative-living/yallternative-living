@@ -29,101 +29,51 @@
 
 const assert = require("assert");
 
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+
 // Setup mock storage and elements
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (k) => storage.get(k) || null,
-  setItem: (k, v) => storage.set(k, String(v)),
-  removeItem: (k) => storage.delete(k),
-  clear: () => storage.clear()
-};
+const mockLocalStorage = createMockStorage();
 
 /**
  * The success path builds real nodes (createElement + textContent + appendChild)
  * rather than assigning innerHTML, so the mock has to keep a child tree and be
  * able to flatten it back to text for assertions.
  */
-function createMockElement(tagName) {
-  tagName = tagName || "div";
-  const attrs = new Map();
-  const children = [];
-  const eventListeners = {};
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    children: children,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    className: "",
-    classList: {
-      _list: new Set(),
-      add: function () {
-        for (let i = 0; i < arguments.length; i++) this._list.add(arguments[i]);
-      },
-      remove: function () {
-        for (let i = 0; i < arguments.length; i++) this._list.delete(arguments[i]);
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name, force) {
-        if (force === undefined) {
-          if (this._list.has(name)) this._list.delete(name);
-          else this._list.add(name);
-        } else if (force) {
-          this._list.add(name);
-        } else {
-          this._list.delete(name);
-        }
-      }
-    },
+const ORDER_STATUS_MOCK_OPTS = {
+  overrides: {
     _textContent: "",
     get textContent() {
-      if (children.length) return children.map((c) => c.textContent).join(" ");
+      if (this.children.length) return this.children.map((c) => c.textContent).join(" ");
       return this._textContent;
     },
     set textContent(val) {
       // Assigning textContent clears children, exactly as the DOM does --
       // which is how the renderer empties the container between lookups.
-      children.length = 0;
+      this.children.length = 0;
       this._textContent = String(val);
     },
-    _innerHTML: "",
     get innerHTML() {
-      if (children.length) return children.map((c) => c.innerHTML || c.textContent).join("");
+      if (this.children.length)
+        return this.children.map((c) => c.innerHTML || c.textContent).join("");
       return this._innerHTML;
     },
     set innerHTML(val) {
-      children.length = 0;
+      this.children.length = 0;
       this._innerHTML = val;
       this._textContent = String(val).replace(/<[^>]*>/g, "");
-    },
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    addEventListener: (evt, fn) => {
-      if (!eventListeners[evt]) eventListeners[evt] = [];
-      eventListeners[evt].push(fn);
     },
     dispatchEvent: function (evt) {
       if (evt.type === "click" && typeof this.onclick === "function") this.onclick(evt);
       if (evt.type === "submit" && typeof this.onsubmit === "function") this.onsubmit(evt);
-      const fns = eventListeners[evt.type] || [];
+      const fns = (this._listeners[evt.type] || []).slice();
       fns.forEach((fn) => fn(evt));
     },
     focus: function () {
       mockDocument.activeElement = this;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => [],
-    hidden: false
-  };
-  return el;
-}
+    }
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, ORDER_STATUS_MOCK_OPTS);
 
 /** Walks a rendered subtree and returns every element carrying `className`. */
 function findByClass(root, className) {
@@ -151,19 +101,19 @@ function findByTag(root, tagName) {
 const elementCache = {};
 
 const mockDocument = {
-  documentElement: createMockElement("html"),
+  documentElement: createEl("html"),
   activeElement: null,
   getElementById: (id) => {
     if (!elementCache[id]) {
-      elementCache[id] = createMockElement("div");
+      elementCache[id] = createEl("div");
       elementCache[id].id = id;
     }
     return elementCache[id];
   },
-  querySelector: () => createMockElement("div"),
+  querySelector: () => createEl("div"),
   querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
+  createElement: (tag) => createEl(tag),
+  body: createEl("body"),
   addEventListener: () => {},
   removeEventListener: () => {}
 };
@@ -219,7 +169,7 @@ function stubFetch(response) {
     return Promise.resolve({
       status: response.status,
       json: () =>
-        Object.prototype.hasOwnProperty.call(response, "body")
+        Object.hasOwn(response, "body")
           ? Promise.resolve(response.body)
           : Promise.reject(new SyntaxError("not JSON"))
     });
@@ -231,12 +181,12 @@ function stubFetch(response) {
 /** A fresh set of the elements one lookup touches. */
 function lookupContext(fetchImpl) {
   return {
-    referenceInput: createMockElement("input"),
-    emailInput: createMockElement("input"),
-    errorEl: createMockElement("div"),
-    resultContainer: createMockElement("div"),
-    resultSection: createMockElement("div"),
-    submitBtn: createMockElement("button"),
+    referenceInput: createEl("input"),
+    emailInput: createEl("input"),
+    errorEl: createEl("div"),
+    resultContainer: createEl("div"),
+    resultSection: createEl("div"),
+    submitBtn: createEl("button"),
     submitLabel: "Look up this order",
     fetchImpl: fetchImpl
   };
@@ -1259,7 +1209,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     changeRequests: [{ id: "YL-CR-ABCD-1234", requestType: "edit_address", status: "pending" }],
     changeRequestEligible: true
   });
-  const actionContainer = createMockElement("div");
+  const actionContainer = createEl("div");
   main.renderOrderStatusResult(actionContainer, enrichedOrder);
 
   assert.deepStrictEqual(
@@ -1365,7 +1315,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(reorderNote.hidden, false, "Clicking Reorder reveals the status note");
 
   // Shipped / ineligible order hides Cancel or edit address but keeps claim, Reorder, Print Receipt
-  const shippedOrderContainer = createMockElement("div");
+  const shippedOrderContainer = createEl("div");
   main.renderOrderStatusResult(
     shippedOrderContainer,
     Object.assign({}, enrichedOrder, {
@@ -1430,7 +1380,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
 
   // Missing-token fallback hides change & claim buttons and skips setClaimToken
   actionLog.length = 0;
-  const noTokenContainer = createMockElement("div");
+  const noTokenContainer = createEl("div");
   main.renderOrderStatusResult(
     noTokenContainer,
     Object.assign({}, PAID_ORDER, {
@@ -1472,7 +1422,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   mockWindow.print = () => {
     windowPrintCalls++;
   };
-  const fallbackContainer = createMockElement("div");
+  const fallbackContainer = createEl("div");
   main.renderOrderStatusResult(fallbackContainer, enrichedOrder);
   assert.strictEqual(
     findBtn(fallbackContainer, "orders-reorder-btn").length,
@@ -1554,6 +1504,107 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     null,
     "Hostile javascript: tracking URL is rejected"
   );
+
+  // Exported shared order helpers: safeHttpUrl, formatOrderAmount, formatOrderPlacedAt
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"),
+    "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400",
+    "safeHttpUrl preserves valid https URL"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("http://example.com/track"),
+    "http://example.com/track",
+    "safeHttpUrl preserves valid http URL"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("/track/123", "https://example.org/orders.html"),
+    "https://example.org/track/123",
+    "safeHttpUrl resolves relative paths against explicit base"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("javascript:alert(1)"),
+    "",
+    "safeHttpUrl rejects javascript: protocol"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("mailto:orders@yallternativeliving.com"),
+    "",
+    "safeHttpUrl rejects mailto: protocol"
+  );
+  assert.strictEqual(
+    fulfillmentMod.safeHttpUrl("data:text/html,<script>alert(1)</script>"),
+    "",
+    "safeHttpUrl rejects data: protocol"
+  );
+  assert.strictEqual(fulfillmentMod.safeHttpUrl(""), "", "safeHttpUrl returns empty for empty str");
+  assert.strictEqual(fulfillmentMod.safeHttpUrl(null), "", "safeHttpUrl returns empty for null");
+
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(4200, "usd"),
+    "$42",
+    "formatOrderAmount omits .00 for whole USD dollars"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(4250),
+    "$42.50",
+    "formatOrderAmount defaults currency to USD and formats cents"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(0, "USD"),
+    "$0",
+    "formatOrderAmount formats zero cents as $0"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount("not-a-number", "usd"),
+    "",
+    "formatOrderAmount returns empty string for non-finite cents"
+  );
+  assert.ok(
+    fulfillmentMod.formatOrderAmount(1999, "eur").includes("19"),
+    "formatOrderAmount formats non-USD currency via Intl.NumberFormat"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderAmount(1234, "INVALID_CUR"),
+    "INVALID_CUR 12.34",
+    "formatOrderAmount falls back cleanly for invalid currency codes"
+  );
+
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt(0),
+    "",
+    "formatOrderPlacedAt returns empty string for 0"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt(-100),
+    "",
+    "formatOrderPlacedAt returns empty string for negative timestamp"
+  );
+  assert.strictEqual(
+    fulfillmentMod.formatOrderPlacedAt("bad"),
+    "",
+    "formatOrderPlacedAt returns empty string for NaN"
+  );
+  const enPlaced = fulfillmentMod.formatOrderPlacedAt(1797638400);
+  const esPlaced = fulfillmentMod.formatOrderPlacedAt(1797638400, "es");
+  assert.ok(enPlaced.includes("2026"), "formatOrderPlacedAt renders year in default locale");
+  assert.ok(esPlaced.includes("2026"), "formatOrderPlacedAt renders year in es locale");
+  assert.ok(
+    /diciembre/i.test(esPlaced),
+    "formatOrderPlacedAt renders Spanish month name when locale is 'es'"
+  );
+  const origToLocaleDateString = Date.prototype.toLocaleDateString;
+  try {
+    Date.prototype.toLocaleDateString = function () {
+      throw new Error("Intl unavailable");
+    };
+    assert.strictEqual(
+      fulfillmentMod.formatOrderPlacedAt(1797638400),
+      new Date(1797638400 * 1000).toISOString().slice(0, 10),
+      "formatOrderPlacedAt falls back to ISO date when toLocaleDateString throws"
+    );
+  } finally {
+    Date.prototype.toLocaleDateString = origToLocaleDateString;
+  }
 
   // Mode-aware steppers (ship, pickup, digital, legacy null)
   const shipModel = fulfillmentMod.buildFulfillmentModel({
@@ -1641,7 +1692,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
       }
     }
   });
-  const shippedContainer = createMockElement("div");
+  const shippedContainer = createEl("div");
   main.renderOrderStatusResult(shippedContainer, {
     found: true,
     sessionId: "cs_live_ship99",
