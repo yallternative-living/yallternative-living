@@ -10938,7 +10938,15 @@
       if (!card) return;
       card.setAttribute("tabindex", "-1");
       card.focus({ preventScroll: true });
-      card.scrollIntoView({ block: "center" });
+      card.scrollIntoView({ behavior: "instant", block: "center" });
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(function () {
+          card.scrollIntoView({ behavior: "instant", block: "center" });
+          window.requestAnimationFrame(function () {
+            card.scrollIntoView({ behavior: "instant", block: "center" });
+          });
+        });
+      }
     }
     if (document.readyState === "complete") showSetFromHash();
     else window.addEventListener("load", showSetFromHash);

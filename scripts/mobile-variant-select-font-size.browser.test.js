@@ -246,7 +246,16 @@ async function run() {
           `scrollWidth=${bundles.scrollWidth} innerWidth=${bundles.innerWidth}`
         );
 
-        // Custom box builder variant pills
+        // Custom box builder variant pills (scroll into view for lazy IO hydration)
+        await page.evaluate(() => {
+          const sec = document.getElementById("custom-box-section");
+          if (sec) sec.scrollIntoView({ behavior: "instant", block: "center" });
+        });
+        await page
+          .waitForSelector('#custom-box-section .custom-box-options input[type="checkbox"]', {
+            timeout: 5000
+          })
+          .catch(() => {});
         const customBoxActivated = await page.evaluate(() => {
           const section = document.getElementById("custom-box-section");
           if (!section || section.hidden) return false;

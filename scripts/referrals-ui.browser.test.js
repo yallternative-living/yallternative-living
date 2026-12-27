@@ -462,6 +462,19 @@ async function run() {
         JSON.stringify(drawerState)
       );
 
+      await page.evaluate(() => {
+        const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+        if (btn) btn.scrollIntoView({ behavior: "instant", block: "center" });
+      });
+      await page.waitForFunction(
+        () => {
+          const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+          if (!btn) return false;
+          const r = btn.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        },
+        { timeout: 3000 }
+      );
       await page.click(".yl-cart-loyalty-vault .yl-cart-lv-apply");
       await page.waitForFunction(
         () => {
