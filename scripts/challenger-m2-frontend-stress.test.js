@@ -349,8 +349,8 @@ const mockWindow = {
   },
   addEventListener: () => {},
   matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
-  YL_CONTENT: JSON.parse(JSON.stringify(contentJson)),
-  YL_PRODUCTS: JSON.parse(JSON.stringify(productsJson))
+  YL_CONTENT: structuredClone(contentJson),
+  YL_PRODUCTS: structuredClone(productsJson)
 };
 
 global.window = mockWindow;
@@ -479,8 +479,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.1 Test Scenario 1: Gothic calm / hydration / treat myself
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "gothic-calm",
@@ -544,8 +544,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.2 Test Scenario 2: Ritual rest / muscle soak / gift bestie
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "ritual-rest",
@@ -576,8 +576,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.3 Test Scenario 3: Hexing energy / apparel / ritual bath
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "hexing-energy",
@@ -606,8 +606,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.4 Test Scenario 4: Daily soothe / herbal salve / treat myself
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, {
     "quiz-vibe": "daily-soothe",
@@ -637,8 +637,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.4a A match with a size to choose: picked on the result, never for the shopper
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
   const frank = productsJson.products.find((p) => p.id === "frankincense-salve");
   const openSizes = ((frank && frank.variants && frank.variants.options) || []).filter(
     (o) => !o.soldOut
@@ -691,8 +691,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
      answer, a Southern Gothic Calm + Hydration shopper buying a gift sees
      the Backwoods Burnout Recovery Kit (gothic pick + a gift set, 9) rather
      than a lone Sleep Salve that only tied it on catalogue order. */
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
   const set = productsJson.bundles.find((b) => b.id === "night-ritual-set");
   assert(Boolean(set && set.name), "Scenario 4b: the night ritual set exists (subject present)");
   const dom = setupQuizDOM(contentJson.quiz.questions, {
@@ -725,8 +725,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.5 Adversarial Test: Out-of-Stock / Coming Soon Penalty (-20)
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  const testProducts = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  const testProducts = structuredClone(productsJson);
 
   // In Scenario 1, top products were shimmer-oil (10) and sleep-salve (9).
   // Set shimmer-oil and sleep-salve to stock: 0
@@ -782,7 +782,7 @@ function setupQuizDOM(questions, selectedValues = {}) {
       loyaltyPointsName: "Alt-Points"
     }
   };
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   // Test with quiz: null
   let dom = setupQuizDOM(null, {
@@ -824,8 +824,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.7 Combinatorial Matrix Fuzz: All 48 Combinations of Vibe x Need x Intent
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const vibes = ["gothic-calm", "ritual-rest", "hexing-energy", "daily-soothe"];
   const needs = ["hydration", "muscle-soak", "herbal-salve", "apparel-lifestyle"];
@@ -882,8 +882,8 @@ function setupQuizDOM(questions, selectedValues = {}) {
 
 // 1.8 Step Navigation and Reset Button Wiring
 (() => {
-  mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
-  mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
+  mockWindow.YL_CONTENT = structuredClone(contentJson);
+  mockWindow.YL_PRODUCTS = structuredClone(productsJson);
 
   const dom = setupQuizDOM(contentJson.quiz.questions, { "quiz-vibe": "gothic-calm" });
 

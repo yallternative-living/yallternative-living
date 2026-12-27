@@ -799,7 +799,7 @@ const adminSession = require("../admin/admin-session.js");
 {
   const mem = {};
   const fakeStorage = {
-    getItem: (k) => (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null),
+    getItem: (k) => (Object.hasOwn(mem, k) ? mem[k] : null),
     setItem: (k, v) => {
       mem[k] = String(v);
     },
@@ -1343,7 +1343,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   const mockWin = {
     document: mockDoc,
     localStorage: {
-      getItem: (k) => (Object.prototype.hasOwnProperty.call(storageMap, k) ? storageMap[k] : null),
+      getItem: (k) => (Object.hasOwn(storageMap, k) ? storageMap[k] : null),
       setItem: (k, v) => {
         storageMap[k] = String(v);
       },
@@ -1841,7 +1841,7 @@ async function runSessionRecoveryTests() {
       global.window = {
         location: { hostname: "yallternativeliving.com", hash: "" },
         localStorage: {
-          getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+          getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
           removeItem: (k) => {
             delete store[k];
           }

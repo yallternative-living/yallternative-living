@@ -51,7 +51,7 @@ function assert(cond, label) {
 }
 
 function freshCatalog() {
-  return JSON.parse(JSON.stringify(CATALOG));
+  return structuredClone(CATALOG);
 }
 function product(cat, id) {
   return cat.products.find((p) => p.id === id);

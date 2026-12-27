@@ -200,7 +200,7 @@ async function withMocks(fn, options = {}) {
       // share a path and answer different shapes -- a list versus one object.
       if (u.includes("payment_intent=")) {
         calls.sessionLookups.push(u);
-        const found = Object.prototype.hasOwnProperty.call(options, "session")
+        const found = Object.hasOwn(options, "session")
           ? options.session
           : { id: "cs_test_shipped", customer_details: { email: "Parcel@Example.com" } };
         return { ok: true, status: 200, json: async () => ({ data: found ? [found] : [] }) };
@@ -246,7 +246,7 @@ async function withMocks(fn, options = {}) {
       }
       const wanted = new URL(u).searchParams.get("email_address");
       const known = options.kit || {};
-      const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
+      const subscribers = Object.hasOwn(known, wanted)
         ? [{ id: 1, email_address: wanted, state: known[wanted] }]
         : [];
       return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
@@ -3549,7 +3549,7 @@ async function testFrontEnd() {
       setAttribute: (k, v) => {
         attrs[k] = String(v);
       },
-      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
       removeAttribute: (k) => {
         delete attrs[k];
       },

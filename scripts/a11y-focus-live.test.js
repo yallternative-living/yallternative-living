@@ -129,10 +129,10 @@ function createSyntheticAnnounceEnv(opts = {}) {
         attrs[k] = String(v);
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       hasAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k);
+        return Object.hasOwn(attrs, k);
       },
       removeAttribute(k) {
         delete attrs[k];
@@ -349,7 +349,7 @@ test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria
         return focusCount;
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       setAttribute(k, v) {
         attrs[k] = String(v);

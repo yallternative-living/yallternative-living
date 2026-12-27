@@ -4777,7 +4777,7 @@ assert(
         const tpl = esLocale.phrases && esLocale.phrases[key];
         if (!tpl) return key;
         return tpl.replace(/\{(\w+)\}/g, (_, k) =>
-          vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : "{" + k + "}"
+          vars && Object.hasOwn(vars, k) ? String(vars[k]) : "{" + k + "}"
         );
       };
 

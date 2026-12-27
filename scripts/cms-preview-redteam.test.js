@@ -1241,7 +1241,7 @@ function findNodesByProp(node, propName, propValue) {
   if (!node || typeof node !== "object") return matches;
   if (
     node.props &&
-    Object.prototype.hasOwnProperty.call(node.props, propName) &&
+    Object.hasOwn(node.props, propName) &&
     (propValue === undefined || node.props[propName] === propValue)
   ) {
     matches.push(node);

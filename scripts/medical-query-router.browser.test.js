@@ -402,9 +402,7 @@ function check(cond, msg, detail) {
         return new RegExp("\\b" + pattern + "\\b").test(text);
       });
     }, terms);
-    const unexpected = rendered.filter(
-      (w) => !Object.prototype.hasOwnProperty.call(RENDERED_WORD_ALLOWLIST, w)
-    );
+    const unexpected = rendered.filter((w) => !Object.hasOwn(RENDERED_WORD_ALLOWLIST, w));
     check(
       unexpected.length === 0,
       "no router word is rendered on the shop page except the documented ones",

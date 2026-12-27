@@ -305,7 +305,7 @@ const {
     id: "cms-validation-banner",
     hidden: false,
     attributes: {},
-    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(mockBanner.attributes, k),
+    hasAttribute: (k) => Object.hasOwn(mockBanner.attributes, k),
     setAttribute: (k, v) => {
       mockBanner.attributes[k] = v;
     },
@@ -437,7 +437,7 @@ const {
     firstChild: null,
     textContent: "",
     attributes: {},
-    hasAttribute: (k) => Object.prototype.hasOwnProperty.call(fakeBanner.attributes, k),
+    hasAttribute: (k) => Object.hasOwn(fakeBanner.attributes, k),
     setAttribute: (k, v) => {
       fakeBanner.attributes[k] = v;
     },
@@ -2457,7 +2457,7 @@ for (const tabBarHash of [
   const saveBtn = {
     id: "",
     textContent: "Save",
-    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs1, k) ? attrs1[k] : null),
+    getAttribute: (k) => (Object.hasOwn(attrs1, k) ? attrs1[k] : null),
     setAttribute: (k, v) => {
       attrs1[k] = String(v);
     }
@@ -2466,7 +2466,7 @@ for (const tabBarHash of [
   const customBtn = {
     id: "",
     textContent: "Save",
-    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs2, k) ? attrs2[k] : null),
+    getAttribute: (k) => (Object.hasOwn(attrs2, k) ? attrs2[k] : null),
     setAttribute: (k, v) => {
       attrs2[k] = String(v);
     }
@@ -4572,7 +4572,7 @@ assert(
         attrs[k] = String(v);
       },
       getAttribute(k) {
-        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
       },
       removeAttribute(k) {
         delete attrs[k];
@@ -4594,7 +4594,7 @@ assert(
       navigator: { webdriver: false },
       __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
       localStorage: {
-        getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+        getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
         setItem: (k, v) => {
           store[k] = String(v);
         },
@@ -5332,7 +5332,7 @@ assert(
       global.document = undefined;
       const liveData = makeLivePayloads(40);
       global.fetch = async (url) => {
-        if (Object.prototype.hasOwnProperty.call(liveData, url)) {
+        if (Object.hasOwn(liveData, url)) {
           return { ok: true, status: 200, json: async () => liveData[url] };
         }
         return { ok: false, status: 404, json: async () => null };
@@ -5588,7 +5588,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) => (Object.prototype.hasOwnProperty.call(ghStore, k) ? ghStore[k] : null),
+          getItem: (k) => (Object.hasOwn(ghStore, k) ? ghStore[k] : null),
           setItem: (k, v) => {
             ghStore[k] = String(v);
           },
@@ -5897,8 +5897,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) =>
-            Object.prototype.hasOwnProperty.call(draftGhStore, k) ? draftGhStore[k] : null,
+          getItem: (k) => (Object.hasOwn(draftGhStore, k) ? draftGhStore[k] : null),
           setItem: (k, v) => {
             draftGhStore[k] = String(v);
           },
@@ -6342,8 +6341,7 @@ assert(
         navigator: { webdriver: false },
         __YL_GITHUB_API_BASE__: "http://localhost:8999/mock-gh",
         localStorage: {
-          getItem: (k) =>
-            Object.prototype.hasOwnProperty.call(bridgeGhStore, k) ? bridgeGhStore[k] : null,
+          getItem: (k) => (Object.hasOwn(bridgeGhStore, k) ? bridgeGhStore[k] : null),
           setItem: (k, v) => {
             bridgeGhStore[k] = String(v);
           },
