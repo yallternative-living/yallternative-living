@@ -1135,7 +1135,8 @@
 .yl-cart-loyalty-signin,
 .yl-cart-lv-submit,
 .yl-cart-lv-change,
-.yl-cart-lv-resend {
+.yl-cart-lv-resend,
+.yl-cart-lv-retry {
   min-height: 44px;
   min-width: 44px;
   font-size: 0.78rem;
@@ -1183,7 +1184,7 @@
   border: 1px solid var(--control-border);
   border-radius: 6px;
   color: var(--paper);
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .yl-cart-lv-otp {
   text-align: center;
@@ -1212,7 +1213,8 @@
 .yl-cart-lv-submit {
   width: 100%;
 }
-.yl-cart-lv-redeem {
+.yl-cart-lv-redeem,
+.yl-cart-lv-retry {
   width: 100%;
   background: transparent;
   color: var(--paper);
@@ -1220,7 +1222,9 @@
   padding: 8px 12px;
 }
 .yl-cart-lv-redeem:hover,
-.yl-cart-lv-redeem:focus-visible {
+.yl-cart-lv-redeem:focus-visible,
+.yl-cart-lv-retry:hover,
+.yl-cart-lv-retry:focus-visible {
   border-color: var(--whiskey);
 }
 .yl-cart-lv-err {
