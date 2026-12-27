@@ -1556,7 +1556,12 @@ function resolveFreeGift(catalog) {
       }
     }
     const name = normalizeFreeGiftName(fg.name);
-    return { thresholdCents, name, lineName: formatFreeGiftLineName(name) };
+    const options = Array.isArray(fg.options)
+      ? fg.options
+          .map((id) => (typeof id === "string" ? id.trim() : ""))
+          .filter(Boolean)
+      : null;
+    return { thresholdCents, name, lineName: formatFreeGiftLineName(name), options };
   }
   const milestones = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
   for (const m of milestones) {
@@ -1583,6 +1588,67 @@ function resolveFreeGift(catalog) {
 function resolveFreeGiftThresholdCents(catalog) {
   const gift = resolveFreeGift(catalog);
   return gift ? gift.thresholdCents : 0;
+}
+
+function applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems) {
+  const freeGift = resolveFreeGift(catalog);
+  if (!freeGift || freeGift.thresholdCents <= 0 || physicalSubtotalCents < freeGift.thresholdCents) {
+    return;
+  }
+  const optedOut = Boolean(
+    body &&
+      (body.freeGiftOptOut === true ||
+        body.freeGiftOptOut === "true" ||
+        body.free_gift_opt_out === true ||
+        body.free_gift_opt_out === "true")
+  );
+  if (optedOut) {
+    metadata.free_gift = "declined";
+    return;
+  }
+
+  const rawId = body && (body.freeGiftId !== undefined ? body.freeGiftId : body.free_gift_id);
+  const requestedId = typeof rawId === "string" ? rawId.trim() : "";
+  const products = catalog && Array.isArray(catalog.products) ? catalog.products : [];
+  const byId = new Map(products.filter((p) => p && p.id).map((p) => [String(p.id), p]));
+  const optionIds = Array.isArray(freeGift.options) ? freeGift.options : [];
+  const validOptions = optionIds.map((id) => byId.get(id)).filter(Boolean);
+  const chosen = validOptions.find((p) => String(p.id) === requestedId) || validOptions[0] || null;
+
+  metadata.free_gift = "true";
+  if (chosen) {
+    metadata.free_gift_id = String(chosen.id);
+    const ingList = Array.isArray(chosen.ingredients)
+      ? chosen.ingredients
+          .map((i) => (typeof i === "string" ? i : (i && i.name) || ""))
+          .filter(Boolean)
+      : [];
+    const descParts = [];
+    if (ingList.length) descParts.push(`Ingredients: ${ingList.join(", ")}`);
+    if (chosen.ingredientsNote) descParts.push(String(chosen.ingredientsNote).trim());
+    lineItems.push({
+      name: formatFreeGiftLineName(`${freeGift.name} — ${chosen.name}`),
+      image: null,
+      description: descParts.length ? descParts.join(". ") : null,
+      unitAmount: 0,
+      qty: 1,
+      isGiftCard: false,
+      taxCode: null,
+      noTax: true
+    });
+    return;
+  }
+
+  lineItems.push({
+    name: freeGift.lineName,
+    image: null,
+    description: null,
+    unitAmount: 0,
+    qty: 1,
+    isGiftCard: false,
+    taxCode: null,
+    noTax: true
+  });
 }
 
 function formatGiftWrapLineName(label) {
@@ -2812,20 +2878,7 @@ async function handleCheckout(request, env, ctx, origin) {
       // shopper saw and nobody downstream did. A $0 line item makes it part
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
-      const freeGift = resolveFreeGift(catalog);
-      if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
-        metadata.free_gift = "true";
-        lineItems.push({
-          name: freeGift.lineName,
-          image: null,
-          description: null,
-          unitAmount: 0,
-          qty: 1,
-          isGiftCard: false,
-          taxCode: null,
-          noTax: true
-        });
-      }
+      applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems);
 
       // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
       // thresholds so add-on gift wrap fees never distort merchandise rewards.
@@ -4104,20 +4157,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const shippingCents =
       needsShipping && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
-    const freeGift = resolveFreeGift(catalog);
-    if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
-      metadata.free_gift = "true";
-      lineItems.push({
-        name: freeGift.lineName,
-        image: null,
-        description: null,
-        unitAmount: 0,
-        qty: 1,
-        isGiftCard: false,
-        taxCode: null,
-        noTax: true
-      });
-    }
+    applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems);
 
     // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
     // thresholds so add-on gift wrap fees never distort merchandise rewards.
@@ -5285,6 +5325,7 @@ export {
   validateGiftRecipientEmail,
   resolveFreeGift,
   resolveFreeGiftThresholdCents,
+  applyFreeGift,
   resolveGiftWrap,
   FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,

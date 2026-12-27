@@ -4943,6 +4943,121 @@ async function run() {
   );
 
   await checkAsync(
+    "POST /api/express-checkout honors freeGiftOptOut, freeGiftId, and unknown freeGiftId fallback",
+    async () => {
+      const origFetch = global.fetch;
+      const piParams = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("api.stripe.com/v1/payment_intents")) {
+            piParams.push(new URLSearchParams(String((opts && opts.body) || "")));
+            return new Response(
+              JSON.stringify({ id: "pi_test_freegift", client_secret: "pi_secret_freegift" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+        const qtyForGift = Math.ceil(60 / sampleProduct.price);
+
+        // 1. Opt-out: quote omits free gift line item; create sets metadata[free_gift]="declined"
+        const reqQuoteOptOut = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: qtyForGift }],
+            freeGiftOptOut: true,
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const resQuoteOptOut = await worker.fetch(reqQuoteOptOut, env, { waitUntil() {} });
+        const quoteOptOut = await resQuoteOptOut.json();
+        assert.strictEqual(resQuoteOptOut.status, 200);
+        assert.strictEqual(
+          quoteOptOut.lineItems.some((li) => /Pocket Salve/i.test(li.name)),
+          false,
+          "Express quote omits free salve line when opted out"
+        );
+
+        const reqCreateOptOut = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: qtyForGift }],
+            free_gift_opt_out: true,
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const resCreateOptOut = await worker.fetch(reqCreateOptOut, env, { waitUntil() {} });
+        assert.strictEqual(resCreateOptOut.status, 200);
+        assert.strictEqual(piParams[0].get("metadata[free_gift]"), "declined");
+        assert.strictEqual(piParams[0].get("metadata[free_gift_id]"), null);
+
+        // 2. Selected formula: beard-salve
+        const reqQuoteFormula = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "quote",
+            items: [{ id: sampleProduct.id, qty: qtyForGift }],
+            freeGiftId: "beard-salve",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const resQuoteFormula = await worker.fetch(reqQuoteFormula, env, { waitUntil() {} });
+        const quoteFormula = await resQuoteFormula.json();
+        assert.strictEqual(resQuoteFormula.status, 200);
+        assert.ok(
+          quoteFormula.lineItems.some(
+            (li) => /Bourbon Beard Salve/i.test(li.name) && li.amount === 0
+          ),
+          "Express quote includes selected Bourbon Beard Salve at $0"
+        );
+
+        const reqCreateFormula = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: qtyForGift }],
+            free_gift_id: "beard-salve",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const resCreateFormula = await worker.fetch(reqCreateFormula, env, { waitUntil() {} });
+        assert.strictEqual(resCreateFormula.status, 200);
+        assert.strictEqual(piParams[1].get("metadata[free_gift]"), "true");
+        assert.strictEqual(piParams[1].get("metadata[free_gift_id]"), "beard-salve");
+
+        // 3. Unknown freeGiftId falls back to default configured salve (frankincense-salve)
+        const reqCreateUnknown = new Request(`${SITE}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: qtyForGift }],
+            freeGiftId: "nonexistent-salve",
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          })
+        });
+        const resCreateUnknown = await worker.fetch(reqCreateUnknown, env, { waitUntil() {} });
+        assert.strictEqual(resCreateUnknown.status, 200);
+        assert.strictEqual(piParams[2].get("metadata[free_gift]"), "true");
+        assert.strictEqual(piParams[2].get("metadata[free_gift_id]"), "frankincense-salve");
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
     "POST /api/express-checkout supports validated local market pickup with $0 shipping, market tax pinning, billing fallback, and invalid pickup rejection",
     async () => {
       const origFetch = global.fetch;
@@ -5417,7 +5532,6 @@ async function run() {
       }
     }
   );
-
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

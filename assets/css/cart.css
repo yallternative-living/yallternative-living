@@ -301,13 +301,16 @@
   border-bottom: 1px solid var(--hide);
   position: relative;
 }
-/* The free pocket salve, once the order has earned it: a line with nothing
-   to press. Not a .yl-cart-line -- see render() in cart.js. */
+/* The free pocket salve, once the order has earned it. Not a .yl-cart-line
+   so nothing that counts or walks the shopper's own lines sees it. */
 .yl-cart-gift-line {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   padding: 12px 0;
+}
+.yl-cart-gift-line.is-declined {
+  opacity: 0.78;
 }
 .yl-cart-gift-line .yl-cart-gift-thumb {
   width: 44px;
@@ -323,6 +326,45 @@
 .yl-cart-gift-price {
   color: var(--whiskey);
   white-space: nowrap;
+}
+.yl-cart-gift-select {
+  width: 100%;
+}
+.yl-cart-gift-allergens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.yl-cart-allergen-tag {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+}
+.yl-cart-gift-ing {
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+  margin-top: 2px;
+}
+.yl-cart-gift-ing summary {
+  cursor: pointer;
+  color: var(--paper);
+  padding: 4px 0;
+}
+.yl-cart-gift-ing p {
+  margin: 4px 0 0;
+  line-height: 1.35;
+}
+.yl-cart-gift-note {
+  color: var(--paper);
+  font-weight: 500;
+}
+.yl-cart-gift-toggle {
+  margin-top: -2px;
 }
 .yl-cart-thumb {
   width: 60px;
