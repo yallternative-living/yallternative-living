@@ -95,6 +95,15 @@ const {
   resolveVariantSalePricing,
   getMatchingVolumeRule
 } = require("../assets/js/product-card-utils.js");
+/* Shared variant-attribute mapper used by both this static build and the
+   live Cloudflare Worker feed (workers/routes/live-feeds.js). */
+const {
+  VARIANT_OVERRIDE_KEYS,
+  VARIANT_DIMENSION_REGISTRY,
+  resolveVariantDimension,
+  resolveVariantOptionAttrs,
+  variantFeedId
+} = require("../workers/state/merchant-variants.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -8289,132 +8298,6 @@ function generateProductReviewNodes(productReviews) {
     });
 }
 
-const VARIANT_ATTR_MAX_LEN = {
-  size: 100,
-  color: 100,
-  material: 200,
-  pattern: 100
-};
-
-const VARIANT_OVERRIDE_KEYS = ["size", "color", "material", "pattern"];
-
-const VARIANT_DIMENSION_REGISTRY = {
-  size: {
-    mode: "group",
-    feedTag: "size",
-    variesBy: "https://schema.org/size",
-    schemaProp: "size",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.size
-  },
-  color: {
-    mode: "group",
-    feedTag: "color",
-    variesBy: "https://schema.org/color",
-    schemaProp: "color",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.color
-  },
-  material: {
-    mode: "group",
-    feedTag: "material",
-    variesBy: "https://schema.org/material",
-    schemaProp: "material",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.material
-  },
-  pattern: {
-    mode: "group",
-    feedTag: "pattern",
-    variesBy: "https://schema.org/pattern",
-    schemaProp: "pattern",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.pattern
-  },
-  blend: {
-    mode: "group",
-    feedTag: "material",
-    variesBy: "https://schema.org/material",
-    schemaProp: "material",
-    emitProductDetail: true,
-    maxLength: VARIANT_ATTR_MAX_LEN.material
-  },
-  scent: {
-    mode: "group",
-    feedTag: "pattern",
-    variesBy: "https://schema.org/pattern",
-    schemaProp: "pattern",
-    emitProductDetail: true,
-    maxLength: VARIANT_ATTR_MAX_LEN.pattern
-  },
-  amount: {
-    mode: "aggregate-offer",
-    feedTag: null,
-    variesBy: null,
-    schemaProp: null,
-    emitProductDetail: false,
-    maxLength: null
-  }
-};
-
-function truncateFeedAttr(value, maxLen) {
-  const cleaned = String(value || "").trim();
-  if (!cleaned) return "";
-  if (typeof maxLen === "number" && maxLen > 0 && cleaned.length > maxLen) {
-    return cleaned.slice(0, maxLen).trim();
-  }
-  return cleaned;
-}
-
-function resolveVariantDimension(product, isApparel) {
-  const rawName = String((product && product.variants && product.variants.name) || "").trim();
-  const key = rawName.toLowerCase();
-  if (key && Object.hasOwn(VARIANT_DIMENSION_REGISTRY, key)) {
-    return Object.assign({ key: key, rawName: rawName }, VARIANT_DIMENSION_REGISTRY[key]);
-  }
-  if (isApparel) {
-    return Object.assign(
-      { key: "size", rawName: rawName || "Size" },
-      VARIANT_DIMENSION_REGISTRY.size
-    );
-  }
-  return null;
-}
-
-function resolveVariantOptionAttrs(opt, dimension) {
-  const attrs = {
-    size: "",
-    color: "",
-    material: "",
-    pattern: ""
-  };
-  const label = String((opt && opt.label) || "").trim();
-  if (dimension && dimension.feedTag) {
-    const override =
-      opt && typeof opt[dimension.feedTag] === "string" ? opt[dimension.feedTag].trim() : "";
-    attrs[dimension.feedTag] = truncateFeedAttr(
-      override || label,
-      dimension.maxLength || VARIANT_ATTR_MAX_LEN[dimension.feedTag]
-    );
-  }
-  VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
-    if (opt && typeof opt[attrKey] === "string" && opt[attrKey].trim()) {
-      attrs[attrKey] = truncateFeedAttr(opt[attrKey], VARIANT_ATTR_MAX_LEN[attrKey]);
-    }
-  });
-  return attrs;
-}
-
-function variantFeedId(sku, label) {
-  const varSlug = String(label || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  // Google's limit is 50; workers/routes/live-feeds.js cuts the same way.
-  return (String(sku || "") + "-" + (varSlug || "opt")).slice(0, 50);
-}
-
 function variantDescription(baseDesc, activeLabel, allOptions, isSizeVariant) {
   let text = String(baseDesc || "");
   if (!text || !isSizeVariant) return text;
@@ -13710,7 +13593,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
             })
           : [
               {
-                id: sku,
+                id: sku.slice(0, 50).replace(/-+$/, ""),
                 itemGroupId: null,
                 title: baseTitle,
                 description: rawDesc,
@@ -13932,6 +13815,7 @@ if (typeof module !== "undefined" && module.exports) {
     VARIANT_DIMENSION_REGISTRY: VARIANT_DIMENSION_REGISTRY,
     resolveVariantDimension: resolveVariantDimension,
     resolveVariantOptionAttrs: resolveVariantOptionAttrs,
+    variantFeedId: variantFeedId,
     generateProductBreadcrumbJsonLd: generateProductBreadcrumbJsonLd,
     renderFreshnessBadgeHtml: renderFreshnessBadgeHtml,
     renderScentProfileHtml: renderScentProfileHtml,
