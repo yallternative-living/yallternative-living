@@ -6374,6 +6374,203 @@ assert(
       YLCart.close();
     }
 
+    /* ==========================================================================
+       Fixture-backed adversarial free-salve tests:
+       - All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+       - Legacy fallback preserved when shop.freeGift.options is absent or empty
+       - DOM click/change event dispatch on decline-free-gift, restore-free-gift,
+         and free-gift-select with focus return and aria-live announce() checks
+       ========================================================================== */
+    {
+      const fixtureProductsJson = require("./fixtures/catalog/products.json");
+      const cloneFixtureCatalog = (freeGiftOverride) => {
+        const clone = structuredClone(fixtureProductsJson);
+        const allergenById = {
+          "frankincense-salve": ["tree-nuts", "beeswax", "essential-oils"],
+          "sleep-salve": ["tree-nuts", "beeswax"],
+          "beard-salve": ["beeswax", "essential-oils"]
+        };
+        clone.products.forEach((p) => {
+          if (allergenById[p.id]) p.allergens = allergenById[p.id].slice();
+        });
+        clone.shop = {
+          ...(clone.shop || {}),
+          freeGift:
+            freeGiftOverride !== undefined
+              ? freeGiftOverride
+              : {
+                  threshold: 60,
+                  name: "Free Handcrafted Pocket Salve",
+                  options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+                }
+        };
+        return clone;
+      };
+
+      const cartInternals = require("../assets/js/cart.js");
+      const drawerEl = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+      const liveRegion = mockDocument.body.children.find(
+        (child) => child.getAttribute && child.getAttribute("aria-live") === "polite"
+      );
+
+      // 1) All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+      const soldOutCatalog = cloneFixtureCatalog();
+      soldOutCatalog.products.forEach((p) => {
+        if (p.id === "frankincense-salve") p.stock = 0;
+        if (p.id === "sleep-salve") p.inStock = false;
+        if (p.id === "beard-salve") p.comingSoon = true;
+      });
+      mockWindow.YL_PRODUCTS = soldOutCatalog;
+      storage.clear();
+      eq(
+        cartInternals.freeGiftFor(65),
+        null,
+        "fixture all-options-sold-out: freeGiftFor returns null when every configured salve is unavailable"
+      );
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify([
+          { id: "bug-spray", qty: 6, price: 12, name: "Bug Off B*tch Natural Bug Spray" }
+        ])
+      );
+      YLCart.init({ force: true });
+      YLCart.render();
+      assert(
+        !drawerEl.querySelector("#yl-cart-items").innerHTML.includes("yl-cart-gift-line"),
+        "fixture all-options-sold-out: drawer suppresses free gift row when zero options remain in stock"
+      );
+
+      // 2) Legacy fallback preserved when shop.freeGift.options is absent or empty
+      for (const [label, optsVal] of [
+        ["absent", undefined],
+        ["empty array", []]
+      ]) {
+        const legacyCfg = { threshold: 60, name: "Free Handcrafted Pocket Salve" };
+        if (optsVal !== undefined) legacyCfg.options = optsVal;
+        mockWindow.YL_PRODUCTS = cloneFixtureCatalog(legacyCfg);
+        const legacyGift = cartInternals.freeGiftFor(65);
+        assert(
+          legacyGift !== null &&
+            legacyGift.name === "Free Handcrafted Pocket Salve" &&
+            Array.isArray(legacyGift.options) &&
+            legacyGift.options.length === 0,
+          `fixture legacy fallback (${label}): freeGiftFor preserves generic gift object`
+        );
+      }
+
+      // 3) Interactive DOM click/change event dispatch on decline-free-gift, restore-free-gift,
+      //    and free-gift-select, verifying focus return and aria-live announce() output
+      mockWindow.YL_PRODUCTS = cloneFixtureCatalog();
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify([
+          { id: "bug-spray", qty: 6, price: 12, name: "Bug Off B*tch Natural Bug Spray" }
+        ])
+      );
+      YLCart.init({ force: true });
+
+      const focusedSelectors = [];
+      const origDrawerQs = drawerEl.querySelector.bind(drawerEl);
+      drawerEl.querySelector = (sel) => {
+        const el = origDrawerQs(sel);
+        if (sel.startsWith('[data-cart-action="') && el) {
+          el.focus = () => {
+            focusedSelectors.push(sel);
+          };
+        }
+        return el;
+      };
+
+      try {
+        const dispatchDrawerEvent = (type, action, value) => {
+          const fakeTarget = {
+            value,
+            getAttribute: (k) => (k === "data-cart-action" ? action : null),
+            closest: (sel) =>
+              sel === "[data-cart-action]" || sel === '[data-cart-action="' + action + '"]'
+                ? fakeTarget
+                : null
+          };
+          (drawerEl._listeners[type] || []).forEach((fn) =>
+            fn({
+              type,
+              target: fakeTarget,
+              preventDefault() {},
+              stopPropagation() {}
+            })
+          );
+        };
+
+        // Change free-gift-select to sleep-salve
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("change", "free-gift-select", "sleep-salve");
+        eq(
+          storage.get("yl_free_gift_id"),
+          "sleep-salve",
+          "DOM change on free-gift-select persists selected formula to localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="free-gift-select"]',
+          "DOM change on free-gift-select returns focus to free-gift-select"
+        );
+        const afterSelectHtml = drawerEl.querySelector("#yl-cart-items").innerHTML;
+        assert(
+          afterSelectHtml.includes('value="sleep-salve" selected') &&
+            afterSelectHtml.includes('data-allergen="tree-nuts"') &&
+            afterSelectHtml.includes('data-allergen="beeswax"') &&
+            !afterSelectHtml.includes('data-allergen="essential-oils"'),
+          "DOM change on free-gift-select updates rendered option and allergen tags"
+        );
+        assert(
+          liveRegion && liveRegion.textContent.includes("Hush Y'all Magnesium Arnica Sleep Salve"),
+          "DOM change on free-gift-select announces the selected salve name to aria-live region"
+        );
+
+        // Click decline-free-gift
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("click", "decline-free-gift");
+        eq(
+          storage.get("yl_decline_free_gift"),
+          "true",
+          "DOM click on decline-free-gift persists opt-out in localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="restore-free-gift"]',
+          "DOM click on decline-free-gift returns focus to restore-free-gift"
+        );
+        assert(
+          liveRegion && /removed/i.test(liveRegion.textContent),
+          "DOM click on decline-free-gift announces removal to aria-live region"
+        );
+
+        // Click restore-free-gift
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("click", "restore-free-gift");
+        eq(
+          storage.get("yl_decline_free_gift") || "",
+          "",
+          "DOM click on restore-free-gift clears opt-out in localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="decline-free-gift"]',
+          "DOM click on restore-free-gift returns focus to decline-free-gift"
+        );
+        assert(
+          liveRegion && /added back/i.test(liveRegion.textContent),
+          "DOM click on restore-free-gift announces restoration to aria-live region"
+        );
+      } finally {
+        drawerEl.querySelector = origDrawerQs;
+      }
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();
