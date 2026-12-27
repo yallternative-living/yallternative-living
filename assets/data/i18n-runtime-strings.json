@@ -2016,6 +2016,15 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.changeBtnWorkshopAria",
+      "text": "Manage seat or cancel for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeBtnWorkshopAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.changeCancelBtn",
       "text": "Cancel order",
       "source": "assets/js/orders.js",

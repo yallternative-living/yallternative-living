@@ -88,8 +88,10 @@
  * v21 (2026-12-26) added `reward_expires_at`, `'redeemed'` status, and
  * `referral_attributions_reward_promo` index to `referral_attributions` so
  * active and spent referral rewards remain distinguishable on-site.
+ * v22 (2026-12-26) added `'transfer_seat'` to `order_change_requests.request_type`
+ * CHECK constraint so workshop buyers can submit self-serve seat transfer requests.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -326,12 +328,12 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
-  // v14: pre-fulfillment cancel & shipping-address edit requests (see workers/schema.sql)
+  // v14 / v21: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
   `CREATE TABLE IF NOT EXISTS order_change_requests (
   id           TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
   email_hash   TEXT NOT NULL,
-  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
   status       TEXT NOT NULL DEFAULT 'pending',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
@@ -602,6 +604,43 @@ export async function applyMigrations(db, now = Date.now()) {
       .run();
     await db.prepare("DROP TABLE referral_attributions").run();
     await db.prepare("ALTER TABLE referral_attributions_v21 RENAME TO referral_attributions").run();
+  }
+
+  // v22 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v22 order_change_requests table lacking the 'transfer_seat' type.
+  const crTableRow = await db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'order_change_requests'"
+    )
+    .first();
+  if (
+    crTableRow &&
+    typeof crTableRow.sql === "string" &&
+    !crTableRow.sql.includes("'transfer_seat'")
+  ) {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS order_change_requests_v22 (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  email_hash   TEXT NOT NULL,
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO order_change_requests_v22
+           (id, session_id, email_hash, request_type, status, created_at, updated_at)
+         SELECT id, session_id, email_hash, request_type, status, created_at, updated_at
+           FROM order_change_requests`
+      )
+      .run();
+    await db.prepare("DROP TABLE order_change_requests").run();
+    await db.prepare("ALTER TABLE order_change_requests_v22 RENAME TO order_change_requests").run();
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

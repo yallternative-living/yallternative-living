@@ -1390,6 +1390,158 @@ async function run() {
     });
   }
 
+  /* 10. Workshop seat transfers (transfer_seat): validation, 409 non-workshop, 201 zero-PII + emails */
+  console.log("\n10. Workshop seat transfer (transfer_seat)");
+  {
+    const env = await makeEnv();
+    const wsHash = await seedOrder(env, {
+      sessionId: "cs_test_ws_transfer",
+      email: "original-buyer@example.com",
+      delivery: "workshop",
+      items: [
+        {
+          name: "Ticket: Sip, Sparkle & Create: A Yuletide Gathering",
+          quantity: 1,
+          unitCents: 6000,
+          productId: "ticket-yuletide-gathering-workshop-2026-12-11",
+          kind: "ticket"
+        }
+      ]
+    });
+    const shipHash = await seedOrder(env, {
+      sessionId: "cs_test_ship_no_transfer",
+      email: "shipper-transfer@example.com",
+      delivery: "ship"
+    });
+    const pickupHash = await seedOrder(env, {
+      sessionId: "cs_test_pickup_no_transfer",
+      email: "pickup-transfer@example.com",
+      delivery: "pickup"
+    });
+    const digitalHash = await seedOrder(env, {
+      sessionId: "cs_test_digital_no_transfer",
+      email: "digital-transfer@example.com",
+      delivery: "digital"
+    });
+
+    const wsToken = await mintClaimToken(wsHash);
+    const shipToken = await mintClaimToken(shipHash);
+    const pickupToken = await mintClaimToken(pickupHash);
+    const digitalToken = await mintClaimToken(digitalHash);
+
+    await withMocks(async (calls) => {
+      // Missing attendee_name -> 400
+      const noName = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "   ",
+            attendee_email: "jordan@example.com"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(noName.status, 400, "transfer_seat without attendee_name returns 400");
+
+      // Invalid attendee_email -> 400
+      const badEmail = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "Jordan Avery",
+            attendee_email: "not-an-email"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(badEmail.status, 400, "transfer_seat with invalid attendee_email returns 400");
+
+      // Non-workshop orders (ship, pickup, digital) -> 409
+      for (const [label, sid, tok] of [
+        ["ship", "cs_test_ship_no_transfer", shipToken],
+        ["pickup", "cs_test_pickup_no_transfer", pickupToken],
+        ["digital", "cs_test_digital_no_transfer", digitalToken]
+      ]) {
+        const res = await worker.fetch(
+          postChange(
+            {
+              session_id: sid,
+              request_type: "transfer_seat",
+              attendee_name: "Jordan Avery",
+              attendee_email: "jordan@example.com"
+            },
+            { token: tok }
+          ),
+          env,
+          noCtx
+        );
+        eq(res.status, 409, `transfer_seat on ${label} order returns 409`);
+      }
+
+      // Valid workshop transfer_seat -> 201, non-PII D1 row, owner + buyer emails
+      const okRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "Jordan Avery",
+            attendee_email: "Jordan@Example.com",
+            notes: "Giving my seat to my friend Jordan!"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(okRes.status, 201, "valid workshop transfer_seat returns 201");
+      const okData = await okRes.json();
+      assert(okData.ok === true, "response ok is true");
+      assert(/^YL-CR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(okData.reference), "returns YL-CR reference");
+      eq(okData.changeRequest.requestType, "transfer_seat", "changeRequest has requestType=transfer_seat");
+
+      // Zero PII in order_change_requests table
+      const d1Row = await env.STATE_DB.prepare(
+        "SELECT * FROM order_change_requests WHERE id = ?"
+      )
+        .bind(okData.reference)
+        .first();
+      assert(Boolean(d1Row), "non-PII row persisted in order_change_requests");
+      eq(d1Row.request_type, "transfer_seat", "D1 row records request_type=transfer_seat");
+      const serializedRow = JSON.stringify(d1Row);
+      assert(
+        !serializedRow.includes("Jordan") &&
+          !serializedRow.includes("jordan@example.com") &&
+          !serializedRow.includes("Giving my seat"),
+        "D1 order_change_requests row stores zero transferee PII or notes"
+      );
+
+      // Owner alert email + buyer confirmation email both sent
+      eq(calls.resend.length, 2, "owner alert and buyer confirmation emails sent");
+      const ownerMail = calls.resend.find((c) => c.message.to === "orders@yallternativeliving.com");
+      const buyerMail = calls.resend.find((c) => c.message.to === "original-buyer@example.com");
+      assert(Boolean(ownerMail), "owner email delivered to ORDER_NOTIFY_EMAIL");
+      assert(Boolean(buyerMail), "buyer confirmation delivered to original buyer");
+      assert(
+        ownerMail.message.text.includes("Jordan Avery") &&
+          ownerMail.message.text.includes("jordan@example.com") &&
+          ownerMail.message.text.includes("Giving my seat to my friend Jordan!"),
+        "owner email contains transferee name, email, and buyer notes"
+      );
+      assert(
+        buyerMail.message.text.includes(okData.reference) &&
+          buyerMail.message.text.includes("Jordan Avery") &&
+          buyerMail.message.text.includes("jordan@example.com"),
+        "buyer confirmation contains reference and transferee details"
+      );
+    });
+  }
+
   console.log(`\nworker-change-requests.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

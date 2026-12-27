@@ -544,20 +544,21 @@ CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon
 
 -- ---------------------------------------------------------------------------
 -- v14 (2026-12-25): order_change_requests -- authenticated pre-fulfillment
--- cancel and shipping-address edit requests from /orders.html
--- (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- cancel, shipping-address edit, and workshop seat transfer requests from
+-- /orders.html (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- (v21 2026-12-26 adds 'transfer_seat' for workshop orders.)
 --
 -- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
 -- request_type, status, timestamps). Raw customer names, street addresses,
--- raw email addresses, and free-text notes are NEVER written here: replacement
--- shipping address details are delivered solely in the urgent Resend email to
--- ORDER_NOTIFY_EMAIL.
+-- transferee details, raw email addresses, and free-text notes are NEVER
+-- written here: replacement shipping addresses and seat transfer details are
+-- delivered solely in the urgent Resend email to ORDER_NOTIFY_EMAIL.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_change_requests (
   id           TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
   email_hash   TEXT NOT NULL,
-  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
   status       TEXT NOT NULL DEFAULT 'pending',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
