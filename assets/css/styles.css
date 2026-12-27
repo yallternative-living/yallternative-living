@@ -9876,6 +9876,10 @@ dialog.global-search-modal::backdrop {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
+.recently-viewed-card.card-unavailable .recently-viewed-img {
+  opacity: 0.72;
+}
+
 .recently-viewed-media {
   position: relative;
   width: 100%;
@@ -9888,6 +9892,12 @@ dialog.global-search-modal::backdrop {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.recently-viewed-media .card-flag {
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
 }
 
 .recently-viewed-img {
@@ -9942,11 +9952,33 @@ dialog.global-search-modal::backdrop {
 .recently-viewed-foot {
   margin-top: auto;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 0.5rem;
-  padding-top: 0.5rem;
+  padding-top: 0.6rem;
   border-top: 1px solid var(--ink-2);
+}
+
+.recently-viewed-foot .variant-pill-group {
+  margin: 0;
+  gap: 6px;
+}
+
+.recently-viewed-foot .variant-select-label {
+  margin-bottom: 4px;
+  font-size: 0.68rem;
+}
+
+.recently-viewed-foot .pdp-variant-option {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.recently-viewed-foot-row {
+  padding-top: 0;
+  gap: 0.5rem;
 }
 
 .recently-viewed-foot .price {
@@ -9955,13 +9987,17 @@ dialog.global-search-modal::backdrop {
   color: var(--paper);
 }
 
-.recently-viewed-btn {
+.recently-viewed-foot .recently-viewed-btn,
+.recently-viewed-foot .yl-notify-toggle {
+  flex: 1 1 100%;
+  width: 100%;
   font-size: 0.78rem;
-  padding: 4px 10px;
-  min-height: 36px;
+  padding: 6px 10px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
 }
 
 @media (max-width: 600px) {
@@ -9974,6 +10010,18 @@ dialog.global-search-modal::backdrop {
   }
   .recently-viewed-title {
     font-size: 0.88rem;
+  }
+  .recently-viewed-foot .pdp-variant-option {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+  }
+  .recently-viewed-foot .recently-viewed-btn,
+  .recently-viewed-foot .yl-notify-toggle {
+    min-height: 44px;
+    font-size: 0.76rem;
+    padding: 6px 8px;
   }
 }
 
