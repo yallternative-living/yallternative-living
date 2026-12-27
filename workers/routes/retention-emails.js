@@ -652,7 +652,7 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     }) +
     renderEmailButton(shopUrl, "Go treat yourself") +
     emailP(
-      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo; (or &ldquo;Add promotion code&rdquo; at Stripe checkout).",
       {
         muted: true,
         margin: "0"
@@ -693,7 +693,7 @@ export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
     }) +
     renderEmailButton(ctaUrl, ctaLabel) +
     emailP(
-      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo; (or &ldquo;Add promotion code&rdquo; at Stripe checkout).",
       {
         muted: true,
         margin: "0"

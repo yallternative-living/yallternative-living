@@ -5292,7 +5292,7 @@ function buildSiteData() {
     '      <div class="faq-filters" id="faqFilters" hidden>\n' +
     '        <div class="faq-filter-search">\n' +
     '          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>\n' +
-    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g., shipping, returns, almond, gift card)…" data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
     "        </div>\n" +
     '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">\n' +
     faqFilterPillsHtml +

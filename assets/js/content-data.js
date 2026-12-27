@@ -63,7 +63,7 @@ window.YL_CONTENT = {
   "shop": {
     "safetyNotes": {
       "externalUse": "For external use only. Keep away from eyes and broken skin, and keep out of reach of children.",
-      "patchTest": "New to it? Dab a little on your inner forearm and wait 24 hours before using it properly.",
+      "patchTest": "New to it? Dab a little on your inner forearm and wait 24 hours before full use.",
       "essentialOils": "Contains essential oils. If you are pregnant, nursing, or using it on a child, check with your doctor first.",
       "nutAllergy": "Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.",
       "stopUse": "Stop using it if irritation or a rash develops.",
@@ -113,13 +113,13 @@ window.YL_CONTENT = {
   "quiz": {
     "eyebrow": "Apothecary Matchmaker",
     "title": "Find Your Custom Self-Care Match",
-    "subtitle": "Answer 4 quick questions in our popup quiz to discover your personalized, allergen-safe salve, soak, or potion match.",
+    "subtitle": "Answer 4 quick questions to match you with the right salve, soak, or potion—filtered for your sensitivities.",
     "questions": [
       {
         "id": "vibe",
         "name": "quiz-vibe",
         "step": 1,
-        "title": "Step 1 of 4: Choose Your Current Vibe / Mood",
+        "title": "Step 1 of 4: Pick Your Vibe",
         "options": [
           {
             "value": "gothic-calm",
@@ -208,7 +208,7 @@ window.YL_CONTENT = {
         "id": "need",
         "name": "quiz-need",
         "step": 2,
-        "title": "Step 2 of 4: Primary Skin or Self-Care Need",
+        "title": "Step 2 of 4: What Do You Need Most?",
         "options": [
           {
             "value": "hydration",
@@ -288,12 +288,12 @@ window.YL_CONTENT = {
         "id": "intent",
         "name": "quiz-intent",
         "step": 3,
-        "title": "Step 3 of 4: What is Your Purpose Today?",
+        "title": "Step 3 of 4: Who's It For?",
         "options": [
           {
             "value": "treat-myself",
             "label": "Treat Myself",
-            "description": "Indulgent personal self-care ritual",
+            "description": "A ritual just for you",
             "recommendedProductIds": [
               "shimmer-oil"
             ],
@@ -306,7 +306,7 @@ window.YL_CONTENT = {
           {
             "value": "gift-bestie",
             "label": "Gift for a Bestie",
-            "description": "Thoughtful small-batch gift set or bundle",
+            "description": "A small-batch gift set or bundle",
             "recommendedProductIds": [
               "yallternative-gift-card"
             ],

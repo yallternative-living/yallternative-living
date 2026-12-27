@@ -5,7 +5,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/hot-unbothered-spell-bottle.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it." Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.
+Attraction, sensuality, lust. A corked, wax-sealed mini intention bottle with both keyring and necklace cord—"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it."
 
 ## Materials
 

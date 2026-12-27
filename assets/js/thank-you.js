@@ -747,8 +747,7 @@
        sentence must not promise one. */
     function nextStepsLede(kind, covered, hasPickupDetails, hasWorkshopDetails) {
       var receipt = covered
-        ? "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by " +
-          "email from us at Y'allternative Living"
+        ? "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living"
         : "Your receipt is on its way by email from Stripe";
       var key;
       var fallback;
@@ -761,14 +760,18 @@
             "Your order is in. We'll have it packed and waiting at our table\u2014your pick-up " +
             "details, directions, and calendar links are below. " +
             receipt +
-            ", and we've included the market details in your confirmation from us too.";
+            (covered
+              ? " and includes the market details too."
+              : ", and we've included the market details in your confirmation from us too.");
         } else {
           key = covered ? "thankYou.ledePickupCovered" : "thankYou.ledePickup";
           fallback =
             "Your order is in. We'll have it packed and waiting at our table at the market you " +
             "picked, no shipping needed. " +
             receipt +
-            ", and the market, date and hours are in your confirmation from us.";
+            (covered
+              ? " with the market, date, and hours."
+              : ", and the market, date, and hours are in your confirmation from us.");
         }
       } else if (kind === "workshop") {
         if (hasWorkshopDetails) {
