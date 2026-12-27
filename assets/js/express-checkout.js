@@ -185,10 +185,7 @@
 
   function tr(opts, key, fallback) {
     var fn = opts && typeof opts.tr === "function" ? opts.tr : null;
-    if (fn) return fn(key, null, fallback);
-    var t = root && typeof root.YL_T === "function" ? root.YL_T : null;
-    var r = t ? t(key) : "";
-    return r && r !== key ? r : fallback;
+    return fn ? fn(key, null, fallback) : utils.tr ? utils.tr(key, fallback) : fallback;
   }
 
   function quoteErrorMessage(current, res, data) {

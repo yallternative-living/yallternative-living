@@ -133,6 +133,21 @@
 
     promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
 
+    tr(key, vars, fb) {
+      if (fb === undefined) {
+        fb = vars;
+        vars = 0;
+      }
+      var t = resolveFn("YL_T");
+      if (!t) return fb;
+      try {
+        var out = t(key, vars || {});
+        return typeof out == "string" && out && out !== key ? out : fb;
+      } catch {
+        return fb;
+      }
+    },
+
     escapeHtml: (s) =>
       str(s).replace(
         /[&<>"'`]/g,

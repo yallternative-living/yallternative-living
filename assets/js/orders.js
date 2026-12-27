@@ -4979,49 +4979,13 @@
    * @return {!Promise<{status: number, data: ?Object}>} Promise resolving to status and parsed data.
    */
   function request(url, options) {
-    var helper =
-      (typeof window !== "undefined" && window.YL_FETCH_JSON) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./storefront-utils.js").YL_FETCH_JSON
-        : null);
-    if (helper && typeof helper.fetchWithTimeoutJson === "function") {
-      return helper.fetchWithTimeoutJson(url, options).then(function (result) {
-        return {
-          status: result.status,
-          data: result.isJson ? result.data : null
-        };
-      });
-    }
-    var doFetch = typeof window.fetch === "function" ? window.fetch.bind(window) : null;
-    if (!doFetch) return Promise.reject(new Error("fetch unavailable"));
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (controller) controller.abort();
-    }, 15000);
-    var opts = Object.assign({}, options);
-    if (controller) opts.signal = controller.signal;
-    return doFetch(url, opts)
-      .then(function (res) {
-        var status = res && typeof res.status === "number" ? res.status : 0;
-        if (!res || typeof res.json !== "function") {
-          clearTimeout(timer);
-          return { status: status, data: null };
-        }
-        return res.json().then(
-          function (data) {
-            clearTimeout(timer);
-            return { status: status, data: data };
-          },
-          function () {
-            clearTimeout(timer);
-            return { status: status, data: null };
-          }
-        );
-      })
-      .catch(function (err) {
-        clearTimeout(timer);
-        throw err;
-      });
+    var helper = (typeof window !== "undefined" && window.YL_FETCH_JSON) || utils.YL_FETCH_JSON;
+    return helper.fetchWithTimeoutJson(url, options).then(function (result) {
+      return {
+        status: result.status,
+        data: result.isJson ? result.data : null
+      };
+    });
   }
 
   /**

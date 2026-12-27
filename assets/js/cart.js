@@ -26,7 +26,8 @@
     escapeHtml,
     safeLinkUrl,
     pickupLabelFor,
-    deltaForLabel
+    deltaForLabel,
+    tr
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -691,28 +692,6 @@
      pt-BR on the way out, because a cached copy of this file can outlive any
      mapping written here. */
   var CHECKOUT_LOCALES = ["en", "es"];
-
-  /* Render a dictionary key through the translator, with the English as the
-     fallback when the engine is not on the page (the Node harness, or a page
-     where translator.js failed to load). Same shape as the milestone copy
-     used already; extracted because the audit found seven more strings that
-     were concatenated in English and unreachable by both the matcher and
-     t(). A key the engine cannot resolve comes back as the key itself, which
-     is refused here -- the English is always better than "tpl.something". */
-  var tr = (key, vars, fallbackEn) => {
-    if (fallbackEn === undefined) {
-      fallbackEn = vars;
-      vars = 0;
-    }
-    var t = root.YL_T;
-    if (!isFn(t)) return fallbackEn;
-    try {
-      var out = t(key, vars || {});
-      return isStr(out) && out && out !== key ? out : fallbackEn;
-    } catch {
-      return fallbackEn;
-    }
-  };
 
   var checkoutLocale = () => {
     var raw = null;

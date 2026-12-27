@@ -57,6 +57,7 @@ const EXPECTED_HELPERS = [
   "loyaltyPointsForPrice",
   "escapeHtml",
   "safeLinkUrl",
+  "tr",
   "instagramPermalink",
   "normalizeGiftCardCode",
   "readJsonSafely",
@@ -1017,6 +1018,60 @@ Promise.all([
     3.5,
     "deltaForLabel coerces non-string optionsStr with String()"
   );
+
+  // tr
+  const prevWinTr = global.window;
+  try {
+    global.window = {};
+    eq(
+      utils.tr("missing.key", "Fallback 2-arg"),
+      "Fallback 2-arg",
+      "tr 2-arg falls back when YL_T absent"
+    );
+    eq(
+      utils.tr("missing.key", { count: 3 }, "Fallback 3-arg"),
+      "Fallback 3-arg",
+      "tr 3-arg falls back when YL_T absent"
+    );
+
+    let lastCall = null;
+    global.window.YL_T = (key, vars) => {
+      lastCall = { key, vars };
+      if (key === "greet") return "Hola " + (vars.name || "");
+      if (key === "empty") return "";
+      if (key === "nonstring") return 123;
+      if (key === "throws") throw new Error("boom");
+      return key;
+    };
+    eq(
+      utils.tr("greet", { name: "y'all" }, "Hello y'all"),
+      "Hola y'all",
+      "tr 3-arg translates with vars"
+    );
+    eq(lastCall, { key: "greet", vars: { name: "y'all" } }, "tr 3-arg passes vars to YL_T");
+    eq(utils.tr("greet", "Hello"), "Hola ", "tr 2-arg calls YL_T with empty vars");
+    eq(lastCall, { key: "greet", vars: {} }, "tr 2-arg passes {} to YL_T");
+    eq(utils.tr("greet", null, "Hello"), "Hola ", "tr 3-arg with null vars passes {}");
+    eq(
+      utils.tr("untranslated.key", "English"),
+      "English",
+      "tr returns fallback when YL_T echoes key"
+    );
+    eq(
+      utils.tr("empty", "English"),
+      "English",
+      "tr returns fallback when YL_T returns empty string"
+    );
+    eq(
+      utils.tr("nonstring", "English"),
+      "English",
+      "tr returns fallback when YL_T returns non-string"
+    );
+    eq(utils.tr("throws", "English"), "English", "tr catches YL_T errors and returns fallback");
+  } finally {
+    if (prevWinTr === undefined) delete global.window;
+    else global.window = prevWinTr;
+  }
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
