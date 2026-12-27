@@ -382,7 +382,8 @@ export async function availableCounts(db, productIds) {
   return out;
 }
 
-function normalizeHolds(holds) {
+/** Sums duplicate product ids into one line each, dropping non-positive qty. */
+export function normalizeHolds(holds) {
   const byProduct = new Map();
   for (const hold of Array.isArray(holds) ? holds : []) {
     if (!hold || typeof hold.productId !== "string") continue;

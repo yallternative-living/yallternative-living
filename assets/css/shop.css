@@ -532,7 +532,6 @@ dialog.shop-filter-sheet[open]::backdrop {
 .shop-sheet-body {
   flex: 1 1 auto;
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   padding: 16px 20px 8px;
   display: flex;
   flex-direction: column;

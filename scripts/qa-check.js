@@ -222,10 +222,11 @@ section("CSS Safari / WebKit parity");
     var stack = [];
     var buf = "";
     var line = 1;
+    var declLine = 0;
     var parenDepth = 0;
     var quote = null;
 
-    function flushDecl(target, raw) {
+    function flushDecl(target, raw, startLine) {
       var text = raw.trim();
       if (!text) return;
       var colon = text.indexOf(":");
@@ -235,7 +236,8 @@ section("CSS Safari / WebKit parity");
         val: text
           .slice(colon + 1)
           .trim()
-          .replace(/\s+/g, " ")
+          .replace(/\s+/g, " "),
+        line: startLine
       });
     }
 
@@ -267,6 +269,7 @@ section("CSS Safari / WebKit parity");
       }
 
       if (ch === '"' || ch === "'") {
+        if (declLine === 0) declLine = line;
         quote = ch;
         buf += ch;
         continue;
@@ -279,6 +282,7 @@ section("CSS Safari / WebKit parity");
       }
 
       if (ch === "(") {
+        if (declLine === 0) declLine = line;
         parenDepth++;
         buf += ch;
         continue;
@@ -290,8 +294,9 @@ section("CSS Safari / WebKit parity");
       }
 
       if (parenDepth === 0 && ch === ";") {
-        if (stack.length) flushDecl(stack[stack.length - 1], buf);
+        if (stack.length) flushDecl(stack[stack.length - 1], buf, declLine || line);
         buf = "";
+        declLine = 0;
         continue;
       }
 
@@ -302,19 +307,22 @@ section("CSS Safari / WebKit parity");
           declarations: []
         });
         buf = "";
+        declLine = 0;
         continue;
       }
 
       if (parenDepth === 0 && ch === "}") {
         if (stack.length) {
           var closed = stack.pop();
-          flushDecl(closed, buf);
+          flushDecl(closed, buf, declLine || line);
           blocks.push(closed);
         }
         buf = "";
+        declLine = 0;
         continue;
       }
 
+      if (declLine === 0 && !/\s/.test(ch)) declLine = line;
       buf += ch;
     }
 
@@ -417,6 +425,92 @@ section("CSS Safari / WebKit parity");
       "all " +
         vhMaxHeightBlocksChecked +
         " 100vh max-height blocks across styles.css & cart.css carry a 100dvh override"
+    );
+  }
+
+  /* Deprecated CSS properties that are obsolete in ES2020-era browsers and
+     should not reappear in storefront or admin stylesheets. Scoped to exact
+     property names so valid vendor-prefixed properties like
+     -webkit-backdrop-filter and -webkit-line-clamp never trigger false
+     positives. */
+  section("Deprecated CSS properties");
+  var DEPRECATED_CSS_PROPS = {
+    "-webkit-overflow-scrolling":
+      "remove (native momentum scrolling is standard in modern browsers)",
+    clip: "use clip-path: inset(50%) instead",
+    "page-break-before": "use break-before instead",
+    "page-break-after": "use break-after instead",
+    "page-break-inside": "use break-inside instead"
+  };
+
+  var cssDirs = ["assets/css", "admin"];
+  var cssFiles = [];
+  cssDirs.forEach(function (dirRel) {
+    var dirFull = path.join(ROOT, dirRel);
+    if (!fs.existsSync(dirFull)) {
+      fail("Deprecated CSS scan directory missing", dirRel);
+      return;
+    }
+    (function walkCss(curDir) {
+      fs.readdirSync(curDir)
+        .sort()
+        .forEach(function (entry) {
+          var full = path.join(curDir, entry);
+          var stat = fs.statSync(full);
+          if (stat.isDirectory()) walkCss(full);
+          else if (entry.endsWith(".css")) {
+            cssFiles.push(path.relative(ROOT, full).replace(/\\/g, "/"));
+          }
+        });
+    })(dirFull);
+  });
+
+  var deprecatedDeclsChecked = 0;
+  var deprecatedViolations = [];
+  cssFiles.forEach(function (rel) {
+    var src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    var blocks = parseCssBlocks(src);
+    blocks.forEach(function (block) {
+      block.declarations.forEach(function (d) {
+        deprecatedDeclsChecked++;
+        if (Object.hasOwn(DEPRECATED_CSS_PROPS, d.prop)) {
+          deprecatedViolations.push({
+            prop: d.prop,
+            detail:
+              rel +
+              ":" +
+              d.line +
+              " (" +
+              (block.selector || "<anonymous>") +
+              ") declares " +
+              d.prop +
+              " -- " +
+              DEPRECATED_CSS_PROPS[d.prop]
+          });
+        }
+      });
+    });
+  });
+
+  if (!cssFiles.length || !deprecatedDeclsChecked) {
+    fail(
+      "Deprecated CSS property scan",
+      cssFiles.length +
+        " stylesheets / " +
+        deprecatedDeclsChecked +
+        " declarations checked -- expected stylesheets under assets/css/ and admin/"
+    );
+  } else if (deprecatedViolations.length) {
+    deprecatedViolations.forEach(function (v) {
+      fail("deprecated CSS property " + v.prop, v.detail);
+    });
+  } else {
+    ok(
+      "0 deprecated CSS properties across " +
+        cssFiles.length +
+        " stylesheets (" +
+        deprecatedDeclsChecked +
+        " declarations checked)"
     );
   }
 })();
@@ -6816,14 +6910,14 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
       var missingInCompiled = [];
       var valueDiffs = [];
       srcKeys.forEach(function (k) {
-        if (!Object.prototype.hasOwnProperty.call(cmpPhrases, k)) {
+        if (!Object.hasOwn(cmpPhrases, k)) {
           missingInCompiled.push(k);
         } else if (cmpPhrases[k] !== srcPhrases[k]) {
           valueDiffs.push(k);
         }
       });
       var extraInCompiled = cmpKeys.filter(function (k) {
-        return !Object.prototype.hasOwnProperty.call(srcPhrases, k);
+        return !Object.hasOwn(srcPhrases, k);
       });
       var metaDiffs = Object.keys(sourceDoc)
         .filter(function (k) {

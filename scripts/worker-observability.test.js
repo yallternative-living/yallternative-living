@@ -165,7 +165,7 @@ async function makeEnv(overrides = {}) {
   return {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_obs",
-    STRIPE_WEBHOOK_SECRET: "whsec_obs",
+    STRIPE_WEBHOOK_SECRET: "whsec_obs_test_secret",
     RESEND_API_KEY: "re_test_obs",
     ORDER_NOTIFY_EMAIL: "orders@example.com",
     STRIPE_TAX_ENABLED: "false",

@@ -16,6 +16,7 @@
     "compare.allergenEssentialOils",
     "compare.allergenFragrance",
     "compare.allergenLanolin",
+    "compare.price",
     "contact.customOrders",
     "contact.messageHint",
     "events.followText",

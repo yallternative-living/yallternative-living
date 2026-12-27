@@ -854,8 +854,8 @@ async function testControlsAndPickup(browser, base) {
       smallButtons.map((b) => `${b.name} ${b.w}x${b.h}`).join("; ")
     );
     check(
-      `${tag}: both tick boxes sit in a label at least 44px tall`,
-      m.boxes.length === 2 && m.boxes.every((b) => b.h >= 44),
+      `${tag}: all ${m.boxes.length} tick boxes sit in a label at least 44px tall`,
+      m.boxes.length >= 3 && m.boxes.every((b) => b.h >= 44),
       JSON.stringify(m.boxes)
     );
     const p = m.pickup;
@@ -2353,7 +2353,7 @@ async function run() {
     ]) {
       for (const [name, sel, revealed] of [
         ["pick-up", "#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
-        ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-giftmessage-input"]
+        ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-hideprices-checkbox"]
       ]) {
         const tag = `${w}x${h} ${name}`;
         const page = await openCartPage(browser, base, w, h);
