@@ -20,7 +20,7 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -56,21 +56,6 @@ function fixtureEventsJs() {
   return "window.YL_EVENTS = " + JSON.stringify(events) + ";\n";
 }
 
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    onRequest(req, res, ctx) {
-      if (ctx.pathname !== "/assets/js/events-data.js") return false;
-      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      res.end(fixtureEventsJs());
-      return true;
-    }
-  });
-  return listenLoopback(server, 0);
-}
-
 let passed = 0;
 let failed = 0;
 const errors = [];
@@ -103,7 +88,15 @@ const LONG_LOCATION = "Spartanburg, SC";
 const WIDTHS = [1101, 1200, 1327, 1440];
 
 async function run() {
-  const server = await createServer();
+  const server = await startStaticServer({
+    root: ROOT,
+    onRequest(req, res, ctx) {
+      if (ctx.pathname !== "/assets/js/events-data.js") return false;
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+      res.end(fixtureEventsJs());
+      return true;
+    }
+  });
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
 

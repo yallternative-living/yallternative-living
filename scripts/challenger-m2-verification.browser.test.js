@@ -10,7 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const { chromium, firefox, webkit } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -125,21 +125,6 @@ const FIXTURE_UPCOMING_IN_ORDER = FIXTURE_EVENTS.upcoming
   .sort((a, b) => a.date.localeCompare(b.date));
 const EVENTS_DATA_PATH = "/assets/js/events-data.js";
 
-function createServer(port = PORT) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    onRequest(req, res, ctx) {
-      if (ctx.pathname !== EVENTS_DATA_PATH) return false;
-      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-      res.end("window.YL_EVENTS = " + JSON.stringify(FIXTURE_EVENTS) + ";\n");
-      return true;
-    }
-  });
-  return listenLoopback(server, port);
-}
-
 let passed = 0;
 let failed = 0;
 const errors = [];
@@ -213,55 +198,10 @@ async function waitForDrawerOpen(page) {
   );
 }
 
-// Setup Node mock environment before requiring main.js
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-  return el;
-}
+// Setup Node mock environment before requiring main.js
+const mockLocalStorage = createMockStorage();
 
 const mockDocument = {
   documentElement: createMockElement("html"),
@@ -304,7 +244,16 @@ async function runAdversarialSuite() {
   console.log("STARTING EMPIRICAL ADVERSARIAL CHALLENGER SUITE: MILESTONE 2");
   console.log("================================================================================\n");
 
-  const server = await createServer(PORT);
+  const server = await startStaticServer({
+    root: ROOT,
+    port: PORT,
+    onRequest(req, res, ctx) {
+      if (ctx.pathname !== EVENTS_DATA_PATH) return false;
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+      res.end("window.YL_EVENTS = " + JSON.stringify(FIXTURE_EVENTS) + ";\n");
+      return true;
+    }
+  });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   let browser;

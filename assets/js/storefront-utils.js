@@ -222,6 +222,30 @@
       return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
     },
 
+    pickupLabelFor: (evt) =>
+      evt
+        ? (evt.name || "Pop-up Market") +
+          " \u2014 " +
+          (evt.dateLabel || "") +
+          " (" +
+          (evt.location || "Landrum, SC") +
+          ")"
+        : "",
+
+    siteFlagEnabled: (name) => (resolveGlobal("YL_CONTENT")?.site || {})[name] !== false,
+
+    deltaForLabel(optionsStr, label) {
+      if (!optionsStr || !label) return 0;
+      for (var p of String(optionsStr).split("|")) {
+        var m = p.match(/^(.*)\[([+-])([0-9.]+)\]$/);
+        if (m && m[1] === label) {
+          var v = parseFloat(m[3]) || 0;
+          return m[2] === "-" ? -v : v;
+        }
+      }
+      return 0;
+    },
+
     loadStripeJs() {
       var ctor = resolveFn("Stripe");
       if (ctor) return P.resolve(ctor);

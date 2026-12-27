@@ -359,16 +359,14 @@ a literal, never a patch to a filter. The same arrays generate the prompt
 the gate that judges its answer cannot drift, the same reasoning as
 `scripts/lib/i18n-claims-rules.js`.
 
-### TODO(legal-brief): where the build and the policy currently disagree
+### Build and policy reconciliation (`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`)
 
-`SEARCH_SYNONYM_BANNED` in `scripts/build-site-data.js` throws on **wound**,
-**infection** and **psoriasis** on the query side too, which this policy would
-allow there. The build wins until the brief lands: the bot refuses them as well,
-with a drop reason that names the conflict, so the tracking issue says exactly
-what is pending. `QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` is **computed** from the
-build's own array rather than typed, so shortening that array is a one-commit
-reconciliation and this list empties itself. `scripts/search-enrich.test.js`
-pins it at exactly those three words, so it cannot go stale in silence.
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` is **computed** from `SEARCH_SYNONYM_BANNED`
+in `scripts/build-site-data.js` so any disagreement between the build gate and
+the enrichment policy surfaces automatically. The 2026-09-04 brief moved
+`wound`, `infection`, and `psoriasis` into `MEDICAL_QUERY_TERMS`, so the build
+and policy no longer disagree and `scripts/search-enrich.test.js` pins
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` to `[]`.
 
 ### Regeneration, and why two runs make no diff
 
@@ -706,7 +704,9 @@ two places the implementation deliberately differs from the brief's own wording.
 > historical context from before those four locales were removed.
 
 `scripts/lib/i18n-claims-rules.js`, gated by `scripts/i18n-claims.test.js`
-(228 pins, up from 59 at the 2026-09-04 brief rollout). The source-parity design
+(run `node scripts/i18n-claims.test.js` to verify source-parity triggers,
+`CLAIM_NOT_INSIDE` exclusions, prompt-fragment generation, and shipped-locale
+claims gates). The source-parity design
 is unchanged: a banned word is an offence unless the key's own English contains
 one of its licensed triggers, protected brand terms are stripped from the English
 first, and a term with no trigger list can never be licensed by anything.
@@ -778,7 +778,9 @@ prompt carries it.
 ## Claims reviewer: four new categories
 
 `scripts/lib/copy-claims-rules.js`, pinned by `scripts/claims-review.test.js`
-(196 pins, up from 153). A term may now carry a `pattern`, a regular
+(run `node scripts/claims-review.test.js` to verify category patterns,
+collocation positives/negatives, JSON overlay validation, republished-review
+scanning, and the 0-hit live-catalogue canary). A term may now carry a `pattern`, a regular
 expression, with `term` kept as the label a finding quotes, because three of
 these rules are about a shape rather than a word. Patterns run before plain
 terms so the better-explained finding wins the span; an unparseable pattern
@@ -800,10 +802,10 @@ approved rewrites use it; a reviewer that flags "soothing scent" is a reviewer
 she stops reading. It fires only when the word is pointed at a symptom or an
 inflamed body part, which is precisely what FDA quoted at Om Botanical.
 
-**The live-catalogue canary.** A pin asserts that **exactly one** string in
-`assets/data/products.json` trips a new category today: the beard salve's "calms
-the itch underneath", which both reviews already named and which is the owner's
-call. If that count moves, either the catalogue changed or a pattern got greedy.
+**The live-catalogue canary.** `scripts/claims-review.test.js` asserts `0` live
+hits across `assets/data/products.json` after the beard salve anti-itch claim
+was remediated. If that count moves above `0`, either the catalogue introduced a
+new claim or a pattern got greedy.
 
 **Republished reviews go through the same table**, as they already did --
 § 255.2(a) converts a review into the shop's own claim, and now reach the new
@@ -991,9 +993,13 @@ Every row above was re-measured after the router moved into the engines on
 2026-09-05 and is identical before and after, which is the whole acceptance
 criterion for that change.
 
-63 checks in `scripts/medical-query-router.browser.test.js`, plus 483 in
-`scripts/search-enrich.test.js`. `scripts/text-layout.browser.test.js` is green
-with the note rendering, and the note was measured at 320/375/768px: no
+`scripts/medical-query-router.browser.test.js` (run
+`node scripts/medical-query-router.browser.test.js`) pins the live routing
+matrix, shelf invitations, and rendered-word allowlist, while
+`scripts/search-enrich.test.js` (run `node scripts/search-enrich.test.js`) pins
+the enrichment filters, build-gate parity, and empty
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout.browser.test.js` is
+green with the note rendering, and the note was measured at 320/375/768px: no
 horizontal overflow, no clipping.
 
 ### What this does NOT do

@@ -333,7 +333,7 @@ class MockLocalStorage {
     this._store = {};
   }
   getItem(k) {
-    return Object.prototype.hasOwnProperty.call(this._store, k) ? this._store[k] : null;
+    return Object.hasOwn(this._store, k) ? this._store[k] : null;
   }
   setItem(k, v) {
     this._store[k] = String(v);

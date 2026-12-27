@@ -37,7 +37,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 19`, 28 tables) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
-| `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks promo-code holds/commits when stacked with gift cards in ephemeral coupons |
+| `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
 | `referrals.js` | D1 (`referral_codes`, `referral_attributions`) | Give-$5/Get-$5 buyer referral codes, friend order attributions, reward tracking, and refund/dispute revocations |
 | `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
@@ -46,7 +46,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `site-fetch.js` | Stateless (Fetch + CF cache) | 5-minute cached storefront JSON fetch with one 200ms retry on network/5xx blips |
 | `square-sync.js` | D1 (`square_sales`, `square_catalog`) | SKU-to-product mapping, crash-safe Square order claims, and pushed-count tracking |
 | `stock-units.js` | Stateless | Shared rule for product-wide vs per-option (`<id>::<option>`) stock unit IDs |
-| `stripe-orders.js` | Stripe API | Sanitised single-order lookup verified by matching `customer_details.email` |
+| `stripe-orders.js` | Stripe API + D1 (`orders` short-ref lookup) | Sanitised single-order lookup for `cs_...` sessions, Express Checkout `pi_...` PaymentIntents, and D1 short refs verified against order email |
 | `tickets.js` | Stateless | Converts CMS workshops (`events.json`) into tracked `ticket-<id>` catalog entries |
 | `webhook-events.js` | D1 (`webhook_events`) | Exactly-once claim/done/release lifecycle for Stripe and Square webhooks |
 
@@ -240,15 +240,22 @@ the customer's history, not operational state.
 const order = await lookupOrder(env, { sessionId, email });
 ```
 
-One Stripe request (`expand[]=line_items&expand[]=payment_intent`). Returns
-status, payment status, total, line item names and quantities, shipping
-**city/state/country only**, and the three fulfilment keys
+Resolves short order references via D1 (`findSessionIdByShortRef`, keyed by
+`hashEmail(email)`), looks up Express Checkout `pi_...` PaymentIntents with
+`expand[]=latest_charge` (requiring `metadata.yl_checkout_flow === "express"`),
+and looks up Checkout Sessions (`cs_...`) with
+`expand[]=line_items&expand[]=payment_intent.latest_charge`. Returns status,
+payment status, total, line item names and quantities, shipping
+**city/state/country only**, refund/dispute state, and the three fulfilment keys
 (`fulfillment_status`, `tracking_url`, `shipped_at`) from the PaymentIntent
 metadata. A `tracking_url` that is not http(s) is dropped.
 
-Knowing a session id is not authorisation — the email must match
-`customer_details.email`, case-insensitively. A mismatch returns exactly the same
-`{ found: false, error: "not_found" }` as a missing session, so the endpoint is
+Knowing a session or PaymentIntent id is not authorisation — the email must
+match case-insensitively against `receipt_email` or
+`latest_charge.billing_details.email` for Express Checkout `pi_...` lookups, or
+against `customer_details.email` or `session.customer_email` for Checkout
+Session `cs_...` lookups. A mismatch returns exactly the same
+`{ found: false, error: "not_found" }` as a missing order, so the endpoint is
 not an enumeration oracle. **Rate-limit it by IP in the caller.**
 
 ## `migrations.js` — schema at first request
@@ -351,8 +358,7 @@ self-serve resends from `/orders.html`.
 
 - **Key exports:** `MAX_GIFT_CARD_RESENDS` (`5`),
   `GIFT_CARD_RESEND_COOLDOWN_MS` (5m), `GIFT_CARD_RESEND_COOLDOWN_SECONDS`
-  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`), `BLOCKED_GIFT_CARD_ORDER_STATUSES`
-  (`refunded`, `disputed`, `disputed_lost`),
+  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`),
   `evaluateGiftCardDeliveryEligibility`, `withGiftCardDeliveryEligibility`,
   `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
   `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
@@ -421,16 +427,23 @@ each customer once even as it re-scans the last 45 days of PaymentIntents.
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.
 
-## `promo-redemptions.js` — D1, stacked promo-code redemption tracking
+## `promo-redemptions.js` — D1, capped, stacked & Express promo-code redemption tracking
 
-Owns `promo_redemptions` so promo codes folded into ephemeral combined Stripe
-coupons alongside gift cards still enforce `max_redemptions` limits.
+Owns `promo_redemptions` so all capped promo codes (including native Stripe
+promo sessions without gift cards), promo codes folded into ephemeral combined
+Stripe coupons alongside gift cards, and Express Checkout `pi_*` PaymentIntents
+enforce `max_redemptions` limits atomically across concurrent checkouts.
 
-- **Key exports:** `PROMO_HOLD_TTL_MS` (35m), `countPromoRedemptions`,
-  `isPromoExhaustedInD1`, `hasPromoRedemptionCap`, `reservePromoRedemption`,
-  `commitPromoRedemption`, `releasePromoRedemption`.
+- **Key exports:** `PROMO_HOLD_TTL_MS` (35m), `ASYNC_PROMO_HOLD_MS` (14d),
+  `countPromoRedemptions`, `isPromoExhaustedInD1`, `hasPromoRedemptionCap`,
+  `reservePromoRedemption`, `commitPromoRedemption`, `releasePromoRedemption`,
+  `extendPromoRedemption`, `sweepStalePromoHolds`.
 - **Contract:** Counts committed plus non-stale active holds in D1 alongside
-  Stripe's own `times_redeemed`.
+  Stripe's own `times_redeemed`. Standard Checkout Session holds expire after
+  35m (`PROMO_HOLD_TTL_MS`); unexpiring Express Checkout `pi_*` PaymentIntents
+  and delayed async payments (extended via `extendPromoRedemption`) stay active
+  up to 14 days (`ASYNC_PROMO_HOLD_MS`). `sweepStalePromoHolds` releases stale
+  active holds (including untracked Express Checkout PaymentIntents).
 
 ## `claims.js` — D1, self-serve order claims
 

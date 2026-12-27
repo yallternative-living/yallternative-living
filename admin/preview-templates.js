@@ -1355,11 +1355,11 @@
         if (
           selectedOption &&
           typeof selectedOption.stock === "number" &&
-          isFinite(selectedOption.stock) &&
-          selectedOption.stock > 0 &&
-          selectedOption.stock <= LOW_STOCK_THRESHOLD
+          isFinite(selectedOption.stock)
         ) {
-          lowStockCount = Math.floor(selectedOption.stock);
+          if (selectedOption.stock > 0 && selectedOption.stock <= LOW_STOCK_THRESHOLD) {
+            lowStockCount = Math.floor(selectedOption.stock);
+          }
         } else if (
           typeof data.stock === "number" &&
           isFinite(data.stock) &&
@@ -3054,6 +3054,14 @@
     { key: "orderLinkIntro", label: "Order history login link email" }
   ];
 
+  var ANNOUNCEMENT_ACCENTS = ["default", "whiskey", "moss", "lavender", "rust"];
+
+  function normalizeAnnouncementAccent(raw) {
+    if (typeof raw !== "string") return "default";
+    var val = raw.trim().toLowerCase();
+    return ANNOUNCEMENT_ACCENTS.indexOf(val) !== -1 ? val : "default";
+  }
+
   function safeObj(val) {
     return val && typeof val === "object" && !Array.isArray(val) ? val : {};
   }
@@ -3074,9 +3082,32 @@
       })
       .slice(0, 12);
 
+    var announcementAccent = normalizeAnnouncementAccent(announcement.accent);
+    var announcementLink = sanitizeLinkUrl(announcement.link);
+    var announcementProps = {
+      className:
+        "cms-banner-bar cms-banner-announcement" +
+        (announcementAccent !== "default" ? " announcement-accent-" + announcementAccent : "")
+    };
+    if (announcementAccent !== "default") {
+      announcementProps["data-banner-accent"] = announcementAccent;
+    }
+
+    var seasonalLink = sanitizeLinkUrl(seasonal.link);
+    var showInHeader = Boolean(seasonal.showInHeader);
+    var showInCart = Boolean(seasonal.showInCart);
+
     var logoImg =
       typeof site.logoDesktop === "string" && site.logoDesktop.trim()
         ? resolveAssetUrl(getAsset, site.logoDesktop.trim())
+        : null;
+    var logoMobileImg =
+      typeof site.logoMobile === "string" && site.logoMobile.trim()
+        ? resolveAssetUrl(getAsset, site.logoMobile.trim())
+        : null;
+    var ogImg =
+      typeof site.ogImage === "string" && site.ogImage.trim()
+        ? resolveAssetUrl(getAsset, site.ogImage.trim())
         : null;
 
     return h(
@@ -3085,17 +3116,67 @@
       announcement.enabled
         ? h(
             "div",
-            { className: "cms-banner-bar cms-banner-announcement" },
-            h("strong", null, "Announcement: "),
-            safeString(announcement.text, "Announcement enabled (add text)")
+            announcementProps,
+            h(
+              "span",
+              { className: "cms-banner-copy" },
+              h("strong", null, "Announcement: "),
+              safeString(announcement.text, "Announcement enabled (add text)")
+            ),
+            announcementLink
+              ? h(
+                  "span",
+                  { className: "cms-banner-link", "data-banner-link": announcementLink },
+                  "→ " + announcementLink
+                )
+              : null
           )
         : null,
       seasonal.enabled
         ? h(
             "div",
             { className: "cms-banner-bar cms-banner-seasonal" },
-            h("strong", null, "Seasonal Notice: "),
-            safeString(seasonal.text, "Seasonal notice enabled (add text)")
+            h(
+              "span",
+              { className: "cms-banner-copy" },
+              h("strong", null, "Seasonal Notice: "),
+              safeString(seasonal.text, "Seasonal notice enabled (add text)")
+            ),
+            seasonalLink
+              ? h(
+                  "span",
+                  { className: "cms-banner-link", "data-banner-link": seasonalLink },
+                  "→ " + seasonalLink
+                )
+              : null,
+            h(
+              "span",
+              { className: "cms-banner-badges" },
+              showInHeader
+                ? h(
+                    "span",
+                    { className: "cms-banner-pill", "data-seasonal-placement": "header" },
+                    "Header"
+                  )
+                : null,
+              showInCart
+                ? h(
+                    "span",
+                    { className: "cms-banner-pill", "data-seasonal-placement": "cart" },
+                    "Cart Drawer"
+                  )
+                : null,
+              !showInHeader && !showInCart
+                ? h(
+                    "span",
+                    {
+                      className: "cms-banner-pill is-inactive",
+                      "data-seasonal-placement": "none"
+                    },
+                    "No placement active"
+                  )
+                : null
+            )
           )
         : null,
       h(
@@ -3137,16 +3218,49 @@
         socialKeys.length > 0
           ? h("p", { className: "cms-muted-note" }, "Social profiles: " + socialKeys.join(", "))
           : null,
-        logoImg
+        logoImg || logoMobileImg || ogImg
           ? h(
               "div",
-              { className: "cms-subblock" },
-              h("img", {
-                className: "cms-brand-logo-thumb",
-                src: logoImg,
-                alt: safeString(site.logoDesktopAlt, "Site logo"),
-                loading: "lazy"
-              })
+              { className: "cms-subblock cms-brand-media-grid" },
+              logoImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "logoDesktop" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Desktop Logo"),
+                    h("img", {
+                      className: "cms-brand-logo-thumb",
+                      src: logoImg,
+                      alt: safeString(site.logoDesktopAlt, "Site logo"),
+                      loading: "lazy"
+                    })
+                  )
+                : null,
+              logoMobileImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "logoMobile" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Mobile Logo"),
+                    h("img", {
+                      className: "cms-brand-logo-thumb",
+                      src: logoMobileImg,
+                      alt: safeString(site.logoMobileAlt, "Mobile logo"),
+                      loading: "lazy"
+                    })
+                  )
+                : null,
+              ogImg
+                ? h(
+                    "figure",
+                    { className: "cms-brand-media-item", "data-brand-media": "ogImage" },
+                    h("figcaption", { className: "cms-brand-media-label" }, "Social Share (OG)"),
+                    h("img", {
+                      className: "cms-brand-og-thumb",
+                      src: ogImg,
+                      alt: safeString(site.ogImageAlt, "Link preview image"),
+                      loading: "lazy"
+                    })
+                  )
+                : null
             )
           : null,
         safeString(site.footerTagline)
@@ -3224,6 +3338,10 @@
       typeof home.heroImage === "string" && home.heroImage.trim()
         ? resolveAssetUrl(getAsset, home.heroImage.trim())
         : null;
+    var featureImg =
+      typeof home.featureImage === "string" && home.featureImage.trim()
+        ? resolveAssetUrl(getAsset, home.featureImage.trim())
+        : null;
     var badgesObj = safeObj(home.badges);
     var trustBadges = [];
     for (var bIdx = 1; bIdx <= 4; bIdx++) {
@@ -3269,13 +3387,22 @@
             )
           : null
       ),
-      safeString(story.title) || safeString(story.body)
+      safeString(story.title) || safeString(story.body) || featureImg
         ? h(
             "section",
-            { className: "cms-section-card" },
+            { className: "cms-section-card", "data-content-card": "home-story" },
             h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
             safeString(story.title)
               ? h("h2", { className: "cms-section-title" }, safeString(story.title))
+              : null,
+            featureImg
+              ? h("img", {
+                  className: "cms-story-img",
+                  src: featureImg,
+                  alt: safeString(home.featureImageAlt, safeString(story.title, "Story photo")),
+                  loading: "lazy",
+                  "data-home-media": "featureImage"
+                })
               : null,
             safeString(story.body)
               ? h("p", { className: "cms-pdp-copy" }, safeString(story.body))
