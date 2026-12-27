@@ -46,7 +46,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -75,16 +75,6 @@ const RENDERED_WORD_ALLOWLIST = {
   mosquitoes: "the bug spray's own blurb -- the owner's copy, flagged in the 2026-09-01 review",
   bites: 'a republished Etsy review ("No bites!!") -- brief 7(e) is the open decision on those'
 };
-
-function createTestServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT);
-  /* Port 0: the OS picks a free one, so this suite can run beside every other
-     browser suite in the pool without a port collision. */
-  return listenLoopback(server, 0).then(() => ({ server, port: server.address().port }));
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,9 +107,9 @@ function check(cond, msg, detail) {
   let browser = null;
 
   try {
-    const { server, port } = await createTestServer();
+    const server = await startStaticServer({ root: ROOT });
     serverInstance = server;
-    const baseUrl = "http://127.0.0.1:" + port;
+    const baseUrl = "http://127.0.0.1:" + server.address().port;
     console.log("Test server on " + baseUrl + "\n");
 
     browser = await puppeteer.launch({

@@ -592,6 +592,37 @@ function listenLoopback(server, port, options) {
   });
 }
 
+/**
+ * Creates a static server with `createStaticServer` and binds it to 127.0.0.1
+ * with `listenLoopback` in a single call. Defaults to the repository root and
+ * an ephemeral loopback port (0).
+ *
+ * @param {{root: (string|undefined),
+ *          port: (number|undefined),
+ *          fallbackToEphemeral: (boolean|undefined),
+ *          host: (string|undefined),
+ *          onRequest: (function(!http.IncomingMessage, !http.ServerResponse,
+ *              {pathname: string, serve: function(string)}): *|undefined),
+ *          headers: (Object|function(Object): Object|undefined),
+ *          transform: (function(!Buffer, Object): (string|!Buffer)|undefined),
+ *          mimeTypes: (Object<string, string>|undefined)}=} options
+ * @return {!Promise<!http.Server>}
+ */
+function startStaticServer(options) {
+  const opts = options || {};
+  const port = opts.port == null ? 0 : opts.port;
+  const server = createStaticServer(opts.root || DEFAULT_ROOT, {
+    host: opts.host,
+    onRequest: opts.onRequest,
+    headers: opts.headers,
+    transform: opts.transform,
+    mimeTypes: opts.mimeTypes
+  });
+  return listenLoopback(server, port, {
+    fallbackToEphemeral: Boolean(opts.fallbackToEphemeral)
+  });
+}
+
 if (require.main === module) {
   const envPort = process.env.PORT;
   const port =
@@ -620,6 +651,7 @@ if (require.main === module) {
 module.exports = {
   createStaticServer,
   listenLoopback,
+  startStaticServer,
   resolveRequestPath,
   decodeRequestPath,
   normalizeSegment,

@@ -15,7 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 // Required unguarded on purpose. This used to sit in a try/catch that set
 // `playwright = null`, and Dimension 6 then logged "skipping" and passed --
 // so the three-engine gate quietly reported green on any machine where the
@@ -172,22 +172,6 @@ function journalFixture(reqPath) {
   return null;
 }
 
-function createStaticServer(port) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    onRequest(req, res, ctx) {
-      const fixture = journalFixture(ctx.pathname === "/" ? "/index.html" : ctx.pathname);
-      if (fixture === null) return false;
-      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
-      res.end(fixture);
-      return true;
-    }
-  });
-  return listenLoopback(server, port);
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function runAdversarialStressSuite() {
@@ -199,7 +183,17 @@ async function runAdversarialStressSuite() {
   let browser;
 
   try {
-    server = await createStaticServer(0);
+    server = await startStaticServer({
+      root: ROOT,
+      port: 0,
+      onRequest(req, res, ctx) {
+        const fixture = journalFixture(ctx.pathname === "/" ? "/index.html" : ctx.pathname);
+        if (fixture === null) return false;
+        res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
+        res.end(fixture);
+        return true;
+      }
+    });
     const PORT = server.address().port;
     browser = await puppeteer.launch({
       headless: true,
