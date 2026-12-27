@@ -2233,12 +2233,36 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-pickup-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
-  .yl-embedded-checkout-dialog {
+  .yl-cart-loyalty-card,
+  .yl-cart-seasonal-content,
+  .yl-cart-dispatch-badge,
+  .yl-cart-salve-nudge,
+  .yl-cart-storage-notice,
+  .yl-cart-error,
+  .yl-cart-giftcard-btn,
+  .yl-cart-share-btn,
+  .yl-cart-undo-btn,
+  .yl-cart-upsell-item,
+  .yl-embedded-checkout-dialog,
+  .yl-promo-banner {
     border-width: 1.5px;
   }
 
+  .yl-cart-close,
+  .yl-cart-remove,
+  .yl-cart-qty-pill,
+  .yl-cart-giftcard-btn,
+  .yl-cart-share-btn,
+  .yl-cart-undo-btn,
+  .yl-embedded-checkout-close,
+  .yl-promo-banner-remove,
+  .yl-promo-banner-dismiss {
+    border-color: var(--control-border);
+  }
+
   .yl-cart-drawer :focus-visible,
-  .yl-embedded-checkout-dialog :focus-visible {
+  .yl-embedded-checkout-dialog :focus-visible,
+  .yl-promo-banner :focus-visible {
     outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }

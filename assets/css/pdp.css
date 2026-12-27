@@ -937,8 +937,8 @@ a.pdp-ritual-item-name:focus-visible {
   }
   .pdp-layout .pdp-main-image {
     aspect-ratio: auto;
-    height: 42vh;
-    height: clamp(220px, 42svh, 100vw);
+    height: 41vh;
+    height: clamp(220px, 41svh, 100vw);
     border-width: 0;
     border-radius: 0;
     box-shadow: none;
@@ -2114,13 +2114,52 @@ a.pdp-ritual-item-name:focus-visible {
 
 @media (prefers-contrast: more) {
   .pdp-size-chart,
-  .pdp-trust {
+  .pdp-trust,
+  .pdp-ritual-shipping-badge,
+  .pdp-bundle-jump,
+  .pdp-freshness-badge,
+  .pdp-accordion,
+  .scent-note-card,
+  .pdp-intensity-bar,
+  .pdp-sticky-bar,
+  .pdp-variant-option,
+  .pdp-fit-help-link--primary {
     border-width: 1.5px;
+  }
+
+  .pdp-ritual-shipping-badge {
+    border-color: var(--success);
+  }
+
+  .pdp-bundle-jump,
+  .pdp-freshness-badge {
+    border-color: var(--whiskey);
+  }
+
+  :root[data-theme="light"] .pdp-bundle-jump,
+  :root[data-theme="light"] .pdp-freshness-badge {
+    border-color: var(--whiskey-dim);
+  }
+
+  .pdp-sticky-bar {
+    border-top-width: 2px;
+    border-top-color: var(--hide);
+  }
+
+  .pdp-sticky-bar :focus-visible,
+  .pdp-accordion-summary:focus-visible,
+  .pdp-size-guide-link:focus-visible,
+  .pdp-fit-help-link:focus-visible,
+  .pdp-bundle-jump:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }
 
 @media (forced-colors: active) {
-  .pdp-wish-btn {
+  .pdp-wish-btn,
+  .pdp-bundle-jump,
+  .pdp-fit-help-link--primary {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
@@ -2128,15 +2167,32 @@ a.pdp-ritual-item-name:focus-visible {
   }
 
   .pdp-trust,
-  .pdp-size-chart {
+  .pdp-size-chart,
+  .pdp-accordion,
+  .scent-note-card,
+  .pdp-intensity-bar,
+  .pdp-sticky-bar {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
 
-  .pdp-batch-date {
+  .pdp-batch-date,
+  .pdp-ritual-shipping-badge,
+  .pdp-freshness-badge,
+  .bundle-savings-badge {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
+  }
+
+  .intensity-meter {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .intensity-fill {
+    forced-color-adjust: none;
+    background: Highlight;
   }
 
   .pdp-thumb.is-active,

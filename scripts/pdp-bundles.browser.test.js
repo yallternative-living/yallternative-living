@@ -144,7 +144,12 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
       );
 
       /* Click Add Set to Cart with missing variants -> error alert, cart stays empty */
-      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
+      const discoveryAddSel =
+        '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn';
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, discoveryAddSel);
+      await page.click(discoveryAddSel);
       await sleep(100);
       const missingRes = await page.evaluate(() => {
         const card = document.querySelector(
@@ -193,8 +198,22 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
         JSON.stringify(upgradeRes)
       );
 
-      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
-      await sleep(150);
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, discoveryAddSel);
+      await sleep(50);
+      await page.click(discoveryAddSel);
+      await page
+        .waitForFunction(
+          () =>
+            Boolean(
+              window.YLCart &&
+              window.YLCart.items &&
+              window.YLCart.items().some((i) => i.id === "bundle-discovery-flight")
+            ),
+          { timeout: 3000 }
+        )
+        .catch(() => {});
       const cartRes = await page.evaluate(() => {
         const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
         const line = items.find((i) => i.id === "bundle-discovery-flight");
@@ -587,8 +606,24 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
           }
         });
       });
-      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
-      await sleep(150);
+      const mobileDiscoveryAddSel =
+        '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn';
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, mobileDiscoveryAddSel);
+      await sleep(50);
+      await page.click(mobileDiscoveryAddSel);
+      await page
+        .waitForFunction(
+          () =>
+            Boolean(
+              window.YLCart &&
+              window.YLCart.items &&
+              window.YLCart.items().some((i) => i.id === "bundle-discovery-flight")
+            ),
+          { timeout: 3000 }
+        )
+        .catch(() => {});
       const mobileCart = await page.evaluate(() => {
         const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
         return items.some((i) => i.id === "bundle-discovery-flight");

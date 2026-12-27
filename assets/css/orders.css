@@ -1779,4 +1779,89 @@
   text-underline-offset: 2px;
 }
 
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .orders-claim-badge,
+  .orders-claim-dialog,
+  .orders-claim-close,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-loyalty-code,
+  .order-lookup-card,
+  .orders-gift-badge,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border-width: 1.5px;
+  }
+
+  .orders-claim-close,
+  .orders-claim-field input,
+  .orders-claim-field select,
+  .orders-claim-field textarea,
+  .orders-claim-item-qty,
+  .orders-claim-photo-remove {
+    border-color: var(--control-border);
+    border-width: 1.5px;
+  }
+
+  .orders-claim-dialog :focus-visible,
+  .order-lookup-card :focus-visible,
+  .orders-loyalty :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  .orders-claim-dialog,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .orders-claim-badge,
+  .orders-gift-badge,
+  .orders-loyalty-code {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .orders-claim-close,
+  .orders-claim-photo-remove,
+  .orders-loyalty-apply-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .timeline-step.step-done {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .orders-claim-dialog :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+}
+
 

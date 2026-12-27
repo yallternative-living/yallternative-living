@@ -311,3 +311,74 @@ button.back-link {
   font-size: 0.85rem;
   font-weight: 700;
 }
+
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .journal-tag,
+  .journal-tag-pill,
+  .journal-filter-banner,
+  .journal-featured-card,
+  .journal-featured-cat,
+  .journal-featured-scent,
+  .journal-featured-thumb {
+    border-width: 1.5px;
+  }
+
+  .journal-tag,
+  .journal-tag-pill,
+  .journal-featured-scent,
+  .journal-featured-card {
+    border-color: var(--whiskey);
+  }
+
+  :root[data-theme="light"] .journal-tag,
+  :root[data-theme="light"] .journal-tag-pill,
+  :root[data-theme="light"] .journal-featured-scent,
+  :root[data-theme="light"] .journal-featured-card {
+    border-color: var(--whiskey-dim);
+  }
+
+  .journal-tag:hover,
+  .journal-tag:focus-visible,
+  .journal-tag[aria-pressed="true"],
+  :root[data-theme="light"] .journal-tag:hover,
+  :root[data-theme="light"] .journal-tag:focus-visible,
+  :root[data-theme="light"] .journal-tag[aria-pressed="true"] {
+    background: var(--whiskey);
+    border-color: var(--whiskey);
+    color: var(--ink);
+  }
+
+  .journal-tag:focus-visible,
+  .journal-featured-title a:focus-visible,
+  .journal-card-link:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  .journal-filter-banner,
+  .journal-featured-card,
+  .journal-featured-cat,
+  .journal-featured-scent {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .journal-tag[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}

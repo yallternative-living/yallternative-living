@@ -6908,7 +6908,7 @@ dialog.gift-modal::backdrop {
 
   /* Size announcement-bar links natively inside a 44px bar so .is-alternating
      (overflow: hidden) never clips an ::after expander and sticky bars never
-     overhang .site-header below them. */
+     overhang .site-header below them, without growing the 46px mobile bar. */
   .announcement-bar {
     min-height: var(--touch-target-min);
     padding-block: 4px;
@@ -6916,7 +6916,7 @@ dialog.gift-modal::backdrop {
 
   .announcement-bar a {
     min-height: var(--touch-target-min);
-    padding-block: 4px;
+    padding-block: 0;
     margin-block: -4px;
     box-sizing: border-box;
   }
@@ -6925,7 +6925,7 @@ dialog.gift-modal::backdrop {
     display: inline-block;
     align-content: center;
     min-height: var(--touch-target-min);
-    padding-block: 6px;
+    padding-block: 0;
     margin-block: -4px;
     box-sizing: border-box;
   }
@@ -11335,16 +11335,50 @@ dialog.yl-compare-modal::backdrop {
 
 @media (prefers-contrast: more) {
   :is(:root) {
-    --hide: #7c6655;
-    --paper-dim: #ebe0cc;
-    --whiskey: #e5ae70;
+    --ink: #090705;
+    --ink-2: #120e0b;
+    --ink-3: #1c1612;
+    --nav-bg: rgb(9, 7, 5);
+    --footer-bg: #050403;
+    --hide: #a38f7d;
+    --control-border: #c4b5a5;
+    --paper: #fffaf0;
+    --paper-dim: #f2e7d5;
+    --whiskey: #f2be7e;
+    --whiskey-dim: #e8b371;
+    --rose: #ec8da0;
+    --rose-dim: #6e1f2f;
+    --rose-text: #f7a8b8;
+    --rose-fill-hover: #541623;
+    --on-fill: #fffaf0;
+    --sage: #a8c297;
+    --sage-strong: #c4ddb3;
+    --error: #ffa6a6;
+    --success: #86d998;
     --focus-ring: var(--whiskey);
   }
 
   :is(:root)[data-theme="light"] {
-    --hide: #7a6042;
-    --paper-dim: #3d3124;
-    --whiskey: #63380c;
+    --ink: #fffdf8;
+    --ink-2: #f7f1e5;
+    --ink-3: #efe6d4;
+    --nav-bg: rgb(255, 253, 248);
+    --footer-bg: #e7dcc6;
+    --hide: #664f35;
+    --control-border: #523f29;
+    --paper: #120d09;
+    --paper-dim: #33281d;
+    --whiskey: #572e06;
+    --whiskey-dim: #4d2905;
+    --rose: #701629;
+    --rose-dim: #631324;
+    --rose-text: #701629;
+    --rose-fill-hover: #4a0f1c;
+    --on-fill: #fffdf8;
+    --sage: #2d4525;
+    --sage-strong: #21351b;
+    --error: #730f0f;
+    --success: #13421b;
     --focus-ring: var(--whiskey);
   }
 
@@ -11362,7 +11396,12 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .card,
+  .event-card,
+  .review-card,
+  .quote-card,
+  .journal-card,
   .orders-card,
+  .order-lookup-card,
   .pdp-size-chart,
   .pdp-trust,
   .btn-outline,
@@ -11370,16 +11409,49 @@ dialog.yl-compare-modal::backdrop {
   .concern-pill,
   .search-chip,
   .pdp-variant-option,
-  .card-compare-btn {
+  .card-compare-btn,
+  .field input,
+  .field select,
+  .field textarea,
+  .quiz-option-card {
     border-width: 1.5px;
+  }
+
+  .btn-outline,
+  .field input,
+  .field select,
+  .field textarea {
+    border-color: var(--control-border);
+  }
+
+  main a:not(.btn):not(.card-link):not(.journal-card-link) {
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
   }
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: light) {
   :is(:root):not([data-theme="dark"]):not([data-theme="light"]) {
-    --hide: #7a6042;
-    --paper-dim: #3d3124;
-    --whiskey: #63380c;
+    --ink: #fffdf8;
+    --ink-2: #f7f1e5;
+    --ink-3: #efe6d4;
+    --nav-bg: rgb(255, 253, 248);
+    --footer-bg: #e7dcc6;
+    --hide: #664f35;
+    --control-border: #523f29;
+    --paper: #120d09;
+    --paper-dim: #33281d;
+    --whiskey: #572e06;
+    --whiskey-dim: #4d2905;
+    --rose: #701629;
+    --rose-dim: #631324;
+    --rose-text: #701629;
+    --rose-fill-hover: #4a0f1c;
+    --on-fill: #fffdf8;
+    --sage: #2d4525;
+    --sage-strong: #21351b;
+    --error: #730f0f;
+    --success: #13421b;
     --focus-ring: var(--whiskey);
   }
 }

@@ -1421,4 +1421,127 @@ body.shop-sheet-open {
   }
 }
 
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .shop-search input,
+  .shop-mobile-btn,
+  .shop-chip,
+  .shop-sheet-close,
+  .custom-box-card,
+  .custom-box-option,
+  .custom-box-count-pill,
+  .custom-box-saving,
+  .quiz-safety-bar,
+  .quiz-runner-row,
+  .quiz-runner-choose,
+  .quiz-routine-add {
+    border-width: 1.5px;
+  }
+
+  .shop-search input,
+  .shop-mobile-btn,
+  .shop-sheet-close {
+    border-color: var(--control-border);
+  }
+
+  .custom-box-card,
+  .custom-box-count-pill,
+  .quiz-runner-choose,
+  .quiz-routine-add {
+    border-color: var(--whiskey);
+  }
+
+  .custom-box-saving {
+    border-color: var(--success);
+  }
+
+  .quiz-safety-bar {
+    background: #0f2414;
+    border-color: var(--success);
+    color: #edf7ef;
+  }
+
+  .quiz-edit-allergens {
+    color: #fffaf0;
+  }
+
+  [data-theme="light"] .quiz-safety-bar {
+    background: #e6f4ea;
+    border-color: var(--success);
+    color: #0d2a15;
+  }
+
+  [data-theme="light"] .quiz-edit-allergens {
+    color: #0a2211;
+  }
+
+  dialog.shop-filter-sheet :focus-visible,
+  .custom-box-card :focus-visible,
+  .quiz-safety-bar :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-safety-bar {
+    background: #e6f4ea;
+    border-color: var(--success);
+    color: #0d2a15;
+  }
+
+  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-edit-allergens {
+    color: #0a2211;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  .custom-box-card,
+  .custom-box-option,
+  .quiz-safety-bar,
+  .quiz-runner-row {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .custom-box-count-pill,
+  .custom-box-saving {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .shop-chip,
+  .shop-sheet-close,
+  .quiz-edit-allergens,
+  .quiz-runner-choose,
+  .quiz-routine-add {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .custom-box-option:has(input:checked),
+  .custom-box-option.is-selected {
+    border: 2px solid Highlight;
+  }
+
+  .custom-box-option:has(input:focus-visible),
+  dialog.shop-filter-sheet :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+}
+
 
