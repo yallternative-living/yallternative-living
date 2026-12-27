@@ -4443,6 +4443,200 @@ async function run() {
   );
 
   await checkAsync(
+    "checkoutSource propagates through express-checkout.js, /api/express-checkout metadata, and /api/order-summary",
+    async () => {
+      const origFetch = global.fetch;
+      const capturedSources = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            const params = new URLSearchParams(opts.body);
+            capturedSources.push(params.get("metadata[yl_checkout_source]"));
+            return new Response(
+              JSON.stringify({ id: "pi_src_test_001", client_secret: "pi_src_test_001_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        for (const [input, expected] of [
+          ["buy_now", "buy_now"],
+          ["cart", "cart"],
+          [undefined, "cart"],
+          ["BUY_NOW", "cart"],
+          ["tampered", "cart"],
+          [123, "cart"]
+        ]) {
+          const payload = {
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          };
+          if (input !== undefined) payload.checkoutSource = input;
+          const res = await worker.fetch(
+            new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(payload)
+            }),
+            env,
+            { waitUntil() {} }
+          );
+          assert.strictEqual(
+            res.status,
+            200,
+            `express create accepts checkoutSource=${String(input)}`
+          );
+          assert.strictEqual(
+            capturedSources[capturedSources.length - 1],
+            expected,
+            `express metadata.yl_checkout_source coerces ${String(input)} -> ${expected}`
+          );
+        }
+      } finally {
+        global.fetch = origFetch;
+      }
+
+      // Order summary returns checkoutSource for PaymentIntents and defaults legacy PIs to "cart"
+      const summaryMod = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/order-summary.js")).href
+      );
+      for (const [metaSource, expected] of [
+        ["buy_now", "buy_now"],
+        ["cart", "cart"],
+        [undefined, "cart"],
+        ["invalid", "cart"]
+      ]) {
+        const meta = {
+          yl_checkout_flow: "express",
+          yl_subtotal_cents: "2200",
+          yl_shipping_cents: "1000",
+          yl_has_physical: "true"
+        };
+        if (metaSource !== undefined) meta.yl_checkout_source = metaSource;
+        const sumEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                id: "pi_test_src_999",
+                status: "succeeded",
+                amount: 3200,
+                amount_received: 3200,
+                currency: "usd",
+                created: 1700000000,
+                metadata: meta
+              }),
+              { status: 200 }
+            )
+        };
+        const sumReq = new Request(`${SITE}/api/order-summary`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({ sessionId: "pi_test_src_999" })
+        });
+        const sumRes = await summaryMod.handleOrderSummary(sumReq, sumEnv, SITE);
+        const sumData = await sumRes.json();
+        assert.strictEqual(sumRes.status, 200);
+        assert.strictEqual(
+          sumData.checkoutSource,
+          expected,
+          `order-summary PI checkoutSource maps ${String(metaSource)} -> ${expected}`
+        );
+      }
+
+      // Client express-checkout.js sends checkoutSource="buy_now" on pdp surface and "cart" on cart surface
+      const origWindow = global.window;
+      const origFetchClient = global.fetch;
+      try {
+        for (const [surface, expected] of [
+          ["pdp", "buy_now"],
+          ["cart", "cart"]
+        ]) {
+          const listeners = {};
+          let postedCreateBody = null;
+          global.window = {
+            location: { origin: SITE },
+            Stripe: () => ({
+              elements: () => ({
+                update: () => {},
+                submit: async () => ({}),
+                create: () => ({
+                  on: (ev, cb) => {
+                    listeners[ev] = cb;
+                  },
+                  mount: () => {},
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              }),
+              confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } })
+            })
+          };
+          Object.defineProperty(global.window, "location", {
+            configurable: true,
+            get: () => ({ origin: SITE }),
+            set: () => {}
+          });
+          global.fetch = async (url, opts) => {
+            if (String(url).includes("/api/express-checkout")) {
+              postedCreateBody = JSON.parse(opts.body);
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  ok: true,
+                  paymentIntentId: "pi_client_src_1",
+                  clientSecret: "pi_client_src_1_secret"
+                })
+              };
+            }
+            throw new Error("Unexpected client fetch: " + url);
+          };
+
+          const mountEl = {
+            hidden: true,
+            setAttribute: () => {},
+            removeAttribute: () => {}
+          };
+          await expressClient.mount({
+            surface,
+            pk: "pk_test_surface_12345",
+            mountEl,
+            amountCents: 2200,
+            getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] })
+          });
+          listeners.confirm({
+            billingDetails: { email: "buyer@example.com", name: "Buyer" },
+            shippingAddress: {
+              name: "Buyer",
+              address: { country: "US", state: "SC", postal_code: "29356" }
+            }
+          });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.ok(postedCreateBody, `express-checkout.js posted create body for ${surface}`);
+          assert.strictEqual(
+            postedCreateBody.checkoutSource,
+            expected,
+            `express-checkout.js surface="${surface}" sends checkoutSource="${expected}"`
+          );
+          expressClient.unmount(surface);
+        }
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetchClient;
+      }
+    }
+  );
+
+  await checkAsync(
     "PDP Express Checkout onPromoConfirmation moves focus to msgEl before removing confirmBtn (with and without YL_A11y) and showPdpConfirm recovers lost focus",
     async () => {
       const origWindow = global.window;

@@ -1195,6 +1195,11 @@ async function run() {
         { id: "frankincense-salve", qty: 2, variant: "1 oz" }
       ]);
       assert.strictEqual(
+        hostedPayload.checkoutSource,
+        "buy_now",
+        "attaches checkoutSource='buy_now' to hosted Buy Now payload"
+      );
+      assert.strictEqual(
         hostedPayload.uiMode,
         undefined,
         "omits uiMode when stripePublishableKey unset"
@@ -1206,6 +1211,11 @@ async function run() {
         qty: 1
       });
       assert.strictEqual(embPayload.uiMode, "embedded", "sets uiMode='embedded' when pk_ set");
+      assert.strictEqual(
+        embPayload.checkoutSource,
+        "buy_now",
+        "attaches checkoutSource='buy_now' to embedded Buy Now payload"
+      );
       delete mockWindow.YL_CONTENT.site.stripePublishableKey;
     }
   );

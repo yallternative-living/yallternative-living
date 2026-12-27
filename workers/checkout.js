@@ -337,6 +337,11 @@ const MAX_LINE_ITEMS = 50;
 // error strings stay English on purpose -- cart.js renders them, and
 // translating them here would put shop copy in two places at once.
 const CHECKOUT_LOCALES = new Set(["en", "es", "de", "fr", "ja", "zh", "vi", "ko", "pt"]);
+const CHECKOUT_SOURCES = new Set(["cart", "buy_now"]);
+
+function normalizeCheckoutSource(raw) {
+  return typeof raw === "string" && CHECKOUT_SOURCES.has(raw) ? raw : "cart";
+}
 /* Site code -> the value Stripe wants, for the two languages where they are
    not the same string. Stripe's `es` is peninsular Spanish and its `pt` is
    European Portuguese; our dictionaries are neither. es.json is written for
@@ -2647,7 +2652,9 @@ async function handleCheckout(request, env, ctx, origin) {
 
       const catalog = await loadCatalog(env, ctx);
 
-      const metadata = {}; // Stripe session-level metadata (gift recipient/sender/message)
+      const metadata = {
+        yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
+      }; // Stripe session-level metadata (gift recipient/sender/message)
 
       // Market pickup, validated on EVERY checkout rather than only when tax
       // is on. Claiming a pickup waives the shipping charge and (below) the
@@ -3979,7 +3986,10 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     }
 
     const catalog = await loadCatalog(env, ctx);
-    const metadata = { yl_checkout_flow: "express" };
+    const metadata = {
+      yl_checkout_flow: "express",
+      yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
+    };
 
     const rawDiscount =
       body && (body.discount_code !== undefined ? body.discount_code : body.discountCode);

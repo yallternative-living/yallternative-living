@@ -235,7 +235,7 @@
        "Payment Received" receipt (verify-D H-1). The Worker's
        /api/order-summary is the only proof; confirmOrder() runs once it has
        answered paid + complete, and the page says so honestly until then. */
-    function confirmOrder() {
+    function confirmOrder(checkoutSource) {
       snapshotPickupMarket(sessionId);
       snapshotWorkshopIds(sessionId);
       if (!claimSession(sessionId)) return;
@@ -258,7 +258,11 @@
          no properties at all. */
         window.plausible("Purchase");
       }
-      if (window.YLCart && typeof window.YLCart.clear === "function") {
+      if (
+        checkoutSource !== "buy_now" &&
+        window.YLCart &&
+        typeof window.YLCart.clear === "function"
+      ) {
         window.YLCart.clear();
       }
     }
@@ -1098,7 +1102,7 @@
             }
             var savedPickupMarket = kind === "pickup" ? readPickupMarket(sessionId) : "";
             var savedWorkshopIds = readWorkshopIds(sessionId);
-            confirmOrder();
+            confirmOrder(summary.checkoutSource);
             var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
             var hasWorkshopDetails = renderWorkshopDetails(kind, savedWorkshopIds);
             if (ledeEl) {
