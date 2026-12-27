@@ -43,6 +43,7 @@ import {
   getRewardById,
   recordReward
 } from "../state/loyalty.js";
+import { listActiveReferralRewards } from "../state/referrals.js";
 import { emailForHash } from "../state/orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { createPromotionCode } from "./stripe.js";
@@ -1623,8 +1624,14 @@ export async function handleLoyaltyBalance(request, env, origin, ctx) {
     await ensureSchema(env.STATE_DB);
   }
 
-  const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config);
-  return json(snapshot, 200, origin, env);
+  const now = Date.now();
+  const [snapshot, activeRewards] = await Promise.all([
+    buildLoyaltySnapshot(env.STATE_DB, email, config, now),
+    site && site.enablePromoCodes === false
+      ? Promise.resolve([])
+      : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
+  ]);
+  return json({ ...snapshot, activeRewards }, 200, origin, env);
 }
 
 /* --------------------------------------------------- POST /api/loyalty/redeem */
@@ -1835,13 +1842,18 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
     now
   );
 
-  const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config, now);
+  const [snapshot, activeRewards] = await Promise.all([
+    buildLoyaltySnapshot(env.STATE_DB, email, config, now),
+    site && site.enablePromoCodes === false
+      ? Promise.resolve([])
+      : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
+  ]);
   return json(
     {
       ok: true,
       reward,
       promo: buildRewardPromoVerdict(reward),
-      loyalty: snapshot
+      loyalty: { ...snapshot, activeRewards }
     },
     200,
     origin,

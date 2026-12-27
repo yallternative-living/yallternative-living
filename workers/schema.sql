@@ -651,13 +651,15 @@ CREATE TABLE IF NOT EXISTS referral_attributions (
   reward_promo_id         TEXT,
   reward_code             TEXT,
   reward_email_id         TEXT,
-  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_reward_promo ON referral_attributions (reward_promo_id);
 CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked';
 
 -- ---------------------------------------------------------------------------

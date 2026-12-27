@@ -1470,7 +1470,7 @@
         tr(
           "orders.referralDesc",
           null,
-          "Send a friend $5 off their first $20+ order. Once they check out, we email you a $5 off code automatically."
+          "Send a friend $5 off their first $20+ order. Once they check out, your $5 off code appears here, in your cart, and by email."
         )
       )
     );
@@ -1582,6 +1582,111 @@
       );
       codeLine.appendChild(el("code", "orders-referral-code", code));
       box.appendChild(codeLine);
+    }
+
+    var activeRewards = Array.isArray(referral.activeRewards) ? referral.activeRewards : [];
+    var discountCents = Number(referral.discountCents) || 500;
+    if (activeRewards.length > 0) {
+      var rewardsWrap = el("div", "orders-referral-rewards orders-loyalty-rewards");
+      rewardsWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.activeReferralRewardsHeading", null, "Active referral rewards")
+        )
+      );
+      var rewardStatusEl = el("p", "orders-loyalty-status orders-referral-reward-status");
+      rewardStatusEl.setAttribute("role", "status");
+      rewardStatusEl.setAttribute("aria-live", "polite");
+      rewardsWrap.appendChild(rewardStatusEl);
+
+      for (var ri = 0; ri < activeRewards.length; ri++) {
+        (function (rw) {
+          if (!rw || !rw.code) return;
+          var rwRow = el("div", "orders-loyalty-reward-row orders-referral-reward-row");
+          var rwInfo = el("div", "orders-loyalty-reward-info");
+          rwInfo.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
+          var offText = formatDollarsFull(rw.amountCents || discountCents);
+          if (offText) {
+            rwInfo.appendChild(
+              el(
+                "span",
+                "orders-loyalty-reward-amount",
+                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
+              )
+            );
+          }
+          var expText = formatRewardExpiry(rw.expiresAt);
+          if (expText) {
+            rwInfo.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
+          }
+          rwRow.appendChild(rwInfo);
+
+          var rwActions = el("div", "orders-loyalty-reward-actions");
+          var rwCopyLabel = tr("orders.copyCodeBtn", null, "Copy code");
+          var rwCopyBtn = el(
+            "button",
+            "btn orders-loyalty-copy-btn orders-referral-reward-copy-btn",
+            rwCopyLabel
+          );
+          rwCopyBtn.type = "button";
+          rwCopyBtn.addEventListener("click", function () {
+            var codeStr = String(rw.code);
+            var done = function () {
+              rwCopyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
+              rewardStatusEl.classList.remove("is-error");
+              rewardStatusEl.textContent = tr(
+                "orders.copiedCodeNotice",
+                { code: codeStr },
+                "Copied " + codeStr + " to clipboard."
+              );
+              if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+                window.setTimeout(function () {
+                  rwCopyBtn.textContent = rwCopyLabel;
+                }, 1800);
+              }
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(codeStr).then(done, done);
+            } else {
+              done();
+            }
+          });
+          rwActions.appendChild(rwCopyBtn);
+
+          var rwApplyBtn = el(
+            "button",
+            "btn btn-primary orders-loyalty-apply-btn orders-referral-reward-apply-btn",
+            tr("orders.applyToCartBtn", null, "Apply to cart")
+          );
+          rwApplyBtn.type = "button";
+          rwApplyBtn.addEventListener("click", function () {
+            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+              var applied = window.YLCart.applyPromoCode({
+                valid: true,
+                code: String(rw.code),
+                kind: "amount",
+                amountOffCents: Number(rw.amountCents) || discountCents,
+                minimumAmountCents: 0,
+                firstTimeOnly: false
+              });
+              if (applied) {
+                rewardStatusEl.classList.remove("is-error");
+                rewardStatusEl.textContent = tr(
+                  "orders.rewardAppliedNotice",
+                  { code: String(rw.code) },
+                  "Applied " + String(rw.code) + " to your cart."
+                );
+                if (typeof window.YLCart.open === "function") window.YLCart.open();
+              }
+            }
+          });
+          rwActions.appendChild(rwApplyBtn);
+          rwRow.appendChild(rwActions);
+          rewardsWrap.appendChild(rwRow);
+        })(activeRewards[ri]);
+      }
+      box.appendChild(rewardsWrap);
     }
 
     return box;

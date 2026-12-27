@@ -760,6 +760,12 @@
   color: var(--paper);
 }
 
+.orders-referral-rewards {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hide);
+}
+
 .orders-list {
   display: flex;
   flex-direction: column;

@@ -72,6 +72,7 @@ import {
   releasePromoRedemption
 } from "../state/promo-redemptions.js";
 import { markRewardStatus } from "../state/loyalty.js";
+import { markReferralRewardRedeemed } from "../state/referrals.js";
 import {
   creditLoyaltyForOrder,
   retentionConfig,
@@ -1553,6 +1554,14 @@ async function settleRedemption(session, env) {
     } catch (err) {
       console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
     }
+    try {
+      await markReferralRewardRedeemed(env.STATE_DB, metadata.promo_id);
+    } catch (err) {
+      console.warn(
+        "stripe-webhook: referral_attributions mark redeemed failed:",
+        err && err.message
+      );
+    }
   } else if (
     env &&
     env.STATE_DB &&
@@ -1599,6 +1608,14 @@ async function settleRedemption(session, env) {
         await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
       } catch (err) {
         console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      }
+      try {
+        await markReferralRewardRedeemed(env.STATE_DB, promoId);
+      } catch (err) {
+        console.warn(
+          "stripe-webhook: referral_attributions mark redeemed failed:",
+          err && err.message
+        );
       }
     }
   }

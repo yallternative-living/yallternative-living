@@ -85,8 +85,11 @@
  * v20 (2026-12-26) added `loyalty_rewards` -- self-serve Alt-Points reward
  * vault storing minted Stripe promotion codes and statuses (`active`,
  * `redeemed`, `revoked`).
+ * v21 (2026-12-26) added `reward_expires_at`, `'redeemed'` status, and
+ * `referral_attributions_reward_promo` index to `referral_attributions` so
+ * active and spent referral rewards remain distinguishable on-site.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -386,13 +389,15 @@ export const SCHEMA_STATEMENTS = [
   reward_promo_id         TEXT,
   reward_code             TEXT,
   reward_email_id         TEXT,
-  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status)`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status)`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status)`,
+  `CREATE INDEX IF NOT EXISTS referral_attributions_reward_promo ON referral_attributions (reward_promo_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked'`,
   // v20: self-serve Alt-Points reward vault (see workers/schema.sql and workers/state/loyalty.js)
   `CREATE TABLE IF NOT EXISTS loyalty_rewards (
@@ -544,6 +549,59 @@ export async function applyMigrations(db, now = Date.now()) {
       .run();
     await db.prepare("DROP TABLE gift_card_deliveries").run();
     await db.prepare("ALTER TABLE gift_card_deliveries_v18 RENAME TO gift_card_deliveries").run();
+  }
+
+  // v21 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v21 referral_attributions table lacking 'redeemed' or reward_expires_at.
+  const refTableRow = await db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'referral_attributions'"
+    )
+    .first();
+  if (
+    refTableRow &&
+    typeof refTableRow.sql === "string" &&
+    (!refTableRow.sql.includes("'redeemed'") || !refTableRow.sql.includes("reward_expires_at"))
+  ) {
+    const refCols = await db.prepare("PRAGMA table_info(referral_attributions)").all();
+    const hasExpiresCol = ((refCols && refCols.results) || []).some(
+      (c) => c && c.name === "reward_expires_at"
+    );
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS referral_attributions_v21 (
+  referred_session_id     TEXT PRIMARY KEY,
+  referrer_canonical      TEXT NOT NULL,
+  referrer_email_hash     TEXT NOT NULL,
+  referred_canonical_hash TEXT NOT NULL,
+  friend_code             TEXT NOT NULL,
+  friend_promo_id         TEXT NOT NULL,
+  reward_promo_id         TEXT,
+  reward_code             TEXT,
+  reward_email_id         TEXT,
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
+  created_at              INTEGER NOT NULL,
+  updated_at              INTEGER NOT NULL
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO referral_attributions_v21
+           (referred_session_id, referrer_canonical, referrer_email_hash,
+            referred_canonical_hash, friend_code, friend_promo_id,
+            reward_promo_id, reward_code, reward_email_id, reward_expires_at,
+            status, created_at, updated_at)
+         SELECT referred_session_id, referrer_canonical, referrer_email_hash,
+                referred_canonical_hash, friend_code, friend_promo_id,
+                reward_promo_id, reward_code, reward_email_id, ${hasExpiresCol ? "reward_expires_at" : "NULL"},
+                status, created_at, updated_at
+           FROM referral_attributions`
+      )
+      .run();
+    await db.prepare("DROP TABLE referral_attributions").run();
+    await db.prepare("ALTER TABLE referral_attributions_v21 RENAME TO referral_attributions").run();
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {
