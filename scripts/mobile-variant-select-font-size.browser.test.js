@@ -247,6 +247,14 @@ async function run() {
         );
 
         // Custom box builder variant pills
+        await page.evaluate(() => {
+          const section = document.getElementById("custom-box-section");
+          if (section) section.scrollIntoView({ behavior: "instant" });
+        });
+        await page.waitForSelector(
+          '#custom-box-section .custom-box-options input[type="checkbox"]',
+          { timeout: 10000 }
+        );
         const customBoxActivated = await page.evaluate(() => {
           const section = document.getElementById("custom-box-section");
           if (!section || section.hidden) return false;

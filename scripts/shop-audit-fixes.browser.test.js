@@ -176,6 +176,13 @@ async function run() {
         height: vp.height,
         deviceScaleFactor: 1
       });
+      await page.evaluate(() => {
+        const sec = document.getElementById("custom-box-section");
+        if (sec) sec.scrollIntoView({ behavior: "instant" });
+      });
+      await page.waitForSelector('#customBoxCard input[name="custom_box_items"]', {
+        timeout: 10000
+      });
       const ids = ["shimmer-oil", "shea-butter", "miracle-balm"];
       const present = await page.evaluate((want) => {
         const card = document.getElementById("customBoxCard");
@@ -388,6 +395,13 @@ async function run() {
         { width: 1280, height: 800, deviceScaleFactor: 1 },
         scent ? "?scent=" + encodeURIComponent(scent) : ""
       );
+      if (!scent) {
+        await page.evaluate(() => {
+          const sec = document.getElementById("gift-sets");
+          if (sec) sec.scrollIntoView({ behavior: "instant" });
+        });
+        await page.waitForSelector("#bundlesList .bundle-card", { timeout: 10000 });
+      }
       const got = await page.evaluate(() => {
         const sel = document.getElementById("scentSelect");
         const section = document.querySelector(".bundles-section");

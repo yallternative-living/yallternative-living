@@ -456,7 +456,10 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       console.log("\n[Flow 5] Custom box builder");
       await page.evaluate(() => {
         const sec = document.querySelector("#custom-box-section");
-        if (sec) sec.scrollIntoView({ block: "start" });
+        if (sec) sec.scrollIntoView({ behavior: "instant", block: "start" });
+      });
+      await page.waitForSelector('#custom-box-section .custom-box-options input[type="checkbox"]', {
+        timeout: 10000
       });
       await sleep(300);
 
