@@ -30,18 +30,11 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const PORT = 0;
 const SETTLE_TIMEOUT_MS = 12000;
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(ROOT), PORT);
-}
 
 let passed = 0;
 let failed = 0;
@@ -96,7 +89,7 @@ function trackLocaleRequests(page) {
 }
 
 async function main() {
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT, port: PORT });
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
   console.log(`\n=== Lazy per-locale dictionaries (${base}) ===\n`);

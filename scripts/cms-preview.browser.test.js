@@ -20,7 +20,7 @@
 const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const PORT = 8105;
@@ -133,7 +133,9 @@ function startServer() {
     return Promise.reject(new Error("_headers has no Content-Security-Policy for /admin/*"));
   }
   const adminCsp = match[1].trim();
-  server = createStaticServer(ROOT_DIR, {
+  return startStaticServer({
+    root: ROOT_DIR,
+    port: PORT,
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {},
     onRequest(req, res, ctx) {
@@ -299,8 +301,10 @@ function startServer() {
       }
       return false;
     }
+  }).then((s) => {
+    server = s;
+    return s;
   });
-  return listenLoopback(server, PORT);
 }
 
 async function run() {

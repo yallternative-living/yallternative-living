@@ -19,7 +19,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer: createSiteServer, listenLoopback } = require("../serve.js");
+const { startStaticServer } = require("../serve.js");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -147,7 +147,7 @@ function createStaticServer(port, root) {
   // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
   // lived in the scripts served /../../etc/passwd, /.git and node_modules and
   // had no symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(root || ROOT), port, { fallbackToEphemeral: true });
+  return startStaticServer({ root: root || ROOT, port, fallbackToEphemeral: true });
 }
 
 /**
