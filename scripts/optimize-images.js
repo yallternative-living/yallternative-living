@@ -281,7 +281,7 @@ function findStrayFilesInImgDir(dirEntries, manifest) {
     }
     if (/\.webp$/i.test(f) && !shouldSkip(f)) {
       const key = "assets/img/" + f;
-      if (!registeredSources.has(f) || !Object.prototype.hasOwnProperty.call(manifestObj, key)) {
+      if (!registeredSources.has(f) || !Object.hasOwn(manifestObj, key)) {
         stray.push({
           file: f,
           reason:
@@ -746,9 +746,9 @@ async function run(opts) {
         webpSizes = entry.variants.webp.map(function (v) {
           return getSize(path.join(rootDir, v.file));
         });
-        avifSmallestTotal += Math.min.apply(null, avifSizes);
+        avifSmallestTotal += Math.min(...avifSizes);
         avifFullTotal += avifSizes[avifSizes.length - 1];
-        webpSmallestTotal += Math.min.apply(null, webpSizes);
+        webpSmallestTotal += Math.min(...webpSizes);
         continue;
       }
     }
@@ -771,9 +771,9 @@ async function run(opts) {
     webpSizes = entry.variants.webp.map(function (v) {
       return fs.statSync(path.join(rootDir, v.file)).size;
     });
-    avifSmallestTotal += Math.min.apply(null, avifSizes);
+    avifSmallestTotal += Math.min(...avifSizes);
     avifFullTotal += avifSizes[avifSizes.length - 1];
-    webpSmallestTotal += Math.min.apply(null, webpSizes);
+    webpSmallestTotal += Math.min(...webpSizes);
 
     console.log(
       filename +

@@ -15,7 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 // Required unguarded on purpose. This used to sit in a try/catch that set
 // `playwright = null`, and Dimension 6 then logged "skipping" and passed --
 // so the three-engine gate quietly reported green on any machine where the
@@ -25,55 +25,10 @@ const playwright = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// Setup mock DOM environment before importing main.js
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    insertBefore: (newNode) => {
-      children.unshift(newNode);
-      return newNode;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-  return el;
-}
+// Setup mock DOM environment before importing main.js
+const mockLocalStorage = createMockStorage();
 
 const mockDocument = {
   documentElement: createMockElement("html"),
@@ -172,22 +127,6 @@ function journalFixture(reqPath) {
   return null;
 }
 
-function createStaticServer(port) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    onRequest(req, res, ctx) {
-      const fixture = journalFixture(ctx.pathname === "/" ? "/index.html" : ctx.pathname);
-      if (fixture === null) return false;
-      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
-      res.end(fixture);
-      return true;
-    }
-  });
-  return listenLoopback(server, port);
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function runAdversarialStressSuite() {
@@ -199,7 +138,17 @@ async function runAdversarialStressSuite() {
   let browser;
 
   try {
-    server = await createStaticServer(0);
+    server = await startStaticServer({
+      root: ROOT,
+      port: 0,
+      onRequest(req, res, ctx) {
+        const fixture = journalFixture(ctx.pathname === "/" ? "/index.html" : ctx.pathname);
+        if (fixture === null) return false;
+        res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
+        res.end(fixture);
+        return true;
+      }
+    });
     const PORT = server.address().port;
     browser = await puppeteer.launch({
       headless: true,

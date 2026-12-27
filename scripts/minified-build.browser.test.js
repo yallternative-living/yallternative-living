@@ -33,7 +33,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { spawnSync } = require("child_process");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const { MARKER } = require("./minify-assets.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -92,17 +92,6 @@ function fingerprint(root, rels) {
   const h = crypto.createHash("sha256");
   for (const rel of rels) h.update(rel).update(fs.readFileSync(path.join(root, rel)));
   return h.digest("hex");
-}
-
-/* ---------- static server over the minified copy ---------- */
-
-function createServer(root) {
-  /* serve.js's server over the scratch copy (red team, 2026-10-09: the
-     copy of path.join(root, req.url) that lived here had no symlink or
-     Host check). A missing file is a real 404, not 404.html-with-200: a
-     minified page that asks for a file that no longer exists must show
-     up as a failed request below. */
-  return listenLoopback(createSiteServer(root), 0);
 }
 
 function fetchText(url) {
@@ -227,7 +216,7 @@ function readNav(page) {
     );
 
     /* ---------------- 2. serve it and drive the shopper paths ---------------- */
-    server = await createServer(scratch);
+    server = await startStaticServer({ root: scratch });
     const base = `http://127.0.0.1:${server.address().port}`;
     const served = await fetchText(`${base}/assets/js/main.js?v=2.0`);
     check(

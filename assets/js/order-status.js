@@ -13,9 +13,14 @@
   "use strict";
 
   function makeOrderStatus(shared) {
-    var { byId, attrEsc, safeLinkUrl, formatMoney, setTpl, siteFlagEnabled } = shared;
+    var { byId, attrEsc, safeLinkUrl, setTpl, siteFlagEnabled } = shared;
     var isFn = (v) => typeof v === "function";
     var trim = (v) => String(v == null ? "" : v).trim();
+    var getFulfillment = () =>
+      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./order-fulfillment.js")
+        : null);
 
     function maskEmail(email) {
       var parts = String(email).split("@");
@@ -115,13 +120,19 @@
       }
       /* orders.html says "Delivered" for this status; this page said "Shipped"
          for the same order. */
-      if (fulfilment === "delivered") return "Delivered";
+      if (fulfilment === "delivered") return delivery === "workshop" ? "Attended" : "Delivered";
       if (fulfilment === "shipped" || fulfilment === "fulfilled") {
-        return delivery === "pickup" ? "Picked up" : delivery === "digital" ? "Sent" : "Shipped";
+        return (
+          { pickup: "Picked up", workshop: "Attended", digital: "Sent" }[delivery] || "Shipped"
+        );
       }
-      if (delivery === "pickup") return "Paid, market pick-up";
-      if (delivery === "digital") return "Paid, delivered by email";
-      return "Paid, being packed";
+      return (
+        {
+          pickup: "Paid, market pick-up",
+          workshop: "Seat reserved",
+          digital: "Paid, delivered by email"
+        }[delivery] || "Paid, being packed"
+      );
     }
 
     /**
@@ -146,6 +157,8 @@
         next =
           (market ? "Pick-up at " + market + ". " : "") +
           "We'll have it packed and waiting at our table, no shipping needed.";
+      } else if (words === "Seat reserved") {
+        next = "Your workshop seat is reserved. Venue details and directions are below.";
       } else if (words === "Paid, delivered by email") {
         next =
           "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
@@ -161,44 +174,22 @@
       return next;
     }
 
-    /** Cents + ISO currency -> "$42" / "$42.50" for USD (formatMoney, like every other
-        price on the site); Intl for other currencies, with a plain fallback when Intl
-        has no data for the code. */
-    function formatOrderAmount(cents, currency) {
-      var value = Number(cents);
-      if (!isFinite(value)) return "";
-      var code = String(currency || "usd").toUpperCase();
-      if (code === "USD") return formatMoney(value / 100);
-      try {
-        return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(
-          value / 100
-        );
-      } catch (e) {
-        void e;
-        return code + " " + (value / 100).toFixed(2);
-      }
-    }
+    var formatOrderAmount = (cents, currency) => {
+      var mod = getFulfillment();
+      return mod && isFn(mod.formatOrderAmount) ? mod.formatOrderAmount(cents, currency) : "";
+    };
 
-    /** Stripe sends `created` as Unix seconds. Rendered in the visitor's zone. */
-    function formatOrderPlacedAt(placedAt) {
-      var seconds = Number(placedAt);
-      if (!isFinite(seconds) || seconds <= 0) return "";
-      var date = new Date(seconds * 1000);
-      if (isNaN(date.getTime())) return "";
+    var formatOrderPlacedAt = (placedAt) => {
+      var mod = getFulfillment();
+      if (!mod || !isFn(mod.formatOrderPlacedAt)) return "";
+      var locale;
       try {
-        return date.toLocaleDateString(
-          localStorage.getItem("yl-lang") === "es" ? "es" : undefined,
-          {
-            year: "numeric",
-            month: "long",
-            day: "numeric"
-          }
-        );
+        locale = localStorage.getItem("yl-lang") === "es" ? "es" : undefined;
       } catch (e) {
         void e;
-        return date.toISOString().slice(0, 10);
       }
-    }
+      return mod.formatOrderPlacedAt(placedAt, locale);
+    };
 
     /**
      * Writes the Worker's answer into `container`.
@@ -239,13 +230,8 @@
       var fulfillmentMod =
         (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
         (typeof require === "function" ? require("./order-fulfillment.js") : null);
-      if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
-        card.appendChild(
-          fulfillmentMod.renderFulfillment(doc, order, {
-            safeLinkUrl: safeLinkUrl,
-            setTpl: setTpl
-          })
-        );
+      if (isFn(fulfillmentMod?.renderFulfillment)) {
+        card.appendChild(fulfillmentMod.renderFulfillment(doc, order, { safeLinkUrl, setTpl }));
       }
 
       var placed = formatOrderPlacedAt(order?.placedAt);
@@ -291,6 +277,7 @@
 
       var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
       if (order?.claimToken) ordersApi?.setClaimToken?.(order.claimToken);
+      ordersApi?.renderWorkshopCard?.(card, order, safeLinkUrl);
 
       var badgesWrap = el("div", "orders-claim-badges");
       badgesWrap.hidden = true;
@@ -358,28 +345,20 @@
     function orderStatusLookupRequest(sessionId, email, fetchImpl) {
       var doFetch =
         fetchImpl ||
-        (typeof window !== "undefined" && typeof window.fetch === "function"
-          ? function () {
-              return window.fetch.apply(window, arguments);
-            }
-          : null);
+        (typeof window !== "undefined" && isFn(window.fetch) ? (...a) => window.fetch(...a) : null);
       if (!doFetch) return Promise.reject(new Error("fetch unavailable"));
       /* POSTed, never GETed: a reference in the query string is kept in
          history, sent on in Referer and logged by every proxy in the path. */
       return doFetch(ORDER_STATUS_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ sessionId: sessionId, email: email })
-      }).then(function (res) {
+        body: JSON.stringify({ sessionId, email })
+      }).then((res) => {
         var status = res && typeof res.status === "number" ? res.status : 0;
-        if (!res || typeof res.json !== "function") return { status: status, data: null };
+        if (!res || !isFn(res.json)) return { status, data: null };
         return res.json().then(
-          function (data) {
-            return { status: status, data: data };
-          },
-          function () {
-            return { status: status, data: null };
-          }
+          (data) => ({ status, data }),
+          () => ({ status, data: null })
         );
       });
     }
@@ -648,14 +627,14 @@
            put the shopper's email in the URL (verify-D M-1). */
         var pageSubmitBtn = byId("orderLookupSubmitBtn");
         if (pageSubmitBtn) pageSubmitBtn.disabled = false;
-        form.addEventListener("submit", function (e) {
+        form.addEventListener("submit", (e) => {
           e.preventDefault();
           runOrderStatusLookup({
             referenceInput: input,
-            emailInput: emailInput,
+            emailInput,
             errorEl: errorDiv,
             resultContainer: timelineContainer,
-            resultSection: resultSection,
+            resultSection,
             submitBtn: pageSubmitBtn,
             submitLabel: "Look up this order"
           });
@@ -668,21 +647,18 @@
          field and looked up on load, which put a customer's address on screen
          (and into any screenshot or shared link) without them typing it. */
       try {
-        if (typeof window !== "undefined" && window.location && window.location.search) {
-          var sessionParam = new URLSearchParams(window.location.search).get("session_id");
-          if (sessionParam && input && /^(cs|pi)_[a-zA-Z0-9_]+$/.test(sessionParam)) {
-            input.value = sessionParam;
-            var receiptDetails = byId("ordersReceiptLookup");
-            if (receiptDetails) {
-              receiptDetails.open = true;
-              if (typeof receiptDetails.setAttribute === "function") {
-                receiptDetails.setAttribute("open", "");
-              }
-            }
+        var search = typeof window !== "undefined" ? window.location?.search : "";
+        var sessionParam = search ? new URLSearchParams(search).get("session_id") : "";
+        if (sessionParam && input && /^(cs|pi)_[a-zA-Z0-9_]+$/.test(sessionParam)) {
+          input.value = sessionParam;
+          var receiptDetails = byId("ordersReceiptLookup");
+          if (receiptDetails) {
+            receiptDetails.open = true;
+            receiptDetails.setAttribute?.("open", "");
           }
         }
-      } catch (e) {
-        void e;
+      } catch {
+        /* ignore */
       }
     }
 

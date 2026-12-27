@@ -100,7 +100,7 @@ function loadServiceWorker(options) {
       headers: {
         get(name) {
           const key = String(name || "").toLowerCase();
-          return Object.prototype.hasOwnProperty.call(headerMap, key) ? headerMap[key] : null;
+          return Object.hasOwn(headerMap, key) ? headerMap[key] : null;
         }
       },
       clone() {
@@ -266,7 +266,7 @@ function makeFetchEvent(sw, url, opts) {
         mode: opts.mode || "no-cors",
         headers: { get: (n) => (n === "accept" ? opts.accept || null : null) }
       },
-      preloadResponse: Object.prototype.hasOwnProperty.call(opts, "preloadResponse")
+      preloadResponse: Object.hasOwn(opts, "preloadResponse")
         ? Promise.resolve(opts.preloadResponse)
         : Promise.resolve(undefined),
       respondWith(p) {

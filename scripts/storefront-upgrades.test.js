@@ -41,149 +41,27 @@ async function checkAsync(label, fn) {
 }
 
 /* ---------------- Mock DOM + Storage harness ---------------- */
-function makeStorage() {
-  const map = new Map();
-  return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    clear: () => map.clear()
-  };
-}
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const listeners = {};
-  const classSet = new Set();
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    dataset: {},
-    style: {},
+const UPGRADES_MOCK_OPTS = {
+  dialogMethods: true,
+  autoCreateQuerySelector: {
+    matchChildren: true,
+    cacheKey: "_autoQs",
+    querySelectorAllFromQsa: true
+  },
+  overrides: {
     value: "",
     checked: false,
-    disabled: false,
-    hidden: false,
-    parentNode: null,
-    id: "",
-    textContent: "",
-    _innerHTML: "",
-    get innerHTML() {
-      return this._innerHTML;
-    },
-    set innerHTML(val) {
-      this._innerHTML = String(val);
-    },
-    classList: {
-      add: (...names) => names.forEach((n) => classSet.add(n)),
-      remove: (...names) => names.forEach((n) => classSet.delete(n)),
-      contains: (n) => classSet.has(n),
-      toggle: (n, force) => {
-        if (force === undefined) {
-          if (classSet.has(n)) classSet.delete(n);
-          else classSet.add(n);
-        } else if (force) {
-          classSet.add(n);
-        } else {
-          classSet.delete(n);
-        }
-      }
-    },
-    get className() {
-      return Array.from(classSet).join(" ");
-    },
-    set className(val) {
-      classSet.clear();
-      String(val || "")
-        .split(/\s+/)
-        .filter(Boolean)
-        .forEach((n) => classSet.add(n));
-    },
-    setAttribute: (name, val) => {
-      attrs.set(name, String(val));
-      if (name === "id") el.id = String(val);
-      if (name === "hidden") el.hidden = true;
-    },
-    getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
-    removeAttribute: (name) => {
-      attrs.delete(name);
-      if (name === "hidden") el.hidden = false;
-    },
-    hasAttribute: (name) => attrs.has(name),
-    addEventListener: (type, fn) => {
-      if (!listeners[type]) listeners[type] = [];
-      listeners[type].push(fn);
-    },
-    removeEventListener: (type, fn) => {
-      if (listeners[type]) listeners[type] = listeners[type].filter((f) => f !== fn);
-    },
-    dispatchEvent: (evt) => {
-      const fns = (listeners[evt.type] || []).slice();
-      fns.forEach((fn) => fn(evt));
-    },
-    appendChild: (child) => {
-      child.parentNode = el;
-      children.push(child);
-      return child;
-    },
-    insertBefore: (node, ref) => {
-      node.parentNode = el;
-      const idx = children.indexOf(ref);
-      if (idx === -1) children.unshift(node);
-      else children.splice(idx, 0, node);
-      return node;
-    },
-    removeChild: (child) => {
-      const idx = children.indexOf(child);
-      if (idx !== -1) children.splice(idx, 1);
-      child.parentNode = null;
-      return child;
-    },
-    get children() {
-      return children;
-    },
-    get firstChild() {
-      return children[0] || null;
-    },
-    querySelector: function (sel) {
-      if (!this._qs) this._qs = {};
-      if (Object.prototype.hasOwnProperty.call(this._qs, sel)) return this._qs[sel];
-      for (const c of children) {
-        if (sel.startsWith("#") && c.id === sel.slice(1)) return c;
-        if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) return c;
-      }
-      if (!this._autoQs) this._autoQs = {};
-      if (!this._autoQs[sel]) {
-        const autoEl = createMockElement("div");
-        if (sel.startsWith("#")) autoEl.id = sel.slice(1);
-        this._autoQs[sel] = autoEl;
-      }
-      return this._autoQs[sel];
-    },
-    querySelectorAll: function (sel) {
-      if (this._qsa && this._qsa[sel]) return this._qsa[sel];
-      return [];
-    },
-    closest: () => null,
-    focus: () => {},
-    showModal: function () {
-      this.setAttribute("open", "");
-      this.open = true;
-    },
-    close: function () {
-      this.removeAttribute("open");
-      this.open = false;
-      this.dispatchEvent({ type: "close" });
-    }
-  };
-  return el;
-}
+    disabled: false
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, UPGRADES_MOCK_OPTS);
 
-const mockLocalStorage = makeStorage();
-const mockSessionStorage = makeStorage();
-const headEl = createMockElement("head");
-const bodyEl = createMockElement("body");
+const mockLocalStorage = createMockStorage();
+const mockSessionStorage = createMockStorage();
+const headEl = createEl("head");
+const bodyEl = createEl("body");
 const docListeners = {};
 const winListeners = {};
 let customQueryMap = {};
@@ -191,12 +69,12 @@ let customQueryAllMap = {};
 let customByIdMap = {};
 
 const mockDocument = {
-  documentElement: createMockElement("html"),
+  documentElement: createEl("html"),
   head: headEl,
   body: bodyEl,
   readyState: "complete",
   visibilityState: "visible",
-  createElement: (tag) => createMockElement(tag),
+  createElement: (tag) => createEl(tag),
   getElementById: (id) => customByIdMap[id] || null,
   querySelector: (sel) => {
     if (customQueryMap[sel]) return customQueryMap[sel];
@@ -266,8 +144,8 @@ const productsJson = JSON.parse(
 const contentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
-mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
-mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
+mockWindow.YL_PRODUCTS = structuredClone(productsJson);
+mockWindow.YL_CONTENT = structuredClone(contentJson);
 require(path.join(ROOT, "scripts/fixtures/catalog/search-data.js"));
 
 const telemetry = require(path.join(ROOT, "assets/js/telemetry.js"));
@@ -549,7 +427,7 @@ async function run() {
           },
           createElement: (t) => {
             scriptsInert.push(t);
-            return createMockElement(t);
+            return createEl(t);
           }
         }
       });
@@ -560,11 +438,11 @@ async function run() {
       const createdScripts = [];
       let focusHandler = null;
       const renderedWidgets = [];
-      const formEl = createMockElement("form");
+      const formEl = createEl("form");
       formEl.className = "contact-form";
-      const inputEl = createMockElement("input");
+      const inputEl = createEl("input");
       inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
-      const localHead = createMockElement("head");
+      const localHead = createEl("head");
       const tsWin = {
         YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_test_key" } },
         turnstile: null
@@ -576,7 +454,7 @@ async function run() {
         },
         querySelector: () => null,
         createElement: (tag) => {
-          const el = createMockElement(tag);
+          const el = createEl(tag);
           if (tag === "script") createdScripts.push(el);
           return el;
         }
@@ -1005,7 +883,7 @@ async function run() {
 
       // Unreachable mosquitos alias removed; medical term safety STILL holds for 'eczema' and 'mosquitos'
       assert(
-        !Object.prototype.hasOwnProperty.call(mainJs.SPANISH_SEARCH_ALIASES, "mosquitos"),
+        !Object.hasOwn(mainJs.SPANISH_SEARCH_ALIASES, "mosquitos"),
         "'mosquitos' removed from SPANISH_SEARCH_ALIASES"
       );
       assert.deepStrictEqual(mainJs.searchGlobal("eczema").products, [], "'eczema' still blocked");
@@ -1097,18 +975,18 @@ async function run() {
   check(
     "PDP ?variant= matching selects case-insensitive non-disabled option and updates DOM",
     () => {
-      const r0 = createMockElement("input");
+      const r0 = createEl("input");
       r0.type = "radio";
       r0.value = "2 oz";
       r0.setAttribute("data-delta", "0");
       r0.checked = true;
 
-      const r1 = createMockElement("input");
+      const r1 = createEl("input");
       r1.type = "radio";
       r1.value = "1 oz";
       r1.setAttribute("data-delta", "-6");
 
-      const rSold = createMockElement("input");
+      const rSold = createEl("input");
       rSold.type = "radio";
       rSold.value = "4 oz";
       rSold.disabled = true;
@@ -1120,15 +998,15 @@ async function run() {
         "skips disabled option"
       );
 
-      const groupEl = createMockElement("fieldset");
+      const groupEl = createEl("fieldset");
       groupEl.setAttribute("data-base-price", "20.00");
       groupEl._qsa = { 'input[type="radio"]': [r0, r1, rSold] };
-      const priceValEl = createMockElement("span");
+      const priceValEl = createEl("span");
       priceValEl.textContent = "20";
-      const priceEl = createMockElement("span");
+      const priceEl = createEl("span");
       priceEl._qs = { ".pdp-price-value": priceValEl };
-      const addBtn = createMockElement("button");
-      const buyNowBtn = createMockElement("button");
+      const addBtn = createEl("button");
+      const buyNowBtn = createEl("button");
 
       const prevSearch = mockWindow.location.search;
       mockWindow.location.search = "?variant=1+oz";
@@ -1286,9 +1164,9 @@ async function run() {
       assert.strictEqual(mainJs.sanitizeOrderRef("<script>alert(1)</script>"), "");
       assert.strictEqual(mainJs.sanitizeOrderRef("ab"), "");
 
-      const msgArea = createMockElement("textarea");
+      const msgArea = createEl("textarea");
       msgArea.value = "";
-      const form = createMockElement("form");
+      const form = createEl("form");
       form._qs = {
         'input[name="order"], input[name="order_ref"], #order': null,
         'textarea[name="message"], #message': msgArea
@@ -1530,14 +1408,14 @@ async function run() {
         };
       };
 
-      const mountEl = createMockElement("div");
+      const mountEl = createEl("div");
       mountEl.id = "pdpExpressCheckout";
-      const fallbackEl = createMockElement("div");
+      const fallbackEl = createEl("div");
       fallbackEl.className = "pdp-express";
-      const wrap = createMockElement("div");
+      const wrap = createEl("div");
       wrap.appendChild(mountEl);
       wrap.appendChild(fallbackEl);
-      const buyBtn = createMockElement("button");
+      const buyBtn = createEl("button");
       buyBtn.id = "pdpBuyNow";
       buyBtn.dataset = {
         itemId: "sleep-salve",
