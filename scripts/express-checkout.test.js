@@ -4357,6 +4357,308 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "PDP Express Checkout onPromoConfirmation moves focus to msgEl before removing confirmBtn (with and without YL_A11y) and showPdpConfirm recovers lost focus",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const origPromoBanner = global.YL_PROMO_BANNER;
+      const origA11y = global.YL_A11y;
+      try {
+        // Part A: express-checkout.js onConfirm transfers focus before removing confirmBtn
+        for (const withA11y of [true, false]) {
+          const events = [];
+          const listeners = {};
+          const mockStripe = () => ({
+            elements: () => ({
+              update: () => {},
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {
+                  if (listeners.ready) listeners.ready({ availablePaymentMethods: { link: true } });
+                },
+                unmount: () => {},
+                destroy: () => {}
+              })
+            }),
+            confirmPayment: async () => ({})
+          });
+
+          let capturedShowOpts = null;
+          const mockPromoBanner = {
+            showPdpConfirm: (_btn, _promoRes, opts) => {
+              capturedShowOpts = opts;
+            }
+          };
+
+          const a11yCalls = [];
+          const mockA11y = withA11y
+            ? {
+                focusFallback: (candidates, opts) => {
+                  a11yCalls.push({ candidates, opts });
+                  const target = candidates[0];
+                  if (target) {
+                    if (typeof target.setAttribute === "function") {
+                      target.setAttribute("tabindex", "-1");
+                    }
+                    target.focus();
+                    return true;
+                  }
+                  return false;
+                }
+              }
+            : undefined;
+
+          global.window = {
+            Stripe: mockStripe,
+            location: { origin: SITE },
+            YL_PROMO_BANNER: mockPromoBanner,
+            ...(withA11y ? { YL_A11y: mockA11y } : {})
+          };
+          global.YL_PROMO_BANNER = mockPromoBanner;
+          global.YL_A11y = mockA11y;
+          global.fetch = async () => new Response("{}", { status: 200 });
+
+          const mountEl = {
+            hidden: true,
+            dataset: {},
+            innerHTML: "",
+            style: {},
+            setAttribute: () => {},
+            removeAttribute: () => {},
+            querySelector: () => null
+          };
+          const buyNowBtn = {
+            disabled: false,
+            hidden: false,
+            dataset: {
+              itemId: "frankincense-salve",
+              itemPrice: "20.00",
+              itemQuantity: "1"
+            },
+            getAttribute: () => null,
+            focus: () => {
+              events.push("focus:buyNowBtn");
+            }
+          };
+          global.document = {
+            documentElement: { getAttribute: () => "dark" },
+            querySelector: () => null,
+            getElementById: (id) =>
+              id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyNowBtn : null
+          };
+
+          delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+          const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+          await freshClient.syncPdp({
+            pk: "pk_test_promo_focus",
+            mountEl,
+            buyNowBtn,
+            fallbackEl: { hidden: true },
+            readBuyNowItem: () => ({ id: "frankincense-salve", variantLabel: "", qty: 1 }),
+            computeNetAmountCents: (_it, sub, ship) => sub + ship,
+            getPromoKey: () => "EXPIRED10",
+            buildBuyNowPayload: (it) => ({ items: [{ id: it.id, qty: it.qty }] }),
+            resolvePdpPromo: async () => ({
+              discountCode: null,
+              notice: "That code has expired.",
+              requiresConfirmation: true
+            })
+          });
+
+          listeners.confirm({
+            paymentFailed: () => {},
+            shippingAddress: {
+              name: "Alex",
+              address: { country: "US", state: "SC", postal_code: "29356" }
+            },
+            billingDetails: { email: "buyer@example.com" }
+          });
+          await new Promise((r) => setTimeout(r, 20));
+
+          assert.ok(capturedShowOpts, `showPdpConfirm called (withA11y=${withA11y})`);
+          assert.strictEqual(capturedShowOpts.keepAfterConfirm, true);
+
+          const msgAttrs = {};
+          const msgEl = {
+            textContent: "That code has expired.",
+            setAttribute: (k, v) => {
+              msgAttrs[k] = v;
+              events.push(`attr:${k}=${v}`);
+            },
+            focus: () => {
+              events.push("focus:msgEl");
+            }
+          };
+          const wrap = {
+            focus: () => {
+              events.push("focus:wrap");
+            }
+          };
+          const confirmBtn = {
+            parentNode: {
+              removeChild: (child) => {
+                assert.strictEqual(child, confirmBtn);
+                confirmBtn.parentNode = null;
+                events.push("remove:confirmBtn");
+              }
+            }
+          };
+
+          capturedShowOpts.onConfirm(wrap, msgEl, confirmBtn);
+
+          assert.strictEqual(
+            msgAttrs.tabindex,
+            "-1",
+            `msgEl receives tabindex="-1" (withA11y=${withA11y})`
+          );
+          assert.ok(
+            msgEl.textContent.includes("Full price confirmed"),
+            `msgEl text updated (withA11y=${withA11y})`
+          );
+          assert.strictEqual(
+            confirmBtn.parentNode,
+            null,
+            `confirmBtn removed (withA11y=${withA11y})`
+          );
+          const focusIdx = events.indexOf("focus:msgEl");
+          const removeIdx = events.indexOf("remove:confirmBtn");
+          assert.ok(
+            focusIdx !== -1 && removeIdx !== -1 && focusIdx < removeIdx,
+            `msgEl focused before confirmBtn removed (withA11y=${withA11y}), events=${JSON.stringify(events)}`
+          );
+          if (withA11y) {
+            assert.strictEqual(a11yCalls.length, 1, "calls YL_A11y.focusFallback once");
+            assert.strictEqual(a11yCalls[0].opts.allowProgrammatic, true);
+          }
+        }
+
+        // Part B: promo-banner.js showPdpConfirm recovers focus when keepAfterConfirm onConfirm drops it
+        const bodyEl = { tagName: "BODY" };
+        const docEl = { tagName: "HTML" };
+        const makeEl = (tag) => {
+          const el = {
+            tagName: tag.toUpperCase(),
+            nodeType: 1,
+            className: "",
+            textContent: "",
+            children: [],
+            attrs: {},
+            listeners: {},
+            parentNode: null,
+            isConnected: true,
+            setAttribute(k, v) {
+              this.attrs[k] = String(v);
+            },
+            getAttribute(k) {
+              return this.attrs[k] || null;
+            },
+            hasAttribute(k) {
+              return Object.hasOwn(this.attrs, k);
+            },
+            appendChild(child) {
+              child.parentNode = this;
+              child.isConnected = true;
+              this.children.push(child);
+              return child;
+            },
+            removeChild(child) {
+              const idx = this.children.indexOf(child);
+              if (idx >= 0) this.children.splice(idx, 1);
+              child.parentNode = null;
+              child.isConnected = false;
+              if (global.document.activeElement === child) {
+                global.document.activeElement = bodyEl;
+              }
+              return child;
+            },
+            addEventListener(ev, fn) {
+              this.listeners[ev] = fn;
+            },
+            focus() {
+              global.document.activeElement = this;
+            },
+            querySelector() {
+              return null;
+            },
+            contains(other) {
+              let cur = other;
+              while (cur) {
+                if (cur === this) return true;
+                cur = cur.parentNode;
+              }
+              return false;
+            }
+          };
+          return el;
+        };
+
+        global.document = {
+          body: bodyEl,
+          documentElement: docEl,
+          activeElement: bodyEl,
+          createElement: makeEl,
+          getElementById: () => null,
+          querySelector: () => null
+        };
+        delete require.cache[
+          require.resolve(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"))
+        ];
+        const realA11y = require(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"));
+        global.window = { YL_A11y: realA11y };
+        global.YL_A11y = realA11y;
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/promo-banner.js"))];
+        const promoBanner = require(path.join(ROOT, "assets/js/promo-banner.js"));
+
+        const parentEl = makeEl("div");
+        const triggerBtn = makeEl("button");
+        parentEl.appendChild(triggerBtn);
+
+        const wrapEl = promoBanner.showPdpConfirm(
+          triggerBtn,
+          { notice: "Code requires $50 minimum.", reason: "minimum_not_met" },
+          {
+            keepAfterConfirm: true,
+            onConfirm: (_wrap, msgEl, confirmBtn) => {
+              msgEl.textContent = "Confirmed at full price.";
+              // Intentionally remove confirmBtn without moving focus to verify shared recovery
+              confirmBtn.parentNode.removeChild(confirmBtn);
+            }
+          }
+        );
+
+        assert.ok(wrapEl, "showPdpConfirm created notice wrapper");
+        const msgEl = wrapEl.children[0];
+        const actionsEl = wrapEl.children[1];
+        const confirmBtn = actionsEl.children[0];
+        assert.strictEqual(
+          global.document.activeElement,
+          confirmBtn,
+          "confirmBtn is initially focused on open"
+        );
+
+        confirmBtn.listeners.click();
+
+        assert.strictEqual(
+          global.document.activeElement,
+          msgEl,
+          "showPdpConfirm recovers focus to msgEl when keepAfterConfirm onConfirm drops focus to body"
+        );
+        assert.strictEqual(msgEl.getAttribute("tabindex"), "-1", "msgEl receives tabindex=-1");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
+        global.YL_PROMO_BANNER = origPromoBanner;
+        global.YL_A11y = origA11y;
+      }
+    }
+  );
+
   console.log(`\nExpress checkout tests: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

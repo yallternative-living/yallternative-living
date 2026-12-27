@@ -2,7 +2,7 @@
 const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const PORT = 8080;
 const URL_BASE = `http://127.0.0.1:${PORT}`;
@@ -42,19 +42,9 @@ fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 const axeCorePath = require.resolve("axe-core/axe.min.js");
 const axeCoreSource = fs.readFileSync(axeCorePath, "utf8");
 
-/* serve.js's server on 127.0.0.1. The copy that lived here joined req.url
-   onto the repository and listened on EVERY interface, so anyone on the LAN
-   could read /../../../etc/passwd, /.git and node_modules while an audit ran
-   (red team, 2026-10-09). URL_BASE above is 127.0.0.1, so a fixed port is
-   kept: a taken one fails the run rather than auditing somebody else's
-   server. */
-function createStaticServer(port = 8080) {
-  return listenLoopback(createSiteServer(path.resolve(__dirname, "..")), port);
-}
-
 (async () => {
   console.log("Starting local static server on port " + PORT + "...");
-  const server = await createStaticServer(PORT);
+  const server = await startStaticServer({ root: path.resolve(__dirname, ".."), port: PORT });
 
   console.log("Launching Puppeteer for comprehensive UI/UX and Accessibility Audit...");
   const browser = await puppeteer.launch({

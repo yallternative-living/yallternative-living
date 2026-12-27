@@ -61,6 +61,9 @@ const EXPECTED_HELPERS = [
   "normalizeGiftCardCode",
   "readJsonSafely",
   "money",
+  "pickupLabelFor",
+  "siteFlagEnabled",
+  "deltaForLabel",
   "loadStripeJs",
   "readCheckoutSessions",
   "rememberCheckoutSession",
@@ -465,20 +468,21 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
   const forbidden = [
     [
       "assets/js/main.js",
-      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig|isSoldOutProduct|cardHasPicker|cardDefaultOption)\s*\(/
+      /function\s+(todayInEastern|attrEsc|safeLinkUrl|rootAbsImage|getVolumePricingRules|getProductMap|bundlePriceFor|bundleMembersAvailable|getLoyaltyConfig|isSoldOutProduct|cardHasPicker|cardDefaultOption|siteFlagEnabled)\s*\(/
     ],
     [
       "assets/js/cart.js",
-      /function\s+(bundlePriceDollars|rootRelativeImage|getVolumePricingRules|normalizeGiftCardCode|readJsonSafely|money|todayInEasternCart|bundleMembersAvailable|getLoyaltyConfig|getCartProductMap|escapeHtml)\s*\(/
+      /(function\s+(bundlePriceDollars|rootRelativeImage|getVolumePricingRules|normalizeGiftCardCode|readJsonSafely|money|todayInEasternCart|bundleMembersAvailable|getLoyaltyConfig|getCartProductMap|escapeHtml|pickupLabelFor|deltaForLabel)\s*\(|\bvar\s+deltaForLabel\s*=\s*\()/
     ],
     ["assets/js/gift-card.js", /function\s+(money|normalizeGiftCardCode|readJson|escapeHtml)\s*\(/],
     ["assets/js/markdown.js", /function\s+(escapeHtml|safeLinkUrl)\s*\(/],
-    ["assets/js/thank-you.js", /function\s+money\s*\(/],
+    ["assets/js/thank-you.js", /function\s+(money|pickupLabelFor)\s*\(/],
     ["assets/js/embedded-checkout.js", /(function\s+loadStripeJs\s*\(|\bvar\s+stripeJsPromise\b)/],
     [
       "assets/js/express-checkout.js",
-      /(function\s+(loadStripeJs|readPriorSessions|rememberPaymentIntent)\s*\(|\bvar\s+(stripeJsPromise|CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b)/
+      /(function\s+(loadStripeJs|readPriorSessions|rememberPaymentIntent|deltaForLabel)\s*\(|\bvar\s+(stripeJsPromise|CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b)/
     ],
+    ["assets/js/orders.js", /function\s+(siteFlagEnabled|money|safeLinkUrl)\s*\(/],
     ["assets/js/cart.js", /\bvar\s+(CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b/]
   ];
   forbidden.forEach(([rel, re]) => {
@@ -956,6 +960,62 @@ Promise.all([
     utils.getMatchingVolumeRule({ id: "sleep-salve", category: "salves", price: 15 }, volRules),
     null,
     "getMatchingVolumeRule skips rules when unitPrice >= product price"
+  );
+
+  // pickupLabelFor
+  eq(utils.pickupLabelFor(null), "", "pickupLabelFor returns empty string for null event");
+  eq(
+    utils.pickupLabelFor({
+      name: "Landrum Farmers Market",
+      dateLabel: "Sat, Oct 10 · 8am-12pm",
+      location: "Landrum, SC"
+    }),
+    "Landrum Farmers Market \u2014 Sat, Oct 10 · 8am-12pm (Landrum, SC)",
+    "pickupLabelFor formats name, dateLabel, and location"
+  );
+  eq(
+    utils.pickupLabelFor({}),
+    "Pop-up Market \u2014  (Landrum, SC)",
+    "pickupLabelFor applies default name and location"
+  );
+
+  // siteFlagEnabled
+  const prevWinFlag = global.window;
+  try {
+    global.window = { YL_CONTENT: { site: { enableQuiz: false, enableReviews: true } } };
+    eq(utils.siteFlagEnabled("enableQuiz"), false, "siteFlagEnabled returns false when disabled");
+    eq(utils.siteFlagEnabled("enableReviews"), true, "siteFlagEnabled returns true when enabled");
+    eq(
+      utils.siteFlagEnabled("enableUnsetFlag"),
+      true,
+      "siteFlagEnabled defaults to true when absent"
+    );
+    global.window = {};
+    eq(
+      utils.siteFlagEnabled("enableQuiz"),
+      true,
+      "siteFlagEnabled defaults to true when YL_CONTENT is absent"
+    );
+  } finally {
+    if (prevWinFlag === undefined) delete global.window;
+    else global.window = prevWinFlag;
+  }
+
+  // deltaForLabel
+  eq(utils.deltaForLabel("", "M"), 0, "deltaForLabel returns 0 for empty options");
+  eq(utils.deltaForLabel("M[+0.00]|L[+2.00]", ""), 0, "deltaForLabel returns 0 for empty label");
+  eq(utils.deltaForLabel("M[+0.00]|L[+2.00]", "M"), 0, "deltaForLabel parses zero delta");
+  eq(utils.deltaForLabel("M[+0.00]|L[+2.00]", "L"), 2, "deltaForLabel parses positive delta");
+  eq(
+    utils.deltaForLabel("2 oz[+0.00]|1 oz[-6.00]", "1 oz"),
+    -6,
+    "deltaForLabel parses negative delta"
+  );
+  eq(utils.deltaForLabel("M[+0.00]|L[+2.00]", "XL"), 0, "deltaForLabel returns 0 when unmatched");
+  eq(
+    utils.deltaForLabel({ toString: () => "XL[+3.50]" }, "XL"),
+    3.5,
+    "deltaForLabel coerces non-string optionsStr with String()"
   );
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);

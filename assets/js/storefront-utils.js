@@ -38,6 +38,7 @@
   var pMap, pRef, bRef, stripeJsPromise;
 
   var isSessId = (id) => typeof id == "string" && /^(cs|pi)_\w{6,255}$/.test(id),
+    isTok = (t) => typeof t == "string" && /^[0-9a-f]{64}$/i.test(t),
     getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
 
   var api = {
@@ -222,6 +223,30 @@
       return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
     },
 
+    pickupLabelFor: (evt) =>
+      evt
+        ? (evt.name || "Pop-up Market") +
+          " \u2014 " +
+          (evt.dateLabel || "") +
+          " (" +
+          (evt.location || "Landrum, SC") +
+          ")"
+        : "",
+
+    siteFlagEnabled: (name) => (resolveGlobal("YL_CONTENT")?.site || {})[name] !== false,
+
+    deltaForLabel(optionsStr, label) {
+      if (!optionsStr || !label) return 0;
+      for (var p of String(optionsStr).split("|")) {
+        var m = p.match(/^(.*)\[([+-])([0-9.]+)\]$/);
+        if (m && m[1] === label) {
+          var v = parseFloat(m[3]) || 0;
+          return m[2] === "-" ? -v : v;
+        }
+      }
+      return 0;
+    },
+
     loadStripeJs() {
       var ctor = resolveFn("Stripe");
       if (ctor) return P.resolve(ctor);
@@ -259,11 +284,11 @@
 
     readCheckoutSessionTokens(ttlMs, now, st) {
       var out = {},
-        any = false;
+        any;
       api.readCheckoutSessions(ttlMs, now, st).forEach((e) => {
-        if (typeof e?.token == "string" && /^[0-9a-f]{64}$/i.test(e.token)) {
+        if (isTok(e?.token)) {
           out[e.id] = e.token;
-          any = true;
+          any = 1;
         }
       });
       return any ? out : null;
@@ -275,7 +300,7 @@
         var s = getStore(st),
           at = ts(now),
           entry = { id, at };
-        if (typeof token == "string" && /^[0-9a-f]{64}$/i.test(token)) entry.token = token;
+        if (isTok(token)) entry.token = token;
         s?.setItem?.(
           CHECKOUT_SESSIONS_KEY,
           JSON.stringify(
@@ -288,36 +313,17 @@
     },
 
     getGiftWrapConfig(shop) {
-      var gw = shop && shop.giftWrap;
-      var p = gw && gw.enabled === true ? Number(gw.price) : 0;
-      if (!Number.isFinite(p) || p <= 0) return null;
-      var c = Math.round(p * 100);
-      return {
-        enabled: true,
-        label: String(gw.label || "").trim() || "Add gift wrapping",
-        description: String(gw.description || "").trim(),
-        price: c / 100,
-        priceCents: c
-      };
-    },
-
-    renderGiftOptionRow(id, name, chk, title, desc, price) {
-      return (
-        '<label class="yl-gift-opt" for="' +
-        id +
-        '"><input type="checkbox" id="' +
-        id +
-        '" name="' +
-        name +
-        '"' +
-        (chk ? " checked" : "") +
-        "><span>" +
-        (price
-          ? "<span><b>" + title + "</b><em>" + price + "</em></span>"
-          : "<b>" + title + "</b>") +
-        (desc ? "<small>" + desc + "</small>" : "") +
-        "</span></label>"
-      );
+      var gw = shop?.giftWrap,
+        c = gw?.enabled === true && posNum(gw.price) ? cents(gw.price) : 0;
+      return c > 0
+        ? {
+            enabled: true,
+            label: str(gw.label).trim() || "Add gift wrapping",
+            description: str(gw.description).trim(),
+            price: c / 100,
+            priceCents: c
+          }
+        : null;
     }
   };
 
