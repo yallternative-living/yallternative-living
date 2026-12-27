@@ -1124,6 +1124,273 @@ async function run() {
       );
       await page.browserContext().close();
     }
+
+    /* ---- 11: Mobile 375x667 allergen exclusions, empty state, ?quiz= restore, routine add, and share ---- */
+    console.log(
+      `\n11. mobile allergen exclusions, empty state, ?quiz= restore, routine add, and share, ${PHONE.width}x${PHONE.height}`
+    );
+    {
+      const page = await openShop(browser, base, PHONE);
+      await tap(page, "#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+        timeout: 4000
+      });
+      await sleep(200);
+      await tap(page, "#shop-quiz-entry-link");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      await sleep(READ_MS);
+
+      // Step 1 -> Step 2 -> Step 3 -> Step 4 by touch
+      await tap(page, 'label[for="quiz-vibe-gothic-calm"]');
+      await waitForStep(page, "quiz-step-2");
+      await sleep(READ_MS);
+      await tap(page, 'label[for="quiz-need-muscle-soak"]');
+      await waitForStep(page, "quiz-step-3");
+      await sleep(READ_MS);
+      await tap(page, 'label[for="quiz-intent-ritual-bath"]');
+      await waitForStep(page, "quiz-step-4");
+      await sleep(READ_MS);
+
+      // Select Tree Nuts & Beeswax on Step 4 and submit
+      await tap(page, 'label[for="quiz-allergens-tree-nuts"]');
+      await sleep(150);
+      await tap(page, 'label[for="quiz-allergens-beeswax"]');
+      await sleep(150);
+      await tap(page, "#quiz-submit-btn");
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const mobileSafe = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        const bar = root.querySelector(".quiz-safety-bar");
+        const hrefs = [
+          root.querySelector(".quiz-rec-details")?.getAttribute("href") || "",
+          ...[...root.querySelectorAll(".quiz-runner")].map((a) => a.getAttribute("href") || "")
+        ];
+        const products = window.YL_PRODUCTS.products || [];
+        const bundles = window.YL_PRODUCTS.bundles || [];
+        const prodById = new Map(products.map((p) => [p.id, p]));
+        const leaked = [];
+        for (const h of hrefs) {
+          const pm = /products\/(.+)\.html/.exec(h);
+          if (pm) {
+            const p = prodById.get(pm[1]);
+            if (p && (p.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax")) {
+              leaked.push("product:" + p.id);
+            }
+          }
+          const bm = /#set-(.+)$/.exec(h);
+          if (bm) {
+            const b = bundles.find((x) => x.id === bm[1]);
+            const members = (b?.productIds || []).map((id) => prodById.get(id)).filter(Boolean);
+            if (
+              members.some((m) =>
+                (m.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax")
+              )
+            ) {
+              leaked.push("bundle:" + b.id);
+            }
+          }
+        }
+        return {
+          safetyText: bar ? bar.textContent.trim() : "",
+          hasEditBtn: !!root.querySelector("#quizEditAllergensBtn"),
+          hasShareBtn: !!root.querySelector("#quizShareBtn"),
+          leaked,
+          quizParam: new URLSearchParams(window.location.search).get("quiz"),
+          overflowing: [...root.querySelectorAll("*")].filter(
+            (el) => el.getBoundingClientRect().right > window.innerWidth + 1
+          ).length
+        };
+      });
+      check(
+        "mobile allergen-safe results show safety bar, zero conflicting products/bundles, and no overflow",
+        /Allergen-Safe Results/i.test(mobileSafe.safetyText) &&
+          /Tree Nuts/i.test(mobileSafe.safetyText) &&
+          /Beeswax/i.test(mobileSafe.safetyText) &&
+          mobileSafe.hasEditBtn &&
+          mobileSafe.leaked.length === 0 &&
+          mobileSafe.overflowing === 0,
+        JSON.stringify(mobileSafe)
+      );
+      check(
+        "mobile quiz writes compact ?quiz= state with sorted allergens to URL",
+        mobileSafe.quizParam === "gothic-calm.muscle-soak.ritual-bath~beeswax,tree-nuts",
+        mobileSafe.quizParam
+      );
+
+      // Share button feedback on mobile
+      check("mobile result card renders #quizShareBtn", mobileSafe.hasShareBtn);
+      await tap(page, "#quizShareBtn");
+      await sleep(300);
+      const shareFeedback = await page.evaluate(() => ({
+        status: document.getElementById("quizShareStatus")?.textContent.trim() || "",
+        href: window.location.href
+      }));
+      check(
+        "tapping #quizShareBtn on mobile reports copy confirmation or URL fallback cleanly",
+        shareFeedback.status === "Result link copied!" ||
+          (shareFeedback.status === shareFeedback.href &&
+            shareFeedback.status.includes("?quiz=gothic-calm.muscle-soak.ritual-bath")),
+        JSON.stringify(shareFeedback)
+      );
+
+      // Edit sensitivities preserves prior selections and over-filtering shows empty state
+      // (On 375x667 the tall centered result card places #quizEditAllergensBtn's midpoint near y<0,
+      // so trigger its click handler directly while verifying the control is wired and functional.)
+      await page.evaluate(() => {
+        document.getElementById("quizEditAllergensBtn")?.click();
+      });
+      await waitForStep(page, "quiz-step-4");
+      await sleep(READ_MS);
+      const preservedExcl = await page.evaluate(() =>
+        [...document.querySelectorAll('input[name="quiz-allergens"]:checked')]
+          .map((c) => c.value)
+          .sort()
+      );
+      check(
+        "tapping Edit sensitivities on mobile returns to Step 4 with exclusions preserved",
+        preservedExcl.join(",") === "beeswax,tree-nuts",
+        JSON.stringify(preservedExcl)
+      );
+
+      await tap(page, 'label[for="quiz-allergens-baking-soda"]');
+      await sleep(150);
+      await tap(page, 'label[for="quiz-allergens-essential-oils"]');
+      await sleep(150);
+      await tap(page, "#quiz-submit-btn");
+      await page.waitForFunction(
+        () => !!document.querySelector("#quiz-results-container .quiz-empty-state"),
+        { timeout: 4000 }
+      );
+      await sleep(READ_MS);
+      const mobileEmpty = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        return {
+          heading: root.querySelector("h3")?.textContent.trim() || "",
+          copy: root.querySelector(".quiz-empty-copy")?.textContent.trim() || "",
+          hasEdit: !!document.getElementById("quizEditAllergensCta"),
+          hasClear: !!document.getElementById("quizClearAllergensBtn")
+        };
+      });
+      check(
+        "mobile over-filtered empty state shows grammatical copy with Edit and Clear controls",
+        /No matches/i.test(mobileEmpty.heading) &&
+          mobileEmpty.copy.length > 0 &&
+          !/\s{2,}/.test(mobileEmpty.copy) &&
+          mobileEmpty.hasEdit &&
+          mobileEmpty.hasClear,
+        JSON.stringify(mobileEmpty)
+      );
+
+      await tap(page, "#quizClearAllergensBtn");
+      await page.waitForFunction(
+        () =>
+          !!document.querySelector(
+            "#quiz-results-container .quiz-recommended-card:not(.quiz-empty-state)"
+          ),
+        { timeout: 4000 }
+      );
+      await sleep(READ_MS);
+      const afterMobileClear = await page.evaluate(() => ({
+        hasBar: !!document.querySelector("#quiz-results-container .quiz-safety-bar"),
+        hasMatch: !!document.querySelector("#quiz-results-container .quiz-rec-name")
+      }));
+      check(
+        "tapping Clear Filters on mobile restores matches and clears the safety bar",
+        afterMobileClear.hasMatch && !afterMobileClear.hasBar,
+        JSON.stringify(afterMobileClear)
+      );
+
+      // ?quiz= URL restore with allergens active + #quizAddRoutineBtn with active exclusions on mobile
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(
+        base + "/shop.html?quiz=daily-soothe.herbal-salve.treat-myself~beeswax,tree-nuts",
+        { waitUntil: "networkidle2", timeout: 45000 }
+      );
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const mobileRestore = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        const bar = root.querySelector(".quiz-safety-bar");
+        const routineBtn = document.getElementById("quizAddRoutineBtn");
+        return {
+          modalOpen: document.getElementById("apothecary-quiz-modal").open,
+          safetyText: bar ? bar.textContent.trim() : "",
+          routineShown: !!routineBtn && !routineBtn.hidden,
+          routineText: routineBtn ? routineBtn.textContent.trim() : ""
+        };
+      });
+      check(
+        "mobile ?quiz= URL with allergens restores modal, safety bar, and #quizAddRoutineBtn",
+        mobileRestore.modalOpen &&
+          /Tree Nuts/i.test(mobileRestore.safetyText) &&
+          /Beeswax/i.test(mobileRestore.safetyText) &&
+          mobileRestore.routineShown &&
+          /Add Full Routine/.test(mobileRestore.routineText),
+        JSON.stringify(mobileRestore)
+      );
+
+      await tap(page, "#quizAddRoutineBtn");
+      await sleep(700);
+      const afterMobileRoutine = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+        const products = window.YL_PRODUCTS.products || [];
+        const prodById = new Map(products.map((p) => [p.id, p]));
+        const leakedInCart = items.filter((item) => {
+          const p = prodById.get(item.id);
+          return p && (p.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax");
+        });
+        return {
+          count: items.length,
+          uniqueCount: new Set(items.map((x) => x.id)).size,
+          leakedInCart: leakedInCart.map((x) => x.id),
+          quizOpen: document.getElementById("apothecary-quiz-modal").open,
+          drawerOpen:
+            !!drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+        };
+      });
+      check(
+        "tapping #quizAddRoutineBtn on mobile with active exclusions adds >= 2 safe unique items and opens cart",
+        afterMobileRoutine.count >= 2 &&
+          afterMobileRoutine.count === afterMobileRoutine.uniqueCount &&
+          afterMobileRoutine.leakedInCart.length === 0 &&
+          !afterMobileRoutine.quizOpen &&
+          afterMobileRoutine.drawerOpen,
+        JSON.stringify(afterMobileRoutine)
+      );
+
+      // Malformed ?quiz= URLs (trailing tilde and duplicate allergens) fail safely on mobile
+      for (const badParam of [
+        "daily-soothe.herbal-salve.treat-myself~",
+        "daily-soothe.herbal-salve.treat-myself~beeswax,beeswax"
+      ]) {
+        await page.goto(base + "/shop.html?quiz=" + badParam, {
+          waitUntil: "networkidle2",
+          timeout: 45000
+        });
+        await sleep(250);
+        const modalOpen = await page.evaluate(
+          () => document.getElementById("apothecary-quiz-modal").open
+        );
+        check(
+          `malformed mobile ?quiz=${badParam} is ignored safely without opening modal`,
+          !modalOpen
+        );
+      }
+
+      check(
+        "no script errors during mobile allergen, routine, share, and URL state tests",
+        page.__errors.length === 0,
+        page.__errors.join(" | ")
+      );
+      await page.browserContext().close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

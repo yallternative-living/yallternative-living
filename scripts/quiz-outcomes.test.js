@@ -383,17 +383,7 @@ console.log("\n7. allergen exclusions & URL state helpers");
   const fixtureQuiz = JSON.parse(
     fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/quiz.json"), "utf8")
   );
-  const fixtureProductsData = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
-  );
-  const fixtureProducts = fixtureProductsData.products || [];
-  const fixtureBundles = (fixtureProductsData.bundles || []).map((b) =>
-    Object.assign({}, b, { isBundle: true })
-  );
-  const fixtureItems = fixtureProducts.concat(fixtureBundles);
-  const prodById = new Map(fixtureProducts.map((p) => [p.id, p]));
   const CANONICAL = ["tree-nuts", "beeswax", "baking-soda", "essential-oils", "lanolin", "sls"];
-
   const step4 = (fixtureQuiz.questions || []).find((q) => q.type === "multi");
   assert(
     !!step4 &&
@@ -402,29 +392,93 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "fixture quiz.json has Step 4 with all 6 canonical allergens plus an exclusive No Sensitivities option"
   );
 
+  // Ground all 48-triple allergen and URL-state checks in static fixtures under
+  // scripts/fixtures/catalog/ so live catalog price/stock edits cannot break npm test.
+  const FIXTURE_STEP4 = {
+    id: "allergens",
+    name: "quiz-allergens",
+    step: 4,
+    type: "multi",
+    optional: true,
+    title: "Step 4 of 4: Any Ingredients to Avoid? (Optional)",
+    options: [
+      { value: "none", label: "No Sensitivities", exclusive: true },
+      { value: "tree-nuts", label: "Tree Nuts / Almond Oil" },
+      { value: "beeswax", label: "Beeswax" },
+      { value: "baking-soda", label: "Baking Soda" },
+      { value: "essential-oils", label: "Essential Oils" },
+      { value: "lanolin", label: "Lanolin" },
+      { value: "sls", label: "SLS" }
+    ]
+  };
+  const FIXTURE_ALLERGEN_MAP = {
+    "frankincense-salve": ["tree-nuts", "beeswax", "essential-oils"],
+    "backroad-soak": ["baking-soda", "essential-oils"],
+    "miracle-balm": ["tree-nuts", "beeswax", "lanolin"],
+    "sleep-salve": ["tree-nuts", "beeswax", "essential-oils"],
+    "beard-salve": ["tree-nuts", "beeswax", "essential-oils"],
+    "cream-deodorant": ["tree-nuts", "beeswax", "baking-soda", "essential-oils"],
+    "shimmer-oil": ["tree-nuts", "essential-oils"],
+    "shea-butter": ["tree-nuts", "beeswax", "essential-oils"],
+    "hand-scrub": ["sls"],
+    "lavender-soak": ["baking-soda", "essential-oils"],
+    "bug-spray": ["essential-oils"],
+    "sugar-scrub": ["tree-nuts"],
+    "whipped-body-butter": ["tree-nuts"],
+    "cleansing-spray": ["essential-oils"],
+    "bath-tea": ["baking-soda"],
+    "porch-sweep-spray": ["essential-oils"]
+  };
+  const fixtureFourStepQs = questions.concat([FIXTURE_STEP4]);
+  const fixtureAllergenProducts = catalogue.products.map((p) =>
+    Object.assign({}, p, { allergens: FIXTURE_ALLERGEN_MAP[p.id] || [] })
+  );
+  const fixtureAllergenBundles = catalogue.bundles.map((b) =>
+    Object.assign({}, b, { isBundle: true })
+  );
+  const fixtureAllergenItems = fixtureAllergenProducts.concat(fixtureAllergenBundles);
+  const fixtureProdById = new Map(fixtureAllergenProducts.map((p) => [p.id, p]));
+
+  assert(
+    CANONICAL.every((k) => fixtureAllergenProducts.some((p) => p.allergens.includes(k))) &&
+      fixtureAllergenBundles.some((b) =>
+        (b.productIds || []).some((id) => (fixtureProdById.get(id)?.allergens || []).length > 0)
+      ),
+    "static fixture catalog carries all 6 canonical allergens across products and bundles"
+  );
+
+  // Build all 48 answer triples from the static fixture quiz.
+  const allTriples = [];
+  for (const v of vibeQ.options) {
+    for (const n of needQ.options) {
+      for (const p of purposeQ.options) {
+        allTriples.push([v.value, n.value, p.value]);
+      }
+    }
+  }
+  assert(
+    allTriples.length === 48,
+    `constructed all ${allTriples.length} answer triples from fixture`
+  );
+
   // Leaving Step 4 unchecked produces the exact same top-match rankings as the 3-step quiz.
   let sameTopMatch = true;
-  const threeStepQs = fixtureQuiz.questions.filter((q) => q.type !== "multi");
-  for (const v of threeStepQs[0].options) {
-    for (const n of threeStepQs[1].options) {
-      for (const p of threeStepQs[2].options) {
-        const r3 = main.rankQuizItems(threeStepQs, [v.value, n.value, p.value], fixtureItems);
-        const r4Empty = main.rankQuizItems(
-          fixtureQuiz.questions,
-          [v.value, n.value, p.value, []],
-          fixtureItems,
-          []
-        );
-        const r4None = main.rankQuizItems(
-          fixtureQuiz.questions,
-          [v.value, n.value, p.value, ["none"]],
-          fixtureItems,
-          ["none"]
-        );
-        if (r3[0]?.item?.id !== r4Empty[0]?.item?.id || r3[0]?.item?.id !== r4None[0]?.item?.id) {
-          sameTopMatch = false;
-        }
-      }
+  for (const triple of allTriples) {
+    const r3 = main.rankQuizItems(questions, triple, fixtureAllergenItems);
+    const r4Empty = main.rankQuizItems(
+      fixtureFourStepQs,
+      triple.concat([[]]),
+      fixtureAllergenItems,
+      []
+    );
+    const r4None = main.rankQuizItems(
+      fixtureFourStepQs,
+      triple.concat([["none"]]),
+      fixtureAllergenItems,
+      ["none"]
+    );
+    if (r3[0]?.item?.id !== r4Empty[0]?.item?.id || r3[0]?.item?.id !== r4None[0]?.item?.id) {
+      sameTopMatch = false;
     }
   }
   assert(
@@ -432,37 +486,57 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "leaving Step 4 unchecked or choosing No Sensitivities preserves identical 3-step top-match rankings"
   );
 
-  // Every single allergen and combined exclusion removes all conflicting products AND bundles.
-  const exclCombos = [
-    ...CANONICAL.map((k) => [k]),
-    ["tree-nuts", "beeswax"],
-    ["baking-soda", "essential-oils"],
-    CANONICAL.slice()
-  ];
-  let leakFound = null;
-  for (const excl of exclCombos) {
-    const ranked = main.rankQuizItems(
-      fixtureQuiz.questions,
-      ["gothic-calm", "muscle-soak", "ritual-bath", excl],
-      fixtureItems,
-      excl
-    );
-    for (const r of ranked) {
-      const it = r.item;
-      if (it.isBundle) {
-        const members = (it.productIds || []).map((id) => prodById.get(id)).filter(Boolean);
-        if (members.some((m) => (m.allergens || []).some((a) => excl.includes(a)))) {
-          leakFound = `bundle ${it.id} leaked under [${excl.join(",")}]`;
-        }
-      } else if ((it.allergens || []).some((a) => excl.includes(a))) {
-        leakFound = `product ${it.id} leaked under [${excl.join(",")}]`;
-      }
+  // Every single non-empty subset of the 6 canonical allergens (2^6 - 1 = 63 combos)
+  // across ALL 48 answer triples (3,024 checks) removes all conflicting products AND bundles.
+  const exclCombos = [];
+  for (let mask = 1; mask < 1 << CANONICAL.length; mask++) {
+    const combo = [];
+    for (let bit = 0; bit < CANONICAL.length; bit++) {
+      if (mask & (1 << bit)) combo.push(CANONICAL[bit]);
     }
+    exclCombos.push(combo);
+  }
+
+  let leakFound = null;
+  let checkedRuns = 0;
+  const filteredByAllergen = new Map(CANONICAL.map((k) => [k, 0]));
+  for (const triple of allTriples) {
+    for (const excl of exclCombos) {
+      checkedRuns += 1;
+      const ranked = main.rankQuizItems(
+        fixtureFourStepQs,
+        triple.concat([excl]),
+        fixtureAllergenItems,
+        excl
+      );
+      if (excl.length === 1 && ranked.length < fixtureAllergenItems.length) {
+        filteredByAllergen.set(excl[0], filteredByAllergen.get(excl[0]) + 1);
+      }
+      for (const r of ranked) {
+        const it = r.item;
+        if (it.isBundle) {
+          const members = (it.productIds || [])
+            .map((id) => fixtureProdById.get(id))
+            .filter(Boolean);
+          if (members.some((m) => (m.allergens || []).some((a) => excl.includes(a)))) {
+            leakFound = `bundle ${it.id} leaked for [${triple.join("/")}] under [${excl.join(",")}]`;
+            break;
+          }
+        } else if ((it.allergens || []).some((a) => excl.includes(a))) {
+          leakFound = `product ${it.id} leaked for [${triple.join("/")}] under [${excl.join(",")}]`;
+          break;
+        }
+      }
+      if (leakFound) break;
+    }
+    if (leakFound) break;
   }
   assert(
-    !leakFound,
-    "selecting any canonical allergen or combination excludes every matching product and bundle",
-    leakFound || ""
+    !leakFound &&
+      checkedRuns === allTriples.length * exclCombos.length &&
+      CANONICAL.every((k) => filteredByAllergen.get(k) === allTriples.length),
+    `zero product or bundle allergen leaks across all ${allTriples.length} triples x ${exclCombos.length} canonical allergen combinations (${checkedRuns} runs)`,
+    leakFound || JSON.stringify(Object.fromEntries(filteredByAllergen))
   );
 
   // Fixture-level check for bundle allergen filtering & zero-match exclusion.
@@ -539,7 +613,7 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "encodeQuizState builds compact sorted ?quiz= parameter",
     encoded
   );
-  const parsed = qh.parseQuizState("?quiz=" + encoded, fixtureQuiz.questions);
+  const parsed = qh.parseQuizState("?quiz=" + encoded, fixtureFourStepQs);
   assert(
     !!parsed &&
       parsed.singleVals.join(".") === "gothic-calm.muscle-soak.ritual-bath" &&
@@ -547,12 +621,17 @@ console.log("\n7. allergen exclusions & URL state helpers");
     "parseQuizState validates and restores answers and allergen exclusions"
   );
   assert(
-    qh.parseQuizState("?quiz=bad.value.here", fixtureQuiz.questions) === null &&
+    qh.parseQuizState("?quiz=bad.value.here", fixtureFourStepQs) === null &&
       qh.parseQuizState(
         "?quiz=gothic-calm.muscle-soak.ritual-bath~not-an-allergen",
-        fixtureQuiz.questions
+        fixtureFourStepQs
+      ) === null &&
+      qh.parseQuizState("?quiz=gothic-calm.muscle-soak.ritual-bath~", fixtureFourStepQs) === null &&
+      qh.parseQuizState(
+        "?quiz=gothic-calm.muscle-soak.ritual-bath~beeswax,beeswax",
+        fixtureFourStepQs
       ) === null,
-    "parseQuizState rejects invalid answer or allergen tokens"
+    "parseQuizState rejects invalid, trailing-tilde, and duplicate allergen tokens"
   );
 }
 
