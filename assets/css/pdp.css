@@ -1412,10 +1412,6 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 /* PDP Call to Action */
-.pdp-actions {
-  margin-top: 0.5rem;
-}
-
 .pdp-cta-btn {
   display: inline-flex;
   align-items: center;
@@ -1693,13 +1689,6 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-gallery-main:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 4px;
-}
-.pdp-main-image {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1 / 1;
-  object-fit: cover;
-  display: block;
 }
 .pdp-thumbs {
   display: flex;

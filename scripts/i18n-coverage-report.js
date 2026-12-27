@@ -187,6 +187,12 @@ const SURFACES = {
     page: "shop.html",
     open: async (page) => {
       await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        if (modal && !modal.open) {
+          const card = document.querySelector('.card[data-id="yallternative-gift-card"]');
+          if (card) card.click();
+          else if (typeof modal.showModal === "function") modal.showModal();
+        }
         const tab = document.getElementById("tabCheckGiftCardBalance");
         if (tab) tab.click();
         const form = document.getElementById("giftCardBalanceForm");
