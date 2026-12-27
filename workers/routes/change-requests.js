@@ -37,6 +37,7 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailP,
   renderEmailShell,
+  renderKeyValueTable,
   renderQuoteWell
 } from "./email-shell.js";
 import { runOrderSelfService } from "./order-self-service.js";
@@ -248,13 +249,18 @@ function ownerChangeRequestEmailBody({
     addressTextLines.push("US");
   }
 
-  const addressHtml =
-    addressTextLines.length > 0
+  const emailOnlyBox = (title, lines) =>
+    lines.length > 0
       ? `<div style="margin:14px 0;padding:12px 14px;border:1px solid #d4b895;border-radius:6px;background:#faf5ef;">` +
-        `<p style="margin:0 0 6px;font-weight:700;color:#2b1e16;">Requested replacement US shipping address (email-only, not stored in D1):</p>` +
-        `<p style="margin:0;white-space:pre-line;color:#2b1e16;">${escapeHtml(addressTextLines.join("\n"))}</p>` +
+        `<p style="margin:0 0 6px;font-weight:700;color:#2b1e16;">${title}</p>` +
+        `<p style="margin:0;white-space:pre-line;color:#2b1e16;">${escapeHtml(lines.join("\n"))}</p>` +
         `</div>`
       : "";
+
+  const addressHtml = emailOnlyBox(
+    "Requested replacement US shipping address (email-only, not stored in D1):",
+    addressTextLines
+  );
 
   const attendeeTextLines = [];
   if (isTransfer && attendee) {
@@ -262,13 +268,10 @@ function ownerChangeRequestEmailBody({
     attendeeTextLines.push(`Email: ${attendee.email}`);
   }
 
-  const attendeeHtml =
-    attendeeTextLines.length > 0
-      ? `<div style="margin:14px 0;padding:12px 14px;border:1px solid #d4b895;border-radius:6px;background:#faf5ef;">` +
-        `<p style="margin:0 0 6px;font-weight:700;color:#2b1e16;">Requested new workshop attendee (email-only, not stored in D1):</p>` +
-        `<p style="margin:0;white-space:pre-line;color:#2b1e16;">${escapeHtml(attendeeTextLines.join("\n"))}</p>` +
-        `</div>`
-      : "";
+  const attendeeHtml = emailOnlyBox(
+    "Requested new workshop attendee (email-only, not stored in D1):",
+    attendeeTextLines
+  );
 
   const notesHtml = notes
     ? `<p style="margin:14px 0 0;"><strong>Buyer notes:</strong><br>${escapeHtml(notes).replace(/\n/g, "<br>")}</p>`
@@ -285,16 +288,18 @@ function ownerChangeRequestEmailBody({
     ? `<strong>WORKSHOP SEAT TRANSFER:</strong> A buyer submitted a <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>.`
     : `<strong>HOLD SHIPMENT:</strong> A buyer submitted a pre-fulfillment <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>. This order is now flagged on hold in the fulfillment queue.`;
 
+  const summaryRows = [
+    ["Reference", reference],
+    ["Request type", typeLabel],
+    ["Order", `#${orderRef} (${order.sessionId})`],
+    ["Order total", orderTotal || "—"],
+    ["Buyer email", buyerEmail || "(not on file in order_signals)"],
+    ["Submitted", submitted]
+  ];
+
   const bodyHtml =
     emailP(leadBanner) +
-    `<table role="presentation" cellpadding="6" cellspacing="0" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">` +
-    `<tr><td style="font-weight:700;width:160px;">Reference</td><td>${escapeHtml(reference)}</td></tr>` +
-    `<tr><td style="font-weight:700;">Request type</td><td>${escapeHtml(typeLabel)}</td></tr>` +
-    `<tr><td style="font-weight:700;">Order</td><td>#${escapeHtml(orderRef)} (${escapeHtml(order.sessionId)})</td></tr>` +
-    `<tr><td style="font-weight:700;">Order total</td><td>${escapeHtml(orderTotal || "—")}</td></tr>` +
-    `<tr><td style="font-weight:700;">Buyer email</td><td>${escapeHtml(buyerEmail || "(not on file in order_signals)")}</td></tr>` +
-    `<tr><td style="font-weight:700;">Submitted</td><td>${escapeHtml(submitted)}</td></tr>` +
-    `</table>` +
+    renderKeyValueTable(summaryRows, { width: 160, margin: "12px 0" }) +
     addressHtml +
     attendeeHtml +
     `<div style="margin:12px 0;"><strong>Order items:</strong>${itemsHtml}</div>` +
@@ -310,12 +315,7 @@ function ownerChangeRequestEmailBody({
 
   const textParts = [
     `${urgentTag} — ${typeLabel.toUpperCase()} REQUEST`,
-    `Reference: ${reference}`,
-    `Request type: ${typeLabel}`,
-    `Order: #${orderRef} (${order.sessionId})`,
-    `Order total: ${orderTotal || "—"}`,
-    `Buyer email: ${buyerEmail || "(not on file in order_signals)"}`,
-    `Submitted: ${submitted}`,
+    ...summaryRows.map(([label, value]) => `${label}: ${value}`),
     ""
   ];
   if (addressTextLines.length > 0) {

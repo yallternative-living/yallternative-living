@@ -39,7 +39,13 @@
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";
 import { escapeHtml } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
-import { CANONICAL_ORDERS_EMAIL, emailLink, emailP, renderEmailShell } from "./email-shell.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailLink,
+  emailP,
+  renderEmailList,
+  renderEmailShell
+} from "./email-shell.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
@@ -435,7 +441,7 @@ export function digestEmail(orders, day) {
     return (
       '<section class="yl-rule" style="margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid #e3d8c4;">' +
       `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:17px;font-weight:400;margin:0 0 8px;color:#221a14;">${escapeHtml(orderHeading(order))}</h2>` +
-      `<ul class="yl-body" style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#221a14;">${rows}</ul>` +
+      renderEmailList(rows) +
       notes.join("") +
       "</section>"
     );
@@ -470,14 +476,16 @@ export function sizeConfirmationEmail(products, intro) {
 
   const bodyHtml =
     emailP(escapeHtml(lead)) +
-    '<ul class="yl-body" style="margin:0 0 18px;padding-left:20px;font-size:15px;line-height:1.65;color:#221a14;">' +
-    rows
-      .map(
-        (row) =>
-          `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}</strong> — ${escapeHtml(row.options)}</li>`
-      )
-      .join("") +
-    "</ul>" +
+    renderEmailList(
+      rows
+        .map(
+          (row) =>
+            `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}</strong> — ${escapeHtml(row.options)}</li>`
+        )
+        .join(""),
+      "0 0 18px",
+      15
+    ) +
     emailP(
       "Just hit reply and tell us which you want. Nothing ships until we hear back, and a real person reads it.",
       { margin: "0" }
