@@ -990,7 +990,8 @@ console.log(
     var esDist = main.reviewDistributionHTML([{ rating: 5 }, { rating: 4 }]);
     assert.ok(
       esDist.includes("Desglose de calificaciones de 2 reseñas") &&
-        esDist.includes("1 de 5 estrellas"),
+        esDist.includes("1 (5★)") &&
+        esDist.includes("0 (1★)"),
       "Spanish distribution aria-label: " + esDist
     );
 
