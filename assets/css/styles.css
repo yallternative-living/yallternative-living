@@ -67,6 +67,9 @@
   /* Shared root scroll-padding offsets for sticky/fixed chrome (WCAG 2.4.11) */
   --sticky-top-offset: 80px;
   --sticky-bottom-offset: 0px;
+
+  /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
+  --touch-target-min: 44px;
 }
 
 :root[data-theme="light"] {
@@ -2470,11 +2473,11 @@ section {
     color: var(--paper);
   }
 }
-@media (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   .review-product-link {
-    display: inline-block;
-    padding-block: 12px;
-    margin-block: -12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
   }
 }
 
@@ -2978,25 +2981,26 @@ section {
    pitch (the legal row 16px), twenty of them, at the bottom of the page
    where a thumb is least precise (rendered-page audit, 2026-12-11). A mouse
    keeps the tighter list while legal links still clear the 24px AA minimum. */
-@media (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   .footer-grid li {
     margin-bottom: 0;
   }
   .footer-grid li > a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
   }
   /* The legal links sit inside a sentence, so the sentence's lines are
      spaced to the target size and each link fills its line's height. */
   .footer-bottom > span:has(a) {
-    line-height: 44px;
+    line-height: var(--touch-target-min);
   }
   .footer-bottom a {
-    min-height: 44px;
+    min-height: var(--touch-target-min);
   }
   .footer-signup-form .btn {
-    min-height: 44px;
+    min-height: var(--touch-target-min);
   }
 }
 
@@ -7169,12 +7173,88 @@ dialog.gift-modal::backdrop {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 44px;
-  height: 44px;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
   min-width: 100%;
   min-height: 100%;
   transform: translate(-50%, -50%);
   z-index: 1;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  /* Hosts for ::after hit-area expanders: position: relative (skipping
+     controls that are already position: absolute) and overflow: visible
+     so the 44x44px pseudo-element is never clipped. */
+  .carousel-dot,
+  .carousel-pause,
+  .ugc-product-link,
+  .wish-drawer-close,
+  .announcement-bar a,
+  .brand,
+  .event-empty-shop-link,
+  .pdp-rating-summary,
+  .pdp-ritual-item-name,
+  .pdp-bundle-shop-link {
+    position: relative;
+    overflow: visible;
+  }
+
+  .carousel-arrow,
+  .ugc-product-tag {
+    overflow: visible;
+  }
+
+  .carousel-arrow::after,
+  .carousel-dot::after,
+  .carousel-pause::after,
+  .ugc-product-tag::after,
+  .ugc-product-link::after,
+  .wish-drawer-close::after,
+  .announcement-bar a::after,
+  .brand::after,
+  .event-empty-shop-link::after,
+  .pdp-rating-summary::after,
+  .pdp-ritual-item-name::after,
+  .pdp-bundle-shop-link::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    min-width: 100%;
+    min-height: 100%;
+    transform: translate(-50%, -50%);
+    z-index: 1;
+  }
+
+  /* Keep 44x44px .carousel-dot::after and .carousel-pause::after hit boxes
+     non-overlapping (24px dot + 20px gap = 44px center-to-center pitch). */
+  .carousel-dots {
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  /* Controls where ::after is already consumed (e.g. .btn hover sheen with
+     overflow: hidden) or unavailable (native form inputs/selects and media
+     card links) receive explicit 44px minimum sizing. */
+  .btn,
+  .btn-primary,
+  #reviewSearchInput,
+  .nav-mobile-lang-select,
+  .card-media-link {
+    min-height: var(--touch-target-min);
+  }
+
+  /* Override safety.css's 18x18px .safety-check input via higher specificity
+     so native checkboxes and radios stay 44x44px across Chromium/Safari/Firefox
+     without appearance: none breaking native focus rings. */
+  .safety-form .safety-check input {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
 }
 
 /* For filter-pills which already have text, we want the pseudo element 
