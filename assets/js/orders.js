@@ -1736,12 +1736,13 @@
     var delivery = String(order.delivery || "")
       .trim()
       .toLowerCase();
-    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return [];
+    var sentGc = hasSentGiftCardDelivery(order);
 
     if (Array.isArray(order.allowedChangeActions)) {
       var filtered = [];
       for (var i = 0; i < order.allowedChangeActions.length; i++) {
         var act = order.allowedChangeActions[i];
+        if (act === "cancel_order" && sentGc) continue;
         if ((act === "cancel_order" || act === "edit_address") && filtered.indexOf(act) === -1) {
           filtered.push(act);
         }
@@ -1751,9 +1752,9 @@
 
     if (!isProcessingWithoutTracking(order)) return [];
     if (delivery === "pickup" || delivery === "digital" || delivery === "workshop") {
-      return ["cancel_order"];
+      return sentGc ? [] : ["cancel_order"];
     }
-    return ["cancel_order", "edit_address"];
+    return sentGc ? ["edit_address"] : ["cancel_order", "edit_address"];
   }
 
   function isEligibleForChangeRequest(order) {
@@ -1770,25 +1771,33 @@
     var cancelOnly = eligible
       ? actions.indexOf("edit_address") === -1
       : delivery === "pickup" || delivery === "digital" || delivery === "workshop";
+    var editAddressOnly = eligible && actions.indexOf("cancel_order") === -1;
 
-    var btnLabel = cancelOnly
-      ? tr("orders.changeCancelBtn", null, "Cancel order")
-      : tr("orders.changeBtn", null, "Cancel or edit address");
-    var ariaLabel = cancelOnly
-      ? ref
-        ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
-        : btnLabel
-      : ref
-        ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-        : btnLabel;
-    var dialogTitle = cancelOnly
-      ? tr("orders.changeCancelDialogTitle", null, "Cancel order")
-      : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
+    var btnLabel = editAddressOnly
+      ? tr("orders.changeOptAddress", null, "Update shipping address")
+      : cancelOnly
+        ? tr("orders.changeCancelBtn", null, "Cancel order")
+        : tr("orders.changeBtn", null, "Cancel or edit address");
+    var ariaLabel = editAddressOnly
+      ? btnLabel + (ref ? " (" + ref + ")" : "")
+      : cancelOnly
+        ? ref
+          ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
+          : btnLabel
+        : ref
+          ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+          : btnLabel;
+    var dialogTitle = editAddressOnly
+      ? tr("orders.changeOptAddress", null, "Update shipping address")
+      : cancelOnly
+        ? tr("orders.changeCancelDialogTitle", null, "Cancel order")
+        : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
 
     return {
       actions: actions,
       eligible: eligible,
       cancelOnly: cancelOnly,
+      editAddressOnly: editAddressOnly,
       label: btnLabel,
       ariaLabel: ariaLabel,
       dialogTitle: dialogTitle
@@ -3736,18 +3745,24 @@
 
     var changeMeta = getChangeActionMeta(order, ref);
     var cancelOnly = changeMeta.cancelOnly;
+    var editAddressOnly = !!changeMeta.editAddressOnly;
     if (titleEl) titleEl.textContent = changeMeta.dialogTitle;
-    if (typeField) typeField.hidden = cancelOnly;
+    if (typeField) typeField.hidden = cancelOnly || editAddressOnly;
 
     form.hidden = false;
     successBox.hidden = true;
+    var cancelOpt = typeSelect.querySelector('option[value="cancel_order"]');
+    if (cancelOpt) {
+      cancelOpt.hidden = editAddressOnly;
+      cancelOpt.disabled = editAddressOnly;
+    }
     var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
     if (editAddrOpt) {
       editAddrOpt.hidden = cancelOnly;
       editAddrOpt.disabled = cancelOnly;
     }
-    typeSelect.value = "cancel_order";
-    addrFieldset.hidden = true;
+    typeSelect.value = editAddressOnly ? "edit_address" : "cancel_order";
+    addrFieldset.hidden = !editAddressOnly;
     nameInput.value = "";
     line1Input.value = "";
     line2Input.value = "";
@@ -3765,6 +3780,8 @@
     }
     if (cancelOnly) {
       notesInput.focus();
+    } else if (editAddressOnly) {
+      nameInput.focus();
     } else {
       typeSelect.focus();
     }

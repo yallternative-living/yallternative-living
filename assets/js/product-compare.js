@@ -93,9 +93,15 @@
         : { ids: saveCompareIds(ids.concat(s)), added: true, full: false };
     }
 
-    function renderCompareTableHtml(products) {
+    function renderCompareTableHtml(products, pickedVariants) {
       var list = (isArr(products) ? products : []).filter(Boolean).slice(0, MAX);
       if (!list.length) return "<p>Select at least 2 products to compare.</p>";
+      var chosenOf = (p) => {
+        var av = canBuy(p) ? avOpts(p) : [];
+        var saved = pickedVariants && pickedVariants[p.id];
+        if (saved && av.some((o) => o.label === saved)) return saved;
+        return av.length ? av[0].label : "";
+      };
 
       var row = (lbl, fn) =>
           '<tr><th scope="row">' +
@@ -163,18 +169,18 @@
           .join("") +
         "</tr></thead><tbody>" +
         row("Price", (p) => {
-          var av = canBuy(p) ? avOpts(p) : [];
+          var chosen = chosenOf(p);
           return (
             '<span class="yl-compare-price" data-compare-price-for="' +
             esc(p.id) +
             '">' +
-            (av.length ? cardPrice(p, av[0].label) : priceHTML(p)) +
+            (chosen ? cardPrice(p, chosen) : priceHTML(p)) +
             "</span>"
           );
         }) +
         row("Size / Variants", (p) => {
           var opts = vOpts(p),
-            picked = 0,
+            chosen = chosenOf(p),
             vn = p.variants?.name || "Option",
             txt = (o) => esc(o.label + (o.soldOut ? " (Sold out)" : "")),
             so = (o) => tpl("tpl.cmpSold", { option: o.label });
@@ -193,7 +199,7 @@
             '">' +
             opts
               .map((o) => {
-                var sel = !o.soldOut && !picked && (picked = 1);
+                var sel = !o.soldOut && o.label === chosen;
                 return (
                   '<option value="' +
                   esc(o.label) +
@@ -246,6 +252,14 @@
           var h = hrefOf(p);
           if (!canBuy(p))
             return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
+          var chosen = chosenOf(p),
+            va = sh.variantAttrs?.(p) || "";
+          if (chosen && va && va.includes("data-item-custom1-value=")) {
+            va = va.replace(
+              /data-item-custom1-value="[^"]*"/,
+              'data-item-custom1-value="' + esc(chosen) + '"'
+            );
+          }
           return (
             '<div class="yl-compare-actions"><button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
             esc(p.id) +
@@ -258,7 +272,7 @@
             '" data-item-categories="' +
             esc(p.category || "") +
             '"' +
-            (sh.variantAttrs?.(p) || "") +
+            va +
             '>Add to Cart</button><a class="btn btn-outline btn-sm" href="' +
             h +
             '">View</a></div>'
@@ -271,7 +285,14 @@
     function initProductCompare() {
       var doc = typeof document != "undefined" && document;
       if (!doc?.body) return;
-      var bar, sumEl, openEl, modal, bodyEl, opener, lastFull;
+      var bar,
+        sumEl,
+        openEl,
+        modal,
+        bodyEl,
+        opener,
+        lastFull,
+        pickedVariants = Object.create(null);
       var prods = () => {
         var m = getProductMap();
         return getCompareIds()
@@ -325,7 +346,7 @@
           );
           sp && (sp.textContent = pre);
         });
-        if (cnt < 2) {
+        if (!cnt) {
           if (bar) {
             var had = bar.contains(doc.activeElement);
             bar.hidden = true;
@@ -349,22 +370,27 @@
           bar.addEventListener("click", (e) => {
             if (e.target.closest(".yl-compare-open-btn")) return open();
             if (e.target.closest(".yl-compare-clear-btn")) {
+              pickedVariants = Object.create(null);
               clearCompareIds();
               syncUI();
             }
           });
         }
         bar.hidden = false;
-        openEl &&
-          (openEl.textContent = tr(
+        if (openEl) {
+          openEl.disabled = cnt < 2;
+          openEl.textContent = tr(
             "tpl.cmpCnt",
             { count: cnt, max: MAX },
             "Compare (" + cnt + "/" + MAX + ")"
-          ));
+          );
+        }
         setLive(
           full
             ? tr("compare.full", 0, "3 is the most you can compare. Take one out first.")
-            : tr("tpl.cmpPick", { count: cnt }, cnt + " picked")
+            : cnt === 1
+              ? tr("compare.pickOneMore", 0, "1 picked — pick 1 more to compare")
+              : tr("tpl.cmpPick", { count: cnt }, cnt + " picked")
         );
       };
       var open = () => {
@@ -390,6 +416,7 @@
             var pid = sel.getAttribute("data-compare-variant-for"),
               val = sel.value,
               p = pid && getProductMap()?.get(pid);
+            if (pid) pickedVariants[pid] = val;
             if (p)
               qsa("[data-compare-price-for]", modal).forEach(
                 (el) =>
@@ -407,11 +434,13 @@
             var rm = e.target.closest("[data-compare-remove]");
             if (!rm) return;
             var idx = [...qsa("[data-compare-remove]", modal)].indexOf(rm);
-            toggleCompareId(rm.getAttribute("data-compare-remove"));
+            var rmId = rm.getAttribute("data-compare-remove");
+            if (rmId) delete pickedVariants[rmId];
+            toggleCompareId(rmId);
             syncUI();
             var rem = prods();
             if (rem.length < 2) return close();
-            bodyEl.innerHTML = renderCompareTableHtml(rem);
+            bodyEl.innerHTML = renderCompareTableHtml(rem, pickedVariants);
             var bs = qsa("[data-compare-remove]", modal);
             focusFb([
               bs.length ? bs[Math.min(idx < 0 ? 0 : idx, bs.length - 1)] : 0,
@@ -421,7 +450,7 @@
         }
         modal._ylOpener = opener;
         modal._ylCartHandoff = false;
-        bodyEl.innerHTML = renderCompareTableHtml(ps);
+        bodyEl.innerHTML = renderCompareTableHtml(ps, pickedVariants);
         modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
       };
 

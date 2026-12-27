@@ -760,7 +760,6 @@ test("trapDialogTabFocus collapses named radio groups to one Tab stop and handle
   assert.strictEqual(documentMock.activeElement, closeBtn);
 });
 
-
 test("setSiblingsInert with ancestorAware marks non-header body children and non-exempt header siblings inert and coordinates overlapping claims", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
   const allNodes = [];

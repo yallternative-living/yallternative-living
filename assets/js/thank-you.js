@@ -236,8 +236,10 @@
        /api/order-summary is the only proof; confirmOrder() runs once it has
        answered paid + complete, and the page says so honestly until then. */
     function confirmOrder(checkoutSource) {
-      snapshotPickupMarket(sessionId);
-      snapshotWorkshopIds(sessionId);
+      if (checkoutSource !== "buy_now") {
+        snapshotPickupMarket(sessionId);
+        snapshotWorkshopIds(sessionId);
+      }
       if (!claimSession(sessionId)) return;
       if (typeof window.plausible === "function") {
         /* NO `revenue` AND NO `currency` HERE ANY MORE, on purpose.
@@ -1100,8 +1102,10 @@
             if (dateEl && Number(summary.createdAt) > 0) {
               dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
             }
-            var savedPickupMarket = kind === "pickup" ? readPickupMarket(sessionId) : "";
-            var savedWorkshopIds = readWorkshopIds(sessionId);
+            var isBuyNow = summary.checkoutSource === "buy_now";
+            var savedPickupMarket =
+              !isBuyNow && kind === "pickup" ? readPickupMarket(sessionId) : "";
+            var savedWorkshopIds = !isBuyNow ? readWorkshopIds(sessionId) : [];
             confirmOrder(summary.checkoutSource);
             var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
             var hasWorkshopDetails = renderWorkshopDetails(kind, savedWorkshopIds);

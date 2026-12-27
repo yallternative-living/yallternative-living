@@ -701,14 +701,7 @@
         if (clamped > 500) clamped = 500;
         noteAmount(customGiftAmount.value, clamped);
         if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
-        var gcPtsValInput = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
-        if (
-          gcPtsValInput &&
-          window.YL_UTILS &&
-          typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
-        ) {
-          gcPtsValInput.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(clamped, 1));
-        }
+        renderGiftPointsBadge(clamped);
         var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
         if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
         addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);

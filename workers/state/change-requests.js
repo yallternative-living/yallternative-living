@@ -117,22 +117,21 @@ export function getAllowedChangeActions(order, context = {}) {
     .trim()
     .toLowerCase();
 
-  if (delivery === "digital") {
-    const hasSentGiftCard = Boolean(
-      ctx.hasSentGiftCard ||
-        hasSentGiftCardInList(
-          ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
-        )
-    );
-    if (hasSentGiftCard) return [];
-    return ["cancel_order"];
+  // Mixed orders (ship/pickup/workshop + digital gift card) also emit
+  // gift_card_deliveries rows that send immediately on payment; never allow
+  // online cancellation once any digital gift card on the order has been sent.
+  const hasSentGiftCard = Boolean(
+    ctx.hasSentGiftCard ||
+      hasSentGiftCardInList(
+        ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
+      )
+  );
+
+  if (delivery === "digital" || delivery === "pickup" || delivery === "workshop") {
+    return hasSentGiftCard ? [] : ["cancel_order"];
   }
 
-  if (delivery === "pickup" || delivery === "workshop") {
-    return ["cancel_order"];
-  }
-
-  return ["cancel_order", "edit_address"];
+  return hasSentGiftCard ? ["edit_address"] : ["cancel_order", "edit_address"];
 }
 
 /**

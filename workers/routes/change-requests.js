@@ -390,9 +390,7 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
     async prepareRecord(db, { order, validated }) {
       const [existing, hasSentGiftCard] = await Promise.all([
         findActiveChangeRequest(db, validated.sessionId),
-        order.delivery === "digital"
-          ? hasSentGiftCardDelivery(db, validated.sessionId)
-          : Promise.resolve(false)
+        hasSentGiftCardDelivery(db, validated.sessionId)
       ]);
       const allowedActions = getAllowedChangeActions(order, {
         activeChangeRequest: existing,
@@ -416,11 +414,7 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
             }
           };
         }
-        if (
-          validated.requestType === "cancel_order" &&
-          order.delivery === "digital" &&
-          hasSentGiftCard
-        ) {
+        if (validated.requestType === "cancel_order" && hasSentGiftCard) {
           return {
             conflict: {
               status: 409,

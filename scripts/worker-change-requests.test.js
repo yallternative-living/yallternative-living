@@ -67,7 +67,7 @@ async function makeEnv(overrides = {}) {
 
 async function withMocks(fn, options = {}) {
   const original = global.fetch;
-  const calls = { resend: [] };
+  const calls = { resend: [], stripe: [] };
   global.fetch = async (url, opts) => {
     const u = String(url);
     const body = (opts && opts.body) || "";
@@ -81,6 +81,10 @@ async function withMocks(fn, options = {}) {
       json: async () => data,
       text: async () => JSON.stringify(data)
     });
+    if (u.includes("api.stripe.com")) {
+      calls.stripe.push({ url: u, method: (opts && opts.method) || "GET", body: String(body) });
+      return jsonRes({ id: "pi_mock_ok" }, 200);
+    }
     if (u.includes("content.json")) {
       return jsonRes(options.content || { site: { enableOrderHistory: true } });
     }
@@ -686,6 +690,15 @@ async function run() {
       getAllowedChangeActions({
         status: "processing",
         delivery: "ship",
+        giftCardDeliveries: [{ status: "sent" }]
+      }),
+      ["edit_address"],
+      "mixed physical+gift-card ship order with sent gift card blocks cancel_order but keeps edit_address"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
         trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"
       }),
       [],
@@ -736,6 +749,22 @@ async function run() {
       delivery: "digital",
       created: Date.now() - 1000
     });
+    const mixedShipEmailHash = await seedOrder(env, {
+      sessionId: "cs_test_cap_ship_sent_gc",
+      email: "cap-mixed@example.com",
+      delivery: "ship",
+      created: Date.now() - 500
+    });
+
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_ship_sent_gc",
+      unitKey: "1-1",
+      buyerEmailHash: mixedShipEmailHash,
+      amountCents: 2500,
+      recipientEmail: "sent-mixed@example.com",
+      status: "sent",
+      sentAt: Date.now() - 1000
+    });
 
     await recordGiftCardDelivery(env.STATE_DB, {
       sessionId: "cs_test_cap_dig_unsent",
@@ -767,6 +796,8 @@ async function run() {
 
     const ordersToken = await mintOrdersToken(emailHash);
     const claimToken = await mintClaimToken(emailHash);
+    const ordersTokenMixed = await mintOrdersToken(mixedShipEmailHash);
+    const claimTokenMixed = await mintClaimToken(mixedShipEmailHash);
 
     await withMocks(async () => {
       const listRes = await worker.fetch(
@@ -814,6 +845,30 @@ async function run() {
         "mixed digital order with sent gift card eligible=false"
       );
 
+      const listResMixed = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersTokenMixed)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listResMixed.status, 200, "GET /api/orders returns 200 for mixed ship+gift-card check");
+      const listDataMixed = await listResMixed.json();
+      const mixedShipOrder = listDataMixed.orders.find(
+        (o) => o.sessionId === "cs_test_cap_ship_sent_gc"
+      );
+      eq(
+        mixedShipOrder.allowedChangeActions,
+        ["edit_address"],
+        "GET /api/orders mixed ship+sent-gift-card order advertises only edit_address"
+      );
+      eq(
+        mixedShipOrder.changeRequestEligible,
+        true,
+        "mixed ship+sent-gift-card order eligible=true (for edit_address)"
+      );
+
       // 409 Conflict parity on POST /api/orders/change-request
       const validAddr = {
         line1: "123 Main St",
@@ -859,6 +914,38 @@ async function run() {
       );
       eq(mixedCancelRes.status, 409, "digital order with sent gift card cancel_order rejected 409");
 
+      const shipSentGcCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_ship_sent_gc", request_type: "cancel_order" },
+          { token: claimTokenMixed }
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        shipSentGcCancelRes.status,
+        409,
+        "mixed ship order with sent gift card cancel_order rejected 409"
+      );
+
+      const shipSentGcAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_ship_sent_gc",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimTokenMixed }
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        shipSentGcAddrRes.status,
+        201,
+        "mixed ship order with sent gift card still allows edit_address (201)"
+      );
+
       const pickupCancelRes = await worker.fetch(
         postChange(
           { session_id: "cs_test_cap_pickup", request_type: "cancel_order" },
@@ -880,7 +967,6 @@ async function run() {
       eq(unsentCancelRes.status, 201, "unsent digital cancel_order succeeds with 201");
     });
   }
-
 
   /* 9. Fulfillment hold blocking (409), admin hold resolution, & gift card unblocking */
   console.log("\n9. Fulfillment hold enforcement (409) & admin hold resolution");
@@ -1216,6 +1302,91 @@ async function run() {
         noCtx
       );
       eq(zeroOk.status, 200, "POST /api/fulfill-order succeeds for $0 order after hold closed");
+
+      // 8h. Express Checkout (pi_...) hold resolves with 200 and cancelling via status="resolved"
+      //     permanently cancels scheduled gift cards instead of unblocking them
+      await seedOrder(env, {
+        sessionId: "pi_3ExpressHold0001",
+        email: "paidhold@example.com",
+        paymentIntent: "pi_3ExpressHold0001"
+      });
+      await recordChangeRequest(env.STATE_DB, {
+        id: "YL-CR-EXP-0003",
+        sessionId: "pi_3ExpressHold0001",
+        emailHash: paidEmailHash,
+        requestType: "cancel_order",
+        status: "pending"
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: "pi_3ExpressHold0001",
+        unitKey: "gc_exp_1",
+        buyerEmailHash: paidEmailHash,
+        amountCents: 5000,
+        recipientEmail: "exp-friend@example.com",
+        senderName: "Sam",
+        personalMessage: "Hi",
+        deliverOn: "2026-12-20",
+        deliverAt: Date.now() - 60_000,
+        status: "scheduled"
+      });
+
+      const expBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3ExpressHold0001",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(expBlocked.status, 409, "Express Checkout pi_... order blocked by hold with 409");
+
+      const expResolved = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            id: "YL-CR-EXP-0003",
+            session_id: "pi_3ExpressHold0001",
+            status: "resolved"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        expResolved.status,
+        200,
+        "POST /api/fulfillment/change-request accepts Express Checkout pi_... session_id (200)"
+      );
+
+      const expGcRow = await env.STATE_DB.prepare(
+        "SELECT status FROM gift_card_deliveries WHERE session_id = 'pi_3ExpressHold0001'"
+      ).first();
+      eq(
+        expGcRow && expGcRow.status,
+        "cancelled",
+        "resolving cancel_order with status=resolved cancels scheduled gift card delivery"
+      );
+
+      const dueAfterCancel = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+      assert(
+        !dueAfterCancel.some((d) => d.session_id === "pi_3ExpressHold0001"),
+        "cancelled Express Checkout order gift card is NOT returned as due"
+      );
     });
   }
 

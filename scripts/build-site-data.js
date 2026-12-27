@@ -13760,6 +13760,7 @@ if (typeof module !== "undefined" && module.exports) {
     dropRemovedProducts,
     dropUnbackedRatings,
     freeShippingDollars,
+    FREE_SHIPPING_FIGURE,
     withFreeShippingFigure,
     applyFreeShippingToCatalog,
     freeGiftConfig,

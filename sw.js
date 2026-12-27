@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vbf2bd0e5c4a3";
+const CACHE_NAME = "yallternative-cache-v3a7927b9e562";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -323,10 +323,15 @@ self.addEventListener('fetch', event => {
     if (url.pathname === "/index.html") url.pathname = "/";
     const cleanRequest = new Request(url.toString());
 
-    // Determine if the request is an HTML page navigation or a code asset (JS, CSS)
+    // Determine if the request is an HTML page navigation or a code asset (JS, CSS).
+    // Only precached JS/CSS (whose cache busts atomically via CACHE_NAME) use
+    // stale-while-revalidate; non-precached JS/CSS (e.g. order-status.js,
+    // embedded-checkout.js, buy-now.js) stay network-first so a deploy that
+    // updates only a lazy script never serves 1-load-stale code alongside fresh HTML.
     const isNavigation = event.request.mode === 'navigate' || 
                          (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'));
     const isCodeAsset = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
+    const isPrecachedCodeAsset = isCodeAsset && ASSETS_TO_CACHE.includes(url.pathname);
 
     if (isNavigation) {
       // Network-First strategy for HTML navigations: prefer live server data when online,
@@ -379,8 +384,8 @@ self.addEventListener('fetch', event => {
           }
         })()
       );
-    } else if (isCodeAsset) {
-      // Stale-While-Revalidate strategy for same-origin CSS and JS:
+    } else if (isPrecachedCodeAsset) {
+      // Stale-While-Revalidate strategy for precached same-origin CSS and JS:
       // serve cached entries immediately from CACHE_NAME to avoid render-blocking
       // origin round-trips, while running a conditional background fetch
       // ({ cache: "no-cache" }) so Netlify honors ETag/304 validation and
@@ -415,6 +420,25 @@ self.addEventListener('fetch', event => {
             })
           )
           .catch(() => fetch(event.request, { cache: "no-cache" }).catch(() => Response.error()))
+      );
+    } else if (isCodeAsset) {
+      // Network-First strategy for non-precached lazy JS/CSS so deployments
+      // that only change lazy modules never pair fresh HTML with stale JS.
+      event.respondWith(
+        fetch(event.request, { cache: "no-cache" })
+          .then(response => {
+            if (isCacheableResponse(response)) {
+              const responseClone = response.clone();
+              caches
+                .open(CACHE_NAME)
+                .then(cache => cache.put(cleanRequest, responseClone))
+                .catch(() => {});
+            }
+            return response;
+          })
+          .catch(() =>
+            caches.match(cleanRequest).then(cached => cached || Response.error())
+          )
       );
     } else {
       // Stale-While-Revalidate strategy for other static assets (images, fonts, etc.):

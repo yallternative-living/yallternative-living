@@ -5412,6 +5412,7 @@ assert(
     // ------------------------------------------------------------------
     {
       const savedFetch = global.fetch;
+      const savedProducts = mockWindow.YL_PRODUCTS;
       const savedContent = mockWindow.YL_CONTENT;
       const savedEmbedded = mockWindow.YL_EMBEDDED_CHECKOUT;
       const savedExpress = mockWindow.YL_EXPRESS_CHECKOUT;
@@ -5749,6 +5750,7 @@ assert(
         );
       } finally {
         global.fetch = savedFetch;
+        mockWindow.YL_PRODUCTS = savedProducts;
         mockWindow.YL_CONTENT = savedContent;
         if (savedEmbedded === undefined) delete mockWindow.YL_EMBEDDED_CHECKOUT;
         else mockWindow.YL_EMBEDDED_CHECKOUT = savedEmbedded;

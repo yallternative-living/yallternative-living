@@ -604,6 +604,52 @@ it("non-GET requests are ignored outright", () => {
       `expected Response.error() for uncached offline ${label}`
     );
   });
+
+  it(`SWR ${label} never caches 4xx/5xx, opaque, or redirected responses`, async () => {
+    for (const [desc, opts] of [
+      ["500", { status: 500 }],
+      ["404", { status: 404 }],
+      ["opaque", { type: "opaque", status: 0 }],
+      ["redirected", { redirected: true, status: 200 }]
+    ]) {
+      const cached = { __body: `cached:${cleanPath}`, status: 200 };
+      const sw = loadServiceWorker({
+        cacheStore: { [ORIGIN + cleanPath]: cached },
+        fetchImpl: () =>
+          Promise.resolve({
+            status: opts.status,
+            type: opts.type || "basic",
+            redirected: !!opts.redirected,
+            headers: { get: () => null },
+            clone() {
+              return this;
+            }
+          })
+      });
+      const ev = makeFetchEvent(sw, ORIGIN + p);
+      sw.listeners.fetch(ev.event);
+      await Promise.all(ev.responses);
+      await Promise.all(ev.waits);
+      assert.strictEqual(
+        sw.cachePuts.length,
+        0,
+        `SWR ${label} called cache.put() on ${desc} response`
+      );
+    }
+  });
+});
+
+it("non-precached lazy JS stays network-first so fresh HTML is not paired with stale code", async () => {
+  const lazyPath = "/assets/js/order-status.js";
+  const cached = { __body: "stale-lazy", status: 200 };
+  const sw = loadServiceWorker({
+    cacheStore: { [ORIGIN + lazyPath]: cached },
+    fetchImpl: (req, init, makeResponse) => Promise.resolve(makeResponse("fresh-lazy", 200))
+  });
+  const ev = makeFetchEvent(sw, ORIGIN + lazyPath);
+  sw.listeners.fetch(ev.event);
+  const [res] = await Promise.all(ev.responses);
+  assert.strictEqual(res.__body, "fresh-lazy", "non-precached lazy JS returns fresh network copy");
 });
 
 it("a navigation with no preload response also conditionally revalidates", async () => {

@@ -98,6 +98,7 @@ import {
   RESOLVABLE_CHANGE_REQUEST_STATUSES,
   resolveChangeRequest
 } from "../state/change-requests.js";
+import { cancelScheduledGiftCardDeliveries } from "../state/gift-card-deliveries.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
 
@@ -184,6 +185,8 @@ const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
 
 /** Stripe Checkout Session ids, for $0 / gift-card-covered orders with no PaymentIntent. */
 const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{1,255}$/;
+/** Checkout Session (`cs_...`) or Express PaymentIntent (`pi_...`) ids stored in `orders.session_id`. */
+const ORDER_SESSION_ID_RE = /^(?:cs|pi)_[A-Za-z0-9_]{1,255}$/;
 
 /** Cap one admin orders list page across any scope. */
 export const MAX_FULFILLMENT_ORDERS = 200;
@@ -974,8 +977,8 @@ export async function handleResolveChangeRequest(request, env, origin) {
   }
 
   const rawSessionId = typeof body.session_id === "string" ? body.session_id.trim() : "";
-  if (rawSessionId && !SESSION_ID_RE.test(rawSessionId)) {
-    throw new ClientError("session_id is not a Stripe Checkout Session id.");
+  if (rawSessionId && !ORDER_SESSION_ID_RE.test(rawSessionId)) {
+    throw new ClientError("session_id is not a valid Stripe order id.");
   }
 
   const result = await resolveChangeRequest(env.STATE_DB, {
@@ -1011,6 +1014,15 @@ export async function handleResolveChangeRequest(request, env, origin) {
   }
 
   const updated = result.request;
+  // When staff confirms a cancel_order hold as resolved (not declined), cancel
+  // any pending/scheduled digital gift card deliveries for that order so
+  // releasing the hold never lets the hourly cron or "Send now" issue a
+  // cancelled order's gift card before Stripe's refund webhook arrives.
+  if (updated.requestType === "cancel_order" && updated.status === "resolved") {
+    await cancelScheduledGiftCardDeliveries(env.STATE_DB, updated.sessionId).catch((err) => {
+      console.warn("fulfillment: failed to cancel scheduled gift card deliveries:", err && err.message);
+    });
+  }
   console.log(
     `fulfillment: ${login || "(unknown login)"} set change request ${updated.id} (${updated.sessionId}) to ${updated.status}`
   );
@@ -1116,10 +1128,11 @@ export async function handleFulfillOrder(request, env, origin) {
   }
 
   if (env.STATE_DB) {
+    await ensureSchema(env.STATE_DB);
     const existingOrder = await findOrderByPaymentIntent(env.STATE_DB, rawPaymentIntent);
     const resolvedSessionId =
       (existingOrder && existingOrder.session_id) ||
-      (SESSION_ID_RE.test(rawSessionId) ? rawSessionId : "");
+      (ORDER_SESSION_ID_RE.test(rawSessionId) ? rawSessionId : rawPaymentIntent);
     if (resolvedSessionId) {
       const activeHold = await findActiveChangeRequest(env.STATE_DB, resolvedSessionId);
       if (activeHold) {

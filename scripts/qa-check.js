@@ -6988,6 +6988,28 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
      including the English majority, so its size is a shipped-bytes assertion,
      not a tidiness one: the day someone folds the phrase data back into it,
      this fails rather than the payload quietly tripling. */
+  var enLocaleDocForParity = fs.existsSync(path.join(ROOT, "assets/data/locales/en.json"))
+    ? JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8"))
+    : { phrases: {} };
+  var enPhrasesForParity = enLocaleDocForParity.phrases || {};
+  var parityCatalogPath = path.join(ROOT, "assets/data/catalog-config.json");
+  var parityFreeShipDollars = 40;
+  if (fs.existsSync(parityCatalogPath)) {
+    try {
+      var parityCfg = JSON.parse(fs.readFileSync(parityCatalogPath, "utf8"));
+      var rawShipThresh = Number(
+        parityCfg && parityCfg.shop && parityCfg.shop.freeShippingThreshold
+      );
+      if (Number.isFinite(rawShipThresh) && rawShipThresh >= 0) {
+        parityFreeShipDollars = rawShipThresh;
+      }
+    } catch {
+      /* fall back to default 40 */
+    }
+  }
+  var buildSiteDataForParity = require("./build-site-data.js");
+  var freeShipPhraseRe = buildSiteDataForParity.FREE_SHIPPING_FIGURE;
+
   expectedLocales.forEach(function (code) {
     var localeFile = path.join(ROOT, "assets/js/locales/" + code + ".js");
     var sourceJsonFile = path.join(ROOT, "assets/data/locales/" + code + ".json");
@@ -7030,8 +7052,24 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
       srcKeys.forEach(function (k) {
         if (!Object.hasOwn(cmpPhrases, k)) {
           missingInCompiled.push(k);
-        } else if (cmpPhrases[k] !== srcPhrases[k]) {
-          valueDiffs.push(k);
+        } else {
+          var expectedVal = srcPhrases[k];
+          if (
+            parityFreeShipDollars > 0 &&
+            typeof expectedVal === "string" &&
+            typeof enPhrasesForParity[k] === "string"
+          ) {
+            freeShipPhraseRe.lastIndex = 0;
+            if (freeShipPhraseRe.test(enPhrasesForParity[k])) {
+              expectedVal = buildSiteDataForParity.withFreeShippingFigure(
+                expectedVal,
+                parityFreeShipDollars
+              );
+            }
+          }
+          if (cmpPhrases[k] !== expectedVal) {
+            valueDiffs.push(k);
+          }
         }
       });
       var extraInCompiled = cmpKeys.filter(function (k) {

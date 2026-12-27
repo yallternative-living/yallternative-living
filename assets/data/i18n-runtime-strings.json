@@ -1221,6 +1221,14 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "compare.pickOneMore",
+      "text": "1 picked — pick 1 more to compare",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "1 picked — pick 1 more to compare"
+      ]
+    },
+    {
       "key": "compare.ingredients",
       "text": "Key Botanicals & Ingredients",
       "source": "assets/js/product-compare.js",

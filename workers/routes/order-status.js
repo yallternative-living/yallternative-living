@@ -194,9 +194,7 @@ export async function handleOrderStatus(request, env, origin) {
       const [foundClaims, foundChangeRequests, hasSentGiftCard] = await Promise.all([
         listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
         listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
-        effectiveDelivery === "digital"
-          ? hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
-          : Promise.resolve(false)
+        hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
       ]);
       claims = foundClaims;
       changeRequests = foundChangeRequests;

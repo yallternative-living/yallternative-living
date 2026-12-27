@@ -813,6 +813,7 @@
     "compare.na": "N/D",
     "compare.noneDeclared": "Ninguno declarado",
     "compare.option": "Opción",
+    "compare.pickOneMore": "1 seleccionado — elige 1 más para comparar",
     "compare.price": "Precio",
     "compare.seePage": "Consulta la página del producto",
     "compare.sizes": "Tamaño / variantes",

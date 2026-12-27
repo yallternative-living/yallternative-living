@@ -11972,6 +11972,10 @@ body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
   gap: var(--space-2);
   flex-shrink: 0;
 }
+.yl-compare-open-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 
 .yl-compare-modal {
   padding: 0;
