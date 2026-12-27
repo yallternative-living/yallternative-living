@@ -156,23 +156,26 @@
           return;
         }
         promoRes?.notice && showError(btn, promoRes.notice, ctx, true);
-        return ctx.postCheckout(
+        payload =
           (promoRes && ctx.buildBuyNowPayload(item, { discountCode: promoRes.discountCode })) ||
-            payload
-        );
+          payload;
+        return ctx.postCheckout(payload);
       })
       .then((out) => {
         if (!out) return false;
         var { res, data } = out;
-        var launched = openOrRedirect(res, data, stripePk, ctx, 0, (r) =>
+        var promoSkipped =
+          payload.discountCode && data?.promo?.applied === false && data.promo.reason;
+        var launched = openOrRedirect(res, data, stripePk, ctx, promoSkipped, (r) =>
           /^hosted/.test(r?.mode) ? startBuyNowRedirect() : restoreBtn()
         );
         if (launched) return launched;
-        throw checkoutRefusal(res, data, ctx);
+        throw classifyCheckoutRefusal(res, data, { ...ctx, checkoutItems: payload.items });
       })
       .catch((err) => {
         restoreBtn();
-        var msg = err?.shopperMessage || networkCheckoutError(err, ctx);
+        var msg = reconcileCheckoutRefusal(err, ctx);
+        ctx.render?.();
         showError(btn, msg, ctx);
         ctx.trackCheckoutFailed(err);
         return false;
