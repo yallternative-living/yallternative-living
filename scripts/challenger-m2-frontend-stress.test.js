@@ -1234,48 +1234,18 @@ function setupCartDOM() {
 })();
 
 /* ========================================================================== */
-/* CATEGORY 4: MODAL RITUAL DEFAULTS FALLBACK                                 */
+/* CATEGORY 4: RETIRED MODAL RITUAL RENDERER                                  */
 /* ========================================================================== */
-console.log("\n--- Category 4: Modal Ritual Defaults Fallback ---");
+console.log("\n--- Category 4: Retired Modal Ritual Renderer ---");
 
 (() => {
-  mockWindow.YL_CONTENT = {
-    site: {
-      ritualDefaults: {
-        title: "Botanical Pairing",
-        subtitle: "Pair this item with complementary botanicals crafted to work together."
-      }
-    }
-  };
-
-  const testProductWithoutRitualTitle = {
-    id: "test-salve",
-    name: "Test Healing Salve",
-    price: 15,
-    category: "salves",
-    pairsWith: ["lavender-soak"]
-  };
-
-  const testMap = new Map([
-    ["lavender-soak", { id: "lavender-soak", name: "Lavender Bath Soak", price: 16, stock: 5 }]
-  ]);
-
-  const html = main.renderModalRitualHtml(testProductWithoutRitualTitle, testMap);
   assert(
-    html.includes("Complete the Ritual: Botanical Pairing"),
-    "renderModalRitualHtml uses ritualDefaults.title when ritualTitle is omitted"
+    main.renderModalRitualHtml === undefined,
+    "renderModalRitualHtml is retired so the photo lightbox renders no duplicate ritual panel"
   );
   assert(
-    html.includes("Pair this item with complementary botanicals crafted to work together."),
-    "renderModalRitualHtml includes ritualDefaults.subtitle"
-  );
-
-  // Test when ritualDefaults is missing entirely
-  mockWindow.YL_CONTENT = { site: {} };
-  const fallbackHtml = main.renderModalRitualHtml(testProductWithoutRitualTitle, testMap);
-  assert(
-    fallbackHtml.includes("Complete the Ritual: Botanical Pairing"),
-    "renderModalRitualHtml uses hardcoded default 'Botanical Pairing' when ritualDefaults is undefined"
+    typeof main.initPdpRitualSection === "function",
+    "initPdpRitualSection remains exported for on-page #pdpRitualSection"
   );
 })();
 

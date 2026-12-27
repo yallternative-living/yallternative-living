@@ -4337,35 +4337,15 @@ eq(
   "stockBadgeHTML renders nothing for a coming-soon product with no batch date"
 );
 
-/* 3. Modal Ritual Fallback */
-console.log("\n--- Milestone 2: Modal Ritual Fallback Tests ---");
-mockWindow.YL_CONTENT = {
-  site: {
-    ritualDefaults: {
-      title: "Botanical Pairing",
-      subtitle: "Pair this item with complementary botanicals crafted to work together."
-    }
-  }
-};
-const testProductWithoutRitualTitle = {
-  id: "sleep-salve",
-  name: "Sweet Dreams Sleep Salve",
-  price: 14,
-  pairsWith: ["lavender-soak"]
-};
-const testProductMap = new Map([
-  ["lavender-soak", { id: "lavender-soak", name: "Lavender Bath Soak", price: 16, stock: 5 }]
-]);
-const ritualModalHtml = main.renderModalRitualHtml(testProductWithoutRitualTitle, testProductMap);
+/* 3. Modal Ritual Retired (photo lightbox stays focused on photos; on-page #pdpRitualSection owns bundles) */
+console.log("\n--- Milestone 2: Retired Modal Ritual Checks ---");
 assert(
-  ritualModalHtml.includes("Complete the Ritual: Botanical Pairing"),
-  "renderModalRitualHtml uses ritualDefaults.title fallback when ritualTitle is not set"
+  main.renderModalRitualHtml === undefined,
+  "renderModalRitualHtml is retired from main.js exports"
 );
 assert(
-  ritualModalHtml.includes(
-    "Pair this item with complementary botanicals crafted to work together."
-  ),
-  "renderModalRitualHtml includes ritualDefaults.subtitle"
+  typeof main.initPdpRitualSection === "function",
+  "initPdpRitualSection remains exported for on-page PDP ritual bundles"
 );
 
 // Restore original globals

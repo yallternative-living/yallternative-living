@@ -3230,7 +3230,7 @@
     {
       "key": "pdp.ritualDefaultTitle",
       "text": "Botanical Pairing",
-      "source": "assets/js/main.js",
+      "source": "scripts/build-site-data.js",
       "verify": [
         "Botanical Pairing"
       ]

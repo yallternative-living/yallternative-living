@@ -1388,7 +1388,6 @@
     "pdp.stripeNote": "Apple Pay, Google Pay, Link y las principales tarjetas al pagar con Stripe.",
     "pdp.thisItem": "Este artículo",
     "pdp.topNotes": "Notas de salida",
-    "pdp.unlocksFreeShipping": "✓ ¡Desbloquea envío gratis con rastreo!",
     "pdp.usageGuidelines": "Pautas de uso, cuidado y seguridad del producto",
     "pdp.viewInGiftSets": "Ver en sets de regalo",
     "pdp.youMightAlsoLike": "También te podría gustar",
