@@ -58,6 +58,7 @@ import { ensureSchema } from "../state/migrations.js";
 import {
   burnToken,
   openSubject,
+  openText,
   sealSubject,
   sealText,
   signToken,
@@ -65,7 +66,14 @@ import {
 } from "../state/magic-link.js";
 import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
-import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
+import {
+  EMAIL_TOPICS,
+  getEmailPreferences,
+  hashEmail,
+  normalizeEmail,
+  setEmailPreferences,
+  suppressionReason
+} from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import {
@@ -95,6 +103,7 @@ export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
  *  emails a day to one inbox from callers rotating addresses of their own. */
 export const ORDERS_LINK_DAILY_LIMIT = { limit: 10, period: 86400 };
 export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
+export const ORDERS_EMAIL_PREFS_RATE_LIMIT = { limit: 15, period: 60 };
 export const ORDERS_VERIFY_EMAIL_RATE_LIMIT = { limit: 10, period: 600 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
@@ -705,11 +714,23 @@ export async function handleOrdersList(request, env, origin, ctx) {
 
   let loyalty = null;
   let referral = null;
+  let emailPreferences = null;
   const site = await loadSiteSettings(env, ctx);
-  const buyerEmail =
-    site.enableLoyaltyPoints !== false || site.enablePromoCodes !== false
-      ? await emailForHash(env.STATE_DB, emailHash)
-      : null;
+  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
+  if (!buyerEmail && !usingMagicLink && check.scope) {
+    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
+    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
+      buyerEmail = unsealed;
+    }
+  }
+  if (buyerEmail) {
+    const prefs = await getEmailPreferences(env.STATE_DB, buyerEmail);
+    emailPreferences = {
+      bounced: Boolean(prefs.bounced),
+      manualSuppressed: Boolean(prefs.manualSuppressed),
+      topics: prefs.topics
+    };
+  }
   if (site.enableLoyaltyPoints !== false && buyerEmail) {
     loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
   }
@@ -732,8 +753,84 @@ export async function handleOrdersList(request, env, origin, ctx) {
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };
+  if (emailPreferences) payload.emailPreferences = emailPreferences;
   if (referral) payload.referral = referral;
   if (sessionToken) payload.sessionToken = sessionToken;
 
   return json(payload, 200, origin, env);
+}
+
+/* -------------------------------------- POST /api/orders/email-preferences */
+
+export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+
+  const ipLimit = await checkRateLimit(env, `orders-email-prefs:${clientIp(request)}`, {
+    ...ORDERS_EMAIL_PREFS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!ipLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const token = bearerToken(request);
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) {
+    return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  }
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+
+  const addrLimit = await checkRateLimit(env, `orders-email-prefs:h:${emailHash}`, {
+    ...ORDERS_EMAIL_PREFS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!addrLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const body = await readJson(request);
+  const nextTopics = {};
+  if (body && body.unsubscribeAll === true) {
+    for (const topic of EMAIL_TOPICS) nextTopics[topic] = false;
+  } else if (body && body.topics && typeof body.topics === "object" && !Array.isArray(body.topics)) {
+    for (const topic of EMAIL_TOPICS) {
+      nextTopics[topic] = Boolean(body.topics[topic]);
+    }
+  } else {
+    throw new ClientError("Please specify your email topic preferences.");
+  }
+
+  await ensureSchema(env.STATE_DB);
+  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
+  if (!buyerEmail && check.scope) {
+    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
+    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
+      buyerEmail = unsealed;
+    }
+  }
+  if (!buyerEmail) {
+    return json({ error: "We could not find an email address for this session." }, 404, origin, env);
+  }
+
+  const result = await setEmailPreferences(env.STATE_DB, buyerEmail, nextTopics);
+  return json(
+    {
+      ok: Boolean(result.updated),
+      emailPreferences: {
+        bounced: Boolean(result.bounced),
+        manualSuppressed: Boolean(result.manualSuppressed),
+        topics: result.topics
+      }
+    },
+    200,
+    origin,
+    env
+  );
 }

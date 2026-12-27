@@ -1177,13 +1177,14 @@ async function testList() {
       "claimToken",
       "claimTokenExpiresAt",
       "claims",
+      "emailPreferences",
       "giftCardDeliveries",
       "loyalty",
       "orders",
       "referral",
       "sessionToken"
     ],
-    "the body holds orders, loyalty, referral, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1280,12 +1281,13 @@ async function testList() {
         "claimToken",
         "claimTokenExpiresAt",
         "claims",
+        "emailPreferences",
         "giftCardDeliveries",
         "loyalty",
         "orders",
         "referral"
       ],
-      "Bearer replay returns orders, loyalty, referral, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      "Bearer replay returns orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),
@@ -3256,6 +3258,398 @@ async function testInlineOrderCodeFlow() {
 }
 
 /* ==========================================================================
+   5e. Inline email preferences in GET /api/orders & POST /api/orders/email-preferences
+   ========================================================================== */
+
+async function testOrdersEmailPreferences() {
+  console.log(
+    "\n5e. Orders portal email preferences (GET /api/orders & POST /api/orders/email-preferences)"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { hashEmail, isSuppressed, recordOrder, suppressEmail, suppressionReason } =
+    await import("../workers/state/retention.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const {
+    ORDERS_EMAIL_PREFS_RATE_LIMIT,
+    ORDERS_SESSION_PURPOSE,
+    ORDERS_TOKEN_PURPOSE,
+    sendOrderLink
+  } = await import("../workers/routes/orders.js");
+  const { ORDER_CLAIM_TOKEN_PURPOSE } = await import("../workers/routes/claims.js");
+
+  const env = await makeEnv();
+  const buyerEmail = "prefs-buyer@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_1",
+    email: buyerEmail,
+    paymentIntent: "pi_prefs_1",
+    created: 1757400000000,
+    amountTotal: 3200,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(env.STATE_DB, { orderId: "cs_prefs_1", email: buyerEmail }, 1757400000000);
+
+  // 1) GET /api/orders returns emailPreferences even when loyalty & promo codes are disabled
+  const magic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+  let sessionToken = "";
+  await withMocks(
+    async () => {
+      const res = await worker.fetch(
+        get(`/api/orders?token=${encodeURIComponent(magic.token)}`),
+        env,
+        collectingCtx()
+      );
+      eq(res.status, 200, "GET /api/orders succeeds with loyalty & promo disabled");
+      eq(
+        res.headers.get("Cache-Control"),
+        "no-store",
+        "GET /api/orders sends Cache-Control: no-store"
+      );
+      const body = await res.json();
+      eq(body.loyalty, null, "loyalty omitted when enableLoyaltyPoints is false");
+      eq(body.referral, undefined, "referral omitted when enablePromoCodes is false");
+      eq(
+        body.emailPreferences,
+        {
+          bounced: false,
+          manualSuppressed: false,
+          topics: { lifecycle: true, restock: true, market: true, birthday: true }
+        },
+        "GET /api/orders returns all four default email topics even with loyalty & promo off"
+      );
+      sessionToken = body.sessionToken;
+      assert(typeof sessionToken === "string" && sessionToken.length > 10, "sessionToken minted");
+    },
+    { content: { site: { enableLoyaltyPoints: false, enablePromoCodes: false } } }
+  );
+
+  // 2) Auth guards: missing, expired, tampered, wrong-purpose tokens -> 403 + no-store
+  const expiredSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 60,
+    now: Date.now() - 120 * 1000
+  });
+  const wrongPurposeMagic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+  const wrongPurposeClaim = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+
+  await withMocks(async () => {
+    const authCases = [
+      ["missing bearer token", {}],
+      ["tampered bearer token", { Authorization: "Bearer v1.not-a-valid-token.sig" }],
+      ["expired bearer token", { Authorization: `Bearer ${expiredSession.token}` }],
+      ["wrong-purpose magic link token", { Authorization: `Bearer ${wrongPurposeMagic.token}` }],
+      ["wrong-purpose claim token", { Authorization: `Bearer ${wrongPurposeClaim.token}` }]
+    ];
+    for (const [label, headers] of authCases) {
+      const r = await worker.fetch(
+        post(
+          "/api/orders/email-preferences",
+          { topics: { lifecycle: true, restock: true, market: false, birthday: true } },
+          headers
+        ),
+        env,
+        collectingCtx()
+      );
+      eq(r.status, 403, `POST /api/orders/email-preferences rejects ${label} with 403`);
+      eq(
+        r.headers.get("Cache-Control"),
+        "no-store",
+        `POST /api/orders/email-preferences 403 (${label}) sends Cache-Control: no-store`
+      );
+    }
+  });
+
+  // 3) Unsubscribe from all emails turns all 4 topics off & suppresses marketing while keeping order links working
+  await withMocks(async (calls) => {
+    const unsubRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { unsubscribeAll: true },
+        { Authorization: `Bearer ${sessionToken}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(unsubRes.status, 200, "POST /api/orders/email-preferences unsubscribeAll returns 200");
+    eq(
+      unsubRes.headers.get("Cache-Control"),
+      "no-store",
+      "POST /api/orders/email-preferences sends Cache-Control: no-store"
+    );
+    const unsubBody = await unsubRes.json();
+    eq(unsubBody.ok, true, "unsubscribeAll ok is true");
+    eq(
+      unsubBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "unsubscribeAll turns all four topics off"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, buyerEmail),
+      "unsubscribe",
+      "unsubscribeAll writes unsubscribe row to email_suppression"
+    );
+
+    const linkResult = await sendOrderLink(env, buyerEmail, buyerHash);
+    eq(linkResult.sent, true, "transactional order link still sends for unsubscribed buyer");
+    assert(calls.resend.length === 1, "Resend called for transactional order link");
+
+    // 4) Globally unsubscribed buyer re-enables restock + birthday -> clears email_suppression & persists all 4 rows
+    const reoptRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        {
+          topics: { lifecycle: false, restock: true, market: false, birthday: true }
+        },
+        { Authorization: `Bearer ${sessionToken}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(reoptRes.status, 200, "re-opt-in returns 200");
+    const reoptBody = await reoptRes.json();
+    eq(
+      reoptBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: true, market: false, birthday: true }
+      },
+      "re-opt-in returns updated topic booleans"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, buyerEmail),
+      null,
+      "re-enabling >=1 topic removes unsubscribe row from email_suppression"
+    );
+    const topicRows = await env.STATE_DB.prepare(
+      "SELECT topic, subscribed FROM email_topic_preferences WHERE email = ? ORDER BY topic"
+    )
+      .bind(buyerEmail)
+      .all();
+    eq(topicRows.results.length, 4, "all four topic rows persisted in email_topic_preferences");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "restock"), false, "restock is active");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "birthday"), false, "birthday is active");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "lifecycle"), true, "lifecycle stays off");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "market"), true, "market stays off");
+
+    // Reloading GET /api/orders with sessionToken reflects updated topic states
+    const reloadRes = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${sessionToken}` }),
+      env,
+      collectingCtx()
+    );
+    eq(reloadRes.status, 200, "GET /api/orders with sessionToken succeeds");
+    const reloadBody = await reloadRes.json();
+    eq(
+      reloadBody.emailPreferences.topics,
+      { lifecycle: false, restock: true, market: false, birthday: true },
+      "reloaded GET /api/orders reflects updated topic states"
+    );
+  });
+
+  // 5) Hard-bounced and manually suppressed addresses remain protected & read-only
+  const bouncedEmail = "bounced-portal@example.com";
+  const bouncedHash = await hashEmail(bouncedEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_bounce",
+    email: bouncedEmail,
+    paymentIntent: "pi_prefs_bounce",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    env.STATE_DB,
+    { orderId: "cs_prefs_bounce", email: bouncedEmail },
+    1757400000000
+  );
+  await suppressEmail(env.STATE_DB, bouncedEmail, "bounce");
+  const bouncedSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, bouncedHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+
+  const manualEmail = "manual-portal@example.com";
+  const manualHash = await hashEmail(manualEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_manual",
+    email: manualEmail,
+    paymentIntent: "pi_prefs_manual",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    env.STATE_DB,
+    { orderId: "cs_prefs_manual", email: manualEmail },
+    1757400000000
+  );
+  await suppressEmail(env.STATE_DB, manualEmail, "manual");
+  const manualSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, manualHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+
+  await withMocks(async () => {
+    const bounceGet = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${bouncedSession.token}` }),
+      env,
+      collectingCtx()
+    );
+    const bounceGetBody = await bounceGet.json();
+    eq(
+      bounceGetBody.emailPreferences,
+      {
+        bounced: true,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "GET /api/orders reports bounced: true for hard-bounced buyer"
+    );
+
+    const bouncePost = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${bouncedSession.token}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    const bouncePostBody = await bouncePost.json();
+    eq(bouncePost.status, 200, "hard-bounced POST returns 200 with ok: false");
+    eq(bouncePostBody.ok, false, "hard-bounced POST does not update");
+    eq(bouncePostBody.emailPreferences.bounced, true, "hard-bounced POST reports bounced: true");
+    eq(
+      await suppressionReason(env.STATE_DB, bouncedEmail),
+      "bounce",
+      "hard-bounce row preserved in email_suppression"
+    );
+
+    const manualGet = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${manualSession.token}` }),
+      env,
+      collectingCtx()
+    );
+    const manualGetBody = await manualGet.json();
+    eq(
+      manualGetBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: true,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "GET /api/orders reports manualSuppressed: true for manually suppressed buyer"
+    );
+
+    const manualPost = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${manualSession.token}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    const manualPostBody = await manualPost.json();
+    eq(manualPostBody.ok, false, "manual suppression POST does not update");
+    eq(
+      manualPostBody.emailPreferences.manualSuppressed,
+      true,
+      "manual suppression POST reports manualSuppressed: true"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, manualEmail),
+      "manual",
+      "manual suppression row preserved in email_suppression"
+    );
+  });
+
+  // 6) Rate limit enforcement (per-IP & per-address -> 429 + no-store)
+  const rlEnv = await makeEnv();
+  const rlEmail = "rl-prefs@example.com";
+  const rlHash = await hashEmail(rlEmail);
+  await recordOrderRow(rlEnv.STATE_DB, {
+    sessionId: "cs_prefs_rl",
+    email: rlEmail,
+    paymentIntent: "pi_prefs_rl",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(rlEnv.STATE_DB, { orderId: "cs_prefs_rl", email: rlEmail }, 1757400000000);
+  const rlSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, rlHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+  await withMocks(async () => {
+    let lastRes = null;
+    for (let i = 0; i <= ORDERS_EMAIL_PREFS_RATE_LIMIT.limit; i++) {
+      lastRes = await worker.fetch(
+        post(
+          "/api/orders/email-preferences",
+          { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+          { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.210" }
+        ),
+        rlEnv,
+        collectingCtx()
+      );
+    }
+    eq(lastRes.status, 429, "POST /api/orders/email-preferences enforces rate limit with 429");
+    eq(
+      lastRes.headers.get("Cache-Control"),
+      "no-store",
+      "POST /api/orders/email-preferences 429 sends Cache-Control: no-store"
+    );
+    // Changing IP still hits per-address rate limit
+    const addrLimited = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.211" }
+      ),
+      rlEnv,
+      collectingCtx()
+    );
+    eq(
+      addrLimited.status,
+      429,
+      "POST /api/orders/email-preferences enforces per-address rate limit"
+    );
+  });
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -3270,6 +3664,7 @@ async function testInlineOrderCodeFlow() {
   await testExpressPaymentIntentPostPurchase();
   await testRound3OrderAndHttpGuards();
   await testKitChoiceMetadataAndReorderability();
+  await testOrdersEmailPreferences();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

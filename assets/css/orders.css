@@ -691,7 +691,8 @@
   text-underline-offset: 2px;
 }
 
-.orders-referral {
+.orders-referral,
+.orders-email-prefs {
   padding: 16px 18px;
   border: 1px solid var(--hide);
   border-top: 2px solid var(--whiskey);
@@ -713,7 +714,8 @@
   flex: 1 1 260px;
 }
 
-.orders-referral-eyebrow {
+.orders-referral-eyebrow,
+.orders-email-prefs-eyebrow {
   display: block;
   font-size: 0.72rem;
   font-weight: 700;
@@ -1556,6 +1558,138 @@
 
 .gift-claim-confirmation p:last-child {
   margin-bottom: 0;
+}
+
+.orders-email-prefs-title {
+  margin: 2px 0 6px;
+  font-size: 1.35rem;
+}
+
+.orders-email-prefs-intro {
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-email-prefs-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+
+.orders-email-prefs-list {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  overflow: hidden;
+}
+
+.orders-email-prefs-list.is-readonly {
+  opacity: 0.6;
+}
+
+.orders-email-prefs-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.orders-email-prefs-row + .orders-email-prefs-row {
+  border-top: 1px solid var(--hide);
+}
+
+.orders-email-prefs-list.is-readonly .orders-email-prefs-row {
+  cursor: not-allowed;
+}
+
+.orders-email-prefs-check {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  flex-shrink: 0;
+  accent-color: var(--whiskey);
+}
+
+.orders-email-prefs-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.orders-email-prefs-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-email-prefs-desc {
+  font-size: 0.84rem;
+  color: var(--paper-dim);
+  line-height: 1.4;
+}
+
+.orders-email-prefs-footer,
+.orders-email-prefs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.orders-email-prefs-footer {
+  justify-content: space-between;
+}
+
+.orders-email-prefs-actions .btn {
+  min-height: 44px;
+}
+
+.orders-email-prefs-status {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-email-prefs-status.is-saved {
+  color: var(--sage, var(--whiskey));
+}
+
+.orders-email-prefs-status.is-error {
+  color: var(--crimson, #ff8a80);
+}
+
+.orders-email-prefs-notice {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.88rem;
+}
+
+.orders-email-prefs-notice-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--whiskey);
+}
+
+.orders-email-prefs-notice p {
+  margin: 0 0 6px;
+}
+
+.orders-email-prefs-notice p:last-child {
+  margin-bottom: 0;
+}
+
+.orders-email-prefs-support-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 

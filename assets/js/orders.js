@@ -46,6 +46,7 @@
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
+  var EMAIL_PREFS_ENDPOINT = "/api/orders/email-preferences";
   var CLAIMS_ENDPOINT = "/api/orders/claims";
   var CHANGE_REQUEST_ENDPOINT = "/api/orders/change-request";
   var GIFT_CARD_RESEND_ENDPOINT = "/api/orders/gift-card-resend";
@@ -1775,6 +1776,295 @@
   }
 
   /**
+   * Renders the inline Email preferences card inside #ordersList so signed-in
+   * buyers can view, update, or re-enable automated email topics without
+   * leaving /orders.html. Hard-bounced and manually suppressed addresses stay
+   * read-only with a support contact notice.
+   *
+   * @param {!Object} emailPreferences State returned from /api/orders.
+   * @return {!HTMLElement}
+   */
+  function renderEmailPreferences(emailPreferences) {
+    var box = el("section", "orders-email-prefs");
+    box.setAttribute("aria-label", tr("orders.emailPrefsAria", null, "Email preferences"));
+
+    var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
+    var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
+    var isReadOnly = isBounced || isManual;
+    var topicsState =
+      emailPreferences && emailPreferences.topics && typeof emailPreferences.topics === "object"
+        ? emailPreferences.topics
+        : {};
+
+    box.appendChild(
+      el(
+        "span",
+        "orders-email-prefs-eyebrow",
+        tr("orders.emailPrefsEyebrow", null, "Email preferences")
+      )
+    );
+    box.appendChild(
+      el(
+        "h3",
+        "orders-email-prefs-title",
+        tr("orders.emailPrefsHeading", null, "Manage your automated emails")
+      )
+    );
+    box.appendChild(
+      el(
+        "p",
+        "orders-email-prefs-intro",
+        tr(
+          "orders.emailPrefsIntro",
+          null,
+          "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
+        )
+      )
+    );
+
+    if (isReadOnly) {
+      var notice = el("div", "orders-email-prefs-notice");
+      notice.setAttribute("role", "status");
+      notice.appendChild(
+        el(
+          "strong",
+          "orders-email-prefs-notice-title",
+          tr("orders.emailPrefsPausedHeading", null, "Email delivery is paused")
+        )
+      );
+      notice.appendChild(
+        el(
+          "p",
+          "",
+          isBounced
+            ? tr(
+                "orders.emailPrefsBouncedBody",
+                null,
+                "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here."
+              )
+            : tr(
+                "orders.emailPrefsManualBody",
+                null,
+                "Automated emails to this address are currently paused and topic settings cannot be changed here."
+              )
+        )
+      );
+      var supportLine = el("p", "", "");
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportPrefix", null, "To restore delivery, email us at ")
+        )
+      );
+      var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
+      mailLink.href = "mailto:" + CONTACT_EMAIL;
+      supportLine.appendChild(mailLink);
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportSuffix", null, " and we'll get you sorted out.")
+        )
+      );
+      notice.appendChild(supportLine);
+      box.appendChild(notice);
+    }
+
+    var topicDefs = [
+      {
+        id: "lifecycle",
+        label: tr("orders.emailPrefsLifecycleLabel", null, "Order follow-ups & loyalty"),
+        desc: tr(
+          "orders.emailPrefsLifecycleDesc",
+          null,
+          "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
+        )
+      },
+      {
+        id: "restock",
+        label: tr("orders.emailPrefsRestockLabel", null, "Back-in-stock alerts"),
+        desc: tr(
+          "orders.emailPrefsRestockDesc",
+          null,
+          "One-time notifications when a sold-out item you asked about returns."
+        )
+      },
+      {
+        id: "market",
+        label: tr("orders.emailPrefsMarketLabel", null, "Local market reminders"),
+        desc: tr(
+          "orders.emailPrefsMarketDesc",
+          null,
+          "A day-before heads-up when we'll have a table at an upcoming market."
+        )
+      },
+      {
+        id: "birthday",
+        label: tr("orders.emailPrefsBirthdayLabel", null, "Birthday club rewards"),
+        desc: tr(
+          "orders.emailPrefsBirthdayDesc",
+          null,
+          "Your annual birthday treat and birthday date confirmations."
+        )
+      }
+    ];
+
+    var fieldset = document.createElement("fieldset");
+    fieldset.className = "orders-email-prefs-fieldset";
+    if (isReadOnly) fieldset.disabled = true;
+    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", null, "Email topics"));
+    fieldset.appendChild(legend);
+
+    var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
+    var checkboxes = {};
+    for (var ti = 0; ti < topicDefs.length; ti++) {
+      var def = topicDefs[ti];
+      var rowLabel = el("label", "orders-email-prefs-row");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "orders-email-prefs-check";
+      cb.name = "email_topic_" + def.id;
+      cb.setAttribute("data-topic", def.id);
+      cb.checked = !isReadOnly && Boolean(topicsState[def.id]);
+      if (isReadOnly) cb.disabled = true;
+      checkboxes[def.id] = cb;
+      rowLabel.appendChild(cb);
+
+      var textWrap = el("span", "orders-email-prefs-text");
+      textWrap.appendChild(el("span", "orders-email-prefs-label", def.label));
+      textWrap.appendChild(el("span", "orders-email-prefs-desc", def.desc));
+      rowLabel.appendChild(textWrap);
+      list.appendChild(rowLabel);
+    }
+    fieldset.appendChild(list);
+    box.appendChild(fieldset);
+
+    if (isReadOnly) return box;
+
+    var footer = el("div", "orders-email-prefs-footer");
+    var actions = el("div", "orders-email-prefs-actions");
+    var saveBtn = el(
+      "button",
+      "btn btn-primary btn-sm orders-email-prefs-save",
+      tr("orders.emailPrefsSaveBtn", null, "Save preferences")
+    );
+    saveBtn.type = "button";
+    var unsubBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-email-prefs-unsub",
+      tr("orders.emailPrefsUnsubBtn", null, "Unsubscribe from all emails")
+    );
+    unsubBtn.type = "button";
+    actions.appendChild(saveBtn);
+    actions.appendChild(unsubBtn);
+    footer.appendChild(actions);
+
+    var statusEl = el("p", "orders-email-prefs-status", "");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    footer.appendChild(statusEl);
+    box.appendChild(footer);
+
+    function submitPrefs(payload) {
+      var sessionToken = readSavedSessionToken();
+      if (!sessionToken) {
+        statusEl.classList.remove("is-saved");
+        statusEl.classList.add("is-error");
+        statusEl.textContent = tr(
+          "orders.emailPrefsSessionExpired",
+          null,
+          "Your orders session expired. Request a fresh link to update email preferences."
+        );
+        return;
+      }
+      saveBtn.disabled = true;
+      unsubBtn.disabled = true;
+      statusEl.classList.remove("is-error");
+      statusEl.classList.remove("is-saved");
+      statusEl.textContent = tr("orders.emailPrefsSaving", null, "Saving preferences…");
+
+      fetch(EMAIL_PREFS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + sessionToken
+        },
+        body: JSON.stringify(payload)
+      })
+        .then(function (r) {
+          return r
+            .json()
+            .catch(function () {
+              return null;
+            })
+            .then(function (j) {
+              return { ok: r.ok, status: r.status, data: j };
+            });
+        })
+        .then(function (res) {
+          if (!res.ok || !res.data || !res.data.emailPreferences) {
+            throw new Error(
+              (res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
+          }
+          var nextPrefs = res.data.emailPreferences;
+          if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
+          if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
+            var readOnlyCard = renderEmailPreferences(nextPrefs);
+            if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
+            return;
+          }
+          var nextTopics = nextPrefs.topics || {};
+          var anyOn = false;
+          for (var k = 0; k < topicDefs.length; k++) {
+            var id = topicDefs[k].id;
+            var on = Boolean(nextTopics[id]);
+            if (checkboxes[id]) checkboxes[id].checked = on;
+            if (on) anyOn = true;
+          }
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-error");
+          statusEl.classList.add("is-saved");
+          statusEl.textContent = anyOn
+            ? tr("orders.emailPrefsSaved", null, "Preferences saved")
+            : tr("orders.emailPrefsUnsubSaved", null, "Unsubscribed from automated emails");
+        })
+        .catch(function (err) {
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-saved");
+          statusEl.classList.add("is-error");
+          statusEl.textContent =
+            (err && err.message) ||
+            tr("orders.emailPrefsSaveError", null, "Could not update email preferences right now.");
+        });
+    }
+
+    saveBtn.addEventListener("click", function () {
+      submitPrefs({
+        topics: {
+          lifecycle: Boolean(checkboxes.lifecycle && checkboxes.lifecycle.checked),
+          restock: Boolean(checkboxes.restock && checkboxes.restock.checked),
+          market: Boolean(checkboxes.market && checkboxes.market.checked),
+          birthday: Boolean(checkboxes.birthday && checkboxes.birthday.checked)
+        }
+      });
+    });
+
+    unsubBtn.addEventListener("click", function () {
+      submitPrefs({
+        unsubscribeAll: true,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      });
+    });
+
+    return box;
+  }
+
+  /**
    * Renders the complete order list and loyalty details into the target container.
    *
    * @param {!HTMLElement} container Destination element to mount orders.
@@ -1808,6 +2098,9 @@
         : null;
     if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
       container.appendChild(renderReferral(data.referral));
+    }
+    if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
+      container.appendChild(renderEmailPreferences(data.emailPreferences));
     }
     if (!orders.length) {
       container.appendChild(
