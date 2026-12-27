@@ -698,7 +698,6 @@
     "cart.err_express_below_minimum": "Usa el pago estándar para completar pedidos cubiertos en su totalidad por una tarjeta de regalo o descuento.",
     "cart.err_express_billing_tax_address_required": "Se requiere una dirección de facturación válida para calcular el impuesto sobre las ventas.",
     "cart.err_express_checkout_failed": "El pago exprés falló. Por favor inténtalo de nuevo.",
-    "cart.err_express_pickup_unsupported": "Los pedidos para recoger en el mercado usan el pago estándar para fijar la ubicación del mercado.",
     "cart.err_express_shipping_address_required": "Se requiere una dirección de envío completa en EE. UU. (estado y código postal) para el pago exprés.",
     "cart.err_express_shipping_tax_address_required": "Se requiere una dirección de envío válida en EE. UU. con código postal para calcular el impuesto sobre las ventas.",
     "cart.err_express_us_shipping_only": "Actualmente solo enviamos pedidos físicos dentro de los Estados Unidos.",

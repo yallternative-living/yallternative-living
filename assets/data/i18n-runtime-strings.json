@@ -366,14 +366,6 @@
       ]
     },
     {
-      "key": "cart.err_express_pickup_unsupported",
-      "text": "Market pick-up orders use standard Checkout so we can pin the market location.",
-      "source": "workers/checkout.js",
-      "verify": [
-        "express_pickup_unsupported"
-      ]
-    },
-    {
       "key": "cart.err_express_shipping_address_required",
       "text": "A complete US shipping address (state and ZIP code) is required for express checkout.",
       "source": "workers/checkout.js",

@@ -1456,11 +1456,11 @@ async function run() {
         await new Promise((r) => setTimeout(r, 10));
         assert.strictEqual(quoteResolved, true, "shippingaddresschange quote resolved");
         assert.strictEqual(buildCalls.length, 1, "initPdp called buildBuyNowPayload");
-        assert.deepStrictEqual(buildCalls[0].opts, { uiMode: "", includePickup: false });
+        assert.deepStrictEqual(buildCalls[0].opts, { uiMode: "" });
         assert.strictEqual(
           expressRequests[0].pickupMarket,
-          undefined,
-          "omits pickupMarket on express quote"
+          "Landrum Market",
+          "forwards pickupMarket when buildBuyNowPayload provides it"
         );
         assert.strictEqual(expressRequests[0].uiMode, undefined, "omits uiMode on express quote");
         assert.strictEqual(
@@ -1469,27 +1469,55 @@ async function run() {
           "retains promo on express quote"
         );
 
-        // Activating pickup unmounts PDP Express Checkout on no-arg syncPdp()
+        // Activating pickup keeps PDP Express Checkout mounted on no-arg syncPdp()
+        // and switches click options to shippingAddressRequired: false
         pickupActive = true;
         const pickupRes = await expressMod.syncPdp();
-        assert.strictEqual(pickupRes.mounted, false, "unmounts PDP Express Checkout during pickup");
-        assert.strictEqual(unmountedCount, 1, "element.unmount() called on pickup");
-        assert.strictEqual(mountEl.hidden, true, "mountEl hidden when pickup is active");
-        assert.strictEqual(fallbackEl.hidden, false, "fallback visible when pickup is active");
+        assert.strictEqual(
+          pickupRes.mounted,
+          true,
+          "keeps PDP Express Checkout mounted during pickup"
+        );
+        assert.strictEqual(unmountedCount, 0, "does not unmount element on pickup");
+        assert.strictEqual(mountEl.hidden, false, "mountEl stays visible when pickup is active");
+        let pickupClickOpts = null;
+        listeners.click({ resolve: (r) => (pickupClickOpts = r) });
+        assert.strictEqual(
+          pickupClickOpts.shippingAddressRequired,
+          false,
+          "pickup click sets shippingAddressRequired: false"
+        );
+        assert.strictEqual(
+          pickupClickOpts.billingAddressRequired,
+          true,
+          "pickup click sets billingAddressRequired: true"
+        );
+        assert.strictEqual(
+          pickupClickOpts.shippingRates,
+          undefined,
+          "pickup click omits shippingRates"
+        );
 
         // Digital item remains eligible even when pickup is active
         buyBtn.dataset.itemId = "yallternative-gift-card";
         const digitalRes = await expressMod.syncPdp();
         assert.strictEqual(digitalRes.mounted, true, "digital item stays mounted during pickup");
 
-        // Turning pickup off remounts physical item
+        // Turning pickup off restores shippingAddressRequired: true for physical item
         buyBtn.dataset.itemId = "sleep-salve";
         pickupActive = false;
         const restoredRes = await expressMod.syncPdp();
         assert.strictEqual(
           restoredRes.mounted,
           true,
-          "remounts physical item when pickup turns off"
+          "stays mounted for physical item when pickup turns off"
+        );
+        let shipClickOpts = null;
+        listeners.click({ resolve: (r) => (shipClickOpts = r) });
+        assert.strictEqual(
+          shipClickOpts.shippingAddressRequired,
+          true,
+          "shipping click restores shippingAddressRequired: true"
         );
 
         expressMod.unmount("pdp");

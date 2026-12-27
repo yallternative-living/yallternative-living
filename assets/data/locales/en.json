@@ -690,7 +690,6 @@
     "cart.err_express_below_minimum": "Use standard Checkout to complete orders covered in full by a gift card or discount.",
     "cart.err_express_billing_tax_address_required": "A valid billing address is required to calculate sales tax.",
     "cart.err_express_checkout_failed": "Express checkout failed. Please try again.",
-    "cart.err_express_pickup_unsupported": "Market pick-up orders use standard Checkout so we can pin the market location.",
     "cart.err_express_shipping_address_required": "A complete US shipping address (state and ZIP code) is required for express checkout.",
     "cart.err_express_shipping_tax_address_required": "A valid US shipping address with ZIP code is required to calculate sales tax.",
     "cart.err_express_us_shipping_only": "We currently ship physical orders within the United States only.",

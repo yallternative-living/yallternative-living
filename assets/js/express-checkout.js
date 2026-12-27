@@ -218,6 +218,7 @@
     var existing = controllers[surface];
     if (existing && existing.mountEl === mountEl && existing.pk === pk && existing.elements) {
       existing.opts = opts;
+      if (opts.isPickup) existing.lastShippingAddress = null;
       if (typeof existing.elements.update === "function" && existing.amountCents !== amountCents) {
         existing.amountCents = amountCents;
         try {
@@ -303,14 +304,18 @@
               ? current.hasPhysicalItems()
               : current.hasPhysicalItems !== false
           );
+          var isPickup = Boolean(
+            typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
+          );
+          var needsShipping = hasPhysical && !isPickup;
           var subCents = Math.round(Number(current.subtotalCents || ctrl.amountCents) || 0);
           var thresholdCents = Math.round(Number(current.freeShippingThresholdCents || 4000) || 0);
           var resolveOpts = {
             emailRequired: true,
-            billingAddressRequired: !hasPhysical,
-            shippingAddressRequired: hasPhysical
+            billingAddressRequired: !needsShipping,
+            shippingAddressRequired: needsShipping
           };
-          if (hasPhysical) {
+          if (needsShipping) {
             resolveOpts.allowedShippingCountries = ["US"];
             resolveOpts.shippingRates = defaultShippingRatesFor(true, subCents, thresholdCents);
           }
@@ -479,10 +484,14 @@
                   fail(submitRes.error.message);
                   return null;
                 }
-                var shippingAddress =
-                  (ev && ev.shippingAddress && ev.shippingAddress.address) ||
-                  ctrl.lastShippingAddress ||
-                  null;
+                var isPickup = Boolean(
+                  typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
+                );
+                var shippingAddress = isPickup
+                  ? null
+                  : (ev && ev.shippingAddress && ev.shippingAddress.address) ||
+                    ctrl.lastShippingAddress ||
+                    null;
                 var billingDetails = (ev && ev.billingDetails) || {};
                 var createBody = Object.assign({}, payload, {
                   action: "create",
@@ -679,14 +688,12 @@
       String(item.id).indexOf("ticket-") === 0;
     var isPickup =
       typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
-    if (isPickup && !isDigital) {
-      unmount("pdp");
-      setFallbackState(mountEl, fallbackEl, false);
-      return Promise.resolve({ mounted: false });
-    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
-      subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
+      subtotalCents > 0 &&
+      !isDigital &&
+      !isPickup &&
+      !(thresholdCents > 0 && subtotalCents >= thresholdCents)
         ? 1000
         : 0;
     var fullPriceCents =
@@ -732,6 +739,7 @@
       subtotalCents: subtotalCents,
       freeShippingThresholdCents: thresholdCents,
       hasPhysicalItems: !isDigital,
+      isPickup: isPickup,
       getPayload: function (forConfirm) {
         var latestBtn =
           (typeof document !== "undefined" && document.getElementById("pdpBuyNow")) || buyBtn;
@@ -923,7 +931,7 @@
             freeShippingThresholdCents: Math.round(freeShipThresholdFn() * 100),
             hasPhysicalItems: Boolean(ctx && ctx.hasPhysical),
             getPayload: function () {
-              return buildBodyFn(false);
+              return buildBodyFn(true);
             },
             formatError: cartCtx
               ? function (res, data) {
@@ -958,7 +966,7 @@
     var mountEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-express-slot");
     var badgesEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-trust-badges");
     var amountCents = Math.round((Number(cfg.totalDue) || 0) * 100);
-    if (!cfg.pk || !cfg.open || !mountEl || !cfg.hasItems || cfg.isPickup || amountCents < 50) {
+    if (!cfg.pk || !cfg.open || !mountEl || !cfg.hasItems || amountCents < 50) {
       unmount("cart");
       setFallbackState(mountEl, badgesEl, false);
       return Promise.resolve({ mounted: false });
@@ -972,6 +980,7 @@
       subtotalCents: cfg.subtotalCents,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
       hasPhysicalItems: cfg.hasPhysicalItems,
+      isPickup: Boolean(cfg.isPickup),
       getPayload: cfg.getPayload,
       formatError: cfg.formatError,
       onRefusal: cfg.onRefusal,
@@ -1013,10 +1022,7 @@
             buildBuyNowPayload: function (item, extra) {
               return (
                 buyNowMod &&
-                buyNowCtx.buildBuyNowPayload(
-                  item,
-                  Object.assign({ uiMode: "", includePickup: false }, extra || {})
-                )
+                buyNowCtx.buildBuyNowPayload(item, Object.assign({ uiMode: "" }, extra || {}))
               );
             },
             resolvePdpPromo: buyNowCtx && buyNowCtx.resolvePdpPromo,

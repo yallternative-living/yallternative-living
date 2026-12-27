@@ -686,7 +686,6 @@
     "cart.err_express_below_minimum": "fc09ed1964",
     "cart.err_express_billing_tax_address_required": "41f3adb03d",
     "cart.err_express_checkout_failed": "59d95f8ada",
-    "cart.err_express_pickup_unsupported": "2e8ef57419",
     "cart.err_express_shipping_address_required": "ca09835952",
     "cart.err_express_shipping_tax_address_required": "2b4890dd80",
     "cart.err_express_us_shipping_only": "00c645ba53",
