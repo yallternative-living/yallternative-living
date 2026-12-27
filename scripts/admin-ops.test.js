@@ -2181,35 +2181,54 @@ async function runSessionRecoveryTests() {
       "admin/index.html groups secondary header actions into collapsible mobile menu"
     );
 
-    const mobileMediaIdx = adminCss.indexOf("@media (max-width: 600px)");
-    const mobileCss = mobileMediaIdx !== -1 ? adminCss.slice(mobileMediaIdx) : "";
+    const layoutMediaMatch = adminCss.match(
+      /@media\s*\(max-width:\s*768px\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const layoutCss = layoutMediaMatch ? layoutMediaMatch[1] : "";
+    const touchMediaMatch = adminCss.match(
+      /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const touchCss = touchMediaMatch ? touchMediaMatch[1] : "";
+    const landscapeMediaMatch = adminCss.match(
+      /@media\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+    );
+    const landscapeCss = landscapeMediaMatch ? landscapeMediaMatch[1] : "";
     assert(
-      mobileCss.includes("font-size: 16px") &&
-        mobileCss.includes(".fulfillment-filter-input") &&
-        mobileCss.includes(".fulfillment-form input") &&
-        mobileCss.includes(".fulfillment-form select") &&
-        mobileCss.includes(".inventory-input"),
-      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes below 600px"
+      touchCss.includes("font-size: 16px") &&
+        touchCss.includes(".fulfillment-filter-input") &&
+        touchCss.includes(".fulfillment-form input") &&
+        touchCss.includes(".fulfillment-form select") &&
+        touchCss.includes(".inventory-input"),
+      "admin/admin.css sets 16px font-size on all four fulfillment input/select classes on narrow, coarse-pointer, and short viewports"
     );
     assert(
-      mobileCss.includes("min-height: 44px") &&
-        mobileCss.includes("min-width: 44px") &&
-        mobileCss.includes(".fulfillment-btn--ghost") &&
-        mobileCss.includes(".fulfillment-chip") &&
-        mobileCss.includes(".btn-copy-email") &&
-        mobileCss.includes(".btn-print-slip") &&
-        mobileCss.includes(".inventory-step-btn") &&
-        mobileCss.includes(".inventory-save-btn") &&
-        mobileCss.includes(".fulfillment-inline-recovery-btn") &&
-        mobileCss.includes(".btn-retry"),
-      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls below 600px"
+      touchCss.includes("min-height: 44px") &&
+        touchCss.includes("min-width: 44px") &&
+        touchCss.includes(".fulfillment-btn--ghost") &&
+        touchCss.includes(".fulfillment-chip") &&
+        touchCss.includes(".btn-copy-email") &&
+        touchCss.includes(".btn-print-slip") &&
+        touchCss.includes(".inventory-step-btn") &&
+        touchCss.includes(".inventory-save-btn") &&
+        touchCss.includes(".fulfillment-inline-recovery-btn") &&
+        touchCss.includes(".btn-retry"),
+      "admin/admin.css enforces 44x44px touch targets on all fulfillment controls on narrow, coarse-pointer, and short viewports"
     );
     assert(
-      mobileCss.includes(".fulfillment-status-chips") &&
-        mobileCss.includes("flex-wrap: nowrap") &&
-        mobileCss.includes("overflow-x: auto") &&
-        mobileCss.includes("tr.inventory-row[hidden]"),
-      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on mobile"
+      layoutCss.includes(".fulfillment-status-chips") &&
+        layoutCss.includes("flex-wrap: nowrap") &&
+        layoutCss.includes("overflow-x: auto") &&
+        layoutCss.includes("tr.inventory-row[hidden]"),
+      "admin/admin.css makes status chips single-row scrollable and keeps filtered inventory cards hidden on narrow and short viewports"
+    );
+    assert(
+      landscapeCss.includes(".fulfillment-workspace__panel") &&
+        landscapeCss.includes("overflow-y: auto") &&
+        landscapeCss.includes(".fulfillment-workspace__header") &&
+        landscapeCss.includes("flex-wrap: nowrap") &&
+        landscapeCss.includes(".fulfillment-workspace__body") &&
+        landscapeCss.includes("overflow-y: visible"),
+      "admin/admin.css compacts the header and scrolls panel chrome on short viewports (max-height: 500px)"
     );
 
     // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class
