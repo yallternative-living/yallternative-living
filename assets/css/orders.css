@@ -1239,6 +1239,8 @@
   .yl-copy-btn,
   .yl-track-btn,
   .orders-gift-resend-btn,
+  .orders-gift-edit-btn,
+  .orders-gift-edit-form,
   .orders-gift-confirm {
     display: none !important;
   }
@@ -1356,22 +1358,103 @@
   color: var(--paper-dim);
 }
 
-.orders-gift-resend-btn {
+.orders-gift-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-gift-resend-btn,
+.orders-gift-edit-btn {
   min-height: 44px;
 }
 
+.orders-gift-edit-btn.is-active {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+}
+
 .orders-gift-resend-btn[hidden],
+.orders-gift-edit-btn[hidden],
+.orders-gift-edit-form[hidden],
 .orders-gift-confirm[hidden] {
   display: none;
 }
 
+.orders-gift-edit-form,
 .orders-gift-confirm {
   flex: 1 0 100%;
   margin-top: 4px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--whiskey);
   border-radius: var(--radius);
   background: var(--panel, var(--ink));
+}
+
+.orders-gift-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.orders-gift-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 540px) {
+  .orders-gift-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.orders-gift-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.orders-gift-edit-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+}
+
+.orders-gift-edit-input,
+.orders-gift-edit-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+}
+
+.orders-gift-edit-input {
+  min-height: 44px;
+}
+
+.orders-gift-edit-textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+.orders-gift-edit-input:focus-visible,
+.orders-gift-edit-textarea:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-color: var(--whiskey);
+}
+
+.orders-gift-edit-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--error, var(--rose-text));
 }
 
 .orders-gift-confirm-text {
@@ -1380,12 +1463,14 @@
   color: var(--paper);
 }
 
+.orders-gift-edit-actions,
 .orders-gift-confirm-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
+.orders-gift-edit-actions button,
 .orders-gift-confirm-actions button {
   min-height: 44px;
 }

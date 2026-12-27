@@ -144,6 +144,7 @@ async function pageWith(browser, base, scenario) {
     claims: [],
     changeRequests: [],
     giftCardResends: [],
+    giftCardUpdates: [],
     orderStatus: [],
     loyaltyRedeem: [],
     loyaltyBalance: []
@@ -254,6 +255,25 @@ async function pageWith(browser, base, scenario) {
           : scenario.giftCardResend || {
               status: 200,
               body: { ok: true, action: "resent" }
+            };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/gift-card-update") {
+      seen.giftCardUpdates.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.giftCardUpdate === "function"
+          ? scenario.giftCardUpdate({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.giftCardUpdate || {
+              status: 200,
+              body: { ok: true }
             };
       return respond(answer.status, answer.body);
     }
@@ -3577,6 +3597,270 @@ async function main() {
       capPage.pageErrors.join(" | ")
     );
     await capPage.context.close();
+
+    // ------------------------------------------------------------------
+    // Inline gift card recipient, delivery date & personal message editor
+    // ------------------------------------------------------------------
+    console.log("\nInline gift card recipient, schedule & message editor");
+    const editOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_gcedit_sched",
+          placedAt: 1760500000,
+          amountTotalCents: 12500,
+          currency: "usd",
+          status: "paid",
+          trackingUrl: "",
+          items: [
+            {
+              name: "Digital Gift Card ($50.00)",
+              quantity: 1,
+              unitCents: 5000,
+              productId: "gift-card",
+              variant: "Preset $50",
+              kind: "gift-card",
+              reorderable: false
+            }
+          ],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-0",
+              recipientEmail: "alex.rivera@example.com",
+              senderName: "Jordan",
+              personalMessage: "Happy early birthday!",
+              amountCents: 5000,
+              deliverOn: "2027-01-15",
+              deliverAt: 1800021600,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            },
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-1",
+              recipientEmail: "bounced@exampel.com",
+              senderName: "Jordan",
+              personalMessage: "Enjoy!",
+              amountCents: 5000,
+              deliverOn: "2027-01-20",
+              deliverAt: 1800453600,
+              status: "failed",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 5,
+              resendsRemaining: 5,
+              canResend: true
+            },
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-2",
+              recipientEmail: "already.sent@example.com",
+              senderName: "Jordan",
+              personalMessage: "Already delivered",
+              amountCents: 2500,
+              deliverOn: "",
+              deliverAt: 0,
+              status: "sent",
+              sentAt: 1760500100,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 1,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 10, threshold: 100, rewardCents: 500, pointsToReward: 90 },
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.mock-gcedit-token.sig"
+    };
+
+    const editPage = await pageWith(browser, base, {
+      list: { status: 200, body: editOrdersPayload },
+      giftCardUpdate: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        const deliverOn = parsed.deliver_on || "";
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            delivery: {
+              sessionId: parsed.session_id,
+              unitKey: parsed.unit_key,
+              recipientEmail: parsed.recipient_email,
+              senderName: "Jordan",
+              personalMessage: parsed.personal_message || "",
+              amountCents: 5000,
+              deliverOn,
+              deliverAt: deliverOn ? 1800885600 : 0,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          }
+        };
+      }
+    });
+
+    await editPage.page.goto(`${base}/orders.html?token=v1.gcedit.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const initialEditRows = await waitFor(editPage.page, () => {
+      const rows = Array.from(document.querySelectorAll(".orders-gift-card-row"));
+      if (rows.length !== 3) return null;
+      return rows.map((row) => {
+        const editBtn = row.querySelector(".orders-gift-edit-btn");
+        const resendBtn = row.querySelector(".orders-gift-resend-btn");
+        return {
+          title: row.querySelector(".orders-gift-card-title")?.textContent.trim() || "",
+          badge: row.querySelector(".orders-gift-status")?.textContent.trim() || "",
+          hasEditBtn: !!(editBtn && !editBtn.hidden),
+          hasResendBtn: !!(resendBtn && !resendBtn.hidden)
+        };
+      });
+    });
+    check(
+      "Edit details button appears on scheduled and failed rows, hidden on sent row",
+      !!initialEditRows &&
+        initialEditRows[0].hasEditBtn === true &&
+        initialEditRows[1].hasEditBtn === true &&
+        initialEditRows[2].hasEditBtn === false &&
+        initialEditRows[2].hasResendBtn === true,
+      JSON.stringify(initialEditRows)
+    );
+
+    // Open inline editor on scheduled card and verify prefill + focus
+    await editPage.page.evaluate(() => {
+      document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-btn")
+        .click();
+    });
+    const openEditorState = await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[0];
+      const form = row.querySelector(".orders-gift-edit-form");
+      const email = form?.querySelector('input[type="email"]');
+      const date = form?.querySelector('input[type="date"]');
+      const msg = form?.querySelector("textarea");
+      return {
+        open: !!(form && !form.hidden),
+        email: email?.value || "",
+        date: date?.value || "",
+        msg: msg?.value || "",
+        focusedEmail: document.activeElement === email
+      };
+    });
+    check(
+      "clicking Edit details opens inline form prefilled with email, date, and personal message",
+      openEditorState.open &&
+        openEditorState.email === "alex.rivera@example.com" &&
+        openEditorState.date === "2027-01-15" &&
+        openEditorState.msg === "Happy early birthday!" &&
+        openEditorState.focusedEmail === true,
+      JSON.stringify(openEditorState)
+    );
+
+    // Invalid email shows inline validation error without clearing user input
+    await editPage.page.evaluate(() => {
+      const form = document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-form");
+      form.querySelector('input[type="email"]').value = "not-an-email";
+      form.querySelector('button[type="submit"]').click();
+    });
+    const invalidState = await editPage.page.evaluate(() => {
+      const form = document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-form");
+      const email = form.querySelector('input[type="email"]');
+      const err = form.querySelector(".orders-gift-edit-error");
+      return {
+        emailValue: email.value,
+        errorText: err && !err.hidden ? err.textContent.trim() : "",
+        ariaInvalid: email.getAttribute("aria-invalid")
+      };
+    });
+    check(
+      "invalid email displays inline error without clearing input or hitting API",
+      invalidState.emailValue === "not-an-email" &&
+        invalidState.errorText.length > 0 &&
+        invalidState.ariaInvalid === "true" &&
+        editPage.seen.giftCardUpdates.length === 0,
+      JSON.stringify(invalidState)
+    );
+
+    // Press Escape -> closes inline form and returns focus to Edit details button
+    await editPage.page.keyboard.press("Escape");
+    const afterEscape = await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[0];
+      const form = row.querySelector(".orders-gift-edit-form");
+      const btn = row.querySelector(".orders-gift-edit-btn");
+      return {
+        formHidden: !!(form && form.hidden),
+        focusedBtn: document.activeElement === btn
+      };
+    });
+    check(
+      "pressing Escape closes inline editor and restores focus to Edit details button",
+      afterEscape.formHidden === true && afterEscape.focusedBtn === true,
+      JSON.stringify(afterEscape)
+    );
+
+    // Open failed card editor, fix typo email & save -> status flips to Scheduled and form closes
+    await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[1];
+      row.querySelector(".orders-gift-edit-btn").click();
+      const form = row.querySelector(".orders-gift-edit-form");
+      form.querySelector('input[type="email"]').value = "fixed@example.com";
+      form.querySelector('input[type="date"]').value = "2027-01-25";
+      form.querySelector("textarea").value = "Fixed the email!";
+      form.querySelector('button[type="submit"]').click();
+    });
+    const afterSave = await waitFor(editPage.page, () => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[1];
+      const form = row?.querySelector(".orders-gift-edit-form");
+      if (!row || !form || !form.hidden) return null;
+      return {
+        title: row.querySelector(".orders-gift-card-title")?.textContent.trim() || "",
+        badge: row.querySelector(".orders-gift-status")?.textContent.trim() || "",
+        feedbackText: row.querySelector(".orders-gift-feedback")?.textContent.trim() || ""
+      };
+    });
+    const sentReq = editPage.seen.giftCardUpdates[0]
+      ? JSON.parse(editPage.seen.giftCardUpdates[0].body)
+      : null;
+    check(
+      "saving failed card updates recipient, resets status badge to Scheduled, and sends expected payload",
+      !!afterSave &&
+        afterSave.title.includes("fixed@example.com") &&
+        afterSave.badge.includes("Scheduled") &&
+        afterSave.feedbackText.includes("fixed@example.com") &&
+        sentReq &&
+        sentReq.session_id === "cs_test_gcedit_sched" &&
+        sentReq.unit_key === "0-1" &&
+        sentReq.recipient_email === "fixed@example.com" &&
+        sentReq.deliver_on === "2027-01-25" &&
+        sentReq.personal_message === "Fixed the email!",
+      JSON.stringify({ afterSave, sentReq })
+    );
+    check(
+      "no uncaught page errors during inline gift card editor flow",
+      editPage.pageErrors.length === 0,
+      editPage.pageErrors.join(" | ")
+    );
+    await editPage.context.close();
   } finally {
     await browser.close();
     server.close();

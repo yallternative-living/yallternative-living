@@ -2849,6 +2849,22 @@
       ]
     },
     {
+      "key": "orders.giftEditDetailsAria",
+      "text": "Edit details for gift card to {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftEditDetailsAria"
+      ]
+    },
+    {
+      "key": "orders.giftEditSaved",
+      "text": "Gift card details updated for {email}.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftEditSaved"
+      ]
+    },
+    {
       "key": "orders.giftResendAria",
       "text": "Resend gift card to {email}",
       "source": "assets/js/orders.js",

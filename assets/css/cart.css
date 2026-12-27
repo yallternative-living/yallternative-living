@@ -409,7 +409,8 @@
   overflow-wrap: break-word;
   word-break: break-word;
 }
-.yl-cart-deliver {
+.yl-cart-deliver,
+.yl-cart-recipient-edit {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -440,7 +441,8 @@
   min-width: 0;
   flex: 1 1 130px;
 }
-.yl-cart-deliver.is-invalid .yl-cart-deliver-input {
+.yl-cart-deliver.is-invalid .yl-cart-deliver-input,
+.yl-cart-recipient-edit.is-invalid .yl-cart-deliver-input {
   border-color: var(--error);
 }
 .yl-cart-deliver-now {

@@ -261,7 +261,7 @@ import {
 } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
 import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
-import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
+import { handleGiftCardResend, handleGiftCardUpdate } from "./routes/gift-card-deliveries.js";
 import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
@@ -2405,6 +2405,7 @@ const ROUTES = {
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
   "/orders/gift-card-resend": handleGiftCardResend,
+  "/orders/gift-card-update": handleGiftCardUpdate,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
