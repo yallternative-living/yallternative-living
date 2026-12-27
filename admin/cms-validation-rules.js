@@ -4069,6 +4069,317 @@
     return issues;
   }
 
+  function formatTaxonomyNameList(items) {
+    if (!Array.isArray(items) || !items.length) return "";
+    return items.join(", ");
+  }
+
+  function formatTaxonomyGroupCount(count, singular, plural, names) {
+    var label = count + " " + (count === 1 ? singular : plural);
+    var formattedNames = formatTaxonomyNameList(names);
+    return formattedNames ? label + " (" + formattedNames + ")" : label;
+  }
+
+  function joinNaturalList(parts) {
+    if (!parts.length) return "";
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return parts[0] + " and " + parts[1];
+    return parts.slice(0, -1).join(", ") + ", and " + parts[parts.length - 1];
+  }
+
+  function formatTaxonomyEntityLabel(id, lookupMap, fallbackPrefix) {
+    var existing =
+      lookupMap && Object.prototype.hasOwnProperty.call(lookupMap, id) ? lookupMap[id] : null;
+    var displayName =
+      existing && typeof existing.label === "string" && existing.label.trim()
+        ? existing.label.trim()
+        : existing && typeof existing.name === "string" && existing.name.trim()
+          ? existing.name.trim()
+          : "";
+    if (displayName && displayName !== id) {
+      return fallbackPrefix + " '" + displayName + "' (" + id + ")";
+    }
+    return fallbackPrefix + " '" + id + "'";
+  }
+
+  /**
+   * Warns when saving storeConfig removes a category or concern/vibe that is
+   * still referenced by published products, bundles, or quiz answers.
+   * Non-blocking ("warning") so intentional catalog restructures can still save.
+   */
+  function validateStoreConfigTaxonomyReferences(configData, context) {
+    var issues = [];
+    if (!configData || typeof configData !== "object") return issues;
+    var ctx = context || {};
+    if (ctx.liveDataUnavailable) return issues;
+
+    var hasCategories = Array.isArray(configData.categories);
+    var hasConcerns = Array.isArray(configData.concerns);
+    if (!hasCategories && !hasConcerns) return issues;
+
+    var products = Array.isArray(ctx.products) ? ctx.products : [];
+    var bundles = Array.isArray(configData.bundles) ? configData.bundles : [];
+    var quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
+    var questions = quiz ? quiz.questions || quiz.steps || [] : [];
+
+    if (hasCategories) {
+      var activeCategoryMap = {};
+      for (var c = 0; c < configData.categories.length; c++) {
+        var catEntry = configData.categories[c];
+        var catId = catEntry && typeof catEntry.id === "string" ? catEntry.id.trim() : "";
+        if (catId) activeCategoryMap[catId] = true;
+      }
+
+      var missingCategoryOrder = [];
+      var missingCategoryRefs = {};
+      function getCategoryBucket(id) {
+        if (!Object.prototype.hasOwnProperty.call(missingCategoryRefs, id)) {
+          missingCategoryOrder.push(id);
+          missingCategoryRefs[id] = {
+            products: [],
+            productKeys: {},
+            quizAnswers: [],
+            quizKeys: {}
+          };
+        }
+        return missingCategoryRefs[id];
+      }
+
+      for (var p = 0; p < products.length; p++) {
+        var prod = products[p];
+        if (!prod || typeof prod !== "object" || prod.draft === true) continue;
+        var prodCat = typeof prod.category === "string" ? prod.category.trim() : "";
+        if (!prodCat || activeCategoryMap[prodCat]) continue;
+        var prodBucket = getCategoryBucket(prodCat);
+        var prodKey = prod.id ? String(prod.id) : "#" + p;
+        if (!prodBucket.productKeys[prodKey]) {
+          prodBucket.productKeys[prodKey] = true;
+          prodBucket.products.push(prod.name || prod.id || "Product #" + (p + 1));
+        }
+      }
+
+      if (Array.isArray(questions)) {
+        for (var qIdx = 0; qIdx < questions.length; qIdx++) {
+          var q = questions[qIdx];
+          if (!q || !Array.isArray(q.options)) continue;
+          for (var oIdx = 0; oIdx < q.options.length; oIdx++) {
+            var opt = q.options[oIdx];
+            if (!opt || !Array.isArray(opt.categories)) continue;
+            var optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
+            var optKey = qIdx + ":" + oIdx;
+            for (var oc = 0; oc < opt.categories.length; oc++) {
+              var optCat = typeof opt.categories[oc] === "string" ? opt.categories[oc].trim() : "";
+              if (!optCat || activeCategoryMap[optCat]) continue;
+              var qBucket = getCategoryBucket(optCat);
+              if (!qBucket.quizKeys[optKey]) {
+                qBucket.quizKeys[optKey] = true;
+                qBucket.quizAnswers.push(optLabel);
+              }
+            }
+          }
+        }
+      }
+
+      for (var mc = 0; mc < missingCategoryOrder.length; mc++) {
+        var missingCatId = missingCategoryOrder[mc];
+        var catRefs = missingCategoryRefs[missingCatId];
+        var catParts = [];
+        var catFixTargets = [];
+        if (catRefs.products.length) {
+          catParts.push(
+            formatTaxonomyGroupCount(catRefs.products.length, "product", "products", catRefs.products)
+          );
+          catFixTargets.push("those products");
+        }
+        if (catRefs.quizAnswers.length) {
+          catParts.push(
+            formatTaxonomyGroupCount(
+              catRefs.quizAnswers.length,
+              "quiz answer",
+              "quiz answers",
+              catRefs.quizAnswers
+            )
+          );
+          catFixTargets.push("those quiz answers");
+        }
+        if (!catParts.length) continue;
+
+        issues.push(
+          makeIssue(
+            "store-config-removed-category-in-use",
+            "warning",
+            "Product categories",
+            "categories",
+            formatTaxonomyEntityLabel(missingCatId, ctx.categoriesById, "Category") +
+              " is still used by " +
+              joinNaturalList(catParts) +
+              ". Removing it will orphan those products from shop category filters and strip the category from quiz answers.",
+            "Keep this category, or reassign " +
+              joinNaturalList(catFixTargets) +
+              " to another category before removing it."
+          )
+        );
+      }
+    }
+
+    if (hasConcerns) {
+      var activeConcernMap = {};
+      for (var v = 0; v < configData.concerns.length; v++) {
+        var concernEntry = configData.concerns[v];
+        var concernId =
+          concernEntry && typeof concernEntry.id === "string" ? concernEntry.id.trim() : "";
+        if (concernId) activeConcernMap[concernId] = true;
+      }
+
+      var missingConcernOrder = [];
+      var missingConcernRefs = {};
+      function getConcernBucket(id) {
+        if (!Object.prototype.hasOwnProperty.call(missingConcernRefs, id)) {
+          missingConcernOrder.push(id);
+          missingConcernRefs[id] = {
+            products: [],
+            productKeys: {},
+            bundles: [],
+            bundleKeys: {},
+            quizAnswers: [],
+            quizKeys: {}
+          };
+        }
+        return missingConcernRefs[id];
+      }
+
+      for (var cp = 0; cp < products.length; cp++) {
+        var cProd = products[cp];
+        if (!cProd || typeof cProd !== "object" || cProd.draft === true) continue;
+        if (!Array.isArray(cProd.concerns)) continue;
+        var cProdKey = cProd.id ? String(cProd.id) : "#" + cp;
+        var cProdLabel = cProd.name || cProd.id || "Product #" + (cp + 1);
+        for (var pc = 0; pc < cProd.concerns.length; pc++) {
+          var prodConcern =
+            typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
+          if (!prodConcern || activeConcernMap[prodConcern]) continue;
+          var cpBucket = getConcernBucket(prodConcern);
+          if (!cpBucket.productKeys[cProdKey]) {
+            cpBucket.productKeys[cProdKey] = true;
+            cpBucket.products.push(cProdLabel);
+          }
+        }
+      }
+
+      for (var b = 0; b < bundles.length; b++) {
+        var bundle = bundles[b];
+        if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.concerns)) continue;
+        var bKey = bundle.id ? String(bundle.id) : "#" + b;
+        var bLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
+        for (var bc = 0; bc < bundle.concerns.length; bc++) {
+          var bundleConcern =
+            typeof bundle.concerns[bc] === "string" ? bundle.concerns[bc].trim() : "";
+          if (!bundleConcern || activeConcernMap[bundleConcern]) continue;
+          var bBucket = getConcernBucket(bundleConcern);
+          if (!bBucket.bundleKeys[bKey]) {
+            bBucket.bundleKeys[bKey] = true;
+            bBucket.bundles.push(bLabel);
+          }
+        }
+      }
+
+      if (Array.isArray(questions)) {
+        for (var cqIdx = 0; cqIdx < questions.length; cqIdx++) {
+          var cq = questions[cqIdx];
+          if (!cq || !Array.isArray(cq.options)) continue;
+          for (var coIdx = 0; coIdx < cq.options.length; coIdx++) {
+            var cOpt = cq.options[coIdx];
+            if (!cOpt || typeof cOpt !== "object") continue;
+            var cOptLabel = cOpt.label || cOpt.value || "Option #" + (coIdx + 1);
+            var cOptKey = cqIdx + ":" + coIdx;
+
+            if (Array.isArray(cOpt.concerns)) {
+              for (var ov = 0; ov < cOpt.concerns.length; ov++) {
+                var optConcern =
+                  typeof cOpt.concerns[ov] === "string" ? cOpt.concerns[ov].trim() : "";
+                if (!optConcern || activeConcernMap[optConcern]) continue;
+                var ovBucket = getConcernBucket(optConcern);
+                if (!ovBucket.quizKeys[cOptKey]) {
+                  ovBucket.quizKeys[cOptKey] = true;
+                  ovBucket.quizAnswers.push(cOptLabel);
+                }
+              }
+            }
+
+            var shopConcern =
+              typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
+            if (shopConcern && !activeConcernMap[shopConcern]) {
+              var scBucket = getConcernBucket(shopConcern);
+              if (!scBucket.quizKeys[cOptKey]) {
+                scBucket.quizKeys[cOptKey] = true;
+                scBucket.quizAnswers.push(cOptLabel);
+              }
+            }
+          }
+        }
+      }
+
+      for (var mv = 0; mv < missingConcernOrder.length; mv++) {
+        var missingConcernId = missingConcernOrder[mv];
+        var concernRefs = missingConcernRefs[missingConcernId];
+        var concernParts = [];
+        var concernFixTargets = [];
+        if (concernRefs.products.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.products.length,
+              "product",
+              "products",
+              concernRefs.products
+            )
+          );
+          concernFixTargets.push("those products");
+        }
+        if (concernRefs.bundles.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.bundles.length,
+              "gift set",
+              "gift sets",
+              concernRefs.bundles
+            )
+          );
+          concernFixTargets.push("those gift sets");
+        }
+        if (concernRefs.quizAnswers.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.quizAnswers.length,
+              "quiz answer",
+              "quiz answers",
+              concernRefs.quizAnswers
+            )
+          );
+          concernFixTargets.push("those quiz answers");
+        }
+        if (!concernParts.length) continue;
+
+        issues.push(
+          makeIssue(
+            "store-config-removed-concern-in-use",
+            "warning",
+            "Vibe filters",
+            "concerns",
+            formatTaxonomyEntityLabel(missingConcernId, ctx.concernsById, "Vibe") +
+              " is still used by " +
+              joinNaturalList(concernParts) +
+              ". Removing it will drop this vibe filter from those items and strip it from quiz routing.",
+            "Keep this vibe filter, or update " +
+              joinNaturalList(concernFixTargets) +
+              " to another vibe before removing it."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
   /**
    * Validates the storeConfig singleton (assets/data/catalog-config.json).
    */
@@ -4100,6 +4411,7 @@
           includeBundleDiscountWarnings: true
         })
       )
+      .concat(validateStoreConfigTaxonomyReferences(data, ctx))
       .concat(validateStoreFaq(data.faq))
       .concat(validateShippingCopy(data, ctx));
   }
@@ -4784,6 +5096,7 @@
     validateSerpDescription: validateSerpDescription,
     validateSerpUniqueness: validateSerpUniqueness,
     validateProduct: validateProduct,
+    validateStoreConfigTaxonomyReferences: validateStoreConfigTaxonomyReferences,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
     validateReviews: validateReviews,

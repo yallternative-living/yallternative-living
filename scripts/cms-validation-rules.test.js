@@ -5635,6 +5635,180 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ Validation field labels match admin/config.yml");
 
+  // --- Store config category & concern deletion warnings ---
+  console.log("--- Store config category & concern deletion warnings ---");
+  {
+    const liveConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    const liveProductsJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const liveQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+    const liveCategoriesById = Object.fromEntries(
+      (liveConfig.categories || []).map((c) => [c.id, c])
+    );
+    const liveConcernsById = Object.fromEntries((liveConfig.concerns || []).map((c) => [c.id, c]));
+    const liveProductsById = Object.fromEntries(
+      (liveProductsJson.products || []).map((p) => [p.id, p])
+    );
+    const liveTaxonomyCtx = {
+      products: liveProductsJson.products || [],
+      productsById: liveProductsById,
+      categoriesById: liveCategoriesById,
+      concernsById: liveConcernsById,
+      quiz: liveQuiz,
+      liveDataUnavailable: false
+    };
+
+    // Unmodified live catalog emits zero taxonomy deletion warnings
+    const cleanIssues = rules.validateStoreConfig(liveConfig, liveTaxonomyCtx);
+    const cleanTaxWarns = cleanIssues.filter(
+      (i) =>
+        i.ruleId === "store-config-removed-category-in-use" ||
+        i.ruleId === "store-config-removed-concern-in-use"
+    );
+    assert.strictEqual(
+      cleanTaxWarns.length,
+      0,
+      "Unmodified live catalog-config.json must emit zero category/concern deletion warnings"
+    );
+
+    // Deleting category 'apparel' emits non-blocking warning naming orphaned products and quiz answer
+    const noApparelConfig = Object.assign({}, liveConfig, {
+      categories: liveConfig.categories.filter((c) => c.id !== "apparel")
+    });
+    const noApparelRes = rules.validateEntry("storeConfig", noApparelConfig, liveTaxonomyCtx);
+    assert.strictEqual(
+      noApparelRes.valid,
+      true,
+      "Deleting an in-use category must emit a warning, not a blocking error"
+    );
+    const apparelWarns = noApparelRes.warnings.filter(
+      (i) => i.ruleId === "store-config-removed-category-in-use"
+    );
+    assert.strictEqual(
+      apparelWarns.length,
+      1,
+      "Removing 'apparel' must emit 1 store-config-removed-category-in-use warning"
+    );
+    assert.strictEqual(apparelWarns[0].fieldPath, "categories");
+    assert(
+      apparelWarns[0].message.includes("apparel") &&
+        apparelWarns[0].message.includes("2 products") &&
+        apparelWarns[0].message.includes("Apparel & Accessories"),
+      "Apparel deletion warning must name category, orphaned products, and quiz answer: " +
+        apparelWarns[0].message
+    );
+
+    // Deleting concern 'sleep-relaxation' emits non-blocking warning naming products, bundles, and quiz answers
+    const noSleepConfig = Object.assign({}, liveConfig, {
+      concerns: liveConfig.concerns.filter((c) => c.id !== "sleep-relaxation")
+    });
+    const noSleepRes = rules.validateEntry("storeConfig", noSleepConfig, liveTaxonomyCtx);
+    assert.strictEqual(
+      noSleepRes.valid,
+      true,
+      "Deleting an in-use concern must emit a warning, not a blocking error"
+    );
+    const sleepWarns = noSleepRes.warnings.filter(
+      (i) => i.ruleId === "store-config-removed-concern-in-use"
+    );
+    assert.strictEqual(
+      sleepWarns.length,
+      1,
+      "Removing 'sleep-relaxation' must emit 1 store-config-removed-concern-in-use warning"
+    );
+    assert.strictEqual(sleepWarns[0].fieldPath, "concerns");
+    assert(
+      sleepWarns[0].message.includes("sleep-relaxation") &&
+        sleepWarns[0].message.includes("gift set") &&
+        sleepWarns[0].message.includes("Southern Gothic Calm") &&
+        sleepWarns[0].message.includes("Ritual Rest"),
+      "Sleep concern deletion warning must name concern, bundles, and quiz answers: " +
+        sleepWarns[0].message
+    );
+
+    // Quiz option referencing removed concern in BOTH opt.concerns and opt.shopConcern is deduplicated
+    const dupConcernIssues = rules.validateStoreConfigTaxonomyReferences(
+      {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+        bundles: [
+          { id: "rest-box", name: "Rest Box", concerns: ["sleep-relaxation", "sleep-relaxation"] }
+        ]
+      },
+      {
+        products: [
+          {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            concerns: ["sleep-relaxation", "sleep-relaxation"]
+          },
+          {
+            id: "draft-salve",
+            name: "Draft Salve",
+            draft: true,
+            category: "removed-cat",
+            concerns: ["sleep-relaxation"]
+          }
+        ],
+        quiz: {
+          questions: [
+            {
+              id: "vibe",
+              options: [
+                {
+                  value: "calm",
+                  label: "Southern Gothic Calm",
+                  concerns: ["sleep-relaxation"],
+                  shopConcern: "sleep-relaxation"
+                }
+              ]
+            }
+          ]
+        },
+        liveDataUnavailable: false
+      }
+    );
+    assert.strictEqual(
+      dupConcernIssues.length,
+      1,
+      "Should emit 1 concern warning and ignore draft product's removed category"
+    );
+    assert(
+      dupConcernIssues[0].message.includes("1 product (Sleep Salve)") &&
+        dupConcernIssues[0].message.includes("1 gift set (Rest Box)") &&
+        dupConcernIssues[0].message.includes("1 quiz answer (Southern Gothic Calm)"),
+      "Duplicate concern references must be deduplicated per product, bundle, and quiz answer: " +
+        dupConcernIssues[0].message
+    );
+
+    // Partial payloads omitting categories or concerns skip omitted checks gracefully
+    const partialIssues = rules.validateStoreConfigTaxonomyReferences(
+      { shop: { freeShippingThreshold: 40 } },
+      liveTaxonomyCtx
+    );
+    assert.strictEqual(
+      partialIssues.length,
+      0,
+      "Partial storeConfig payload omitting categories and concerns must emit 0 deletion warnings"
+    );
+
+    // liveDataUnavailable skips deletion warnings gracefully
+    const offlineIssues = rules.validateStoreConfigTaxonomyReferences(
+      { categories: [], concerns: [], bundles: liveConfig.bundles },
+      Object.assign({}, liveTaxonomyCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineIssues.length,
+      0,
+      "liveDataUnavailable: true must skip storeConfig deletion warnings gracefully"
+    );
+  }
+  console.log("✓ Store config category & concern deletion warnings verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");
