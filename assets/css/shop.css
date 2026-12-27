@@ -613,8 +613,19 @@ dialog.shop-filter-sheet[open]::backdrop {
   border-top: 1px solid var(--hide);
   flex: 0 0 auto;
   & .btn {
-    flex: 1 1 0;
+    flex: 0 1 auto;
+    min-width: 0;
     min-height: 44px;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    column-gap: 0.35em;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+  & #shopSheetApplyBtn {
+    flex: 1 1 auto;
   }
 }
 body.shop-sheet-open {
@@ -624,7 +635,10 @@ body.shop-sheet-open {
    (syncSheetApplyCount in main.js). */
 .shop-sheet-apply-count {
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
+}
+.shop-sheet-apply-count:empty {
+  display: none;
 }
 
 @media (max-width: 767px) {
