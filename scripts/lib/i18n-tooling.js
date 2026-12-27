@@ -67,6 +67,27 @@ function shouldSkipElement(el, rules) {
 }
 
 /**
+ * Injects `shouldSkipElement` (bound to `DOM_SKIP_RULES`) onto
+ * `window.__ylShouldSkipElement` on a Puppeteer page so `page.evaluate`
+ * callbacks can reuse the canonical predicate without local copies.
+ *
+ * Uses a string expression so Puppeteer evaluates it via CDP `Runtime.evaluate`
+ * without requiring `'unsafe-eval'` in the page's Content Security Policy.
+ *
+ * @param {!Object} page Puppeteer Page instance.
+ * @return {!Promise<void>}
+ */
+async function installDomSkipHelper(page) {
+  await page.evaluate(
+    "(() => { const DOM_SKIP_RULES = " +
+      JSON.stringify(DOM_SKIP_RULES) +
+      "; " +
+      shouldSkipElement.toString() +
+      "; window.__ylShouldSkipElement = shouldSkipElement; })()"
+  );
+}
+
+/**
  * True when a `tpl.*` template has enough literal text of its own to be worth
  * matching against. See `buildTemplateMatchers` for why that matters.
  *
@@ -212,6 +233,7 @@ async function openQuizModal(page) {
 module.exports = {
   DOM_SKIP_RULES: DOM_SKIP_RULES,
   shouldSkipElement: shouldSkipElement,
+  installDomSkipHelper: installDomSkipHelper,
   templateIsSpecificEnough: templateIsSpecificEnough,
   buildTemplateMatchers: buildTemplateMatchers,
   matchingTemplateKey: matchingTemplateKey,

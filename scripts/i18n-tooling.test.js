@@ -12,6 +12,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "..");
 const tooling = require("./lib/i18n-tooling.js");
@@ -80,6 +81,7 @@ function getHttp(port, reqPath) {
   const expectedExports = [
     "DOM_SKIP_RULES",
     "shouldSkipElement",
+    "installDomSkipHelper",
     "templateIsSpecificEnough",
     "buildTemplateMatchers",
     "matchingTemplateKey",
@@ -313,6 +315,53 @@ function getHttp(port, reqPath) {
   await tooling.openQuizModal(mockQuiz.page);
   assertEqual(quizClicks, 1, "openQuizModal(page) clicks #open-apothecary-quiz-btn");
 
+  const mockWindow = {};
+  const injectedCalls = [];
+  const mockHelperPage = {
+    evaluate: async function (scriptOrFn) {
+      injectedCalls.push(scriptOrFn);
+      if (typeof scriptOrFn === "string") {
+        vm.runInNewContext(scriptOrFn, { window: mockWindow });
+      }
+    }
+  };
+  await tooling.installDomSkipHelper(mockHelperPage);
+  assertEqual(injectedCalls.length, 1, "installDomSkipHelper evaluates once on page");
+  assertEqual(
+    typeof injectedCalls[0],
+    "string",
+    "installDomSkipHelper passes an evaluable string script (CSP-safe)"
+  );
+  assertEqual(
+    typeof mockWindow.__ylShouldSkipElement,
+    "function",
+    "installDomSkipHelper binds window.__ylShouldSkipElement"
+  );
+  assert(
+    mockWindow.__ylShouldSkipElement(makeEl({ tagName: "script" })),
+    "window.__ylShouldSkipElement(el) skips default DOM_SKIP_RULES tags when rules omitted"
+  );
+  assert(
+    mockWindow.__ylShouldSkipElement(makeEl({ classes: ["notranslate"] })),
+    "window.__ylShouldSkipElement(el) skips default DOM_SKIP_RULES classes when rules omitted"
+  );
+  assert(
+    mockWindow.__ylShouldSkipElement(makeEl({ id: "langSelectorWrap" })),
+    "window.__ylShouldSkipElement(el) skips default DOM_SKIP_RULES ids when rules omitted"
+  );
+  assert(
+    !mockWindow.__ylShouldSkipElement(makeEl({ tagName: "P", classes: ["copy"] })),
+    "window.__ylShouldSkipElement(el) does not skip ordinary paragraphs"
+  );
+  assert(
+    mockWindow.__ylShouldSkipElement(makeEl({ classes: ["custom-skip"] }), {
+      tags: [],
+      classes: ["custom-skip"],
+      ids: []
+    }),
+    "window.__ylShouldSkipElement(el, rules) respects explicit custom rules"
+  );
+
   // -------------------------------------------------------------------------
   // 5. pause, readJsonIfPresent, createStaticServer
   // -------------------------------------------------------------------------
@@ -365,6 +414,10 @@ function getHttp(port, reqPath) {
     assert(src.indexOf("SKIP_TAGS") === -1, name + " has no local SKIP_TAGS");
     assert(src.indexOf("SKIP_CLASSES") === -1, name + " has no local SKIP_CLASSES");
     assert(
+      !/function\s+shouldSkipElement\b/.test(src),
+      name + " has no local shouldSkipElement definition"
+    );
+    assert(
       !/function\s+buildTemplateMatchers\b/.test(src),
       name + " has no local buildTemplateMatchers definition"
     );
@@ -387,6 +440,16 @@ function getHttp(port, reqPath) {
     assert(!/\bconst\s+digest\s*=/.test(src), name + " has no inline SHA-1 digest helper");
   });
 
+  assert(
+    extractSrc.indexOf("installDomSkipHelper") !== -1 &&
+      extractSrc.indexOf("window.__ylShouldSkipElement") !== -1,
+    "extract-i18n-strings.js injects and uses window.__ylShouldSkipElement"
+  );
+  assert(
+    coverageSrc.indexOf("installDomSkipHelper") !== -1 &&
+      coverageSrc.indexOf("window.__ylShouldSkipElement") !== -1,
+    "i18n-coverage-report.js injects and uses window.__ylShouldSkipElement"
+  );
   assert(
     extractSrc.indexOf("digestEnglish") !== -1 && extractSrc.indexOf("./build-site-data.js") !== -1,
     "extract-i18n-strings.js imports digestEnglish from build-site-data.js"
