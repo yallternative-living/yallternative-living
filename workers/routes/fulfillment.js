@@ -80,14 +80,24 @@
 import { json, ClientError, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { stripePost } from "./stripe.js";
-import { emailsForHashes, mergeShipment, mergeShipmentBySession } from "../state/orders.js";
+import {
+  emailsForHashes,
+  findOrderByPaymentIntent,
+  mergeShipment,
+  mergeShipmentBySession
+} from "../state/orders.js";
 import { SHIPPED_STATUSES } from "./ship-notice.js";
 import { safeUrl } from "../state/stripe-orders.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
 import { inventoryRows, syncFromCatalog, UNTRACKED_SEED } from "../state/inventory.js";
 import { pendingRestockCounts } from "../state/restock-signups.js";
-import { listOpenChangeRequestsBySessions } from "../state/change-requests.js";
+import {
+  findActiveChangeRequest,
+  listOpenChangeRequestsBySessions,
+  RESOLVABLE_CHANGE_REQUEST_STATUSES,
+  resolveChangeRequest
+} from "../state/change-requests.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
 
@@ -903,6 +913,125 @@ export async function handleFulfillmentInventorySet(request, env, origin, ctx) {
   );
 }
 
+const CHANGE_REQUEST_ID_RE = /^YL-CR-[A-Za-z0-9-]{4,24}$/;
+
+function describeChangeRequestHold(activeHold) {
+  if (!activeHold) return "Change request";
+  if (activeHold.requestType === "cancel_order") return "Cancellation requested";
+  if (activeHold.requestType === "edit_address") return "Address update requested";
+  return "Change requested";
+}
+
+function buildHoldConflictResponse(activeHold, origin, env) {
+  const label = describeChangeRequestHold(activeHold);
+  const ref = activeHold.id ? ` (${activeHold.id})` : "";
+  return json(
+    {
+      error: `Order is on hold: ${label}${ref}. Resolve or decline the change request before marking shipped.`,
+      code: "fulfillment_hold",
+      fulfillment_hold: true,
+      change_request: {
+        id: activeHold.id,
+        request_type: activeHold.requestType,
+        status: activeHold.status,
+        created_at: activeHold.createdAt
+      }
+    },
+    409,
+    origin,
+    env
+  );
+}
+
+/**
+ * POST /api/fulfillment/change-request
+ * Admin hold-resolution endpoint: closes an open pre-fulfillment change
+ * request in `order_change_requests` by updating `status` to `resolved` or
+ * `rejected` and recording `updated_at`. Protected with the same GitHub
+ * push-permission gate and audit log as all other fulfillment routes.
+ */
+export async function handleResolveChangeRequest(request, env, origin) {
+  const { refused, login } = await gate(request, env, origin);
+  if (refused) return refused;
+  if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+
+  const body = await readJson(request, "Invalid JSON");
+  const rawId =
+    typeof body.id === "string"
+      ? body.id.trim()
+      : typeof body.request_id === "string"
+        ? body.request_id.trim()
+        : "";
+  if (!rawId || !CHANGE_REQUEST_ID_RE.test(rawId)) {
+    throw new ClientError("Valid change request id is required.");
+  }
+
+  const rawStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+  if (!RESOLVABLE_CHANGE_REQUEST_STATUSES.includes(rawStatus)) {
+    throw new ClientError(
+      `status must be one of: ${RESOLVABLE_CHANGE_REQUEST_STATUSES.join(", ")}.`
+    );
+  }
+
+  const rawSessionId = typeof body.session_id === "string" ? body.session_id.trim() : "";
+  if (rawSessionId && !SESSION_ID_RE.test(rawSessionId)) {
+    throw new ClientError("session_id is not a Stripe Checkout Session id.");
+  }
+
+  const result = await resolveChangeRequest(env.STATE_DB, {
+    id: rawId,
+    status: rawStatus,
+    sessionId: rawSessionId || undefined
+  });
+
+  if (!result.ok) {
+    if (result.reason === "not_found") {
+      return json({ error: "Change request not found." }, 404, origin, env);
+    }
+    if (result.reason === "already_closed" && result.request) {
+      return json(
+        {
+          error: `Change request ${result.request.id} is already ${result.request.status}.`,
+          code: "already_closed",
+          change_request: {
+            id: result.request.id,
+            session_id: result.request.sessionId,
+            request_type: result.request.requestType,
+            status: result.request.status,
+            created_at: result.request.createdAt,
+            updated_at: result.request.updatedAt
+          }
+        },
+        409,
+        origin,
+        env
+      );
+    }
+    throw new ClientError("Unable to update change request.");
+  }
+
+  const updated = result.request;
+  console.log(
+    `fulfillment: ${login || "(unknown login)"} set change request ${updated.id} (${updated.sessionId}) to ${updated.status}`
+  );
+  return json(
+    {
+      ok: true,
+      change_request: {
+        id: updated.id,
+        session_id: updated.sessionId,
+        request_type: updated.requestType,
+        status: updated.status,
+        created_at: updated.createdAt,
+        updated_at: updated.updatedAt
+      }
+    },
+    200,
+    origin,
+    env
+  );
+}
+
 /**
  * POST /api/fulfill-order
  * Takes { payment_intent, session_id, tracking_url, status } and pushes it
@@ -970,6 +1099,10 @@ export async function handleFulfillOrder(request, env, origin) {
     if (existing.payment_intent) {
       throw new ClientError("Order has a PaymentIntent and must be fulfilled by payment_intent.");
     }
+    const activeHold = await findActiveChangeRequest(env.STATE_DB, rawSessionId);
+    if (activeHold) {
+      return buildHoldConflictResponse(activeHold, origin, env);
+    }
     await mergeShipmentBySession(env.STATE_DB, {
       sessionId: rawSessionId,
       status,
@@ -980,6 +1113,19 @@ export async function handleFulfillOrder(request, env, origin) {
       `fulfillment: ${login || "(unknown login)"} set ${rawSessionId} ($0/no-PI) to ${status}`
     );
     return json({ success: true }, 200, origin, env);
+  }
+
+  if (env.STATE_DB) {
+    const existingOrder = await findOrderByPaymentIntent(env.STATE_DB, rawPaymentIntent);
+    const resolvedSessionId =
+      (existingOrder && existingOrder.session_id) ||
+      (SESSION_ID_RE.test(rawSessionId) ? rawSessionId : "");
+    if (resolvedSessionId) {
+      const activeHold = await findActiveChangeRequest(env.STATE_DB, resolvedSessionId);
+      if (activeHold) {
+        return buildHoldConflictResponse(activeHold, origin, env);
+      }
+    }
   }
 
   const params = new URLSearchParams();

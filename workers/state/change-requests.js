@@ -11,6 +11,7 @@ import { findOrderForEmailHash, text } from "./orders.js";
 
 export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
+export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
 
 const CLOSED_CHANGE_STATUS_SET = new Set(CLOSED_CHANGE_REQUEST_STATUSES);
 
@@ -165,17 +166,23 @@ export async function findActiveChangeRequest(db, sessionId) {
   const sid = text(sessionId, 255).trim();
   if (!db || !sid) return null;
   const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
-  const row = await db
-    .prepare(
-      `SELECT id, request_type, status, created_at
-         FROM order_change_requests
-        WHERE session_id = ?
-          AND status NOT IN (${closedMarks})
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1`
-    )
-    .bind(sid, ...CLOSED_CHANGE_REQUEST_STATUSES)
-    .first();
+  let row;
+  try {
+    row = await db
+      .prepare(
+        `SELECT id, request_type, status, created_at
+           FROM order_change_requests
+          WHERE session_id = ?
+            AND status NOT IN (${closedMarks})
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1`
+      )
+      .bind(sid, ...CLOSED_CHANGE_REQUEST_STATUSES)
+      .first();
+  } catch (err) {
+    if (isNoSuchTable(err)) return null;
+    throw err;
+  }
   if (!row) return null;
   return {
     id: row.id,
@@ -218,6 +225,102 @@ export async function recordChangeRequest(db, req, now = Date.now()) {
     requestType: r.requestType,
     status,
     createdAt: Math.floor(now / 1000)
+  };
+}
+
+/**
+ * Closes an active pre-fulfillment change request in `order_change_requests`
+ * by updating only its `status` (`resolved` or `rejected`) and `updated_at`.
+ * Preserves the zero-PII rule: no customer details or notes are stored.
+ *
+ * @param {object} db D1 binding
+ * @param {{id: string, status: string, sessionId?: string}} params
+ * @param {number} [now]
+ * @returns {Promise<{ok: boolean, reason: string|null, request: object|null}>}
+ */
+export async function resolveChangeRequest(db, params, now = Date.now()) {
+  const p = params || {};
+  const id = text(p.id, 32).trim();
+  const nextStatus = text(p.status, 32).trim().toLowerCase();
+  const sid = text(p.sessionId, 255).trim();
+  if (!db || !id || !RESOLVABLE_CHANGE_REQUEST_STATUSES.includes(nextStatus)) {
+    return { ok: false, reason: "invalid", request: null };
+  }
+
+  let existing;
+  try {
+    if (sid) {
+      existing = await db
+        .prepare(
+          `SELECT id, session_id, request_type, status, created_at, updated_at
+             FROM order_change_requests
+            WHERE id = ? AND session_id = ?
+            LIMIT 1`
+        )
+        .bind(id, sid)
+        .first();
+    } else {
+      existing = await db
+        .prepare(
+          `SELECT id, session_id, request_type, status, created_at, updated_at
+             FROM order_change_requests
+            WHERE id = ?
+            LIMIT 1`
+        )
+        .bind(id)
+        .first();
+    }
+  } catch (err) {
+    if (isNoSuchTable(err)) return { ok: false, reason: "not_found", request: null };
+    throw err;
+  }
+
+  if (!existing) {
+    return { ok: false, reason: "not_found", request: null };
+  }
+
+  const currentStatus = String(existing.status || "pending")
+    .trim()
+    .toLowerCase();
+  const formattedExisting = {
+    id: existing.id,
+    sessionId: existing.session_id,
+    requestType: existing.request_type,
+    status: currentStatus,
+    createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
+    updatedAt: Math.floor(Number(existing.updated_at) / 1000) || null
+  };
+
+  if (CLOSED_CHANGE_REQUEST_STATUSES.includes(currentStatus)) {
+    return { ok: false, reason: "already_closed", request: formattedExisting };
+  }
+
+  const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
+  const res = await db
+    .prepare(
+      `UPDATE order_change_requests
+          SET status = ?, updated_at = ?
+        WHERE id = ?
+          AND status NOT IN (${closedMarks})`
+    )
+    .bind(nextStatus, now, existing.id, ...CLOSED_CHANGE_REQUEST_STATUSES)
+    .run();
+
+  if (!res || !res.meta || res.meta.changes < 1) {
+    return { ok: false, reason: "already_closed", request: formattedExisting };
+  }
+
+  return {
+    ok: true,
+    reason: null,
+    request: {
+      id: existing.id,
+      sessionId: existing.session_id,
+      requestType: existing.request_type,
+      status: nextStatus,
+      createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
+      updatedAt: Math.floor(now / 1000) || null
+    }
   };
 }
 
