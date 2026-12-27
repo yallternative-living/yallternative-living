@@ -881,11 +881,18 @@ body {
   pointer-events: none;
 }
 
+.cms-event-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .cms-event-card.is-past {
   opacity: 0.78;
 }
 
 .cms-event-top {
+  width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1149,14 +1156,35 @@ body {
   margin-bottom: 6px;
 }
 
-.cms-event-thumb {
+.cms-event-card .cms-preview-inert-btn {
+  margin-top: 12px;
+}
+
+.cms-event-spots + .cms-preview-inert-btn {
+  margin-top: 4px;
+}
+
+.cms-event-seo-note {
   width: 100%;
-  height: 140px;
-  object-fit: cover;
+  box-sizing: border-box;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+
+.cms-event-archive-note {
+  margin: 12px 0 0;
+  padding: 10px 14px;
   border-radius: 8px;
-  margin-bottom: 10px;
-  display: block;
   border: 1px solid var(--hide);
+  background: var(--ink-2);
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .cms-event-spots {
@@ -1402,6 +1430,8 @@ body {
 }
 
 .cms-event-ticket-diagnostic {
+  width: 100%;
+  box-sizing: border-box;
   margin-top: 8px;
   padding: 6px 8px;
   border-radius: 6px;
