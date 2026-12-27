@@ -275,12 +275,10 @@
    browsers and not guaranteed visible against this dark UI.
 
    `summary` is in the list because <summary> is focusable with no tabindex
-   and matches none of the other selectors here. .card-ingredients summary and
-   .faq-accordion-summary each ship their own ring, but .pdp-accordion-summary
-   (three per product page) had nothing of its own -- only
-   `.pdp-accordion:has(:focus-visible) { border-color }`, a colour-only change
-   on the parent, which is exactly the weak indicator this baseline exists to
-   replace. */
+   and matches none of the other selectors here. .card-ingredients summary,
+   .faq-accordion-summary, and .pdp-accordion-summary each ship their own
+   inset ring so overflow: hidden ancestors never clip them, while this rule
+   remains the fallback for any other <summary> on the site. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -8823,6 +8821,11 @@ dialog.restock-alert-modal {
   user-select: none;
 }
 
+.pdp-accordion-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .pdp-accordion-summary::-webkit-details-marker {
   display: none;
 }
@@ -10289,6 +10292,10 @@ dialog.global-search-modal::backdrop {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+.pdp-qty-input:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: -2px;
+}
 .pdp-qty-input::-webkit-outer-spin-button,
 .pdp-qty-input::-webkit-inner-spin-button {
   -webkit-appearance: none;
@@ -10491,7 +10498,7 @@ dialog.global-search-modal::backdrop {
 }
 .related-card-link:focus-visible {
   outline: 2px solid var(--whiskey);
-  outline-offset: 4px;
+  outline-offset: -2px;
   border-radius: var(--radius-lg, 16px);
 }
 /* A title is one 18px line; its tap target is 44px (the same invisible
