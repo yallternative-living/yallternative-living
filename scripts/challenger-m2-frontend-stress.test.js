@@ -531,7 +531,9 @@ function setupQuizDOM(questions, selectedValues = {}) {
     "Scenario 1: a one-size match renders a working Add to Cart and no option picker"
   );
   assert(
-    recHtml.includes('<a class="quiz-rec-details" href="/products/sleep-salve.html">'),
+    /<a class="quiz-rec-details" href="\/products\/sleep-salve\.html"(?: data-i18n="quiz\.seeFullDetails")?>/.test(
+      recHtml
+    ),
     "Scenario 1: the result links to the match's full page"
   );
   const scenario1Runners = quizRunnerNames(recHtml);

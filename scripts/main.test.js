@@ -4410,8 +4410,8 @@ assert(
     "a product with no options gets no option picker and no variant on the button"
   );
   assert(
-    html.includes(
-      '<a class="quiz-rec-details" href="/products/sleep-salve.html">See full details</a>'
+    /<a class="quiz-rec-details" href="\/products\/sleep-salve\.html"(?: data-i18n="quiz\.seeFullDetails")?>See full details<\/a>/.test(
+      html
     ),
     "Quiz result links to the product's full page"
   );

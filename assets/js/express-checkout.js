@@ -182,6 +182,14 @@
     return raw;
   }
 
+  function tr(opts, key, fallback) {
+    var fn = opts && typeof opts.tr === "function" ? opts.tr : null;
+    if (fn) return fn(key, null, fallback);
+    var t = root && typeof root.YL_T === "function" ? root.YL_T : null;
+    var r = t ? t(key) : "";
+    return r && r !== key ? r : fallback;
+  }
+
   function quoteErrorMessage(current, res, data) {
     if (current && typeof current.formatError === "function") {
       var formatted = current.formatError(res, data);
@@ -190,7 +198,11 @@
     if (data && typeof data.error === "string" && data.error.trim()) {
       return data.error.trim();
     }
-    return "Unable to update shipping. Please check your address and try again.";
+    return tr(
+      current,
+      "cart.err_express_shipping_failed",
+      "Unable to update shipping. Please check your address and try again."
+    );
   }
 
   function deltaForLabel(optionsStr, label) {
@@ -537,6 +549,11 @@
               if (!out) return null;
               var res = out.res;
               var data = out.data;
+              var genericFailMsg = tr(
+                current,
+                "cart.err_express_checkout_failed",
+                "Express checkout failed. Please try again."
+              );
               var clientSecret = data && (data.clientSecret || data.client_secret);
               if (!res || !res.ok || !clientSecret) {
                 rejectPaymentSheet();
@@ -546,7 +563,7 @@
                       fail(
                         (typeof msg === "string" && msg) ||
                           (data && typeof data.error === "string" && data.error) ||
-                          "Express checkout failed. Please try again."
+                          genericFailMsg
                       );
                       return null;
                     }
@@ -557,7 +574,7 @@
                 fail(
                   formatted ||
                     (data && typeof data.error === "string" && data.error) ||
-                    "Express checkout failed. Please try again."
+                    genericFailMsg
                 );
                 return null;
               }
@@ -571,8 +588,11 @@
               }
               var amountChanged =
                 typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
-              var taxFallbackMsg =
-                "Sales tax updated your order total. Please complete your order using standard Checkout.";
+              var taxFallbackMsg = tr(
+                current,
+                "cart.err_express_tax_updated",
+                "Sales tax updated your order total. Please complete your order using standard Checkout."
+              );
               if (amountChanged) {
                 ctrl.amountCents = data.amountCents;
                 if (
@@ -600,7 +620,12 @@
                     fail(
                       amountChanged
                         ? taxFallbackMsg
-                        : confirmRes.error.message || "Payment could not be confirmed."
+                        : confirmRes.error.message ||
+                            tr(
+                              current,
+                              "cart.err_express_payment_unconfirmed",
+                              "Payment could not be confirmed."
+                            )
                     );
                     return;
                   }
@@ -610,7 +635,15 @@
                 });
             })
             .catch(function (err) {
-              fail(err && err.message ? err.message : "Express checkout failed. Please try again.");
+              fail(
+                err && err.message
+                  ? err.message
+                  : tr(
+                      current,
+                      "cart.err_express_checkout_failed",
+                      "Express checkout failed. Please try again."
+                    )
+              );
             });
         });
 
@@ -843,6 +876,7 @@
         }
       },
       formatError: opts.formatError,
+      tr: opts.tr || (opts.promoUiCtx && opts.promoUiCtx.tr),
       onRefusal: opts.onRefusal,
       onError: opts.onError,
       onConfirmStart: opts.onConfirmStart,
@@ -953,7 +987,8 @@
                   }
                 : null,
             onError: onError,
-            onReady: onReady
+            onReady: onReady,
+            tr: cartCtx && cartCtx.tr
           };
     var mountEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-express-slot");
     var badgesEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-trust-badges");
@@ -974,6 +1009,7 @@
       hasPhysicalItems: cfg.hasPhysicalItems,
       getPayload: cfg.getPayload,
       formatError: cfg.formatError,
+      tr: cfg.tr,
       onRefusal: cfg.onRefusal,
       onError: cfg.onError,
       onReady: cfg.onReady
@@ -1048,6 +1084,7 @@
       computeSubtotalCents: cfg.computeSubtotalCents,
       computeNetAmountCents: cfg.computeNetAmountCents,
       formatError: cfg.formatError,
+      tr: cfg.tr || (cfg.promoUiCtx && cfg.promoUiCtx.tr),
       onRefusal: cfg.onRefusal,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,

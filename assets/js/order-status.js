@@ -131,7 +131,10 @@
      * there is nothing true to add. The heading alone ("Paid, being packed")
      * left a shopper to guess whether that meant today or next week.
      */
-    function orderStatusNextStep(order) {
+    var PARTIAL_REFUND_NOTE = "Part of this order was refunded.";
+    var isPartialRefund = (o) => String(o?.refund || "").toLowerCase() === "partial";
+
+    function orderStatusNextStep(order, noPartial) {
       var o = order || {};
       var words = orderStatusPlainWords(o);
       var market = typeof o.pickupMarket === "string" ? o.pickupMarket.trim() : "";
@@ -155,8 +158,8 @@
       }
       /* Said in every state, not only when nothing else is: a part refund on
          an order still being packed went unmentioned. */
-      if (String(o.refund || "").toLowerCase() === "partial") {
-        next = (next ? next + " " : "") + "Part of this order was refunded.";
+      if (!noPartial && isPartialRefund(o)) {
+        next = (next ? next + " " : "") + PARTIAL_REFUND_NOTE;
       }
       return next;
     }
@@ -223,17 +226,23 @@
         return n;
       }
 
+      var words = orderStatusPlainWords(order);
       var card = el("div", "order-status-result");
       card.setAttribute("role", "status");
-      card.appendChild(el("h2", "order-status-result-heading", orderStatusPlainWords(order)));
+      card.appendChild(el("h2", "order-status-result-heading", words));
 
-      var nextStep = orderStatusNextStep(order);
+      var nextStep = orderStatusNextStep(order, true);
       if (nextStep) {
         var nextP = el("p", "order-status-next");
         var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
         if (market) setTpl(nextP, nextStep, "tpl.statusPickup", { market: market[1] });
         else nextP.textContent = nextStep;
         card.appendChild(nextP);
+      }
+      if (words !== "Refunded" && words !== "On hold" && isPartialRefund(order)) {
+        var partP = el("p", "order-status-next", PARTIAL_REFUND_NOTE);
+        partP.setAttribute("data-i18n", "status.partialRefund");
+        card.appendChild(partP);
       }
 
       var fulfillmentMod =
