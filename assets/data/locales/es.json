@@ -1911,7 +1911,7 @@
     "tpl.promoStagedAddMore": "Agrega {amount} más (mínimo {min}).",
     "tpl.quantityLowered": "Solo quedan {count} de {product}, así que tu carrito ahora tiene {count} en lugar de {asked}. Revisa el total y vuelve a tocar Finalizar compra.",
     "tpl.quizPicked": "Elegido según tus respuestas: {picks}.",
-    "tpl.removeFromSaved": "Eliminar {product} de los artículos guardados",
+    "tpl.removeFromSaved": "Quitar {product} de los artículos guardados",
     "tpl.reviewDistLabel": "Desglose de calificaciones de {total} reseñas: {parts}",
     "tpl.reviewDistLabelOne": "Desglose de calificaciones de {total} reseña: {parts}",
     "tpl.reviewDistStar": "{count} de {star} estrellas",
