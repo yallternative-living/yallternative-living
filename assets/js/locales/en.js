@@ -730,7 +730,7 @@
     "cart.giftCardNotFoundShort": "Gift card code not found or exhausted.",
     "cart.giftCardPaused": "Paused — gift cards cannot be used to buy another gift card.",
     "cart.giftCardThrottled": "Too many attempts, try again in a minute.",
-    "cart.giftNoteLabel": "Gift note message",
+    "cart.giftNoteLabel": "Gift note (optional)",
     "cart.giftNotePlaceholder": "Add a free gift note for the packing slip (Max 500 characters)...",
     "cart.haveGiftCard": "Add gift card",
     "cart.havePromoCode": "Add promo code",

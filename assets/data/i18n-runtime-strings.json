@@ -612,10 +612,10 @@
     },
     {
       "key": "cart.giftNoteLabel",
-      "text": "Gift note message",
+      "text": "Gift note (optional)",
       "source": "assets/js/cart.js",
       "verify": [
-        "Gift note message"
+        "Gift note (optional)"
       ]
     },
     {

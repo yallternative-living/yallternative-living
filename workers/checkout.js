@@ -1563,6 +1563,85 @@ function resolveFreeGiftThresholdCents(catalog) {
   return gift ? gift.thresholdCents : 0;
 }
 
+function formatGiftWrapLineName(label) {
+  const cleaned = String(label || "")
+    .trim()
+    .replace(/^add\s+/i, "")
+    .trim();
+  if (!cleaned) return "Gift wrapping";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function resolveGiftWrap(catalog) {
+  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
+  const gw = shop ? shop.giftWrap : undefined;
+  if (!gw || typeof gw !== "object" || gw.enabled !== true) return null;
+  const dollars = Number(gw.price);
+  if (!Number.isFinite(dollars) || dollars <= 0) return null;
+  const priceCents = Math.round(dollars * 100);
+  const label = String(gw.label || "").trim() || "Add gift wrapping";
+  const description = String(gw.description || "").trim();
+  return {
+    enabled: true,
+    label,
+    description,
+    priceCents,
+    lineName: formatGiftWrapLineName(label)
+  };
+}
+
+function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, requirePhysical) {
+  const isGift = Boolean(
+    body &&
+      (body.is_gift_order === true ||
+        body.is_gift_order === "true" ||
+        body.isGiftOrder === true ||
+        body.isGiftOrder === "true")
+  );
+  if (!isGift || (requirePhysical && !hasPhysicalItems)) return 0;
+  metadata.is_gift_order = "true";
+  const rawGiftMessage =
+    body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
+  if (typeof rawGiftMessage === "string") {
+    metadata.gift_message = rawGiftMessage
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+      .trim()
+      .slice(0, 500);
+  } else {
+    metadata.gift_message = "";
+  }
+  const rawHidePrices =
+    body && (body.hide_prices !== undefined ? body.hide_prices : body.hidePrices);
+  const hidePrices = !(rawHidePrices === false || rawHidePrices === "false");
+  metadata.hide_prices = hidePrices ? "true" : "false";
+
+  const giftWrapRequested = Boolean(
+    body &&
+      (body.gift_wrap === true ||
+        body.gift_wrap === "true" ||
+        body.giftWrap === true ||
+        body.giftWrap === "true")
+  );
+  const giftWrap = hasPhysicalItems && giftWrapRequested ? resolveGiftWrap(catalog) : null;
+  if (giftWrap) {
+    metadata.gift_wrap = "true";
+    lineItems.push({
+      name: giftWrap.lineName,
+      image: null,
+      description: giftWrap.description || null,
+      unitAmount: giftWrap.priceCents,
+      qty: 1,
+      isGiftCard: false,
+      isGiftWrap: true,
+      taxCode: TAX_CODE_GOODS
+    });
+    return giftWrap.priceCents;
+  }
+  metadata.gift_wrap = "false";
+  return 0;
+}
+
 // Build-your-own box. The shopper picks their own mix, so unlike a bundle
 // there's no fixed catalog entry to price against -- the contents arrive from
 // the client. That makes this the one place a tampered payload could try to
@@ -2649,7 +2728,7 @@ async function handleCheckout(request, env, ctx, origin) {
         metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
       }
 
-      const totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+      let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
 
       // Flat-rate shipping, matching the site's existing "Free shipping on
       // orders over $X" promise (see the announcement bar in main.js and
@@ -2701,6 +2780,10 @@ async function handleCheckout(request, env, ctx, origin) {
           noTax: true
         });
       }
+
+      // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
+      // thresholds so add-on gift wrap fees never distort merchandise rewards.
+      totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, false);
 
       const taxEnabled = await isTaxEnabled(env, ctx);
 
@@ -2844,27 +2927,6 @@ async function handleCheckout(request, env, ctx, origin) {
           // created to attach the address it collects. Mutually exclusive
           // with passing `customer` above.
           params.append("customer_creation", "always");
-        }
-      }
-      const isGift = Boolean(
-        body &&
-        (body.is_gift_order === true ||
-          body.is_gift_order === "true" ||
-          body.isGiftOrder === true ||
-          body.isGiftOrder === "true")
-      );
-      if (isGift) {
-        metadata.is_gift_order = "true";
-        const rawGiftMessage =
-          body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
-        if (typeof rawGiftMessage === "string") {
-          metadata.gift_message = rawGiftMessage
-            // eslint-disable-next-line no-control-regex
-            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-            .trim()
-            .slice(0, 500);
-        } else {
-          metadata.gift_message = "";
         }
       }
 
@@ -3890,7 +3952,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       metadata.retention_categories = truncate(uniqueRetentionCategories.join(","), 490);
     }
 
-    const totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
+    let totalCents = lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
     const physicalSubtotalCents = lineItems
       .filter((li) => !li.isGiftCard && !li.isTicket)
       .reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
@@ -3943,27 +4005,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       });
     }
 
-    const isGift = Boolean(
-      body &&
-        (body.is_gift_order === true ||
-          body.is_gift_order === "true" ||
-          body.isGiftOrder === true ||
-          body.isGiftOrder === "true")
-    );
-    if (isGift && hasPhysicalItems) {
-      metadata.is_gift_order = "true";
-      const rawGiftMessage =
-        body && (body.gift_message !== undefined ? body.gift_message : body.giftMessage);
-      if (typeof rawGiftMessage === "string") {
-        metadata.gift_message = rawGiftMessage
-          // eslint-disable-next-line no-control-regex
-          .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-          .trim()
-          .slice(0, 500);
-      } else {
-        metadata.gift_message = "";
-      }
-    }
+    // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
+    // thresholds so add-on gift wrap fees never distort merchandise rewards.
+    totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, true);
 
     const cartHasGiftCardProduct = lineItems.some((li) => li.isGiftCard);
 
@@ -5052,6 +5096,7 @@ export {
   validateGiftRecipientEmail,
   resolveFreeGift,
   resolveFreeGiftThresholdCents,
+  resolveGiftWrap,
   FREE_GIFT_LINE_NAME,
   resolveBundlePriceDollars,
   resolveUnitAmountCents,

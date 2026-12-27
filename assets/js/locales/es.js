@@ -730,7 +730,7 @@
     "cart.giftCardNotFoundShort": "Código de tarjeta de regalo no encontrado o sin saldo.",
     "cart.giftCardPaused": "En pausa: una tarjeta de regalo no se puede usar para comprar otra.",
     "cart.giftCardThrottled": "Demasiados intentos, vuelve a intentarlo en un minuto.",
-    "cart.giftNoteLabel": "Mensaje de la nota de regalo",
+    "cart.giftNoteLabel": "Nota de regalo (opcional)",
     "cart.giftNotePlaceholder": "Agrega una nota de regalo gratis para la nota de empaque (máx. 500 caracteres)...",
     "cart.haveGiftCard": "Agregar tarjeta de regalo",
     "cart.havePromoCode": "Añadir código promocional",

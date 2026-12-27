@@ -194,25 +194,50 @@ export async function emailGiftNoteLink(session, env) {
     console.error("gift-note: MAGIC_LINK_SECRET is not set; no print link emailed for", session.id);
     return { skipped: "no-secret" };
   }
+  const metadata = (session && session.metadata) || {};
+  const hasGiftWrap = metadata.gift_wrap === "true";
+  const hidePrices =
+    metadata.hide_prices === "true" ||
+    (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
+  const hasNoteText = notes.some((n) => Boolean(n && n.message));
   const to = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || REPLY_TO;
   const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
   const link = await giftNoteLink(env.MAGIC_LINK_SECRET, session.id, siteOrigin);
   const count = notes.length;
   const subject = `Gift note to print -- order ${session.id}`;
+  const intro = hasNoteText
+    ? `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.`
+    : `A gift order just came through with a price-free gift receipt to print (no custom note).`;
+  const flagsText = [
+    hasGiftWrap ? "Gift wrap: YES -- wrap this order before packing." : "",
+    hidePrices ? "Packing slip: HIDE PRICES -- include the price-free gift slip." : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
   const text =
-    `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.\n\n` +
+    `${intro}\n\n` +
+    (flagsText ? `${flagsText}\n\n` : "") +
     `Open this link, press Print, and slip the card into the parcel:\n${link}\n\n` +
-    `The link works for six months and can be printed more than once. The note is also on the order in Stripe.`;
+    `The link works for six months and can be printed more than once. The gift details are also on the order in Stripe.`;
+  const flagBadgesHtml = [
+    hasGiftWrap
+      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#7f4a13;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:0.04em;">GIFT WRAP</span>'
+      : "",
+    hidePrices
+      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#f1e9d8;border:1px solid #b58c55;color:#4a2b09;font-size:12px;font-weight:700;letter-spacing:0.04em;">HIDE PRICES</span>'
+      : ""
+  ]
+    .filter(Boolean)
+    .join("");
   const html = renderEmailShell({
-    preheader: `Printable gift note ready for order ${session.id}.`,
+    preheader: `Printable gift slip ready for order ${session.id}.`,
     heading: `Gift note to print`,
     bodyHtml:
-      emailP(
-        `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.`
-      ) +
+      emailP(intro) +
+      (flagBadgesHtml ? `<p style="margin:6px 0 12px;">${flagBadgesHtml}</p>` : "") +
       renderEmailButton(link, "Open the printable gift note") +
       emailP(
-        "Press Print and slip the card into the parcel. The link works for six months and can be printed more than once. The note is also on the order in Stripe.",
+        "Press Print and slip the card into the parcel. The link works for six months and can be printed more than once. The gift details are also on the order in Stripe.",
         { muted: true, margin: "0" }
       ),
     footerHtml: `Order ${escapeHtml(session.id)} &middot; Y&#39;allternative Living`
@@ -557,7 +582,11 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0);
   const contents = contentsOf(session);
   const notes = giftNoteRowsOf(session);
-  const isGift = metadata.is_gift_order === "true" || notes.length > 0;
+  const hasGiftWrap = metadata.gift_wrap === "true";
+  const hidePrices =
+    metadata.hide_prices === "true" ||
+    (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
+  const isGift = metadata.is_gift_order === "true" || hasGiftWrap || notes.length > 0;
   const buyerName = oneLine(session.customer_details && session.customer_details.name);
   const buyerEmail = oneLine(buyerEmailOf(session));
   const paymentIntentId = paymentIntentIdOf(session);
@@ -617,6 +646,8 @@ export function ownerOrderEmail(session, items, opts = {}) {
   );
   if (isGift) {
     textParts.push("", "Gift note");
+    if (hasGiftWrap) textParts.push("  [GIFT WRAP] Gift wrapping purchased");
+    if (hidePrices) textParts.push("  [HIDE PRICES] Omit prices from packing slip");
     if (!notes.length) textParts.push("  Marked as a gift -- no note text.");
     notes.forEach((note, i) => {
       if (i) textParts.push("");
@@ -662,8 +693,19 @@ export function ownerOrderEmail(session, items, opts = {}) {
         `<td style="padding:2px 0;${label === "Total" ? "font-weight:bold;" : ""}">${escapeHtml(value)}</td></tr>`
     )
     .join("");
+  const htmlGiftBadges = [
+    hasGiftWrap
+      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#7f4a13;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:0.04em;">GIFT WRAP</span>'
+      : "",
+    hidePrices
+      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#f1e9d8;border:1px solid #b58c55;color:#4a2b09;font-size:12px;font-weight:700;letter-spacing:0.04em;">HIDE PRICES</span>'
+      : ""
+  ]
+    .filter(Boolean)
+    .join("");
   const htmlGift = isGift
     ? h2("Gift note") +
+      (htmlGiftBadges ? `<p style="margin:4px 0 8px;">${htmlGiftBadges}</p>` : "") +
       (notes.length
         ? notes
             .map(
