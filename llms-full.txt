@@ -255,7 +255,7 @@ yourself.
 - **ID / slug**: `starter-self-care-set`
 - **Price**: $40 ($44 bought separately, 9% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Bug Off B*tch Natural Bug Spray
-- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the bug spray nobody admits they need until August. Three of our most-reviewed goods, one easy yes.
+- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the outdoor mist nobody admits they need until August. Three of our most-reviewed goods, one easy yes.
 
 ### Bourbon & Grit Gift Set
 - **ID / slug**: `bourbon-and-grit-set`
@@ -291,7 +291,7 @@ yourself.
 - **ID / slug**: `discovery-flight`
 - **Price**: $46 ($54 bought separately, 15% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Lavender Epsom Salt Soak, Bug Off B*tch Natural Bug Spray
-- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free bug spray. A full tour of the shop in one box.
+- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free outdoor mist. A full tour of the shop in one box.
 
 ### Frost & Flannel Reset
 - **ID / slug**: `frost-flannel-reset`
