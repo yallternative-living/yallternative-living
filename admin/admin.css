@@ -1266,6 +1266,16 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   flex-shrink: 0;
 }
 
+.fulfillment-workspace .fulfillment-form input:disabled,
+.fulfillment-workspace .fulfillment-form select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.fulfillment-workspace .fulfillment-form--held {
+  opacity: 0.78;
+}
+
 .fulfillment-workspace .card-error {
   margin: 10px 0 0;
   padding: 9px 12px;
@@ -1455,6 +1465,55 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
 .fulfillment-workspace .order-gift-note strong {
   color: var(--fw-badge-ink);
+}
+
+.fulfillment-workspace .order-fulfillment-hold {
+  border: 1px solid var(--fw-error-ink);
+  background: var(--fw-error-bg);
+  color: var(--fw-error-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fulfillment-workspace .order-fulfillment-hold strong {
+  color: var(--fw-error-ink);
+}
+
+.fulfillment-workspace .order-hold-message {
+  line-height: 1.45;
+}
+
+.fulfillment-workspace .order-hold-actions,
+.fulfillment-workspace .order-hold-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-hold-actions[hidden],
+.fulfillment-workspace .order-hold-confirm[hidden] {
+  display: none;
+}
+
+.fulfillment-workspace .order-hold-confirm-text {
+  font-weight: 600;
+  flex: 1 1 200px;
+}
+
+.fulfillment-workspace .order-hold-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-hold-btn,
+.fulfillment-workspace .order-hold-confirm-btn,
+.fulfillment-workspace .order-hold-cancel-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .fulfillment-workspace .order-tracking-row {
@@ -2054,6 +2113,9 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .inventory-input,
   .fulfillment-workspace .inventory-save-btn,
   .fulfillment-workspace .fulfillment-inline-recovery-btn,
+  .fulfillment-workspace .order-hold-btn,
+  .fulfillment-workspace .order-hold-confirm-btn,
+  .fulfillment-workspace .order-hold-cancel-btn,
   .fulfillment-workspace .btn-retry {
     min-height: 44px;
     min-width: 44px;

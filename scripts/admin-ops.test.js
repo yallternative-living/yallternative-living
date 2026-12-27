@@ -1006,6 +1006,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
             else if (k === "type") child.type = v;
             else if (k === "value") child.value = v;
             else if (k === "hidden") child.hidden = true;
+            else if (k === "disabled") child.disabled = true;
             child.setAttribute(k, v);
           }
           child.parentNode = parent;
@@ -1051,6 +1052,31 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           children.push(child);
         }
         return child;
+      },
+      get firstChild() {
+        return children.length ? children[0] : null;
+      },
+      insertBefore(child, ref) {
+        if (!child) return child;
+        child.parentNode = el;
+        const idx = ref ? children.indexOf(ref) : -1;
+        if (idx === -1) children.push(child);
+        else children.splice(idx, 0, child);
+        return child;
+      },
+      replaceWith(next) {
+        if (this.parentNode && Array.isArray(this.parentNode.children)) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx !== -1) {
+            if (next) {
+              next.parentNode = this.parentNode;
+              this.parentNode.children.splice(idx, 1, next);
+            } else {
+              this.parentNode.children.splice(idx, 1);
+            }
+            this.parentNode = null;
+          }
+        }
       },
       remove() {
         if (this.parentNode && Array.isArray(this.parentNode.children)) {
@@ -1195,6 +1221,15 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           }
           if (sel === 'button[type="submit"]') {
             return node.tagName === "BUTTON" && node.type === "submit";
+          }
+          if (sel === '[data-hold-action="resolved"]') {
+            return node.getAttribute("data-hold-action") === "resolved";
+          }
+          if (sel === '[data-hold-action="rejected"]') {
+            return node.getAttribute("data-hold-action") === "rejected";
+          }
+          if (sel.startsWith(".") && !sel.includes(" ")) {
+            return node.className.split(/\s+/).includes(sel.slice(1));
           }
           return false;
         };
@@ -2229,6 +2264,209 @@ async function runSessionRecoveryTests() {
       headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
       "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
     );
+
+    // 7f. Held order lock, inline resolution with confirmation, packing slip warning, and 409 conflict
+    console.log("--- 8. Held Order Lock, Inline Resolution & 409 Conflict ---");
+    {
+      let printCalls = 0;
+      const resolvePayloads = [];
+      const fulfillPayloads = [];
+      let staleReturn409 = true;
+      const h = createFulfillmentHarness({
+        initialToken: "gho_hold_test_token_1234567890",
+        fetchImpl: async (url, opts) => {
+          const u = String(url);
+          if (u.includes("/api/unfulfilled-orders") || u.includes("/api/fulfillment/orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                orders: [
+                  {
+                    session_id: "cs_held_order_0001",
+                    payment_intent: "pi_held_0001",
+                    email: "held@example.com",
+                    created: 1764288000,
+                    amount_total: 3200,
+                    currency: "usd",
+                    status: "processing",
+                    line_items_json: JSON.stringify([{ name: "Heal Salve", quantity: 1 }]),
+                    fulfillment_hold: true,
+                    change_request: {
+                      id: "YL-CR-HOLD-1111",
+                      request_type: "edit_address",
+                      status: "pending",
+                      created_at: 1764288100
+                    }
+                  },
+                  {
+                    session_id: "cs_stale_order_0002",
+                    payment_intent: "pi_stale_0002",
+                    email: "stale@example.com",
+                    created: 1764288000,
+                    amount_total: 2400,
+                    currency: "usd",
+                    status: "processing",
+                    line_items_json: JSON.stringify([{ name: "Bath Soak", quantity: 1 }]),
+                    fulfillment_hold: false,
+                    change_request: null
+                  }
+                ],
+                truncated: false
+              })
+            };
+          }
+          if (u.includes("/api/fulfillment/change-request")) {
+            const parsed = JSON.parse((opts && opts.body) || "{}");
+            resolvePayloads.push(parsed);
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                change_request: {
+                  id: parsed.id,
+                  session_id: parsed.session_id,
+                  request_type: "edit_address",
+                  status: parsed.status
+                }
+              })
+            };
+          }
+          if (u.includes("/api/fulfill-order")) {
+            const parsed = JSON.parse((opts && opts.body) || "{}");
+            fulfillPayloads.push(parsed);
+            if (parsed.payment_intent === "pi_stale_0002" && staleReturn409) {
+              staleReturn409 = false;
+              return {
+                ok: false,
+                status: 409,
+                json: async () => ({
+                  error:
+                    "Order is on hold: Cancellation requested (YL-CR-LATE-2222). Resolve or decline the change request before marking shipped.",
+                  code: "fulfillment_hold",
+                  fulfillment_hold: true,
+                  change_request: {
+                    id: "YL-CR-LATE-2222",
+                    request_type: "cancel_order",
+                    status: "pending",
+                    created_at: 1764289000
+                  }
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({ success: true }) };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+      });
+      h.mockWin.print = () => {
+        printCalls += 1;
+      };
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+
+      const cards = h.els.app.querySelectorAll(".card");
+      eq(cards.length, 2, "renders both held and unheld order cards");
+
+      const heldCard = cards[0];
+      const heldTracking = heldCard.querySelector('input[name="tracking"]');
+      const heldSelect = heldCard.querySelector('select[name="status"]');
+      const heldSubmit = heldCard.querySelector('button[type="submit"]');
+      const heldBanner = heldCard.querySelector(".order-fulfillment-hold");
+      const heldError = heldCard.querySelector(".card-error");
+
+      assert(Boolean(heldBanner), "held card renders HOLD SHIPMENT banner");
+      assert(heldTracking && heldTracking.disabled === true, "held card disables tracking input");
+      assert(heldSelect && heldSelect.disabled === true, "held card disables status select");
+      assert(heldSubmit && heldSubmit.disabled === true, "held card disables Mark Shipped button");
+
+      // Clicking Print Packing Slip on held order shows inline warning and does NOT print
+      const heldPrintBtn = heldCard.querySelector(".btn-print-slip");
+      heldPrintBtn.click();
+      eq(printCalls, 0, "Print Packing Slip does not print while order is on hold");
+      assert(
+        heldError &&
+          heldError.hidden === false &&
+          heldError.textContent.includes("YL-CR-HOLD-1111"),
+        "Print Packing Slip shows inline hold warning with request reference"
+      );
+
+      // Clicking Mark Resolved shows confirmation step; Cancel returns to actions
+      const resolveBtn = heldCard.querySelector('[data-hold-action="resolved"]');
+      const confirmWrap = heldCard.querySelector(".order-hold-confirm");
+      const confirmBtn = heldCard.querySelector(".order-hold-confirm-btn");
+      const cancelBtn = heldCard.querySelector(".order-hold-cancel-btn");
+      assert(
+        Boolean(resolveBtn && confirmWrap && confirmBtn && cancelBtn),
+        "hold banner renders resolution and confirmation controls"
+      );
+
+      resolveBtn.click();
+      eq(confirmWrap.hidden, false, "clicking Mark Resolved reveals confirmation step");
+      cancelBtn.click();
+      eq(confirmWrap.hidden, true, "clicking Cancel hides confirmation step");
+
+      // Confirming resolution calls POST /api/fulfillment/change-request, removes banner, and enables form
+      resolveBtn.click();
+      confirmBtn.click();
+      await flushMicrotasks();
+
+      eq(
+        resolvePayloads.length,
+        1,
+        "confirming hold resolution posts to /api/fulfillment/change-request"
+      );
+      eq(resolvePayloads[0].id, "YL-CR-HOLD-1111", "hold resolution payload includes request id");
+      eq(resolvePayloads[0].status, "resolved", "hold resolution payload includes status=resolved");
+      eq(
+        heldCard.querySelector(".order-fulfillment-hold"),
+        null,
+        "hold banner is removed after resolution without page reload"
+      );
+      eq(heldTracking.disabled, false, "tracking input enables after hold resolution");
+      eq(heldSelect.disabled, false, "status select enables after hold resolution");
+      eq(heldSubmit.disabled, false, "Mark Shipped button enables after hold resolution");
+
+      // Now submitting the unlocked form succeeds
+      heldCard.querySelector("form").submit();
+      await flushMicrotasks();
+      assert(
+        fulfillPayloads.some((p) => p.payment_intent === "pi_held_0001"),
+        "unlocked card submits POST /api/fulfill-order after hold resolution"
+      );
+
+      // Stale unheld card hitting 409 Conflict locks form, shows ref inline, and inserts hold banner
+      const staleCard = cards[1];
+      const staleTracking = staleCard.querySelector('input[name="tracking"]');
+      const staleSelect = staleCard.querySelector('select[name="status"]');
+      const staleSubmit = staleCard.querySelector('button[type="submit"]');
+      const staleError = staleCard.querySelector(".card-error");
+
+      eq(staleSubmit.disabled, false, "stale card starts unlocked before new hold arrives");
+      staleCard.querySelector("form").submit();
+      await flushMicrotasks();
+
+      assert(
+        staleError &&
+          staleError.hidden === false &&
+          staleError.textContent.includes("YL-CR-LATE-2222"),
+        "409 conflict displays active request reference inline in .card-error"
+      );
+      eq(staleTracking.disabled, true, "409 conflict locks tracking input");
+      eq(staleSelect.disabled, true, "409 conflict locks status select");
+      eq(staleSubmit.disabled, true, "409 conflict locks Mark Shipped button");
+      const injectedBanner = staleCard.querySelector(".order-fulfillment-hold");
+      assert(
+        Boolean(
+          injectedBanner &&
+          (injectedBanner.textContent.includes("YL-CR-LATE-2222") ||
+            injectedBanner.innerHTML.includes("YL-CR-LATE-2222"))
+        ),
+        "409 conflict renders HOLD SHIPMENT banner with returned request details"
+      );
+    }
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);

@@ -35,6 +35,7 @@
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
+ *   POST /api/fulfillment/change-request  resolve or decline an order hold (routes/fulfillment.js)
  *   POST /api/fulfill-order          mark an order fulfilled     (routes/fulfillment.js)
  *   GET  /api/health                 service health check        (routes/health.js)
  *   POST /api/client-report          client error reports        (routes/client-report.js)
@@ -260,7 +261,8 @@ import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
   handleFulfillmentInventoryGet,
-  handleFulfillmentInventorySet
+  handleFulfillmentInventorySet,
+  handleResolveChangeRequest
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
 import { handleClientReport } from "./routes/client-report.js";
@@ -2199,6 +2201,7 @@ const ROUTES = {
   "/unfulfilled-orders": handleUnfulfilledOrders,
   "/fulfillment/orders": handleUnfulfilledOrders,
   "/fulfillment/inventory": handleFulfillmentInventorySet,
+  "/fulfillment/change-request": handleResolveChangeRequest,
   "/fulfill-order": handleFulfillOrder,
   // Observability & live edge feeds
   "/health": handleHealth,

@@ -67,7 +67,7 @@ async function makeEnv(overrides = {}) {
 
 async function withMocks(fn, options = {}) {
   const original = global.fetch;
-  const calls = { resend: [] };
+  const calls = { resend: [], stripe: [] };
   global.fetch = async (url, opts) => {
     const u = String(url);
     const body = (opts && opts.body) || "";
@@ -81,6 +81,10 @@ async function withMocks(fn, options = {}) {
       json: async () => data,
       text: async () => JSON.stringify(data)
     });
+    if (u.includes("api.stripe.com")) {
+      calls.stripe.push({ url: u, method: (opts && opts.method) || "GET", body: String(body) });
+      return jsonRes({ id: "pi_mock_ok" }, 200);
+    }
     if (u.includes("content.json")) {
       return jsonRes(options.content || { site: { enableOrderHistory: true } });
     }
@@ -121,6 +125,7 @@ async function seedOrder(
   {
     sessionId,
     email,
+    paymentIntent,
     status = "processing",
     trackingUrl = null,
     created = Date.now() - 3600_000,
@@ -134,7 +139,7 @@ async function seedOrder(
   await recordOrderRow(env.STATE_DB, {
     sessionId,
     email: normalized,
-    paymentIntent: `pi_${sessionId}`,
+    paymentIntent: paymentIntent !== undefined ? paymentIntent : `pi_${sessionId}`,
     created,
     amountTotal: 4200,
     currency: "usd",
@@ -637,6 +642,343 @@ async function run() {
         noCtx
       );
       eq(sixth.status, 429, "6th request from same IP within 10m returns 429");
+    });
+  }
+
+  /* 8. Fulfillment hold blocking (409), admin hold resolution, & gift card unblocking */
+  console.log("\n8. Fulfillment hold enforcement (409) & admin hold resolution");
+  {
+    const env = await makeEnv();
+    const { listDueGiftCardDeliveries, recordGiftCardDelivery } =
+      await import("../workers/state/gift-card-deliveries.js");
+    const { recordChangeRequest } = await import("../workers/state/change-requests.js");
+    const { resetAuthMemo } = await import("../workers/routes/fulfillment.js");
+    resetAuthMemo();
+
+    const paidEmailHash = await seedOrder(env, {
+      sessionId: "cs_test_hold_paid",
+      email: "paidhold@example.com",
+      paymentIntent: "pi_3HoldPaid0001"
+    });
+    // Also seed a $0 / no-PaymentIntent order
+    await env.STATE_DB.prepare(
+      `INSERT INTO orders
+         (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+       VALUES (?, ?, NULL, ?, 0, 'usd', 'processing', '[]', ?)`
+    )
+      .bind("cs_test_hold_zero", paidEmailHash, Date.now() - 1000, Date.now() - 1000)
+      .run();
+
+    // Create pending holds for both orders
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-PAID-0001",
+      sessionId: "cs_test_hold_paid",
+      emailHash: paidEmailHash,
+      requestType: "cancel_order",
+      status: "pending"
+    });
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-ZERO-0002",
+      sessionId: "cs_test_hold_zero",
+      emailHash: paidEmailHash,
+      requestType: "edit_address",
+      status: "pending"
+    });
+
+    // Schedule a due gift card delivery on the cancel_order held order
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_hold_paid",
+      unitKey: "gc_unit_1",
+      buyerEmailHash: paidEmailHash,
+      amountCents: 2500,
+      recipientEmail: "friend@example.com",
+      senderName: "Alex",
+      personalMessage: "Enjoy!",
+      deliverOn: "2026-12-20",
+      deliverAt: Date.now() - 60_000,
+      status: "scheduled"
+    });
+
+    const dueWhileHeld = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+    eq(
+      dueWhileHeld.length,
+      0,
+      "listDueGiftCardDeliveries suppresses scheduled gift cards while cancel_order hold is pending"
+    );
+
+    const adminAuth = `Bearer gho_${"b".repeat(36)}`;
+    await withMocks(async (calls) => {
+      // 8a. POST /api/fulfill-order blocked with 409 for paid PaymentIntent order
+      const paidBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3HoldPaid0001",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=123",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(paidBlocked.status, 409, "POST /api/fulfill-order returns 409 for held PI order");
+      const paidBlockedBody = await paidBlocked.json();
+      eq(paidBlockedBody.code, "fulfillment_hold", "409 body includes code=fulfillment_hold");
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.id,
+        "YL-CR-PAID-0001",
+        "409 body includes active change request id"
+      );
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.request_type,
+        "cancel_order",
+        "409 body includes active request_type"
+      );
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.status,
+        "pending",
+        "409 body includes active status"
+      );
+      eq(calls.stripe.length, 0, "blocked PI fulfillment makes 0 Stripe calls");
+      const paidRowAfterBlock = await env.STATE_DB.prepare(
+        "SELECT status, tracking_url FROM orders WHERE session_id = 'cs_test_hold_paid'"
+      ).first();
+      eq(paidRowAfterBlock.status, "processing", "blocked PI order remains processing in D1");
+
+      // 8b. POST /api/fulfill-order blocked with 409 for $0 session-fallback order
+      const zeroBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: "cs_test_hold_zero",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(zeroBlocked.status, 409, "POST /api/fulfill-order returns 409 for held $0 order");
+      const zeroBlockedBody = await zeroBlocked.json();
+      eq(
+        zeroBlockedBody.change_request && zeroBlockedBody.change_request.id,
+        "YL-CR-ZERO-0002",
+        "409 body for $0 order includes active change request id"
+      );
+      const zeroRowAfterBlock = await env.STATE_DB.prepare(
+        "SELECT status FROM orders WHERE session_id = 'cs_test_hold_zero'"
+      ).first();
+      eq(zeroRowAfterBlock.status, "processing", "blocked $0 order remains processing in D1");
+
+      // 8c. POST /api/fulfillment/change-request auth & validation
+      const unauthResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-PAID-0001", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(unauthResolve.status, 401, "POST /api/fulfillment/change-request rejects missing auth");
+
+      const badStatusResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-PAID-0001", status: "pending" })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        badStatusResolve.status,
+        400,
+        "POST /api/fulfillment/change-request rejects invalid status"
+      );
+
+      const missingResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-NONE-9999", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        missingResolve.status,
+        404,
+        "POST /api/fulfillment/change-request returns 404 for unknown id"
+      );
+
+      // 8d. Resolve cancel_order hold (rejected) and edit_address hold (resolved) + audit log
+      const logged = [];
+      const realLog = console.log;
+      console.log = (...args) => logged.push(args.join(" "));
+      let resolvePaidRes;
+      let resolveZeroRes;
+      try {
+        resolvePaidRes = await worker.fetch(
+          new Request(`${SITE}/api/fulfillment/change-request`, {
+            method: "POST",
+            headers: {
+              Origin: SITE,
+              Authorization: adminAuth,
+              "Content-Type": "application/json",
+              "CF-Connecting-IP": freshIp()
+            },
+            body: JSON.stringify({
+              id: "YL-CR-PAID-0001",
+              session_id: "cs_test_hold_paid",
+              status: "rejected"
+            })
+          }),
+          env,
+          noCtx
+        );
+        resolveZeroRes = await worker.fetch(
+          new Request(`${SITE}/api/fulfillment/change-request`, {
+            method: "POST",
+            headers: {
+              Origin: SITE,
+              Authorization: adminAuth,
+              "Content-Type": "application/json",
+              "CF-Connecting-IP": freshIp()
+            },
+            body: JSON.stringify({
+              id: "YL-CR-ZERO-0002",
+              session_id: "cs_test_hold_zero",
+              status: "resolved"
+            })
+          }),
+          env,
+          noCtx
+        );
+      } finally {
+        console.log = realLog;
+      }
+
+      eq(resolvePaidRes.status, 200, "POST /api/fulfillment/change-request declines hold with 200");
+      eq(resolveZeroRes.status, 200, "POST /api/fulfillment/change-request resolves hold with 200");
+      assert(
+        logged.some(
+          (l) => l.includes("shop-owner") && l.includes("YL-CR-PAID-0001") && l.includes("rejected")
+        ),
+        "hold resolution logs GitHub login, request id, and new status"
+      );
+
+      // Re-resolving an already closed request returns 409 already_closed
+      const doubleResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-ZERO-0002", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(doubleResolve.status, 409, "re-closing an already resolved hold returns 409");
+
+      // 8e. Closing cancel_order hold unblocks scheduled gift card deliveries immediately
+      const dueAfterClose = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+      eq(
+        dueAfterClose.length,
+        1,
+        "listDueGiftCardDeliveries returns due gift card once cancel_order hold is closed"
+      );
+
+      // 8f. Customer GET /api/orders no longer reports closed change requests as active
+      const ordersToken = await mintOrdersToken(paidEmailHash);
+      const custRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(custRes.status, 200, "GET /api/orders returns 200 after hold resolution");
+      const custData = await custRes.json();
+      const custPaid = custData.orders.find(
+        (o) => o.sessionId === "cs_test_hold_paid" || o.id === "cs_test_hold_paid"
+      );
+      eq(
+        custPaid && Array.isArray(custPaid.changeRequests) ? custPaid.changeRequests.length : -1,
+        0,
+        "customer /orders.html view reflects resolved hold immediately"
+      );
+
+      // 8g. POST /api/fulfill-order now succeeds for BOTH paid PI and $0 orders
+      const paidOk = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3HoldPaid0001",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=123",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(paidOk.status, 200, "POST /api/fulfill-order succeeds for PI order after hold closed");
+      eq(calls.stripe.length, 1, "unblocked PI fulfillment updates Stripe once");
+
+      const zeroOk = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: "cs_test_hold_zero",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(zeroOk.status, 200, "POST /api/fulfill-order succeeds for $0 order after hold closed");
     });
   }
 
