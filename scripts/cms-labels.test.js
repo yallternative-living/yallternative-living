@@ -1164,10 +1164,15 @@ console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");
 // 4. Test protection-keychain and other products in built assets
 console.log("--- 4. Testing built PDP and search data invariants ---");
 
-const searchDataContent = fs.readFileSync(path.join(ROOT, "assets/js/search-data.js"), "utf8");
-const searchDataMatch = searchDataContent.match(/window\.YL_SEARCH_INDEX\s*=\s*(\{[\s\S]*\});/);
-assert(searchDataMatch, "window.YL_SEARCH_INDEX must be found in search-data.js");
-const searchData = JSON.parse(searchDataMatch[1]);
+const sandboxWindow = {};
+["assets/js/products-data.js", "assets/js/events-data.js", "assets/js/search-data.js"].forEach(
+  (rel) => {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    new Function("window", src)(sandboxWindow);
+  }
+);
+const searchData = sandboxWindow.YL_SEARCH_INDEX;
+assert(searchData && Array.isArray(searchData.products), "window.YL_SEARCH_INDEX must be hydrated");
 
 /* The heading follows the product's category, whichever products there are. */
 const fixedProducts = require("./fixtures/catalog/products.json").products;
