@@ -179,7 +179,7 @@ const cases = [
   ["A string only cart.js ever renders", "runtime-manifest", "a declared runtime string"],
   ["Enlarge photo of " + firstProduct.name, "tpl-template", "a filled tpl.* template"],
   [firstProduct.name, "catalog-atom", "a product name"],
-  ["Beeswax", "catalog-atom", "an ingredient token"],
+  ["Shea Butter", "catalog-atom", "an ingredient token"],
   [
     ": " + firstProduct.variants.options[0].label,
     "catalog-atom",

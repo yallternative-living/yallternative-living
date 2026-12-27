@@ -471,7 +471,11 @@
       writeDismissed(model.key);
       removeEl();
       if (ctx && typeof ctx.announce === "function") {
-        ctx.announce("Promo banner dismissed");
+        ctx.announce(
+          typeof ctx.tr === "function"
+            ? ctx.tr("promo.bannerDismissed", null, "Promo banner dismissed")
+            : "Promo banner dismissed"
+        );
       }
     });
 

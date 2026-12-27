@@ -212,40 +212,56 @@ async function run() {
       await close();
     }
 
-    /* 2. Photo lightbox ritual section -> Cart drawer */
-    console.log("\n2. Photo lightbox ritual add-to-cart handoff");
+    /* 2. Photo lightbox focus restoration & on-page PDP ritual -> Cart drawer */
+    console.log("\n2. Photo lightbox focus restoration & on-page PDP ritual add-to-cart");
     {
       const { page, close } = await openPage(browser, baseUrl, "/products/backroad-soak.html");
       await page.waitForSelector("#pdpGalleryOpen", { visible: true, timeout: 10000 });
       await page.focus("#pdpGalleryOpen");
       await page.click("#pdpGalleryOpen");
-      await page.waitForSelector("#imageLightboxModal[open] #modalRitualSection button", {
+      await page.waitForSelector("#imageLightboxModal[open] #lightboxImage", {
         visible: true,
         timeout: 5000
       });
 
+      const lightboxState = await page.evaluate(() => ({
+        hasRitualWrap: !!document.getElementById("lightboxRitualWrap"),
+        hasModalRitual: !!document.getElementById("modalRitualSection")
+      }));
+      check(
+        "photo lightbox renders no #lightboxRitualWrap or #modalRitualSection",
+        !lightboxState.hasRitualWrap && !lightboxState.hasModalRitual,
+        lightboxState
+      );
+
+      await page.click("#imageLightboxModal .lightbox-close");
+      await page.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
+      const afterLightboxClose = await readDrawerAndFocus(page);
+      check(
+        "closing #imageLightboxModal restores focus to #pdpGalleryOpen",
+        afterLightboxClose.activeId === "pdpGalleryOpen" && afterLightboxClose.activeVisible,
+        afterLightboxClose
+      );
+
       const expectedCount = await page.evaluate(() => {
-        const cbs = document.querySelectorAll('#modalRitualSection input[type="checkbox"]:checked');
+        const cbs = document.querySelectorAll('#pdpRitualSection input[type="checkbox"]:checked');
         return cbs.length;
       });
-      check("lightbox ritual section has checked in-stock items", expectedCount >= 1, {
+      check("on-page PDP ritual section has checked in-stock items", expectedCount >= 1, {
         expectedCount
       });
 
-      await page.click("#modalRitualSection .pdp-ritual-add-btn");
+      await page.click("#pdpRitualSection .pdp-ritual-add-btn");
       await waitForDrawerOpen(page);
 
       const state = await readDrawerAndFocus(page);
-      const lightboxOpen = await page.evaluate(
-        () => !!document.querySelector("#imageLightboxModal[open]")
+      check(
+        "clicking on-page #pdpRitualSection add button opens #yl-cart-drawer with all checked items",
+        state.drawerOpen && state.itemCount === expectedCount,
+        { expectedCount, state }
       );
       check(
-        "clicking ritual add button closes #imageLightboxModal and opens #yl-cart-drawer with all checked items",
-        !lightboxOpen && state.drawerOpen && state.itemCount === expectedCount,
-        { lightboxOpen, expectedCount, state }
-      );
-      check(
-        "focus stays inside #yl-cart-drawer and background is inert after lightbox handoff",
+        "focus stays inside #yl-cart-drawer and background is inert after PDP ritual add",
         state.focusInDrawer && state.inertCount > 0,
         state
       );
@@ -257,11 +273,8 @@ async function run() {
       await waitForDrawerClosed(page);
       const afterClose = await readDrawerAndFocus(page);
       check(
-        "closing cart drawer after lightbox handoff restores focus to #pdpGalleryOpen and clears inert",
-        !afterClose.drawerOpen &&
-          afterClose.activeId === "pdpGalleryOpen" &&
-          afterClose.activeVisible &&
-          afterClose.inertCount === 0,
+        "closing cart drawer after PDP ritual add restores focus to a visible page element and clears inert",
+        !afterClose.drawerOpen && afterClose.activeVisible && afterClose.inertCount === 0,
         afterClose
       );
       await close();

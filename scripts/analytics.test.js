@@ -710,8 +710,8 @@ assert(
 /* Purchase specifically: it may only be sent once the Worker has confirmed the
    order, and the revenue must be the Worker's figure rather than the URL's. */
 assert(
-  /function confirmOrder\(\)/.test(thankYouJs),
-  "Purchase is sent from confirmOrder(), not from page load"
+  /function confirmOrder\(\s*(?:checkoutSource)?\s*\)/.test(thankYouJs),
+  "Purchase is sent from confirmOrder(checkoutSource), not from page load"
 );
 /* ...and it takes no amount any more, because it books no amount. A
    confirmOrder that still accepted the Worker's figure would be one edit away

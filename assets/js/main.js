@@ -609,32 +609,31 @@
     var navMQ = window.matchMedia("(max-width: 1024px)");
     function syncNavInert() {
       var open = navLinks.classList.contains("open");
+      var isModal = !!(navMQ.matches && open);
       if (navMQ.matches && !open) {
         navLinks.setAttribute("inert", "");
       } else {
         navLinks.removeAttribute("inert");
       }
-      /* The open panel overlays a scroll-locked page: Tab must not walk out
-         of it into links that are off-screen and cannot be scrolled to.
-         Everything outside the header is made inert while it is open, and
-         only what this code made inert is released on close (an element
-         that was inert for its own reasons stays that way). */
+      if (isModal) {
+        navLinks.setAttribute("data-i18n-aria-label", "nav.mainNavigation");
+        navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
+        navLinks.__ylOriginalAriaLabel = "Main Navigation";
+      } else {
+        navLinks.removeAttribute("aria-label");
+        navLinks.removeAttribute("data-i18n-aria-label");
+        delete navLinks.__ylOriginalAriaLabel;
+      }
+      /* The open panel overlays a scroll-locked page: Tab and assistive tech
+         must stay inside the drawer and its toggle button. Ancestor-aware
+         inert marks both non-header body children and sibling header controls
+         (.brand and non-toggle .nav-cta buttons) inert while coordinating
+         managed data-*-inert claims with cart, wishlist, and search modals. */
       var header = navLinks?.closest?.("header") ?? null;
-      var bodyChildren = document.body && document.body.children ? document.body.children : [];
-      [...bodyChildren].forEach((el) => {
-        if (el === header || (header && header.contains(el))) return;
-        if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK") return;
-        if (navMQ.matches && open) {
-          if (!el.hasAttribute("inert")) {
-            el.setAttribute("inert", "");
-            el.setAttribute("data-nav-inert", "1");
-          }
-        } else if (el.getAttribute("data-nav-inert") === "1") {
-          el.removeAttribute("inert");
-          el.removeAttribute("data-nav-inert");
-        }
+      a11y?.setSiblingsInert?.(isModal, [navLinks, navToggle], "data-nav-inert", {
+        ancestorAware: true
       });
-      syncNavSheet(navMQ.matches && open, header);
+      syncNavSheet(isModal, header);
     }
 
     /* The comment above has always said "scroll-locked page", and nothing
@@ -703,6 +702,15 @@
         { passive: true }
       );
     }
+    if (typeof navMQ.addEventListener === "function") {
+      navMQ.addEventListener("change", () => {
+        if (!navMQ.matches && navLinks.classList.contains("open")) {
+          closeNav(false);
+          return;
+        }
+        syncNavInert();
+      });
+    }
     syncNavInert();
     var menuIconSVG =
       '<svg class="yl-icon" width="20" height="20" ' +
@@ -713,19 +721,27 @@
       _S.a +
       '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
-    function closeNav() {
+    function closeNav(restoreFocus) {
       navLinks.classList.remove("open");
       navToggle.setAttribute("aria-expanded", "false");
       navToggle.setAttribute("aria-label", "Open menu");
       navToggle.innerHTML = menuIconSVG;
       syncNavInert();
+      if (restoreFocus === true) {
+        if (a11y && a11y.restoreOpener) a11y.restoreOpener(navToggle);
+        else navToggle.focus();
+      }
     }
 
     navToggle.addEventListener("click", () => {
-      var open = navLinks.classList.toggle("open");
-      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
-      navToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-      navToggle.innerHTML = open ? closeIconSVG : menuIconSVG;
+      if (navLinks.classList.contains("open")) {
+        closeNav(true);
+        return;
+      }
+      navLinks.classList.add("open");
+      navToggle.setAttribute("aria-expanded", "true");
+      navToggle.setAttribute("aria-label", "Close menu");
+      navToggle.innerHTML = closeIconSVG;
       syncNavInert();
       /* nav-toggle sits after nav-links in the DOM (it lives inside
          nav-cta), so a keyboard user who just opened the menu and hits
@@ -733,11 +749,13 @@
          opened -- there's nothing later in tab order pointing back at
          it. Moving focus straight into the first link sidesteps the
          whole DOM-order problem instead of fighting it. */
-      if (open) {
-        var firstLink = navLinks.querySelector("a");
-        /* preventScroll: focus() honours scroll-padding-top, and each open
-           walked the page behind the menu up by 16px (900, 884, 868...). */
-        if (firstLink) {
+      var firstLink = navLinks.querySelector("a");
+      /* preventScroll: focus() honours scroll-padding-top, and each open
+         walked the page behind the menu up by 16px (900, 884, 868...). */
+      if (firstLink) {
+        if (a11y && a11y.focusQuietly) {
+          a11y.focusQuietly(firstLink);
+        } else {
           try {
             firstLink.focus({ preventScroll: true });
           } catch {
@@ -847,7 +865,6 @@
       langSelect.id = "mobileLangSelect";
       langSelect.name = "mobile_language";
       langSelect.className = "nav-mobile-lang-select";
-      langSelect.setAttribute("aria-label", "Select language");
       /* Each option is the language's own name for itself ("Deutsch", "日本語"),
          so it must never be translated -- the desktop selector is skipped for
          the same reason -- and each carries its own lang so a screen reader
@@ -920,6 +937,9 @@
         if (e.detail && e.detail.lang) {
           langSelect.value = e.detail.lang;
         }
+        if (navMQ.matches && navLinks.classList.contains("open")) {
+          navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
+        }
       });
       langRow.appendChild(langLabel);
       langRow.appendChild(langSelect);
@@ -929,38 +949,20 @@
     })();
 
     navLinks.querySelectorAll("a").forEach((a) => {
-      a.addEventListener("click", closeNav);
+      a.addEventListener("click", () => closeNav(false));
     });
 
-    /* Tab used to walk off the end of the open drawer onto document.body for
-       one stop before wrapping back round to the logo (live audit L8). The
-       inert-everything-else approach keeps Tab inside the header, but the
-       header is not the drawer -- so wrap explicitly, the same way the
-       wishlist and restock dialogs do. */
+    /* Tab cycles strictly between the open drawer's focusable controls and
+       .nav-toggle via the shared YL_A11y dialog trap, while ancestor-aware
+       inert keeps sibling .nav-cta buttons out of the tab order and AT tree. */
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Tab") return;
-      if (!navLinks.classList.contains("open")) return;
-      var stops = [].slice
-        .call(navLinks.querySelectorAll("a, button, select"))
-        .filter((el) => {
-          return !el.hasAttribute("hidden") && el.getAttribute("aria-hidden") !== "true";
-        })
-        .concat([navToggle]);
-      if (!stops.length) return;
-      var first = stops[0];
-      var last = stops[stops.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (!navMQ.matches || !navLinks.classList.contains("open")) return;
+      trapDialogTabFocus(e, navLinks, { extraStops: [navToggle] });
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && navLinks.classList.contains("open")) {
-        closeNav();
-        navToggle.focus();
+      if (e.key === "Escape" && navMQ.matches && navLinks.classList.contains("open")) {
+        closeNav(true);
       }
     });
     document.addEventListener("click", (e) => {
@@ -969,7 +971,7 @@
         !navLinks.contains(e.target) &&
         !navToggle.contains(e.target)
       ) {
-        closeNav();
+        closeNav(false);
       }
     });
   }
@@ -3993,8 +3995,8 @@
   var DIALOG_FOCUSABLE_SELECTOR =
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
 
-  function trapDialogTabFocus(e, container) {
-    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR);
+  function trapDialogTabFocus(e, container, opts) {
+    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR, opts);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -4548,7 +4550,6 @@
       '  <button type="button" class="lightbox-next" aria-label="Next image">&#10095;</button>' +
       "</div>" +
       '<div class="lightbox-dots" id="lightboxDots"></div>' +
-      '<div class="lightbox-ritual-wrap" id="lightboxRitualWrap"></div>' +
       '<div class="sr-only" id="lightboxStatus" aria-live="polite" aria-atomic="true"></div>';
     document.body.appendChild(dialog);
 
@@ -4563,7 +4564,6 @@
     var imgEl = dialog.querySelector("#lightboxImage");
     var zoomBtn = dialog.querySelector("#lightboxZoomBtn");
     var dotsContainer = dialog.querySelector("#lightboxDots");
-    var ritualWrap = dialog.querySelector("#lightboxRitualWrap");
 
     function updateZoomOrigin(clientX, clientY) {
       if (!isZoomed || !stageEl || !imgEl) return;
@@ -4828,32 +4828,6 @@
       } else {
         dialog.querySelector(".lightbox-prev").style.display = "none";
         dialog.querySelector(".lightbox-next").style.display = "none";
-      }
-
-      if (ritualWrap) {
-        if (productId) {
-          var pMap = getProductMap();
-          var prod = pMap ? pMap.get(productId) : null;
-          if (!prod && window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.products)) {
-            prod = window.YL_SEARCH_INDEX.products.find((p) => {
-              return p && p.id === productId;
-            });
-          }
-          if (prod && Array.isArray(prod.pairsWith) && prod.pairsWith.length) {
-            ritualWrap.innerHTML = renderModalRitualHtml(prod, pMap);
-            ritualWrap.style.display = "block";
-            var modalRitualSec = ritualWrap.querySelector("#modalRitualSection");
-            if (modalRitualSec) {
-              initPdpRitualSection(modalRitualSec);
-            }
-          } else {
-            ritualWrap.innerHTML = "";
-            ritualWrap.style.display = "none";
-          }
-        } else {
-          ritualWrap.innerHTML = "";
-          ritualWrap.style.display = "none";
-        }
       }
 
       if (!dialog.open) {
@@ -5823,8 +5797,14 @@
       // element and already carries its own preload + fetchpriority=high;
       // eagerly loading featured-grid photos too would just compete with
       // it for bandwidth at the moment that matters most.
-      if (featuredGrid)
-        renderCards(featuredGrid, pickFeatured(data.products), { eagerFirst: false });
+      if (featuredGrid) {
+        var featuredProducts = pickFeatured(data.products);
+        if (canHydrateStaticCards(featuredGrid, featuredProducts)) {
+          hydrateStaticCards(featuredGrid, featuredProducts, { eagerFirst: false });
+        } else {
+          renderCards(featuredGrid, featuredProducts, { eagerFirst: false });
+        }
+      }
       if (notFoundPopularGrid)
         renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, data);
       if (shopGrid) {
@@ -6885,7 +6865,8 @@
     return true;
   }
 
-  function hydrateStaticCards(container, products) {
+  function hydrateStaticCards(container, products, opts) {
+    var eagerFirst = !opts || opts.eagerFirst !== false;
     var cards = directStaticCards(container);
     var loyalty = getLoyaltyConfig();
     var compareIds = getCompareIds();
@@ -6931,7 +6912,7 @@
       }
     }
     syncWishButtons();
-    wireReveal(container, true);
+    wireReveal(container, eagerFirst);
   }
 
   /* ---------- Customer Reviews Engine (extracted to assets/js/reviews-engine.js) ---------- */
@@ -10915,11 +10896,32 @@
       var sheet = byId("shopFilterSheet");
       var controls = byId("shopControls");
       var sortOpenBtn = byId("shopSortOpenBtn");
+      var sheetTitle = byId("shopFilterSheetTitle");
       var closeBtn = byId("shopFilterSheetClose");
       var applyBtn = byId("shopSheetApplyBtn");
       var sheetClearBtn = byId("shopSheetClearBtn");
       var chipsClearBtn = byId("shopClearFiltersBtn");
       if (!sheet || !controls || !filterOpenBtn) return;
+
+      function readOriginalText(el) {
+        if (!el) return "";
+        if (el.childNodes && el.childNodes.length) {
+          for (var i = 0; i < el.childNodes.length; i++) {
+            var child = el.childNodes[i];
+            if (child && child.nodeType === 3 && child.__ylOriginalText !== undefined) {
+              var orig = String(child.__ylOriginalText).trim();
+              if (orig) return orig;
+            }
+          }
+        }
+        return (el.textContent || "").trim();
+      }
+      var filterOpenLabel =
+        typeof filterOpenBtn.querySelector === "function"
+          ? filterOpenBtn.querySelector("span:not(.shop-filter-count)")
+          : null;
+      var phoneSheetTitle = readOriginalText(sheetTitle);
+      var desktopSheetTitle = readOriginalText(filterOpenLabel) || phoneSheetTitle;
 
       /* Both Clear buttons say the same CMS word; the chips-row one carries
          the marker (build-data fills a marker once per page). */
@@ -10942,6 +10944,23 @@
       });
       var phoneMQ = window.matchMedia("(max-width: 767px)");
       var onPhone = false;
+
+      function syncSheetTitle() {
+        if (!sheetTitle) return;
+        var baseTitle = phoneMQ.matches ? phoneSheetTitle : desktopSheetTitle;
+        if (!baseTitle) return;
+        var translator = window.YL_TRANSLATOR;
+        var lang =
+          translator && typeof translator.getCurrentLanguage === "function"
+            ? translator.getCurrentLanguage()
+            : "en";
+        if (lang && lang !== "en" && typeof translator.translateTree === "function") {
+          sheetTitle.textContent = baseTitle;
+          translator.translateTree(sheetTitle, lang);
+        } else if (sheetTitle.textContent.trim() !== baseTitle) {
+          sheetTitle.textContent = baseTitle;
+        }
+      }
 
       function moveIn() {
         if (onPhone) return;
@@ -10979,6 +10998,7 @@
         } else {
           moveOut();
         }
+        syncSheetTitle();
       }
 
       var lastTrigger = null;
@@ -11098,6 +11118,7 @@
       watchHeaderBottom(applyBarTop);
       applyViewport();
       phoneMQ.addEventListener("change", applyViewport);
+      document.addEventListener("yl-language-changed", syncSheetTitle);
     }
     initShopFilterSheet();
 
@@ -14726,310 +14747,7 @@
   }
 
   /**
-   * Milestone 4 / R2: "Complete the Ritual" Smart Cross-Sells
-   * Renders compact modal ritual bundle HTML for the shop quick-view / photo viewer.
-   */
-  function renderModalRitualHtml(product, pMap) {
-    if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
-      return "";
-    }
-    /* The current product is part of the ritual's "Add All": a coming-soon
-       or sold-out product must not be sold through the side door. */
-    if (product.comingSoon || product.stock === 0) return "";
-    var map = pMap || getProductMap();
-    var pairedItems = product.pairsWith
-      .map(function (id) {
-        return map ? map.get(id) : null;
-      })
-      .filter(function (p) {
-        /* Never offer something that cannot be bought: "Add All" used to
-           drop a Coming-Soon product into the cart. */
-        return p && !p.comingSoon && p.stock !== 0;
-      });
-    if (!pairedItems.length) return "";
-
-    function resolveModalOption(p, preferredLabel) {
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return null;
-      }
-      if (preferredLabel) {
-        var match = p.variants.options.find(function (o) {
-          return o && o.label === preferredLabel && !o.soldOut;
-        });
-        if (match) return match;
-      }
-      return (
-        p.variants.options.find(function (o) {
-          return o && !o.soldOut;
-        }) || null
-      );
-    }
-
-    function modalRitualVariantHtml(p, preferredLabel) {
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return "";
-      }
-      var vName = p.variants.name || "Option";
-      var basePrice = typeof p.price === "number" ? p.price : 0;
-      var pricesDiffer = p.variants.options.some(function (o) {
-        return o && Number(o.priceDelta);
-      });
-      var chosen = resolveModalOption(p, preferredLabel);
-      var chosenLabel = chosen ? chosen.label : null;
-      var radioName = "modal_ritual_variant_" + attrEsc(p.id);
-      var optionsHtml = p.variants.options
-        .map(function (o) {
-          var delta = Number(o.priceDelta) || 0;
-          var stateAttrs = o.soldOut
-            ? ' disabled aria-disabled="true" data-sold-out="true"'
-            : chosenLabel && o.label === chosenLabel
-              ? " checked"
-              : "";
-          var suffixHtml = o.soldOut
-            ? " <small>sold out</small>"
-            : pricesDiffer && typeof p.price === "number"
-              ? ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>"
-              : "";
-          return (
-            '<label class="pdp-variant-option' +
-            (o.soldOut ? " is-sold-out" : "") +
-            '">' +
-            '<input type="radio" class="pdp-ritual-variant-radio" name="' +
-            radioName +
-            '" value="' +
-            attrEsc(o.label) +
-            '" data-delta="' +
-            delta +
-            '" data-product-id="' +
-            attrEsc(p.id) +
-            '"' +
-            stateAttrs +
-            ">" +
-            "<span>" +
-            attrEsc(o.label) +
-            suffixHtml +
-            "</span>" +
-            "</label>"
-          );
-        })
-        .join("");
-
-      return (
-        '<fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
-        attrEsc(p.id) +
-        '">' +
-        '<legend class="pdp-ritual-variant-label">' +
-        attrEsc(vName) +
-        "</legend>" +
-        optionsHtml +
-        "</fieldset>"
-      );
-    }
-
-    var preferredMainLabel = null;
-    if (
-      typeof document !== "undefined" &&
-      document.body &&
-      document.body.classList &&
-      document.body.classList.contains("pdp-page")
-    ) {
-      var pageRitual = byId("pdpRitualSection");
-      var pageThisCb = pageRitual
-        ? pageRitual.querySelector(".pdp-ritual-checkbox[disabled]")
-        : null;
-      var pageThisRow = pageThisCb?.closest?.(".pdp-ritual-item");
-      var pagePid = pageThisRow ? pageThisRow.getAttribute("data-product-id") : null;
-      if (pagePid === product.id) {
-        var pdpRadio = qs('.pdp-variant-group input[type="radio"]:checked');
-        if (pdpRadio && pdpRadio.value) preferredMainLabel = pdpRadio.value;
-      }
-    }
-
-    var mainOpt = resolveModalOption(product, preferredMainLabel);
-    var mainPrice = Math.max(
-      0,
-      (typeof product.price === "number" ? product.price : 0) +
-        (mainOpt ? Number(mainOpt.priceDelta) || 0 : 0)
-    );
-    var total = mainPrice;
-    var pairedPrices = pairedItems.map(function (it) {
-      var opt = resolveModalOption(it, null);
-      var pr = Math.max(
-        0,
-        (typeof it.price === "number" ? it.price : 0) + (opt ? Number(opt.priceDelta) || 0 : 0)
-      );
-      total += pr;
-      return pr;
-    });
-
-    var allIds = [product.id]
-      .concat(
-        pairedItems.map(function (p) {
-          return p.id;
-        })
-      )
-      .join(",");
-
-    /* No ids and no `for` in here. This markup is rendered into the photo
-       lightbox ON TOP OF a product page whose own ritual section already
-       carries id="ritual-item-<id>" (and pdpRitualTotalPrice and friends):
-       the copies duplicated every id, and a lightbox label's `for` resolved
-       to the FIRST match -- the hidden page checkbox -- so tapping an item in
-       the lightbox toggled the page's box and left the lightbox total wrong
-       (red team, 2026-10-09). Outer tiles are <div> containers so tapping
-       the inline <select> never toggles the checkbox, each checkbox carries
-       its own aria-label, each variant <select> is wrapped in its own <label>,
-       and initPdpRitualSection() finds controls by class within the section. */
-    var itemsHtml =
-      '<div class="pdp-ritual-item is-checked" data-product-id="' +
-      attrEsc(product.id) +
-      '">' +
-      '<div class="pdp-ritual-item-body">' +
-      '<div class="pdp-ritual-item-head">' +
-      '<div class="pdp-ritual-item-thumb">' +
-      /* Through the manifest, like every other photo on the site. A bare
-         <img> here pointed at the 1400px original to paint a 44px square
-         (live audit 2026-09-02, H-2); `single` picks the smallest generated
-         variant, which is all a 44px box can use. */
-      pictureHTML(product, {
-        single: true,
-        alt: "",
-        width: 44,
-        height: 44,
-        loading: "lazy"
-      }) +
-      "</div>" +
-      '<input type="checkbox" name="ritual_item_' +
-      attrEsc(product.id) +
-      '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-      attrEsc(product.name) +
-      ' (Current product)" data-price="' +
-      mainPrice.toFixed(2) +
-      '">' +
-      "</div>" +
-      '<div class="pdp-ritual-item-details">' +
-      '<span class="pdp-ritual-item-tag">This Item</span>' +
-      '<span class="pdp-ritual-item-name">' +
-      attrEsc(product.name) +
-      "</span>" +
-      '<span class="pdp-ritual-item-price">' +
-      formatMoney(mainPrice) +
-      "</span>" +
-      "</div>" +
-      "</div>" +
-      modalRitualVariantHtml(product, preferredMainLabel) +
-      "</div>";
-
-    pairedItems.forEach(function (p, idx) {
-      var pPrice = pairedPrices[idx];
-      itemsHtml +=
-        '<span class="pdp-ritual-plus" aria-hidden="true">+</span>' +
-        '<div class="pdp-ritual-item is-checked" data-product-id="' +
-        attrEsc(p.id) +
-        '">' +
-        '<div class="pdp-ritual-item-body">' +
-        '<div class="pdp-ritual-item-head">' +
-        '<div class="pdp-ritual-item-thumb">' +
-        pictureHTML(p, {
-          single: true,
-          alt: "",
-          width: 44,
-          height: 44,
-          loading: "lazy"
-        }) +
-        "</div>" +
-        '<input type="checkbox" name="ritual_item_' +
-        attrEsc(p.id) +
-        '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-        attrEsc(p.name) +
-        '" data-price="' +
-        pPrice.toFixed(2) +
-        '">' +
-        "</div>" +
-        '<div class="pdp-ritual-item-details">' +
-        '<span class="pdp-ritual-item-tag">Pairing ' +
-        (idx + 1) +
-        "</span>" +
-        '<span class="pdp-ritual-item-name">' +
-        attrEsc(p.name) +
-        "</span>" +
-        '<span class="pdp-ritual-item-price">' +
-        formatMoney(pPrice) +
-        "</span>" +
-        "</div>" +
-        "</div>" +
-        modalRitualVariantHtml(p, null) +
-        "</div>";
-    });
-
-    var rawModalShip =
-      window.YL_PRODUCTS && window.YL_PRODUCTS.shop
-        ? window.YL_PRODUCTS.shop.freeShippingThreshold
-        : undefined;
-    var modalShipThresh =
-      rawModalShip === null || rawModalShip === undefined || rawModalShip === ""
-        ? 40
-        : isFinite(Number(rawModalShip))
-          ? Number(rawModalShip)
-          : 40;
-    var unlocksFreeShipping = modalShipThresh > 0 && total >= modalShipThresh;
-    var ritualDefaults =
-      (window.YL_CONTENT && window.YL_CONTENT.site && window.YL_CONTENT.site.ritualDefaults) || {};
-    var defaultTitle = ritualDefaults.title || "Botanical Pairing";
-    var defaultSubtitle =
-      ritualDefaults.subtitle ||
-      "Pair this item with complementary botanicals crafted to work together.";
-    var title = product.ritualTitle || defaultTitle;
-
-    return (
-      '<div class="pdp-ritual-section pdp-ritual-compact" id="modalRitualSection">' +
-      '<div class="pdp-ritual-header">' +
-      '<span class="eyebrow">Complete the Ritual</span>' +
-      '<h4 class="pdp-ritual-title" data-i18n-tpl="tpl.completeTheRitual" data-i18n-vars="' +
-      i18nVarsAttr({ ritual: title }) +
-      '">Complete the Ritual: ' +
-      attrEsc(title) +
-      "</h4>" +
-      (defaultSubtitle ? '<p class="pdp-ritual-sub">' + attrEsc(defaultSubtitle) + "</p>" : "") +
-      "</div>" +
-      '<div class="pdp-ritual-card">' +
-      '<div class="pdp-ritual-items-grid">' +
-      itemsHtml +
-      "</div>" +
-      '<div class="pdp-ritual-footer">' +
-      '<div class="pdp-ritual-total-wrap">' +
-      '<span class="pdp-ritual-total-label">Selected Total:</span>' +
-      '<span class="pdp-ritual-total-price">' +
-      formatMoney(total) +
-      "</span>" +
-      '<span class="pdp-ritual-shipping-badge"' +
-      (unlocksFreeShipping ? "" : ' hidden=""') +
-      ">✓ Unlocks Free Tracked Shipping!</span>" +
-      "</div>" +
-      '<button type="button" class="btn btn-primary btn-sm pdp-ritual-add-btn" data-ritual-ids="' +
-      attrEsc(allIds) +
-      '">' +
-      '<svg class="yl-icon" width="16" height="16" ' +
-      _S.a +
-      ">" +
-      _S.cart +
-      "</svg>" +
-      "<span>" +
-      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
-      ' · <span class="ritual-btn-price">' +
-      formatMoney(total) +
-      "</span></span>" +
-      "</button>" +
-      "</div>" +
-      "</div>" +
-      "</div>"
-    );
-  }
-
-  /**
-   * Initializes PDP and modal ritual sections, dynamic bundle pricing, and 1-click add to cart.
+   * Initializes the PDP ritual section, dynamic bundle pricing, and 1-click add to cart.
    */
   /* A cart line for a ritual/cross-sell add. Reads the tile's inline variant
      <select> first so shoppers confirm sizes, scents, or blends directly inside
@@ -15098,11 +14816,9 @@
   }
 
   var pdpRitualRefresh = null;
-  var modalRitualRefresh = null;
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("yl-language-changed", function () {
       if (pdpRitualRefresh) pdpRitualRefresh();
-      if (modalRitualRefresh) modalRitualRefresh();
     });
   }
 
@@ -15263,18 +14979,13 @@
     });
 
     /* The page's own block follows the size picker, the sticky bar's picker
-       (syncVariant, which fires no event) and the live count. The photo
-       viewer's is built fresh each time it opens. */
+       (syncVariant, which fires no event) and the live count. */
     if (!containerEl) {
       pdpRitualRefresh = updateTotals;
       stockListeners.push(updateTotals);
       qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
-    } else {
-      modalRitualRefresh = function () {
-        if (section.isConnected) updateTotals();
-      };
     }
 
     if (addBtn) {
@@ -15337,11 +15048,12 @@
        reserve was a fixed 72px, so on narrow phones the bar sat over the last
        footer line for good. Measure it instead. */
     function syncStickyReserve() {
-      var h = stickyBar.offsetHeight || 0;
-      /* At >=768px the bar is display:none, so its height is 0 -- and the
-         reserve measured on a phone stayed on the body after a rotate or a
-         window resize, leaving ~100px of dead space under every PDP footer.
-         Zero height means no bar, so no reserve. */
+      var isVisible = stickyBar.classList.contains("is-visible");
+      var h = isVisible ? stickyBar.offsetHeight || 0 : 0;
+      /* At >=768px the bar is display:none (offsetHeight === 0), and while the
+         bar is hidden (initial load or primary CTA in view) no reserve is
+         needed; clear inline bottom padding and --pdp-sticky-h so nothing
+         leaves stale dead space under the PDP footer. */
       if (!h) {
         document.body.style.paddingBottom = "";
         document.documentElement.style.removeProperty("--pdp-sticky-h");
@@ -15354,20 +15066,13 @@
       document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
     }
 
-    /* The bar is on screen whenever the page's own buy button is not: below
-       the fold as well as above it. It used to wait until the shopper had
-       scrolled PAST the buy box (`boundingClientRect.top < 0`), and the buy
-       box starts below the first screen on every phone, so from the first
-       paint down to the button there was no way to add the thing on screen
-       at all (first .is-visible at scrollY 1550 on frankincense-salve;
-       rendered audit 2026-12-11).
-
-       What is watched is the button, not the .pdp-actions row around it: a
-       sliver of that row (the wishlist heart, say) can be in view while the
-       button itself is not. "On screen" means at least 60% of the button,
-       measured below the sticky header that would otherwise count a button
-       hidden behind it as visible. One state for the two never to double up:
-       the real button showing means no bar, anything else means the bar. */
+    /* Show the sticky bar on mobile only after the shopper scrolls past the
+       primary buy button (or #giftCardConfigurator on the gift card PDP) above
+       the sticky header. Keeping it hidden on initial load avoids clipping
+       above-the-fold variant pills and prevents bottom chrome stacking before
+       scrolling. What is watched is the button itself, not the .pdp-actions
+       row around it: "on screen" means at least 60% of the button is visible
+       below the sticky header, so the bar and real button never double up. */
     var stickyAddLink = stickyBar.querySelector(".pdp-sticky-add-btn");
     var isGiftCardAnchor =
       !!stickyAddLink &&
@@ -15403,8 +15108,9 @@
       stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) {
         var target =
-          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
-          (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
+          (stickyGroup &&
+            stickyGroup.querySelector('input[type="radio"]:checked:not(:disabled)')) ||
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:not(:disabled)')) ||
           stickySheetClose;
         target?.focus?.();
       } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
@@ -15421,6 +15127,7 @@
         setStickySheetOpen(false, false);
         stickyBar.classList.remove("is-visible");
         stickyBar.setAttribute("aria-hidden", "true");
+        syncStickyReserve();
       }
     }
 
@@ -15449,7 +15156,10 @@
             var ctaOnScreen = useConfiguratorThreshold
               ? entry.isIntersecting
               : entry.isIntersecting && entry.intersectionRatio >= 0.6;
-            setStickyVisible(isMobile && !ctaOnScreen);
+            var scrolledPastCta = Boolean(
+              entry.boundingClientRect && entry.boundingClientRect.top < headerBottom
+            );
+            setStickyVisible(isMobile && !ctaOnScreen && scrolledPastCta);
           });
           if (replaced) {
             primaryCta = findPrimaryCta();
@@ -15465,6 +15175,37 @@
       ctaObserver.observe(primaryCta);
     }
     watchHeaderBottom(observePrimaryCta);
+
+    /* IntersectionObserver does not fire when a fast scroll or anchor jump
+       moves primaryCta from below the fold directly above the viewport (0 -> 0)
+       or back to top; a rAF-throttled passive scroll check covers those jumps. */
+    var stickyScrollRaf = 0;
+    function syncStickyFromPosition() {
+      stickyScrollRaf = 0;
+      if (!primaryCta || !primaryCta.isConnected) return;
+      if (typeof primaryCta.getBoundingClientRect !== "function") return;
+      var rect = primaryCta.getBoundingClientRect();
+      var vh = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
+      var hb = observedHeaderBottom >= 0 ? observedHeaderBottom : hdrBottom >= 0 ? hdrBottom : 0;
+      var seen = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, hb));
+      var ratio = rect.height > 0 ? seen / rect.height : 0;
+      var isIntersecting = seen > 0;
+      var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
+      var useCfg = isGiftCardAnchor && primaryCta.id === "giftCardConfigurator";
+      var ctaOnScreen = useCfg ? isIntersecting : isIntersecting && ratio >= 0.6;
+      setStickyVisible(isMobile && !ctaOnScreen && rect.top < hb);
+    }
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (stickyScrollRaf) return;
+        stickyScrollRaf =
+          typeof window.requestAnimationFrame === "function"
+            ? window.requestAnimationFrame(syncStickyFromPosition)
+            : setTimeout(syncStickyFromPosition, 16);
+      },
+      { passive: true }
+    );
     /* Selling out swaps the page's button. If the old one was off screen the
        observer had nothing more to report, and the bar stayed up over the new
        one: two "Sold Out" at once (live audit 2026-12-11). */
@@ -15533,6 +15274,8 @@
         if (e.key === "Escape") {
           e.preventDefault();
           setStickySheetOpen(false, true);
+        } else if (e.key === "Tab") {
+          trapDialogTabFocus(e, stickySheet);
         } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
           e.preventDefault();
           if (!e.target.disabled && !e.target.checked) {
@@ -15541,6 +15284,11 @@
           }
           setStickySheetOpen(false, true);
         }
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape" || stickySheet.hidden) return;
+        e.preventDefault();
+        setStickySheetOpen(false, true);
       });
       document.addEventListener("click", function (e) {
         if (stickySheet.hidden) return;
@@ -15609,9 +15357,9 @@
     window.Tawk_API.customStyle = Object.assign({}, prevStyle, {
       visibility: Object.assign({}, prevVis, {
         desktop: { position: "br", xOffset: 20, yOffset: 20 },
-        /* Clear of the bar, which is on screen from the first paint now and
-           is taller than its usual 61px where it wraps or the phone reports a
-           bottom safe-area inset. */
+        /* Clear of the bar once it activates after scrolling past the primary
+           buy button (the bar stays rendered with visibility:hidden on mobile,
+           so offsetHeight reflects wrapped layouts or safe-area insets). */
         mobile: {
           position: "br",
           xOffset: 14,
@@ -15721,12 +15469,12 @@
     var q =
       typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
     var pts = loyaltyPointsForPrice(price, q, loyalty);
-    var ptsVal = typeof badge.querySelector === "function" ? badge.querySelector(".pts-val") : null;
-    if (ptsVal) {
-      ptsVal.textContent = String(pts);
-    } else {
-      badge.textContent = loyalty.emoji + " Earn " + pts + " " + loyalty.name;
-    }
+    var ptsUnit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    setTpl(badge, loyalty.emoji + " Earn " + pts + " " + ptsUnit, "tpl.earnPoints", {
+      emoji: loyalty.emoji,
+      points: String(pts),
+      unit: ptsUnit
+    });
   }
 
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
@@ -16467,7 +16215,6 @@
       recordRecentlyViewed: recordRecentlyViewed,
       renderRecentlyViewedCarousel: renderRecentlyViewedCarousel,
       initRecentlyViewed: initRecentlyViewed,
-      renderModalRitualHtml: renderModalRitualHtml,
       initPdpRitualSection: initPdpRitualSection,
       initPdpStickyBar: initPdpStickyBar,
       announcementBar: announcementBar,
