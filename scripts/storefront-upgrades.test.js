@@ -1037,6 +1037,195 @@ async function run() {
     }
   );
 
+  check(
+    "PDP variant swap replaces hero <picture> sources, syncs active thumb, and handles fallbacks",
+    () => {
+      const prevSearch = mockWindow.location.search;
+      const prevCreateElement = mockDocument.createElement;
+      const prevImages = mockWindow.YL_IMAGES;
+      try {
+        mockWindow.YL_IMAGES = {
+          ...(prevImages || {}),
+          "assets/img/shimmer-oil-alt2.jpg": {
+            variants: {
+              avif: [{ width: 800, file: "assets/img/opt/shimmer-oil-alt2-800.avif" }],
+              webp: [{ width: 800, file: "assets/img/opt/shimmer-oil-alt2-800.webp" }]
+            }
+          }
+        };
+
+        mockDocument.createElement = (tag) => {
+          const el = prevCreateElement(tag);
+          if (tag === "div") {
+            let parsedFirst = null;
+            Object.defineProperty(el, "innerHTML", {
+              get() {
+                return el._innerHTML;
+              },
+              set(val) {
+                el._innerHTML = String(val || "");
+                const isPic = el._innerHTML.trim().startsWith("<picture");
+                const fresh = prevCreateElement(isPic ? "picture" : "img");
+                fresh._innerHTML = el._innerHTML;
+                if (isPic) {
+                  const imgChild = prevCreateElement("img");
+                  fresh._qs = { img: imgChild };
+                }
+                parsedFirst = fresh;
+              }
+            });
+            Object.defineProperty(el, "firstElementChild", {
+              get() {
+                return parsedFirst;
+              }
+            });
+          }
+          return el;
+        };
+
+        const r0 = createEl("input");
+        r0.type = "radio";
+        r0.value = "Seduction";
+        r0.setAttribute("data-delta", "0");
+        r0.setAttribute("data-image", "/assets/img/shimmer-oil-alt2.jpg");
+
+        const r1 = createEl("input");
+        r1.type = "radio";
+        r1.value = "No Photo";
+        r1.setAttribute("data-delta", "0");
+
+        const groupEl = createEl("fieldset");
+        groupEl.setAttribute("data-base-price", "19.00");
+        groupEl._qsa = { 'input[type="radio"]': [r0, r1] };
+
+        const thumb0 = createEl("button");
+        thumb0.classList.add("is-active");
+        thumb0.setAttribute("data-image", "/assets/img/shimmer-oil.jpg");
+        thumb0.setAttribute("data-idx", "0");
+        thumb0.setAttribute("aria-pressed", "true");
+
+        const thumb1 = createEl("button");
+        thumb1.setAttribute("data-image", "/assets/img/shimmer-oil-alt2.jpg");
+        thumb1.setAttribute("data-idx", "2");
+        thumb1.setAttribute("aria-pressed", "false");
+
+        const galleryEl = createEl("div");
+        galleryEl.setAttribute("data-product-id", "shimmer-oil");
+        galleryEl._qsa = { ".pdp-thumb": [thumb0, thumb1] };
+
+        let replacedNode = null;
+        const pictureEl = createEl("picture");
+        pictureEl.replaceWith = (fresh) => {
+          replacedNode = fresh;
+          customByIdMap.pdpMainImage = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
+        };
+
+        const mainImgEl = createEl("img");
+        mainImgEl.id = "pdpMainImage";
+        mainImgEl.src = "/assets/img/shimmer-oil.jpg";
+        mainImgEl.closest = (sel) => {
+          if (sel === "picture") return pictureEl;
+          if (sel === ".pdp-gallery") return galleryEl;
+          return null;
+        };
+
+        mockWindow.location.search = "?variant=Seduction";
+        customQueryMap = {
+          ".pdp-details .pdp-variant-group": groupEl,
+          ".pdp-gallery": galleryEl
+        };
+        customByIdMap = { pdpMainImage: mainImgEl };
+        customQueryAllMap = {};
+
+        const applied = mainJs.initPdpVariantDeepLink();
+        assert.strictEqual(applied, true, "deep link applies matching variant");
+        assert(replacedNode, "replaces hero <picture> element");
+        assert.strictEqual(replacedNode.tagName, "PICTURE");
+        assert(
+          replacedNode._innerHTML.includes('type="image/avif"') &&
+            replacedNode._innerHTML.includes("shimmer-oil-alt2-800.avif"),
+          "rebuilt <picture> includes AVIF source"
+        );
+        assert(
+          replacedNode._innerHTML.includes('type="image/webp"') &&
+            replacedNode._innerHTML.includes("shimmer-oil-alt2-800.webp"),
+          "rebuilt <picture> includes WebP source"
+        );
+        const freshImg = replacedNode.querySelector("img");
+        assert.strictEqual(freshImg.id, "pdpMainImage", "preserves #pdpMainImage");
+        assert.strictEqual(freshImg.className, "pdp-main-image", "preserves .pdp-main-image");
+        assert.strictEqual(thumb0.classList.contains("is-active"), false);
+        assert.strictEqual(thumb0.getAttribute("aria-pressed"), "false");
+        assert.strictEqual(thumb1.classList.contains("is-active"), true);
+        assert.strictEqual(thumb1.getAttribute("aria-pressed"), "true");
+
+        // Selecting an option without data-image keeps hero photo and active thumb unchanged
+        const prevReplaced = replacedNode;
+        mockWindow.location.search = "?variant=No+Photo";
+        const appliedNoImg = mainJs.initPdpVariantDeepLink();
+        assert.strictEqual(appliedNoImg, true);
+        assert.strictEqual(replacedNode, prevReplaced, "empty data-image does not replace hero");
+        assert.strictEqual(thumb1.classList.contains("is-active"), true);
+        assert.strictEqual(thumb1.getAttribute("aria-pressed"), "true");
+
+        // Fallback to setting mainImgEl.src when product manifest/catalog entry is unavailable
+        const fallbackImg = createEl("img");
+        fallbackImg.id = "pdpMainImage";
+        fallbackImg.src = "/assets/img/shimmer-oil.jpg";
+        galleryEl.setAttribute("data-product-id", "unknown-product-id");
+        customByIdMap = { pdpMainImage: fallbackImg };
+        mockWindow.location.search = "?variant=Seduction";
+        mainJs.initPdpVariantDeepLink();
+        assert.strictEqual(
+          fallbackImg.src,
+          "/assets/img/shimmer-oil-alt2.jpg",
+          "falls back to img.src when product data is unavailable"
+        );
+      } finally {
+        mockWindow.location.search = prevSearch;
+        mockDocument.createElement = prevCreateElement;
+        mockWindow.YL_IMAGES = prevImages;
+        customQueryMap = {};
+        customByIdMap = {};
+        customQueryAllMap = {};
+      }
+    }
+  );
+
+  check("Generated PDP HTML emits data-image on pdpVariant and pdpStickyVariant inputs", () => {
+    const prodDir = path.join(ROOT, "assets/data/products");
+    const variantPhotoProducts = fs
+      .readdirSync(prodDir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(fs.readFileSync(path.join(prodDir, f), "utf8")))
+      .filter(
+        (p) =>
+          p.variants &&
+          Array.isArray(p.variants.options) &&
+          p.variants.options.some((o) => o && o.image)
+      );
+    assert(
+      variantPhotoProducts.length >= 2,
+      "at least two products define option-level variant images"
+    );
+    for (const p of variantPhotoProducts) {
+      const htmlPath = path.join(ROOT, "products", `${p.id}.html`);
+      const html = fs.readFileSync(htmlPath, "utf8");
+      for (const opt of p.variants.options) {
+        if (!opt.image) continue;
+        const expected = "/" + String(opt.image).replace(/^\/+/, "");
+        const mainRe = new RegExp(
+          `<input[^>]*name="pdpVariant"[^>]*data-image="${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`
+        );
+        const stickyRe = new RegExp(
+          `<input[^>]*name="pdpStickyVariant"[^>]*data-image="${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`
+        );
+        assert(mainRe.test(html), `${p.id}.html pdpVariant emits data-image="${expected}"`);
+        assert(stickyRe.test(html), `${p.id}.html pdpStickyVariant emits data-image="${expected}"`);
+      }
+    }
+  });
+
   check("Product comparison caps at 3 items and renders accessible comparison table", () => {
     mainJs.clearCompareIds();
     assert.strictEqual(mainJs.toggleCompareId("frankincense-salve").added, true);

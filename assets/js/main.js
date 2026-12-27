@@ -15729,6 +15729,76 @@
     }
   }
 
+  function swapPdpGalleryImage(src, activeThumb) {
+    if (!src) return;
+    var doc = document;
+    var mainImg = byId("pdpMainImage");
+    if (!mainImg) return;
+    var gallery =
+      (typeof mainImg.closest === "function" && mainImg.closest(".pdp-gallery")) ||
+      qs(".pdp-gallery");
+    var normalized = String(src).replace(/^\/+/, "");
+    var thumbs =
+      gallery && typeof gallery.querySelectorAll === "function"
+        ? Array.from(gallery.querySelectorAll(".pdp-thumb"))
+        : [];
+    var matchedThumb =
+      activeThumb ||
+      thumbs.find(function (t) {
+        return (
+          String(
+            (typeof t.getAttribute === "function" && t.getAttribute("data-image")) || ""
+          ).replace(/^\/+/, "") === normalized
+        );
+      }) ||
+      null;
+    var productId =
+      gallery && typeof gallery.getAttribute === "function"
+        ? gallery.getAttribute("data-product-id")
+        : "";
+    var product = productId ? getProductMap().get(productId) : null;
+    var picture = typeof mainImg.closest === "function" ? mainImg.closest("picture") : null;
+    if (product) {
+      var idx = matchedThumb ? parseInt(matchedThumb.getAttribute("data-idx"), 10) || 0 : 0;
+      var alt =
+        (matchedThumb && matchedThumb.getAttribute("data-alt")) ||
+        (idx > 0
+          ? product.name + ", photo " + (idx + 1)
+          : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
+      var html = pictureHTML(product, {
+        imagePath: normalized,
+        width: 800,
+        height: 800,
+        loading: "eager",
+        sizes: "(max-width: 820px) 100vw, 50vw",
+        alt: alt
+      });
+      var wrap = doc.createElement("div");
+      wrap.innerHTML = html;
+      var fresh = wrap.firstElementChild;
+      var target = picture || mainImg;
+      if (fresh && typeof target.replaceWith === "function") {
+        var freshImg = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
+        if (freshImg) {
+          freshImg.id = "pdpMainImage";
+          freshImg.className = "pdp-main-image";
+        }
+        target.replaceWith(fresh);
+      } else {
+        mainImg.src = src;
+      }
+    } else {
+      mainImg.src = src;
+    }
+    if (matchedThumb && thumbs.length) {
+      thumbs.forEach(function (t) {
+        var active = t === matchedThumb;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+  }
+
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
     var doc = document;
     var formattedPrice = formatMoney(newPrice);
@@ -15768,8 +15838,7 @@
       if (basePrice > 0) btn.setAttribute("data-item-price", basePrice.toFixed(2));
     });
     if (optImg) {
-      var mainImgEl = doc.getElementById("pdpMainImage");
-      if (mainImgEl) mainImgEl.src = optImg;
+      swapPdpGalleryImage(optImg);
     }
     syncPdpVariantActions(val, Boolean(soldOut));
     var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
@@ -16040,49 +16109,14 @@
 
     // Gallery: thumbnails swap the main photo; the main photo opens the lightbox.
     var gallery = qs(".pdp-gallery");
-    var mainImg = byId("pdpMainImage");
-    if (gallery && mainImg) {
+    if (gallery && byId("pdpMainImage")) {
       var productId = gallery.getAttribute("data-product-id");
-      var product = getProductMap().get(productId);
       var thumbs = gallery.querySelectorAll(".pdp-thumb");
       thumbs.forEach(function (thumb) {
         thumb.addEventListener("click", function () {
           var src = thumb.getAttribute("data-image");
           if (!src) return;
-          var picture = mainImg.closest("picture");
-          if (product) {
-            var idx = parseInt(thumb.getAttribute("data-idx"), 10) || 0;
-            var alt =
-              thumb.getAttribute("data-alt") ||
-              (idx > 0
-                ? product.name + ", photo " + (idx + 1)
-                : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
-            var html = pictureHTML(product, {
-              imagePath: src.replace(/^\//, ""),
-              width: 800,
-              height: 800,
-              loading: "eager",
-              sizes: "(max-width: 820px) 100vw, 50vw",
-              alt: alt
-            });
-            var wrap = document.createElement("div");
-            wrap.innerHTML = html;
-            var fresh = wrap.firstElementChild;
-            var freshImg = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
-            if (freshImg) {
-              freshImg.id = "pdpMainImage";
-              freshImg.className = "pdp-main-image";
-            }
-            (picture || mainImg).replaceWith(fresh);
-            mainImg = freshImg || fresh;
-          } else {
-            mainImg.src = src;
-          }
-          thumbs.forEach(function (t) {
-            var active = t === thumb;
-            t.classList.toggle("is-active", active);
-            t.setAttribute("aria-pressed", active ? "true" : "false");
-          });
+          swapPdpGalleryImage(src, thumb);
         });
       });
       /* Step to the next/previous photo by activating its thumbnail, so the

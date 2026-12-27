@@ -9389,6 +9389,8 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     const optionsHtml = p.variants.options
       .map(function (o) {
         const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
+        const optImg = o && o.image ? rootImage(o.image) : "";
+        const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
         let stateAttrs = "";
         if (o.soldOut) {
           stateAttrs = ' data-sold-out="true"';
@@ -9406,6 +9408,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
           '" data-delta="' +
           delta +
           '"' +
+          imgAttr +
           stateAttrs +
           ">\n" +
           "              <span>" +
@@ -9909,6 +9912,8 @@ function renderVariantControlHtml(p) {
       const delta = Number(o.priceDelta) || 0;
       const optionPrice = basePrice + delta;
       const id = "pdpVariant" + i;
+      const optImg = o && o.image ? rootImage(o.image) : "";
+      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
       let state = "";
       if (o.soldOut) {
         state = ' data-sold-out="true"';
@@ -9929,6 +9934,7 @@ function renderVariantControlHtml(p) {
         '" data-delta="' +
         delta +
         '"' +
+        imgAttr +
         state +
         ">\n" +
         "            <span>" +
