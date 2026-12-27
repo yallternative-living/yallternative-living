@@ -330,6 +330,7 @@
           1
         )
       );
+      ordersApi?.enhanceGiftOrderCard?.(card, actions, order);
 
       if (sid && order.claimToken && ordersApi) {
         var addDrawerBtn = (slug, label, fn, customAria) => {

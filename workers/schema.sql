@@ -445,6 +445,8 @@ CREATE TABLE IF NOT EXISTS orders (
   tracking_url    TEXT,
   shipped_at      TEXT,
   delivery        TEXT,
+  is_gift_order   INTEGER NOT NULL DEFAULT 0,
+  hide_prices     INTEGER NOT NULL DEFAULT 0,
   updated_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);

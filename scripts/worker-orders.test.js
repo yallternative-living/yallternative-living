@@ -1212,6 +1212,8 @@ async function testList() {
       "currency",
       "delivery",
       "giftCardDeliveries",
+      "hidePrices",
+      "isGiftOrder",
       "items",
       "placedAt",
       "sessionId",

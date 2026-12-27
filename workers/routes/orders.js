@@ -75,6 +75,7 @@ import {
   withGiftCardDeliveryEligibility
 } from "../state/gift-card-deliveries.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
+import { giftReceiptLink } from "./gift-receipt.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -343,22 +344,38 @@ export async function handleOrdersList(request, env, origin, ctx) {
     if (bucket) bucket.push(card);
     else giftCardsBySession.set(card.sessionId, [card]);
   }
-  const ordersWithClaims = orders.map((order) => {
-    const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
-    const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
-    const allowedChangeActions = getAllowedChangeActions(order, {
-      changeRequests: orderChangeRequests,
-      giftCardDeliveries: orderGiftCards
-    });
-    return {
-      ...order,
-      claims: claimsBySession.get(order.sessionId) || [],
-      changeRequests: orderChangeRequests,
-      giftCardDeliveries: orderGiftCards,
-      allowedChangeActions,
-      changeRequestEligible: allowedChangeActions.length > 0
-    };
-  });
+  const ordersWithClaims = await Promise.all(
+    orders.map(async (order) => {
+      const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
+      const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
+      const allowedChangeActions = getAllowedChangeActions(order, {
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards
+      });
+      const baseOrder = {
+        ...order,
+        claims: claimsBySession.get(order.sessionId) || [],
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards,
+        allowedChangeActions,
+        changeRequestEligible: allowedChangeActions.length > 0
+      };
+      if ((order.isGiftOrder || order.hidePrices) && config.signingSecret) {
+        try {
+          const giftLink = await giftReceiptLink(
+            config.signingSecret,
+            order.sessionId,
+            config.siteOrigin
+          );
+          baseOrder.giftReceiptToken = giftLink.token;
+          baseOrder.giftReceiptUrl = giftLink.url;
+        } catch {
+          // Non-fatal: omit giftReceiptUrl if order id is not eligible.
+        }
+      }
+      return baseOrder;
+    })
+  );
 
   let sessionToken = null;
   if (usingMagicLink) {

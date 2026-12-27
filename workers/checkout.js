@@ -250,6 +250,7 @@ import { handleRestock } from "./routes/restock.js";
 import { handleContact, handleReview } from "./routes/contact.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
+import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
@@ -2351,6 +2352,7 @@ const ROUTES = {
   // that page must never produce.
   "/safety-report": handleSafetyReport,
   "/gift-note": handleGiftNote,
+  "/gift-receipt": handleGiftReceipt,
   // Live stock for tracked products (routes/inventory.js). GET, like the
   // gift note; the shop reads it once per page load and falls back to the
   // static catalog when it does not answer.
@@ -4795,6 +4797,16 @@ export default {
       } catch (err) {
         console.error("gift-note failed:", err && err.stack ? err.stack : err);
         return json({ error: "Something went wrong." }, 500, origin, env);
+      }
+    }
+    // GET /gift-receipt: price-free gift receipt summary for a recipient
+    // holding a signed gift_receipt HMAC token (routes/gift-receipt.js).
+    if (route === "/gift-receipt" && request.method === "GET") {
+      try {
+        return await handleGiftReceipt(request, env, origin, ctx);
+      } catch (err) {
+        console.error("gift-receipt failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
       }
     }
     // GET /inventory: live stock counts (routes/inventory.js). Public and

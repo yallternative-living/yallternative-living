@@ -173,3 +173,61 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
     };
   });
 }
+
+/**
+ * Strips unit pricing from claim line items so recipient-facing responses
+ * never expose item prices.
+ *
+ * @param {Array<object>} items
+ * @returns {Array<{name: string, quantity: number, productId: string, variant: string}>}
+ */
+export function stripClaimItemPrices(items) {
+  return (Array.isArray(items) ? items : []).map((item) => ({
+    name: text(item && item.name, 160) || "Item",
+    quantity: Math.max(1, whole(item && item.quantity, 1)),
+    productId: text(item && item.productId, 80),
+    variant: text(item && item.variant, 80)
+  }));
+}
+
+/**
+ * Lists submitted claims for a single `session_id` without exposing any item
+ * prices or buyer email hashes. Used by GET /api/gift-receipt.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId
+ * @returns {Promise<Array<object>>}
+ */
+export async function listClaimsForSession(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return [];
+  const res = await db
+    .prepare(
+      `SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at
+         FROM order_claims
+        WHERE session_id = ?
+        ORDER BY created_at DESC, id DESC
+        LIMIT 20`
+    )
+    .bind(sid)
+    .all();
+  return ((res && res.results) || []).map((row) => {
+    let items = [];
+    try {
+      const parsed = JSON.parse(row.items_json || "[]");
+      if (Array.isArray(parsed)) items = stripClaimItemPrices(parsed);
+    } catch {
+      items = [];
+    }
+    return {
+      id: row.id,
+      sessionId: row.session_id,
+      claimType: row.claim_type,
+      resolution: row.resolution,
+      items,
+      photoCount: whole(row.photo_count, 0),
+      status: row.status || "submitted",
+      createdAt: Math.floor(Number(row.created_at) / 1000) || null
+    };
+  });
+}

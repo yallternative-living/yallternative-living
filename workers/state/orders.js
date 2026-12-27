@@ -197,12 +197,14 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   const lines = normalizeLineItems(params.items);
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const delivery = normalizeDelivery(params.delivery);
+  const isGiftOrder = params.isGiftOrder === true || params.is_gift_order === true || Number(params.isGiftOrder) === 1 || Number(params.is_gift_order) === 1 ? 1 : 0;
+  const hidePrices = params.hidePrices === true || params.hide_prices === true || Number(params.hidePrices) === 1 || Number(params.hide_prices) === 1 ? 1 : 0;
   const res = await db
     .prepare(
       `INSERT OR IGNORE INTO orders
          (session_id, email_hash, payment_intent, created, amount_total, currency, status,
-          line_items_json, tracking_url, shipped_at, delivery, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       sessionId,
@@ -216,6 +218,8 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       text(params.trackingUrl, 500) || null,
       shippedAt,
       delivery,
+      isGiftOrder,
+      hidePrices,
       now
     )
     .run();
@@ -480,7 +484,7 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
   const row = await db
     .prepare(
       `SELECT session_id, email_hash, created, amount_total, currency, status,
-              line_items_json, tracking_url, shipped_at, delivery
+              line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices
          FROM orders
         WHERE session_id = ? AND email_hash = ?
         LIMIT 1`
@@ -505,6 +509,55 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
     trackingUrl: text(row.tracking_url, 500).trim() || null,
     shippedAt: row.shipped_at || null,
     delivery: normalizeDelivery(row.delivery),
+    isGiftOrder: Boolean(row.is_gift_order),
+    hidePrices: Boolean(row.hide_prices),
+    items
+  };
+}
+
+/**
+ * Looks up a stored order row by `session_id` alone. Used strictly after
+ * verifying a scoped `gift_receipt` HMAC token bound to `session_id`.
+ * Callers MUST strip prices and buyer hashes before returning any data to a
+ * gift recipient.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session or PaymentIntent id
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderBySessionId(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return null;
+  const row = await db
+    .prepare(
+      `SELECT session_id, email_hash, created, amount_total, currency, status,
+              line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices
+         FROM orders
+        WHERE session_id = ?
+        LIMIT 1`
+    )
+    .bind(sid)
+    .first();
+  if (!row) return null;
+  let items;
+  try {
+    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
+  } catch {
+    items = [];
+  }
+  return {
+    sessionId: row.session_id,
+    emailHash: row.email_hash,
+    created: whole(row.created),
+    placedAt: Math.floor(Number(row.created) / 1000) || null,
+    amountTotalCents: whole(row.amount_total),
+    currency: row.currency || "usd",
+    status: row.status || "processing",
+    trackingUrl: text(row.tracking_url, 500).trim() || null,
+    shippedAt: row.shipped_at || null,
+    delivery: normalizeDelivery(row.delivery),
+    isGiftOrder: Boolean(row.is_gift_order),
+    hidePrices: Boolean(row.hide_prices),
     items
   };
 }
@@ -554,7 +607,7 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
   const res = await db
     .prepare(
       `SELECT session_id, created, amount_total, currency, status, line_items_json,
-              tracking_url, shipped_at, delivery
+              tracking_url, shipped_at, delivery, is_gift_order, hide_prices
          FROM orders WHERE email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?`
     )
     .bind(String(emailHash || ""), cap)
@@ -575,6 +628,8 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
       trackingUrl: row.tracking_url || null,
       shippedAt: row.shipped_at || null,
       delivery: normalizeDelivery(row.delivery),
+      isGiftOrder: Boolean(row.is_gift_order),
+      hidePrices: Boolean(row.hide_prices),
       items: items.map((line) => ({
         ...line,
         reorderable: isLineReorderable(line)
