@@ -4751,16 +4751,52 @@ async function testTopicPreferenceCenter() {
     "not globally suppressed when topics remain on"
   );
 
-  // Global opt-out suppresses all four topics, then re-enabling one topic leaves the other three off.
+  // Global opt-out suppresses all four topics; default enableEmailTopic refuses
+  // suppressed addresses, while an explicit authenticated override re-enables only that topic.
   await state.suppressEmail(db, "global@example.com", "unsubscribe");
   for (const t of state.EMAIL_TOPICS) {
     eq(await state.isSuppressed(db, "global@example.com", t), true, `global opt-out blocks ${t}`);
   }
-  await state.enableEmailTopic(db, "global@example.com", "restock");
+  const blockedEnable = await state.enableEmailTopic(db, "global@example.com", "restock");
+  eq(
+    blockedEnable,
+    { enabled: false, bounced: false },
+    "enableEmailTopic refuses globally unsubscribed address by default"
+  );
+  for (const t of state.EMAIL_TOPICS) {
+    eq(
+      await state.isSuppressed(db, "global@example.com", t),
+      true,
+      `default enableEmailTopic keeps ${t} suppressed`
+    );
+  }
+  const topicOptOutBlocked = await state.enableEmailTopic(db, "selective@example.com", "lifecycle");
+  eq(
+    topicOptOutBlocked,
+    { enabled: false, bounced: false },
+    "enableEmailTopic refuses per-topic opted-out address by default"
+  );
+  eq(
+    await state.isSuppressed(db, "selective@example.com", "lifecycle"),
+    true,
+    "per-topic opt-out stays suppressed on default enableEmailTopic"
+  );
+  const overrideEnable = await state.enableEmailTopic(
+    db,
+    "global@example.com",
+    "restock",
+    Date.now(),
+    { allowSuppressedOverride: true }
+  );
+  eq(
+    overrideEnable,
+    { enabled: true, bounced: false },
+    "enableEmailTopic with allowSuppressedOverride re-enables restock"
+  );
   eq(
     await state.isSuppressed(db, "global@example.com", "restock"),
     false,
-    "enableEmailTopic re-enables restock"
+    "enableEmailTopic override clears restock suppression"
   );
   eq(
     await state.isSuppressed(db, "global@example.com", "lifecycle"),
@@ -5033,12 +5069,18 @@ async function testTopicPreferenceCenter() {
     }
   });
 
-  // --- Birthday club signup re-enables only birthday for non-bounced, blocks bounced, anti-enumeration ---
+  // --- Unauthenticated birthday club signup preserves prior opt-outs, blocks bounced, anti-enumeration ---
   const bdayEnv = await makeEnv();
   const bdayDb = bdayEnv.STATE_DB;
   const morning = Date.UTC(2026, 5, 14, 14, 0, 0);
   await state.suppressEmail(bdayDb, "returning-bday@example.com", "unsubscribe", morning - 5000);
   await state.suppressEmail(bdayDb, "bounced-bday@example.com", "bounce", morning - 5000);
+  await state.setEmailPreferences(
+    bdayDb,
+    "topic-optout-bday@example.com",
+    { lifecycle: true, restock: false, market: false, birthday: false },
+    morning - 5000
+  );
   // Seed an order for bounced-bday so we can also verify transactional order-link stays blocked
   const bouncedHash = await state.hashEmail("bounced-bday@example.com");
   await ordersState.recordOrderRow(bdayDb, {
@@ -5073,18 +5115,30 @@ async function testTopicPreferenceCenter() {
       noCtx
     );
     const bodyBounced = await resBounced.json();
+    const resTopicOptOut = await worker.fetch(
+      post("/api/birthday-club", { email: "topic-optout-bday@example.com", birthday: "06/14" }),
+      bdayEnv,
+      noCtx
+    );
+    const bodyTopicOptOut = await resTopicOptOut.json();
     eq(resNormal.status, 200, "previously unsubscribed birthday signup returns 200");
     eq(resBounced.status, 200, "hard-bounced birthday signup returns 200 (anti-enumeration)");
+    eq(resTopicOptOut.status, 200, "per-topic opted-out birthday signup returns 200");
     eq(
       bodyNormal,
       bodyBounced,
       "birthday signup response is identical for unsubscribed and hard-bounced addresses"
     );
+    eq(
+      bodyNormal,
+      bodyTopicOptOut,
+      "birthday signup response is identical for globally unsubscribed and topic opted-out addresses"
+    );
 
     eq(
       await state.isSuppressed(bdayDb, "returning-bday@example.com", "birthday"),
-      false,
-      "birthday re-enabled"
+      true,
+      "unauthenticated birthday signup preserves global unsubscribe for birthday"
     );
     eq(
       await state.isSuppressed(bdayDb, "returning-bday@example.com", "lifecycle"),
@@ -5102,20 +5156,25 @@ async function testTopicPreferenceCenter() {
       "market stays off"
     );
     eq(
+      await state.isSuppressed(bdayDb, "topic-optout-bday@example.com", "birthday"),
+      true,
+      "unauthenticated birthday signup preserves per-topic birthday opt-out"
+    );
+    eq(
       await state.isSuppressed(bdayDb, "bounced-bday@example.com", "birthday"),
       true,
       "hard-bounced stays blocked"
     );
 
-    // Scheduled birthday run mints + drains ONLY for returning-bday, never bounced-bday
+    // Scheduled birthday run sends nothing to globally unsubscribed, topic opted-out, or hard-bounced addresses
     const bdayRun = await emails.runBirthdayClub(bdayEnv, noCtx, morning);
-    eq(bdayRun.queued, 1, "runBirthdayClub queues birthday reward for re-opted-in member only");
+    eq(bdayRun.queued, 0, "runBirthdayClub queues no birthday reward for suppressed members");
     const drained = await emails.drainEmailQueue(bdayEnv, noCtx, morning + 1000, 10);
-    eq(drained.sent, 1, "birthday reward email is delivered");
+    eq(drained.sent, 0, "no birthday reward email is delivered to suppressed addresses");
     eq(
       calls.resend.map((c) => c.message.to),
-      ["returning-bday@example.com"],
-      "only the non-bounced re-opted-in member receives the birthday reward"
+      [],
+      "no suppressed member receives a birthday reward"
     );
 
     // Transactional order link remains blocked for hard-bounced address

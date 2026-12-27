@@ -1351,9 +1351,10 @@ export async function handleBirthdayClub(request, env, origin) {
   }
   await ensureSchema(env.STATE_DB);
   const result = await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
-  // Fresh signups re-enable only "birthday" for non-bounced, non-manually-suppressed
-  // addresses; for already-registered members, do not let an unauthenticated repeat
-  // submit re-enable an opted-out topic or email a change link.
+  // enableEmailTopic refuses suppressed addresses by default, so neither fresh
+  // nor repeat unauthenticated submits override prior opt-outs; for
+  // already-registered members, also guard sendBirthdayChangeLink with
+  // isSuppressed so unauthenticated updates never email suppressed addresses.
   if (!result.alreadyRegistered) {
     await enableEmailTopic(env.STATE_DB, email, "birthday");
   } else {

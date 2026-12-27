@@ -668,14 +668,20 @@ async function testRestockAlerts() {
     );
   });
 
-  // --- fresh restock signup re-enables ONLY restock for non-bounced, blocks bounced, anti-enumeration ---
+  // --- unauthenticated restock signup preserves prior unsubscribes & topic opt-outs, anti-enumeration ---
   await withMocks(async (calls) => {
     const env = await makeEnv();
-    const { isSuppressed, suppressEmail, suppressionReason } =
+    const { isSuppressed, setEmailPreferences, suppressEmail, suppressionReason } =
       await import("../workers/state/retention.js");
     const worker = (await import("../workers/checkout.js")).default;
     await suppressEmail(env.STATE_DB, "unsub-restock@example.com", "unsubscribe");
     await suppressEmail(env.STATE_DB, "bounce-restock@example.com", "bounce");
+    await setEmailPreferences(env.STATE_DB, "topic-optout-restock@example.com", {
+      lifecycle: true,
+      restock: false,
+      market: false,
+      birthday: false
+    });
 
     const { value: resUnsub, lines: l1 } = await withConsole(() =>
       worker.fetch(
@@ -691,37 +697,57 @@ async function testRestockAlerts() {
         noCtx
       )
     );
-    allLogLines.push(...l1, ...l2);
+    const { value: resTopicOptOut, lines: l3 } = await withConsole(() =>
+      worker.fetch(
+        post("/api/restock", {
+          email: "topic-optout-restock@example.com",
+          product_id: "sleep-salve"
+        }),
+        env,
+        noCtx
+      )
+    );
+    allLogLines.push(...l1, ...l2, ...l3);
     const bodyUnsub = await resUnsub.json();
     const bodyBounce = await resBounce.json();
+    const bodyTopicOptOut = await resTopicOptOut.json();
     eq(resUnsub.status, 200, "previously unsubscribed restock signup returns 200");
     eq(resBounce.status, 200, "hard-bounced restock signup returns 200 (anti-enumeration)");
+    eq(resTopicOptOut.status, 200, "per-topic opted-out restock signup returns 200");
     eq(bodyUnsub.success, true, "unsubscribed signup reports success");
     eq(bodyBounce.success, true, "hard-bounced signup reports same success shape");
+    eq(bodyTopicOptOut.success, true, "per-topic opted-out signup reports same success shape");
     assert(
-      !/suppressed|bounced|unsubscribed/i.test(`${bodyUnsub.message} ${bodyBounce.message}`),
+      !/suppressed|bounced|unsubscribed/i.test(
+        `${bodyUnsub.message} ${bodyBounce.message} ${bodyTopicOptOut.message}`
+      ),
       "restock signup responses never disclose prior suppression or bounce status"
     );
 
     eq(
       await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "restock"),
-      false,
-      "fresh restock signup re-enables restock topic for non-bounced address"
+      true,
+      "unauthenticated restock signup preserves global unsubscribe for restock"
     );
     eq(
       await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "lifecycle"),
       true,
-      "fresh restock signup leaves lifecycle opted out"
+      "unauthenticated restock signup leaves lifecycle opted out"
     );
     eq(
       await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "market"),
       true,
-      "fresh restock signup leaves market opted out"
+      "unauthenticated restock signup leaves market opted out"
     );
     eq(
       await isSuppressed(env.STATE_DB, "unsub-restock@example.com", "birthday"),
       true,
-      "fresh restock signup leaves birthday opted out"
+      "unauthenticated restock signup leaves birthday opted out"
+    );
+    eq(
+      await isSuppressed(env.STATE_DB, "topic-optout-restock@example.com", "restock"),
+      true,
+      "unauthenticated restock signup preserves per-topic restock opt-out"
     );
     eq(
       await isSuppressed(env.STATE_DB, "bounce-restock@example.com", "restock"),
@@ -735,14 +761,14 @@ async function testRestockAlerts() {
     );
 
     const beforeAlerts = calls.resend.length;
-    const { value: summary, lines: l3 } = await withConsole(() =>
+    const { value: summary, lines: l4 } = await withConsole(() =>
       mod.runRestockAlerts(env, noCtx, NINE_AM_NY)
     );
-    allLogLines.push(...l3);
+    allLogLines.push(...l4);
     const alertRecipients = calls.resend.slice(beforeAlerts).map((c) => c.message.to);
-    eq(summary.sent, 1, "runRestockAlerts delivers to the re-opted-in shopper");
-    eq(summary.skipped, 1, "and skips the hard-bounced address");
-    eq(alertRecipients, ["unsub-restock@example.com"], "only the non-bounced shopper is emailed");
+    eq(summary.sent, 0, "runRestockAlerts sends nothing to suppressed addresses");
+    eq(summary.skipped, 3, "and skips globally unsubscribed, topic opted-out, and bounced");
+    eq(alertRecipients, [], "no suppressed address is emailed");
   });
 
   // --- the batch bound -----------------------------------------------------
