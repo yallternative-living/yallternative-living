@@ -95,6 +95,15 @@ const {
   resolveVariantSalePricing,
   getMatchingVolumeRule
 } = require("../assets/js/product-card-utils.js");
+/* Shared variant-attribute mapper used by both this static build and the
+   live Cloudflare Worker feed (workers/routes/live-feeds.js). */
+const {
+  VARIANT_OVERRIDE_KEYS,
+  VARIANT_DIMENSION_REGISTRY,
+  resolveVariantDimension,
+  resolveVariantOptionAttrs,
+  variantFeedId
+} = require("../workers/state/merchant-variants.js");
 const ROOT = path.join(__dirname, "..");
 
 /* Read + parse one of the canonical assets/data/*.json source files.
@@ -298,6 +307,45 @@ function selectedStock(p) {
     return open ? open.stock : 0;
   }
   return p ? p.stock : undefined;
+}
+
+/* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
+   Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
+   description, null originalPrice, and non-storage usageGuide fields) so later
+   build steps still read the full CATALOG while every storefront page ships a
+   smaller core JS bundle. */
+function projectClientCatalog(catalog) {
+  if (!catalog || typeof catalog !== "object") return catalog;
+  const out = {};
+  Object.keys(catalog).forEach(function (key) {
+    if (key === "faq") return;
+    if (key === "products" && Array.isArray(catalog.products)) {
+      out.products = catalog.products.map(function (p) {
+        if (!p || typeof p !== "object") return p;
+        const proj = {};
+        Object.keys(p).forEach(function (pk) {
+          if (pk === "etsyUrl" || pk === "ritualTitle") return;
+          if (pk === "description" && p[pk] === "") return;
+          if (pk === "originalPrice" && p[pk] === null) return;
+          if (pk === "usageGuide") {
+            if (
+              p.usageGuide &&
+              typeof p.usageGuide.storage === "string" &&
+              p.usageGuide.storage.length > 0
+            ) {
+              proj.usageGuide = { storage: p.usageGuide.storage };
+            }
+            return;
+          }
+          proj[pk] = p[pk];
+        });
+        return proj;
+      });
+    } else {
+      out[key] = catalog[key];
+    }
+  });
+  return out;
 }
 
 const CANONICAL_ALLERGENS = [
@@ -2800,6 +2848,8 @@ function buildQuizFlowHtml(quiz) {
   questions.forEach(function (q, qIdx) {
     const stepNum = qIdx + 1;
     const isLast = qIdx === total - 1;
+    const isMulti = q.type === "multi";
+    const isOptional = Boolean(q.optional || isMulti);
     const paramName = quizParamName(q, qIdx);
     const rawTitle = (q.title || "").replace(/^Step\s+\d+\s+of\s+\d+:\s*/i, "");
     const cleanTitle = "Step " + stepNum + " of " + total + ": " + rawTitle;
@@ -2808,7 +2858,13 @@ function buildQuizFlowHtml(quiz) {
     const subtitleId = "quiz-step-" + stepNum + "-subtitle";
     out += "            <!-- Step " + stepNum + " -->\n";
     out +=
-      '            <div id="quiz-step-' + stepNum + '" class="quiz-step"' + stepDisplay + ">\n";
+      '            <div id="quiz-step-' +
+      stepNum +
+      '" class="quiz-step"' +
+      (isMulti ? ' data-step-type="multi"' : "") +
+      (isOptional ? ' data-optional="true"' : "") +
+      stepDisplay +
+      ">\n";
     out +=
       '              <h3 class="quiz-step-heading" id="' +
       headingId +
@@ -2824,7 +2880,11 @@ function buildQuizFlowHtml(quiz) {
         "</p>\n";
     }
     out +=
-      '              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="' +
+      '              <div class="grid grid-2 gap-sm quiz-options-grid' +
+      (isMulti ? " quiz-options-multi" : "") +
+      '" role="' +
+      (isMulti ? "group" : "radiogroup") +
+      '" aria-labelledby="' +
       headingId +
       '"' +
       (q.subtitle ? ' aria-describedby="' + subtitleId + '"' : "") +
@@ -2832,15 +2892,27 @@ function buildQuizFlowHtml(quiz) {
     (q.options || []).forEach(function (opt, optIdx) {
       const val = opt.value || slugify(opt.label) || "opt-" + optIdx;
       const optId = escapeHtml(paramName + "-" + val);
-      out += '                <label class="quiz-option-card" for="' + optId + '">\n';
+      const isExclusive = Boolean(opt.exclusive);
       out +=
-        '                  <input type="radio" class="quiz-option-radio" id="' +
+        '                <label class="quiz-option-card' +
+        (isExclusive ? " quiz-option-exclusive" : "") +
+        '" for="' +
+        optId +
+        '">\n';
+      out +=
+        '                  <input type="' +
+        (isMulti ? "checkbox" : "radio") +
+        '" class="' +
+        (isMulti ? "quiz-option-checkbox" : "quiz-option-radio") +
+        '" id="' +
         optId +
         '" name="' +
         escapeHtml(paramName) +
         '" value="' +
         escapeHtml(val) +
-        '">\n';
+        '"' +
+        (isExclusive ? ' data-exclusive="true"' : "") +
+        ">\n";
       out += "                  <strong>" + escapeHtml(opt.label || "") + "</strong>\n";
       if (opt.description) {
         out +=
@@ -2856,16 +2928,21 @@ function buildQuizFlowHtml(quiz) {
         (stepNum - 1) +
         '">&larr; Back</button>\n';
     }
+    const forwardHidden = isOptional ? "" : " hidden";
     if (isLast) {
       out +=
-        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>\n';
+        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward"' +
+        forwardHidden +
+        ">Find My Match &rarr;</button>\n";
     } else {
       out +=
         '                <button type="button" id="quiz-next-btn-' +
         stepNum +
         '" class="btn btn-primary quiz-next-step quiz-forward" data-next="' +
         (stepNum + 1) +
-        '" hidden>Next Step &rarr;</button>\n';
+        '"' +
+        forwardHidden +
+        ">Next Step &rarr;</button>\n";
     }
     out += "              </div>\n";
     out += "            </div>\n";
@@ -3175,6 +3252,78 @@ function umamiPreconnectHtml() {
   return "";
 }
 
+/* ---------- Runtime YL_CONTENT allowlist ----------
+   assets/js/content-data.js loads on every storefront page. Keep only the
+   keys actually read by browser scripts so build-only HTML copy and
+   Cloudflare Worker automation settings stay out of the core JS bundle. */
+const RUNTIME_CONTENT_SITE_KEYS = [
+  "announcement",
+  "seasonalNotice",
+  "social",
+  "welcomeCode",
+  "enablePromoCodes",
+  "promoCodePrompt",
+  "stripePublishableKey",
+  "turnstileSiteKey",
+  "enableJournal",
+  "enableSocialFeed",
+  "instagramFeedId",
+  "enableRestockAlerts",
+  "showLiveStock",
+  "enableCustomBoxBuilder",
+  "enableScentFilter",
+  "enableAllergenFilters",
+  "enableIngredientsModal",
+  "enableLocalPickup",
+  "enableCountdownTicker",
+  "enableOrderStatusLookup",
+  "enableOrderHistory",
+  "enableLoyaltyPoints",
+  "enableEventJsonLd",
+  "loyaltyPointsName",
+  "loyaltyPointsSingular",
+  "loyaltyPointsPerDollar",
+  "loyaltyBadgeEmoji",
+  "enableApothecaryQuiz",
+  "enableDispatchCountdown",
+  "dispatch",
+  "enableGiftOrders",
+  "enableShareCart"
+];
+
+const RUNTIME_CONTENT_SECTION_KEYS = {
+  shop: ["safetyNotes"],
+  contact: ["email"],
+  journal: ["title"],
+  search: ["popularChips"],
+  quiz: ["eyebrow", "title", "subtitle", "questions"]
+};
+
+function pickAllowedKeys(source, allowedKeys) {
+  if (!source || typeof source !== "object") return undefined;
+  const out = {};
+  let hasAny = false;
+  for (const key of allowedKeys) {
+    if (Object.hasOwn(source, key)) {
+      out[key] = source[key];
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
+function projectRuntimeContent(content) {
+  const src = content && typeof content === "object" ? content : {};
+  const projected = {};
+  const site = pickAllowedKeys(src.site, RUNTIME_CONTENT_SITE_KEYS);
+  if (site) projected.site = site;
+  for (const [section, keys] of Object.entries(RUNTIME_CONTENT_SECTION_KEYS)) {
+    const sectionObj = pickAllowedKeys(src[section], keys);
+    if (sectionObj) projected[section] = sectionObj;
+  }
+  return projected;
+}
+
 function buildSiteData() {
   PRODUCTS_BY_ID = {};
   const CATALOG = loadCatalog();
@@ -3247,9 +3396,13 @@ function buildSiteData() {
   const FREE_SHIPPING = freeShippingDollars(CATALOG.shop);
   applyFreeShippingToAnnouncement(CONTENT.site && CONTENT.site.announcement, FREE_SHIPPING);
   if (FREE_SHIPPING > 0) {
-    Object.values(LOCALES).forEach(function (doc) {
-      Object.keys(doc.phrases || {}).forEach(function (key) {
-        doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+    Object.keys(TRANSLATED_FROM).forEach(function (key) {
+      FREE_SHIPPING_FIGURE.lastIndex = 0;
+      if (!FREE_SHIPPING_FIGURE.test(TRANSLATED_FROM[key])) return;
+      Object.values(LOCALES).forEach(function (doc) {
+        if (doc.phrases && typeof doc.phrases[key] === "string") {
+          doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+        }
       });
     });
   }
@@ -3643,7 +3796,7 @@ function buildSiteData() {
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_PRODUCTS = " +
-    JSON.stringify(CATALOG, null, 2) +
+    JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
 
@@ -3681,26 +3834,25 @@ function buildSiteData() {
   writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
 
   /* ---------- assets/js/content-data.js ----------
-   window.YL_CONTENT wrapper around assets/data/content.json.
+   window.YL_CONTENT runtime projection of assets/data/content.json + quiz.json.
 
-   assets/js/cart.js and assets/js/main.js already read
-   window.YL_CONTENT.site to decide whether loyalty points and local market
-   pick-up are switched on -- but nothing ever emitted that global, so those
-   reads always saw undefined. Both gates are written defensively as
-   `site.enableX !== false`, which means undefined evaluated to TRUE and the
-   features were permanently on: flipping either toggle in the CMS did
-   nothing at all. Emitting the file makes those two switches real, and gives
-   any future runtime flag a single place to come from. */
+   assets/js/cart.js and assets/js/main.js read window.YL_CONTENT.site for
+   runtime feature switches and config, plus narrow sub-keys in shop, contact,
+   journal, search, and quiz. Project through an explicit allowlist so
+   build-only static HTML copy and Worker-only automation settings never leak
+   into the core browser bundle. */
+  const runtimeContent = projectRuntimeContent(CONTENT);
   const contentDataJs =
     "/**\n" +
-    " * @fileoverview Auto-generated site content/config.\n" +
-    " * Wrap of assets/data/content.json into a global variable YL_CONTENT.\n" +
+    " * @fileoverview Auto-generated runtime site content/config.\n" +
+    " * Allowlisted runtime projection of assets/data/content.json (and quiz.json)\n" +
+    " * into a global variable YL_CONTENT.\n" +
     " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
     " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_CONTENT = " +
-    JSON.stringify(CONTENT, null, 2) +
+    JSON.stringify(runtimeContent, null, 2) +
     ";\n";
   writeFile("assets/js/content-data.js", contentDataJs);
 
@@ -3860,70 +4012,53 @@ function buildSiteData() {
   /* ==== BEGIN search-enrichment merge ==== */
   const SEARCH_ENRICHMENT = readSearchEnrichment(SEARCH_ENRICHMENT_PATH);
   /* ==== END search-enrichment merge ==== */
-  const searchProducts = PRODUCTS.map(function (p) {
-    return {
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      categoryLabel: CATEGORY_LABEL[p.category] || p.category || "Apothecary",
-      price: p.price,
-      originalPrice: p.originalPrice || null,
-      formattedPrice: formatMoney(p.price),
-      image: p.image,
-      inStock: p.inStock !== false && p.stock !== 0,
-      comingSoon: !!p.comingSoon,
-      estimatedBatchDate: p.estimatedBatchDate || null,
-      featured: !!p.featured,
-      bestseller: !!p.bestseller,
-      blurb: p.blurb || p.description || "",
-      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
-      ingredientsLabel: resolveIngredientsLabel(p),
-      scent: p.scent || "",
-      tags: Array.isArray(p.tags) ? p.tags : [],
-      concerns: Array.isArray(p.concerns) ? p.concerns : [],
-      /* ==== BEGIN search-enrichment merge: owner's own, bot's kept apart ==== */
-      keywords: mergeEnrichedKeywords(p.keywords, []),
-      autoKeywords: enrichedKeywordsOnly(p.keywords, (SEARCH_ENRICHMENT[p.id] || {}).keywords),
-      /* ==== END search-enrichment merge ==== */
-      variants: p.variants || null,
-      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],
-      ritualTitle: p.ritualTitle || "",
-      url: "products/" + p.id + ".html",
-      shopUrl: "shop.html#" + p.id
-    };
+  const productOverlays = {};
+  PRODUCTS.forEach(function (p) {
+    const overlay = {};
+    const autoKw = enrichedKeywordsOnly(p.keywords, (SEARCH_ENRICHMENT[p.id] || {}).keywords);
+    if (autoKw.length) {
+      overlay.autoKeywords = autoKw;
+    }
+    const ingLabel = resolveIngredientsLabel(p);
+    if (ingLabel && ingLabel !== "Ingredients") {
+      overlay.ingredientsLabel = ingLabel;
+    }
+    const mergedKw = mergeEnrichedKeywords(p.keywords, []);
+    const baseKw = Array.isArray(p.keywords) ? p.keywords : [];
+    if (
+      mergedKw.length !== baseKw.length ||
+      mergedKw.some(function (k, i) {
+        return k !== baseKw[i];
+      })
+    ) {
+      overlay.keywords = mergedKw;
+    }
+    const expectedCatLabel = CATEGORY_LABEL[p.category] || p.category || "Apothecary";
+    const runtimeCatLabel =
+      (
+        (CATALOG.categories || []).find(function (c) {
+          return c && c.id === p.category;
+        }) || {}
+      ).label ||
+      p.category ||
+      "Apothecary";
+    if (expectedCatLabel !== runtimeCatLabel) {
+      overlay.categoryLabel = expectedCatLabel;
+    }
+    if (Object.keys(overlay).length) {
+      productOverlays[p.id] = overlay;
+    }
   });
 
-  const searchBundles = BUNDLES.map(function (b) {
+  const bundleOverlays = {};
+  BUNDLES.forEach(function (b) {
     const pricing = bundlePricing(b, PRODUCTS_BY_ID) || { fullPrice: 0, bundlePrice: 0 };
-    const firstProd = PRODUCTS_BY_ID[b.productIds[0]];
-    const bundleImg = b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png";
-    return {
-      id: "bundle-" + b.id,
-      name: b.name,
-      category: "gift-sets",
-      categoryLabel: "Gift Sets & Bundles",
-      price: pricing.bundlePrice,
-      originalPrice: pricing.fullPrice,
-      formattedPrice: formatMoney(pricing.bundlePrice),
-      image: bundleImg,
-      inStock: true,
-      comingSoon: false,
-      estimatedBatchDate: null,
-      featured: !!b.featured,
-      blurb:
-        b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",
-      ingredients: [],
-      scent: "",
-      tags: ["bundle", "gift-set", "bestseller"],
-      concerns: [],
-      keywords: ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"],
-      variants: null,
-      url: "shop.html#bundle-" + b.id,
-      shopUrl: "shop.html#bundle-" + b.id
-    };
+    const overlay = { originalPrice: pricing.fullPrice };
+    if (pricing.bundlePrice !== b.price) {
+      overlay.price = pricing.bundlePrice;
+    }
+    bundleOverlays[b.id] = overlay;
   });
-
-  const allSearchProducts = searchProducts.concat(searchBundles);
 
   const searchJournalSource = journalPublished
     ? Array.isArray(JOURNAL)
@@ -3935,7 +4070,6 @@ function buildSiteData() {
       id: post.id,
       title: post.title,
       date: post.date,
-      formattedDate: post.formattedDate || post.date,
       image: post.image || "assets/img/sleep-salve.jpg",
       readTime: post.readingTime || post.readTime || "4 min read",
       tags: Array.isArray(post.tags) ? post.tags : [],
@@ -3957,26 +4091,6 @@ function buildSiteData() {
       category: f.category || "General",
       keywords: Array.isArray(f.keywords) ? f.keywords : [],
       url: "faq.html#faq-" + idx
-    };
-  });
-
-  const searchEvents = (EVENTS.upcoming || []).concat(EVENTS.past || []).map(function (ev) {
-    return {
-      id: ev.id,
-      name: ev.name,
-      title: ev.name,
-      date: ev.date,
-      dateLabel: ev.dateLabel || ev.date,
-      endDate: ev.endDate || null,
-      type: ev.type || "Market",
-      location: ev.location || "",
-      zip: ev.zip || "",
-      note: ev.note || "",
-      description: ev.note || "",
-      isUpcoming: (EVENTS.upcoming || []).some(function (u) {
-        return u.id === ev.id;
-      }),
-      url: "events.html#" + ev.id
     };
   });
 
@@ -4641,11 +4755,11 @@ function buildSiteData() {
   });
   /* ==== END medical-query router ==== */
 
-  const searchIndex = {
+  const searchIndexPayload = {
     version: "2026.09.04",
-    products: allSearchProducts,
+    productOverlays: productOverlays,
+    bundleOverlays: bundleOverlays,
     journal: searchJournal,
-    events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
     autoSynonyms: autoSynonyms,
@@ -4658,9 +4772,115 @@ function buildSiteData() {
     " * Generated by scripts/build-site-data.js -- Do not hand-edit.\n" +
     " * @const {!Object}\n" +
     " */\n" +
-    "window.YL_SEARCH_INDEX = " +
-    JSON.stringify(searchIndex, null, 2) +
-    ";\n";
+    "window.YL_SEARCH_INDEX = (function () {\n" +
+    "  var data = " +
+    JSON.stringify(searchIndexPayload, null, 2) +
+    ";\n" +
+    "  var hasOwn = Object.prototype.hasOwnProperty;\n" +
+    '  var catalog = (typeof window !== "undefined" && window.YL_PRODUCTS) || {};\n' +
+    "  var rawProducts = Array.isArray(catalog.products) ? catalog.products : [];\n" +
+    "  var rawBundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];\n" +
+    "  var catLabels = {};\n" +
+    "  if (Array.isArray(catalog.categories)) {\n" +
+    "    catalog.categories.forEach(function (c) {\n" +
+    "      if (c && c.id) catLabels[c.id] = c.label;\n" +
+    "    });\n" +
+    "  }\n" +
+    "  var prodById = {};\n" +
+    "  var pOverlays = data.productOverlays || {};\n" +
+    "  var hydratedProducts = rawProducts.map(function (p) {\n" +
+    "    prodById[p.id] = p;\n" +
+    "    var o = hasOwn.call(pOverlays, p.id) ? pOverlays[p.id] : {};\n" +
+    "    return {\n" +
+    "      id: p.id,\n" +
+    "      name: p.name,\n" +
+    "      category: p.category,\n" +
+    '      categoryLabel: o.categoryLabel || catLabels[p.category] || p.category || "Apothecary",\n' +
+    "      price: p.price,\n" +
+    "      originalPrice: p.originalPrice || null,\n" +
+    "      image: p.image,\n" +
+    "      inStock: p.inStock !== false && p.stock !== 0,\n" +
+    "      comingSoon: !!p.comingSoon,\n" +
+    "      estimatedBatchDate: p.estimatedBatchDate || null,\n" +
+    "      featured: !!p.featured,\n" +
+    "      bestseller: !!p.bestseller,\n" +
+    '      blurb: p.blurb || p.description || "",\n' +
+    "      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],\n" +
+    '      ingredientsLabel: o.ingredientsLabel || "Ingredients",\n' +
+    '      scent: p.scent || "",\n' +
+    "      tags: Array.isArray(p.tags) ? p.tags : [],\n" +
+    "      concerns: Array.isArray(p.concerns) ? p.concerns : [],\n" +
+    "      keywords: Array.isArray(o.keywords) ? o.keywords : Array.isArray(p.keywords) ? p.keywords : [],\n" +
+    "      autoKeywords: Array.isArray(o.autoKeywords) ? o.autoKeywords : [],\n" +
+    "      variants: p.variants || null,\n" +
+    "      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],\n" +
+    '      url: "products/" + p.id + ".html"\n' +
+    "    };\n" +
+    "  });\n" +
+    "  var bOverlays = data.bundleOverlays || {};\n" +
+    '  var bundleTags = ["bundle", "gift-set", "bestseller"];\n' +
+    '  var bundleKeywords = ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"];\n' +
+    "  var hydratedBundles = rawBundles.map(function (b) {\n" +
+    "    var bo = hasOwn.call(bOverlays, b.id) ? bOverlays[b.id] : {};\n" +
+    "    var firstId = Array.isArray(b.productIds) && b.productIds.length ? b.productIds[0] : null;\n" +
+    "    var firstProd = firstId && hasOwn.call(prodById, firstId) ? prodById[firstId] : null;\n" +
+    "    return {\n" +
+    '      id: "bundle-" + b.id,\n' +
+    "      name: b.name,\n" +
+    '      category: "gift-sets",\n' +
+    '      categoryLabel: "Gift Sets & Bundles",\n' +
+    "      price: bo.price != null ? bo.price : b.price || 0,\n" +
+    "      originalPrice: bo.originalPrice != null ? bo.originalPrice : 0,\n" +
+    '      image: b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png",\n' +
+    "      inStock: true,\n" +
+    "      comingSoon: false,\n" +
+    "      estimatedBatchDate: null,\n" +
+    "      featured: !!b.featured,\n" +
+    '      blurb: b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",\n' +
+    "      ingredients: [],\n" +
+    '      scent: "",\n' +
+    "      tags: bundleTags.slice(),\n" +
+    "      concerns: [],\n" +
+    "      keywords: bundleKeywords.slice(),\n" +
+    "      variants: null,\n" +
+    '      url: "shop.html#bundle-" + b.id\n' +
+    "    };\n" +
+    "  });\n" +
+    '  var eventsData = (typeof window !== "undefined" && window.YL_EVENTS) || {};\n' +
+    "  var upcoming = Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];\n" +
+    "  var past = Array.isArray(eventsData.past) ? eventsData.past : [];\n" +
+    "  var upcomingIds = {};\n" +
+    "  upcoming.forEach(function (u) {\n" +
+    "    if (u && u.id) upcomingIds[u.id] = true;\n" +
+    "  });\n" +
+    "  var hydratedEvents = upcoming.concat(past).map(function (ev) {\n" +
+    "    return {\n" +
+    "      id: ev.id,\n" +
+    "      name: ev.name,\n" +
+    "      title: ev.name,\n" +
+    "      date: ev.date,\n" +
+    "      dateLabel: ev.dateLabel || ev.date,\n" +
+    "      endDate: ev.endDate || null,\n" +
+    '      type: ev.type || "Market",\n' +
+    '      location: ev.location || "",\n' +
+    '      zip: ev.zip || "",\n' +
+    '      note: ev.note || "",\n' +
+    '      description: ev.note || "",\n' +
+    "      isUpcoming: hasOwn.call(upcomingIds, ev.id),\n" +
+    '      url: "events.html#" + ev.id\n' +
+    "    };\n" +
+    "  });\n" +
+    "  return {\n" +
+    "    version: data.version,\n" +
+    "    products: hydratedProducts.concat(hydratedBundles),\n" +
+    "    journal: data.journal,\n" +
+    "    events: hydratedEvents,\n" +
+    "    faq: data.faq,\n" +
+    "    synonyms: data.synonyms,\n" +
+    "    autoSynonyms: data.autoSynonyms,\n" +
+    "    medicalQueryTerms: data.medicalQueryTerms\n" +
+    "  };\n" +
+    "})();\n";
   writeFile("assets/js/search-data.js", searchDataJs);
 
   /* ---------- 2) Bundle referential integrity check ----------
@@ -5518,55 +5738,36 @@ function buildSiteData() {
    If the key is an image, we resolve its AVIF/WebP responsive sources using the
    manifest generated by scripts/optimize-images.js. */
   const MANIFEST = IMAGE_MANIFEST;
+  const CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
 
-  /* ---------- 4d) shop.html static product grid pre-render ----------
-     Ensures Wave-1 crawlers (Googlebot initial HTML fetch, Bing, AI search
-     agents) see all product cards, prices, descriptions, and canonical links
-     to products/<id>.html directly in #shopGrid, matching shop.html's ItemList
-     JSON-LD 1-for-1, AND ships the full interactive cardHTML structure so
-     main.js can hydrate #shopGrid in place on default unfiltered loads without
-     replacing .card-media nodes or stalling mobile LCP. */
-  (function prerenderShopCatalogGrid() {
-    let shopHtmlForGrid;
-    try {
-      shopHtmlForGrid = readText("shop.html", "shop page");
-    } catch (e) {
-      return;
-    }
-    const shopCatalogRe = /(<!-- SHOP_CATALOG:START -->)[\s\S]*?(<!-- SHOP_CATALOG:END -->)/;
-    if (!shopCatalogRe.test(shopHtmlForGrid)) return;
-    /* The order main.js's "featured" sort gives (sortProducts): what can be
-       bought first, Coming Soon after, each half in catalogue order. The
-       pre-render used plain catalogue order, so the gift card was 22nd here
-       and 15th once the script ran, and the grid a crawler or a no-JS
-       visitor saw opened with different cards from everyone else's. */
-    const shopOrder = PRODUCTS.filter(function (p) {
-      return !p.comingSoon;
-    }).concat(
-      PRODUCTS.filter(function (p) {
-        return p.comingSoon;
-      })
-    );
-    const CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
+  /* Shared interactive static product card markup builder used by both
+     shop.html (#shopGrid) and index.html (#featuredGrid). Emits the full
+     interactive cardHTML structure with CARD_IMAGE_SIZES and lazy data-image
+     gallery slides so main.js can hydrate either grid in place without
+     replacing .card-media nodes or fetching hidden rollover images. */
+  function renderInteractiveStaticCardsHtml(products, opts) {
+    const options = opts || {};
+    const eagerCount = typeof options.eagerCount === "number" ? options.eagerCount : 3;
+    const giftCardHref = options.giftCardHref || "#gift-cards";
     const LOW_STOCK_THRESHOLD = 5;
     const WISH_HEART_SVG =
       '<svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
     const COMPARE_ICON_SVG =
-      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>';
+      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>';
     const TAG_LABELS = {
       vegan:
-        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>Vegan',
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10ZM2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>Vegan',
       unscented:
-        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>Unscented',
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2m10.6 11.4A2 2 0 1 0 14 16H2"/></svg>Unscented',
       "essential-oil-free":
         '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>EO-Free',
       "sensitive-safe":
-        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Sensitive Safe',
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"/></svg>Sensitive Safe',
       "cruelty-free":
         '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>Cruelty-Free',
       organic:
-        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2Z"/><path d="M19 2c-2.26 4.33-5.27 7.14-8 10"/></svg>Organic',
+        '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2ZM19 2c-2.26 4.33-5.27 7.14-8 10"/></svg>Organic',
       "locally-sourced":
         '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Locally Sourced',
       "instant-delivery":
@@ -5751,24 +5952,13 @@ function buildSiteData() {
       const label =
         (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
         (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
-      const items = p.ingredients
-        .map(function (i) {
-          return "<li>" + escapeHtml(i) + "</li>";
-        })
-        .join("");
-      const note = p.ingredientsNote
-        ? '<p class="ingredients-note">' + escapeHtml(p.ingredientsNote) + "</p>"
-        : "";
       return (
-        '<details class="card-ingredients">' +
+        '<details class="card-ingredients" data-ingredients-for="' +
+        escapeHtml(p.id) +
+        '">' +
         "<summary>" +
         escapeHtml(label) +
         "</summary>" +
-        "<ul>" +
-        items +
-        "</ul>" +
-        note +
-        '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>' +
         "</details>"
       );
     }
@@ -5842,7 +6032,11 @@ function buildSiteData() {
     }
     function cardAddToCartHtml(p) {
       if (p.id === "yallternative-gift-card") {
-        return '<a href="#gift-cards" class="btn btn-outline btn-sm">Configure Card</a>';
+        return (
+          '<a href="' +
+          escapeHtml(giftCardHref) +
+          '" class="btn btn-outline btn-sm">Configure Card</a>'
+        );
       }
       const options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
       const availableOptions = options.filter(function (o) {
@@ -5912,8 +6106,8 @@ function buildSiteData() {
       );
     }
     function cardGalleryStaticHtml(p, idx) {
-      const isLcp = idx === 0;
-      const isEager = idx < 3;
+      const isLcp = eagerCount > 0 && idx === 0;
+      const isEager = idx < eagerCount;
       const mediaHtml = pictureFromManifest(p.image, MANIFEST, {
         alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
         width: 600,
@@ -5993,7 +6187,7 @@ function buildSiteData() {
       );
     }
 
-    const cardsHtml = shopOrder
+    return (products || [])
       .map(function (p, idx) {
         const catLabel = CATEGORY_LABEL[p.category] || p.category || "";
         const unavailable = !!p.comingSoon || isSoldOut(p);
@@ -6108,6 +6302,40 @@ function buildSiteData() {
         );
       })
       .join("\n");
+  }
+
+  /* ---------- 4d) shop.html static product grid pre-render ----------
+     Ensures Wave-1 crawlers (Googlebot initial HTML fetch, Bing, AI search
+     agents) see all product cards, prices, descriptions, and canonical links
+     to products/<id>.html directly in #shopGrid, matching shop.html's ItemList
+     JSON-LD 1-for-1, AND ships the full interactive cardHTML structure so
+     main.js can hydrate #shopGrid in place on default unfiltered loads without
+     replacing .card-media nodes or stalling mobile LCP. */
+  (function prerenderShopCatalogGrid() {
+    let shopHtmlForGrid;
+    try {
+      shopHtmlForGrid = readText("shop.html", "shop page");
+    } catch (e) {
+      return;
+    }
+    const shopCatalogRe = /(<!-- SHOP_CATALOG:START -->)[\s\S]*?(<!-- SHOP_CATALOG:END -->)/;
+    if (!shopCatalogRe.test(shopHtmlForGrid)) return;
+    /* The order main.js's "featured" sort gives (sortProducts): what can be
+       bought first, Coming Soon after, each half in catalogue order. The
+       pre-render used plain catalogue order, so the gift card was 22nd here
+       and 15th once the script ran, and the grid a crawler or a no-JS
+       visitor saw opened with different cards from everyone else's. */
+    const shopOrder = PRODUCTS.filter(function (p) {
+      return !p.comingSoon;
+    }).concat(
+      PRODUCTS.filter(function (p) {
+        return p.comingSoon;
+      })
+    );
+    const cardsHtml = renderInteractiveStaticCardsHtml(shopOrder, {
+      eagerCount: 3,
+      giftCardHref: "#gift-cards"
+    });
     let updatedShopGrid = shopHtmlForGrid.replace(shopCatalogRe, function (m, start, end) {
       return start + "\n" + cardsHtml + "\n        " + end;
     });
@@ -6133,9 +6361,11 @@ function buildSiteData() {
   })();
 
   /* ---------- 4e) index.html static featured products pre-render ----------
-     Pre-renders #featuredGrid matching pickFeatured() in assets/js/main.js so
-     crawlers see canonical links to products/<id>.html on the homepage without
-     JS. Images stay loading="lazy" so they never compete with the hero LCP. */
+     Pre-renders #featuredGrid matching pickFeatured() in assets/js/main.js
+     with the full interactive cardHTML structure so main.js can hydrate in
+     place without replacing .card-media nodes or downloading rollover images.
+     Images stay loading="lazy" (eagerCount: 0) so they never compete with the
+     homepage hero LCP. */
   (function prerenderHomeFeaturedGrid() {
     const homeHtml = readText("index.html", "index.html page");
     const homeFeaturedRe = /(<!-- HOME_FEATURED:START -->)[\s\S]*?(<!-- HOME_FEATURED:END -->)/;
@@ -6147,11 +6377,10 @@ function buildSiteData() {
     const featured = PRODUCTS.filter(function (p) {
       return p && p.featured === true;
     });
-    const cardsHtml = featured
-      .map(function (p) {
-        return renderStaticProductCardHtml(p, MANIFEST, CATEGORY_LABEL, { eager: false });
-      })
-      .join("\n");
+    const cardsHtml = renderInteractiveStaticCardsHtml(featured, {
+      eagerCount: 0,
+      giftCardHref: "shop.html#gift-cards"
+    });
     const updatedHome = homeHtml.replace(homeFeaturedRe, function (m, start, end) {
       return start + (cardsHtml ? "\n" + cardsHtml + "\n        " : "\n        ") + end;
     });
@@ -8289,132 +8518,6 @@ function generateProductReviewNodes(productReviews) {
     });
 }
 
-const VARIANT_ATTR_MAX_LEN = {
-  size: 100,
-  color: 100,
-  material: 200,
-  pattern: 100
-};
-
-const VARIANT_OVERRIDE_KEYS = ["size", "color", "material", "pattern"];
-
-const VARIANT_DIMENSION_REGISTRY = {
-  size: {
-    mode: "group",
-    feedTag: "size",
-    variesBy: "https://schema.org/size",
-    schemaProp: "size",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.size
-  },
-  color: {
-    mode: "group",
-    feedTag: "color",
-    variesBy: "https://schema.org/color",
-    schemaProp: "color",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.color
-  },
-  material: {
-    mode: "group",
-    feedTag: "material",
-    variesBy: "https://schema.org/material",
-    schemaProp: "material",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.material
-  },
-  pattern: {
-    mode: "group",
-    feedTag: "pattern",
-    variesBy: "https://schema.org/pattern",
-    schemaProp: "pattern",
-    emitProductDetail: false,
-    maxLength: VARIANT_ATTR_MAX_LEN.pattern
-  },
-  blend: {
-    mode: "group",
-    feedTag: "material",
-    variesBy: "https://schema.org/material",
-    schemaProp: "material",
-    emitProductDetail: true,
-    maxLength: VARIANT_ATTR_MAX_LEN.material
-  },
-  scent: {
-    mode: "group",
-    feedTag: "pattern",
-    variesBy: "https://schema.org/pattern",
-    schemaProp: "pattern",
-    emitProductDetail: true,
-    maxLength: VARIANT_ATTR_MAX_LEN.pattern
-  },
-  amount: {
-    mode: "aggregate-offer",
-    feedTag: null,
-    variesBy: null,
-    schemaProp: null,
-    emitProductDetail: false,
-    maxLength: null
-  }
-};
-
-function truncateFeedAttr(value, maxLen) {
-  const cleaned = String(value || "").trim();
-  if (!cleaned) return "";
-  if (typeof maxLen === "number" && maxLen > 0 && cleaned.length > maxLen) {
-    return cleaned.slice(0, maxLen).trim();
-  }
-  return cleaned;
-}
-
-function resolveVariantDimension(product, isApparel) {
-  const rawName = String((product && product.variants && product.variants.name) || "").trim();
-  const key = rawName.toLowerCase();
-  if (key && Object.hasOwn(VARIANT_DIMENSION_REGISTRY, key)) {
-    return Object.assign({ key: key, rawName: rawName }, VARIANT_DIMENSION_REGISTRY[key]);
-  }
-  if (isApparel) {
-    return Object.assign(
-      { key: "size", rawName: rawName || "Size" },
-      VARIANT_DIMENSION_REGISTRY.size
-    );
-  }
-  return null;
-}
-
-function resolveVariantOptionAttrs(opt, dimension) {
-  const attrs = {
-    size: "",
-    color: "",
-    material: "",
-    pattern: ""
-  };
-  const label = String((opt && opt.label) || "").trim();
-  if (dimension && dimension.feedTag) {
-    const override =
-      opt && typeof opt[dimension.feedTag] === "string" ? opt[dimension.feedTag].trim() : "";
-    attrs[dimension.feedTag] = truncateFeedAttr(
-      override || label,
-      dimension.maxLength || VARIANT_ATTR_MAX_LEN[dimension.feedTag]
-    );
-  }
-  VARIANT_OVERRIDE_KEYS.forEach(function (attrKey) {
-    if (opt && typeof opt[attrKey] === "string" && opt[attrKey].trim()) {
-      attrs[attrKey] = truncateFeedAttr(opt[attrKey], VARIANT_ATTR_MAX_LEN[attrKey]);
-    }
-  });
-  return attrs;
-}
-
-function variantFeedId(sku, label) {
-  const varSlug = String(label || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  // Google's limit is 50; workers/routes/live-feeds.js cuts the same way.
-  return (String(sku || "") + "-" + (varSlug || "opt")).slice(0, 50);
-}
-
 function variantDescription(baseDesc, activeLabel, allOptions, isSizeVariant) {
   let text = String(baseDesc || "");
   if (!text || !isSizeVariant) return text;
@@ -9033,6 +9136,22 @@ function renderUsageAccordionsHtml(product) {
   );
 }
 
+function getBuyableRitualPartnerIds(product, productsMap) {
+  if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
+    return [];
+  }
+  // The current product is the ritual's disabled "This Item" row and is part
+  // of "Add All": a coming-soon or sold-out product must not be sold this way.
+  if (product.comingSoon || product.stock === 0) return [];
+  const map = productsMap || {};
+  return product.pairsWith.filter(function (id) {
+    const p = map[id];
+    // Never offer something that cannot be bought: "Add All" used to drop
+    // a Coming-Soon product into the cart from the static ritual markup.
+    return Boolean(p && !p.comingSoon && p.stock !== 0);
+  });
+}
+
 function renderRitualSectionHtml(
   product,
   productsMap,
@@ -9041,32 +9160,20 @@ function renderRitualSectionHtml(
   imageManifest
 ) {
   const manifest = imageManifest || {};
-  if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
+  const map = productsMap || {};
+  const pairedIds = getBuyableRitualPartnerIds(product, map);
+  if (!pairedIds.length) {
     return "";
   }
-  // The current product is the ritual's disabled "This Item" row and is part
-  // of "Add All": a coming-soon or sold-out product must not be sold this way.
-  if (product.comingSoon || product.stock === 0) return "";
-  const map = productsMap || {};
   const catMap = categoryLabelMap || {};
   const defaults = ritualDefaults || {};
   const defaultTitle = defaults.title || "Botanical Pairing";
   const defaultSubtitle =
     defaults.subtitle || "Pair this item with complementary botanicals crafted to work together.";
 
-  const pairedProducts = product.pairsWith
-    .map(function (id) {
-      return map[id];
-    })
-    .filter(function (p) {
-      // Never offer something that cannot be bought: "Add All" used to drop
-      // a Coming-Soon product into the cart from the static ritual markup.
-      return p && !p.comingSoon && p.stock !== 0;
-    });
-
-  if (!pairedProducts.length) {
-    return "";
-  }
+  const pairedProducts = pairedIds.map(function (id) {
+    return map[id];
+  });
 
   function defaultRitualOption(p) {
     if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
@@ -9389,6 +9496,8 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
     const optionsHtml = p.variants.options
       .map(function (o) {
         const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
+        const optImg = o && o.image ? rootImage(o.image) : "";
+        const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
         let stateAttrs = "";
         if (o.soldOut) {
           stateAttrs = ' data-sold-out="true"';
@@ -9406,6 +9515,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
           '" data-delta="' +
           delta +
           '"' +
+          imgAttr +
           stateAttrs +
           ">\n" +
           "              <span>" +
@@ -9440,7 +9550,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       "        </div>\n";
 
     variantSheetHtml =
-      '      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>\n' +
+      '      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="true" aria-labelledby="pdpStickyVariantSheetTitle" hidden>\n' +
       '        <div class="pdp-sticky-variant-sheet-head">\n' +
       '          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="' +
       escapeHtml(JSON.stringify({ variant: vName })) +
@@ -9562,7 +9672,10 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
 
 /** Absolute-root image path ("assets/img/x.jpg" -> "/assets/img/x.jpg"). */
 function rootImage(imgPath) {
-  const clean = String(imgPath || "").replace(/^\/+/, "");
+  const raw = String(imgPath || "").trim();
+  if (!raw || /^(?:javascript|vbscript|data):/i.test(raw)) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  const clean = raw.replace(/^(?:\/+|\.\.?\/)+/, "");
   return clean ? "/" + clean : "";
 }
 
@@ -9909,6 +10022,8 @@ function renderVariantControlHtml(p) {
       const delta = Number(o.priceDelta) || 0;
       const optionPrice = basePrice + delta;
       const id = "pdpVariant" + i;
+      const optImg = o && o.image ? rootImage(o.image) : "";
+      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
       let state = "";
       if (o.soldOut) {
         state = ' data-sold-out="true"';
@@ -9929,6 +10044,7 @@ function renderVariantControlHtml(p) {
         '" data-delta="' +
         delta +
         '"' +
+        imgAttr +
         state +
         ">\n" +
         "            <span>" +
@@ -10171,18 +10287,23 @@ function renderPdpVolumeDealHtml(p, volumePricing) {
   if (!match) return "";
   const minQty = Number(match.minQuantity) || 2;
   const unitPrice = formatMoney(match.unitPrice);
-  const qualifier = match.qualifyingVariant ? " " + escapeHtml(match.qualifyingVariant) : "";
   const itemNoun = match.category === "salves" ? "salves" : "items";
+  const itemText =
+    (match.qualifyingVariant ? String(match.qualifyingVariant) + " " : "") + itemNoun;
   return (
-    '        <p class="pdp-volume-deal">Mix &amp; match: buy ' +
+    '        <p class="pdp-volume-deal" data-i18n-tpl="tpl.pdpVolumeDeal" data-i18n-vars="' +
+    i18nVarsAttr({
+      min: String(minQty),
+      item: itemText,
+      price: unitPrice
+    }) +
+    '">Mix &amp; match: buy ' +
     minQty +
-    "+" +
-    qualifier +
-    " " +
-    itemNoun +
-    " for <strong>" +
-    unitPrice +
-    " each</strong> — applied automatically in your cart.</p>\n"
+    "+ " +
+    escapeHtml(itemText) +
+    " for " +
+    escapeHtml(unitPrice) +
+    " each — applied automatically in your cart.</p>\n"
   );
 }
 
@@ -10544,21 +10665,51 @@ function renderPdpReviewsHtml(p, reviews, options) {
   );
 }
 
-function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest) {
+function toIdSet(value) {
+  if (!value) return new Set();
+  if (value instanceof Set) return value;
+  if (Array.isArray(value)) return new Set(value);
+  return new Set();
+}
+
+function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest, exclusions) {
   const list = Array.isArray(products) ? products : [];
-  const sameCat = list.filter(function (q) {
-    return q && q.id !== p.id && q.category === p.category && q.id !== "yallternative-gift-card";
+  let ritualExcluded;
+  let bundleExcluded;
+  if (exclusions instanceof Set || Array.isArray(exclusions)) {
+    ritualExcluded = toIdSet(exclusions);
+    bundleExcluded = new Set();
+  } else if (exclusions && typeof exclusions === "object") {
+    ritualExcluded = toIdSet(exclusions.ritualIds);
+    bundleExcluded = toIdSet(exclusions.bundleIds);
+  } else {
+    ritualExcluded = new Set();
+    bundleExcluded = new Set();
+  }
+
+  const eligible = list.filter(function (q) {
+    return q && q.id !== p.id && q.id !== "yallternative-gift-card";
   });
-  const others = list.filter(function (q) {
-    return (
-      q &&
-      q.id !== p.id &&
-      q.category !== p.category &&
-      q.id !== "yallternative-gift-card" &&
-      q.featured
-    );
+  const withoutRitual = eligible.filter(function (q) {
+    return !ritualExcluded.has(q.id);
   });
-  const picks = sameCat.concat(others).slice(0, 4);
+  const withoutBoth = withoutRitual.filter(function (q) {
+    return !bundleExcluded.has(q.id);
+  });
+  // Primary exclusion removes #pdpRitualSection companions; secondary exclusion
+  // also removes #pdpBundlesSection members whenever at least 4 candidates remain.
+  const pool = withoutBoth.length >= 4 ? withoutBoth : withoutRitual;
+
+  const sameCat = pool.filter(function (q) {
+    return q.category === p.category;
+  });
+  const otherFeatured = pool.filter(function (q) {
+    return q.category !== p.category && q.featured;
+  });
+  const otherRest = pool.filter(function (q) {
+    return q.category !== p.category && !q.featured;
+  });
+  const picks = sameCat.concat(otherFeatured, otherRest).slice(0, 4);
   if (!picks.length) return "";
   const cards = picks
     .map(function (q) {
@@ -10650,6 +10801,7 @@ const DEFAULT_SHOP_FILTER_UI = {
   sheetTitle: "Filter & sort",
   categoryHeading: "Category",
   concernHeading: "Vibe",
+  priceHeading: "Price",
   formulaHeading: "Formula & Sensitivities",
   allergenHeading: "Avoid Ingredients",
   inStockOnly: "In-Stock Only",
@@ -10864,7 +11016,7 @@ function renderSiteHeaderHtml(manifest, opts) {
        again. The decoded label is identical: "Y'allternative Living home".
        Keep the entity when editing, and use it for any future attribute
        that carries the brand name. */
-    '      <a class="brand" href="/index.html" aria-label="Y&#39;allternative Living home">\n' +
+    '      <a class="brand" href="/" aria-label="Y&#39;allternative Living home">\n' +
     "        " +
     logoPictureHtml("assets/img/logo.png", m, "desktop") +
     "\n" +
@@ -10874,7 +11026,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     '        <span class="brand-word">Y\'allternative <small>Living</small></span>\n' +
     "      </a>\n" +
     '      <ul class="nav-links" id="navLinks">\n' +
-    '        <li><a href="/index.html">Home</a></li>\n' +
+    '        <li><a href="/">Home</a></li>\n' +
     '        <li><a href="/shop.html"' +
     (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
@@ -11104,12 +11256,19 @@ function renderProductPdpHtml(
     enabled: siteCfg.enableLoyaltyPoints !== false
   };
   const pdpBadgePrice = product.id === "yallternative-gift-card" ? 25 : selectedPrice;
+  const pdpPts = Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate);
   const pdpPointsBadgeHtml = loyaltyCfg.enabled
-    ? '          <span class="alt-points-badge">' +
+    ? '          <span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+      i18nVarsAttr({
+        emoji: loyaltyCfg.emoji,
+        points: String(pdpPts),
+        unit: loyaltyCfg.name
+      }) +
+      '">' +
       escapeHtml(loyaltyCfg.emoji) +
-      ' Earn <span class="pts-val">' +
-      Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate) +
-      "</span> " +
+      " Earn " +
+      pdpPts +
+      " " +
       escapeHtml(loyaltyCfg.name) +
       "</span>\n"
     : "";
@@ -11191,6 +11350,17 @@ function renderProductPdpHtml(
     productsById,
     manifest
   );
+  const ritualPartnerIds = getBuyableRitualPartnerIds(product, productsById);
+  const bundleMemberIds = [];
+  if (pdpSavings && Array.isArray(pdpSavings.bundles)) {
+    pdpSavings.bundles.forEach(function (b) {
+      if (b && Array.isArray(b.productIds)) {
+        b.productIds.forEach(function (id) {
+          if (id && id !== product.id) bundleMemberIds.push(id);
+        });
+      }
+    });
+  }
   const ritualSectionHtml = renderRitualSectionHtml(
     product,
     productsById,
@@ -11334,7 +11504,7 @@ function renderProductPdpHtml(
     renderSiteHeaderHtml(manifest, { enableJournal: !!c.enableJournal }) +
     '  <main id="main-content" class="container pdp-container">\n' +
     '    <nav class="breadcrumb-nav" aria-label="Breadcrumb">\n' +
-    '      <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#' +
+    '      <p class="breadcrumb"><a href="/">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#' +
     escapeHtml(product.category || "apothecary") +
     '">' +
     catLabel +
@@ -11415,10 +11585,13 @@ function renderProductPdpHtml(
     renderPdpGoodToKnowHtml(product, sizeLabel) +
     "      </aside>\n" +
     "    </section>\n" +
+    renderPdpReviewsHtml(product, c.reviews) +
     bundlesSectionHtml +
     ritualSectionHtml +
-    renderPdpReviewsHtml(product, c.reviews) +
-    renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest) +
+    renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest, {
+      ritualIds: ritualPartnerIds,
+      bundleIds: bundleMemberIds
+    }) +
     '    <section class="section-tight recently-viewed-section" id="pdpRecentlyViewedSection" aria-labelledby="pdpRecentlyViewedHeading" hidden>\n' +
     '      <div class="section-head">\n' +
     '        <h2 id="pdpRecentlyViewedHeading">Recently Viewed</h2>\n' +
@@ -12399,7 +12572,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '    <section class="section-tight">\n' +
     '      <div class="container">\n' +
     '      <nav class="breadcrumb-nav" aria-label="Breadcrumb">\n' +
-    '        <p class="breadcrumb"><a href="/index.html">Home</a> / <a href="/journal.html">' +
+    '        <p class="breadcrumb"><a href="/">Home</a> / <a href="/journal.html">' +
     escapeHtml(journalTitle) +
     '</a> / <span aria-current="page">' +
     escapeHtml(rawTitle) +
@@ -13661,7 +13834,7 @@ function generateMerchantFeed(products, categoryLabelMap, domainUrl, shopConfig)
             })
           : [
               {
-                id: sku,
+                id: sku.slice(0, 50).replace(/-+$/, ""),
                 itemGroupId: null,
                 title: baseTitle,
                 description: rawDesc,
@@ -13792,6 +13965,7 @@ if (typeof module !== "undefined" && module.exports) {
     dropRemovedProducts,
     dropUnbackedRatings,
     freeShippingDollars,
+    FREE_SHIPPING_FIGURE,
     withFreeShippingFigure,
     applyFreeShippingToCatalog,
     freeGiftConfig,
@@ -13799,6 +13973,7 @@ if (typeof module !== "undefined" && module.exports) {
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
+    projectClientCatalog,
     selectedStock,
     stockOptionKey,
     assertBundlePricesSane,
@@ -13883,6 +14058,7 @@ if (typeof module !== "undefined" && module.exports) {
     VARIANT_DIMENSION_REGISTRY: VARIANT_DIMENSION_REGISTRY,
     resolveVariantDimension: resolveVariantDimension,
     resolveVariantOptionAttrs: resolveVariantOptionAttrs,
+    variantFeedId: variantFeedId,
     generateProductBreadcrumbJsonLd: generateProductBreadcrumbJsonLd,
     renderFreshnessBadgeHtml: renderFreshnessBadgeHtml,
     renderScentProfileHtml: renderScentProfileHtml,
@@ -13895,6 +14071,7 @@ if (typeof module !== "undefined" && module.exports) {
     injectSameAs: injectSameAs,
     workshopOfferAvailability: workshopOfferAvailability,
     renderRitualSectionHtml: renderRitualSectionHtml,
+    renderRelatedProductsHtml: renderRelatedProductsHtml,
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
@@ -13943,6 +14120,9 @@ if (typeof module !== "undefined" && module.exports) {
     logoPictureHtml: logoPictureHtml,
     replaceLogoBlocks: replaceLogoBlocks,
     renderPdpGalleryHtml: renderPdpGalleryHtml,
+    RUNTIME_CONTENT_SITE_KEYS: RUNTIME_CONTENT_SITE_KEYS,
+    RUNTIME_CONTENT_SECTION_KEYS: RUNTIME_CONTENT_SECTION_KEYS,
+    projectRuntimeContent: projectRuntimeContent,
     buildSiteData: buildSiteData
   };
 }

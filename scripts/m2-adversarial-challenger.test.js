@@ -150,48 +150,17 @@ global.document = mockDocument;
 global.localStorage = mockLocalStorage;
 global.navigator = { userAgent: "node" };
 
+const fs = require("fs");
+const path = require("path");
 const main = require("../assets/js/main.js");
-/* A fixture calendar, not assets/data/events.json. That file is live CMS
-   data whose upcoming list empties as market dates pass, and category 3
-   below needs upcoming markets to resolve -- reading the real file made
-   this suite fail whenever no future date was booked. parsePickupMarketParam
-   and handlePickupMarketDeepLink take the calendar they are given and do not
-   look at dates, so fixed dates are fine here. */
-const eventsData = {
-  upcoming: [
-    {
-      id: "fixture-night-market",
-      date: "2030-05-10",
-      dateLabel: "May 10, 2030 · Friday, 6:30pm",
-      name: "Fixture Night Market",
-      type: "Night Market",
-      location: "Landrum, SC",
-      zip: "29356",
-      venue: "Fixture Depot",
-      address: "211 N Trade Ave"
-    },
-    {
-      id: "fixture-two-day-fair",
-      date: "2030-06-01",
-      endDate: "2030-06-02",
-      dateLabel: "June 1–2, 2030 · Sat & Sun, 11am–7pm",
-      name: "Fixture Two-Day Fair & Market",
-      type: "Fair",
-      location: "Spartanburg, SC",
-      zip: "29303"
-    }
-  ],
-  past: [
-    {
-      id: "fixture-past-market",
-      date: "2025-08-16",
-      dateLabel: "August 16, 2025 · Saturday, 9am–12pm",
-      name: "Fixture Past Market",
-      location: "Landrum, SC",
-      zip: "29356"
-    }
-  ]
-};
+/* Load the frozen events fixture (not live assets/data/events.json, whose
+   upcoming list empties as market dates pass). parsePickupMarketParam and
+   handlePickupMarketDeepLink take the calendar they are given and do not
+   look at dates, so fixed future upcoming entries in the fixture keep
+   category 3 deterministic regardless of live CMS schedule edits. */
+const eventsData = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "fixtures/catalog/events.json"), "utf8")
+);
 
 let passed = 0;
 let failed = 0;

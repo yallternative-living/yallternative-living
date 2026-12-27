@@ -24,6 +24,7 @@
  */
 
 import {
+  bearerToken,
   ClientError,
   clientIp,
   escapeHtml,
@@ -34,8 +35,18 @@ import {
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
-import { balance } from "../state/loyalty.js";
+import { burnToken, openSubject, openText, signToken, verifyToken } from "../state/magic-link.js";
+import {
+  buildLoyaltySnapshot,
+  credit,
+  debit,
+  getRewardById,
+  recordReward
+} from "../state/loyalty.js";
+import { listActiveReferralRewards } from "../state/referrals.js";
+import { emailForHash } from "../state/orders.js";
+import { loadSiteSettings } from "../state/site-data.js";
+import { createPromotionCode } from "./stripe.js";
 import {
   EMAIL_TOPICS,
   canonicalEmailForDedupe,
@@ -59,6 +70,7 @@ import {
   birthdayChangeEmail,
   mintAndSendWelcomeCode,
   retentionConfig,
+  REWARD_CODE_DAYS,
   sendMarketingEmail,
   WELCOME_CLAIM_PURPOSE,
   WELCOME_CLAIM_TTL_SECONDS,
@@ -73,6 +85,10 @@ export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
 export const WELCOME_CODE_RATE_LIMIT = { limit: 5, period: 60 };
 export const BIRTHDAY_RATE_LIMIT = { limit: 5, period: 60 };
 export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
+export const LOYALTY_REDEEM_RATE_LIMIT = { limit: 10, period: 60 };
+export const LOYALTY_REDEEM_EMAIL_RATE_LIMIT = { limit: 10, period: 3600 };
+const ORDERS_SESSION_PURPOSE = "orders-session";
+const ORDERS_SESSION_EMAIL_DOMAIN = "orders-session-email";
 
 async function limited(request, env, key, limit) {
   const result = await checkRateLimit(env, `${key}:${await clientIp(request, env)}`, {
@@ -991,28 +1007,41 @@ function newsletterPage(ok, message, status, siteOrigin) {
  * suppressed, and returning addresses, and never exposes a promo code in the
  * response.
  */
-export async function handleNewsletterSignup(request, env, origin) {
-  const config = retentionConfig(env);
-  let data;
+async function readFormOrJson(request, env, origin, siteOrigin, page, unavailableMsg, fallbackMsg) {
   let isForm = isFormContentType(request);
-
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
     const ok = Boolean(payload && payload.success);
     const message = ok
       ? payload.message
       : status === 503
-        ? "Newsletter signup is temporarily unavailable. Please try again shortly."
-        : (payload && payload.error) || "That didn't go through. Please try again.";
-    return newsletterPage(ok, message, status, config.siteOrigin);
+        ? unavailableMsg
+        : (payload && payload.error) || fallbackMsg;
+    return page(ok, message, status, siteOrigin);
   };
-
   try {
-    ({ data, isForm } = await readRequestBody(request));
+    const parsed = await readRequestBody(request);
+    isForm = parsed.isForm;
+    return { data: parsed.data, isForm, done };
   } catch (err) {
-    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
+    if (err instanceof ClientError) return { err: done({ error: err.message }, err.status || 400) };
     throw err;
   }
+}
+
+export async function handleNewsletterSignup(request, env, origin) {
+  const config = retentionConfig(env);
+  const parsed = await readFormOrJson(
+    request,
+    env,
+    origin,
+    config.siteOrigin,
+    newsletterPage,
+    "Newsletter signup is temporarily unavailable. Please try again shortly.",
+    "That didn't go through. Please try again."
+  );
+  if (parsed.err) return parsed.err;
+  const { data, done } = parsed;
 
   if (typeof data.footer_website === "string" && data.footer_website.trim()) {
     return done({ error: "Submission rejected." }, 400);
@@ -1282,26 +1311,17 @@ function birthdayPage(ok, message, status, siteOrigin) {
  */
 export async function handleBirthdayClub(request, env, origin) {
   const config = retentionConfig(env);
-  let data;
-  let isForm = isFormContentType(request);
-
-  const done = (payload, status) => {
-    if (!isForm) return json(payload, status, origin, env);
-    const ok = Boolean(payload && payload.success);
-    const message = ok
-      ? payload.message
-      : status === 503
-        ? "The birthday club is temporarily unavailable. Please try again later."
-        : (payload && payload.error) || "That didn't save. Please try again.";
-    return birthdayPage(ok, message, status, config.siteOrigin);
-  };
-
-  try {
-    ({ data, isForm } = await readRequestBody(request));
-  } catch (err) {
-    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
-    throw err;
-  }
+  const parsed = await readFormOrJson(
+    request,
+    env,
+    origin,
+    config.siteOrigin,
+    birthdayPage,
+    "The birthday club is temporarily unavailable. Please try again later.",
+    "That didn't save. Please try again."
+  );
+  if (parsed.err) return parsed.err;
+  const { data, isForm, done } = parsed;
 
   // Same silent honeypot the restock route uses: a bot that can tell it was
   // caught is a bot that stops filling the field in.
@@ -1332,9 +1352,10 @@ export async function handleBirthdayClub(request, env, origin) {
   }
   await ensureSchema(env.STATE_DB);
   const result = await saveBirthday(env.STATE_DB, { email, monthDay, source: "thank-you" });
-  // Fresh signups re-enable only "birthday" for non-bounced, non-manually-suppressed
-  // addresses; for already-registered members, do not let an unauthenticated repeat
-  // submit re-enable an opted-out topic or email a change link.
+  // enableEmailTopic refuses suppressed addresses by default, so neither fresh
+  // nor repeat unauthenticated submits override prior opt-outs; for
+  // already-registered members, also guard sendBirthdayChangeLink with
+  // isSuppressed so unauthenticated updates never email suppressed addresses.
   if (!result.alreadyRegistered) {
     await enableEmailTopic(env.STATE_DB, email, "birthday");
   } else {
@@ -1514,56 +1535,310 @@ export async function handleBirthdayConfirm(request, env) {
 
 /* -------------------------------------------------- POST /api/loyalty-balance */
 
+async function readOptionalJson(request) {
+  const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
+  if (!ct.includes("application/json")) return {};
+  const bounded =
+    request instanceof Response
+      ? request
+      : await readBoundedRequest(request, MAX_TEXT_FORM_BYTES, "Request body is too large.");
+  const text = await bounded.text();
+  if (!text || !text.trim()) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    throw new ClientError("Invalid request payload.", 400, undefined, { cause: err });
+  }
+}
+
+async function resolveOrdersSessionEmail(env, config, token) {
+  if (!token) return null;
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) return null;
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return null;
+  await ensureSchema(env.STATE_DB);
+  const found = await emailForHash(env.STATE_DB, emailHash);
+  if (found) return found;
+  if (check.scope) {
+    const unsealed = await openText(
+      config.signingSecret,
+      check.scope,
+      ORDERS_SESSION_EMAIL_DOMAIN
+    );
+    if (unsealed && (await hashEmail(unsealed)) === emailHash) return unsealed;
+  }
+  return null;
+}
+
+function buildRewardPromoVerdict(reward) {
+  return {
+    valid: true,
+    code: reward.code,
+    promotionCodeId: reward.promoId,
+    kind: "amount",
+    amountOffCents: reward.amountCents,
+    percentOff: null,
+    minimumAmountCents: 0,
+    firstTimeOnly: false,
+    expiresAt: reward.expiresAt
+  };
+}
+
 /**
- * Reads an Alt-Points balance.
+ * Reads an Alt-Points balance, recent ledger statement, and active reward codes.
  *
- * REQUIRES BOTH the address and a signed `points` token that was emailed to
- * that address. Balance-by-email-alone would let anyone type a customer's
- * address into a form and learn what they have spent; that is the shape of the
- * bug audit finding C-1 was about, in read-only form.
+ * REQUIRES EITHER:
+ *  - a signed `orders-session` Bearer token (minted when a customer opens their
+ *    emailed orders link), OR
+ *  - BOTH the email address and a signed `points` token emailed to that address.
  *
- * The token is NOT burned. It reads, it does not spend, and a link at the foot
- * of an email has to keep working on the second click.
+ * Balance-by-email-alone is refused (audit finding C-1).
  */
-export async function handleLoyaltyBalance(request, env, origin) {
-  const body = await readJson(request);
+export async function handleLoyaltyBalance(request, env, origin, ctx) {
   const config = retentionConfig(env);
   if (!env.STATE_DB || !config.signingSecret) {
     return stateUnavailable(origin, env, "Points are temporarily unavailable.");
+  }
+
+  const site = await loadSiteSettings(env, ctx);
+  if (site && site.enableLoyaltyPoints === false) {
+    return json({ error: "Alt-Points are switched off." }, 404, origin, env);
   }
 
   if (await limited(request, env, "loyalty-balance", LOYALTY_BALANCE_RATE_LIMIT)) {
     return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
   }
 
+  const headerToken = bearerToken(request);
+  const body = headerToken ? await readOptionalJson(request) : await readJson(request);
   let email;
-  try {
-    email = normalizeEmail(body.email);
-  } catch {
-    throw new ClientError("Please enter a valid email address.");
-  }
-  const check = await verifyToken(config.signingSecret, String(body.token || ""), {
-    purpose: "points"
-  });
-  // One message for every refusal. Saying "expired" versus "wrong email" tells
-  // a caller which half they got right.
-  if (!check.valid || check.email !== email) {
-    return json({ error: "That points link is not valid any more." }, 403, origin, env);
+
+  if (headerToken) {
+    email = await resolveOrdersSessionEmail(env, config, headerToken);
+    if (!email) {
+      return json({ error: "That points session is not valid any more." }, 403, origin, env);
+    }
+  } else {
+    try {
+      email = normalizeEmail(body.email);
+    } catch {
+      throw new ClientError("Please enter a valid email address.");
+    }
+    const check = await verifyToken(config.signingSecret, String(body.token || ""), {
+      purpose: "points"
+    });
+    // One message for every refusal. Saying "expired" versus "wrong email" tells
+    // a caller which half they got right.
+    if (!check.valid || check.email !== email) {
+      return json({ error: "That points link is not valid any more." }, 403, origin, env);
+    }
+    await ensureSchema(env.STATE_DB);
   }
 
-  await ensureSchema(env.STATE_DB);
-  const points = await balance(env.STATE_DB, email);
-  return json(
+  const now = Date.now();
+  return json(await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now), 200, origin, env);
+}
+
+/* --------------------------------------------------- POST /api/loyalty/redeem */
+
+const BAD_REDEEM_AUTH_MESSAGE = "Please open your orders link to redeem Alt-Points.";
+
+async function loadLoyaltyWithRewards(db, email, config, site, now) {
+  const [snapshot, activeRewards] = await Promise.all([
+    buildLoyaltySnapshot(db, email, config, now),
+    site && site.enablePromoCodes === false
+      ? Promise.resolve([])
+      : listActiveReferralRewards(db, canonicalEmailForDedupe(email), now)
+  ]);
+  return { ...snapshot, activeRewards };
+}
+
+async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now, label) {
+  let promo = null;
+  try {
+    promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.loyaltyCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        metadata: { purpose: "loyalty", email_hash: hash, ref_id: refId }
+      },
+      refId
+    );
+  } catch (err) {
+    console.error(`loyalty: Stripe promo ${label} failed:`, err && err.message);
+  }
+  if (!promo || !promo.code || !promo.id) return { promo: null, reward: null };
+  const { reward } = await recordReward(
+    env.STATE_DB,
     {
-      balance: points,
-      threshold: config.loyaltyThreshold,
-      rewardCents: config.loyaltyRewardCents,
-      // How many more points until the Worker mints a code on its own. There is
-      // nothing to click: redemption is automatic (see payOutLoyalty).
-      pointsToReward: Math.max(0, config.loyaltyThreshold - points)
+      id: refId,
+      email,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      pointsSpent: config.loyaltyThreshold,
+      orderId: null,
+      expiresAt: Number(promo.expiresAt) || expiresAt
     },
-    200,
-    origin,
-    env
+    now
   );
+  return { promo, reward };
+}
+
+async function redeemResponse(env, origin, email, config, site, now, nowSec, reward, duplicate) {
+  const loyalty = await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now);
+  const isActive = !duplicate || (reward.status === "active" && reward.expiresAt > nowSec);
+  const body = {
+    ok: true,
+    reward,
+    promo: isActive ? buildRewardPromoVerdict(reward) : null,
+    loyalty
+  };
+  if (duplicate) body.duplicate = true;
+  return json(body, 200, origin, env);
+}
+
+/**
+ * Redeems 100 Alt-Points for a single-use expiring $5 Stripe promotion code,
+ * persists it in `loyalty_rewards`, and returns the code plus updated statement.
+ *
+ * Requires a short-lived signed `orders-session` Bearer token (never accepts
+ * raw email alone or long-lived read-only `points` links).
+ */
+export async function handleLoyaltyRedeem(request, env, origin, ctx) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return stateUnavailable(origin, env, "Rewards are temporarily unavailable.");
+  }
+
+  const site = await loadSiteSettings(env, ctx);
+  if (site && site.enableLoyaltyPoints === false) {
+    return json({ error: "Alt-Points are switched off." }, 404, origin, env);
+  }
+
+  if (await limited(request, env, "loyalty-redeem", LOYALTY_REDEEM_RATE_LIMIT)) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const headerToken = bearerToken(request);
+  const body = await readOptionalJson(request);
+  const email = headerToken ? await resolveOrdersSessionEmail(env, config, headerToken) : null;
+
+  if (!email) {
+    return json({ error: BAD_REDEEM_AUTH_MESSAGE }, 403, origin, env);
+  }
+
+  if (!config.loyaltyCouponId || !env.STRIPE_SECRET_KEY) {
+    return stateUnavailable(origin, env, "Rewards are temporarily unavailable.");
+  }
+
+  const hash = await hashEmail(email);
+  const addrLimit = await checkRateLimit(env, `loyalty-redeem:h:${hash}`, {
+    ...LOYALTY_REDEEM_EMAIL_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!addrLimit.success) {
+    return json({ error: "Too many reward requests. Please try again later." }, 429, origin, env);
+  }
+
+  const now = Date.now();
+  const nowSec = Math.floor(now / 1000);
+  const rawKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  const safeKey = /^[A-Za-z0-9_-]{8,64}$/.test(rawKey) ? rawKey : crypto.randomUUID();
+  const refId = `loyalty-redeem-${hash.slice(0, 16)}-${safeKey}`;
+  const expiresAt = nowSec + REWARD_CODE_DAYS * 86400;
+
+  const spent = await debit(
+    env.STATE_DB,
+    { email, points: config.loyaltyThreshold, reason: "redemption", refId },
+    now
+  );
+  if (!spent.ok) {
+    if (spent.reason === "duplicate") {
+      const existing = await getRewardById(env.STATE_DB, refId, email);
+      if (existing) {
+        return redeemResponse(env, origin, email, config, site, now, nowSec, existing, true);
+      }
+      // If a previous attempt failed and refunded the debit, ask the caller
+      // to retry with a fresh request rather than re-minting on a refunded key.
+      const refunded = await env.STATE_DB.prepare(
+        "SELECT 1 AS hit FROM loyalty_ledger WHERE email = ? AND order_id = ? LIMIT 1"
+      )
+        .bind(email, `refund:${refId}`)
+        .first();
+      if (!refunded) {
+        // Debit succeeded previously, but recordReward did not finish (e.g.
+        // isolate crash after Stripe mint). Replay Stripe under the same
+        // Idempotency-Key to recover the already-minted code cleanly.
+        const { reward } = await mintLoyaltyReward(
+          env,
+          config,
+          email,
+          hash,
+          refId,
+          expiresAt,
+          now,
+          "recovery"
+        );
+        if (reward) {
+          return redeemResponse(env, origin, email, config, site, now, nowSec, reward, true);
+        }
+      }
+      return json(
+        { error: "This redemption is already being processed. Please refresh in a moment." },
+        409,
+        origin,
+        env
+      );
+    }
+    return json(
+      {
+        error: `You need at least ${config.loyaltyThreshold} Alt-Points to redeem a reward.`,
+        balance: spent.balance,
+        threshold: config.loyaltyThreshold
+      },
+      409,
+      origin,
+      env
+    );
+  }
+
+  const { promo, reward } = await mintLoyaltyReward(
+    env,
+    config,
+    email,
+    hash,
+    refId,
+    expiresAt,
+    now,
+    "mint"
+  );
+
+  if (!promo) {
+    // Refund the atomic debit so a transient Stripe error never loses points.
+    await credit(
+      env.STATE_DB,
+      {
+        email,
+        points: config.loyaltyThreshold,
+        orderId: `refund:${refId}`,
+        reason: "redemption_failed"
+      },
+      Date.now()
+    );
+    return json(
+      { error: "Could not issue your reward code right now. Your points were not spent." },
+      502,
+      origin,
+      env
+    );
+  }
+
+  return redeemResponse(env, origin, email, config, site, now, nowSec, reward, false);
 }

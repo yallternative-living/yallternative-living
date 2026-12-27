@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **35 active backend endpoints** (`/checkout` plus the 34 entries in `ROUTES`
+all **39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -24,11 +24,13 @@ live behind the same router:
 | `POST /api/square-webhook`            | Square POS events (`payment.updated`, `order.updated`, `refund.updated`): syncs market sales and full refunds with the D1 inventory ledger |
 | `POST /api/order-status`              | `{sessionId, email}` -> a real order, rate-limited 5/min per IP                     |
 | `POST /api/order-summary`             | `{sessionId}` -> the settled totals for the thank-you page                          |
+| `POST /api/referral`                  | `{sessionId}` -> creates/returns the buyer's stable Give-$5/Get-$5 referral link and friend Stripe Promotion Code (rate-limited; never exposes buyer email) |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
 | `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
-| `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email) |
+| `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email; prints short order ref + signed gift-receipt URL when `hide_prices` is active) |
+| `GET /api/gift-receipt`               | `?token=<gift_receipt>` (or Bearer) -> price-free, PII-free gift receipt payload (order number, date, fulfillment status, tracking link, items, active claims) for gift recipients; rate-limited per IP and per order |
 | `GET/POST /api/inventory`             | live stock counts for tracked products (and per-option counts); falls back to static catalog if D1 is unavailable |
 | `POST /api/market-alerts`             | `{email}` (JSON or form post) -> stores a market-date reminder subscriber with consent text in D1 |
 | `GET/POST /api/unsubscribe`           | `?t=<token>` -> 4-topic email preference center (`lifecycle`, `restock`, `market`, `birthday`, backed by `email_topic_preferences`) plus global unsubscribe (`email_suppression`); GET renders the JS-free preference form without mutating D1, POST saves topic choices or opts out globally (RFC 8058 one-click) |
@@ -37,16 +39,22 @@ live behind the same router:
 | `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code (never in response); `{token}` -> verifies signed inbox claim token and returns `{code}` for `welcome.html` |
 | `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
-| `POST /api/loyalty-balance`           | `{email, token}` -> Alt-Points balance; the signed token is REQUIRED                |
+| `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
+| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
-| `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
+| `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for inline cart drawer auth; the SAME neutral 200 for every address |
+| `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
+| `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + email preferences + short-lived claim token; burns the link token |
+| `POST /api/orders/email-preferences`  | `Authorization: Bearer <orders-session>` + `{topics}` or `{unsubscribeAll: true}` -> updates all four automated email topic preferences (`lifecycle`, `restock`, `market`, `birthday`), clears non-bounce/non-manual suppression on re-opt-in, and preserves hard-bounce and manual suppression records (`Cache-Control: no-store`) |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
+| `POST /api/orders/gift-card-update`   | authenticated buyer self-serve update of recipient email, scheduled delivery date (`deliver_on` / `deliver_at`), and personal message on `scheduled` or `failed` gift card deliveries (resets `failed` rows back to `scheduled` with `attempts = 0` and versioned Resend idempotency key); refuses `sent`/`cancelled` cards and orders with blocked statuses or pending cancel requests (`409`) (`workers/routes/gift-card-deliveries.js`) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
-| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
+| `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
+| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
@@ -479,7 +487,8 @@ by a signed token, all 503 without `STATE_DB`):
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
-| `POST /api/loyalty-balance` | `{email, token}`    | The signed `points` token from a post-purchase email. A balance is never readable by email alone.              |
+| `POST /api/loyalty-balance` | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token from a post-purchase email. Returns balance, points history (`entries`), and active `loyalty_rewards` (`rewards`). Never readable by email alone. |
+| `POST /api/loyalty/redeem`  | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token + matching email (never raw email alone). Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
 
 ### 2b-ii. The order history (`/orders.html`)
 
@@ -491,7 +500,10 @@ when the owner switches the page off in /admin (`site.enableOrderHistory`).
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /api/orders/request-link` | `{email}`    | Rate-limited 3 per 10 minutes per client AND per address hash, plus 10 per day per address. Answers the same neutral `200` whether the address has orders, has none, bounced, or the send failed, the email goes out behind `waitUntil`, so even the timing matches. Transactional (no unsubscribe footer): an unsubscribed address still gets it; a bounced one (`email_suppression.reason = 'bounce'`, which nothing writes yet, there is no bounce webhook) would not. |
-| `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most) and the points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
+| `POST /api/orders/request-code` | `{email}`    | Inline cart drawer sign-in step 1. Enforces Turnstile (`order_code`) and the same IP + per-address (10-min + shared 10/day `orders-auth:d:` cap) rate limits as `request-link`, stores an HMAC-hashed 10-minute 6-digit challenge in `order_auth_codes`, emails the code via Resend behind `waitUntil`, and returns the same neutral `200` for unknown or suppressed addresses. |
+| `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
+| `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most), resolves `buyerEmail` to attach `emailPreferences` (`bounced`, `manualSuppressed`, `topics`) plus points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
+| `POST /api/orders/email-preferences` | `Authorization: Bearer` + `{topics}` or `{unsubscribeAll: true}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), and persists all four topic states via `setEmailPreferences` (`Cache-Control: no-store`). Re-enabling at least one topic clears non-bounce, non-manual `email_suppression` rows; hard-bounced and manually suppressed addresses remain protected. |
 
 **The token carries a SEALED SHA-256 of the address, never the address**
 (`workers/state/magic-link.js`: the `subject` claim is the hash encrypted
@@ -597,6 +609,7 @@ and the codes are what customers actually type.
 | `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
 | `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
 | `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
+| `STRIPE_REFERRAL_COUPON_ID`       | unset; falls back to `STRIPE_LOYALTY_COUPON_ID` / `STRIPE_BIRTHDAY_COUPON_ID`                                               | Optional dedicated $5 Stripe Coupon ID for Give-$5/Get-$5 referral friend & referrer promotion codes (`workers/routes/referrals.js`).                                                                           |
 | `LOYALTY_REDEEM_THRESHOLD`        | `"100"` (set in `workers/wrangler.toml`)                                                                                    | Points that trigger an automatic loyalty payout.                                                                                                                                                                |
 | `LOYALTY_REWARD_CENTS`            | `"500"` (set in `workers/wrangler.toml`)                                                                                    | What a loyalty payout is worth in cents. Must match the coupon's own amount.                                                                                                                                    |
 | `KIT_FORM_ID`                     | `"9867317"` (set in `workers/wrangler.toml`, matches `site.kitFormAction`)                                                  | Public Kit newsletter form ID. With `KIT_API_KEY`, attaches new subscribers to this form via Kit v4; without `KIT_API_KEY`, `/api/newsletter-signup` submits to Kit's public form endpoint (503 if neither set). |
@@ -660,11 +673,12 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (7
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (8
 daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
+- `order-auth-codes sweep` — daily-gated sweep of expired `order_auth_codes`
 - `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
 - `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
 - `order-email sweep` — daily-gated 90-day sweep of `order_emails`
@@ -678,6 +692,7 @@ daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
 - `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
 - `order digest` — daily owner pick-list digest
 - `market reminders` — daily day-before local market reminders
+- `workshop reminders` — daily day-before transactional pre-workshop reminders (`runWorkshopReminders`)
 - `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
 - `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
 - `email queue drain` — hourly marketing email queue drain
@@ -871,7 +886,7 @@ logged only.
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
 | `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
-| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 7 daily 90-day maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
+| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 8 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
@@ -887,6 +902,8 @@ logged only.
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/client-report.js` telemetry  | `client-error:cart`             | A browser JS error matching `cart.js` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
+| `routes/retention-emails.js` loyalty | `loyalty:negative-balance:<session id>` | A refunded or disputed order reversed Alt-Points whose minted reward code(s) had already been spent, leaving the customer ledger negative. |
+| `routes/referrals.js` clawback       | `referral:redeemed-clawback:<session id>` | A refunded or disputed referred order's $5 referrer reward code was already redeemed; attribution was locked as `revoked_redeemed`. |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
 | `routes/square-webhook.js` sale      | `square-short:<product id>`     | The register sold more of a product than the site had; the count stopped at zero.        |

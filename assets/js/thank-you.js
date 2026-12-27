@@ -30,6 +30,8 @@
       : {});
   var money = utils.money;
   var pickupLabelFor = utils.pickupLabelFor;
+  var safeLinkUrl = utils.safeLinkUrl;
+  var tr = utils.tr;
 
   /* Both of those are once-per-order actions, but nothing stopped this page
      from running them again on every load of the same URL. Refreshing the
@@ -42,8 +44,104 @@
      both actions for a repeat. No session_id at all means this isn't a
      checkout redirect, so neither action belongs. */
   var SEEN_KEY = "yl-thankyou-session";
+  var CART_STORAGE_KEY = "yl-cart-v1";
   var PICKUP_MARKET_STORAGE_KEY = "yl_cart_pickup_market";
   var PICKUP_SNAPSHOT_PREFIX = "yl-thankyou-pickup:";
+  var WORKSHOP_SNAPSHOT_PREFIX = "yl-thankyou-workshops:";
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function safeIcsUri(value) {
+    return typeof value === "string" && /^data:text\/calendar;/i.test(value) ? value : "";
+  }
+
+  function slugifyWorkshop(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function workshopIdOf(ev) {
+    if (!ev || typeof ev !== "object") return "";
+    if (typeof ev.id === "string" && ev.id.trim()) return ev.id.trim();
+    return slugifyWorkshop([ev.name, ev.date].filter(Boolean).join(" "));
+  }
+
+  function extractWorkshopIdsFromCartItems(items) {
+    var list = Array.isArray(items) ? items : [];
+    var seen = Object.create(null);
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var rawId = list[i] && typeof list[i].id === "string" ? list[i].id.trim() : "";
+      if (rawId.indexOf("ticket-") !== 0) continue;
+      var wid = rawId.slice("ticket-".length).trim();
+      if (wid && !seen[wid]) {
+        seen[wid] = true;
+        out.push(wid);
+      }
+    }
+    return out;
+  }
+
+  function snapshotWorkshopIds(id) {
+    var items = [];
+    try {
+      if (window.YLCart && typeof window.YLCart.items === "function") {
+        items = window.YLCart.items();
+      }
+    } catch {
+      items = [];
+    }
+    if (!Array.isArray(items) || !items.length) {
+      try {
+        var raw = window.localStorage.getItem(CART_STORAGE_KEY);
+        items = raw ? JSON.parse(raw) : [];
+      } catch {
+        items = [];
+      }
+    }
+    var ids = extractWorkshopIdsFromCartItems(items);
+    if (ids.length && id) {
+      try {
+        window.sessionStorage.setItem(WORKSHOP_SNAPSHOT_PREFIX + id, JSON.stringify(ids));
+      } catch {
+        /* sessionStorage blocked: caller still receives `ids` for this load */
+      }
+    }
+    return ids;
+  }
+
+  function readWorkshopIds(id) {
+    if (id) {
+      try {
+        var saved = window.sessionStorage.getItem(WORKSHOP_SNAPSHOT_PREFIX + id);
+        if (saved) {
+          var parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        }
+      } catch {
+        /* sessionStorage blocked or malformed: fall back to cart snapshot */
+      }
+    }
+    return snapshotWorkshopIds(id);
+  }
+
+  function findWorkshopEvent(workshopId) {
+    if (!workshopId) return null;
+    var data = typeof window !== "undefined" && window.YL_EVENTS;
+    if (!data) return null;
+    var pools = [data.workshops, data.upcoming, data.past];
+    for (var p = 0; p < pools.length; p++) {
+      var list = Array.isArray(pools[p]) ? pools[p] : [];
+      for (var i = 0; i < list.length; i++) {
+        var ev = list[i];
+        if (!ev) continue;
+        var tid = typeof ev.ticketId === "string" ? ev.ticketId.replace(/^ticket-/, "").trim() : "";
+        if (workshopIdOf(ev) === workshopId || (tid && tid === workshopId)) return ev;
+      }
+    }
+    return null;
+  }
 
   function snapshotPickupMarket(id) {
     var raw;
@@ -128,8 +226,11 @@
        "Payment Received" receipt (verify-D H-1). The Worker's
        /api/order-summary is the only proof; confirmOrder() runs once it has
        answered paid + complete, and the page says so honestly until then. */
-    function confirmOrder() {
-      snapshotPickupMarket(sessionId);
+    function confirmOrder(checkoutSource) {
+      if (checkoutSource !== "buy_now") {
+        snapshotPickupMarket(sessionId);
+        snapshotWorkshopIds(sessionId);
+      }
       if (!claimSession(sessionId)) return;
       if (typeof window.plausible === "function") {
         /* NO `revenue` AND NO `currency` HERE ANY MORE, on purpose.
@@ -150,7 +251,11 @@
          no properties at all. */
         window.plausible("Purchase");
       }
-      if (window.YLCart && typeof window.YLCart.clear === "function") {
+      if (
+        checkoutSource !== "buy_now" &&
+        window.YLCart &&
+        typeof window.YLCart.clear === "function"
+      ) {
         window.YLCart.clear();
       }
     }
@@ -207,16 +312,109 @@
     var pickupGoogleCalEl = document.getElementById("thankYouPickupGoogleCal");
     var pickupIcsEl = document.getElementById("thankYouPickupIcs");
     var pickupFallbackEl = document.getElementById("thankYouPickupFallback");
+    var workshopDetailsEl = document.getElementById("thankYouWorkshopDetails");
+    var workshopFallbackEl = document.getElementById("thankYouWorkshopFallback");
+    var referralCardEl = document.getElementById("thankYouReferralCard");
+    var referralLinkInputEl = document.getElementById("thankYouReferralLink");
+    var referralCodeEl = document.getElementById("thankYouReferralCode");
+    var referralCopyBtnEl = document.getElementById("copyReferralLinkBtn");
+    var referralShareBtnEl = document.getElementById("shareReferralBtn");
+    var referralCopyStatusEl = document.getElementById("referralCopyStatus");
+    var referralShareUrl = "";
+    var referralCodeValue = "";
+    var referralLoadedForSession = "";
 
-    function tr(key, vars, fallback) {
-      var t = typeof window !== "undefined" ? window.YL_T : null;
-      if (typeof t !== "function") return fallback;
-      try {
-        var out = t(key, vars || {});
-        return typeof out === "string" && out && out !== key ? out : fallback;
-      } catch {
-        return fallback;
+    function promoCodesEnabled() {
+      var site =
+        typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
+          ? window.YL_CONTENT.site
+          : null;
+      return !site || site.enablePromoCodes !== false;
+    }
+
+    function hideReferralCard() {
+      if (referralCardEl) referralCardEl.hidden = true;
+    }
+
+    function copyReferralText(text, btn, defaultLabel) {
+      if (!text) return;
+      var finish = function () {
+        var labelSpan = btn ? btn.querySelector(".copy-text") || btn.querySelector("span") : null;
+        if (labelSpan) labelSpan.textContent = "Copied!";
+        if (referralCopyStatusEl) referralCopyStatusEl.textContent = "Referral link copied.";
+        if (typeof window.setTimeout === "function") {
+          window.setTimeout(function () {
+            if (labelSpan) labelSpan.textContent = defaultLabel;
+          }, 1800);
+        }
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).then(finish, finish);
+      } else {
+        if (referralLinkInputEl && typeof referralLinkInputEl.select === "function") {
+          referralLinkInputEl.select();
+        }
+        finish();
       }
+    }
+
+    if (referralCopyBtnEl) {
+      referralCopyBtnEl.addEventListener("click", function () {
+        copyReferralText(referralShareUrl, referralCopyBtnEl, "Copy Link");
+      });
+    }
+    if (referralShareBtnEl) {
+      referralShareBtnEl.addEventListener("click", function () {
+        if (!referralShareUrl) return;
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          navigator
+            .share({
+              title: "Give $5, Get $5 at Y'allternative Living",
+              text:
+                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living with code " +
+                referralCodeValue +
+                ":",
+              url: referralShareUrl
+            })
+            .catch(function () {});
+        } else {
+          copyReferralText(referralShareUrl, referralCopyBtnEl, "Copy Link");
+        }
+      });
+    }
+
+    function loadReferralCard(confirmedSessionId) {
+      if (!referralCardEl || !confirmedSessionId || !promoCodesEnabled()) {
+        hideReferralCard();
+        return;
+      }
+      if (referralLoadedForSession === confirmedSessionId && referralShareUrl) {
+        referralCardEl.hidden = false;
+        return;
+      }
+      referralLoadedForSession = confirmedSessionId;
+      fetch("/api/referral", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: confirmedSessionId })
+      })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .then(function (data) {
+          if (!data || data.configured !== true || !data.shareUrl || !data.code) {
+            hideReferralCard();
+            return;
+          }
+          referralShareUrl = String(data.shareUrl);
+          referralCodeValue = String(data.code);
+          if (referralLinkInputEl) referralLinkInputEl.value = referralShareUrl;
+          if (referralCodeEl) referralCodeEl.textContent = referralCodeValue;
+          referralCardEl.hidden = false;
+        })
+        .catch(function () {
+          hideReferralCard();
+        });
     }
 
     var confirmedState = null;
@@ -239,6 +437,215 @@
     function hidePickupCard() {
       if (pickupDetailsEl) pickupDetailsEl.hidden = true;
       if (pickupFallbackEl) pickupFallbackEl.hidden = true;
+      if (workshopDetailsEl) workshopDetailsEl.hidden = true;
+      if (workshopFallbackEl) workshopFallbackEl.hidden = true;
+    }
+
+    function makeWorkshopIcon(name) {
+      var makeNode = function (tag, attrs) {
+        var el =
+          typeof document.createElementNS === "function"
+            ? document.createElementNS(SVG_NS, tag)
+            : document.createElement(tag);
+        for (var k in attrs) {
+          if (Object.prototype.hasOwnProperty.call(attrs, k)) {
+            el.setAttribute(k, String(attrs[k]));
+          }
+        }
+        return el;
+      };
+      var svg = makeNode("svg", {
+        class: "yl-icon workshop-meta-icon",
+        width: "15",
+        height: "15",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "2",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true"
+      });
+      if (name === "calendar") {
+        svg.appendChild(
+          makeNode("rect", { x: "3", y: "4", width: "18", height: "18", rx: "2", ry: "2" })
+        );
+        svg.appendChild(makeNode("line", { x1: "16", y1: "2", x2: "16", y2: "6" }));
+        svg.appendChild(makeNode("line", { x1: "8", y1: "2", x2: "8", y2: "6" }));
+        svg.appendChild(makeNode("line", { x1: "3", y1: "10", x2: "21", y2: "10" }));
+      } else if (name === "pin") {
+        svg.appendChild(makeNode("path", { d: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" }));
+        svg.appendChild(makeNode("circle", { cx: "12", cy: "10", r: "3" }));
+      } else if (name === "download") {
+        svg.appendChild(makeNode("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }));
+        svg.appendChild(makeNode("polyline", { points: "7 10 12 15 17 10" }));
+        svg.appendChild(makeNode("line", { x1: "12", y1: "15", x2: "12", y2: "3" }));
+      }
+      return svg;
+    }
+
+    function renderWorkshopDetails(kind, workshopIds) {
+      var ids = Array.isArray(workshopIds) ? workshopIds : [];
+      var matched = [];
+      for (var i = 0; i < ids.length; i++) {
+        var found = findWorkshopEvent(ids[i]);
+        if (found) matched.push(found);
+      }
+      if (!matched.length) {
+        if (workshopDetailsEl) {
+          workshopDetailsEl.hidden = true;
+          workshopDetailsEl.textContent = "";
+        }
+        if (workshopFallbackEl) workshopFallbackEl.hidden = kind !== "workshop";
+        return false;
+      }
+      if (!workshopDetailsEl || typeof document.createElement !== "function") {
+        if (workshopFallbackEl) workshopFallbackEl.hidden = kind !== "workshop";
+        return false;
+      }
+      var helpers = (typeof window !== "undefined" && window.YL_EVENT_HELPERS) || {};
+      workshopDetailsEl.textContent = "";
+      for (var j = 0; j < matched.length; j++) {
+        var ev = matched[j];
+        var evName = ev.name || "Workshop";
+        var itemWrap = document.createElement("div");
+        itemWrap.className = "thank-you-workshop-item";
+
+        var eyebrow = document.createElement("span");
+        eyebrow.className = "pickup-card-label";
+        eyebrow.textContent = tr("thankYou.workshopSeatReserved", null, "Workshop Seat Reserved");
+        itemWrap.appendChild(eyebrow);
+
+        var nameP = document.createElement("p");
+        nameP.className = "pickup-card-name workshop-card-name";
+        nameP.textContent = evName;
+        itemWrap.appendChild(nameP);
+
+        var dateText = typeof ev.dateLabel === "string" ? ev.dateLabel.trim() : "";
+        if (dateText) {
+          var dateP = document.createElement("p");
+          dateP.className = "pickup-card-meta workshop-meta-row";
+          dateP.appendChild(makeWorkshopIcon("calendar"));
+          var dateSpan = document.createElement("span");
+          dateSpan.textContent = dateText;
+          dateP.appendChild(dateSpan);
+          itemWrap.appendChild(dateP);
+        }
+
+        var locText =
+          typeof helpers.calendarLocation === "function"
+            ? helpers.calendarLocation(ev)
+            : [ev.venue, ev.address, ev.location].filter(Boolean).join(", ");
+        if (locText) {
+          var venueP = document.createElement("p");
+          venueP.className = "pickup-card-venue workshop-meta-row";
+          venueP.appendChild(makeWorkshopIcon("pin"));
+          var venueSpan = document.createElement("span");
+          venueSpan.textContent = locText;
+          venueP.appendChild(venueSpan);
+          itemWrap.appendChild(venueP);
+        }
+
+        var actions = document.createElement("div");
+        actions.className = "pickup-card-actions";
+
+        var gMaps = safeLinkUrl(
+          typeof helpers.generateGoogleMapsDirUrl === "function"
+            ? helpers.generateGoogleMapsDirUrl(ev)
+            : ""
+        );
+        var aMaps = safeLinkUrl(
+          typeof helpers.generateAppleMapsDirUrl === "function"
+            ? helpers.generateAppleMapsDirUrl(ev)
+            : ""
+        );
+        if (gMaps && aMaps) {
+          var dirP = document.createElement("p");
+          dirP.className = "event-directions-links pickup-directions-links";
+          var dirVars = JSON.stringify({ event: evName });
+          var gFallback = "Get directions to " + evName + " on Google Maps";
+          var aFallback = "Get directions to " + evName + " on Apple Maps";
+
+          var gLink = document.createElement("a");
+          gLink.className = "event-map-link";
+          gLink.setAttribute("href", gMaps);
+          gLink.setAttribute("target", "_blank");
+          gLink.setAttribute("rel", "noopener noreferrer");
+          gLink.setAttribute("data-i18n-tpl-aria-label", "tpl.directionsGoogle");
+          gLink.setAttribute("data-i18n-vars", dirVars);
+          gLink.setAttribute(
+            "aria-label",
+            tr("tpl.directionsGoogle", { event: evName }, gFallback)
+          );
+          gLink.textContent = "Google Maps";
+
+          var dot = document.createElement("span");
+          dot.setAttribute("aria-hidden", "true");
+          dot.textContent = " \u00b7 ";
+
+          var aLink = document.createElement("a");
+          aLink.className = "event-map-link";
+          aLink.setAttribute("href", aMaps);
+          aLink.setAttribute("target", "_blank");
+          aLink.setAttribute("rel", "noopener noreferrer");
+          aLink.setAttribute("data-i18n-tpl-aria-label", "tpl.directionsApple");
+          aLink.setAttribute("data-i18n-vars", dirVars);
+          aLink.setAttribute("aria-label", tr("tpl.directionsApple", { event: evName }, aFallback));
+          aLink.textContent = "Apple Maps";
+
+          dirP.appendChild(gLink);
+          dirP.appendChild(dot);
+          dirP.appendChild(aLink);
+          actions.appendChild(dirP);
+        }
+
+        var gCal = safeLinkUrl(
+          typeof helpers.generateGoogleCalendarUrl === "function"
+            ? helpers.generateGoogleCalendarUrl(ev)
+            : ""
+        );
+        var icsUri = safeIcsUri(
+          typeof helpers.generateIcsDataUri === "function" ? helpers.generateIcsDataUri(ev) : ""
+        );
+        var icsFile =
+          typeof helpers.getEventIcsFilename === "function"
+            ? helpers.getEventIcsFilename(ev)
+            : "workshop.ics";
+        if (gCal || icsUri) {
+          var calWrap = document.createElement("div");
+          calWrap.className = "pickup-calendar-pills workshop-calendar-pills";
+          if (gCal) {
+            var gCalLink = document.createElement("a");
+            gCalLink.className = "event-cal-btn";
+            gCalLink.setAttribute("href", gCal);
+            gCalLink.setAttribute("target", "_blank");
+            gCalLink.setAttribute("rel", "noopener noreferrer");
+            gCalLink.appendChild(makeWorkshopIcon("calendar"));
+            var gCalText = document.createElement("span");
+            gCalText.textContent = "Google Calendar";
+            gCalLink.appendChild(gCalText);
+            calWrap.appendChild(gCalLink);
+          }
+          if (icsUri) {
+            var icsLink = document.createElement("a");
+            icsLink.className = "event-cal-btn";
+            icsLink.setAttribute("href", icsUri);
+            icsLink.setAttribute("download", icsFile);
+            icsLink.appendChild(makeWorkshopIcon("download"));
+            var icsText = document.createElement("span");
+            icsText.textContent = "Apple / iCal (.ics)";
+            icsLink.appendChild(icsText);
+            calWrap.appendChild(icsLink);
+          }
+          actions.appendChild(calWrap);
+        }
+
+        if (actions.childNodes.length) itemWrap.appendChild(actions);
+        workshopDetailsEl.appendChild(itemWrap);
+      }
+      workshopDetailsEl.hidden = false;
+      if (workshopFallbackEl) workshopFallbackEl.hidden = true;
+      return true;
     }
 
     function renderPickupDetails(kind, marketLabel) {
@@ -338,7 +745,7 @@
        policy and the confirmation email state. `covered` is a $0 order a
        gift card paid for in full: Stripe sends no receipt for that, so the
        sentence must not promise one. */
-    function nextStepsLede(kind, covered, hasPickupDetails) {
+    function nextStepsLede(kind, covered, hasPickupDetails, hasWorkshopDetails) {
       var receipt = covered
         ? "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by " +
           "email from us at Y'allternative Living"
@@ -363,6 +770,28 @@
             receipt +
             ", and the market, date and hours are in your confirmation from us.";
         }
+      } else if (kind === "workshop") {
+        if (hasWorkshopDetails) {
+          key = covered
+            ? "thankYou.ledeWorkshopWithDetailsCovered"
+            : "thankYou.ledeWorkshopWithDetails";
+          fallback = covered
+            ? "Your workshop seat is reserved. Your venue address, directions, and calendar " +
+              "invite links are below. " +
+              receipt +
+              "."
+            : "Your workshop seat is reserved. Your venue address, directions, and calendar " +
+              "invite links are below, and we've emailed a copy to your inbox.";
+        } else {
+          key = covered ? "thankYou.ledeWorkshopCovered" : "thankYou.ledeWorkshop";
+          fallback = covered
+            ? "Your workshop seat is reserved. " +
+              receipt +
+              " with your venue address, directions, and calendar links."
+            : "Your workshop seat is reserved. " +
+              receipt +
+              ", and we've emailed your venue address, directions, and calendar links too.";
+        }
       } else if (kind === "digital") {
         key = covered ? "thankYou.ledeDigitalCovered" : "thankYou.ledeDigital";
         fallback =
@@ -381,19 +810,29 @@
     }
     function showTimelineFor(kind) {
       var digital = kind === "digital";
-      if (timelineStep2El) timelineStep2El.hidden = digital;
-      if (timelineLine1El) timelineLine1El.hidden = digital;
+      var workshop = kind === "workshop";
+      var twoStep = digital || workshop;
+      if (timelineStep2El) timelineStep2El.hidden = twoStep;
+      if (timelineLine1El) timelineLine1El.hidden = twoStep;
       if (timelineStep3TitleEl) {
         timelineStep3TitleEl.textContent =
-          kind === "pickup" ? "Market Pick-Up" : digital ? "Delivered By Email" : "On Its Way";
+          kind === "pickup"
+            ? tr("thankYou.marketPickUp", null, "Market Pick-Up")
+            : workshop
+              ? tr("thankYou.workshopSeatReserved", null, "Workshop Seat Reserved")
+              : digital
+                ? tr("thankYou.deliveredByEmail", null, "Delivered By Email")
+                : tr("thankYou.onItsWay", null, "On Its Way");
       }
       if (timelineStep3SubEl) {
         timelineStep3SubEl.textContent =
           kind === "pickup"
-            ? "Packed and waiting at our table"
-            : digital
-              ? "Check the inbox"
-              : "Ships in 1\u20133 business days";
+            ? tr("thankYou.packedWaiting", null, "Packed and waiting at our table")
+            : workshop
+              ? tr("thankYou.seeYouAtWorkshop", null, "See you at the workshop")
+              : digital
+                ? tr("thankYou.checkInbox", null, "Check the inbox")
+                : tr("thankYou.shipsIn", null, "Ships in 1\u20133 business days");
       }
     }
 
@@ -413,6 +852,7 @@
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
+      hideReferralCard();
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
       /* Two different facts, and they used to share one sentence. The
          Worker never answering says nothing about the payment; the Worker
@@ -484,6 +924,7 @@
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
+      hideReferralCard();
       /* Hidden only when focus is elsewhere: hiding the button someone just
          pressed dropped keyboard focus to <body>. */
       if (retryWrap) {
@@ -619,27 +1060,43 @@
             /* An older Worker sends no `fulfillment`; that reads as a
                  parcel, which is what the page always assumed. */
             var kind =
-              summary.fulfillment === "pickup" || summary.fulfillment === "digital"
+              summary.fulfillment === "pickup" ||
+              summary.fulfillment === "digital" ||
+              summary.fulfillment === "workshop"
                 ? summary.fulfillment
                 : "ship";
             var covered = summary.amountTotalCents === 0;
             showTimelineFor(kind);
             var reviewPrompt = document.getElementById("post-purchase-review");
             if (reviewPrompt && kind !== "ship") {
-              // "Once Your Box Arrives": neither of these has a box.
+              // "Once Your Box Arrives": none of these have a box.
               if (kind === "digital") reviewPrompt.hidden = true;
               else if (typeof reviewPrompt.querySelector === "function") {
                 var promptTitle = reviewPrompt.querySelector("h2");
-                if (promptTitle) promptTitle.textContent = "Once You Get It Home";
+                if (promptTitle) {
+                  promptTitle.textContent =
+                    kind === "workshop" ? "After The Workshop" : "Once You Get It Home";
+                }
               }
             }
             if (dateEl && Number(summary.createdAt) > 0) {
               dateEl.textContent = dayOf(new Date(summary.createdAt * 1000));
             }
-            var savedPickupMarket = kind === "pickup" ? readPickupMarket(sessionId) : "";
-            confirmOrder();
+            var isBuyNow = summary.checkoutSource === "buy_now";
+            var savedPickupMarket =
+              !isBuyNow && kind === "pickup" ? readPickupMarket(sessionId) : "";
+            var savedWorkshopIds = !isBuyNow ? readWorkshopIds(sessionId) : [];
+            confirmOrder(summary.checkoutSource);
             var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
-            if (ledeEl) ledeEl.textContent = nextStepsLede(kind, covered, hasPickupDetails);
+            var hasWorkshopDetails = renderWorkshopDetails(kind, savedWorkshopIds);
+            if (ledeEl) {
+              ledeEl.textContent = nextStepsLede(
+                kind,
+                covered,
+                hasPickupDetails,
+                hasWorkshopDetails
+              );
+            }
             if (amountDisplay) {
               amountDisplay.textContent = money(summary.amountTotalCents / 100);
             }
@@ -675,10 +1132,12 @@
                   ? Math.floor(Math.floor(Math.max(0, netGoodsCents) / 100) * loyaltyCfg.rate)
                   : 0;
             renderLoyaltyEarned(loyaltyCfg, earnedPts);
+            loadReferralCard(sessionId);
             confirmedState = {
               kind: kind,
               covered: covered,
               savedPickupMarket: savedPickupMarket,
+              savedWorkshopIds: savedWorkshopIds,
               loyaltyCfg: loyaltyCfg,
               earnedPts: earnedPts,
               createdAt: Number(summary.createdAt) || 0
@@ -804,11 +1263,17 @@
       document.addEventListener("yl-language-changed", function () {
         if (!confirmedState) return;
         var hasPickup = renderPickupDetails(confirmedState.kind, confirmedState.savedPickupMarket);
+        var hasWorkshop = renderWorkshopDetails(
+          confirmedState.kind,
+          confirmedState.savedWorkshopIds
+        );
+        showTimelineFor(confirmedState.kind);
         if (ledeEl) {
           ledeEl.textContent = nextStepsLede(
             confirmedState.kind,
             confirmedState.covered,
-            hasPickup
+            hasPickup,
+            hasWorkshop
           );
         }
         renderLoyaltyEarned(confirmedState.loyaltyCfg, confirmedState.earnedPts);

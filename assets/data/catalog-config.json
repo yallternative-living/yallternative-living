@@ -366,7 +366,18 @@
     "freeShippingThreshold": 40,
     "freeGift": {
       "threshold": 60,
-      "name": "Free Handcrafted Pocket Salve"
+      "name": "Free Handcrafted Pocket Salve",
+      "options": [
+        "frankincense-salve",
+        "sleep-salve",
+        "beard-salve"
+      ]
+    },
+    "giftWrap": {
+      "enabled": true,
+      "label": "Add gift wrapping",
+      "description": "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+      "price": 5
     },
     "shippingMilestones": [
       {

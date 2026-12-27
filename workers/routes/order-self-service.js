@@ -25,11 +25,17 @@ import { bearerToken, clientIp, json } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { openSubject, verifyToken } from "../state/magic-link.js";
-import { cancelPendingOrderEmails, emailForHash, shortOrderRef } from "../state/orders.js";
+import {
+  cancelPendingOrderEmails,
+  emailForHash,
+  findOrderBySessionId,
+  shortOrderRef
+} from "../state/orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
+import { verifyGiftReceiptToken } from "./gift-receipt.js";
 
 export const ORDER_CLAIM_TOKEN_PURPOSE = "order_claim";
 
@@ -73,46 +79,62 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   const parsed = await spec.parsePayload(request);
   const fields = parsed && parsed.fields && typeof parsed.fields === "object" ? parsed.fields : {};
 
-  // 5. Authenticate sealed order-claim session token.
+  // 5. Authenticate sealed order-claim session token (or scoped gift_receipt token when opted in).
   const token =
     bearerToken(request) ||
+    (typeof fields.gift_receipt_token === "string" ? fields.gift_receipt_token.trim() : "") ||
     (typeof fields.claim_token === "string" ? fields.claim_token.trim() : "") ||
     (typeof fields.token === "string" ? fields.token.trim() : "");
+
+  let isGiftRecipient = false;
+  let emailHash = "";
+  let tokenScope;
 
   const check = await verifyToken(config.signingSecret, token, {
     purpose: ORDER_CLAIM_TOKEN_PURPOSE
   });
-  if (!check.valid || !check.subject) {
+  if (check.valid && check.subject) {
+    emailHash = (await openSubject(config.signingSecret, check.subject)) || "";
+    if (!emailHash) {
+      return json({ error: spec.badSessionMessage }, 403, origin, env);
+    }
+    tokenScope = typeof check.scope === "string" && check.scope ? check.scope : null;
+    if (spec.requireInboxAuth && tokenScope) {
+      return json(
+        {
+          error:
+            "Please request a fresh sign-in link on Your Orders to verify your email before completing this action."
+        },
+        403,
+        origin,
+        env
+      );
+    }
+  } else if (spec.allowGiftReceiptToken === true) {
+    const giftCheck = await verifyGiftReceiptToken(config.signingSecret, token);
+    if (!giftCheck.valid || !giftCheck.sessionId) {
+      return json({ error: spec.badSessionMessage }, 403, origin, env);
+    }
+    isGiftRecipient = true;
+    tokenScope = giftCheck.sessionId;
+  } else {
     return json({ error: spec.badSessionMessage }, 403, origin, env);
-  }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) {
-    return json({ error: spec.badSessionMessage }, 403, origin, env);
-  }
-  const tokenScope = typeof check.scope === "string" && check.scope ? check.scope : null;
-  if (spec.requireInboxAuth && tokenScope) {
-    return json(
-      {
-        error:
-          "Please request a fresh sign-in link on Your Orders to verify your email before completing this action."
-      },
-      403,
-      origin,
-      env
-    );
   }
 
-  // 6. Per-emailHash rate limit.
-  const emailLimit = await checkRateLimit(env, `${spec.rateLimitPrefix}:h:${emailHash}`, {
+  // 6. Per-emailHash (buyer) or per-order (gift recipient) rate limit.
+  const targetRateKey = isGiftRecipient
+    ? `${spec.rateLimitPrefix}:o:${tokenScope.toLowerCase()}`
+    : `${spec.rateLimitPrefix}:h:${emailHash}`;
+  const targetLimit = await checkRateLimit(env, targetRateKey, {
     ...spec.emailRateLimit,
     failOpen: true
   });
-  if (!emailLimit.success) {
+  if (!targetLimit.success) {
     return json({ error: spec.emailRateLimitMessage }, 429, origin, env);
   }
 
   // 7. Route validation, schema migration, order verification, eligibility/conflict, D1-first write.
-  const validated = spec.validateFields(fields, parsed);
+  const validated = spec.validateFields(fields, parsed, { isGiftRecipient, scope: tokenScope });
   const { sessionId, actionType } = validated;
   if (tokenScope && tokenScope !== sessionId) {
     return json(
@@ -125,14 +147,19 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
 
   await ensureSchema(env.STATE_DB);
 
-  const order = await spec.findOrder(env.STATE_DB, sessionId, emailHash);
-  if (!order) {
+  const order = isGiftRecipient
+    ? await findOrderBySessionId(env.STATE_DB, sessionId)
+    : await spec.findOrder(env.STATE_DB, sessionId, emailHash);
+  if (!order || (isGiftRecipient && !order.isGiftOrder && !order.hidePrices)) {
     return json(
       { error: "That order could not be verified for your current session." },
       403,
       origin,
       env
     );
+  }
+  if (isGiftRecipient) {
+    emailHash = order.emailHash || "";
   }
 
   const prepared = await spec.prepareRecord(env.STATE_DB, {
@@ -188,14 +215,17 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
     }
   }
 
-  // 9. Resolve buyer email and deliver owner + buyer notifications via Resend.
-  const buyerEmail = await emailForHash(env.STATE_DB, emailHash);
+  // 9. Resolve notification contact (recipient for gift claims, buyer otherwise) and deliver via Resend.
+  const buyerEmail = isGiftRecipient ? null : await emailForHash(env.STATE_DB, emailHash);
+  const recipientEmail = isGiftRecipient ? validated.recipientEmail || null : null;
+  const confirmTo = isGiftRecipient ? recipientEmail : buyerEmail;
+  const ownerReplyTo = isGiftRecipient ? recipientEmail : buyerEmail;
   const ownerTo = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || CANONICAL_ORDERS_EMAIL;
   const from = fromAddress(env);
   const orderRef = shortOrderRef(sessionId);
 
   let ownerDelivered = false;
-  let buyerDelivered = false;
+  let confirmDelivered = false;
 
   if (!env.RESEND_API_KEY) {
     console.error(`${spec.logPrefix}: ${reference} (${actionType}) stored; resend=unconfigured`);
@@ -206,6 +236,8 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
       validated,
       prepared,
       buyerEmail,
+      recipientEmail,
+      isGiftRecipient,
       createdAt: now
     });
     const attachments = Array.isArray(prepared && prepared.attachments) ? prepared.attachments : [];
@@ -213,7 +245,7 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
       const ownerPayload = {
         from,
         to: ownerTo,
-        ...(buyerEmail ? { reply_to: buyerEmail } : {}),
+        ...(ownerReplyTo ? { reply_to: ownerReplyTo } : {}),
         subject: ownerMail.subject,
         html: ownerMail.html,
         text: ownerMail.text,
@@ -234,47 +266,55 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
       console.error(`${spec.logPrefix}: ${reference} (${actionType}) owner_email=error`);
     }
 
-    if (buyerEmail) {
-      const buyerMail = spec.buildBuyerEmail({
+    if (confirmTo) {
+      const confirmMail = spec.buildBuyerEmail({
         reference,
         orderRef,
-        validated
+        validated,
+        isGiftRecipient
       });
       try {
-        const buyerRes = await sendEmail(
+        const confirmRes = await sendEmail(
           env,
           {
             from,
-            to: buyerEmail,
+            to: confirmTo,
             reply_to: CANONICAL_ORDERS_EMAIL,
-            subject: buyerMail.subject,
-            html: buyerMail.html,
-            text: buyerMail.text
+            subject: confirmMail.subject,
+            html: confirmMail.html,
+            text: confirmMail.text
           },
-          `${spec.emailIdempotencyPrefix}-buyer-${reference}`
+          `${spec.emailIdempotencyPrefix}-${isGiftRecipient ? "recipient" : "buyer"}-${reference}`
         );
-        buyerDelivered = Boolean(buyerRes && buyerRes.ok);
-        if (!buyerDelivered) {
+        confirmDelivered = Boolean(confirmRes && confirmRes.ok);
+        if (!confirmDelivered) {
           console.error(
-            `${spec.logPrefix}: ${reference} (${actionType}) buyer_email=refused_${buyerRes && buyerRes.status}`
+            `${spec.logPrefix}: ${reference} (${actionType}) ${isGiftRecipient ? "recipient" : "buyer"}_email=refused_${confirmRes && confirmRes.status}`
           );
         }
       } catch {
-        console.error(`${spec.logPrefix}: ${reference} (${actionType}) buyer_email=error`);
+        console.error(
+          `${spec.logPrefix}: ${reference} (${actionType}) ${isGiftRecipient ? "recipient" : "buyer"}_email=error`
+        );
       }
     }
 
     console.log(
-      `${spec.logPrefix}: ${reference} (${actionType}) stored; owner=${ownerDelivered ? "sent" : "failed"} buyer=${buyerDelivered ? "sent" : "skipped_or_failed"}`
+      `${spec.logPrefix}: ${reference} (${actionType}) stored; owner=${ownerDelivered ? "sent" : "failed"} ${isGiftRecipient ? "recipient" : "buyer"}=${confirmDelivered ? "sent" : "skipped_or_failed"}`
     );
   }
+
+  const responseRecord =
+    typeof spec.sanitizeResponseRecord === "function"
+      ? spec.sanitizeResponseRecord(record, { isGiftRecipient })
+      : record;
 
   return json(
     {
       ok: true,
       reference,
-      [spec.responseKey]: record,
-      emailed: buyerDelivered
+      [spec.responseKey]: responseRecord,
+      emailed: confirmDelivered
     },
     spec.successStatus,
     origin,

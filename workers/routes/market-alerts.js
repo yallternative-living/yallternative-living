@@ -37,7 +37,12 @@ import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-stat
 import { enableEmailTopic, hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
-import { emailP, renderEmailButton, renderEmailShell } from "./email-shell.js";
+import {
+  emailP,
+  renderEmailButton,
+  renderEmailShell,
+  renderKeyValueTable
+} from "./email-shell.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const MARKET_ALERT_RATE_LIMIT = { limit: 5, period: 60 };
@@ -249,21 +254,14 @@ export function marketReminderEmail(event, intro, siteOrigin) {
 
   const detailRows = [["What", name], ["When", when], ...(where ? [["Where", where]] : [])];
 
-  const rowsHtml = detailRows
-    .map(
-      (r) =>
-        "<tr>" +
-        `<td width="76" class="yl-muted" style="width:76px;padding:6px 12px 6px 0;font-size:13px;color:#5b4d3d;white-space:nowrap;vertical-align:top;">${escapeHtml(r[0])}</td>` +
-        `<td class="yl-body" style="padding:6px 0;font-size:14px;color:#221a14;vertical-align:top;">${escapeHtml(r[1])}</td>` +
-        "</tr>"
-    )
-    .join("");
-
   const bodyHtml =
     emailP(escapeHtml(intro)) +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:8px 0 8px;">' +
-    rowsHtml +
-    "</table>" +
+    renderKeyValueTable(detailRows, {
+      width: 76,
+      margin: "8px 0 8px",
+      pad: 6,
+      nowrap: true
+    }) +
     renderEmailButton(eventsUrl, "See the full market calendar");
 
   const html = renderEmailShell({

@@ -38,7 +38,7 @@
 
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
-import { deliveryKindOf } from "../state/stripe-orders.js";
+import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
@@ -50,6 +50,10 @@ const NOT_FOUND_BODY = { found: false, error: "not_found" };
 
 function centsOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
+}
+
+function checkoutSourceOf(metadata) {
+  return metadata && metadata.yl_checkout_source === "buy_now" ? "buy_now" : "cart";
 }
 
 export async function handleOrderSummary(request, env, origin) {
@@ -117,8 +121,7 @@ export async function handleOrderSummary(request, env, origin) {
     }
     const promoDiscount = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
     const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
-    const hasPhysical = meta.yl_has_physical !== "false";
-    const fulfillment = meta.pickup_market ? "pickup" : hasPhysical ? "ship" : "digital";
+    const fulfillment = deliveryKindOfPaymentIntent(pi, null);
     const totalDiscount =
       (Number.isFinite(promoDiscount) && promoDiscount > 0 ? promoDiscount : 0) + giftCardApplied;
 
@@ -137,7 +140,8 @@ export async function handleOrderSummary(request, env, origin) {
         giftCardAppliedCents: giftCardApplied,
         createdAt: Number.isFinite(pi.created) ? pi.created : null,
         currency: typeof pi.currency === "string" ? pi.currency.slice(0, 8) : "usd",
-        fulfillment
+        fulfillment,
+        checkoutSource: checkoutSourceOf(meta)
       },
       200,
       origin,
@@ -197,7 +201,8 @@ export async function handleOrderSummary(request, env, origin) {
         Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
       createdAt: Number.isFinite(session.created) ? session.created : null,
       currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
-      fulfillment: deliveryKindOf(session)
+      fulfillment: deliveryKindOf(session),
+      checkoutSource: checkoutSourceOf(metadata)
     },
     200,
     origin,

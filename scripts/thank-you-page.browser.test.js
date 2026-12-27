@@ -27,6 +27,11 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SESSION = "cs_test_a1B2c3D4e5F6g7H8i9J0";
@@ -100,20 +105,28 @@ async function openPage(browser, base, opts) {
     await closePage();
     await context.close();
   };
-  await page.setViewport({ width: 1280, height: 900 });
-  if (opts.upcomingEvents) await page.setCacheEnabled(false);
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 900 });
+  }
+  if (opts.upcomingEvents || opts.workshops) await page.setCacheEnabled(false);
   const calls = [];
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = new URL(req.url());
     if (url.pathname === "/sw.js") return req.abort();
     if (url.origin !== base) return req.abort();
-    if (opts.upcomingEvents && url.pathname === "/assets/js/events-data.js") {
+    if ((opts.upcomingEvents || opts.workshops) && url.pathname === "/assets/js/events-data.js") {
       return req.respond({
         status: 200,
         contentType: "application/javascript",
         headers: { "Cache-Control": "no-store" },
-        body: `window.YL_EVENTS = ${JSON.stringify({ upcoming: opts.upcomingEvents, past: [] })};`
+        body: `window.YL_EVENTS = ${JSON.stringify({
+          upcoming: opts.upcomingEvents || [],
+          workshops: opts.workshops || [],
+          past: []
+        })};`
       });
     }
     if (url.pathname.startsWith("/api/")) {
@@ -129,11 +142,11 @@ async function openPage(browser, base, opts) {
     return req.continue();
   });
   await page.evaluateOnNewDocument(
-    (lang, line, pickupMarket, upcomingEvents) => {
+    (lang, items, pickupMarket, upcomingEvents, workshops) => {
       try {
-        if (upcomingEvents) {
+        if (upcomingEvents || workshops) {
           Object.defineProperty(window, "YL_EVENTS", {
-            value: { upcoming: upcomingEvents, past: [] },
+            value: { upcoming: upcomingEvents || [], workshops: workshops || [], past: [] },
             configurable: true,
             writable: false
           });
@@ -141,7 +154,7 @@ async function openPage(browser, base, opts) {
         if (lang) localStorage.setItem("yl-lang", lang);
         if (!localStorage.getItem("yl-test-cart-seeded")) {
           localStorage.setItem("yl-test-cart-seeded", "1");
-          localStorage.setItem("yl-cart-v1", JSON.stringify({ version: 1, items: [line] }));
+          localStorage.setItem("yl-cart-v1", JSON.stringify({ version: 1, items: items }));
           if (pickupMarket) {
             localStorage.setItem("yl_cart_is_pickup", "true");
             localStorage.setItem("yl_cart_pickup_market", pickupMarket);
@@ -152,9 +165,10 @@ async function openPage(browser, base, opts) {
       }
     },
     opts.lang || "",
-    CART_LINE,
+    Array.isArray(opts.cartItems) ? opts.cartItems : [CART_LINE],
     opts.pickupMarket || "",
-    opts.upcomingEvents || null
+    opts.upcomingEvents || null,
+    opts.workshops || null
   );
   const query = opts.query === undefined ? "?session_id=" + SESSION : opts.query;
   await page.goto(base + "/thank-you.html" + query, { waitUntil: "networkidle0" });
@@ -209,7 +223,15 @@ async function testConfirmations(browser, base) {
         document.getElementById("thankYouTimeline") &&
         !document.getElementById("thankYouTimeline").hidden
     );
-    check(`${label}: one request to the Worker`, calls.length === 1, JSON.stringify(calls));
+    const summaryCalls = calls.filter((c) => c.path === "/api/order-summary");
+    const referralCalls = calls.filter((c) => c.path === "/api/referral");
+    check(
+      `${label}: one order-summary request (and at most one referral lookup) to the Worker`,
+      summaryCalls.length === 1 &&
+        referralCalls.length <= 1 &&
+        calls.length === summaryCalls.length + referralCalls.length,
+      JSON.stringify(calls)
+    );
     const lede = await text(page, "#thankYouLede");
     check(`${label}: the lede is the ${kind} sentence, word for word`, lede === EN[key], lede);
     check(
@@ -326,6 +348,45 @@ async function testUnconfirmedAndRetry(browser, base) {
   check("with no session id the page asks the Worker nothing", bare.calls.length === 0);
   check("...and leaves the cart alone", (await cartLines(bare.page)) === 1);
   await bare.page.close();
+
+  const buyNow = await openPage(browser, base, {
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "ship", checkoutSource: "buy_now" })
+    })
+  });
+  await buyNow.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "confirmed buy_now order displays receipt confirmation",
+    (await text(buyNow.page, "#thankYouEyebrow")) === "Order Confirmed · Receipt Issued"
+  );
+  check(
+    "...and preserves the shopper's saved cart items in localStorage",
+    (await cartLines(buyNow.page)) === 1
+  );
+  await buyNow.page.close();
+
+  const cartOrder = await openPage(browser, base, {
+    query: "?session_id=" + SESSION + "&checkoutSource=buy_now",
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "ship", checkoutSource: "cart" })
+    })
+  });
+  await cartOrder.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "confirmed cart order clears saved cart even if URL query attempts checkoutSource=buy_now",
+    (await cartLines(cartOrder.page)) === 0
+  );
+  await cartOrder.page.close();
 }
 
 async function testBirthday(browser, base) {
@@ -707,6 +768,249 @@ async function testLoyaltyNetGoods(browser, base) {
   }
 }
 
+async function testWorkshopDetails(browser, base) {
+  console.log("\n7. Workshop confirmation card, two-step timeline, reload persistence & fallback");
+  const sampleWorkshop = {
+    id: "yuletide-gathering-workshop-2026-12-11",
+    kind: "workshop",
+    ticketId: "ticket-yuletide-gathering-workshop-2026-12-11",
+    name: "Sip, Sparkle & Create: A Yuletide Gathering",
+    date: "2027-06-15",
+    endDate: "2027-06-15",
+    dateLabel: "June 15, 2027 · Tuesday, 6:30pm–8:30pm",
+    venue: "Half Rooted Colombian Restaurant",
+    address: "1419 Wade Hampton Blvd",
+    location: "Greenville, SC",
+    zip: "29609",
+    price: 60,
+    spots: 12
+  };
+  const ticketLine = {
+    id: "ticket-" + sampleWorkshop.id,
+    name: sampleWorkshop.name + " (Ticket)",
+    price: 60,
+    qty: 1
+  };
+
+  // 7a. Workshop-only order with cart snapshot renders Workshop Seat Reserved card & 2-step timeline
+  const matched = await openPage(browser, base, {
+    upcomingEvents: [sampleWorkshop],
+    workshops: [sampleWorkshop],
+    cartItems: [ticketLine],
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "workshop", amountTotalCents: 6000 })
+    })
+  });
+  await matched.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouWorkshopDetails") &&
+      !document.getElementById("thankYouWorkshopDetails").hidden
+  );
+  const wsCard = await matched.page.evaluate(() => {
+    const box = document.getElementById("thankYouWorkshopDetails");
+    const links = Array.from(box.querySelectorAll("a"));
+    const step2 = document.getElementById("thankYouTimelineStep2");
+    const step3Title = document.getElementById("thankYouTimelineStep3Title");
+    const step3Sub = document.getElementById("thankYouTimelineStep3Sub");
+    return {
+      text: box.textContent,
+      hrefs: links.map((a) => ({
+        href: a.getAttribute("href"),
+        download: a.getAttribute("download")
+      })),
+      step2Hidden: step2 ? step2.hidden : null,
+      step3Title: step3Title ? step3Title.textContent.trim() : "",
+      step3Sub: step3Sub ? step3Sub.textContent.trim() : ""
+    };
+  });
+  check(
+    "workshop card shows workshop name, venue, address, and date",
+    wsCard.text.includes(sampleWorkshop.name) &&
+      wsCard.text.includes(sampleWorkshop.venue) &&
+      wsCard.text.includes(sampleWorkshop.address) &&
+      wsCard.text.includes("June 15, 2027"),
+    wsCard.text
+  );
+  check(
+    "workshop card wires Google Maps, Apple Maps, Google Calendar, and .ics links",
+    wsCard.hrefs.some((l) =>
+      l.href.startsWith("https://www.google.com/maps/dir/?api=1&destination=")
+    ) &&
+      wsCard.hrefs.some((l) => l.href.startsWith("https://maps.apple.com/?daddr=")) &&
+      wsCard.hrefs.some((l) =>
+        l.href.startsWith("https://calendar.google.com/calendar/render?action=TEMPLATE")
+      ) &&
+      wsCard.hrefs.some(
+        (l) =>
+          l.href.startsWith("data:text/calendar;charset=utf-8,") &&
+          l.download &&
+          l.download.endsWith(".ics")
+      ),
+    JSON.stringify(wsCard.hrefs)
+  );
+  check(
+    "workshop timeline shows 2 steps: Order Placed -> Workshop Seat Reserved (never Delivered By Email)",
+    wsCard.step2Hidden === true &&
+      wsCard.step3Title === "Workshop Seat Reserved" &&
+      wsCard.step3Sub === "See you at the workshop" &&
+      !wsCard.step3Title.includes("Delivered By Email"),
+    JSON.stringify(wsCard)
+  );
+  check(
+    "workshop lede reflects shown venue details",
+    (await text(matched.page, "#thankYouLede")) === EN["thankYou.ledeWorkshopWithDetails"]
+  );
+  const wsStorage = await matched.page.evaluate(
+    (sid) => ({
+      ss: sessionStorage.getItem("yl-thankyou-workshops:" + sid)
+    }),
+    SESSION
+  );
+  check(
+    "sessionStorage preserved workshop IDs snapshot before YLCart.clear()",
+    wsStorage.ss && wsStorage.ss.includes(sampleWorkshop.id),
+    JSON.stringify(wsStorage)
+  );
+
+  // 7b. Reload persistence from sessionStorage
+  await matched.page.reload({ waitUntil: "networkidle0" });
+  await matched.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouWorkshopDetails") &&
+      !document.getElementById("thankYouWorkshopDetails").hidden
+  );
+  check(
+    "reloading thank-you.html still renders workshop venue card from sessionStorage",
+    (await matched.page.$eval("#thankYouWorkshopDetails", (el) => el.textContent)).includes(
+      sampleWorkshop.venue
+    )
+  );
+  await matched.page.close();
+
+  // 7c. Missing cart snapshot fallback shows events.html link and generic workshop lede
+  const fallback = await openPage(browser, base, {
+    workshops: [sampleWorkshop],
+    cartItems: [],
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "workshop", amountTotalCents: 6000 })
+    })
+  });
+  await fallback.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "missing workshop snapshot hides workshop card and shows events.html fallback",
+    (await fallback.page.$eval("#thankYouWorkshopDetails", (el) => el.hidden === true)) &&
+      (await fallback.page.$eval("#thankYouWorkshopFallback", (el) => el.hidden === false)) &&
+      (await fallback.page.$eval("#thankYouWorkshopFallback a", (a) => a.getAttribute("href"))) ===
+        "events.html"
+  );
+  check(
+    "missing workshop snapshot keeps generic workshop lede",
+    (await text(fallback.page, "#thankYouLede")) === EN["thankYou.ledeWorkshop"]
+  );
+  await fallback.page.close();
+
+  // 7d. Mixed physical + workshop order shows workshop card alongside shipping timeline
+  const mixed = await openPage(browser, base, {
+    upcomingEvents: [sampleWorkshop],
+    workshops: [sampleWorkshop],
+    cartItems: [CART_LINE, ticketLine],
+    respond: () => ({ status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 8000 }) })
+  });
+  await mixed.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouWorkshopDetails") &&
+      !document.getElementById("thankYouWorkshopDetails").hidden
+  );
+  check(
+    "mixed physical + workshop order shows workshop venue card alongside 3-step shipping timeline",
+    (await mixed.page.$eval("#thankYouTimelineStep2", (el) => el.hidden === false)) &&
+      (await mixed.page.$eval("#thankYouWorkshopDetails", (el) => el.textContent)).includes(
+        sampleWorkshop.venue
+      )
+  );
+  await mixed.page.close();
+}
+
+async function testMobileViewport(browser, base) {
+  console.log(
+    "\n8. Mobile viewport (390x844 & 375x667) order confirmation layout & touch controls"
+  );
+  const { page } = await openPage(browser, base, {
+    mobile: "iphone",
+    respond: (call) => {
+      if (call.path === "/api/referral") {
+        return {
+          status: 200,
+          body: {
+            configured: true,
+            code: "YALL-MOB5",
+            shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-MOB5",
+            discountCents: 500,
+            minimumCents: 2000
+          }
+        };
+      }
+      return { status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 4200 }) };
+    }
+  });
+  await page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  const overflow = await measureHorizontalOverflow(page);
+  check(
+    "[mobile 390x844] confirmed shipping order has zero horizontal overflow",
+    !overflow.hasOverflow,
+    JSON.stringify(overflow)
+  );
+  const touch = await inspectTouchControls(page, ["#thankYouOrdersLink", "#copyReferralLinkBtn"], {
+    minHeight: 36,
+    minWidth: 44
+  });
+  check(
+    "[mobile 390x844] Your Orders CTA and referral Copy Link button fit viewport with usable touch targets",
+    touch.ok,
+    JSON.stringify(touch.results)
+  );
+  await page.close();
+
+  const se = await openPage(browser, base, {
+    mobile: "se",
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "pickup", amountTotalCents: 3500 })
+    })
+  });
+  await se.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  const seOverflow = await measureHorizontalOverflow(se.page);
+  check(
+    "[mobile 375x667] confirmed pickup order has zero horizontal overflow",
+    !seOverflow.hasOverflow,
+    JSON.stringify(seOverflow)
+  );
+  const seTouch = await inspectTouchControls(se.page, ["#thankYouOrdersLink"], {
+    minHeight: 36,
+    minWidth: 44
+  });
+  check(
+    "[mobile 375x667] Your Orders CTA fits viewport with usable touch target",
+    seTouch.ok,
+    JSON.stringify(seTouch.results)
+  );
+  await se.page.close();
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -722,6 +1026,8 @@ async function testLoyaltyNetGoods(browser, base) {
     await testSpanish(browser, base);
     await testPickupDetails(browser, base);
     await testLoyaltyNetGoods(browser, base);
+    await testWorkshopDetails(browser, base);
+    await testMobileViewport(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

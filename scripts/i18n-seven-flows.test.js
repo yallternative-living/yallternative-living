@@ -313,6 +313,10 @@ function makeFakeElement(id) {
     };
     const win = {
       YL_UTILS: utils,
+      YL_FETCH_JSON: {
+        fetchWithTimeoutJson: (url, opts) =>
+          utils.fetchWithTimeoutJson(url, Object.assign({}, opts, { fetch: fetchImpl }))
+      },
       YL_T: withSpanish ? makeEsTranslator() : undefined
     };
     vm.runInNewContext(giftCardSrc, {

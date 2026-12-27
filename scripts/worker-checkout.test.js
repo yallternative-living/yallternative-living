@@ -1789,6 +1789,30 @@ async function runWorkerCheckoutTests() {
         payment_status: "unpaid",
         status: "open",
         ...SENSITIVE
+      },
+      // Product-page Buy Now order carrying metadata.yl_checkout_source = "buy_now".
+      cs_test_buynow00001: {
+        id: "cs_test_buynow00001",
+        amount_total: 2200,
+        amount_subtotal: 1200,
+        total_details: { amount_discount: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { yl_checkout_source: "buy_now" },
+        ...SENSITIVE
+      },
+      // Session with unexpected yl_checkout_source value coerces to "cart".
+      cs_test_badsrc00001: {
+        id: "cs_test_badsrc00001",
+        amount_total: 2200,
+        amount_subtotal: 1200,
+        total_details: { amount_discount: 0 },
+        currency: "usd",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { yl_checkout_source: "tampered" },
+        ...SENSITIVE
       }
     };
     const calls = [];
@@ -1851,6 +1875,28 @@ async function runWorkerCheckoutTests() {
         "digital",
         "order-summary: no address and no shipping charge is a digital order"
       );
+      const buyNowSummary = await worker.fetch(post({ sessionId: "cs_test_buynow00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(buyNowSummary.status, 200, "order-summary: buy_now session answers 200");
+      eq(
+        (await buyNowSummary.json()).checkoutSource,
+        "buy_now",
+        "order-summary: buy_now session returns checkoutSource buy_now"
+      );
+      const badSrcSummary = await worker.fetch(post({ sessionId: "cs_test_badsrc00001" }), env, {
+        waitUntil: () => {}
+      });
+      eq(
+        badSrcSummary.status,
+        200,
+        "order-summary: unknown yl_checkout_source session answers 200"
+      );
+      eq(
+        (await badSrcSummary.json()).checkoutSource,
+        "cart",
+        "order-summary: unknown yl_checkout_source coerces to cart"
+      );
     }
 
     // Happy path: promo code.
@@ -1870,6 +1916,11 @@ async function runWorkerCheckoutTests() {
       eq(data.paymentStatus, "paid", "order-summary: paymentStatus passed through, not defaulted");
       eq(data.status, "complete", "order-summary: status passed through, not defaulted");
       eq(data.fulfillment, "ship", "order-summary: an order with a shipping address ships");
+      eq(
+        data.checkoutSource,
+        "cart",
+        "order-summary: legacy session without yl_checkout_source defaults to cart"
+      );
       const text = JSON.stringify(data);
       for (const needle of [
         "shopper@example.com",
@@ -3779,6 +3830,280 @@ async function runWorkerCheckoutTests() {
       { min: "3", max: "5" },
       "custom box wrong count carries errorParams.min and errorParams.max"
     );
+  }
+
+  /* ==========================================================================
+     checkoutSource allow-list validation and metadata.yl_checkout_source
+     ========================================================================== */
+  {
+    const hostedBuyNow = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      checkoutSource: "buy_now"
+    });
+    eq(hostedBuyNow.status, 200, "hosted buy_now checkout succeeds");
+    eq(
+      hostedBuyNow.sessionParams.get("metadata[yl_checkout_source]"),
+      "buy_now",
+      "hosted buy_now sets metadata.yl_checkout_source = buy_now"
+    );
+
+    const embeddedBuyNow = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      uiMode: "embedded",
+      checkoutSource: "buy_now"
+    });
+    eq(embeddedBuyNow.status, 200, "embedded buy_now checkout succeeds");
+    eq(
+      embeddedBuyNow.sessionParams.get("metadata[yl_checkout_source]"),
+      "buy_now",
+      "embedded buy_now sets metadata.yl_checkout_source = buy_now"
+    );
+
+    for (const [label, source] of [
+      ["explicit cart", "cart"],
+      ["omitted", undefined],
+      ["uppercase BUY_NOW", "BUY_NOW"],
+      ["tampered string", "admin"],
+      ["empty string", ""],
+      ["non-string", 42]
+    ]) {
+      const body = { items: [{ id: "lavender-soak", qty: 1 }] };
+      if (source !== undefined) body.checkoutSource = source;
+      const res = await executeCheckout(body);
+      eq(res.status, 200, `checkout with ${label} checkoutSource succeeds`);
+      eq(
+        res.sessionParams.get("metadata[yl_checkout_source]"),
+        "cart",
+        `checkout with ${label} checkoutSource stores metadata.yl_checkout_source = cart`
+      );
+    }
+  }
+
+  /* ==========================================================================
+     Fixture-backed adversarial free-salve checkout tests:
+     - All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+     - Conflicting freeGiftOptOut: true with freeGiftId
+     - Non-allowlisted freeGiftId values
+     - Availability overrides setting stock to zero (partial fallback & total sold-out)
+     - Legacy fallback preserved when shop.freeGift.options is absent or empty
+     ========================================================================== */
+  {
+    const fixtureProductsJson = require("./fixtures/catalog/products.json");
+    const cloneFixtureCatalog = (freeGiftOverride) => {
+      const clone = structuredClone(fixtureProductsJson);
+      clone.shop = {
+        ...(clone.shop || {}),
+        freeGift:
+          freeGiftOverride !== undefined
+            ? freeGiftOverride
+            : {
+                threshold: 60,
+                name: "Free Handcrafted Pocket Salve",
+                options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+              }
+      };
+      return clone;
+    };
+
+    const runFixtureCheckout = async (catalog, body, envOverrides = {}) => {
+      let capturedSessionParams = null;
+      const origFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const s = String(url);
+        if (s.includes("/assets/data/products.json")) {
+          return new Response(JSON.stringify(catalog), { status: 200 });
+        }
+        if (s.includes("/assets/data/content.json")) {
+          return new Response(JSON.stringify({ site: {} }), { status: 200 });
+        }
+        if (s.includes("/assets/data/events.json")) {
+          return new Response(JSON.stringify(mockEvents), { status: 200 });
+        }
+        if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+          capturedSessionParams = new URLSearchParams(opts.body);
+          return new Response(
+            JSON.stringify({ id: "cs_test_fixture_gift", url: "https://checkout.stripe.com/test" }),
+            { status: 200 }
+          );
+        }
+        throw new Error("Unexpected fixture checkout fetch: " + s);
+      };
+      try {
+        const req = new Request(`${mockEnv.SITE_ORIGIN}/api/checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: mockEnv.SITE_ORIGIN },
+          body: JSON.stringify(body)
+        });
+        const res = await worker.fetch(
+          req,
+          { ...mockEnv, STRIPE_TAX_ENABLED: "false", ...envOverrides },
+          mockCtx
+        );
+        return { status: res.status, sessionParams: capturedSessionParams };
+      } finally {
+        global.fetch = origFetch;
+      }
+    };
+
+    // 1) All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+    const soldOutCatalog = cloneFixtureCatalog();
+    soldOutCatalog.products.forEach((p) => {
+      if (p.id === "frankincense-salve") p.stock = 0;
+      if (p.id === "sleep-salve") p.inStock = false;
+      if (p.id === "beard-salve") p.comingSoon = true;
+    });
+    const soldOutCheckout = await runFixtureCheckout(soldOutCatalog, {
+      items: [{ id: "bug-spray", qty: 6 }],
+      freeGiftId: "frankincense-salve"
+    });
+    eq(soldOutCheckout.status, 200, "fixture all-options-sold-out checkout returns HTTP 200");
+    eq(
+      soldOutCheckout.sessionParams.get("metadata[free_gift]"),
+      null,
+      "fixture all-options-sold-out omits metadata[free_gift]"
+    );
+    eq(
+      soldOutCheckout.sessionParams.get("metadata[free_gift_id]"),
+      null,
+      "fixture all-options-sold-out omits metadata[free_gift_id]"
+    );
+    eq(
+      soldOutCheckout.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      null,
+      "fixture all-options-sold-out does not push generic $0 free salve line item"
+    );
+
+    // 2) Conflicting freeGiftOptOut: true with freeGiftId -> opt-out wins
+    const activeCatalog = cloneFixtureCatalog();
+    const conflictCheckout = await runFixtureCheckout(activeCatalog, {
+      items: [{ id: "bug-spray", qty: 6 }],
+      freeGiftOptOut: true,
+      free_gift_opt_out: true,
+      freeGiftId: "sleep-salve",
+      free_gift_id: "sleep-salve"
+    });
+    eq(conflictCheckout.status, 200, "conflicting opt-out + freeGiftId checkout returns HTTP 200");
+    eq(
+      conflictCheckout.sessionParams.get("metadata[free_gift]"),
+      "declined",
+      "conflicting opt-out + freeGiftId records metadata[free_gift]='declined'"
+    );
+    eq(
+      conflictCheckout.sessionParams.get("metadata[free_gift_id]"),
+      null,
+      "conflicting opt-out + freeGiftId omits metadata[free_gift_id]"
+    );
+    eq(
+      conflictCheckout.sessionParams.get("line_items[1][price_data][product_data][name]"),
+      null,
+      "conflicting opt-out + freeGiftId attaches no $0 free salve line item"
+    );
+
+    // 3) Non-allowlisted freeGiftId falls back to first valid allowlisted option
+    for (const badId of ["lavender-soak", "not-a-real-product", "tank-top"]) {
+      const badIdCheckout = await runFixtureCheckout(activeCatalog, {
+        items: [{ id: "bug-spray", qty: 6 }],
+        freeGiftId: badId
+      });
+      eq(badIdCheckout.status, 200, `non-allowlisted freeGiftId (${badId}) returns HTTP 200`);
+      eq(
+        badIdCheckout.sessionParams.get("metadata[free_gift]"),
+        "true",
+        `non-allowlisted freeGiftId (${badId}) still attaches allowlisted free gift`
+      );
+      eq(
+        badIdCheckout.sessionParams.get("metadata[free_gift_id]"),
+        "frankincense-salve",
+        `non-allowlisted freeGiftId (${badId}) falls back to first allowlisted salve`
+      );
+      assert(
+        String(
+          badIdCheckout.sessionParams.get("line_items[1][price_data][product_data][name]") || ""
+        ).includes("Frankincense Salve"),
+        `non-allowlisted freeGiftId (${badId}) names fallback salve on $0 line item`
+      );
+    }
+
+    // 4) Availability override setting requested option stock to 0 falls back to next in-stock option;
+    //    setting ALL configured options' stock to 0 suppresses free gift completely.
+    {
+      const metaPartial = {};
+      const linesPartial = [];
+      const partialAvail = new Map([["sleep-salve", 0]]);
+      workerModule.applyFreeGift(
+        { freeGiftId: "sleep-salve" },
+        activeCatalog,
+        7200,
+        metaPartial,
+        linesPartial,
+        partialAvail
+      );
+      eq(
+        metaPartial.free_gift,
+        "true",
+        "availability override zeroing requested option still grants next in-stock salve"
+      );
+      eq(
+        metaPartial.free_gift_id,
+        "frankincense-salve",
+        "availability override zeroing requested option falls back to frankincense-salve"
+      );
+      eq(linesPartial.length, 1, "availability override partial fallback pushes 1 gift line");
+
+      const metaAllZero = {};
+      const linesAllZero = [];
+      const allZeroAvail = new Map([
+        ["frankincense-salve", 0],
+        ["sleep-salve", 0],
+        ["beard-salve", 0]
+      ]);
+      workerModule.applyFreeGift(
+        { freeGiftId: "frankincense-salve" },
+        activeCatalog,
+        7200,
+        metaAllZero,
+        linesAllZero,
+        allZeroAvail
+      );
+      eq(
+        metaAllZero.free_gift,
+        undefined,
+        "availability override zeroing all options omits metadata.free_gift"
+      );
+      eq(
+        metaAllZero.free_gift_id,
+        undefined,
+        "availability override zeroing all options omits metadata.free_gift_id"
+      );
+      eq(
+        linesAllZero.length,
+        0,
+        "availability override zeroing all options pushes zero $0 line items"
+      );
+    }
+
+    // 5) Legacy fallback preserved when shop.freeGift.options is absent or empty
+    for (const [label, optsVal] of [
+      ["absent", undefined],
+      ["empty array", []]
+    ]) {
+      const legacyCfg = { threshold: 60, name: "Free Handcrafted Pocket Salve" };
+      if (optsVal !== undefined) legacyCfg.options = optsVal;
+      const legacyCatalog = cloneFixtureCatalog(legacyCfg);
+      const legacyMeta = {};
+      const legacyLines = [];
+      workerModule.applyFreeGift({}, legacyCatalog, 7200, legacyMeta, legacyLines, null);
+      eq(
+        legacyMeta.free_gift,
+        "true",
+        `fixture legacy fallback (${label}) sets metadata.free_gift='true'`
+      );
+      eq(
+        legacyLines.length === 1 && legacyLines[0].name,
+        "Free Handcrafted Pocket Salve (gift)",
+        `fixture legacy fallback (${label}) preserves generic $0 line item`
+      );
+    }
   }
 
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);

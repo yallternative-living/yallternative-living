@@ -260,16 +260,114 @@ for (const omittedId of ["test-soldout", "test-comingsoon", "yallternative-gift-
   );
 }
 
+/* 1b. Unit tests for renderRelatedProductsHtml exclusion & fallback logic */
+{
+  const synthProducts = [
+    { id: "main-item", name: "Main Item", category: "salves", price: 15, image: "a.jpg" },
+    {
+      id: "ritual-a",
+      name: "Ritual A",
+      category: "salves",
+      price: 12,
+      image: "b.jpg",
+      featured: true
+    },
+    {
+      id: "bundle-b",
+      name: "Bundle B",
+      category: "salves",
+      price: 14,
+      image: "c.jpg",
+      featured: true
+    },
+    { id: "fresh-1", name: "Fresh 1", category: "salves", price: 10, image: "d.jpg" },
+    { id: "fresh-2", name: "Fresh 2", category: "body", price: 12, image: "e.jpg", featured: true },
+    {
+      id: "fresh-3",
+      name: "Fresh 3",
+      category: "soaks",
+      price: 10,
+      image: "f.jpg",
+      featured: true
+    },
+    { id: "fresh-4", name: "Fresh 4", category: "potions", price: 18, image: "g.jpg" },
+    {
+      id: "yallternative-gift-card",
+      name: "Gift Card",
+      category: "gift-cards",
+      price: 25,
+      image: "h.jpg",
+      featured: true
+    }
+  ];
+  const extractIds = (html) =>
+    Array.from(html.matchAll(/class="card related-card" data-id="([^"]+)"/g)).map((m) => m[1]);
+
+  const dedupedBoth = extractIds(
+    build.renderRelatedProductsHtml(
+      synthProducts[0],
+      synthProducts,
+      {},
+      {},
+      {
+        ritualIds: ["ritual-a"],
+        bundleIds: ["bundle-b"]
+      }
+    )
+  );
+  assert(
+    dedupedBoth.length === 4 &&
+      !dedupedBoth.includes("ritual-a") &&
+      !dedupedBoth.includes("bundle-b") &&
+      !dedupedBoth.includes("yallternative-gift-card"),
+    "renderRelatedProductsHtml excludes both ritualIds and bundleIds when >= 4 fresh candidates remain"
+  );
+
+  // When excluding bundleIds leaves fewer than 4 candidates, keep ritualIds excluded
+  // and allow bundleIds back in to fill 4 cards.
+  const tightPool = synthProducts.slice(0, 6); // main-item + ritual-a + bundle-b + fresh-1..3
+  const fallbackIds = extractIds(
+    build.renderRelatedProductsHtml(
+      tightPool[0],
+      tightPool,
+      {},
+      {},
+      {
+        ritualIds: ["ritual-a"],
+        bundleIds: ["bundle-b"]
+      }
+    )
+  );
+  assert(
+    fallbackIds.length === 4 &&
+      !fallbackIds.includes("ritual-a") &&
+      fallbackIds.includes("bundle-b"),
+    "renderRelatedProductsHtml keeps 4 cards by relaxing bundleIds when < 4 candidates remain, while still excluding ritualIds"
+  );
+}
+
 /* 2. Verify generated products/*.html against live catalog rules */
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
 const liveById = Object.fromEntries(catalog.products.map((p) => [p.id, p]));
 let eligibleChecked = 0;
 let omittedChecked = 0;
+let ritualOrderChecked = 0;
 
 for (const p of catalog.products) {
   const htmlPath = path.join(ROOT, "products", p.id + ".html");
   assert(fs.existsSync(htmlPath), `Generated PDP exists for ${p.id}`);
   const html = fs.readFileSync(htmlPath, "utf8");
+  const infoIdx = html.indexOf('class="pdp-info"');
+  const reviewsIdx = html.indexOf('id="pdpReviews"');
+  const bundlesIdx = html.indexOf('id="pdpBundlesSection"');
+  const ritualIdx = html.indexOf('id="pdpRitualSection"');
+  const relatedIdx = html.indexOf('class="pdp-related');
+
+  assert(
+    infoIdx !== -1 && reviewsIdx !== -1 && infoIdx < reviewsIdx,
+    `${p.id}.html places #pdpReviews after .pdp-info`
+  );
+
   const expected = build.getPdpBundleSavings(
     p,
     catalog.bundles,
@@ -288,19 +386,79 @@ for (const p of catalog.products) {
         html.indexOf('class="pdp-bundle-jump"') < html.indexOf('class="pdp-blurb"'),
       `${p.id}.html places jump link below buy box / dispatch and before blurb`
     );
-    assert(
-      html.indexOf('class="pdp-info"') < html.indexOf('id="pdpBundlesSection"'),
-      `${p.id}.html places #pdpBundlesSection below .pdp-info`
-    );
+    assert(infoIdx < bundlesIdx, `${p.id}.html places #pdpBundlesSection below .pdp-info`);
+    assert(reviewsIdx < bundlesIdx, `${p.id}.html places #pdpReviews before #pdpBundlesSection`);
   } else {
     omittedChecked++;
     assert(!html.includes('class="pdp-bundle-jump"'), `${p.id}.html omits .pdp-bundle-jump`);
     assert(!html.includes('id="pdpBundlesSection"'), `${p.id}.html omits #pdpBundlesSection`);
   }
+
+  if (ritualIdx !== -1) {
+    ritualOrderChecked++;
+    assert(reviewsIdx < ritualIdx, `${p.id}.html places #pdpReviews before #pdpRitualSection`);
+    if (bundlesIdx !== -1) {
+      assert(
+        bundlesIdx < ritualIdx,
+        `${p.id}.html places #pdpBundlesSection before #pdpRitualSection`
+      );
+    }
+    if (relatedIdx !== -1) {
+      const ritualSlice = html.slice(ritualIdx, html.indexOf("</section>", ritualIdx));
+      const relatedSlice = html.slice(relatedIdx, html.indexOf("</section>", relatedIdx));
+      const ritualIds = Array.from(
+        ritualSlice.matchAll(/class="pdp-ritual-item[^"]*"\s+data-product-id="([^"]+)"/g)
+      )
+        .map((m) => m[1])
+        .filter((id) => id !== p.id);
+      const relatedIds = Array.from(
+        relatedSlice.matchAll(/class="card related-card"\s+data-id="([^"]+)"/g)
+      ).map((m) => m[1]);
+      const overlap = relatedIds.filter((id) => ritualIds.includes(id));
+      assert(
+        ritualIds.length > 0 && relatedIds.length === 4 && overlap.length === 0,
+        `${p.id}.html .pdp-related (4 cards) does not duplicate #pdpRitualSection items (${overlap.join(", ")})`
+      );
+    }
+  }
 }
 
-assert(eligibleChecked >= 10, `Checked ${eligibleChecked} eligible generated PDPs`);
-assert(omittedChecked >= 5, `Checked ${omittedChecked} omitted generated PDPs`);
+assert(
+  catalog.products.length > 0 && eligibleChecked + omittedChecked === catalog.products.length,
+  `Checked all ${catalog.products.length} live generated PDPs (${eligibleChecked} eligible, ${omittedChecked} omitted, ${ritualOrderChecked} with ritual sections)`
+);
+
+/* 2b. Verify subject floors against frozen fixture catalog */
+{
+  const fixtureCatalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureById = Object.fromEntries(fixtureCatalog.products.map((p) => [p.id, p]));
+  let fixtureEligible = 0;
+  let fixtureOmitted = 0;
+  let fixtureRitual = 0;
+  for (const p of fixtureCatalog.products) {
+    const expected = build.getPdpBundleSavings(
+      p,
+      fixtureCatalog.bundles,
+      fixtureById,
+      fixtureCatalog.shop,
+      fixtureCatalog.products,
+      {}
+    );
+    if (expected.bundles.length > 0 || Boolean(expected.customBox)) {
+      fixtureEligible++;
+    } else {
+      fixtureOmitted++;
+    }
+    if (Array.isArray(p.pairsWith) && p.pairsWith.some((id) => Boolean(fixtureById[id]))) {
+      fixtureRitual++;
+    }
+  }
+  assert(fixtureEligible >= 10, `Fixture catalog has ${fixtureEligible} eligible PDPs`);
+  assert(fixtureOmitted >= 5, `Fixture catalog has ${fixtureOmitted} omitted PDPs`);
+  assert(fixtureRitual >= 8, `Fixture catalog has ${fixtureRitual} PDPs with ritual pairings`);
+}
 
 /* 3. Verify main.js hash regex and pdp.css rules */
 const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");

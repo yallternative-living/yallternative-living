@@ -18,24 +18,13 @@
           try {
             return require("./storefront-utils.js");
           } catch {
-            return null;
+            return {};
           }
         })()
-      : null);
+      : {});
 
-  function money(n) {
-    if (utils && typeof utils.money === "function") return utils.money(n);
-    var c = Math.round((+n || 0) * 100);
-    return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
-  }
-
-  function safeLinkUrl(url) {
-    if (utils && typeof utils.safeLinkUrl === "function") return utils.safeLinkUrl(url);
-    // eslint-disable-next-line no-control-regex
-    var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
-    var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
-    return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
-  }
+  var money = utils.money;
+  var safeLinkUrl = utils.safeLinkUrl;
 
   function workshopSpotsGiven(v) {
     return typeof v === "number" || (typeof v === "string" && v.trim() !== "");

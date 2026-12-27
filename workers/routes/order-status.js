@@ -29,12 +29,15 @@ import { ensureSchema } from "../state/migrations.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import {
   findOrderForChangeRequest,
+  getAllowedChangeActions,
+  hasSentGiftCardDelivery,
   listChangeRequestsForOrders
 } from "../state/change-requests.js";
-import { REORDERABLE_KINDS } from "../state/orders.js";
+import { isLineReorderable } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
+import { giftReceiptLink } from "./gift-receipt.js";
 import { retentionConfig } from "./retention-emails.js";
 
 export const ORDER_STATUS_RATE_LIMIT = { limit: 5, period: 60 };
@@ -57,7 +60,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     }));
   }
   const used = new Set();
@@ -84,7 +89,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     };
   });
 }
@@ -168,13 +175,20 @@ export async function handleOrderStatus(request, env, origin) {
   let claimTokenExpiresAt = null;
   let claims = [];
   let changeRequests = [];
+  let allowedChangeActions = [];
   let changeRequestEligible = false;
   let items = order.items;
+  let isGiftOrder = Boolean(order.isGiftOrder);
+  let hidePrices = Boolean(order.hidePrices);
+  let giftReceiptToken = null;
+  let giftReceiptUrl = null;
 
   if (emailHash && env && env.STATE_DB && config.signingSecret) {
     await ensureSchema(env.STATE_DB);
     const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
     if (d1Order) {
+      if (d1Order.isGiftOrder) isGiftOrder = true;
+      if (d1Order.hidePrices) hidePrices = true;
       const claimSession = await signToken(config.signingSecret, {
         subject: await sealSubject(config.signingSecret, emailHash),
         purpose: ORDER_CLAIM_TOKEN_PURPOSE,
@@ -183,10 +197,14 @@ export async function handleOrderStatus(request, env, origin) {
       });
       claimToken = claimSession.token;
       claimTokenExpiresAt = claimSession.expiresAt;
-      [claims, changeRequests] = await Promise.all([
+      const effectiveDelivery = order.delivery || d1Order.delivery || null;
+      const [foundClaims, foundChangeRequests, hasSentGiftCard] = await Promise.all([
         listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
-        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId])
+        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+        hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
       ]);
+      claims = foundClaims;
+      changeRequests = foundChangeRequests;
       items = mergeOrderItems(order.items, d1Order.items);
       const hasTracking = Boolean(
         d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
@@ -195,12 +213,32 @@ export async function handleOrderStatus(request, env, origin) {
         order.fulfilment &&
           /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
       );
-      changeRequestEligible =
-        d1Order.status === "processing" &&
-        !hasTracking &&
-        !isShipped &&
-        !order.refund &&
-        order.disputed !== true;
+      allowedChangeActions = getAllowedChangeActions(
+        { ...d1Order, delivery: effectiveDelivery },
+        {
+          hasTracking,
+          isShipped,
+          refund: order.refund,
+          disputed: order.disputed === true,
+          changeRequests,
+          hasSentGiftCard
+        }
+      );
+      changeRequestEligible = allowedChangeActions.length > 0;
+    }
+  }
+
+  if ((isGiftOrder || hidePrices) && config.signingSecret) {
+    try {
+      const giftLink = await giftReceiptLink(
+        config.signingSecret,
+        order.sessionId,
+        config.siteOrigin
+      );
+      giftReceiptToken = giftLink.token;
+      giftReceiptUrl = giftLink.url;
+    } catch {
+      // Non-fatal if session id cannot be signed.
     }
   }
 
@@ -225,18 +263,24 @@ export async function handleOrderStatus(request, env, origin) {
         trackingUrl: order.fulfilment.trackingUrl,
         shippedAt: order.fulfilment.shippedAt
       },
-      // "ship" | "pickup" | "digital", the market for a pick-up, and
-      // "full" | "partial" | "" for a refund: the page's words for an order
-      // depend on all three (see orderStatusPlainWords in main.js).
+      // "ship" | "pickup" | "digital" | "workshop", the market for a pick-up,
+      // and "full" | "partial" | "" for a refund: the page's words for an order
+      // depend on all three (see orderStatusPlainWords in order-status.js).
       delivery: order.delivery,
       pickupMarket: order.pickupMarket,
+      workshopIds: Array.isArray(order.workshopIds) ? order.workshopIds : [],
       refund: order.refund,
       // true while the card issuer has a dispute open on the charge
       disputed: order.disputed === true,
+      isGiftOrder,
+      hidePrices,
+      giftReceiptToken,
+      giftReceiptUrl,
       claimToken,
       claimTokenExpiresAt,
       claims,
       changeRequests,
+      allowedChangeActions,
       changeRequestEligible
     },
     200,

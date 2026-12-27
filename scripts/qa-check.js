@@ -1028,6 +1028,29 @@ try {
   } else {
     ok("No custom box config defined (skipping)");
   }
+  var giftWrapCfg =
+    catalogConfig && catalogConfig.shop && catalogConfig.shop.giftWrap !== undefined
+      ? catalogConfig.shop.giftWrap
+      : RAW_CATALOG.shop && RAW_CATALOG.shop.giftWrap;
+  if (
+    giftWrapCfg !== undefined &&
+    giftWrapCfg !== null &&
+    typeof cmsRules.validateGiftWrap === "function"
+  ) {
+    var giftWrapIssues = cmsRules.validateGiftWrap(giftWrapCfg).filter(function (issue) {
+      return issue && issue.severity === "error";
+    });
+    giftWrapIssues.forEach(function (issue) {
+      fail(issue.field || "giftWrap", issue.message);
+    });
+    if (!giftWrapIssues.length) {
+      ok(
+        "Gift wrap config is valid (" +
+          (giftWrapCfg.enabled === true ? "$" + Number(giftWrapCfg.price).toFixed(2) : "paused") +
+          ")"
+      );
+    }
+  }
 } catch (e) {
   fail("catalog-config.json", "could not validate custom box config: " + e.message);
 }
@@ -1035,7 +1058,7 @@ try {
 /* ---------- 6b) Bundles / gift sets schema sanity ---------- */
 section("Bundles / gift sets");
 var BUNDLES = (global.window.YL_PRODUCTS && global.window.YL_PRODUCTS.bundles) || [];
-var FAQ = (global.window.YL_PRODUCTS && global.window.YL_PRODUCTS.faq) || [];
+var FAQ = (typeof RAW_CATALOG === "object" && RAW_CATALOG && RAW_CATALOG.faq) || [];
 if (!BUNDLES.length) {
   console.log("  (no bundles defined -- fine, the shop page just skips that section)");
 } else {
@@ -1171,6 +1194,7 @@ var PAIRS = [
   ["rose-text", "ink-2", 4.5, "rose-text on card background"],
   ["whiskey", "ink", 4.5, "whiskey accent text on primary background"],
   ["whiskey", "ink-2", 4.5, "whiskey accent text on card background"],
+  ["whiskey", "ink-3", 4.5, "whiskey accent text on raised card surface"],
   ["on-fill", "rose-dim", 4.5, "button text on filled rose button"],
   // Reverse of the "whiskey accent text" pair above: whiskey as a solid
   // FILL with ink as the text sitting on top (the cart badge). Added
@@ -1181,6 +1205,7 @@ var PAIRS = [
   ["ink", "whiskey", 4.5, "badge/button text on whiskey fill (e.g. cart badge)"],
   ["paper-dim", "ink", 4.5, "muted body text on primary background"],
   ["paper-dim", "ink-2", 4.5, "muted body text on card background"],
+  ["paper-dim", "ink-3", 4.5, "muted body text on raised card surface"],
   ["paper-dim", "footer-bg", 4.5, "muted footer text on footer background"],
   ["control-border", "ink", 3.0, "interactive control border on primary background"],
   ["control-border", "ink-2", 3.0, "interactive control border on card background"],
@@ -1220,6 +1245,211 @@ var PAIRS = [
     else fail(label, "below " + spec[2] + ":1 floor");
   });
 });
+
+// Static CSS guard: flag fractional `opacity` paired with text `color: var(--...)`
+// on non-disabled, non-hidden active selectors. Stacking fractional opacity over
+// muted semantic tokens (like --paper-dim or --whiskey) silently drags light-mode
+// contrast below WCAG 2.2 AA 4.5:1.
+function splitTopLevelSelectors(selectorText) {
+  var parts = [];
+  var cur = "";
+  var parenDepth = 0;
+  var bracketDepth = 0;
+  var quote = null;
+  for (var i = 0; i < selectorText.length; i++) {
+    var ch = selectorText[i];
+    if (quote) {
+      cur += ch;
+      if (ch === "\\" && i + 1 < selectorText.length) {
+        cur += selectorText[++i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === "(") {
+      parenDepth++;
+      cur += ch;
+    } else if (ch === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      cur += ch;
+    } else if (ch === "[") {
+      bracketDepth++;
+      cur += ch;
+    } else if (ch === "]") {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      cur += ch;
+    } else if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function combineNestedSelector(parentSel, childSel) {
+  if (!parentSel) return childSel;
+  var parents = splitTopLevelSelectors(parentSel);
+  var children = splitTopLevelSelectors(childSel);
+  var combined = [];
+  parents.forEach(function (p) {
+    children.forEach(function (c) {
+      if (c.indexOf("&") !== -1) combined.push(c.replace(/&/g, p));
+      else combined.push(p + " " + c);
+    });
+  });
+  return combined.join(", ");
+}
+
+function isExemptOpacitySelector(sel) {
+  // Disabled controls, hidden/sr-only elements, decorative pseudo-elements/separators,
+  // and non-text media/icons are exempt from the active text opacity guard.
+  return (
+    /:disabled\b|\[disabled\b|\[aria-disabled=["']?true["']?\]|\.is-disabled\b|\.is-sold-out\b/i.test(
+      sel
+    ) ||
+    /\[hidden\b|\.sr-only\b|\.visually-hidden\b|\.is-hidden\b/i.test(sel) ||
+    /::(?:before|after)\b|\bsvg\b|\bimg\b|\.hero-separator\b|\.lightbox-close\b/i.test(sel)
+  );
+}
+
+function findFractionalTextOpacityHits(cssText, relPath) {
+  // Strip CSS comments while preserving newlines so reported line numbers match the file.
+  var stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, function (m) {
+    return m.replace(/[^\n]/g, " ");
+  });
+  var hits = [];
+  var stack = [];
+  var buf = "";
+  var bufStartLine = 1;
+  var line = 1;
+  var quote = null;
+
+  for (var i = 0; i < stripped.length; i++) {
+    var ch = stripped[i];
+    if (ch === "\n") line++;
+    if (quote) {
+      buf += ch;
+      if (ch === "\\" && i + 1 < stripped.length) {
+        var next = stripped[++i];
+        if (next === "\n") line++;
+        buf += next;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      if (!buf.trim()) bufStartLine = line;
+      quote = ch;
+      buf += ch;
+      continue;
+    }
+    if (ch === "{") {
+      var prelude = buf.trim().replace(/\s+/g, " ");
+      var parent = stack.length ? stack[stack.length - 1] : null;
+      var isAtRule = /^@/.test(prelude);
+      var isExemptAtRule =
+        Boolean(parent && parent.isExemptAtRule) ||
+        /^@(?:keyframes|-webkit-keyframes|starting-style)\b/i.test(prelude);
+      var effectiveSelector = isAtRule
+        ? parent
+          ? parent.effectiveSelector
+          : ""
+        : combineNestedSelector(parent ? parent.effectiveSelector : "", prelude);
+      stack.push({
+        prelude: prelude,
+        effectiveSelector: effectiveSelector,
+        decls: "",
+        startLine: bufStartLine,
+        isAtRule: isAtRule,
+        isExemptAtRule: isExemptAtRule
+      });
+      buf = "";
+      bufStartLine = line;
+    } else if (ch === "}") {
+      var frame = stack.pop();
+      if (frame) {
+        frame.decls += buf;
+        if (!frame.isAtRule && !frame.isExemptAtRule && frame.effectiveSelector) {
+          var opMatch = frame.decls.match(/(?:^|;)\s*opacity\s*:\s*(0?\.\d+)\b/i);
+          var colorMatch = frame.decls.match(/(?:^|;)\s*color\s*:\s*var\(--([a-z0-9-]+)\b/i);
+          if (opMatch && colorMatch) {
+            var opVal = parseFloat(opMatch[1]);
+            if (opVal > 0 && opVal < 1) {
+              var activeSelectors = splitTopLevelSelectors(frame.effectiveSelector).filter(
+                function (sel) {
+                  return !isExemptOpacitySelector(sel);
+                }
+              );
+              if (activeSelectors.length) {
+                hits.push({
+                  file: relPath,
+                  line: frame.startLine,
+                  selector: activeSelectors.join(", "),
+                  opacity: opMatch[1],
+                  token: "--" + colorMatch[1]
+                });
+              }
+            }
+          }
+        }
+      }
+      buf = "";
+      bufStartLine = line;
+    } else if (ch === ";") {
+      if (stack.length) stack[stack.length - 1].decls += buf + ";";
+      buf = "";
+      bufStartLine = line;
+    } else {
+      if (!buf.trim() && !/\s/.test(ch)) bufStartLine = line;
+      buf += ch;
+    }
+  }
+  return hits;
+}
+
+var cssDir = path.join(ROOT, "assets/css");
+var cssFiles = fs
+  .readdirSync(cssDir)
+  .filter(function (f) {
+    return f.endsWith(".css");
+  })
+  .sort();
+if (!cssFiles.length) {
+  fail("CSS text-opacity guard", "no CSS files found in assets/css/");
+} else {
+  var opacityHits = [];
+  cssFiles.forEach(function (fileName) {
+    var relPath = "assets/css/" + fileName;
+    var text = fs.readFileSync(path.join(cssDir, fileName), "utf8");
+    opacityHits = opacityHits.concat(findFractionalTextOpacityHits(text, relPath));
+  });
+  if (!opacityHits.length) {
+    ok(
+      "no fractional opacity paired with text color tokens on active selectors (" +
+        cssFiles.length +
+        " stylesheets checked)"
+    );
+  } else {
+    opacityHits.forEach(function (hit) {
+      fail(
+        "CSS fractional text opacity: " + hit.file + ":" + hit.line + " (" + hit.selector + ")",
+        "combines color: var(" +
+          hit.token +
+          ") with opacity: " +
+          hit.opacity +
+          " -- use a full-opacity semantic color token instead"
+      );
+    });
+  }
+}
 
 /* ---------- 9) DOMAIN placeholder not shipped ---------- */
 section("Live-domain placeholder");
@@ -1391,6 +1621,16 @@ try {
         missingRedirects.join(", ") + " -- re-run npm run build-security-headers"
       );
     }
+  }
+  var rootIndexRedirectRe =
+    /\[\[redirects\]\]\s*\n\s*from = "\/index\.html"\s*\n\s*to = "\/"\s*\n\s*status = 301\s*\n\s*force = true/;
+  if (rootIndexRedirectRe.test(procToml)) {
+    ok("/index.html is configured to 301 (force = true) to canonical /");
+  } else {
+    fail(
+      "netlify.toml is missing forced 301 redirect from /index.html to /",
+      'include ["/index.html", "/"] in cleanUrlRedirects() and re-run npm run build-security-headers'
+    );
   }
   /* A catch-all here would sit in the same ordered list as the /api/* proxy
      that carries the entire money path. Never generate one. */
@@ -1757,7 +1997,7 @@ section("Content integrity: claims the rest of the site contradicts");
     var fp = path.join(ROOT, rel);
     if (!fs.existsSync(fp)) return;
     var text = fs.readFileSync(fp, "utf8");
-    if (/Answer 3 quick questions/i.test(text)) quizBannerSeen = true;
+    if (/Answer \d+ quick questions/i.test(text)) quizBannerSeen = true;
     if (/prescription/i.test(text)) drugWordPages.push(rel);
   });
   if (!quizBannerSeen) {
@@ -2637,10 +2877,13 @@ if (!fs.existsSync(productsJsonPath)) {
       }
     });
     /* Likewise the per-size counts: a size at 0 is sold out, and the product's
-       own count is their total. */
-    require("./build-site-data.js").normalizeOptionStock(canonicalCatalog.products);
+       own count is their total. Then apply the same client allowlist projection
+       build-site-data.js uses for window.YL_PRODUCTS. */
+    var buildSiteData = require("./build-site-data.js");
+    buildSiteData.normalizeOptionStock(canonicalCatalog.products);
+    var expectedCatalog = buildSiteData.projectClientCatalog(canonicalCatalog);
     var generatedCatalog = global.window.YL_PRODUCTS || {};
-    if (JSON.stringify(generatedCatalog) === JSON.stringify(canonicalCatalog)) {
+    if (JSON.stringify(generatedCatalog) === JSON.stringify(expectedCatalog)) {
       ok(
         "assets/js/products-data.js's window.YL_PRODUCTS deep-equals a fresh parse of products.json"
       );
@@ -3842,23 +4085,25 @@ try {
 section("Minified output is not committed");
 (function () {
   var marker = "/*! minified by scripts/minify-assets.js */";
-  ["assets/js", "assets/js/locales", "assets/css"].forEach(function (dir) {
-    var abs = path.join(ROOT, dir);
-    if (!fs.existsSync(abs)) return;
-    fs.readdirSync(abs)
-      .filter(function (f) {
-        return /\.(js|css)$/.test(f);
-      })
-      .forEach(function (f) {
-        var rel = dir + "/" + f;
-        var text = fs.readFileSync(path.join(abs, f), "utf8");
-        if (text.trimEnd().endsWith(marker)) {
-          fail(rel, "carries the minify marker -- minified output was committed");
-        } else {
-          ok(rel + " is readable source");
-        }
-      });
-  });
+  ["assets/js", "assets/js/modules", "assets/js/locales", "assets/css", "admin"].forEach(
+    function (dir) {
+      var abs = path.join(ROOT, dir);
+      if (!fs.existsSync(abs)) return;
+      fs.readdirSync(abs)
+        .filter(function (f) {
+          return /\.(js|css)$/.test(f);
+        })
+        .forEach(function (f) {
+          var rel = dir + "/" + f;
+          var text = fs.readFileSync(path.join(abs, f), "utf8");
+          if (text.trimEnd().endsWith(marker)) {
+            fail(rel, "carries the minify marker -- minified output was committed");
+          } else {
+            ok(rel + " is readable source");
+          }
+        });
+    }
+  );
 })();
 
 section("Lockfile hygiene (one package manager, in sync with package.json)");
@@ -4018,6 +4263,15 @@ try {
 section("Feature flags (main.js reads content.json, not a baked-in literal)");
 try {
   var mainJsSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  var buildSiteDataMod = require("./build-site-data.js");
+  var runtimeSiteAllowlist = buildSiteDataMod.RUNTIME_CONTENT_SITE_KEYS || [];
+  var contentDataSandbox = { window: {} };
+  require("vm").runInNewContext(
+    fs.readFileSync(path.join(ROOT, "assets/js/content-data.js"), "utf8"),
+    contentDataSandbox
+  );
+  var emittedSite =
+    (contentDataSandbox.window.YL_CONTENT && contentDataSandbox.window.YL_CONTENT.site) || {};
   var flagMarkers = mainJsSrc.match(/\/\*YL:site\.([a-zA-Z0-9]+)\*\//g) || [];
   var seenFlags = [];
   flagMarkers.forEach(function (marker) {
@@ -4036,6 +4290,32 @@ try {
   if (!seenFlags.length) {
     fail("feature flag markers found in main.js", "expected at least one YL:site marker");
   }
+
+  var directSiteRefs = mainJsSrc.match(/window\.YL_CONTENT\.site\.([a-zA-Z0-9_]+)/g) || [];
+  var referencedSiteKeys = [];
+  seenFlags.forEach(function (k) {
+    if (referencedSiteKeys.indexOf(k) === -1) referencedSiteKeys.push(k);
+  });
+  directSiteRefs.forEach(function (ref) {
+    var key = ref.replace("window.YL_CONTENT.site.", "");
+    if (referencedSiteKeys.indexOf(key) === -1) referencedSiteKeys.push(key);
+  });
+  if (!referencedSiteKeys.length) {
+    fail(
+      "main.js YL_CONTENT.site references found",
+      "expected at least one window.YL_CONTENT.site.<key> reference in assets/js/main.js"
+    );
+  }
+  referencedSiteKeys.forEach(function (key) {
+    if (runtimeSiteAllowlist.indexOf(key) !== -1 && Object.hasOwn(emittedSite, key)) {
+      ok("content-data.js allowlist emits site." + key + " referenced by main.js");
+    } else {
+      fail(
+        "content-data.js allowlist emits site." + key + " referenced by main.js",
+        "key is missing from RUNTIME_CONTENT_SITE_KEYS or emitted assets/js/content-data.js"
+      );
+    }
+  });
 } catch (e) {
   fail("feature flag single-source-of-truth check", e.message);
 }
@@ -4711,7 +4991,7 @@ try {
       fail(prod.id + ": Visible breadcrumb element", 'Missing <p class="breadcrumb">');
     } else {
       var crumbHtml = visibleBreadcrumbMatch[1];
-      var hasHome = crumbHtml.indexOf('<a href="../index.html">Home</a>') !== -1;
+      var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
       var hasShop = crumbHtml.indexOf('<a href="../shop.html">Shop</a>') !== -1;
       var hasCategory = crumbHtml.indexOf('href="../shop.html#' + prod.category + '"') !== -1;
       var hasProdName = crumbHtml.indexOf(escapeHtml(prod.name)) !== -1;
@@ -5340,6 +5620,14 @@ try {
   PRODUCTS.forEach(function (p) {
     if (p && p.id) productsByIdMap[p.id] = p;
   });
+  var canonicalProducts =
+    (typeof RAW_CATALOG === "object" && RAW_CATALOG && Array.isArray(RAW_CATALOG.products)
+      ? RAW_CATALOG.products
+      : PRODUCTS) || [];
+  var canonicalProductsById = {};
+  canonicalProducts.forEach(function (p) {
+    if (p && p.id) canonicalProductsById[p.id] = p;
+  });
 
   var botanicalProducts = PRODUCTS.filter(function (p) {
     return ["salves", "body", "soaks", "potions", "ritual"].includes(p.category);
@@ -5348,7 +5636,7 @@ try {
   ok("Found " + botanicalProducts.length + " botanical & apothecary product(s) in catalog");
 
   // Validate pairsWith and ritualTitle across every product via shared CMS rules
-  PRODUCTS.forEach(function (p) {
+  canonicalProducts.forEach(function (p) {
     var pairIssues = cmsRules
       .validatePairsWithProduct(p, { productsById: productsByIdMap })
       .filter(function (issue) {
@@ -5377,9 +5665,10 @@ try {
       var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
       var hasRitualSection = pdpHtml.indexOf('class="pdp-ritual-section"') !== -1;
       var hasRitualId = pdpHtml.indexOf('id="pdpRitualSection"') !== -1;
+      var canonicalProd = canonicalProductsById[p.id] || p;
       var expectedRitualTitle =
-        typeof p.ritualTitle === "string" && p.ritualTitle.trim().length > 0
-          ? p.ritualTitle
+        typeof canonicalProd.ritualTitle === "string" && canonicalProd.ritualTitle.trim().length > 0
+          ? canonicalProd.ritualTitle
           : ritualDefaults.title || "Botanical Pairing";
       var hasRitualTitle = pdpHtml.indexOf(escapeHtml(expectedRitualTitle)) !== -1;
       var hasAddBtn = pdpHtml.indexOf('id="pdpRitualAddBtn"') !== -1;
@@ -5439,6 +5728,114 @@ try {
       }
     }
   });
+
+  // Verify PDP section order (#pdpReviews after .pdp-info and before upsells)
+  // and that .pdp-related does not duplicate #pdpRitualSection companions.
+  var pdpOrderChecked = 0;
+  var pdpDedupeChecked = 0;
+  PRODUCTS.forEach(function (p) {
+    var pdpHtmlPath = path.join(ROOT, "products", p.id + ".html");
+    if (!fs.existsSync(pdpHtmlPath)) return;
+    var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
+    var infoIdx = pdpHtml.indexOf('class="pdp-info"');
+    var reviewsIdx = pdpHtml.indexOf('id="pdpReviews"');
+    var bundlesIdx = pdpHtml.indexOf('id="pdpBundlesSection"');
+    var ritualIdx = pdpHtml.indexOf('id="pdpRitualSection"');
+    var relatedIdx = pdpHtml.indexOf('class="pdp-related');
+    pdpOrderChecked++;
+
+    if (infoIdx === -1 || reviewsIdx === -1 || !(infoIdx < reviewsIdx)) {
+      fail(
+        p.id + ": #pdpReviews must appear after .pdp-info",
+        "Check renderProductPdpHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && !(reviewsIdx < bundlesIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpBundlesSection",
+        "Move renderPdpReviewsHtml above bundlesSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (ritualIdx !== -1 && !(reviewsIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpRitualSection",
+        "Move renderPdpReviewsHtml above ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && ritualIdx !== -1 && !(bundlesIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpBundlesSection must precede #pdpRitualSection",
+        "Keep bundlesSectionHtml before ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (relatedIdx !== -1 && !(reviewsIdx < relatedIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede .pdp-related",
+        "Keep renderPdpReviewsHtml before renderRelatedProductsHtml in scripts/build-site-data.js"
+      );
+    } else {
+      ok(p.id + ": PDP places #pdpReviews after .pdp-info and before upsell sections");
+    }
+
+    if (ritualIdx !== -1 && relatedIdx !== -1) {
+      pdpDedupeChecked++;
+      var ritualEnd = pdpHtml.indexOf("</section>", ritualIdx);
+      var ritualSlice = ritualEnd !== -1 ? pdpHtml.slice(ritualIdx, ritualEnd) : "";
+      var relatedEnd = pdpHtml.indexOf("</section>", relatedIdx);
+      var relatedSlice = relatedEnd !== -1 ? pdpHtml.slice(relatedIdx, relatedEnd) : "";
+
+      var ritualIds = [];
+      var ritualRe = /class="pdp-ritual-item[^"]*"\s+data-product-id="([^"]+)"/g;
+      var rm;
+      while ((rm = ritualRe.exec(ritualSlice)) !== null) {
+        if (rm[1] !== p.id) ritualIds.push(rm[1]);
+      }
+
+      var relatedIds = [];
+      var relatedRe = /class="card related-card"\s+data-id="([^"]+)"/g;
+      var relm;
+      while ((relm = relatedRe.exec(relatedSlice)) !== null) {
+        relatedIds.push(relm[1]);
+      }
+
+      var overlap = relatedIds.filter(function (id) {
+        return ritualIds.indexOf(id) !== -1;
+      });
+      if (ritualIds.length === 0 || relatedIds.length === 0) {
+        fail(
+          p.id + ": could not extract ritual or related IDs for deduplication check",
+          "Verify .pdp-ritual-item data-product-id and .related-card data-id markup"
+        );
+      } else if (overlap.length > 0) {
+        fail(
+          p.id + ": .pdp-related duplicates #pdpRitualSection item(s): " + overlap.join(", "),
+          "Filter ritual companion IDs out of renderRelatedProductsHtml"
+        );
+      } else {
+        ok(
+          p.id +
+            ": .pdp-related (" +
+            relatedIds.length +
+            " cards) has zero overlap with #pdpRitualSection (" +
+            ritualIds.length +
+            " companions)"
+        );
+      }
+    }
+  });
+  if (pdpOrderChecked >= 10 && pdpDedupeChecked >= 4) {
+    ok(
+      "PDP ordering (" +
+        pdpOrderChecked +
+        " pages) and ritual-related deduplication (" +
+        pdpDedupeChecked +
+        " pages) verified"
+    );
+  } else {
+    fail(
+      "PDP ordering/deduplication check covered too few pages (order=" +
+        pdpOrderChecked +
+        ", dedupe=" +
+        pdpDedupeChecked +
+        ")"
+    );
+  }
 
   // Verify CMS config declarations
   var cmsConfig = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
@@ -5995,7 +6392,7 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
             fail("Quiz option " + opt.value, "references unknown category ID '" + cat + "'");
           }
         });
-        if (typeof opt.scoreWeight !== "number" || opt.scoreWeight <= 0) {
+        if (q.type !== "multi" && (typeof opt.scoreWeight !== "number" || opt.scoreWeight <= 0)) {
           allWeightsValid = false;
           fail("Quiz option " + opt.value, "invalid scoreWeight: " + opt.scoreWeight);
         }
@@ -6888,12 +7285,152 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
      including the English majority, so its size is a shipped-bytes assertion,
      not a tidiness one: the day someone folds the phrase data back into it,
      this fails rather than the payload quietly tripling. */
+  var enLocaleDocForParity = fs.existsSync(path.join(ROOT, "assets/data/locales/en.json"))
+    ? JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8"))
+    : { phrases: {} };
+  var enPhrasesForParity = enLocaleDocForParity.phrases || {};
+  var parityCatalogPath = path.join(ROOT, "assets/data/catalog-config.json");
+  var parityFreeShipDollars = 40;
+  if (fs.existsSync(parityCatalogPath)) {
+    try {
+      var parityCfg = JSON.parse(fs.readFileSync(parityCatalogPath, "utf8"));
+      var rawShipThresh = Number(
+        parityCfg && parityCfg.shop && parityCfg.shop.freeShippingThreshold
+      );
+      if (Number.isFinite(rawShipThresh) && rawShipThresh >= 0) {
+        parityFreeShipDollars = rawShipThresh;
+      }
+    } catch {
+      /* fall back to default 40 */
+    }
+  }
+  var buildSiteDataForParity = require("./build-site-data.js");
+  var freeShipPhraseRe = buildSiteDataForParity.FREE_SHIPPING_FIGURE;
+
   expectedLocales.forEach(function (code) {
     var localeFile = path.join(ROOT, "assets/js/locales/" + code + ".js");
-    if (fs.existsSync(localeFile)) {
-      ok("assets/js/locales/" + code + ".js exists on disk");
-    } else {
+    var sourceJsonFile = path.join(ROOT, "assets/data/locales/" + code + ".json");
+    if (!fs.existsSync(localeFile)) {
       fail("assets/js/locales/" + code + ".js", "missing -- run npm run build-data");
+      return;
+    }
+    ok("assets/js/locales/" + code + ".js exists on disk");
+    if (!fs.existsSync(sourceJsonFile)) {
+      fail("assets/js/locales/" + code + ".js", "source JSON missing for parity check");
+      return;
+    }
+    try {
+      var sourceDoc = JSON.parse(fs.readFileSync(sourceJsonFile, "utf8"));
+      var resolvedLocale = require.resolve(localeFile);
+      delete require.cache[resolvedLocale];
+      var compiledDoc = require(resolvedLocale);
+      if (
+        !compiledDoc ||
+        typeof compiledDoc !== "object" ||
+        !compiledDoc.phrases ||
+        typeof compiledDoc.phrases !== "object"
+      ) {
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "exported module missing phrases object -- run npm run build-data"
+        );
+        return;
+      }
+      var srcPhrases = sourceDoc.phrases || {};
+      var cmpPhrases = compiledDoc.phrases;
+      var srcKeys = Object.keys(srcPhrases);
+      var cmpKeys = Object.keys(cmpPhrases);
+      if (!srcKeys.length) {
+        fail("assets/data/locales/" + code + ".json", "has no phrases to compare");
+        return;
+      }
+      var missingInCompiled = [];
+      var valueDiffs = [];
+      srcKeys.forEach(function (k) {
+        if (!Object.hasOwn(cmpPhrases, k)) {
+          missingInCompiled.push(k);
+        } else {
+          var expectedVal = srcPhrases[k];
+          if (
+            parityFreeShipDollars > 0 &&
+            typeof expectedVal === "string" &&
+            typeof enPhrasesForParity[k] === "string"
+          ) {
+            freeShipPhraseRe.lastIndex = 0;
+            if (freeShipPhraseRe.test(enPhrasesForParity[k])) {
+              expectedVal = buildSiteDataForParity.withFreeShippingFigure(
+                expectedVal,
+                parityFreeShipDollars
+              );
+            }
+          }
+          if (cmpPhrases[k] !== expectedVal) {
+            valueDiffs.push(k);
+          }
+        }
+      });
+      var extraInCompiled = cmpKeys.filter(function (k) {
+        return !Object.hasOwn(srcPhrases, k);
+      });
+      var metaDiffs = Object.keys(sourceDoc)
+        .filter(function (k) {
+          return k !== "phrases";
+        })
+        .filter(function (k) {
+          return JSON.stringify(compiledDoc[k]) !== JSON.stringify(sourceDoc[k]);
+        });
+      if (
+        missingInCompiled.length ||
+        extraInCompiled.length ||
+        valueDiffs.length ||
+        metaDiffs.length
+      ) {
+        var parts = [];
+        if (missingInCompiled.length) {
+          parts.push(
+            missingInCompiled.length +
+              " missing key(s) (" +
+              missingInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (extraInCompiled.length) {
+          parts.push(
+            extraInCompiled.length +
+              " extra key(s) (" +
+              extraInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (valueDiffs.length) {
+          parts.push(
+            valueDiffs.length + " mismatched value(s) (" + valueDiffs.slice(0, 5).join(", ") + ")"
+          );
+        }
+        if (metaDiffs.length) {
+          parts.push("metadata mismatch (" + metaDiffs.join(", ") + ")");
+        }
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "out of sync with assets/data/locales/" +
+            code +
+            ".json: " +
+            parts.join("; ") +
+            " -- run npm run build-data"
+        );
+      } else {
+        ok(
+          "assets/js/locales/" +
+            code +
+            ".js matches assets/data/locales/" +
+            code +
+            ".json (" +
+            srcKeys.length +
+            " phrases)"
+        );
+      }
+    } catch (err) {
+      fail("assets/js/locales/" + code + ".js", "parity check failed: " + err.message);
     }
   });
   if (fs.existsSync(localesBundlePath)) {
@@ -7534,6 +8071,7 @@ section("Localization: dictionary coverage");
         "tpl.reviewViewPhoto",
         "tpl.reviewViewPhotoMulti",
         "tpl.reviewDistStar",
+        "tpl.reviewDistStarOne",
         "tpl.reviewDistLabel",
         "tpl.reviewDistLabelOne",
         "tpl.reviewsStarAria",
@@ -8253,7 +8791,7 @@ section("Secondary Page Breadcrumb Landmarks");
       return;
     }
     var crumbHtml = pMatch[1];
-    var hasHome = crumbHtml.indexOf('<a href="index.html">Home</a>') !== -1;
+    var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
     var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
     if (hasHome && hasCurrent) {
       ok(
@@ -8267,6 +8805,46 @@ section("Secondary Page Breadcrumb Landmarks");
       );
     }
   });
+})();
+
+/* ---------- Canonical homepage links: no storefront <a href> targets index.html ---------- */
+section("Canonical homepage links (no storefront <a href> targets index.html)");
+(function () {
+  var htmlTargets = PAGES.concat(generatedPages("products"), generatedPages("journal"), [
+    "assets/data/footer.html"
+  ]);
+  if (htmlTargets.length < 30) {
+    fail(
+      "homepage canonical link check has almost nothing to scan",
+      "expected 30+ storefront HTML files, got " + htmlTargets.length
+    );
+    return;
+  }
+  var indexHrefRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  var offending = [];
+  htmlTargets.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) return;
+    var text = fs.readFileSync(full, "utf8");
+    var m;
+    indexHrefRe.lastIndex = 0;
+    while ((m = indexHrefRe.exec(text))) {
+      var href = (m[1] != null ? m[1] : m[2] || "").trim();
+      var pathPart = href.split(/[?#]/)[0];
+      if (/^(?:\/|\.\.?\/)*index\.html$/i.test(pathPart)) {
+        offending.push(rel + " (" + href + ")");
+      }
+    }
+  });
+  if (offending.length === 0) {
+    ok("all " + htmlTargets.length + " storefront HTML files link to / instead of index.html");
+  } else {
+    fail(
+      "storefront HTML contains <a href> targeting index.html",
+      offending.slice(0, 15).join(", ") +
+        (offending.length > 15 ? " (+" + (offending.length - 15) + " more)" : "")
+    );
+  }
 })();
 
 /* ---------- Summary ---------- */

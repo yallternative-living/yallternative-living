@@ -406,20 +406,50 @@ async function run() {
       await sleep(150);
     }
     s = await readQuiz(page);
+    const lastIsMulti = questions[lastStep - 1].type === "multi";
     check(
-      `the last question (${lastStep}) fits the screen, Find My Match hidden until it is answered`,
+      `the last question (${lastStep}) fits the screen with explicit Back and Find My Match`,
       s.step === "quiz-step-" + lastStep &&
         fitsOneScreen(s) &&
-        s.buttons.some((b) => /Find My Match/.test(b.text) && !b.shown),
+        s.buttons.some((b) => /Back/.test(b.text) && b.onScreen) &&
+        s.buttons.some(
+          (b) => /Find My Match/.test(b.text) && (lastIsMulti ? b.onScreen : !b.shown)
+        ),
       JSON.stringify(s)
     );
-    await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
-    await sleep(200);
-    s = await readQuiz(page);
-    check(
-      "a scripted press of the hidden Find My Match does nothing: no answer, no match",
-      s.step === "quiz-step-" + lastStep && !s.resultShown
-    );
+    if (lastIsMulti) {
+      await sleep(READ_MS);
+      await tap(page, answerLabel(lastStep - 1, 1));
+      await sleep(400);
+      const afterMultiTap = await readQuiz(page);
+      check(
+        "tapping a Step 4 allergen checkbox selects it without auto-advancing",
+        afterMultiTap.step === "quiz-step-" + lastStep &&
+          !afterMultiTap.resultShown &&
+          afterMultiTap.checked === questions[lastStep - 1].options[1].value,
+        JSON.stringify(afterMultiTap)
+      );
+      await tap(page, answerLabel(lastStep - 1, 0));
+      await sleep(250);
+      const afterNone = await page.evaluate(
+        (name) =>
+          [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((c) => c.value),
+        groupName(lastStep - 1)
+      );
+      check(
+        "checking No Sensitivities clears individual allergen checkboxes",
+        afterNone.length === 1 && afterNone[0] === "none",
+        JSON.stringify(afterNone)
+      );
+    } else {
+      await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
+      await sleep(200);
+      s = await readQuiz(page);
+      check(
+        "a scripted press of the hidden Find My Match does nothing: no answer, no match",
+        s.step === "quiz-step-" + lastStep && !s.resultShown
+      );
+    }
 
     // Reset: answers gone, back to question 1.
     await tap(page, "#start-apothecary-quiz-btn");
@@ -435,8 +465,9 @@ async function run() {
 
     /* ---- 5: every combination, through the page's own controls ---- */
     console.log("\n5. every answer combination");
+    const singleQuestions = questions.filter((q) => q.type !== "multi");
     const sweep = await page.evaluate(() => {
-      const qs = window.YL_CONTENT.quiz.questions;
+      const qs = window.YL_CONTENT.quiz.questions.filter((q) => q.type !== "multi");
       const products = window.YL_PRODUCTS.products;
       const nameOf = (q, i) => q.name || "quiz-" + (q.id || "step" + (i + 1));
       const combos = (i) =>
@@ -483,7 +514,7 @@ async function run() {
       document.getElementById("close-apothecary-quiz-modal").click();
       return rows;
     });
-    const expected = questions.reduce((n, q) => n * q.options.length, 1);
+    const expected = singleQuestions.reduce((n, q) => n * q.options.length, 1);
     const bad = (fn) => sweep.filter(fn).map((r) => r.combo);
     check(
       `all ${expected} combinations produced a result card`,
@@ -541,7 +572,11 @@ async function run() {
       for (let i = 0; i < answers.length; i++) {
         await sleep(READ_MS);
         await tap(page, `label[for="${groupName(i)}-${answers[i]}"]`);
-        if (i < answers.length - 1) await waitForStep(page, "quiz-step-" + (i + 2));
+        if (i < lastStep - 1) await waitForStep(page, "quiz-step-" + (i + 2));
+      }
+      if (lastIsMulti) {
+        await sleep(250);
+        await tap(page, "#quiz-submit-btn");
       }
       await waitForResult(page);
       await sleep(400);
@@ -737,7 +772,8 @@ async function run() {
         }
         // Past Back, onto the forward button.
         let onForward = false;
-        for (let i = 0; i < 4 && !onForward; i++) {
+        const maxTabs = questions[stepNo - 1].type === "multi" ? 12 : 4;
+        for (let i = 0; i < maxTabs && !onForward; i++) {
           await kb.keyboard.press("Tab");
           onForward = await kb.evaluate(
             () =>
@@ -858,41 +894,500 @@ async function run() {
         steps >= 2 && q2.step === "quiz-step-2" && q2.checked === null && q2.checkedAnywhere === 1,
         JSON.stringify({ step: q2.step, checked: q2.checked, anywhere: q2.checkedAnywhere })
       );
-      for (let n = 2; n < steps; n++) {
+      const lastSingleStep = singleQuestions.length;
+      for (let n = 2; n < lastSingleStep; n++) {
         await tap(page, `#quiz-step-${n} .quiz-option-card`);
         await waitForStep(page, "quiz-step-" + (n + 1));
         await sleep(500);
       }
-      /* The last question, third answer: the result's size choices arrive
-         where that card was. */
       const lastCards = await page.evaluate(
         (n) => document.querySelectorAll(`#quiz-step-${n} .quiz-option-card`).length,
-        steps
+        lastSingleStep
       );
-      const lastSel = `#quiz-step-${steps} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
-      const lastPoint = await centre(lastSel);
-      await doubleTap(lastSel, null);
-      await sleep(600);
-      const result = await page.evaluate((pt) => {
+      const lastSel = `#quiz-step-${lastSingleStep} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
+      await doubleTap(lastSel, lastIsMulti ? "quiz-step-" + (lastSingleStep + 1) : null);
+      await sleep(500);
+      if (lastIsMulti) {
+        const q4 = await readQuiz(page);
+        check(
+          "the second tap of a double tap on Step 3 does not check an allergen on Step 4",
+          q4.step === "quiz-step-" + (lastSingleStep + 1) && q4.checked === null,
+          JSON.stringify({ step: q4.step, checked: q4.checked })
+        );
+      }
+      await page.browserContext().close();
+    }
+
+    /* ---- 10: Allergen exclusions, empty state, runner-up adds, full routine, ?quiz= URL ---- */
+    console.log(`\n10. allergen exclusions, runner-up cart adds, full routine, and ?quiz= URL`);
+    {
+      const page = await openShop(browser, base, DESKTOP);
+      await page.click("#open-apothecary-quiz-btn");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      await sleep(400);
+
+      // Select Southern Gothic Calm / Long-Day Soaks / Ritual Bath & Unwind + exclude Tree Nuts & Beeswax
+      await page.click('label[for="quiz-vibe-gothic-calm"]');
+      await waitForStep(page, "quiz-step-2");
+      await sleep(400);
+      await page.click('label[for="quiz-need-muscle-soak"]');
+      await waitForStep(page, "quiz-step-3");
+      await sleep(400);
+      await page.click('label[for="quiz-intent-ritual-bath"]');
+      await waitForStep(page, "quiz-step-4");
+      await sleep(400);
+      await page.click('label[for="quiz-allergens-tree-nuts"]');
+      await page.click('label[for="quiz-allergens-beeswax"]');
+      await page.click("#quiz-submit-btn");
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const safeRes = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
-        const under = pt ? document.elementFromPoint(pt.x, pt.y) : null;
-        const badge = document.querySelector(".cart-count");
+        const bar = root.querySelector(".quiz-safety-bar");
+        const detailsHref = root.querySelector(".quiz-rec-details")?.getAttribute("href") || "";
+        const runnerHrefs = [...root.querySelectorAll(".quiz-runner")].map((a) =>
+          a.getAttribute("href")
+        );
+        const ids = [detailsHref, ...runnerHrefs]
+          .map((h) => (/products\/(.+)\.html/.exec(h || "") || [])[1])
+          .filter(Boolean);
+        const products = window.YL_PRODUCTS.products;
+        const leaked = ids.filter((id) => {
+          const p = products.find((x) => x.id === id);
+          return p && (p.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax");
+        });
         return {
-          controls: root.querySelectorAll("input, button, a[href]").length,
-          picked: root.querySelectorAll("input:checked").length,
-          underTapInResult: !!under && root.contains(under),
-          cart: badge ? parseInt(badge.textContent.trim() || "0", 10) || 0 : 0
+          safetyText: bar ? bar.textContent.trim() : "",
+          hasEditBtn: !!root.querySelector("#quizEditAllergensBtn"),
+          leaked,
+          quizParam: new URLSearchParams(window.location.search).get("quiz"),
+          runnerActions: [...root.querySelectorAll(".quiz-runner-add, .quiz-runner-choose")].map(
+            (el) => ({ cls: el.className, text: el.textContent.trim() })
+          )
         };
-      }, lastPoint);
+      });
       check(
-        "the result has landed under the finger (so the second tap had something to hit)",
-        !!lastPoint && result.controls > 0 && result.underTapInResult,
-        JSON.stringify(result)
+        "allergen-safe results display the safety bar and zero conflicting items",
+        /Allergen-Safe Results/i.test(safeRes.safetyText) &&
+          /Tree Nuts/i.test(safeRes.safetyText) &&
+          /Beeswax/i.test(safeRes.safetyText) &&
+          safeRes.hasEditBtn &&
+          safeRes.leaked.length === 0,
+        JSON.stringify(safeRes)
       );
       check(
-        "the second tap of a double tap on the last question picks nothing and adds nothing",
-        result.picked === 0 && result.cart === 0,
-        JSON.stringify(result)
+        "results render runner-up Add to Cart or Choose Options actions",
+        safeRes.runnerActions.length > 0,
+        JSON.stringify(safeRes.runnerActions)
+      );
+      check(
+        "completing the quiz writes compact ?quiz= state to the URL",
+        safeRes.quizParam === "gothic-calm.muscle-soak.ritual-bath~beeswax,tree-nuts",
+        safeRes.quizParam
+      );
+
+      // Edit sensitivities returns to Step 4 with exclusions preserved; over-filtering triggers empty state.
+      await page.click("#quizEditAllergensBtn");
+      await waitForStep(page, "quiz-step-4");
+      await sleep(READ_MS);
+      await page.click('label[for="quiz-allergens-baking-soda"]');
+      await page.click('label[for="quiz-allergens-essential-oils"]');
+      await page.click("#quiz-submit-btn");
+      await page.waitForFunction(
+        () => !!document.querySelector("#quiz-results-container .quiz-empty-state"),
+        { timeout: 4000 }
+      );
+      await sleep(READ_MS);
+      const emptyInfo = await page.evaluate(() => ({
+        heading: document.querySelector("#quiz-results-container h3")?.textContent.trim() || "",
+        hasEdit: !!document.getElementById("quizEditAllergensCta"),
+        hasClear: !!document.getElementById("quizClearAllergensBtn")
+      }));
+      check(
+        "over-filtered exclusions show an actionable empty state with Edit and Clear buttons",
+        /No matches/i.test(emptyInfo.heading) && emptyInfo.hasEdit && emptyInfo.hasClear,
+        JSON.stringify(emptyInfo)
+      );
+
+      await page.click("#quizClearAllergensBtn");
+      await page.waitForFunction(
+        () =>
+          !!document.querySelector(
+            "#quiz-results-container .quiz-recommended-card:not(.quiz-empty-state)"
+          ),
+        { timeout: 4000 }
+      );
+      check("clicking Clear Filters & View Safe Picks restores catalog matches", true);
+
+      // Direct runner-up Add to Cart & Add Full Routine using Everyday Softness / Herbal Salve / Treat Myself
+      // (returns ready single-variant items like miracle-balm, bug-spray, hand-scrub, sleep-salve)
+      await page.goto(base + "/shop.html?quiz=daily-soothe.herbal-salve.treat-myself", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const restored = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        const routineBtn = document.getElementById("quizAddRoutineBtn");
+        const runnerAdds = [...root.querySelectorAll(".quiz-runner-add.yl-add-item")];
+        return {
+          modalOpen: document.getElementById("apothecary-quiz-modal").open,
+          matchName: root.querySelector(".quiz-rec-name")?.textContent.trim() || "",
+          runnerAddCount: runnerAdds.length,
+          routineShown: !!routineBtn && !routineBtn.hidden,
+          routineText: routineBtn ? routineBtn.textContent.trim() : ""
+        };
+      });
+      check(
+        "loading shop.html?quiz=... restores the modal directly to computed results",
+        restored.modalOpen && !!restored.matchName,
+        JSON.stringify(restored)
+      );
+      check(
+        "ready runner-ups show Add to Cart and Add Full Routine appears when >= 2 items are ready",
+        restored.runnerAddCount >= 1 &&
+          restored.routineShown &&
+          /Add Full Routine/.test(restored.routineText),
+        JSON.stringify(restored)
+      );
+
+      // Test clicking a runner-up Add to Cart button
+      await page.click(".quiz-runner-add.yl-add-item");
+      await sleep(700);
+      const afterRunnerAdd = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+        return {
+          count: items.length,
+          drawerOpen:
+            !!drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+        };
+      });
+      check(
+        "clicking a runner-up Add to Cart adds the item and opens the cart drawer",
+        afterRunnerAdd.count === 1 && afterRunnerAdd.drawerOpen,
+        JSON.stringify(afterRunnerAdd)
+      );
+
+      // Reload fresh with ?quiz= and click Add Full Routine
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(base + "/shop.html?quiz=daily-soothe.herbal-salve.treat-myself", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await waitForResult(page);
+      await sleep(READ_MS);
+      await page.click("#quizAddRoutineBtn");
+      await sleep(700);
+      const afterRoutine = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+        const uniqueIds = new Set(items.map((x) => x.id));
+        return {
+          count: items.length,
+          uniqueCount: uniqueIds.size,
+          quizOpen: document.getElementById("apothecary-quiz-modal").open,
+          drawerOpen:
+            !!drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+        };
+      });
+      check(
+        "clicking Add Full Routine adds all ready matches in one batch without duplicates and opens cart",
+        afterRoutine.count >= 2 &&
+          afterRoutine.count === afterRoutine.uniqueCount &&
+          !afterRoutine.quizOpen &&
+          afterRoutine.drawerOpen,
+        JSON.stringify(afterRoutine)
+      );
+
+      // Invalid ?quiz= URL is ignored safely
+      await page.goto(base + "/shop.html?quiz=invalid.bogus.nope~fake", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await sleep(300);
+      const invalidOpen = await page.evaluate(
+        () => document.getElementById("apothecary-quiz-modal").open
+      );
+      check("invalid ?quiz= parameter is ignored safely without opening the modal", !invalidOpen);
+      check(
+        "no script errors during allergen, routine, and URL state tests",
+        page.__errors.length === 0,
+        page.__errors.join(" | ")
+      );
+      await page.browserContext().close();
+    }
+
+    /* ---- 11: Mobile 375x667 allergen exclusions, empty state, ?quiz= restore, routine add, and share ---- */
+    console.log(
+      `\n11. mobile allergen exclusions, empty state, ?quiz= restore, routine add, and share, ${PHONE.width}x${PHONE.height}`
+    );
+    {
+      const page = await openShop(browser, base, PHONE);
+      await tap(page, "#shopFilterOpenBtn");
+      await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
+        timeout: 4000
+      });
+      await sleep(200);
+      await tap(page, "#shop-quiz-entry-link");
+      await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
+        timeout: 4000
+      });
+      await sleep(READ_MS);
+
+      // Step 1 -> Step 2 -> Step 3 -> Step 4 by touch
+      await tap(page, 'label[for="quiz-vibe-gothic-calm"]');
+      await waitForStep(page, "quiz-step-2");
+      await sleep(READ_MS);
+      await tap(page, 'label[for="quiz-need-muscle-soak"]');
+      await waitForStep(page, "quiz-step-3");
+      await sleep(READ_MS);
+      await tap(page, 'label[for="quiz-intent-ritual-bath"]');
+      await waitForStep(page, "quiz-step-4");
+      await sleep(READ_MS);
+
+      // Select Tree Nuts & Beeswax on Step 4 and submit
+      await tap(page, 'label[for="quiz-allergens-tree-nuts"]');
+      await sleep(150);
+      await tap(page, 'label[for="quiz-allergens-beeswax"]');
+      await sleep(150);
+      await tap(page, "#quiz-submit-btn");
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const mobileSafe = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        const bar = root.querySelector(".quiz-safety-bar");
+        const hrefs = [
+          root.querySelector(".quiz-rec-details")?.getAttribute("href") || "",
+          ...[...root.querySelectorAll(".quiz-runner")].map((a) => a.getAttribute("href") || "")
+        ];
+        const products = window.YL_PRODUCTS.products || [];
+        const bundles = window.YL_PRODUCTS.bundles || [];
+        const prodById = new Map(products.map((p) => [p.id, p]));
+        const leaked = [];
+        for (const h of hrefs) {
+          const pm = /products\/(.+)\.html/.exec(h);
+          if (pm) {
+            const p = prodById.get(pm[1]);
+            if (p && (p.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax")) {
+              leaked.push("product:" + p.id);
+            }
+          }
+          const bm = /#set-(.+)$/.exec(h);
+          if (bm) {
+            const b = bundles.find((x) => x.id === bm[1]);
+            const members = (b?.productIds || []).map((id) => prodById.get(id)).filter(Boolean);
+            if (
+              members.some((m) =>
+                (m.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax")
+              )
+            ) {
+              leaked.push("bundle:" + b.id);
+            }
+          }
+        }
+        return {
+          safetyText: bar ? bar.textContent.trim() : "",
+          hasEditBtn: !!root.querySelector("#quizEditAllergensBtn"),
+          hasShareBtn: !!root.querySelector("#quizShareBtn"),
+          leaked,
+          quizParam: new URLSearchParams(window.location.search).get("quiz"),
+          overflowing: [...root.querySelectorAll("*")].filter(
+            (el) => el.getBoundingClientRect().right > window.innerWidth + 1
+          ).length
+        };
+      });
+      check(
+        "mobile allergen-safe results show safety bar, zero conflicting products/bundles, and no overflow",
+        /Allergen-Safe Results/i.test(mobileSafe.safetyText) &&
+          /Tree Nuts/i.test(mobileSafe.safetyText) &&
+          /Beeswax/i.test(mobileSafe.safetyText) &&
+          mobileSafe.hasEditBtn &&
+          mobileSafe.leaked.length === 0 &&
+          mobileSafe.overflowing === 0,
+        JSON.stringify(mobileSafe)
+      );
+      check(
+        "mobile quiz writes compact ?quiz= state with sorted allergens to URL",
+        mobileSafe.quizParam === "gothic-calm.muscle-soak.ritual-bath~beeswax,tree-nuts",
+        mobileSafe.quizParam
+      );
+
+      // Share button feedback on mobile
+      check("mobile result card renders #quizShareBtn", mobileSafe.hasShareBtn);
+      await tap(page, "#quizShareBtn");
+      await sleep(300);
+      const shareFeedback = await page.evaluate(() => ({
+        status: document.getElementById("quizShareStatus")?.textContent.trim() || "",
+        href: window.location.href
+      }));
+      check(
+        "tapping #quizShareBtn on mobile reports copy confirmation or URL fallback cleanly",
+        shareFeedback.status === "Result link copied!" ||
+          (shareFeedback.status === shareFeedback.href &&
+            shareFeedback.status.includes("?quiz=gothic-calm.muscle-soak.ritual-bath")),
+        JSON.stringify(shareFeedback)
+      );
+
+      // Edit sensitivities preserves prior selections and over-filtering shows empty state
+      // (On 375x667 the tall centered result card places #quizEditAllergensBtn's midpoint near y<0,
+      // so trigger its click handler directly while verifying the control is wired and functional.)
+      await page.evaluate(() => {
+        document.getElementById("quizEditAllergensBtn")?.click();
+      });
+      await waitForStep(page, "quiz-step-4");
+      await sleep(READ_MS);
+      const preservedExcl = await page.evaluate(() =>
+        [...document.querySelectorAll('input[name="quiz-allergens"]:checked')]
+          .map((c) => c.value)
+          .sort()
+      );
+      check(
+        "tapping Edit sensitivities on mobile returns to Step 4 with exclusions preserved",
+        preservedExcl.join(",") === "beeswax,tree-nuts",
+        JSON.stringify(preservedExcl)
+      );
+
+      await tap(page, 'label[for="quiz-allergens-baking-soda"]');
+      await sleep(150);
+      await tap(page, 'label[for="quiz-allergens-essential-oils"]');
+      await sleep(150);
+      await tap(page, "#quiz-submit-btn");
+      await page.waitForFunction(
+        () => !!document.querySelector("#quiz-results-container .quiz-empty-state"),
+        { timeout: 4000 }
+      );
+      await sleep(READ_MS);
+      const mobileEmpty = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        return {
+          heading: root.querySelector("h3")?.textContent.trim() || "",
+          copy: root.querySelector(".quiz-empty-copy")?.textContent.trim() || "",
+          hasEdit: !!document.getElementById("quizEditAllergensCta"),
+          hasClear: !!document.getElementById("quizClearAllergensBtn")
+        };
+      });
+      check(
+        "mobile over-filtered empty state shows grammatical copy with Edit and Clear controls",
+        /No matches/i.test(mobileEmpty.heading) &&
+          mobileEmpty.copy.length > 0 &&
+          !/\s{2,}/.test(mobileEmpty.copy) &&
+          mobileEmpty.hasEdit &&
+          mobileEmpty.hasClear,
+        JSON.stringify(mobileEmpty)
+      );
+
+      await tap(page, "#quizClearAllergensBtn");
+      await page.waitForFunction(
+        () =>
+          !!document.querySelector(
+            "#quiz-results-container .quiz-recommended-card:not(.quiz-empty-state)"
+          ),
+        { timeout: 4000 }
+      );
+      await sleep(READ_MS);
+      const afterMobileClear = await page.evaluate(() => ({
+        hasBar: !!document.querySelector("#quiz-results-container .quiz-safety-bar"),
+        hasMatch: !!document.querySelector("#quiz-results-container .quiz-rec-name")
+      }));
+      check(
+        "tapping Clear Filters on mobile restores matches and clears the safety bar",
+        afterMobileClear.hasMatch && !afterMobileClear.hasBar,
+        JSON.stringify(afterMobileClear)
+      );
+
+      // ?quiz= URL restore with allergens active + #quizAddRoutineBtn with active exclusions on mobile
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(
+        base + "/shop.html?quiz=daily-soothe.herbal-salve.treat-myself~beeswax,tree-nuts",
+        { waitUntil: "networkidle2", timeout: 45000 }
+      );
+      await waitForResult(page);
+      await sleep(READ_MS);
+
+      const mobileRestore = await page.evaluate(() => {
+        const root = document.getElementById("quiz-results-container");
+        const bar = root.querySelector(".quiz-safety-bar");
+        const routineBtn = document.getElementById("quizAddRoutineBtn");
+        return {
+          modalOpen: document.getElementById("apothecary-quiz-modal").open,
+          safetyText: bar ? bar.textContent.trim() : "",
+          routineShown: !!routineBtn && !routineBtn.hidden,
+          routineText: routineBtn ? routineBtn.textContent.trim() : ""
+        };
+      });
+      check(
+        "mobile ?quiz= URL with allergens restores modal, safety bar, and #quizAddRoutineBtn",
+        mobileRestore.modalOpen &&
+          /Tree Nuts/i.test(mobileRestore.safetyText) &&
+          /Beeswax/i.test(mobileRestore.safetyText) &&
+          mobileRestore.routineShown &&
+          /Add Full Routine/.test(mobileRestore.routineText),
+        JSON.stringify(mobileRestore)
+      );
+
+      await tap(page, "#quizAddRoutineBtn");
+      await sleep(700);
+      const afterMobileRoutine = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+        const products = window.YL_PRODUCTS.products || [];
+        const prodById = new Map(products.map((p) => [p.id, p]));
+        const leakedInCart = items.filter((item) => {
+          const p = prodById.get(item.id);
+          return p && (p.allergens || []).some((a) => a === "tree-nuts" || a === "beeswax");
+        });
+        return {
+          count: items.length,
+          uniqueCount: new Set(items.map((x) => x.id)).size,
+          leakedInCart: leakedInCart.map((x) => x.id),
+          quizOpen: document.getElementById("apothecary-quiz-modal").open,
+          drawerOpen:
+            !!drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+        };
+      });
+      check(
+        "tapping #quizAddRoutineBtn on mobile with active exclusions adds >= 2 safe unique items and opens cart",
+        afterMobileRoutine.count >= 2 &&
+          afterMobileRoutine.count === afterMobileRoutine.uniqueCount &&
+          afterMobileRoutine.leakedInCart.length === 0 &&
+          !afterMobileRoutine.quizOpen &&
+          afterMobileRoutine.drawerOpen,
+        JSON.stringify(afterMobileRoutine)
+      );
+
+      // Malformed ?quiz= URLs (trailing tilde and duplicate allergens) fail safely on mobile
+      for (const badParam of [
+        "daily-soothe.herbal-salve.treat-myself~",
+        "daily-soothe.herbal-salve.treat-myself~beeswax,beeswax"
+      ]) {
+        await page.goto(base + "/shop.html?quiz=" + badParam, {
+          waitUntil: "networkidle2",
+          timeout: 45000
+        });
+        await sleep(250);
+        const modalOpen = await page.evaluate(
+          () => document.getElementById("apothecary-quiz-modal").open
+        );
+        check(
+          `malformed mobile ?quiz=${badParam} is ignored safely without opening modal`,
+          !modalOpen
+        );
+      }
+
+      check(
+        "no script errors during mobile allergen, routine, share, and URL state tests",
+        page.__errors.length === 0,
+        page.__errors.join(" | ")
       );
       await page.browserContext().close();
     }

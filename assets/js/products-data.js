@@ -9,12 +9,10 @@ window.YL_PRODUCTS = {
     {
       "id": "frankincense-salve",
       "name": "Y'all Heal Now Miracle Frankincense Salve",
-      "description": "",
       "featured": true,
       "bestseller": true,
       "category": "salves",
       "price": 20,
-      "originalPrice": null,
       "image": "assets/img/frankincense-salve.jpg",
       "images": [
         {
@@ -28,7 +26,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in a 2 oz tin in Landrum, SC.",
-      "etsyUrl": "https://www.etsy.com/listing/4398130795/yall-heal-now-miracle-frankincense-salve",
       "rating": {
         "value": 5,
         "count": 6
@@ -78,9 +75,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Warm a pea-sized amount between clean fingertips and gently massage into cuticles, rough heels, elbows, dry cheeks, or rough skin as needed.",
-        "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Apply a dime-sized amount to the inner forearm and wait 24 hours. Discontinue use if redness or irritation occurs."
+        "storage": "Store in a cool, dry place away from direct sunlight and heat. Shelf life is 6–12 months."
       },
       "keywords": [
         "dry skin",
@@ -92,7 +87,6 @@ window.YL_PRODUCTS = {
         "rosemary",
         "woodsy"
       ],
-      "ritualTitle": "The Heavy Working Hands & Skin Revival",
       "pairsWith": [
         "hand-scrub",
         "miracle-balm"
@@ -118,7 +112,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
-      "etsyUrl": "https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak",
       "rating": {
         "value": 5,
         "count": 3
@@ -137,11 +130,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "10 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/backroad-soak.jpg"
           },
           {
             "label": "24 oz",
-            "priceDelta": 8
+            "priceDelta": 8,
+            "image": "assets/img/backroad-soak-alt2.jpg"
           }
         ]
       },
@@ -165,9 +160,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "howToApply": "Add 1/2 cup into hot bathwater, breathe in the clearing herbal steam, and soak for 20–30 minutes while the day's work washes off.",
-        "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months.",
-        "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
+        "storage": "Store in a cool, dry location with bag sealed tight. Shelf life is 12 months."
       },
       "keywords": [
         "post-hike",
@@ -179,7 +172,6 @@ window.YL_PRODUCTS = {
         "peppermint",
         "tension bath"
       ],
-      "ritualTitle": "The Trailhead Wind-Down Ritual",
       "pairsWith": [
         "frankincense-salve",
         "hand-scrub"
@@ -188,10 +180,8 @@ window.YL_PRODUCTS = {
     {
       "id": "tank-top",
       "name": "Y'allternative Living Tank Top",
-      "description": "",
       "category": "apparel",
       "price": 30,
-      "originalPrice": null,
       "image": "assets/img/tank-top.jpg",
       "images": [
         {
@@ -205,7 +195,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Same rainbow stag, same crescent moon, cut for the hottest days of the year. Soft triblend racerback built to be worn hard and washed easy. Original artwork, not something pulled off a mass-print catalog.",
-      "etsyUrl": "https://www.etsy.com/listing/4341507933/yallternative-living-tank-top",
       "stock": 4,
       "ingredientsNote": "",
       "scent": "",
@@ -238,9 +227,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "howToApply": "Wear proudly to markets, Pride, and sunny days. Soft triblend racerback cut for comfort and durability.",
-        "storage": "Machine wash cold with like colors. Tumble dry low or hang dry for longevity.",
-        "patchTest": "100% skin-safe triblend fabric. Non-irritating and breathable."
+        "storage": "Machine wash cold with like colors. Tumble dry low or hang dry for longevity."
       },
       "keywords": [
         "apparel",
@@ -259,11 +246,9 @@ window.YL_PRODUCTS = {
     {
       "id": "unisex-tshirt",
       "name": "Y'allternative Living Unisex T-Shirt",
-      "description": "",
       "featured": true,
       "category": "apparel",
       "price": 31,
-      "originalPrice": null,
       "image": "assets/img/unisex-tshirt.jpg",
       "images": [
         {
@@ -277,7 +262,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.",
-      "etsyUrl": "https://www.etsy.com/listing/4341518675/yallternative-living-unisex-t-shirt",
       "stock": 8,
       "ingredientsNote": "",
       "scent": "",
@@ -309,9 +293,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "howToApply": "Wear everywhere. Screen-printed on soft ring-spun cotton cut to fit all bodies comfortably.",
-        "storage": "Machine wash cold inside-out. Tumble dry low. Do not iron directly over screen-printed artwork.",
-        "patchTest": "100% ring-spun cotton with skin-friendly water-based discharge screen print ink."
+        "storage": "Machine wash cold inside-out. Tumble dry low. Do not iron directly over screen-printed artwork."
       },
       "keywords": [
         "apparel",
@@ -331,14 +313,11 @@ window.YL_PRODUCTS = {
     {
       "id": "miracle-balm",
       "name": "Y'allternative Miracle Balm",
-      "description": "",
       "bestseller": true,
       "category": "salves",
       "price": 8,
-      "originalPrice": null,
       "image": "assets/img/miracle-balm.jpg",
       "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "stock": 185,
       "ingredients": [
         "Beeswax (Cera alba)",
@@ -374,9 +353,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 0
       },
       "usageGuide": {
-        "howToApply": "Smooth a small dab onto lips, cuticles, knuckles, dry elbows, or sensitive skin patches. Safe for daily use on face and body.",
-        "storage": "Store in a cool, dry spot away from direct heat. Shelf life is 12 months.",
-        "patchTest": "Formulated without essential oils or added fragrances for sensitive skin. Contains sweet almond oil (tree nut) and lanolin (wool-derived) — skip if allergic to either. Test a small dab on inner wrist 24 hours before first full use."
+        "storage": "Store in a cool, dry spot away from direct heat. Shelf life is 12 months."
       },
       "keywords": [
         "unscented",
@@ -387,7 +364,6 @@ window.YL_PRODUCTS = {
         "calendula",
         "lanolin"
       ],
-      "ritualTitle": "The Gentle Skin Shield Ritual",
       "pairsWith": [
         "shea-butter",
         "lavender-soak"
@@ -407,7 +383,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Rub a little onto your feet or shoulders before bed and let lavender, chamomile, and cedarwood take it from there. Magnesium and arnica in a 2 oz tin, built for overthinkers and night owls who need the day to actually end.",
-      "etsyUrl": "https://www.etsy.com/listing/4398125773/hush-yall-magnesium-arnica-sleep-salve",
       "rating": {
         "value": 5,
         "count": 2
@@ -443,9 +418,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Massage a dime-sized amount into temples, back of neck, shoulders, or soles of feet 15–30 minutes before bedtime.",
-        "storage": "Store in a cool, dry place away from direct heat. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Apply a small dab to inner forearm 24 hours before first use to ensure compatibility with essential oils."
+        "storage": "Store in a cool, dry place away from direct heat. Shelf life is 6–12 months."
       },
       "keywords": [
         "sleep",
@@ -458,7 +431,6 @@ window.YL_PRODUCTS = {
         "lavender",
         "cedarwood"
       ],
-      "ritualTitle": "The Deep Rest & Nighttime Ritual",
       "pairsWith": [
         "lavender-soak",
         "shea-butter"
@@ -479,7 +451,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "A 2 oz tin that softens coarse facial hair, calms the dry skin underneath, and smells like a stiff drink and cedarwood instead of a drugstore aisle. Light hold, zero grease, genuinely good gift material.",
-      "etsyUrl": "https://www.etsy.com/listing/4460199621/bourbon-beard-salve-vanilla-cedarwood",
       "ingredients": [
         "Shea Butter",
         "Coconut Oil",
@@ -507,9 +478,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "howToApply": "Scrape a thumbnail-sized amount, warm between palms until melted, and work upward through beard into the underlying skin. Comb through to style.",
-        "storage": "Store in a cool, dry place. Keep lid tightly sealed. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Test a small amount on your jawline or inner arm 24 hours before putting it all over your beard."
+        "storage": "Store in a cool, dry place. Keep lid tightly sealed. Shelf life is 6–12 months."
       },
       "keywords": [
         "beard",
@@ -526,7 +495,6 @@ window.YL_PRODUCTS = {
         "coarse hair",
         "softening"
       ],
-      "ritualTitle": "The Appalachian Woodsman Grooming Ritual",
       "pairsWith": [
         "hand-scrub",
         "frankincense-salve"
@@ -545,7 +513,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "A rich, scoopable cream deodorant handmade for long-lasting freshness and odor control without aluminum. This buttery formula melts into the skin, spreads easily, and dries down with a smooth, non-greasy feel. Scented with a fresh, earthy blend of lavender, cedarwood, orange, and tea tree. 2 oz amber glass jar.",
-      "etsyUrl": "https://www.etsy.com/listing/4563048393/feral-but-fresh-cream-deodorant-natural",
       "ingredients": [
         "Shea Butter",
         "Mango Butter",
@@ -579,9 +546,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Scoop out a small amount with clean, dry fingers and massage into clean, dry underarms. Start with less than you think you need. You can always add more.",
-        "storage": "Keep the jar in a cool spot; the butters soften in summer heat and firm back up when cool. Shelf life is 12 months.",
-        "patchTest": "Baking soda can irritate freshly shaved or sensitive underarms. Try a small amount for a day or two first. Contains essential oils and almond oil."
+        "storage": "Keep the jar in a cool spot; the butters soften in summer heat and firm back up when cool. Shelf life is 12 months."
       },
       "keywords": [
         "deodorant",
@@ -594,7 +559,6 @@ window.YL_PRODUCTS = {
         "lavender cedarwood",
         "fresh"
       ],
-      "ritualTitle": "The Fresh Start Ritual",
       "pairsWith": [
         "hand-scrub",
         "frankincense-salve"
@@ -620,7 +584,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Cedarwood, sweet orange, and patchouli under a black-gold shimmer that photographs as good as it feels. That's the Seduction blend, one of three scents this comes in. Lightweight, fast-absorbing, and built for festivals, Pride, and anywhere else you plan on shining harder than everyone around you.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Fractionated Coconut Oil",
         "Sweet Almond Oil",
@@ -638,15 +601,18 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "Seduction",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil-alt2.jpg"
           },
           {
             "label": "Y'all Means All",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil-alt3.jpg"
           },
           {
             "label": "Coconut Barefoot & Dangerous",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil.jpg"
           }
         ]
       },
@@ -669,9 +635,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Shake bottle vigorously before each use. Dispense 3–5 drops into palms and smooth over collarbones, shoulders, arms, and legs for instant hydration and radiant glow.",
-        "storage": "Store upright at room temperature away from direct sunlight. Shelf life is 12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut), cosmetic mica, and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application."
+        "storage": "Store upright at room temperature away from direct sunlight. Shelf life is 12 months."
       },
       "keywords": [
         "glow",
@@ -686,7 +650,6 @@ window.YL_PRODUCTS = {
         "highlighter",
         "golden hour"
       ],
-      "ritualTitle": "The Golden Hour Radiance Ritual",
       "pairsWith": [
         "whipped-body-butter",
         "sugar-scrub"
@@ -709,7 +672,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.",
-      "etsyUrl": "https://www.etsy.com/listing/4460110222/lavender-shea-body-butter-raw-african",
       "rating": {
         "value": 4.5,
         "count": 2
@@ -756,9 +718,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Scoop a generous amount and massage directly into towel-damp skin immediately after bathing or showering to lock in deep hydration.",
-        "storage": "Store at room temperature (below 80°F/27°C) to prevent melting. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Test a small amount on inner forearm before first use. Discontinue if irritation develops."
+        "storage": "Store at room temperature (below 80°F/27°C) to prevent melting. Shelf life is 6–12 months."
       },
       "keywords": [
         "dry skin",
@@ -773,7 +733,6 @@ window.YL_PRODUCTS = {
         "hydration",
         "soothing"
       ],
-      "ritualTitle": "The Ultra-Nourishing Body Ritual",
       "pairsWith": [
         "sugar-scrub",
         "sleep-salve"
@@ -798,7 +757,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Bourbon & Grit Backroad Degreaser is our 4 oz hand scrub with a warm bourbon vanilla scent. Pumice, pink salt, and sugar tackle the grime, while coconut and olive oils give hard-working hands a little love.",
-      "etsyUrl": "https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating",
       "rating": {
         "value": 5,
         "count": 2
@@ -838,9 +796,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "howToApply": "Scoop a nickel-sized amount onto damp hands. Work thoroughly into palms, knuckles, and cuticles in circular motions, then rinse clean with warm water.",
-        "storage": "Keep lid closed between uses to keep water out. Shelf life is 6–12 months.",
-        "patchTest": "Exfoliating scrub with pumice and pink salt in a sudsing surfactant base that contains methylisothiazolinone, a known contact allergen. Test a small amount on hands before first heavy use, skip it entirely if you know you react to MI, and avoid open cuts."
+        "storage": "Keep lid closed between uses to keep water out. Shelf life is 6–12 months."
       },
       "keywords": [
         "hand scrub",
@@ -853,7 +809,6 @@ window.YL_PRODUCTS = {
         "cane sugar",
         "smoothing"
       ],
-      "ritualTitle": "The Bourbon & Grit Working Hands Reset",
       "pairsWith": [
         "frankincense-salve",
         "beard-salve"
@@ -875,7 +830,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Relaxation with a side of rebellion: lavender, black pepper, cedarwood, and bergamot dissolved into a 10 oz bag of Epsom salt and baking soda. Run the bath, toss in a scoop, take up all the space you want.",
-      "etsyUrl": "https://www.etsy.com/listing/4345557444/lavender-epsom-salt-soak-muscle-relief",
       "ingredients": [
         "Epsom Salt",
         "Baking Soda",
@@ -920,9 +874,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Pour 1/2 to 1 cup into warm running bathwater. Swirl with hands until mineral salts dissolve completely. Soak for at least 20 minutes.",
-        "storage": "Keep pouch tightly sealed in a dry environment to prevent clumping. Shelf life is 12 months.",
-        "patchTest": "Contains lavender and black pepper essential oils. For sensitive skin, test a dilute pinch in warm water on inner wrist."
+        "storage": "Keep pouch tightly sealed in a dry environment to prevent clumping. Shelf life is 12 months."
       },
       "keywords": [
         "bath soak",
@@ -934,7 +886,6 @@ window.YL_PRODUCTS = {
         "mineral soak",
         "evening unwind"
       ],
-      "ritualTitle": "The Evening Bath & Unwind Ritual",
       "pairsWith": [
         "sleep-salve",
         "bath-tea"
@@ -957,7 +908,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "A mini spell jar, wax-sealed and clipped to a sturdy keyring. Pick your blend below. Five inches of everyday witchy armor for your keys, bag, or backpack.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 1
@@ -976,15 +926,18 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "Black Lava & Pink Himalayan Salt (Protection + Self Love)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain.jpg"
           },
           {
             "label": "Black Lava Salt & Rosemary (Protect + Purify)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain-alt1.jpg"
           },
           {
             "label": "Black Lava Salt & Myrrh (Protect + Guard)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain-alt2.jpg"
           }
         ]
       },
@@ -994,9 +947,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "howToApply": "Attach to your keyring, backpack, purse, or altar space as a handheld protective talisman. Handle with positive intention.",
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
-        "patchTest": "Non-topical talisman artifact. Contains sealed mineral salts and dried botanicals. Not for consumption or topical skin application."
+        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
       },
       "keywords": [
         "protection",
@@ -1010,7 +961,6 @@ window.YL_PRODUCTS = {
         "keychain",
         "good vibes"
       ],
-      "ritualTitle": "The Witches' Road Armor Ritual",
       "pairsWith": [
         "bug-spray",
         "cleansing-spray"
@@ -1035,7 +985,6 @@ window.YL_PRODUCTS = {
         }
       ],
       "blurb": "Tell the mosquitoes to buzz off, naturally. Citronella, lemongrass, and four other essential oils in a 2 oz amber spray, no DEET, no sticky residue, just Southern summer survival.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 4
@@ -1065,9 +1014,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 4
       },
       "usageGuide": {
-        "howToApply": "Shake vigorously before each use. Mist evenly across exposed skin and outer clothing before heading outdoors. Reapply every 2 hours as needed.",
-        "storage": "Store in a cool spot out of direct car heat and direct sun. Shelf life is 12 months.",
-        "patchTest": "DEET-free: essential oils in an alcohol base with a preservative to keep it shelf-stable. Keep away from cats and pets; contains tea tree and peppermint essential oils. Spray a small test patch on forearm 24 hours before first full outdoor use."
+        "storage": "Store in a cool spot out of direct car heat and direct sun. Shelf life is 12 months."
       },
       "keywords": [
         "bug spray",
@@ -1083,7 +1030,6 @@ window.YL_PRODUCTS = {
         "trail",
         "bites"
       ],
-      "ritualTitle": "The Backwoods Defense Ritual",
       "pairsWith": [
         "protection-keychain",
         "backroad-soak"
@@ -1097,7 +1043,6 @@ window.YL_PRODUCTS = {
       "price": 14,
       "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Rainbow layers of sweet exfoliant that slough off the rough, leave skin soft, and look like a Pride parade in a jar. Glitter-and-grit self-care that means exactly what it says: everybody's welcome.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 3
@@ -1130,9 +1075,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Buff gently onto wet skin in circular motions during shower or bath. Rinse thoroughly with warm water to reveal silky soft, exfoliated skin.",
-        "storage": "Keep jar sealed tightly and avoid introducing standing water into jar. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Test a small dab on inner wrist before first use. Discontinue if redness occurs."
+        "storage": "Keep jar sealed tightly and avoid introducing standing water into jar. Shelf life is 6–12 months."
       },
       "keywords": [
         "sugar scrub",
@@ -1145,7 +1088,6 @@ window.YL_PRODUCTS = {
         "polishing",
         "softening"
       ],
-      "ritualTitle": "The Sweet Woods Exfoliation Ritual",
       "pairsWith": [
         "whipped-body-butter",
         "bath-tea"
@@ -1160,7 +1102,6 @@ window.YL_PRODUCTS = {
       "price": 18,
       "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Whipped light and fluffy in a citrus-peach blend, with rainbow swirls that mean all of it: every color, every one of us. Melts in without the grease and keeps skin soft all day. Everybody's welcome, moisturized.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "rating": {
         "value": 5,
         "count": 2
@@ -1195,9 +1136,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Smooth a dollop over clean, towel-dry skin from neck to toes. Absorbs quickly without greasy residue.",
-        "storage": "Keep in a cool, dark place away from heat vents or direct sun. Shelf life is 6–12 months.",
-        "patchTest": "Contains sweet almond oil (tree nut). Test a pea-sized amount on inner forearm 24 hours before full use."
+        "storage": "Keep in a cool, dark place away from heat vents or direct sun. Shelf life is 6–12 months."
       },
       "keywords": [
         "body butter",
@@ -1209,7 +1148,6 @@ window.YL_PRODUCTS = {
         "fluffy moisturizer",
         "soft skin"
       ],
-      "ritualTitle": "The Velvet Cloud Moisture Ritual",
       "pairsWith": [
         "sugar-scrub",
         "shimmer-oil"
@@ -1224,7 +1162,6 @@ window.YL_PRODUCTS = {
       "price": 14,
       "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a house guest who overstayed, or just a Monday that won't quit. Inspired by Appalachian folk tradition, no smoke, no residue, no landlord complaints. Amber glass, small-batch blended in Landrum, SC.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Distilled Water",
         "Witch Hazel",
@@ -1264,9 +1201,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 2
       },
       "usageGuide": {
-        "howToApply": "Shake gently and spritz 2–3 pumps into room corners, doorways, entry thresholds, or personal atmosphere to clear stagnant energy.",
-        "storage": "Store upright in a cool, shaded area. Shelf life is 12 months.",
-        "patchTest": "Aromatherapy mist for ambient room and linen clearing. Spray on a hidden fabric corner first to verify colorfastness."
+        "storage": "Store upright in a cool, shaded area. Shelf life is 12 months."
       },
       "keywords": [
         "cleansing spray",
@@ -1279,7 +1214,6 @@ window.YL_PRODUCTS = {
         "sacred space",
         "negative energy"
       ],
-      "ritualTitle": "The Sacred Hearth Clearing Ritual",
       "pairsWith": [
         "porch-sweep-spray",
         "protection-keychain"
@@ -1294,7 +1228,6 @@ window.YL_PRODUCTS = {
       "price": 12,
       "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Dried Lavender Buds",
         "Chamomile Flowers",
@@ -1337,9 +1270,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 2
       },
       "usageGuide": {
-        "howToApply": "Place 1 filled organic muslin tea bag into hot running bathwater. Steep for 5 minutes, then squeeze bag gently while soaking for 20 minutes.",
-        "storage": "Keep unused tea bags in a dry, airtight jar or pouch. Shelf life is 12 months. Compost spent botanicals after 2–3 uses.",
-        "patchTest": "Pure dried botanicals and mineral salts. Test steeped herbal water on wrist if prone to botanical pollen sensitivities."
+        "storage": "Keep unused tea bags in a dry, airtight jar or pouch. Shelf life is 12 months. Compost spent botanicals after 2–3 uses."
       },
       "keywords": [
         "bath tea",
@@ -1352,7 +1283,6 @@ window.YL_PRODUCTS = {
         "spa bath",
         "relaxation"
       ],
-      "ritualTitle": "The Whole Botanical Soak Infusion",
       "pairsWith": [
         "lavender-soak",
         "miracle-balm"
@@ -1367,7 +1297,6 @@ window.YL_PRODUCTS = {
       "price": 16,
       "image": "assets/img/placeholder-coming-soon-1200.png",
       "blurb": "Named for the old Southern habit of sweeping the porch at dusk to clear out the day's trouble. Lemongrass, palo santo, and black tourmaline-infused water in a 4 oz amber bottle. Mist your space after an argument, a bad day, or just because the vibes are off.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Moon Water (Distilled)",
         "Witch Hazel",
@@ -1394,9 +1323,7 @@ window.YL_PRODUCTS = {
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Mist across front entryways, thresholds, patio spaces, and work areas whenever energy feels cluttered or heavy.",
-        "storage": "Store at room temperature out of direct sunlight. Shelf life is 12 months.",
-        "patchTest": "Aromatherapy and space-clearing mist. For room and threshold use; avoid spraying directly into eyes. Keep out of reach of pets, especially cats, when misting."
+        "storage": "Store at room temperature out of direct sunlight. Shelf life is 12 months."
       },
       "keywords": [
         "porch sweep",
@@ -1408,7 +1335,6 @@ window.YL_PRODUCTS = {
         "herbal mist",
         "house blessing"
       ],
-      "ritualTitle": "The Southern Threshold Protection Ritual",
       "pairsWith": [
         "cleansing-spray",
         "bug-spray"
@@ -1423,7 +1349,6 @@ window.YL_PRODUCTS = {
       "price": 8,
       "image": "assets/img/not-today-satan-spell-bottle.jpg",
       "blurb": "Protection, banishing, boundaries. A mini intention bottle for protecting your peace, keeping bad vibes away, and telling unwanted energy to kindly f*ck off—\"My energy is mine. My boundaries stand strong. Negativity has no place in my space.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Black Lava Salt",
         "Red Lava Salt",
@@ -1438,9 +1363,7 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "usageGuide": {
-        "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
-        "patchTest": "Decorative intention charm. Contains sealed salts and dried botanicals. Not for consumption or topical skin application."
+        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
       },
       "keywords": [
         "spell bottle",
@@ -1459,7 +1382,6 @@ window.YL_PRODUCTS = {
         "porch-sweep-spray"
       ],
       "scentProfile": null,
-      "ritualTitle": "The Not Today, Satan Boundary Ritual",
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1470,7 +1392,6 @@ window.YL_PRODUCTS = {
       "price": 8,
       "image": "assets/img/hot-unbothered-spell-bottle.jpg",
       "blurb": "Attraction, sensuality, lust. A mini intention bottle for embracing your sensuality and radiating magnetic energy—\"I am divine. I am temptation. I am magnetic. I embrace my sensuality, own my pleasure, and attract the passion without chasing it.\" Corked, wax-sealed, and packaged with both keyring and necklace cord hardware.",
-      "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "ingredients": [
         "Red Lava Salt",
         "Jasmine",
@@ -1487,9 +1408,7 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "usageGuide": {
-        "howToApply": "Clip it to your keys or bag with the keyring, wear it around your neck on the included cord, or keep it on an altar, shelf, or nightstand.",
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
-        "patchTest": "Decorative intention charm. Contains sealed salts and dried botanicals. Not for consumption or topical skin application."
+        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
       },
       "keywords": [
         "spell bottle",
@@ -1510,7 +1429,6 @@ window.YL_PRODUCTS = {
         "shimmer-oil"
       ],
       "scentProfile": null,
-      "ritualTitle": "The Hot & Unbothered Confidence Ritual",
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1560,9 +1478,7 @@ window.YL_PRODUCTS = {
       "inStock": true,
       "scentProfile": null,
       "usageGuide": {
-        "howToApply": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order. Stacks with promo codes, though it can't be used to buy another gift card.",
-        "storage": "Sent straight to their inbox. Save or print the code so you've got it handy.",
-        "patchTest": "Store credit that never expires. Good on anything in the shop except other gift cards."
+        "storage": "Sent straight to their inbox. Save or print the code so you've got it handy."
       },
       "keywords": [
         "gift card",
@@ -1723,133 +1639,6 @@ window.YL_PRODUCTS = {
       ]
     }
   ],
-  "faq": [
-    {
-      "category": "Shipping & Markets",
-      "question": "Where do you ship from?",
-      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund."
-    },
-    {
-      "category": "Shipping & Markets",
-      "question": "Do you offer free shipping?",
-      "answer": "Yes! Orders of $40 or more (on the goods, before tax) ship free anywhere in the US. Under that it's a flat $10, and the meter in your cart shows how close you are. It all applies automatically at checkout. We ship to US addresses only for now, and gift cards are emailed, so they never need postage."
-    },
-    {
-      "category": "Shipping & Markets",
-      "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit [Your Orders](orders.html) to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open [Your Orders](orders.html) from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away."
-    },
-    {
-      "category": "Shipping & Markets",
-      "question": "Can I pick up my order at a market instead?",
-      "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose one of our upcoming markets. Shipping drops to nothing, we skip the address form, and your order will be waiting at the booth. The list comes straight from our [events page](events.html), so if a market isn't on it yet, we can't do pickup there."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do Alt-Points rewards work?",
-      "answer": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on [Your Orders](orders.html) with a one-time email link."
-    },
-    {
-      "category": "Shipping & Markets",
-      "question": "Where can I meet you in person?",
-      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out our [events page](events.html) or follow our socials so you know exactly where and when we'll be set up next."
-    },
-    {
-      "category": "Returns & Orders",
-      "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on [Your Orders](orders.html) to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on [Your Orders](orders.html) (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our [shipping & returns page](policies.html)."
-    },
-    {
-      "category": "Returns & Orders",
-      "question": "How do refunds work?",
-      "answer": "Refunds go back to the way you paid, usually within 5–10 business days after we confirm the issue. If part of the order was paid with one of our gift cards and the whole order is refunded, that share lands right back on the card and we email you the new balance. On a partial refund only the card or bank portion comes back automatically, so if gift-card money is involved, email us and we'll square it up by hand."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, and wallets like Apple Pay or Google Pay show up when your device offers them. If sales tax applies to your address, Stripe adds it right there, so the total on Stripe's page is the real total. Everything is in US dollars, and there's no account to make."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do I send someone a gift card?",
-      "answer": "Pick any whole-dollar amount from $10 to $500 on the [shop page](shop.html#gift-cards), add their email, your name and a note if you like, then check out like normal. Once the payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and they don't expire."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Add gift card\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the [shop page](shop.html#gift-cards). A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card."
-    },
-    {
-      "category": "Returns & Orders",
-      "question": "How long does checkout hold my items?",
-      "answer": "When you click Checkout, your cart is set aside for about 30 minutes while you pay. If the timer runs out, the session closes and anything with a stock count goes back on the shelf for the next person. No harm done, just head back to the shop and try again."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "Something didn't agree with my skin. What do I do?",
-      "answer": "Stop using it, and tell us on the [Report a Reaction](safety.html) page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "How do gift sets and the Build-Your-Own Box work?",
-      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the [shop page](shop.html): pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number."
-    },
-    {
-      "category": "Returns & Orders",
-      "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the [reviews page](reviews.html) or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "How do I get the welcome code, and what's the Birthday Club?",
-      "answer": "Drop your email in the Join The List box at the bottom of any page and confirm it from the email we send; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Give us the month and day and we'll email you a $5 code on your birthday."
-    },
-    {
-      "category": "Products & Ingredients",
-      "question": "How do I find the right thing for me?",
-      "answer": "A few ways. On the [shop page](shop.html), take the three-question quiz and it'll hand you a match. Or use the filters: by category, by what you're after (the concern buttons), or by scent. The search box in the header looks through products, the journal, events and this FAQ."
-    },
-    {
-      "category": "Payments & Gift Cards",
-      "question": "Can I shop in another language or currency?",
-      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout and gift cards are all in US dollars, and for now we only ship within the US."
-    },
-    {
-      "category": "Returns & Orders",
-      "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with our [wholesale & custom order form](contact.html?topic=wholesale) or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps us put a quote together faster. We usually write back within two business days."
-    }
-  ],
   "concerns": [
     {
       "id": "sleep-relaxation",
@@ -1919,7 +1708,18 @@ window.YL_PRODUCTS = {
     "freeShippingThreshold": 40,
     "freeGift": {
       "threshold": 60,
-      "name": "Free Handcrafted Pocket Salve"
+      "name": "Free Handcrafted Pocket Salve",
+      "options": [
+        "frankincense-salve",
+        "sleep-salve",
+        "beard-salve"
+      ]
+    },
+    "giftWrap": {
+      "enabled": true,
+      "label": "Add gift wrapping",
+      "description": "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+      "price": 5
     },
     "shippingMilestones": [
       {

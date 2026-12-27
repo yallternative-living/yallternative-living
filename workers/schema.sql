@@ -445,6 +445,8 @@ CREATE TABLE IF NOT EXISTS orders (
   tracking_url    TEXT,
   shipped_at      TEXT,
   delivery        TEXT,
+  is_gift_order   INTEGER NOT NULL DEFAULT 0,
+  hide_prices     INTEGER NOT NULL DEFAULT 0,
   updated_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);
@@ -544,20 +546,21 @@ CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon
 
 -- ---------------------------------------------------------------------------
 -- v14 (2026-12-25): order_change_requests -- authenticated pre-fulfillment
--- cancel and shipping-address edit requests from /orders.html
--- (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- cancel, shipping-address edit, and workshop seat transfer requests from
+-- /orders.html (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- (v22 2026-12-26 adds 'transfer_seat' for workshop orders.)
 --
 -- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
 -- request_type, status, timestamps). Raw customer names, street addresses,
--- raw email addresses, and free-text notes are NEVER written here: replacement
--- shipping address details are delivered solely in the urgent Resend email to
--- ORDER_NOTIFY_EMAIL.
+-- transferee details, raw email addresses, and free-text notes are NEVER
+-- written here: replacement shipping addresses and seat transfer details are
+-- delivered solely in the urgent Resend email to ORDER_NOTIFY_EMAIL.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_change_requests (
   id           TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
   email_hash   TEXT NOT NULL,
-  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
   status       TEXT NOT NULL DEFAULT 'pending',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
@@ -610,6 +613,8 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
   status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
   attempts         INTEGER NOT NULL DEFAULT 0,
   sent_at          INTEGER,
+  sending_at       INTEGER,
+  edit_version     INTEGER NOT NULL DEFAULT 0,
   resend_count     INTEGER NOT NULL DEFAULT 0,
   last_resent_at   INTEGER,
   created_at       INTEGER NOT NULL,
@@ -618,5 +623,92 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
 );
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at);
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id);
+
+-- ---------------------------------------------------------------------------
+-- v19 (2026-12-26): referral_codes & referral_attributions -- first-party
+-- Give-$5/Get-$5 referral program (workers/state/referrals.js,
+-- workers/routes/referrals.js).
+--
+-- `referral_codes` holds one stable friend Stripe Promotion Code per canonical
+-- buyer email. `referral_attributions` records each qualifying referred order
+-- (keyed by referred_session_id for webhook idempotency) and tracks the
+-- single-use referrer reward promotion code for refund/dispute clawback.
+-- Status `'revoked_redeemed'` records a refunded/disputed order whose reward
+-- was already spent so the same referred buyer cannot farm infinite rewards.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS referral_codes (
+  canonical_email TEXT PRIMARY KEY,
+  email           TEXT NOT NULL,
+  email_hash      TEXT NOT NULL,
+  code            TEXT NOT NULL UNIQUE,
+  promo_id        TEXT NOT NULL UNIQUE,
+  created_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS referral_codes_email_hash ON referral_codes (email_hash);
+
+CREATE TABLE IF NOT EXISTS referral_attributions (
+  referred_session_id     TEXT PRIMARY KEY,
+  referrer_canonical      TEXT NOT NULL,
+  referrer_email_hash     TEXT NOT NULL,
+  referred_canonical_hash TEXT NOT NULL,
+  friend_code             TEXT NOT NULL,
+  friend_promo_id         TEXT NOT NULL,
+  reward_promo_id         TEXT,
+  reward_code             TEXT,
+  reward_email_id         TEXT,
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
+  created_at              INTEGER NOT NULL,
+  updated_at              INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_reward_promo ON referral_attributions (reward_promo_id);
+CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked';
+
+-- ---------------------------------------------------------------------------
+-- v20 (2026-12-26): loyalty_rewards -- self-serve Alt-Points reward vault.
+--
+-- Stores minted single-use expiring Stripe promotion codes issued either
+-- automatically by payOutLoyalty (including for lifecycle-unsubscribed buyers
+-- so earned points are never stranded) or manually via POST /api/loyalty/redeem.
+-- `id` matches the corresponding debit `ref_id` in `loyalty_ledger` so retries
+-- stay idempotent.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS loyalty_rewards (
+  id           TEXT PRIMARY KEY,
+  email        TEXT NOT NULL,
+  code         TEXT NOT NULL,
+  promo_id     TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  points_spent INTEGER NOT NULL CHECK (points_spent > 0),
+  order_id     TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('active','redeemed','revoked')),
+  expires_at   INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
+
+-- ---------------------------------------------------------------------------
+-- v24 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
+-- codes for inline cart-drawer sign-in (POST /api/orders/request-code and
+-- POST /api/orders/verify-code in workers/routes/orders.js).
+--
+-- Keyed by SHA-256 of the normalised address (no raw email). Stores only an
+-- HMAC-SHA-256 digest of the 6-digit code (keyed with MAGIC_LINK_SECRET),
+-- attempt count (5-attempt cap), and 10-minute expiry. Burned on success.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS order_auth_codes (
+  email_hash TEXT PRIMARY KEY,
+  code_hash  TEXT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at);
+
 
 

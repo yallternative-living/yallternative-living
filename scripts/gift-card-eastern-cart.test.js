@@ -168,5 +168,122 @@ test("invalidGiftDeliver flags past-dated gift cards against Eastern Time and ig
   assert.strictEqual(cart.invalidGiftDeliver([validItem, immediateItem], LATE_NIGHT_PT_EDT), null);
 });
 
+test("giftDeliverError and giftDeliverHtml resolve translations through window.YL_T", () => {
+  const vm = require("vm");
+  const fs = require("fs");
+  const path = require("path");
+  const esPhrases = require("../assets/data/locales/es.json").phrases;
+  const utilsSrc = fs.readFileSync(
+    path.join(__dirname, "..", "assets/js/storefront-utils.js"),
+    "utf8"
+  );
+  const src = fs.readFileSync(path.join(__dirname, "..", "assets/js/dispatch.js"), "utf8");
+  const sandbox = {
+    window: {
+      YL_T: (k) => esPhrases[k] || k
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(utilsSrc, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(src, sandbox, { filename: "dispatch.js" });
+  const esDispatch = sandbox.window.YL_DISPATCH;
+  const min = "2026-07-16";
+
+  assert.strictEqual(
+    esDispatch.giftDeliverError("not-a-date", min),
+    esPhrases["gift.invalidDeliverOn"]
+  );
+  assert.strictEqual(
+    esDispatch.giftDeliverError("2026-07-15", min),
+    esPhrases["gift.cartPastDeliverOn"]
+  );
+  assert.strictEqual(
+    esDispatch.giftDeliverError("2027-07-17", min),
+    esPhrases["gift.cartMaxDeliverOn"]
+  );
+
+  const htmlEs = esDispatch.giftDeliverHtml(
+    "2026-07-15",
+    "yallternative-gift-card|gc-es",
+    0,
+    min,
+    utils.escapeHtml
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["gift.cartSendOnEt"]),
+    "label uses Spanish gift.cartSendOnEt"
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["orders.giftSendNow"]),
+    "button uses Spanish orders.giftSendNow"
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["gift.cartPastDeliverOn"]),
+    "alert uses Spanish gift.cartPastDeliverOn"
+  );
+});
+
+test("setGiftRecipientInList updates giftRecipientEmail and persists into checkout payload", () => {
+  const original = {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    price: 50,
+    qty: 1,
+    variantLabel: "Preset $50",
+    variantDelta: 0,
+    lineId: "gc-line-99",
+    giftRecipientEmail: "sam@exmaple.com",
+    giftSenderName: "Taylor",
+    giftMessage: "Enjoy!",
+    giftDeliverOn: "2026-08-15"
+  };
+  const key = cart.lineKey(original);
+
+  const res = cart.setGiftRecipientInList([original], key, "  sam@example.com  ");
+  assert.strictEqual(res.changed, true);
+  assert.strictEqual(res.item.giftRecipientEmail, "sam@example.com");
+  assert.strictEqual(res.item.giftDeliverOn, "2026-08-15");
+  assert.strictEqual(res.item.giftMessage, "Enjoy!");
+
+  const payload = cart.toCheckoutPayload(res.items);
+  assert.strictEqual(payload.items[0].giftRecipientEmail, "sam@example.com");
+
+  const noop = cart.setGiftRecipientInList(res.items, key, "sam@example.com");
+  assert.strictEqual(noop.changed, false);
+});
+
+test("invalidGiftRecipient and giftRecipientHtml validate recipient email inline", () => {
+  assert.strictEqual(utils.isValidGiftEmail(""), true);
+  assert.strictEqual(utils.isValidGiftEmail("sam@example.com"), true);
+  assert.strictEqual(utils.isValidGiftEmail("not-an-email"), false);
+
+  const badCard = {
+    id: "yallternative-gift-card",
+    lineId: "gc-bad-email",
+    giftRecipientEmail: "bad-address"
+  };
+  const found = cart.invalidGiftRecipient([badCard]);
+  assert.ok(found, "detects invalid recipient email");
+  assert.strictEqual(found.key, "yallternative-gift-card|gc-bad-email");
+
+  const goodCard = {
+    id: "yallternative-gift-card",
+    lineId: "gc-good-email",
+    giftRecipientEmail: "sam@example.com"
+  };
+  assert.strictEqual(cart.invalidGiftRecipient([goodCard]), null);
+
+  const htmlInvalid = utils.giftRecipientHtml(
+    "bad-address",
+    "yallternative-gift-card|gc-bad-email",
+    0,
+    "Recipient email",
+    "Please enter a valid recipient email."
+  );
+  assert.ok(htmlInvalid.includes('data-cart-action="recipient-email"'));
+  assert.ok(htmlInvalid.includes('aria-invalid="true"'));
+  assert.ok(htmlInvalid.includes('role="alert"'));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -75,6 +75,7 @@
     "enableLowStockAlerts": false,
     "enableOrderDigest": true,
     "enableMarketReminders": true,
+    "enableWorkshopReminders": true,
     "enableReactionExport": true,
     "alertEmail": "",
     "automations": {
@@ -167,6 +168,7 @@
       "sheetTitle": "Filter & sort",
       "categoryHeading": "Category",
       "concernHeading": "Vibe",
+      "priceHeading": "Price",
       "formulaHeading": "Formula & Sensitivities",
       "allergenHeading": "Avoid Ingredients",
       "inStockOnly": "In-Stock Only",

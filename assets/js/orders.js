@@ -46,9 +46,13 @@
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
+  var EMAIL_PREFS_ENDPOINT = "/api/orders/email-preferences";
   var CLAIMS_ENDPOINT = "/api/orders/claims";
   var CHANGE_REQUEST_ENDPOINT = "/api/orders/change-request";
   var GIFT_CARD_RESEND_ENDPOINT = "/api/orders/gift-card-resend";
+  var GIFT_CARD_UPDATE_ENDPOINT = "/api/orders/gift-card-update";
+  var GIFT_RECEIPT_ENDPOINT = "/api/gift-receipt";
+  var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var US_STATES = [
     ["AL", "Alabama"],
     ["AK", "Alaska"],
@@ -227,10 +231,14 @@
       .toLowerCase();
     if (s === "shipped" || s === "fulfilled") {
       if (d === "pickup") return tr("orders.pickedUp", null, "Picked up");
+      if (d === "workshop") return tr("orders.attended", null, "Attended");
       if (d === "digital") return tr("orders.sent", null, "Sent");
       return tr("orders.shipped", null, "Shipped");
     }
-    if (s === "delivered") return tr("orders.delivered", null, "Delivered");
+    if (s === "delivered") {
+      if (d === "workshop") return tr("orders.attended", null, "Attended");
+      return tr("orders.delivered", null, "Delivered");
+    }
     if (s === "refunded") return tr("orders.refunded", null, "Refunded");
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
     /* A disputed order fell through to "Paid, being packed". */
@@ -239,6 +247,7 @@
        the money went back, and "Paid, being packed" was untrue twice over. */
     if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
     if (d === "pickup") return tr("orders.pickupProcessing", null, "Paid, market pick-up");
+    if (d === "workshop") return tr("orders.workshopReserved", null, "Seat reserved");
     if (d === "digital") return tr("orders.digitalProcessing", null, "Paid, delivered by email");
     return tr("orders.processing", null, "Paid, being packed");
   }
@@ -297,49 +306,245 @@
 
   /* ---------------------------------------------------------- the catalog */
 
-  /**
-   * Resolves a product or bundle ID against the in-memory catalog data.
-   *
-   * @param {string} id Product or bundle identifier.
-   * @return {?Object} Matching catalog entry item or null if not found.
-   */
-  function catalogEntry(id) {
+  function catalogProduct(id) {
     var cat = window.YL_PRODUCTS || {};
-    var lists = [cat.products, cat.bundles];
-    for (var i = 0; i < lists.length; i++) {
-      var list = Array.isArray(lists[i]) ? lists[i] : [];
-      for (var j = 0; j < list.length; j++) {
-        if (list[j] && list[j].id === id) return list[j];
-      }
+    var list = Array.isArray(cat.products) ? cat.products : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
     }
     return null;
+  }
+
+  function catalogBundle(id) {
+    var bare = String(id || "").replace(/^bundle-/, "");
+    if (!bare) return null;
+    var cat = window.YL_PRODUCTS || {};
+    var list = Array.isArray(cat.bundles) ? cat.bundles : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === bare) return list[i];
+    }
+    return null;
+  }
+
+  function isUnavailableEntry(entry) {
+    return (
+      !entry ||
+      entry.inStock === false ||
+      entry.comingSoon === true ||
+      (typeof entry.stock === "number" && entry.stock <= 0)
+    );
+  }
+
+  function isOptionUnavailable(opt) {
+    return (
+      !opt ||
+      opt.inStock === false ||
+      opt.soldOut === true ||
+      (typeof opt.stock === "number" && opt.stock <= 0)
+    );
+  }
+
+  function matchVariantOption(options, wanted) {
+    var clean = String(wanted || "").trim();
+    if (!clean) return null;
+    for (var k = 0; k < options.length; k++) {
+      var o = options[k] || {};
+      if (o.label === clean || o.name === clean || o.id === clean) return o;
+    }
+    return null;
+  }
+
+  function isKitLine(line) {
+    var kind = String((line && line.kind) || "");
+    var pid = String((line && line.productId) || "");
+    return (
+      kind === "gift-set" ||
+      kind === "bundle" ||
+      kind === "custom-box" ||
+      pid === "custom-box" ||
+      Boolean(pid && catalogBundle(pid))
+    );
+  }
+
+  function liveBundlePrice(bundle, baseSum, deltaSum) {
+    var utils = window.YL_UTILS;
+    if (utils && typeof utils.bundlePriceFor === "function") {
+      return utils.bundlePriceFor(bundle, baseSum, deltaSum);
+    }
+    var explicit = Number(bundle.price);
+    if (explicit > 0) return Math.round((explicit + deltaSum) * 100) / 100;
+    var pct = Number(bundle.discountPercent) || 0;
+    return Math.round((baseSum + deltaSum) * (1 - pct / 100) * 100) / 100;
+  }
+
+  function rebuildBundleCartLine(line, bundle) {
+    if (
+      isUnavailableEntry(bundle) ||
+      !Array.isArray(bundle.productIds) ||
+      !bundle.productIds.length
+    ) {
+      return null;
+    }
+    var saved =
+      line.bundleVariants &&
+      typeof line.bundleVariants === "object" &&
+      !Array.isArray(line.bundleVariants)
+        ? line.bundleVariants
+        : {};
+    var picked = {};
+    var hasPicked = false;
+    var baseSum = 0;
+    var deltaSum = 0;
+    var firstMember = null;
+    for (var m = 0; m < bundle.productIds.length; m++) {
+      var pid = String(bundle.productIds[m] || "");
+      var member = catalogProduct(pid);
+      if (isUnavailableEntry(member)) return null;
+      if (!firstMember) firstMember = member;
+      baseSum += Number(member.originalPrice) || Number(member.price) || 0;
+      var opts =
+        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      if (opts && opts.length) {
+        var opt = matchVariantOption(opts, saved[pid]);
+        if (isOptionUnavailable(opt)) return null;
+        picked[pid] = opt.label || String(saved[pid]).trim();
+        hasPicked = true;
+        if (typeof opt.priceDelta === "number") deltaSum += opt.priceDelta;
+      }
+    }
+    var cartLine = {
+      id: "bundle-" + bundle.id,
+      name: bundle.name || line.name || bundle.id,
+      price: liveBundlePrice(bundle, baseSum, deltaSum),
+      image: bundle.image || (firstMember && firstMember.image) || "",
+      category: bundle.category || "",
+      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
+    };
+    if (hasPicked) cartLine.bundleVariants = picked;
+    return cartLine;
+  }
+
+  function rebuildCustomBoxCartLine(line) {
+    var ids = Array.isArray(line.boxProductIds)
+      ? line.boxProductIds
+          .map(function (id) {
+            return String(id || "").trim();
+          })
+          .filter(Boolean)
+      : [];
+    if (!ids.length) return null;
+    var cat = window.YL_PRODUCTS || {};
+    var cfg = cat.shop && cat.shop.customBox;
+    if (!cfg || !siteFlagEnabled("enableCustomBoxBuilder")) return null;
+    var minItems = Number(cfg.minItems) || 3;
+    var maxItems = Number(cfg.maxItems) || 5;
+    if (ids.length < minItems || ids.length > maxItems) return null;
+    var seen = Object.create(null);
+    for (var s = 0; s < ids.length; s++) {
+      if (seen[ids[s]]) return null;
+      seen[ids[s]] = true;
+    }
+    var eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
+    var saved =
+      line.bundleVariants &&
+      typeof line.bundleVariants === "object" &&
+      !Array.isArray(line.bundleVariants)
+        ? line.bundleVariants
+        : {};
+    var picked = {};
+    var hasPicked = false;
+    var sum = 0;
+    var firstMember = null;
+    for (var m = 0; m < ids.length; m++) {
+      var pid = ids[m];
+      if (pid === "yallternative-gift-card" || pid === "gift-card") return null;
+      var member = catalogProduct(pid);
+      if (isUnavailableEntry(member)) return null;
+      if (eligible.length && eligible.indexOf(member.category) === -1) return null;
+      if (!firstMember) firstMember = member;
+      var delta = 0;
+      var opts =
+        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      if (opts && opts.length) {
+        var opt = matchVariantOption(opts, saved[pid]);
+        if (!opt && !saved[pid]) {
+          var openOpts = opts.filter(function (o) {
+            return !isOptionUnavailable(o);
+          });
+          if (openOpts.length === 1) opt = openOpts[0];
+        }
+        if (isOptionUnavailable(opt)) return null;
+        picked[pid] = opt.label || String(saved[pid]).trim();
+        hasPicked = true;
+        if (typeof opt.priceDelta === "number") delta = opt.priceDelta;
+      }
+      sum += Math.max(0, (Number(member.price) || 0) + delta);
+    }
+    var pct = Number(cfg.discountPercent) || 0;
+    var boxLine = {
+      id: "custom-box",
+      name: "Build-Your-Own Box (" + ids.length + " items)",
+      price: Math.round(sum * (1 - pct / 100) * 100) / 100,
+      image: (firstMember && firstMember.image) || "assets/img/gift-card.png",
+      category: "",
+      variantLabel: "",
+      variantDelta: 0,
+      boxProductIds: ids.slice(),
+      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
+    };
+    if (hasPicked) boxLine.bundleVariants = picked;
+    return boxLine;
   }
 
   /**
    * Converts past order line items into cart item structures for reordering.
    *
    * Maps lines into live catalog entries (name, price, image, category), matching
-   * purchased options by label against current catalog options. Lines marked
-   * non-reorderable (gift cards, boxes, customized sets) or out of stock are
-   * skipped and tallied.
+   * purchased options and saved kit choices against current catalog options.
+   * Lines marked non-reorderable or with sold-out/removed members are skipped
+   * and tallied.
    *
    * @param {!Object} order Order record containing items list and metadata.
-   * @return {{items: !Array<!Object>, skipped: number}} Reorder plan with items and count of skipped lines.
+   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Reorder plan with items and skipped counts.
    */
   function cartLinesFor(order) {
     var items = [];
     var skipped = 0;
+    var skippedKits = 0;
     var lines = (order && order.items) || [];
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i] || {};
-      var entry = line.reorderable && line.productId ? catalogEntry(line.productId) : null;
-      if (
-        !entry ||
-        entry.inStock === false ||
-        entry.comingSoon === true ||
-        (typeof entry.stock === "number" && entry.stock <= 0)
-      ) {
+      var kit = isKitLine(line);
+      if (!line.reorderable || !line.productId) {
         skipped++;
+        if (kit) skippedKits++;
+        continue;
+      }
+      if (line.kind === "custom-box" || line.productId === "custom-box") {
+        var boxLine = rebuildCustomBoxCartLine(line);
+        if (!boxLine) {
+          skipped++;
+          skippedKits++;
+          continue;
+        }
+        items.push(boxLine);
+        continue;
+      }
+      var bundle = catalogBundle(line.productId);
+      if (bundle) {
+        var bundleLine = rebuildBundleCartLine(line, bundle);
+        if (!bundleLine) {
+          skipped++;
+          skippedKits++;
+          continue;
+        }
+        items.push(bundleLine);
+        continue;
+      }
+      var entry = catalogProduct(line.productId);
+      if (isUnavailableEntry(entry)) {
+        skipped++;
+        if (kit) skippedKits++;
         continue;
       }
       var cartLine = {
@@ -355,20 +560,8 @@
         entry.variants && Array.isArray(entry.variants.options) ? entry.variants.options : null;
       if (options && options.length) {
         var wanted = String(line.variant || "").trim();
-        var opt = null;
-        for (var k = 0; k < options.length; k++) {
-          var o = options[k] || {};
-          if (o.label === wanted || o.name === wanted || o.id === wanted) {
-            opt = o;
-            break;
-          }
-        }
-        if (
-          !opt ||
-          opt.inStock === false ||
-          opt.soldOut === true ||
-          (typeof opt.stock === "number" && opt.stock <= 0)
-        ) {
+        var opt = matchVariantOption(options, wanted);
+        if (isOptionUnavailable(opt)) {
           skipped++;
           continue;
         }
@@ -378,7 +571,19 @@
       }
       items.push(cartLine);
     }
-    return { items: items, skipped: skipped };
+    return { items: items, skipped: skipped, skippedKits: skippedKits };
+  }
+
+  function appendRebuildShopLink(statusEl) {
+    if (!statusEl) return;
+    statusEl.appendChild(document.createTextNode(" "));
+    var link = el(
+      "a",
+      "orders-rebuild-link",
+      tr("orders.rebuildInShop", null, "Rebuild in the shop")
+    );
+    link.setAttribute("href", "shop.html");
+    statusEl.appendChild(link);
   }
 
   /**
@@ -386,7 +591,7 @@
    *
    * @param {!Object} order Order data structure containing line items.
    * @param {?HTMLElement=} statusEl Optional DOM element for displaying status feedback.
-   * @return {{items: !Array<!Object>, skipped: number}} Resulting reorder plan.
+   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Resulting reorder plan.
    */
   function reorder(order, statusEl) {
     var plan = cartLinesFor(order);
@@ -397,6 +602,7 @@
           null,
           "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
         );
+        if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
       }
       return plan;
     }
@@ -419,6 +625,7 @@
             { count: plan.items.length },
             "Added to your cart. Same order, same good stuff."
           );
+      if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
     }
     return plan;
   }
@@ -448,19 +655,25 @@
   /**
    * Marks the selected order card as active for printing, invokes window.print(),
    * and clears the marker on afterprint (plus a timeout fallback).
+   * When `opts.hidePrices` is true, also sets `data-print-gift="true"` so
+   * `@media print` omits unit prices, totals, and payment details.
    *
    * @param {!HTMLElement} card Order card element to mark active for printing.
+   * @param {{hidePrices?: boolean}=} opts
    * @return {void}
    */
-  function printOrderCard(card) {
+  function printOrderCard(card, opts) {
     if (!card) return;
+    var hidePrices = Boolean(opts && opts.hidePrices);
     var active = document.querySelectorAll(
       ".orders-card[data-print-active], .order-status-result[data-print-active]"
     );
     for (var i = 0; i < active.length; i++) {
       active[i].removeAttribute("data-print-active");
+      active[i].removeAttribute("data-print-gift");
     }
     card.setAttribute("data-print-active", "true");
+    if (hidePrices) card.setAttribute("data-print-gift", "true");
     var cleaned = false;
     var fallbackTimer = null;
 
@@ -468,6 +681,7 @@
       if (cleaned) return;
       cleaned = true;
       card.removeAttribute("data-print-active");
+      card.removeAttribute("data-print-gift");
       if (fallbackTimer !== null) {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
@@ -491,6 +705,245 @@
     } else {
       cleanup();
     }
+  }
+
+  function copyGiftReceiptLink(url, btn) {
+    var link = safeLinkUrl(url);
+    if (!link) return;
+    var original = btn ? btn.textContent : "";
+    function showStatus(text) {
+      if (!btn) return;
+      btn.textContent = text;
+      setTimeout(function () {
+        btn.textContent = original || "Copy Gift Receipt Link";
+      }, 2000);
+    }
+    function showCopied() {
+      showStatus("Link copied");
+    }
+    function showFailed() {
+      showStatus("Couldn't copy link");
+    }
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+      navigator.clipboard.writeText(link).then(showCopied, showFailed);
+      return;
+    }
+    var copied = false;
+    var ta = null;
+    try {
+      if (
+        typeof document !== "undefined" &&
+        typeof document.createElement === "function" &&
+        document.body &&
+        typeof document.execCommand === "function"
+      ) {
+        ta = document.createElement("textarea");
+        ta.value = link;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = Boolean(document.execCommand("copy"));
+      }
+    } catch (e) {
+      void e;
+      copied = false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+    if (copied) showCopied();
+    else showFailed();
+  }
+
+  /**
+   * Adds the Gift Order badge, Print Gift Receipt, and Copy Gift Receipt Link
+   * controls to buyer order cards (shared by orders.js and order-status.js).
+   */
+  function enhanceGiftOrderCard(card, actions, order) {
+    if (!card || !actions || !order || (!order.isGiftOrder && !order.hidePrices)) return;
+    var head = card.querySelector(".orders-card-head, .order-status-result-head");
+    if (head && !head.querySelector(".orders-gift-badge")) {
+      var badge = el("span", "orders-gift-badge");
+      badge.appendChild(el("span", "gift-status-dot", ""));
+      badge.appendChild(document.createTextNode("Gift Order"));
+      head.appendChild(badge);
+    }
+
+    var ref = shortOrderRef(order.sessionId);
+    var printGiftBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-print-gift-btn",
+      "Print Gift Receipt"
+    );
+    printGiftBtn.type = "button";
+    label(printGiftBtn, ref ? "Print Gift Receipt for order " + ref : "Print Gift Receipt");
+    printGiftBtn.addEventListener("click", function () {
+      printOrderCard(card, { hidePrices: true });
+    });
+    actions.appendChild(printGiftBtn);
+
+    var giftUrl = safeLinkUrl(order.giftReceiptUrl);
+    if (giftUrl) {
+      var copyBtn = el(
+        "button",
+        "btn btn-outline btn-sm orders-copy-gift-btn",
+        "Copy Gift Receipt Link"
+      );
+      copyBtn.type = "button";
+      label(copyBtn, ref ? "Copy Gift Receipt Link for order " + ref : "Copy Gift Receipt Link");
+      copyBtn.addEventListener("click", function () {
+        copyGiftReceiptLink(giftUrl, copyBtn);
+      });
+      actions.appendChild(copyBtn);
+    }
+  }
+
+  function matchOrderWorkshops(order) {
+    var data = typeof window !== "undefined" ? window.YL_EVENTS : null;
+    if (!data) return [];
+    var pool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
+      Array.isArray(data.upcoming) ? data.upcoming : [],
+      Array.isArray(data.past) ? data.past : []
+    );
+    if (!pool.length) return [];
+    var o = order || {};
+    var ids = [];
+    if (Array.isArray(o.workshopIds)) {
+      for (var i = 0; i < o.workshopIds.length; i++) {
+        var id = String(o.workshopIds[i] || "").trim();
+        if (id && ids.indexOf(id) === -1) ids.push(id);
+      }
+    }
+    var items = Array.isArray(o.items) ? o.items : [];
+    for (var j = 0; j < items.length; j++) {
+      var pid = items[j] && typeof items[j].productId === "string" ? items[j].productId.trim() : "";
+      if (pid.indexOf("ticket-") === 0) {
+        var wid = pid.slice(7).trim();
+        if (wid && ids.indexOf(wid) === -1) ids.push(wid);
+      }
+    }
+    var matched = [];
+    var seen = Object.create(null);
+    var add = function (ev) {
+      var key = ev.id || ev.name;
+      if (key && !seen[key]) {
+        seen[key] = true;
+        matched.push(ev);
+      }
+    };
+    for (var k = 0; k < ids.length; k++) {
+      for (var p = 0; p < pool.length; p++) {
+        if (pool[p] && pool[p].id === ids[k]) {
+          add(pool[p]);
+          break;
+        }
+      }
+    }
+    if (!matched.length && items.length) {
+      var workshopOnlyPool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
+        (Array.isArray(data.past) ? data.past : []).filter(function (ev) {
+          return ev && ev.kind === "workshop";
+        })
+      );
+      var orderIsWorkshop =
+        String(o.delivery || "")
+          .trim()
+          .toLowerCase() === "workshop";
+      for (var m = 0; m < items.length; m++) {
+        var it = items[m];
+        if (!orderIsWorkshop && (!it || it.kind !== "ticket")) continue;
+        var name = String((it && it.name) || "").toLowerCase();
+        if (!name) continue;
+        for (var q = 0; q < workshopOnlyPool.length; q++) {
+          var wn = String((workshopOnlyPool[q] && workshopOnlyPool[q].name) || "").toLowerCase();
+          if (wn && name.indexOf(wn) !== -1) add(workshopOnlyPool[q]);
+        }
+      }
+    }
+    return matched;
+  }
+
+  function renderWorkshopCard(container, order, safeUrlFn) {
+    if (!container || !order) return null;
+    var workshops = matchOrderWorkshops(order);
+    var isWorkshop =
+      String(order.delivery || "")
+        .trim()
+        .toLowerCase() === "workshop";
+    if (!workshops.length && !isWorkshop) return null;
+    var doc = container.ownerDocument || document;
+    var safeUrl = typeof safeUrlFn === "function" ? safeUrlFn : safeLinkUrl;
+    var wCard = doc.createElement("div");
+    wCard.className = "yl-workshop-card";
+    if (workshops.length) {
+      for (var wi = 0; wi < workshops.length; wi++) {
+        var ev = workshops[wi];
+        var wItem = doc.createElement("div");
+        wItem.className = "yl-workshop-item";
+        var wName = doc.createElement("strong");
+        wName.className = "yl-workshop-name";
+        wName.textContent = ev.name || "Workshop";
+        wItem.appendChild(wName);
+        if (ev.dateLabel) {
+          var wDate = doc.createElement("p");
+          wDate.className = "yl-workshop-meta";
+          wDate.textContent = String(ev.dateLabel);
+          wItem.appendChild(wDate);
+        }
+        var locParts = [ev.venue, ev.address, ev.location].filter(Boolean).join(", ");
+        var loc = ev.zip && locParts.indexOf(ev.zip) === -1 ? locParts + " " + ev.zip : locParts;
+        if (loc) {
+          var wLoc = doc.createElement("p");
+          wLoc.className = "yl-workshop-meta";
+          wLoc.textContent = loc;
+          wItem.appendChild(wLoc);
+          var gUrl = safeUrl(
+            "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(loc)
+          );
+          var aUrl = safeUrl("https://maps.apple.com/?daddr=" + encodeURIComponent(loc));
+          if (gUrl || aUrl) {
+            var links = doc.createElement("p");
+            links.className = "yl-workshop-links";
+            if (gUrl) {
+              var gl = doc.createElement("a");
+              gl.setAttribute("href", gUrl);
+              gl.setAttribute("target", "_blank");
+              gl.setAttribute("rel", "noopener noreferrer");
+              gl.textContent = "Google Maps";
+              links.appendChild(gl);
+            }
+            if (gUrl && aUrl) links.appendChild(doc.createTextNode(" \u00b7 "));
+            if (aUrl) {
+              var al = doc.createElement("a");
+              al.setAttribute("href", aUrl);
+              al.setAttribute("target", "_blank");
+              al.setAttribute("rel", "noopener noreferrer");
+              al.textContent = "Apple Maps";
+              links.appendChild(al);
+            }
+            wItem.appendChild(links);
+          }
+        }
+        wCard.appendChild(wItem);
+      }
+    } else {
+      var fb = doc.createElement("p");
+      fb.className = "yl-workshop-meta";
+      fb.appendChild(doc.createTextNode("View workshop venue & schedule on our "));
+      var evLink = doc.createElement("a");
+      evLink.setAttribute("href", "events.html");
+      evLink.textContent = "Events page";
+      fb.appendChild(evLink);
+      fb.appendChild(doc.createTextNode("."));
+      wCard.appendChild(fb);
+    }
+    container.appendChild(wCard);
+    return wCard;
   }
 
   /**
@@ -535,6 +988,7 @@
       );
       renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
+    renderWorkshopCard(card, order, safeLinkUrl);
 
     var badgesWrap = el("div", "orders-claim-badges");
     badgesWrap.hidden = true;
@@ -552,9 +1006,12 @@
           el("span", "orders-item-name", String(line.name == null ? "Item" : line.name))
         );
         var unit = money(line.unitCents, order.currency);
-        li.appendChild(
-          el("span", "orders-item-qty", unit ? "× " + qty + " · " + unit + " each" : "× " + qty)
-        );
+        var qtySpan = el("span", "orders-item-qty");
+        qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
+        if (unit) {
+          qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
+        }
+        li.appendChild(qtySpan);
         list.appendChild(li);
       }
       card.appendChild(list);
@@ -618,25 +1075,18 @@
       printOrderCard(card);
     });
     actions.appendChild(printBtn);
+    enhanceGiftOrderCard(card, actions, order);
 
-    if (isProcessingWithoutTracking(order)) {
-      var activeChange = findActiveChangeRequest(order);
-      var changeBtn = el(
-        "button",
-        "btn btn-outline btn-sm orders-change-btn",
-        tr("orders.changeBtn", null, "Cancel or edit address")
-      );
+    var activeChange = findActiveChangeRequest(order);
+    var changeMeta = getChangeActionMeta(order, ref);
+    if (changeMeta.eligible || (activeChange && isProcessingWithoutTracking(order))) {
+      var changeBtn = el("button", "btn btn-outline btn-sm orders-change-btn", changeMeta.label);
       changeBtn.type = "button";
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
       if (activeChange) {
         markChangeBtnActiveHold(changeBtn, activeChange.id, ref);
       } else {
-        label(
-          changeBtn,
-          ref
-            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-            : tr("orders.changeBtn", null, "Cancel or edit address")
-        );
+        label(changeBtn, changeMeta.ariaLabel);
         changeBtn.addEventListener("click", function () {
           openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
         });
@@ -722,42 +1172,145 @@
     return name || "Alt-Points";
   }
 
+  var inMemorySessionToken = "";
+
+  function readSavedSessionToken() {
+    try {
+      var stored =
+        (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+      if (stored) return stored;
+    } catch (e) {
+      void e;
+    }
+    return inMemorySessionToken || "";
+  }
+
+  function formatShortDate(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n <= 0) return "";
+    var d = new Date(n);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleDateString(inSpanish() ? "es" : undefined, {
+        month: "short",
+        day: "numeric"
+      });
+    } catch (e) {
+      void e;
+      return d.toISOString().slice(5, 10);
+    }
+  }
+
+  function formatRewardExpiry(expiresAtSec) {
+    var exp = Number(expiresAtSec);
+    if (!isFinite(exp) || exp <= 0) return "";
+    var days = Math.ceil((exp * 1000 - Date.now()) / 86400000);
+    if (days <= 0) return tr("orders.rewardExpiresToday", null, "Expires today");
+    if (days === 1) return tr("orders.rewardExpiresOneDay", null, "Expires in 1 day");
+    return tr("orders.rewardExpiresDays", { days: days }, "Expires in " + days + " days");
+  }
+
+  function formatLoyaltyActivity(entry) {
+    var reason = String((entry && entry.reason) || "").toLowerCase();
+    var oid = entry && typeof entry.orderId === "string" ? entry.orderId.trim() : "";
+    if (reason === "order" && oid) {
+      var shortId = oid
+        .replace(/^cs_(?:test|live)_/, "")
+        .slice(-8)
+        .toUpperCase();
+      return tr("orders.loyaltyActivityOrder", { id: shortId }, "Order #" + shortId);
+    }
+    if (reason === "redemption") {
+      return tr("orders.loyaltyActivityClaimed", null, "Reward claimed");
+    }
+    if (reason === "payout_restored" || reason === "redemption_failed") {
+      return tr("orders.loyaltyActivityRestored", null, "Points restored");
+    }
+    if (reason === "order_refunded" || reason === "refund") {
+      return tr("orders.loyaltyActivityRefunded", null, "Order refunded");
+    }
+    if (reason === "order_disputed") {
+      return tr("orders.loyaltyActivityDisputed", null, "Order disputed");
+    }
+    if (reason === "birthday") {
+      return tr("orders.loyaltyActivityBirthday", null, "Birthday bonus");
+    }
+    return Number(entry && entry.points) >= 0
+      ? tr("orders.loyaltyActivityEarned", null, "Points earned")
+      : tr("orders.loyaltyActivityUsed", null, "Points used");
+  }
+
+  function formatDollarsFull(cents) {
+    var n = Number(cents);
+    if (!isFinite(n) || n <= 0) return "";
+    return "$" + (Math.round(n) / 100).toFixed(2);
+  }
+
   /**
-   * Renders the loyalty points balance card for the order history view.
+   * Renders the loyalty points balance card, active reward codes vault, manual
+   * redemption button, and points history table for the order history view.
    *
-   * @param {!Object} loyalty Loyalty account data containing balance and reward thresholds.
+   * @param {!Object} loyalty Loyalty account snapshot from GET /api/orders.
    * @return {!HTMLElement} The rendered loyalty balance container DOM node.
    */
   function renderLoyalty(loyalty) {
-    var box = el("div", "orders-loyalty");
-    var points = Number(loyalty.balance) || 0;
+    var box = el("section", "orders-loyalty");
+    box.setAttribute("aria-labelledby", "orders-loyalty-heading");
+    var points = Math.max(0, Number(loyalty.balance) || 0);
+    var threshold = Number(loyalty.threshold) || 100;
+    var rewardCents = Number(loyalty.rewardCents) || 500;
     var name = getLoyaltyPointsName();
-    box.appendChild(
-      el(
-        "p",
-        "orders-loyalty-balance",
-        tr("orders.points", { name: name, points: points }, name + " balance: " + points)
-      )
-    );
+    var reward = money(rewardCents, "usd") || "$5";
     var toGo = Number(loyalty.pointsToReward);
-    var reward = money(loyalty.rewardCents, "usd");
-    if (isFinite(toGo) && toGo > 0 && reward) {
-      box.appendChild(
+    var canRedeem =
+      loyalty.canRedeem === true || (loyalty.canRedeem !== false && points >= threshold);
+    var rewards = Array.isArray(loyalty.rewards) ? loyalty.rewards : [];
+    var entries = Array.isArray(loyalty.entries) ? loyalty.entries : [];
+
+    var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
+    var balP = el("p", "orders-loyalty-balance", balText);
+    balP.id = "orders-loyalty-heading";
+    box.appendChild(balP);
+
+    var head = el("div", "orders-loyalty-head");
+    var summary = el("div", "orders-loyalty-summary");
+
+    if (canRedeem) {
+      var remaining = Math.max(0, points - threshold);
+      summary.appendChild(
         el(
           "p",
-          "muted",
+          "muted orders-loyalty-sub",
+          remaining > 0
+            ? tr(
+                "orders.pointsRemainAfterRedeem",
+                { remaining: remaining, reward: reward },
+                remaining + " points remain after redeeming one " + reward + " reward."
+              )
+            : tr(
+                "orders.pointsReadyToRedeem",
+                { reward: reward },
+                "Ready to redeem for one " + reward + " reward."
+              )
+        )
+      );
+    } else if (isFinite(toGo) && toGo > 0 && reward) {
+      summary.appendChild(
+        el(
+          "p",
+          "muted orders-loyalty-sub",
           tr(
             "orders.pointsToGo",
             { points: toGo, reward: reward },
-            toGo + " more and a " + reward + " code lands in your inbox on its own."
+            toGo + " more points until your next " + reward + " reward."
           )
         )
       );
     } else if (reward) {
-      box.appendChild(
+      summary.appendChild(
         el(
           "p",
-          "muted",
+          "muted orders-loyalty-sub",
           tr(
             "orders.pointsReady",
             null,
@@ -766,6 +1319,778 @@
         )
       );
     }
+    head.appendChild(summary);
+
+    var statusEl = el("p", "orders-loyalty-status");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+
+    if (canRedeem) {
+      var redeemBtn = el(
+        "button",
+        "btn btn-primary orders-loyalty-redeem-btn",
+        tr(
+          "orders.redeemPointsBtn",
+          { threshold: threshold, reward: reward },
+          "Redeem " + threshold + " points for " + reward
+        )
+      );
+      redeemBtn.type = "button";
+      redeemBtn.addEventListener("click", function () {
+        var sessionToken = readSavedSessionToken();
+        if (!sessionToken) {
+          statusEl.textContent = tr(
+            "orders.redeemSessionExpired",
+            null,
+            "Your orders session expired. Request a fresh link to redeem points."
+          );
+          statusEl.classList.add("is-error");
+          return;
+        }
+        redeemBtn.disabled = true;
+        statusEl.classList.remove("is-error");
+        statusEl.textContent = tr("orders.redeemingPoints", null, "Issuing your reward code…");
+        var idemKey =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : "ord-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+        fetch(LOYALTY_REDEEM_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + sessionToken
+          },
+          body: JSON.stringify({ idempotencyKey: idemKey })
+        })
+          .then(function (r) {
+            return r
+              .json()
+              .catch(function () {
+                return null;
+              })
+              .then(function (j) {
+                return { ok: r.ok, data: j };
+              });
+          })
+          .then(function (res) {
+            if (!res.ok || !res.data || !res.data.ok) {
+              throw new Error(
+                (res.data && res.data.error) ||
+                  tr("orders.redeemFailed", null, "Could not redeem points right now.")
+              );
+            }
+            var nextLoyalty = res.data.loyalty || loyalty;
+            if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
+            if (
+              typeof window !== "undefined" &&
+              window.YL_LOYALTY_DRAWER &&
+              typeof window.YL_LOYALTY_DRAWER.setSnapshot === "function"
+            ) {
+              window.YL_LOYALTY_DRAWER.setSnapshot(nextLoyalty);
+            }
+            var nextBox = renderLoyalty(nextLoyalty);
+            var nextStatus = nextBox.querySelector(".orders-loyalty-status");
+            if (nextStatus && res.data.reward && res.data.reward.code) {
+              nextStatus.textContent = tr(
+                "orders.redeemSuccess",
+                { code: res.data.reward.code },
+                "Reward code " + res.data.reward.code + " is ready below."
+              );
+            }
+            if (box.parentNode) box.parentNode.replaceChild(nextBox, box);
+          })
+          .catch(function (err) {
+            redeemBtn.disabled = false;
+            statusEl.classList.add("is-error");
+            statusEl.textContent =
+              (err && err.message) ||
+              tr("orders.redeemFailed", null, "Could not redeem points right now.");
+          });
+      });
+      head.appendChild(redeemBtn);
+    }
+
+    box.appendChild(head);
+    box.appendChild(statusEl);
+
+    if (rewards.length > 0) {
+      var vaultWrap = el("div", "orders-loyalty-rewards");
+      vaultWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.activeRewardsHeading", null, "Active reward codes")
+        )
+      );
+      for (var i = 0; i < rewards.length; i++) {
+        (function (rw) {
+          if (!rw || !rw.code) return;
+          var row = el("div", "orders-loyalty-reward-row");
+          var info = el("div", "orders-loyalty-reward-info");
+          info.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
+          var offText = formatDollarsFull(rw.amountCents || rewardCents);
+          if (offText) {
+            info.appendChild(
+              el(
+                "span",
+                "orders-loyalty-reward-amount",
+                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
+              )
+            );
+          }
+          var expText = formatRewardExpiry(rw.expiresAt);
+          if (expText) {
+            info.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
+          }
+          row.appendChild(info);
+
+          var actions = el("div", "orders-loyalty-reward-actions");
+          var copyLabel = tr("orders.copyCodeBtn", null, "Copy code");
+          var copyBtn = el("button", "btn orders-loyalty-copy-btn", copyLabel);
+          copyBtn.type = "button";
+          copyBtn.addEventListener("click", function () {
+            var codeStr = String(rw.code);
+            var done = function () {
+              copyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
+              statusEl.classList.remove("is-error");
+              statusEl.textContent = tr(
+                "orders.copiedCodeNotice",
+                { code: codeStr },
+                "Copied " + codeStr + " to clipboard."
+              );
+              setTimeout(function () {
+                copyBtn.textContent = copyLabel;
+              }, 1800);
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(codeStr).then(done, done);
+            } else {
+              done();
+            }
+          });
+          actions.appendChild(copyBtn);
+
+          var applyBtn = el(
+            "button",
+            "btn btn-primary orders-loyalty-apply-btn",
+            tr("orders.applyToCartBtn", null, "Apply to cart")
+          );
+          applyBtn.type = "button";
+          applyBtn.addEventListener("click", function () {
+            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+              var applied = window.YLCart.applyPromoCode({
+                valid: true,
+                code: String(rw.code),
+                kind: "amount",
+                amountOffCents: Number(rw.amountCents) || rewardCents,
+                minimumAmountCents: 0,
+                firstTimeOnly: false
+              });
+              if (applied) {
+                statusEl.classList.remove("is-error");
+                statusEl.textContent = tr(
+                  "orders.rewardAppliedNotice",
+                  { code: String(rw.code) },
+                  "Applied " + String(rw.code) + " to your cart."
+                );
+                if (typeof window.YLCart.open === "function") window.YLCart.open();
+              }
+            }
+          });
+          actions.appendChild(applyBtn);
+          row.appendChild(actions);
+          vaultWrap.appendChild(row);
+        })(rewards[i]);
+      }
+      box.appendChild(vaultWrap);
+    }
+
+    if (entries.length > 0) {
+      var histWrap = el("div", "orders-loyalty-history");
+      histWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.pointsHistoryHeading", null, "Points history")
+        )
+      );
+      var tableWrap = el("div", "orders-loyalty-table-wrap");
+      var table = el("table", "orders-loyalty-table");
+      var thead = document.createElement("thead");
+      var headRow = document.createElement("tr");
+      headRow.appendChild(el("th", "", tr("orders.historyColDate", null, "Date")));
+      headRow.appendChild(el("th", "", tr("orders.historyColActivity", null, "Activity")));
+      headRow.appendChild(
+        el("th", "orders-loyalty-pts-col", tr("orders.historyColPoints", null, "Points"))
+      );
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      var tbody = document.createElement("tbody");
+      var shown = Math.min(entries.length, 15);
+      for (var j = 0; j < shown; j++) {
+        var entry = entries[j] || {};
+        var trEl = document.createElement("tr");
+        trEl.appendChild(el("td", "orders-loyalty-date-cell", formatShortDate(entry.createdAt)));
+        trEl.appendChild(el("td", "orders-loyalty-activity-cell", formatLoyaltyActivity(entry)));
+        var ptsVal = Number(entry.points) || 0;
+        var ptsCell = el(
+          "td",
+          "orders-loyalty-pts-cell " + (ptsVal >= 0 ? "is-credit" : "is-debit"),
+          (ptsVal > 0 ? "+" : "") + ptsVal
+        );
+        trEl.appendChild(ptsCell);
+        tbody.appendChild(trEl);
+      }
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      histWrap.appendChild(tableWrap);
+      box.appendChild(histWrap);
+    }
+
+    return box;
+  }
+
+  /**
+   * Renders the Refer a Friend card alongside Alt-Points in the order portal.
+   *
+   * @param {!Object} referral Referral link and counts returned from /api/orders.
+   * @return {!HTMLElement}
+   */
+  function renderReferral(referral) {
+    var box = el("section", "orders-referral");
+    box.setAttribute("aria-label", tr("orders.referralAria", null, "Refer a Friend"));
+
+    var head = el("div", "orders-referral-head");
+    var titleWrap = el("div", "orders-referral-copy");
+    titleWrap.appendChild(
+      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", null, "Refer a Friend"))
+    );
+    titleWrap.appendChild(
+      el("p", "orders-referral-title", tr("orders.referralTitle", null, "Give $5, Get $5"))
+    );
+    titleWrap.appendChild(
+      el(
+        "p",
+        "muted",
+        tr(
+          "orders.referralDesc",
+          null,
+          "Send a friend $5 off their first $20+ order. Once they check out, your $5 off code appears here, in your cart, and by email."
+        )
+      )
+    );
+    head.appendChild(titleWrap);
+
+    var completed = Math.max(0, Math.round(Number(referral.completedReferrals) || 0));
+    var earned = Math.max(0, Math.round(Number(referral.earnedRewards) || 0));
+    var stats = el("div", "orders-referral-stats");
+    var statCompleted = el("div", "orders-referral-stat");
+    statCompleted.appendChild(el("span", "orders-referral-stat-val", String(completed)));
+    statCompleted.appendChild(
+      el(
+        "span",
+        "orders-referral-stat-label",
+        tr("orders.referralCompletedLabel", null, completed === 1 ? "Referral" : "Referrals")
+      )
+    );
+    var statEarned = el("div", "orders-referral-stat");
+    statEarned.appendChild(el("span", "orders-referral-stat-val", String(earned)));
+    statEarned.appendChild(
+      el(
+        "span",
+        "orders-referral-stat-label",
+        tr("orders.referralRewardsLabel", null, earned === 1 ? "$5 reward" : "$5 rewards")
+      )
+    );
+    stats.appendChild(statCompleted);
+    stats.appendChild(statEarned);
+    head.appendChild(stats);
+    box.appendChild(head);
+
+    var shareUrl = String(referral.shareUrl || "").trim();
+    var code = String(referral.code || "").trim();
+    if (shareUrl) {
+      var row = el("div", "orders-referral-input-row");
+      var input = document.createElement("input");
+      input.type = "text";
+      input.readOnly = true;
+      input.className = "orders-referral-input";
+      input.value = shareUrl;
+      input.setAttribute("aria-label", tr("orders.referralLinkAria", null, "Your referral link"));
+      row.appendChild(input);
+
+      var statusNote = el("span", "sr-only", "");
+      statusNote.setAttribute("role", "status");
+      statusNote.setAttribute("aria-live", "polite");
+
+      var copyBtn = el(
+        "button",
+        "btn btn-primary btn-sm orders-referral-copy-btn",
+        tr("orders.referralCopy", null, "Copy Link")
+      );
+      copyBtn.type = "button";
+      var doCopy = function () {
+        var finish = function () {
+          copyBtn.textContent = tr("orders.referralCopied", null, "Copied!");
+          statusNote.textContent = tr("orders.referralCopiedStatus", null, "Referral link copied.");
+          if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+            window.setTimeout(function () {
+              copyBtn.textContent = tr("orders.referralCopy", null, "Copy Link");
+            }, 1800);
+          }
+        };
+        if (
+          typeof navigator !== "undefined" &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.writeText === "function"
+        ) {
+          navigator.clipboard.writeText(shareUrl).then(finish, finish);
+        } else {
+          if (typeof input.select === "function") input.select();
+          finish();
+        }
+      };
+      copyBtn.addEventListener("click", doCopy);
+      row.appendChild(copyBtn);
+
+      var shareBtn = el(
+        "button",
+        "btn btn-outline btn-sm orders-referral-share-btn",
+        tr("orders.referralShare", null, "Share")
+      );
+      shareBtn.type = "button";
+      shareBtn.addEventListener("click", function () {
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          navigator
+            .share({
+              title: "Give $5, Get $5 at Y'allternative Living",
+              text:
+                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
+                (code ? " with code " + code : "") +
+                ":",
+              url: shareUrl
+            })
+            .catch(function () {});
+        } else {
+          doCopy();
+        }
+      });
+      row.appendChild(shareBtn);
+      box.appendChild(row);
+      box.appendChild(statusNote);
+    }
+
+    if (code) {
+      var codeLine = el("p", "muted orders-referral-code-line", "");
+      codeLine.appendChild(
+        document.createTextNode(tr("orders.referralCodePrefix", null, "Or share code "))
+      );
+      codeLine.appendChild(el("code", "orders-referral-code", code));
+      box.appendChild(codeLine);
+    }
+
+    var activeRewards = Array.isArray(referral.activeRewards) ? referral.activeRewards : [];
+    var discountCents = Number(referral.discountCents) || 500;
+    if (activeRewards.length > 0) {
+      var rewardsWrap = el("div", "orders-referral-rewards orders-loyalty-rewards");
+      rewardsWrap.appendChild(
+        el(
+          "h3",
+          "orders-loyalty-section-title",
+          tr("orders.activeReferralRewardsHeading", null, "Active referral rewards")
+        )
+      );
+      var rewardStatusEl = el("p", "orders-loyalty-status orders-referral-reward-status");
+      rewardStatusEl.setAttribute("role", "status");
+      rewardStatusEl.setAttribute("aria-live", "polite");
+      rewardsWrap.appendChild(rewardStatusEl);
+
+      for (var ri = 0; ri < activeRewards.length; ri++) {
+        (function (rw) {
+          if (!rw || !rw.code) return;
+          var rwRow = el("div", "orders-loyalty-reward-row orders-referral-reward-row");
+          var rwInfo = el("div", "orders-loyalty-reward-info");
+          rwInfo.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
+          var offText = formatDollarsFull(rw.amountCents || discountCents);
+          if (offText) {
+            rwInfo.appendChild(
+              el(
+                "span",
+                "orders-loyalty-reward-amount",
+                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
+              )
+            );
+          }
+          var expText = formatRewardExpiry(rw.expiresAt);
+          if (expText) {
+            rwInfo.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
+          }
+          rwRow.appendChild(rwInfo);
+
+          var rwActions = el("div", "orders-loyalty-reward-actions");
+          var rwCopyLabel = tr("orders.copyCodeBtn", null, "Copy code");
+          var rwCopyBtn = el(
+            "button",
+            "btn orders-loyalty-copy-btn orders-referral-reward-copy-btn",
+            rwCopyLabel
+          );
+          rwCopyBtn.type = "button";
+          rwCopyBtn.addEventListener("click", function () {
+            var codeStr = String(rw.code);
+            var done = function () {
+              rwCopyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
+              rewardStatusEl.classList.remove("is-error");
+              rewardStatusEl.textContent = tr(
+                "orders.copiedCodeNotice",
+                { code: codeStr },
+                "Copied " + codeStr + " to clipboard."
+              );
+              if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+                window.setTimeout(function () {
+                  rwCopyBtn.textContent = rwCopyLabel;
+                }, 1800);
+              }
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              navigator.clipboard.writeText(codeStr).then(done, done);
+            } else {
+              done();
+            }
+          });
+          rwActions.appendChild(rwCopyBtn);
+
+          var rwApplyBtn = el(
+            "button",
+            "btn btn-primary orders-loyalty-apply-btn orders-referral-reward-apply-btn",
+            tr("orders.applyToCartBtn", null, "Apply to cart")
+          );
+          rwApplyBtn.type = "button";
+          rwApplyBtn.addEventListener("click", function () {
+            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+              var applied = window.YLCart.applyPromoCode({
+                valid: true,
+                code: String(rw.code),
+                kind: "amount",
+                amountOffCents: Number(rw.amountCents) || discountCents,
+                minimumAmountCents: 0,
+                firstTimeOnly: false
+              });
+              if (applied) {
+                rewardStatusEl.classList.remove("is-error");
+                rewardStatusEl.textContent = tr(
+                  "orders.rewardAppliedNotice",
+                  { code: String(rw.code) },
+                  "Applied " + String(rw.code) + " to your cart."
+                );
+                if (typeof window.YLCart.open === "function") window.YLCart.open();
+              }
+            }
+          });
+          rwActions.appendChild(rwApplyBtn);
+          rwRow.appendChild(rwActions);
+          rewardsWrap.appendChild(rwRow);
+        })(activeRewards[ri]);
+      }
+      box.appendChild(rewardsWrap);
+    }
+
+    return box;
+  }
+
+  /**
+   * Renders the inline Email preferences card inside #ordersList so signed-in
+   * buyers can view, update, or re-enable automated email topics without
+   * leaving /orders.html. Hard-bounced and manually suppressed addresses stay
+   * read-only with a support contact notice.
+   *
+   * @param {!Object} emailPreferences State returned from /api/orders.
+   * @return {!HTMLElement}
+   */
+  function renderEmailPreferences(emailPreferences) {
+    var box = el("section", "orders-email-prefs");
+    box.setAttribute("aria-label", tr("orders.emailPrefsAria", null, "Email preferences"));
+
+    var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
+    var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
+    var isReadOnly = isBounced || isManual;
+    var topicsState =
+      emailPreferences && emailPreferences.topics && typeof emailPreferences.topics === "object"
+        ? emailPreferences.topics
+        : {};
+
+    box.appendChild(
+      el(
+        "span",
+        "orders-email-prefs-eyebrow",
+        tr("orders.emailPrefsEyebrow", null, "Email preferences")
+      )
+    );
+    box.appendChild(
+      el(
+        "h3",
+        "orders-email-prefs-title",
+        tr("orders.emailPrefsHeading", null, "Manage your automated emails")
+      )
+    );
+    box.appendChild(
+      el(
+        "p",
+        "orders-email-prefs-intro",
+        tr(
+          "orders.emailPrefsIntro",
+          null,
+          "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
+        )
+      )
+    );
+
+    if (isReadOnly) {
+      var notice = el("div", "orders-email-prefs-notice");
+      notice.setAttribute("role", "status");
+      notice.appendChild(
+        el(
+          "strong",
+          "orders-email-prefs-notice-title",
+          tr("orders.emailPrefsPausedHeading", null, "Email delivery is paused")
+        )
+      );
+      notice.appendChild(
+        el(
+          "p",
+          "",
+          isBounced
+            ? tr(
+                "orders.emailPrefsBouncedBody",
+                null,
+                "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here."
+              )
+            : tr(
+                "orders.emailPrefsManualBody",
+                null,
+                "Automated emails to this address are currently paused and topic settings cannot be changed here."
+              )
+        )
+      );
+      var supportLine = el("p", "", "");
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportPrefix", null, "To restore delivery, email us at ")
+        )
+      );
+      var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
+      mailLink.href = "mailto:" + CONTACT_EMAIL;
+      supportLine.appendChild(mailLink);
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportSuffix", null, " and we'll get you sorted out.")
+        )
+      );
+      notice.appendChild(supportLine);
+      box.appendChild(notice);
+    }
+
+    var topicDefs = [
+      {
+        id: "lifecycle",
+        label: tr("orders.emailPrefsLifecycleLabel", null, "Order follow-ups & loyalty"),
+        desc: tr(
+          "orders.emailPrefsLifecycleDesc",
+          null,
+          "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
+        )
+      },
+      {
+        id: "restock",
+        label: tr("orders.emailPrefsRestockLabel", null, "Back-in-stock alerts"),
+        desc: tr(
+          "orders.emailPrefsRestockDesc",
+          null,
+          "One-time notifications when a sold-out item you asked about returns."
+        )
+      },
+      {
+        id: "market",
+        label: tr("orders.emailPrefsMarketLabel", null, "Local market reminders"),
+        desc: tr(
+          "orders.emailPrefsMarketDesc",
+          null,
+          "A day-before heads-up when we'll have a table at an upcoming market."
+        )
+      },
+      {
+        id: "birthday",
+        label: tr("orders.emailPrefsBirthdayLabel", null, "Birthday club rewards"),
+        desc: tr(
+          "orders.emailPrefsBirthdayDesc",
+          null,
+          "Your annual birthday treat and birthday date confirmations."
+        )
+      }
+    ];
+
+    var fieldset = document.createElement("fieldset");
+    fieldset.className = "orders-email-prefs-fieldset";
+    if (isReadOnly) fieldset.disabled = true;
+    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", null, "Email topics"));
+    fieldset.appendChild(legend);
+
+    var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
+    var checkboxes = {};
+    for (var ti = 0; ti < topicDefs.length; ti++) {
+      var def = topicDefs[ti];
+      var rowLabel = el("label", "orders-email-prefs-row");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "orders-email-prefs-check";
+      cb.name = "email_topic_" + def.id;
+      cb.setAttribute("data-topic", def.id);
+      cb.checked = !isReadOnly && Boolean(topicsState[def.id]);
+      if (isReadOnly) cb.disabled = true;
+      checkboxes[def.id] = cb;
+      rowLabel.appendChild(cb);
+
+      var textWrap = el("span", "orders-email-prefs-text");
+      textWrap.appendChild(el("span", "orders-email-prefs-label", def.label));
+      textWrap.appendChild(el("span", "orders-email-prefs-desc", def.desc));
+      rowLabel.appendChild(textWrap);
+      list.appendChild(rowLabel);
+    }
+    fieldset.appendChild(list);
+    box.appendChild(fieldset);
+
+    if (isReadOnly) return box;
+
+    var footer = el("div", "orders-email-prefs-footer");
+    var actions = el("div", "orders-email-prefs-actions");
+    var saveBtn = el(
+      "button",
+      "btn btn-primary btn-sm orders-email-prefs-save",
+      tr("orders.emailPrefsSaveBtn", null, "Save preferences")
+    );
+    saveBtn.type = "button";
+    var unsubBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-email-prefs-unsub",
+      tr("orders.emailPrefsUnsubBtn", null, "Unsubscribe from all emails")
+    );
+    unsubBtn.type = "button";
+    actions.appendChild(saveBtn);
+    actions.appendChild(unsubBtn);
+    footer.appendChild(actions);
+
+    var statusEl = el("p", "orders-email-prefs-status", "");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    footer.appendChild(statusEl);
+    box.appendChild(footer);
+
+    function submitPrefs(payload) {
+      var sessionToken = readSavedSessionToken();
+      if (!sessionToken) {
+        statusEl.classList.remove("is-saved");
+        statusEl.classList.add("is-error");
+        statusEl.textContent = tr(
+          "orders.emailPrefsSessionExpired",
+          null,
+          "Your orders session expired. Request a fresh link to update email preferences."
+        );
+        return;
+      }
+      saveBtn.disabled = true;
+      unsubBtn.disabled = true;
+      statusEl.classList.remove("is-error");
+      statusEl.classList.remove("is-saved");
+      statusEl.textContent = tr("orders.emailPrefsSaving", null, "Saving preferences…");
+
+      request(EMAIL_PREFS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: "Bearer " + sessionToken
+        },
+        cache: "no-store",
+        body: JSON.stringify(payload)
+      })
+        .then(function (res) {
+          if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
+            throw new Error(
+              (res && res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
+          }
+          var nextPrefs = res.data.emailPreferences;
+          if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
+          if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
+            var readOnlyCard = renderEmailPreferences(nextPrefs);
+            if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
+            var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
+            if (noticeEl) {
+              noticeEl.setAttribute("tabindex", "-1");
+              if (typeof noticeEl.focus === "function") noticeEl.focus();
+            }
+            return;
+          }
+          if (res.data.ok !== true) {
+            throw new Error(
+              (res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
+          }
+          var nextTopics = nextPrefs.topics || {};
+          var anyOn = false;
+          for (var k = 0; k < topicDefs.length; k++) {
+            var id = topicDefs[k].id;
+            var on = Boolean(nextTopics[id]);
+            if (checkboxes[id]) checkboxes[id].checked = on;
+            if (on) anyOn = true;
+          }
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-error");
+          statusEl.classList.add("is-saved");
+          statusEl.textContent = anyOn
+            ? tr("orders.emailPrefsSaved", null, "Preferences saved")
+            : tr("orders.emailPrefsUnsubSaved", null, "Unsubscribed from automated emails");
+        })
+        .catch(function (err) {
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-saved");
+          statusEl.classList.add("is-error");
+          statusEl.textContent =
+            (err && err.message) ||
+            tr("orders.emailPrefsSaveError", null, "Could not update email preferences right now.");
+        });
+    }
+
+    saveBtn.addEventListener("click", function () {
+      submitPrefs({
+        topics: {
+          lifecycle: Boolean(checkboxes.lifecycle && checkboxes.lifecycle.checked),
+          restock: Boolean(checkboxes.restock && checkboxes.restock.checked),
+          market: Boolean(checkboxes.market && checkboxes.market.checked),
+          birthday: Boolean(checkboxes.birthday && checkboxes.birthday.checked)
+        }
+      });
+    });
+
+    unsubBtn.addEventListener("click", function () {
+      submitPrefs({
+        unsubscribeAll: true,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      });
+    });
+
     return box;
   }
 
@@ -797,6 +2122,16 @@
     );
     container.appendChild(heading);
     if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
+    var site =
+      typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
+        ? window.YL_CONTENT.site
+        : null;
+    if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
+      container.appendChild(renderReferral(data.referral));
+    }
+    if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
+      container.appendChild(renderEmailPreferences(data.emailPreferences));
+    }
     if (!orders.length) {
       container.appendChild(
         el(
@@ -867,14 +2202,39 @@
     return null;
   }
 
+  function hasSentGiftCardDelivery(order) {
+    if (!order || !Array.isArray(order.giftCardDeliveries)) return false;
+    for (var i = 0; i < order.giftCardDeliveries.length; i++) {
+      var card = order.giftCardDeliveries[i];
+      if (
+        card &&
+        typeof card === "object" &&
+        String(card.status || "")
+          .trim()
+          .toLowerCase() === "sent"
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
     var track = String(
       order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
     ).trim();
     if (track) return false;
-    if (typeof order.changeRequestEligible === "boolean") {
-      return order.changeRequestEligible;
+    var delivery = String(order.delivery || "")
+      .trim()
+      .toLowerCase();
+    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
+    if (Array.isArray(order.allowedChangeActions)) {
+      if (order.allowedChangeActions.length > 0) return true;
+      if (!findActiveChangeRequest(order)) return false;
+    } else if (typeof order.changeRequestEligible === "boolean") {
+      if (order.changeRequestEligible) return true;
+      if (!findActiveChangeRequest(order)) return false;
     }
     var rawStatus =
       order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
@@ -884,8 +2244,118 @@
     return s === "processing";
   }
 
+  function getAllowedChangeActions(order) {
+    if (!order || !order.sessionId) return [];
+    var track = String(
+      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
+    ).trim();
+    if (track) return [];
+    if (findActiveChangeRequest(order)) return [];
+    var delivery = String(order.delivery || "")
+      .trim()
+      .toLowerCase();
+    var sentGc = hasSentGiftCardDelivery(order);
+
+    if (Array.isArray(order.allowedChangeActions)) {
+      var filtered = [];
+      for (var i = 0; i < order.allowedChangeActions.length; i++) {
+        var act = order.allowedChangeActions[i];
+        if (act === "cancel_order" && sentGc) continue;
+        if (
+          (act === "cancel_order" || act === "edit_address" || act === "transfer_seat") &&
+          filtered.indexOf(act) === -1
+        ) {
+          filtered.push(act);
+        }
+      }
+      return filtered;
+    }
+
+    if (!isProcessingWithoutTracking(order)) return [];
+    if (delivery === "workshop") {
+      return sentGc ? ["transfer_seat"] : ["transfer_seat", "cancel_order"];
+    }
+    if (delivery === "pickup" || delivery === "digital") {
+      return sentGc ? [] : ["cancel_order"];
+    }
+    return sentGc ? ["edit_address"] : ["cancel_order", "edit_address"];
+  }
+
   function isEligibleForChangeRequest(order) {
-    return isProcessingWithoutTracking(order) && !findActiveChangeRequest(order);
+    return getAllowedChangeActions(order).length > 0;
+  }
+
+  function getChangeActionMeta(order, orderRef) {
+    var actions = getAllowedChangeActions(order);
+    var eligible = actions.length > 0;
+    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order && order.sessionId);
+    var delivery = String((order && order.delivery) || "")
+      .trim()
+      .toLowerCase();
+    var hasTransfer = actions.indexOf("transfer_seat") !== -1;
+    var isWorkshop = delivery === "workshop" || hasTransfer;
+    var transferOnly =
+      eligible &&
+      hasTransfer &&
+      actions.indexOf("cancel_order") === -1 &&
+      actions.indexOf("edit_address") === -1;
+    var editAddressOnly =
+      eligible &&
+      actions.indexOf("edit_address") !== -1 &&
+      actions.indexOf("cancel_order") === -1 &&
+      !hasTransfer;
+    var cancelOnly = eligible
+      ? actions.length === 1 && actions[0] === "cancel_order"
+      : delivery === "pickup" || delivery === "digital";
+
+    var btnLabel = isWorkshop
+      ? transferOnly
+        ? tr("orders.changeOptTransfer", null, "Transfer seat to another person")
+        : tr("orders.changeBtnWorkshop", null, "Manage seat or cancel")
+      : editAddressOnly
+        ? tr("orders.changeOptAddress", null, "Update shipping address")
+        : cancelOnly
+          ? tr("orders.changeCancelBtn", null, "Cancel order")
+          : tr("orders.changeBtn", null, "Cancel or edit address");
+    var ariaLabel = isWorkshop
+      ? transferOnly
+        ? btnLabel + (ref ? " (" + ref + ")" : "")
+        : ref
+          ? tr(
+              "orders.changeBtnWorkshopAria",
+              { ref: ref },
+              "Manage seat or cancel for order " + ref
+            )
+          : btnLabel
+      : editAddressOnly
+        ? btnLabel + (ref ? " (" + ref + ")" : "")
+        : cancelOnly
+          ? ref
+            ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
+            : btnLabel
+          : ref
+            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+            : btnLabel;
+    var dialogTitle = isWorkshop
+      ? tr("orders.changeDialogTitleWorkshop", null, "Manage workshop seat")
+      : editAddressOnly
+        ? tr("orders.changeOptAddress", null, "Update shipping address")
+        : cancelOnly
+          ? tr("orders.changeCancelDialogTitle", null, "Cancel order")
+          : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
+
+    return {
+      actions: actions,
+      eligible: eligible,
+      isWorkshop: isWorkshop,
+      hasTransfer: hasTransfer,
+      transferOnly: transferOnly,
+      cancelOnly: cancelOnly,
+      editAddressOnly: editAddressOnly,
+      label: btnLabel,
+      ariaLabel: ariaLabel,
+      dialogTitle: dialogTitle
+    };
   }
 
   function markChangeBtnActiveHold(btn, reference, orderRef) {
@@ -913,6 +2383,9 @@
     }
     if (requestType === "edit_address") {
       return tr("orders.changeBadgeAddress", null, "Address update pending");
+    }
+    if (requestType === "transfer_seat") {
+      return tr("orders.changeBadgeTransfer", null, "Seat transfer pending");
     }
     return tr("orders.changeBadgeGeneric", null, "Change request pending");
   }
@@ -1030,6 +2503,106 @@
     });
   }
 
+  function submitGiftCardUpdate(sessionId, unitKey, fields) {
+    var headers = { Accept: "application/json", "Content-Type": "application/json" };
+    if (claimSessionToken) headers.Authorization = "Bearer " + claimSessionToken;
+    var payload = {
+      session_id: sessionId,
+      unit_key: unitKey,
+      recipient_email: fields.recipientEmail,
+      deliver_on: fields.deliverOn,
+      personal_message: fields.personalMessage
+    };
+    return request(GIFT_CARD_UPDATE_ENDPOINT, {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+  }
+
+  function giftCardDateBounds() {
+    var min =
+      typeof utils.todayInEastern === "function"
+        ? utils.todayInEastern()
+        : new Date().toISOString().slice(0, 10);
+    var disp = typeof window !== "undefined" ? window.YL_DISPATCH : null;
+    if (disp && typeof disp.giftDeliverBounds === "function") {
+      return disp.giftDeliverBounds(min);
+    }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(min);
+    var max = min;
+    if (m) {
+      var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 365));
+      max = d.toISOString().slice(0, 10);
+    }
+    return { min: min, max: max };
+  }
+
+  function validateGiftCardEditFields(recipientEmail, deliverOn, personalMessage, bounds) {
+    var email = String(recipientEmail || "").trim();
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(email)
+    ) {
+      return {
+        field: "email",
+        error: tr(
+          "orders.giftEditBadEmail",
+          null,
+          "Please enter a valid email address for your gift card recipient."
+        )
+      };
+    }
+    var date = String(deliverOn || "").trim();
+    if (date) {
+      var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+      var parsedCal = dm
+        ? new Date(Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3])))
+        : null;
+      if (
+        !dm ||
+        !parsedCal ||
+        parsedCal.getUTCFullYear() !== Number(dm[1]) ||
+        parsedCal.getUTCMonth() + 1 !== Number(dm[2]) ||
+        parsedCal.getUTCDate() !== Number(dm[3])
+      ) {
+        return {
+          field: "date",
+          error: tr("orders.giftEditBadDate", null, "Please enter a valid send date (YYYY-MM-DD).")
+        };
+      }
+      if (bounds && bounds.min && date < bounds.min) {
+        return {
+          field: "date",
+          error: tr("orders.giftEditPastDate", null, "Send date cannot be in the past.")
+        };
+      }
+      if (bounds && bounds.max && date > bounds.max) {
+        return {
+          field: "date",
+          error: tr(
+            "orders.giftEditMaxDate",
+            null,
+            "Gift cards can be scheduled up to 365 days in advance."
+          )
+        };
+      }
+    }
+    var msg = String(personalMessage || "").trim();
+    if (msg.length > 500) {
+      return {
+        field: "message",
+        error: tr(
+          "orders.giftEditLongMsg",
+          null,
+          "Personal message must be 500 characters or fewer."
+        )
+      };
+    }
+    return null;
+  }
+
   function hasPendingCancelChangeRequest(order) {
     var list = order && Array.isArray(order.changeRequests) ? order.changeRequests : [];
     for (var i = 0; i < list.length; i++) {
@@ -1052,7 +2625,7 @@
     var resendCount = Number(s.resendCount) || 0;
     var maxResends = Number(s.maxResends) || 5;
 
-    if (status === "cancelled") {
+    if (status === "cancelled" || orderStatus === "cancelled" || orderStatus === "canceled") {
       return { canAct: false, blockedReason: "cancelled", requiresConfirmation: false };
     }
     if (orderStatus === "refunded") {
@@ -1136,19 +2709,15 @@
       (function (initialCard, cardIndex) {
         var cardData = initialCard || {};
         var confirmOpen = false;
+        var editOpen = false;
+        var editSaving = false;
         var row = el("div", "orders-gift-card-row");
         row.setAttribute("data-unit-key", String(cardData.unitKey || ""));
 
         var info = el("div", "orders-gift-card-info");
         var amt = money(cardData.amountCents, order.currency);
-        var titleText = amt
-          ? tr(
-              "orders.giftCardRecipient",
-              { amount: amt, email: cardData.recipientEmail || "" },
-              amt + " gift card · " + (cardData.recipientEmail || "")
-            )
-          : String(cardData.recipientEmail || "");
-        info.appendChild(el("p", "orders-gift-card-title", titleText));
+        var titleEl = el("p", "orders-gift-card-title", "");
+        info.appendChild(titleEl);
 
         var statusRow = el("div", "orders-gift-card-meta");
         var badge = el("span", "orders-gift-status", "");
@@ -1167,10 +2736,108 @@
         feedback.hidden = true;
         info.appendChild(feedback);
 
+        var actionsWrap = el("div", "orders-gift-card-actions");
+        var editBtn = el(
+          "button",
+          "btn btn-outline btn-sm orders-gift-edit-btn",
+          tr("orders.giftEditDetails", null, "Edit details")
+        );
+        editBtn.type = "button";
+        editBtn.setAttribute("data-session-id", String(order.sessionId || ""));
+        editBtn.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+        editBtn.setAttribute("aria-expanded", "false");
+
         var actionBtn = el("button", "btn btn-outline btn-sm orders-gift-resend-btn", "");
         actionBtn.type = "button";
         actionBtn.setAttribute("data-session-id", String(order.sessionId || ""));
         actionBtn.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+        actionsWrap.appendChild(editBtn);
+        actionsWrap.appendChild(actionBtn);
+
+        var fieldPrefix =
+          "gc-edit-" +
+          String(order.sessionId || "o").replace(/[^A-Za-z0-9_-]/g, "") +
+          "-" +
+          String(cardData.unitKey || cardIndex).replace(/[^A-Za-z0-9_-]/g, "");
+
+        var editForm = el("form", "orders-gift-edit-form");
+        editForm.setAttribute("novalidate", "");
+        editForm.hidden = true;
+
+        var editGrid = el("div", "orders-gift-edit-grid");
+
+        var emailField = el("div", "orders-gift-edit-field");
+        var emailLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditEmailLabel", null, "Recipient email")
+        );
+        emailLabel.setAttribute("for", fieldPrefix + "-email");
+        var emailInput = el("input", "orders-gift-edit-input");
+        emailInput.type = "email";
+        emailInput.id = fieldPrefix + "-email";
+        emailInput.name = "recipient_email";
+        emailInput.required = true;
+        emailInput.autocomplete = "email";
+        emailField.appendChild(emailLabel);
+        emailField.appendChild(emailInput);
+
+        var dateField = el("div", "orders-gift-edit-field");
+        var dateLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditDateLabel", null, "Delivery date")
+        );
+        dateLabel.setAttribute("for", fieldPrefix + "-date");
+        var dateInput = el("input", "orders-gift-edit-input");
+        dateInput.type = "date";
+        dateInput.id = fieldPrefix + "-date";
+        dateInput.name = "deliver_on";
+        dateField.appendChild(dateLabel);
+        dateField.appendChild(dateInput);
+
+        editGrid.appendChild(emailField);
+        editGrid.appendChild(dateField);
+
+        var msgField = el("div", "orders-gift-edit-field");
+        var msgLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditMessageLabel", null, "Personal message")
+        );
+        msgLabel.setAttribute("for", fieldPrefix + "-msg");
+        var msgInput = el("textarea", "orders-gift-edit-textarea");
+        msgInput.id = fieldPrefix + "-msg";
+        msgInput.name = "personal_message";
+        msgInput.rows = 2;
+        msgInput.maxLength = 500;
+        msgField.appendChild(msgLabel);
+        msgField.appendChild(msgInput);
+
+        var editError = el("p", "orders-gift-edit-error", "");
+        editError.setAttribute("role", "alert");
+        editError.hidden = true;
+
+        var editActions = el("div", "orders-gift-edit-actions");
+        var saveEditBtn = el(
+          "button",
+          "btn btn-primary btn-sm orders-gift-edit-save",
+          tr("orders.giftEditSave", null, "Save changes")
+        );
+        saveEditBtn.type = "submit";
+        var cancelEditBtn = el(
+          "button",
+          "btn btn-outline btn-sm orders-gift-edit-cancel",
+          tr("orders.giftEditCancel", null, "Cancel")
+        );
+        cancelEditBtn.type = "button";
+        editActions.appendChild(saveEditBtn);
+        editActions.appendChild(cancelEditBtn);
+
+        editForm.appendChild(editGrid);
+        editForm.appendChild(msgField);
+        editForm.appendChild(editError);
+        editForm.appendChild(editActions);
 
         var confirmStrip = el("div", "orders-gift-confirm");
         confirmStrip.setAttribute("role", "region");
@@ -1199,6 +2866,52 @@
         confirmStrip.appendChild(confirmText);
         confirmStrip.appendChild(confirmActions);
 
+        function clearEditInvalid() {
+          emailInput.removeAttribute("aria-invalid");
+          dateInput.removeAttribute("aria-invalid");
+          msgInput.removeAttribute("aria-invalid");
+        }
+
+        function closeEdit(restoreFocus) {
+          editOpen = false;
+          editSaving = false;
+          editForm.hidden = true;
+          editError.hidden = true;
+          editError.textContent = "";
+          clearEditInvalid();
+          editBtn.classList.remove("is-active");
+          editBtn.setAttribute("aria-expanded", "false");
+          saveEditBtn.disabled = false;
+          cancelEditBtn.disabled = false;
+          saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+          if (restoreFocus && !editBtn.hidden && !editBtn.disabled) {
+            focusControl(editBtn);
+          }
+        }
+
+        function openEdit(state) {
+          if (confirmOpen) closeConfirm(false);
+          var bounds = giftCardDateBounds();
+          emailInput.value = String(state.recipientEmail || "");
+          dateInput.min = bounds.min;
+          dateInput.max = bounds.max;
+          var prefillDate = String(state.deliverOn || "").trim();
+          dateInput.value = prefillDate && prefillDate >= bounds.min ? prefillDate : "";
+          msgInput.value = String(state.personalMessage || "");
+          editError.hidden = true;
+          editError.textContent = "";
+          feedback.hidden = true;
+          feedback.className = "orders-gift-feedback";
+          editOpen = true;
+          editBtn.classList.add("is-active");
+          editBtn.setAttribute("aria-expanded", "true");
+          saveEditBtn.disabled = false;
+          cancelEditBtn.disabled = false;
+          saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+          editForm.hidden = false;
+          focusControl(emailInput);
+        }
+
         function closeConfirm(restoreFocus) {
           confirmOpen = false;
           confirmStrip.hidden = true;
@@ -1215,6 +2928,7 @@
         }
 
         function openConfirm(state) {
+          if (editOpen) closeEdit(false);
           var email = String(state.recipientEmail || "");
           var schedLabel = state.deliverOn
             ? formatDeliverOnDate(state.deliverOn)
@@ -1247,10 +2961,36 @@
           var maxResends = Number(state.maxResends) || 5;
           var resendCount = Number(state.resendCount) || 0;
           var eligibility = resolveGiftCardEligibility(order, state);
+          var canEdit = eligibility.canAct && (status === "scheduled" || status === "failed");
           var isOrderBlock =
             eligibility.blockedReason === "order_refunded" ||
             eligibility.blockedReason === "order_disputed" ||
             eligibility.blockedReason === "pending_cancel";
+
+          titleEl.textContent = amt
+            ? tr(
+                "orders.giftCardRecipient",
+                { amount: amt, email: state.recipientEmail || "" },
+                amt + " gift card · " + (state.recipientEmail || "")
+              )
+            : String(state.recipientEmail || "");
+
+          if (!canEdit) {
+            if (editOpen) closeEdit(false);
+            editBtn.hidden = true;
+            editBtn.disabled = true;
+          } else {
+            editBtn.hidden = false;
+            editBtn.disabled = false;
+            label(
+              editBtn,
+              tr(
+                "orders.giftEditDetailsAria",
+                { email: state.recipientEmail || "" },
+                "Edit details for gift card to " + (state.recipientEmail || "")
+              )
+            );
+          }
 
           if (status === "cancelled") {
             badge.className = "orders-gift-status is-cancelled";
@@ -1442,6 +3182,124 @@
 
         paintState(cardData);
 
+        editBtn.addEventListener("click", function () {
+          if (editBtn.disabled) return;
+          if (editOpen) {
+            closeEdit(true);
+          } else {
+            openEdit(cardData);
+          }
+        });
+
+        cancelEditBtn.addEventListener("click", function () {
+          if (editSaving) return;
+          closeEdit(true);
+        });
+
+        editForm.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape" && !editSaving) {
+            ev.preventDefault();
+            closeEdit(true);
+          }
+        });
+
+        editForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          if (editSaving) return;
+          var nextEmail = String(emailInput.value || "").trim();
+          var nextDate = String(dateInput.value || "").trim();
+          var nextMsg = String(msgInput.value || "").trim();
+          var bounds = giftCardDateBounds();
+          clearEditInvalid();
+          var validation = validateGiftCardEditFields(nextEmail, nextDate, nextMsg, bounds);
+          if (validation) {
+            editError.textContent = validation.error;
+            editError.hidden = false;
+            var badField =
+              validation.field === "email"
+                ? emailInput
+                : validation.field === "date"
+                  ? dateInput
+                  : msgInput;
+            badField.setAttribute("aria-invalid", "true");
+            focusControl(badField);
+            return;
+          }
+
+          editSaving = true;
+          editError.hidden = true;
+          editError.textContent = "";
+          saveEditBtn.disabled = true;
+          cancelEditBtn.disabled = true;
+          saveEditBtn.textContent = tr("orders.giftEditSaving", null, "Saving...");
+
+          submitGiftCardUpdate(order.sessionId, cardData.unitKey, {
+            recipientEmail: nextEmail,
+            deliverOn: nextDate,
+            personalMessage: nextMsg
+          })
+            .then(function (res) {
+              editSaving = false;
+              var okStatus = res && res.status >= 200 && res.status < 300;
+              if (okStatus && res.data && res.data.ok) {
+                if (res.data.delivery) {
+                  cardData = res.data.delivery;
+                  order.giftCardDeliveries[cardIndex] = cardData;
+                }
+                closeEdit(false);
+                paintState(cardData);
+                feedback.textContent = tr(
+                  "orders.giftEditSaved",
+                  { email: cardData.recipientEmail || nextEmail },
+                  "Gift card details updated for " + (cardData.recipientEmail || nextEmail) + "."
+                );
+                feedback.className = "orders-gift-feedback is-ok";
+                feedback.hidden = false;
+                focusControl(!editBtn.hidden && !editBtn.disabled ? editBtn : feedback);
+                return;
+              }
+              if (res && res.data && res.data.delivery) {
+                cardData = res.data.delivery;
+                order.giftCardDeliveries[cardIndex] = cardData;
+              }
+              saveEditBtn.disabled = false;
+              cancelEditBtn.disabled = false;
+              saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+              var errMsg =
+                (res && res.data && res.data.error) ||
+                tr(
+                  "orders.giftEditFailed",
+                  null,
+                  "We couldn't save those gift card changes right now. Please try again."
+                );
+              if (res && res.status === 409) {
+                closeEdit(false);
+                paintState(cardData);
+                feedback.textContent = errMsg;
+                feedback.className = "orders-gift-feedback is-error";
+                feedback.hidden = false;
+                focusControl(feedback);
+              } else {
+                editError.textContent = errMsg;
+                editError.hidden = false;
+                focusControl(emailInput);
+              }
+            })
+            .catch(function () {
+              editSaving = false;
+              saveEditBtn.disabled = false;
+              cancelEditBtn.disabled = false;
+              saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+              editError.textContent = tr(
+                "orders.giftEditFailed",
+                null,
+                "We couldn't save those gift card changes right now. Please try again."
+              );
+              editError.hidden = false;
+              focusControl(saveEditBtn);
+            });
+        });
+
         actionBtn.addEventListener("click", function () {
           if (actionBtn.disabled) return;
           var eligibility = resolveGiftCardEligibility(order, cardData);
@@ -1485,7 +3343,8 @@
         });
 
         row.appendChild(info);
-        row.appendChild(actionBtn);
+        row.appendChild(actionsWrap);
+        row.appendChild(editForm);
         row.appendChild(confirmStrip);
         wrap.appendChild(row);
       })(order.giftCardDeliveries[i], i);
@@ -2289,6 +4148,11 @@
     postal_code: "ordersChangeAddrZip"
   };
 
+  var CHANGE_TRANSFER_FIELD_IDS = {
+    attendee_name: "ordersChangeAttendeeName",
+    attendee_email: "ordersChangeAttendeeEmail"
+  };
+
   function clearChangeFieldInvalid(input) {
     clearFieldErrorState(input, "ordersChangeError");
   }
@@ -2298,8 +4162,36 @@
       .map(function (key) {
         return document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]);
       })
+      .concat(
+        Object.keys(CHANGE_TRANSFER_FIELD_IDS).map(function (key) {
+          return document.getElementById(CHANGE_TRANSFER_FIELD_IDS[key]);
+        })
+      )
       .filter(Boolean);
     clearFieldErrorState(inputs, "ordersChangeError");
+  }
+
+  function validateTransferAttendeeDetailed(attendee) {
+    var a = attendee && typeof attendee === "object" ? attendee : {};
+    var name = String(a.attendee_name || "").trim();
+    var email = String(a.attendee_email || "").trim();
+    if (!name) {
+      return {
+        field: "attendee_name",
+        message: tr("orders.changeErrAttendeeName", null, "Please enter the new attendee's name.")
+      };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return {
+        field: "attendee_email",
+        message: tr(
+          "orders.changeErrAttendeeEmail",
+          null,
+          "Please enter a valid email address for the new attendee."
+        )
+      };
+    }
+    return null;
   }
 
   function validateUsShippingAddressDetailed(addr) {
@@ -2412,16 +4304,19 @@
 
     /* Request type */
     var typeField = el("div", "orders-claim-field");
+    typeField.id = "ordersChangeTypeField";
     var typeLabel = el(
       "label",
       "",
       tr("orders.changeTypeLabel", null, "What do you need before your order ships?")
     );
+    typeLabel.id = "ordersChangeTypeLabel";
     typeLabel.setAttribute("for", "ordersChangeType");
     var typeSelect = el("select", "");
     typeSelect.id = "ordersChangeType";
     typeSelect.name = "request_type";
     [
+      ["transfer_seat", tr("orders.changeOptTransfer", null, "Transfer seat to someone else")],
       ["cancel_order", tr("orders.changeOptCancel", null, "Cancel order")],
       ["edit_address", tr("orders.changeOptAddress", null, "Update shipping address")]
     ].forEach(function (pair) {
@@ -2450,12 +4345,12 @@
     );
     form.appendChild(policyBox);
 
-    /* US shipping address fields (only for edit_address) */
-    var addrFieldset = el("fieldset", "orders-claim-fieldset orders-change-address-fields");
-    addrFieldset.id = "ordersChangeAddressFields";
-    addrFieldset.hidden = true;
-    addrFieldset.appendChild(
-      el("legend", "", tr("orders.changeAddressLegend", null, "Replacement US shipping address"))
+    /* New attendee details (only for workshop transfer_seat) */
+    var transferFieldset = el("fieldset", "orders-claim-fieldset orders-change-transfer-fields");
+    transferFieldset.id = "ordersChangeTransferFields";
+    transferFieldset.hidden = true;
+    transferFieldset.appendChild(
+      el("legend", "", tr("orders.changeTransferLegend", null, "New attendee details"))
     );
 
     function makeTextField(id, name, labelText, opts) {
@@ -2463,7 +4358,7 @@
       var lbl = el("label", "", labelText);
       lbl.setAttribute("for", id);
       var input = el("input", "");
-      input.type = "text";
+      input.type = (opts && opts.type) || "text";
       input.id = id;
       input.name = name;
       if (opts && opts.autocomplete) input.setAttribute("autocomplete", opts.autocomplete);
@@ -2474,6 +4369,36 @@
       wrap.appendChild(input);
       return { wrap: wrap, input: input };
     }
+
+    var attendeeNameF = makeTextField(
+      "ordersChangeAttendeeName",
+      "attendee_name",
+      tr("orders.changeAttendeeName", null, "New attendee name"),
+      { autocomplete: "name", maxLength: 160, placeholder: "Jordan Avery", required: true }
+    );
+    var attendeeEmailF = makeTextField(
+      "ordersChangeAttendeeEmail",
+      "attendee_email",
+      tr("orders.changeAttendeeEmail", null, "New attendee email"),
+      {
+        type: "email",
+        autocomplete: "email",
+        maxLength: 160,
+        placeholder: "jordan@example.com",
+        required: true
+      }
+    );
+    transferFieldset.appendChild(attendeeNameF.wrap);
+    transferFieldset.appendChild(attendeeEmailF.wrap);
+    form.appendChild(transferFieldset);
+
+    /* US shipping address fields (only for edit_address) */
+    var addrFieldset = el("fieldset", "orders-claim-fieldset orders-change-address-fields");
+    addrFieldset.id = "ordersChangeAddressFields";
+    addrFieldset.hidden = true;
+    addrFieldset.appendChild(
+      el("legend", "", tr("orders.changeAddressLegend", null, "Replacement US shipping address"))
+    );
 
     var nameF = makeTextField(
       "ordersChangeAddrName",
@@ -2551,7 +4476,59 @@
     );
     notesField.appendChild(notesLabel);
     notesField.appendChild(notesInput);
+    var workshopHelper = el(
+      "p",
+      "orders-change-workshop-helper",
+      tr(
+        "orders.changeWorkshopHelper",
+        null,
+        "Our team will update the workshop roster and email your confirmation reference."
+      )
+    );
+    workshopHelper.id = "ordersChangeWorkshopHelper";
+    workshopHelper.hidden = true;
+    notesField.appendChild(workshopHelper);
     form.appendChild(notesField);
+
+    /* Quiet inline 24h workshop reminder notice */
+    var workshopReminderNote = el("div", "orders-change-workshop-note");
+    workshopReminderNote.id = "ordersChangeWorkshopReminderNote";
+    workshopReminderNote.hidden = true;
+    var svgNs = "http://www.w3.org/2000/svg";
+    if (typeof document.createElementNS === "function") {
+      var clockSvg = document.createElementNS(svgNs, "svg");
+      clockSvg.setAttribute("class", "orders-change-workshop-note-icon");
+      clockSvg.setAttribute("viewBox", "0 0 24 24");
+      clockSvg.setAttribute("width", "18");
+      clockSvg.setAttribute("height", "18");
+      clockSvg.setAttribute("fill", "none");
+      clockSvg.setAttribute("stroke", "currentColor");
+      clockSvg.setAttribute("stroke-width", "1.8");
+      clockSvg.setAttribute("stroke-linecap", "round");
+      clockSvg.setAttribute("stroke-linejoin", "round");
+      clockSvg.setAttribute("aria-hidden", "true");
+      var circle = document.createElementNS(svgNs, "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "9");
+      var hands = document.createElementNS(svgNs, "polyline");
+      hands.setAttribute("points", "12 7 12 12 15.5 14");
+      clockSvg.appendChild(circle);
+      clockSvg.appendChild(hands);
+      workshopReminderNote.appendChild(clockSvg);
+    }
+    workshopReminderNote.appendChild(
+      el(
+        "p",
+        "",
+        tr(
+          "orders.changeWorkshopReminderNote",
+          null,
+          "A 24-hour reminder email with venue directions is scheduled automatically."
+        )
+      )
+    );
+    form.appendChild(workshopReminderNote);
 
     /* Inline error */
     var errorBox = el("div", "field-error", "");
@@ -2599,18 +4576,25 @@
       state: stateSelect,
       postal_code: zipF.input
     };
+    var transferInputs = {
+      attendee_name: attendeeNameF.input,
+      attendee_email: attendeeEmailF.input
+    };
 
-    [line1F.input, cityF.input, zipF.input].forEach(function (inp) {
-      inp.addEventListener("input", function () {
-        clearChangeFieldInvalid(inp);
-      });
-    });
+    [line1F.input, cityF.input, zipF.input, attendeeNameF.input, attendeeEmailF.input].forEach(
+      function (inp) {
+        inp.addEventListener("input", function () {
+          clearChangeFieldInvalid(inp);
+        });
+      }
+    );
     stateSelect.addEventListener("change", function () {
       clearChangeFieldInvalid(stateSelect);
     });
 
     function syncAddressVisibility() {
       addrFieldset.hidden = typeSelect.value !== "edit_address";
+      transferFieldset.hidden = typeSelect.value !== "transfer_seat";
       clearClaimError(errorBox);
       clearAllChangeAddressInvalid();
     }
@@ -2660,6 +4644,21 @@
           return;
         }
         payload.shipping_address = addr;
+      } else if (requestType === "transfer_seat") {
+        var transfer = {
+          attendee_name: String(attendeeNameF.input.value || "").trim(),
+          attendee_email: String(attendeeEmailF.input.value || "").trim()
+        };
+        var transferErr = validateTransferAttendeeDetailed(transfer);
+        if (transferErr) {
+          var invalidTransferInput = transferInputs[transferErr.field];
+          showClaimError(errorBox, transferErr.message, {
+            invalidTargets: invalidTransferInput
+          });
+          return;
+        }
+        payload.attendee_name = transfer.attendee_name;
+        payload.attendee_email = transfer.attendee_email;
       }
 
       submitBtn.disabled = true;
@@ -2747,21 +4746,28 @@
   function renderChangeSuccess(successBox, form, reference, requestType, emailed) {
     form.hidden = true;
     while (successBox.firstChild) successBox.removeChild(successBox.firstChild);
-    successBox.appendChild(
-      el(
-        "p",
-        "",
-        requestType === "cancel_order"
-          ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
-          : tr("orders.changeSavedAddress", null, "Your address update request is on file.")
-      )
-    );
+    var savedHeadline =
+      requestType === "cancel_order"
+        ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
+        : requestType === "transfer_seat"
+          ? tr("orders.changeSavedTransfer", null, "Your seat transfer request is on file.")
+          : tr("orders.changeSavedAddress", null, "Your address update request is on file.");
+    successBox.appendChild(el("p", "", savedHeadline));
     successBox.appendChild(el("p", "orders-claim-success-ref", String(reference)));
-    successBox.appendChild(
-      el(
-        "p",
-        "muted",
-        emailed
+    var savedDetail =
+      requestType === "transfer_seat"
+        ? emailed
+          ? tr(
+              "orders.changeSavedTransferEmailed",
+              null,
+              "Our team will update the workshop roster and we emailed this reference to the address on your order."
+            )
+          : tr(
+              "orders.changeSavedTransferNoEmail",
+              null,
+              "Our team will update the workshop roster. Keep this reference handy while we confirm your transfer."
+            )
+        : emailed
           ? tr(
               "orders.changeSavedEmailed",
               null,
@@ -2771,9 +4777,8 @@
               "orders.changeSavedNoEmail",
               null,
               "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
-            )
-      )
-    );
+            );
+    successBox.appendChild(el("p", "muted", savedDetail));
     var actions = el("div", "orders-claim-actions");
     var doneBtn = el("button", "btn btn-primary", tr("orders.claimDone", null, "Done"));
     doneBtn.type = "button";
@@ -2811,9 +4816,16 @@
       subtitle.textContent = changeOrderPart + changeDatePart;
     }
 
+    var titleEl = document.getElementById("ordersChangeTitle");
     var form = document.getElementById("ordersChangeForm");
     var successBox = document.getElementById("ordersChangeSuccess");
+    var typeField = document.getElementById("ordersChangeTypeField");
+    var typeLabelEl = document.getElementById("ordersChangeTypeLabel");
     var typeSelect = document.getElementById("ordersChangeType");
+    var policyBox = document.getElementById("ordersChangePolicyNote");
+    var transferFieldset = document.getElementById("ordersChangeTransferFields");
+    var attendeeNameInput = document.getElementById("ordersChangeAttendeeName");
+    var attendeeEmailInput = document.getElementById("ordersChangeAttendeeEmail");
     var addrFieldset = document.getElementById("ordersChangeAddressFields");
     var nameInput = document.getElementById("ordersChangeAddrName");
     var line1Input = document.getElementById("ordersChangeAddrLine1");
@@ -2822,18 +4834,56 @@
     var stateSelect = document.getElementById("ordersChangeAddrState");
     var zipInput = document.getElementById("ordersChangeAddrZip");
     var notesInput = document.getElementById("ordersChangeNotes");
+    var workshopHelper = document.getElementById("ordersChangeWorkshopHelper");
+    var workshopReminderNote = document.getElementById("ordersChangeWorkshopReminderNote");
     var errorBox = document.getElementById("ordersChangeError");
+
+    var changeMeta = getChangeActionMeta(order, ref);
+    var isWorkshop = !!changeMeta.isWorkshop;
+    var hasTransfer = !!changeMeta.hasTransfer;
+    var transferOnly = !!changeMeta.transferOnly;
+    var cancelOnly = !!changeMeta.cancelOnly;
+    var editAddressOnly = !!changeMeta.editAddressOnly;
+    if (titleEl) titleEl.textContent = changeMeta.dialogTitle;
+    if (typeLabelEl) {
+      typeLabelEl.textContent = isWorkshop
+        ? tr("orders.changeTypeLabelWorkshop", null, "What would you like to do?")
+        : tr("orders.changeTypeLabel", null, "What do you need before your order ships?");
+    }
+    if (typeField) typeField.hidden = cancelOnly || editAddressOnly || transferOnly;
 
     form.hidden = false;
     successBox.hidden = true;
+    var transferOpt = typeSelect.querySelector('option[value="transfer_seat"]');
+    var cancelOpt = typeSelect.querySelector('option[value="cancel_order"]');
     var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
-    var noAddressChange = order.delivery === "pickup" || order.delivery === "digital";
-    if (editAddrOpt) {
-      editAddrOpt.hidden = noAddressChange;
-      editAddrOpt.disabled = noAddressChange;
+    var allowCancel = changeMeta.actions.indexOf("cancel_order") !== -1;
+    var allowEditAddr = changeMeta.actions.indexOf("edit_address") !== -1;
+    if (transferOpt) {
+      transferOpt.hidden = !hasTransfer;
+      transferOpt.disabled = !hasTransfer;
     }
-    typeSelect.value = "cancel_order";
-    addrFieldset.hidden = true;
+    if (cancelOpt) {
+      cancelOpt.hidden = !allowCancel;
+      cancelOpt.disabled = !allowCancel;
+    }
+    if (editAddrOpt) {
+      editAddrOpt.hidden = !allowEditAddr;
+      editAddrOpt.disabled = !allowEditAddr;
+    }
+    if (policyBox) policyBox.hidden = isWorkshop;
+    if (workshopHelper) workshopHelper.hidden = !isWorkshop;
+    if (workshopReminderNote) workshopReminderNote.hidden = !isWorkshop;
+
+    typeSelect.value = hasTransfer
+      ? "transfer_seat"
+      : editAddressOnly
+        ? "edit_address"
+        : "cancel_order";
+    if (transferFieldset) transferFieldset.hidden = !hasTransfer;
+    addrFieldset.hidden = !editAddressOnly;
+    if (attendeeNameInput) attendeeNameInput.value = "";
+    if (attendeeEmailInput) attendeeEmailInput.value = "";
     nameInput.value = "";
     line1Input.value = "";
     line2Input.value = "";
@@ -2841,6 +4891,13 @@
     stateSelect.value = "";
     zipInput.value = "";
     notesInput.value = "";
+    notesInput.placeholder = isWorkshop
+      ? ""
+      : tr(
+          "orders.changeNotesPlaceholder",
+          null,
+          "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+        );
     clearClaimError(errorBox);
     clearAllChangeAddressInvalid();
 
@@ -2849,7 +4906,15 @@
     } else {
       dlg.setAttribute("open", "");
     }
-    typeSelect.focus();
+    if (transferOnly && attendeeNameInput) {
+      attendeeNameInput.focus();
+    } else if (cancelOnly) {
+      notesInput.focus();
+    } else if (editAddressOnly) {
+      nameInput.focus();
+    } else {
+      typeSelect.focus();
+    }
   }
 
   function restoreChangeDrawerFocus() {
@@ -2914,49 +4979,13 @@
    * @return {!Promise<{status: number, data: ?Object}>} Promise resolving to status and parsed data.
    */
   function request(url, options) {
-    var helper =
-      (typeof window !== "undefined" && window.YL_FETCH_JSON) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./storefront-utils.js").YL_FETCH_JSON
-        : null);
-    if (helper && typeof helper.fetchWithTimeoutJson === "function") {
-      return helper.fetchWithTimeoutJson(url, options).then(function (result) {
-        return {
-          status: result.status,
-          data: result.isJson ? result.data : null
-        };
-      });
-    }
-    var doFetch = typeof window.fetch === "function" ? window.fetch.bind(window) : null;
-    if (!doFetch) return Promise.reject(new Error("fetch unavailable"));
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (controller) controller.abort();
-    }, 15000);
-    var opts = Object.assign({}, options);
-    if (controller) opts.signal = controller.signal;
-    return doFetch(url, opts)
-      .then(function (res) {
-        var status = res && typeof res.status === "number" ? res.status : 0;
-        if (!res || typeof res.json !== "function") {
-          clearTimeout(timer);
-          return { status: status, data: null };
-        }
-        return res.json().then(
-          function (data) {
-            clearTimeout(timer);
-            return { status: status, data: data };
-          },
-          function () {
-            clearTimeout(timer);
-            return { status: status, data: null };
-          }
-        );
-      })
-      .catch(function (err) {
-        clearTimeout(timer);
-        throw err;
-      });
+    var helper = (typeof window !== "undefined" && window.YL_FETCH_JSON) || utils.YL_FETCH_JSON;
+    return helper.fetchWithTimeoutJson(url, options).then(function (result) {
+      return {
+        status: result.status,
+        data: result.isJson ? result.data : null
+      };
+    });
   }
 
   /**
@@ -2999,6 +5028,498 @@
       headers: { Accept: "application/json" },
       cache: "no-store"
     });
+  }
+
+  function getGiftReceiptTokenFromUrl() {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      return String(params.get("gift_receipt") || "").trim();
+    } catch (e) {
+      void e;
+      return "";
+    }
+  }
+
+  function loadGiftReceipt(token) {
+    return request(GIFT_RECEIPT_ENDPOINT + "?token=" + encodeURIComponent(token), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+  }
+
+  function submitGiftClaimRequest(formData, giftToken) {
+    return request(CLAIMS_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer " + giftToken
+      },
+      cache: "no-store",
+      body: formData
+    });
+  }
+
+  function renderGiftReceiptView(container, order, giftToken, shareUrl) {
+    while (container.firstChild) container.removeChild(container.firstChild);
+    var ref = order.orderNumber || shortOrderRef(order.sessionId);
+    var when = placedOn(order.placedAt);
+    var statusText = statusWords(order.status, order.delivery);
+
+    var layout = el("div", "gift-receipt-layout");
+
+    /* Left column: price-free gift receipt card */
+    var receiptCard = el("section", "orders-card gift-receipt-card");
+    receiptCard.setAttribute("aria-labelledby", "giftReceiptHeading");
+
+    var head = el("div", "orders-card-head");
+    var heading = el("h2", "orders-card-title", when ? "Placed " + when : "Gift Order");
+    heading.id = "giftReceiptHeading";
+    head.appendChild(heading);
+
+    var statusPill = el("span", "orders-status");
+    statusPill.appendChild(el("span", "gift-status-dot", ""));
+    statusPill.appendChild(document.createTextNode(statusText + " · Gift Order"));
+    head.appendChild(statusPill);
+    receiptCard.appendChild(head);
+
+    receiptCard.appendChild(
+      el("p", "orders-card-ref", (ref ? "Order #" + ref + " · " : "") + "Prices hidden")
+    );
+
+    var trackUrl = safeLinkUrl(order.trackingUrl);
+    if (trackUrl || order.status === "shipped" || order.status === "delivered") {
+      var trackStrip = el("div", "gift-receipt-track-strip");
+      trackStrip.appendChild(el("span", "", statusText));
+      if (trackUrl) {
+        var trackA = el("a", "", "Track shipment ↗");
+        trackA.setAttribute("href", trackUrl);
+        trackA.setAttribute("target", "_blank");
+        trackA.setAttribute("rel", "noopener noreferrer");
+        trackStrip.appendChild(trackA);
+      }
+      receiptCard.appendChild(trackStrip);
+    }
+
+    var badgesWrap = el("div", "orders-claim-badges");
+    badgesWrap.hidden = true;
+    receiptCard.appendChild(badgesWrap);
+    paintClaimBadges(badgesWrap, order.claims, []);
+
+    receiptCard.appendChild(el("h3", "gift-receipt-section-label", "What's in it"));
+    var items = Array.isArray(order.items) ? order.items : [];
+    if (items.length) {
+      var list = el("ul", "orders-items gift-receipt-items");
+      for (var i = 0; i < items.length; i++) {
+        var line = items[i] || {};
+        var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
+        var itemName = String(line.name == null ? "Item" : line.name);
+        if (line.variant && itemName.indexOf(line.variant) === -1) {
+          itemName += " (" + line.variant + ")";
+        }
+        var li = el("li", "orders-item");
+        li.appendChild(el("span", "orders-item-name", itemName));
+        li.appendChild(el("span", "orders-item-qty", "× " + qty));
+        list.appendChild(li);
+      }
+      receiptCard.appendChild(list);
+    } else {
+      receiptCard.appendChild(
+        el(
+          "p",
+          "muted",
+          "Item details are unavailable. Email orders@yallternativeliving.com for help."
+        )
+      );
+    }
+
+    var actions = el("div", "orders-actions no-print");
+    var printBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-print-gift-btn",
+      "Print Gift Receipt"
+    );
+    printBtn.type = "button";
+    printBtn.addEventListener("click", function () {
+      printOrderCard(receiptCard, { hidePrices: true });
+    });
+    actions.appendChild(printBtn);
+
+    var copyLinkBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-copy-gift-btn",
+      "Copy Gift Receipt Link"
+    );
+    copyLinkBtn.type = "button";
+    copyLinkBtn.addEventListener("click", function () {
+      copyGiftReceiptLink(shareUrl || window.location.href, copyLinkBtn);
+    });
+    actions.appendChild(copyLinkBtn);
+
+    var orderStatusNorm = String(order.status || "").toLowerCase();
+    var claimClosedForStatus =
+      orderStatusNorm === "refunded" ||
+      orderStatusNorm === "disputed" ||
+      orderStatusNorm === "disputed_lost" ||
+      orderStatusNorm === "cancelled" ||
+      orderStatusNorm === "canceled";
+
+    if (!claimClosedForStatus) {
+      var jumpBtn = el(
+        "button",
+        "btn btn-outline btn-sm orders-claim-btn",
+        "Request exchange or report damage"
+      );
+      jumpBtn.type = "button";
+      jumpBtn.addEventListener("click", function () {
+        var typeEl = document.getElementById("giftClaimType");
+        if (typeEl && typeof typeEl.focus === "function") typeEl.focus();
+        var panel = document.getElementById("giftClaimPanel");
+        if (panel && typeof panel.scrollIntoView === "function") {
+          panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+      actions.appendChild(jumpBtn);
+    }
+    receiptCard.appendChild(actions);
+    layout.appendChild(receiptCard);
+
+    /* Right column: recipient exchange & damage claim panel */
+    var claimPanel = el("section", "orders-card gift-receipt-claim-panel no-print");
+    claimPanel.id = "giftClaimPanel";
+    claimPanel.setAttribute("aria-labelledby", "giftClaimHeading");
+
+    var claimHeading = el("h2", "gift-claim-heading", "Need an exchange or replacement?");
+    claimHeading.id = "giftClaimHeading";
+    claimPanel.appendChild(claimHeading);
+
+    if (claimClosedForStatus) {
+      claimPanel.appendChild(
+        el(
+          "p",
+          "gift-claim-subtitle",
+          "Online exchanges and damage claims are closed because this order is marked " +
+            statusText.toLowerCase() +
+            ". Please email orders@yallternativeliving.com with your order number if you need help."
+        )
+      );
+      layout.appendChild(claimPanel);
+      container.appendChild(layout);
+      return;
+    }
+
+    claimPanel.appendChild(
+      el(
+        "p",
+        "gift-claim-subtitle",
+        "Your gift giver will not be notified, and prices stay hidden."
+      )
+    );
+
+    var form = el("form", "gift-claim-form");
+    form.id = "giftClaimForm";
+    form.setAttribute("novalidate", "");
+
+    /* What happened? */
+    var typeField = el("div", "orders-claim-field");
+    var typeLabel = el("label", "", "What happened?");
+    typeLabel.setAttribute("for", "giftClaimType");
+    var typeSelect = el("select", "");
+    typeSelect.id = "giftClaimType";
+    typeSelect.name = "claim_type";
+    [
+      ["exchange", "Exchange request"],
+      ["damaged", "Item arrived damaged"],
+      ["wrong_item", "Wrong item received"]
+    ].forEach(function (pair) {
+      var opt = el("option", "", pair[1]);
+      opt.value = pair[0];
+      typeSelect.appendChild(opt);
+    });
+    typeField.appendChild(typeLabel);
+    typeField.appendChild(typeSelect);
+    form.appendChild(typeField);
+
+    /* Preferred resolution (exchange or replacement ONLY — never refund) */
+    var resFieldset = el("fieldset", "gift-resolution-fieldset");
+    resFieldset.appendChild(el("legend", "", "Preferred resolution"));
+    var resGrid = el("div", "gift-resolution-grid");
+    [
+      ["exchange", "Exchange for another scent/size", true],
+      ["replacement", "Send a replacement", false]
+    ].forEach(function (opt) {
+      var cardLbl = el("label", "gift-resolution-card");
+      var radio = el("input", "");
+      radio.type = "radio";
+      radio.name = "resolution";
+      radio.value = opt[0];
+      radio.checked = opt[2];
+      cardLbl.appendChild(radio);
+      cardLbl.appendChild(el("span", "", opt[1]));
+      resGrid.appendChild(cardLbl);
+    });
+    resFieldset.appendChild(resGrid);
+    form.appendChild(resFieldset);
+
+    /* Select items */
+    var itemsFieldset = el("fieldset", "orders-claim-fieldset");
+    itemsFieldset.appendChild(el("legend", "", "Select items"));
+    var itemsBox = el("div", "");
+    itemsBox.id = "giftClaimItems";
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j] || {};
+      var maxQ = Number(it.quantity) > 0 ? Math.round(Number(it.quantity)) : 1;
+      var row = el("div", "orders-claim-item-row");
+      row.setAttribute("data-item-index", String(j));
+      row.setAttribute("data-product-id", String(it.productId || ""));
+      row.setAttribute("data-variant", String(it.variant || ""));
+      row.setAttribute("data-item-name", String(it.name || "Item"));
+
+      var cbLbl = el("label", "orders-claim-item-check");
+      var cb = el("input", "");
+      cb.type = "checkbox";
+      cb.name = "items";
+      cb.checked = j === 0;
+      cbLbl.appendChild(cb);
+      cbLbl.appendChild(el("span", "", String(it.name || "Item")));
+      row.appendChild(cbLbl);
+
+      var qtyLbl = el("label", "orders-claim-item-qty");
+      qtyLbl.appendChild(document.createTextNode("Qty:"));
+      var qSel = el("select", "");
+      qSel.name = "qty_" + j;
+      qSel.setAttribute("aria-label", "Quantity for " + String(it.name || "Item"));
+      for (var q = 1; q <= maxQ; q++) {
+        var qOpt = el("option", "", String(q));
+        qOpt.value = String(q);
+        qSel.appendChild(qOpt);
+      }
+      qSel.value = String(maxQ);
+      qtyLbl.appendChild(qSel);
+      row.appendChild(qtyLbl);
+      itemsBox.appendChild(row);
+    }
+    itemsFieldset.appendChild(itemsBox);
+    form.appendChild(itemsFieldset);
+
+    /* Photo upload (required for damaged/wrong_item, optional for exchange) */
+    var photoField = el("div", "orders-claim-field");
+    var photoLabel = el("label", "", "Photos (optional, up to 3)");
+    photoLabel.setAttribute("for", "giftClaimPhotos");
+    var photoInput = el("input", "");
+    photoInput.id = "giftClaimPhotos";
+    photoInput.name = "photos";
+    photoInput.type = "file";
+    photoInput.accept = "image/jpeg,image/png,image/webp";
+    photoInput.multiple = true;
+    var photoHint = el(
+      "p",
+      "orders-claim-hint",
+      "JPEG, PNG, or WebP. Required for damaged or wrong-item claims (up to 3 photos)."
+    );
+    var photoList = el("ul", "orders-claim-photo-list");
+    photoList.hidden = true;
+    photoField.appendChild(photoLabel);
+    photoField.appendChild(photoInput);
+    photoField.appendChild(photoHint);
+    photoField.appendChild(photoList);
+    form.appendChild(photoField);
+
+    /* Notes */
+    var notesField = el("div", "orders-claim-field");
+    var notesLabel = el("label", "", "Details (optional)");
+    notesLabel.setAttribute("for", "giftClaimNotes");
+    var notesInput = el("textarea", "");
+    notesInput.id = "giftClaimNotes";
+    notesInput.name = "notes";
+    notesInput.maxLength = 2000;
+    notesInput.placeholder = "Tell us which scent/size you'd like or what arrived damaged.";
+    notesField.appendChild(notesLabel);
+    notesField.appendChild(notesInput);
+    form.appendChild(notesField);
+
+    /* Recipient email */
+    var emailField = el("div", "orders-claim-field");
+    var emailLabel = el("label", "", "Your email for updates");
+    emailLabel.setAttribute("for", "giftRecipientEmail");
+    var emailInput = el("input", "");
+    emailInput.id = "giftRecipientEmail";
+    emailInput.name = "recipient_email";
+    emailInput.type = "email";
+    emailInput.autocomplete = "email";
+    emailInput.required = true;
+    emailInput.placeholder = "recipient@example.com";
+    emailField.appendChild(emailLabel);
+    emailField.appendChild(emailInput);
+    form.appendChild(emailField);
+
+    var errorBox = el("div", "field-error", "");
+    errorBox.id = "giftClaimError";
+    errorBox.setAttribute("role", "alert");
+    errorBox.hidden = true;
+    form.appendChild(errorBox);
+
+    var submitBtn = el("button", "btn btn-primary gift-claim-submit-btn", "Submit gift request");
+    submitBtn.type = "submit";
+    submitBtn.id = "giftClaimSubmitBtn";
+    form.appendChild(submitBtn);
+
+    var confirmBox = el("div", "gift-claim-confirmation");
+    confirmBox.id = "giftClaimConfirmation";
+    confirmBox.setAttribute("role", "status");
+    confirmBox.hidden = true;
+
+    var giftFilesState = { files: [] };
+    var claimSubmitted = false;
+
+    typeSelect.addEventListener("change", function () {
+      updatePhotoLabel(photoLabel, typeSelect.value);
+      var targetRes = typeSelect.value === "exchange" ? "exchange" : "replacement";
+      var radioMatch = form.querySelector('input[name="resolution"][value="' + targetRes + '"]');
+      if (radioMatch) radioMatch.checked = true;
+      clearClaimError(errorBox);
+    });
+
+    photoInput.addEventListener("change", function () {
+      clearClaimError(errorBox, photoInput);
+      var incoming = photoInput.files ? Array.from(photoInput.files) : [];
+      var combined = giftFilesState.files.concat(incoming);
+      var checkErr = validateClaimPhotos(combined, "exchange");
+      if (checkErr) {
+        showClaimError(errorBox, checkErr, { invalidTargets: photoInput });
+        photoInput.value = "";
+        return;
+      }
+      giftFilesState.files = combined;
+      photoInput.value = "";
+      renderSelectedPhotos(photoList, giftFilesState);
+    });
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (claimSubmitted || submitBtn.disabled) return;
+      clearClaimError(errorBox);
+      clearClaimFieldErrors(itemsBox, photoInput);
+      clearFieldErrorState(emailInput, "giftClaimError");
+
+      var claimType = typeSelect.value;
+      var checkedRes = form.querySelector('input[name="resolution"]:checked');
+      var resolution = checkedRes ? checkedRes.value : "exchange";
+      var selectedItems = collectSelectedClaimItems(itemsBox);
+      if (!selectedItems.length) {
+        showClaimError(errorBox, "Please select at least one item from this order.", {
+          invalidTargets: itemsBox.querySelectorAll('input[type="checkbox"]')
+        });
+        return;
+      }
+
+      var photoErr = validateClaimPhotos(giftFilesState.files, claimType);
+      if (photoErr) {
+        showClaimError(errorBox, photoErr, { invalidTargets: photoInput });
+        return;
+      }
+
+      var recipientEmail = String(emailInput.value || "").trim();
+      if (
+        !recipientEmail ||
+        recipientEmail.indexOf("@") === -1 ||
+        !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(recipientEmail)
+      ) {
+        showClaimError(
+          errorBox,
+          "Please enter a valid email address so we can send your claim updates.",
+          { invalidTargets: emailInput }
+        );
+        return;
+      }
+
+      var fd = new FormData();
+      fd.append("gift_receipt_token", giftToken);
+      fd.append("claim_type", claimType);
+      fd.append("resolution", resolution);
+      fd.append("items", JSON.stringify(selectedItems));
+      fd.append("notes", String(notesInput.value || "").trim());
+      fd.append("recipient_email", recipientEmail);
+      for (var fIdx = 0; fIdx < giftFilesState.files.length; fIdx++) {
+        fd.append("photos", giftFilesState.files[fIdx]);
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Submitting request…";
+
+      submitGiftClaimRequest(fd, giftToken).then(
+        function (res) {
+          if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
+            claimSubmitted = true;
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Submit gift request";
+            var newClaim = res.data.claim || {
+              id: res.data.reference,
+              claimType: claimType,
+              resolution: resolution,
+              items: selectedItems,
+              photoCount: giftFilesState.files.length,
+              status: "submitted"
+            };
+            if (!Array.isArray(order.claims)) order.claims = [];
+            order.claims.unshift(newClaim);
+            paintClaimBadges(badgesWrap, order.claims, []);
+            giftFilesState.files = [];
+            renderSelectedPhotos(photoList, giftFilesState);
+            if (typeof form.reset === "function") form.reset();
+            form.hidden = true;
+            var emailed = Boolean(res.data.emailed);
+            while (confirmBox.firstChild) confirmBox.removeChild(confirmBox.firstChild);
+            confirmBox.appendChild(
+              el(
+                "p",
+                "",
+                "Request received" +
+                  (ref ? " for Order #" + ref : "") +
+                  " (" +
+                  res.data.reference +
+                  ")"
+              )
+            );
+            confirmBox.appendChild(
+              el(
+                "p",
+                "muted",
+                emailed
+                  ? "We've sent a private confirmation to your email. Your gift giver will not be notified."
+                  : "Keep this reference handy. A real person will review your request and follow up within 1–2 business days. Your gift giver will not be notified."
+              )
+            );
+            confirmBox.hidden = false;
+            confirmBox.setAttribute("tabindex", "-1");
+            if (typeof confirmBox.focus === "function") confirmBox.focus();
+            return;
+          }
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Submit gift request";
+          showClaimError(
+            errorBox,
+            String(
+              (res.data && res.data.error) ||
+                "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+            )
+          );
+        },
+        function () {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Submit gift request";
+          showClaimError(
+            errorBox,
+            "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+          );
+        }
+      );
+    });
+
+    claimPanel.appendChild(form);
+    claimPanel.appendChild(confirmBox);
+    layout.appendChild(claimPanel);
+    container.appendChild(layout);
   }
 
   /**
@@ -3305,19 +5826,94 @@
       }
     }
     function storeSession(op, value) {
+      if (op === "set" && typeof value === "string" && value) {
+        inMemorySessionToken = value;
+      } else if (op === "clear") {
+        inMemorySessionToken = "";
+      }
       try {
         var store = window.sessionStorage;
-        if (!store) return "";
+        if (!store) return inMemorySessionToken || "";
         if (op === "set" && typeof value === "string" && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
+          try {
+            if (typeof BroadcastChannel === "function") {
+              var ch = new BroadcastChannel("yl_orders_session");
+              ch.postMessage({ type: "session", token: value });
+              ch.close();
+            }
+          } catch (bcErr) {
+            void bcErr;
+          }
         } else if (op === "clear") {
           store.removeItem(SESSION_TOKEN_KEY);
+          try {
+            if (typeof BroadcastChannel === "function") {
+              var clearCh = new BroadcastChannel("yl_orders_session");
+              clearCh.postMessage({ type: "clear" });
+              clearCh.close();
+            }
+          } catch (bcClearErr) {
+            void bcClearErr;
+          }
         }
-        return store.getItem(SESSION_TOKEN_KEY) || "";
+        return store.getItem(SESSION_TOKEN_KEY) || inMemorySessionToken || "";
       } catch (e) {
         void e;
-        return "";
+        return inMemorySessionToken || "";
       }
+    }
+
+    var giftToken = getGiftReceiptTokenFromUrl();
+    if (giftToken) {
+      if (card) card.hidden = true;
+      var statusSection = document.getElementById("orderStatusResultSection");
+      if (statusSection) statusSection.hidden = true;
+      var headerH1 = document.querySelector(".order-status-header h1");
+      var headerLede = document.querySelector(".order-status-header .lede");
+      var containerSm = document.querySelector(".hero-order-status .container-sm");
+      if (headerH1) headerH1.textContent = "Gift Receipt";
+      if (headerLede) {
+        headerLede.hidden = false;
+        headerLede.textContent = "Opening your price-free gift receipt…";
+      }
+      if (containerSm && containerSm.classList) containerSm.classList.add("container-gift-receipt");
+      resultFirst();
+      renderNotice(listEl, "Opening your gift receipt…", false);
+      loadGiftReceipt(giftToken).then(
+        function (res) {
+          if (res.status === 200 && res.data && res.data.ok && res.data.order) {
+            var gOrder = res.data.order;
+            var gRef = gOrder.orderNumber || shortOrderRef(gOrder.sessionId);
+            if (headerLede) {
+              headerLede.textContent =
+                "Price-free gift summary" +
+                (gRef ? " for Order #" + gRef : "") +
+                ". Start an exchange or report damage without needing the buyer's email.";
+            }
+            renderGiftReceiptView(listEl, gOrder, giftToken, window.location.href);
+            return;
+          }
+          if (headerLede) {
+            headerLede.textContent = "We couldn't open this gift receipt.";
+          }
+          var errMsg =
+            (res.data && res.data.error) ||
+            "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email orders@yallternativeliving.com.";
+          renderNotice(listEl, String(errMsg), true);
+          focusNotice();
+        },
+        function () {
+          if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
+          renderNotice(
+            listEl,
+            "We couldn't load this gift receipt right now. Please try again in a minute or email orders@yallternativeliving.com.",
+            true
+          );
+          focusNotice();
+        }
+      );
+      return;
     }
 
     var token = takeTokenFromUrl();
@@ -3424,6 +6020,7 @@
     renderOrders: renderOrders,
     shortOrderRef: shortOrderRef,
     statusWords: statusWords,
+    renderWorkshopCard: renderWorkshopCard,
     money: money,
     safeLinkUrl: safeLinkUrl,
     validateClaimPhotos: validateClaimPhotos,
@@ -3433,7 +6030,11 @@
     paintClaimBadges: paintClaimBadges,
     reorder: reorder,
     printOrderCard: printOrderCard,
+    enhanceGiftOrderCard: enhanceGiftOrderCard,
+    renderGiftReceiptView: renderGiftReceiptView,
     isEligibleForChangeRequest: isEligibleForChangeRequest,
+    getAllowedChangeActions: getAllowedChangeActions,
+    getChangeActionMeta: getChangeActionMeta,
     validateUsShippingAddress: validateUsShippingAddress
   };
 

@@ -144,7 +144,11 @@ async function pageWith(browser, base, scenario) {
     claims: [],
     changeRequests: [],
     giftCardResends: [],
-    orderStatus: []
+    emailPreferences: [],
+    giftCardUpdates: [],
+    orderStatus: [],
+    loyaltyRedeem: [],
+    loyaltyBalance: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -179,6 +183,33 @@ async function pageWith(browser, base, scenario) {
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/email-preferences") {
+      const postBody = req.postData() || "";
+      seen.emailPreferences.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.emailPreferences === "function"
+          ? scenario.emailPreferences({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : scenario.emailPreferences || {
+              status: 200,
+              body: {
+                ok: true,
+                emailPreferences: {
+                  bounced: false,
+                  manualSuppressed: false,
+                  topics: { lifecycle: true, restock: true, market: true, birthday: true }
+                }
+              }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/claims") {
@@ -253,6 +284,57 @@ async function pageWith(browser, base, scenario) {
               status: 200,
               body: { ok: true, action: "resent" }
             };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/gift-card-update") {
+      seen.giftCardUpdates.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.giftCardUpdate === "function"
+          ? scenario.giftCardUpdate({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.giftCardUpdate || {
+              status: 200,
+              body: { ok: true }
+            };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/loyalty/redeem") {
+      seen.loyaltyRedeem.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyRedeem === "function"
+          ? scenario.loyaltyRedeem({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyRedeem || { status: 403, body: { error: "Unauthenticated" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/loyalty-balance") {
+      seen.loyaltyBalance.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyBalance === "function"
+          ? scenario.loyaltyBalance({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyBalance || { status: 404, body: { error: "Not mocked" } };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -2772,6 +2854,1228 @@ async function main() {
       gcA11yPage.pageErrors.join(" | ")
     );
     await gcA11yPage.context.close();
+
+    /* ----------------------------------------------------------------------
+       Scenario 12: Gift set & custom box reorder hydration, sold-out skips,
+       and legacy rebuild links
+       ---------------------------------------------------------------------- */
+    console.log(
+      "\nScenario 12: gift set & custom box reorder hydration, sold-out skips, and legacy rebuild links"
+    );
+    const variantBundle = (catalog.bundles || []).find((b) => {
+      if (!b || b.inStock === false || !Array.isArray(b.productIds) || !b.productIds.length) {
+        return false;
+      }
+      const members = b.productIds.map((pid) => catalog.products.find((p) => p && p.id === pid));
+      if (members.some((m) => !m || m.inStock === false || m.comingSoon)) return false;
+      return members.some(
+        (m) =>
+          m.variants &&
+          Array.isArray(m.variants.options) &&
+          m.variants.options.some((o) => o && !o.soldOut)
+      );
+    });
+    const bundleChoices = {};
+    if (variantBundle) {
+      variantBundle.productIds.forEach((pid) => {
+        const m = catalog.products.find((p) => p && p.id === pid);
+        const open =
+          m && m.variants && Array.isArray(m.variants.options)
+            ? m.variants.options.find((o) => o && !o.soldOut)
+            : null;
+        if (open) bundleChoices[pid] = open.label;
+      });
+    }
+    const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+    const boxEligibleCats = Array.isArray(boxCfg.eligibleCategories)
+      ? boxCfg.eligibleCategories
+      : [];
+    const boxCandidates = catalog.products.filter(
+      (p) =>
+        p &&
+        p.inStock !== false &&
+        !p.comingSoon &&
+        p.id !== "yallternative-gift-card" &&
+        p.id !== "gift-card" &&
+        (!boxEligibleCats.length || boxEligibleCats.includes(p.category))
+    );
+    const boxMemberProducts = boxCandidates.slice(0, Number(boxCfg.minItems) || 3);
+    const boxIds = boxMemberProducts.map((p) => p.id);
+    const boxVariants = {};
+    boxMemberProducts.forEach((p) => {
+      const open =
+        p.variants && Array.isArray(p.variants.options)
+          ? p.variants.options.find((o) => o && !o.soldOut)
+          : null;
+      if (open) boxVariants[p.id] = open.label;
+    });
+
+    check(
+      "live catalog has a variant-bearing bundle and eligible custom-box products for kit reorder test",
+      Boolean(variantBundle && Object.keys(bundleChoices).length > 0 && boxIds.length >= 3)
+    );
+
+    const kitOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_kits_valid",
+          placedAt: 1759000000,
+          amountTotalCents: 9500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 100, // intentionally stale to confirm live kit pricing
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: bundleChoices,
+              reorderable: true
+            },
+            {
+              name: `Build-Your-Own Box (${boxIds.length} items)`,
+              quantity: 1,
+              unitCents: 100,
+              productId: "custom-box",
+              variant: "",
+              kind: "custom-box",
+              boxProductIds: boxIds,
+              ...(Object.keys(boxVariants).length ? { bundleVariants: boxVariants } : {}),
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_legacy",
+          placedAt: 1758000000,
+          amountTotalCents: 4500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              reorderable: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_soldout_member",
+          placedAt: 1757000000,
+          amountTotalCents: 6300,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            },
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: {
+                ...bundleChoices,
+                [Object.keys(bundleChoices)[0]]: "Nonexistent Sold-Out Option"
+              },
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 20, threshold: 100, rewardCents: 500, pointsToReward: 80 },
+      claims: [],
+      claimToken: "v1.mock-kit-claim-token.sig"
+    };
+
+    const kitPage = await pageWith(browser, base, {
+      list: { status: 200, body: kitOrdersPayload }
+    });
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 1. Reorder valid gift-set + custom-box
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_valid"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 2, {
+      timeout: 5000
+    });
+    const reorderedKits = await kitPage.page.evaluate(() => {
+      const d = document.getElementById("yl-cart-drawer");
+      return {
+        items: window.YLCart.items(),
+        drawerOpen: Boolean(
+          d &&
+          (d.matches(":popover-open") ||
+            d.getAttribute("data-open") === "true" ||
+            d.classList.contains("open"))
+        ),
+        noteText: document
+          .querySelector(".orders-card:nth-child(1) .orders-reorder-note")
+          .textContent.trim(),
+        hasRebuildLink: Boolean(
+          document.querySelector(".orders-card:nth-child(1) .orders-rebuild-link")
+        )
+      };
+    });
+    const sortObj = (obj) =>
+      Object.fromEntries(
+        Object.keys(obj || {})
+          .sort()
+          .map((k) => [k, obj[k]])
+      );
+    const reorderedSet = reorderedKits.items.find((i) => i.id === `bundle-${variantBundle.id}`);
+    const reorderedBox = reorderedKits.items.find((i) => i.id === "custom-box");
+    check(
+      "reordering a gift set adds bundle-<id> with saved bundleVariants and live kit price",
+      Boolean(
+        reorderedSet &&
+        reorderedSet.price > 1 &&
+        JSON.stringify(sortObj(reorderedSet.bundleVariants)) ===
+          JSON.stringify(sortObj(bundleChoices))
+      ),
+      JSON.stringify(reorderedSet)
+    );
+    check(
+      "reordering a custom box adds custom-box with saved boxProductIds, bundleVariants, and live price",
+      Boolean(
+        reorderedBox &&
+        reorderedBox.price > 1 &&
+        JSON.stringify(reorderedBox.boxProductIds) === JSON.stringify(boxIds) &&
+        (!Object.keys(boxVariants).length ||
+          JSON.stringify(sortObj(reorderedBox.bundleVariants)) ===
+            JSON.stringify(sortObj(boxVariants)))
+      ),
+      JSON.stringify(reorderedBox)
+    );
+    check(
+      "reordering valid kits opens cart drawer with no rebuild link needed",
+      reorderedKits.drawerOpen && !reorderedKits.hasRebuildLink,
+      JSON.stringify({
+        drawerOpen: reorderedKits.drawerOpen,
+        hasRebuildLink: reorderedKits.hasRebuildLink
+      })
+    );
+
+    // Reload to prove sanitizeStoredItems keeps both hydrated kit lines
+    await kitPage.page.reload({ waitUntil: "networkidle2" });
+    const afterReloadKits = await kitPage.page.evaluate(() =>
+      window.YLCart ? window.YLCart.items() : []
+    );
+    check(
+      "reordered gift set and custom box survive page reload without being dropped by sanitizeStoredItems",
+      afterReloadKits.length === 2 &&
+        afterReloadKits.some((i) => i.id === `bundle-${variantBundle.id}`) &&
+        afterReloadKits.some((i) => i.id === "custom-box"),
+      JSON.stringify(afterReloadKits)
+    );
+
+    // Clear cart and reload orders list for legacy + sold-out tests
+    await kitPage.page.evaluate(() => window.YLCart && window.YLCart.clear());
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token-2.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 2. Legacy gift set (reorderable: false) shows shop.html rebuild link
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_legacy"]');
+    const legacyResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(2) .orders-rebuild-link");
+      return {
+        cartCount: window.YLCart ? window.YLCart.count() : -1,
+        linkHref: link ? link.getAttribute("href") : null,
+        linkText: link ? link.textContent.trim() : ""
+      };
+    });
+    check(
+      "legacy gift set without saved choices skips cart add and shows direct shop.html rebuild link",
+      legacyResult.cartCount === 0 &&
+        legacyResult.linkHref === "shop.html" &&
+        legacyResult.linkText.length > 0,
+      JSON.stringify(legacyResult)
+    );
+
+    // 3. Gift set with sold-out/unknown member option is skipped cleanly while plain product is added + rebuild link shown
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_soldout_member"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 1, {
+      timeout: 5000
+    });
+    const soldOutResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(3) .orders-rebuild-link");
+      return {
+        items: window.YLCart ? window.YLCart.items() : [],
+        linkHref: link ? link.getAttribute("href") : null
+      };
+    });
+    check(
+      "kit with unavailable member option is skipped while valid product is added and shop.html rebuild link is shown",
+      soldOutResult.items.length === 1 &&
+        soldOutResult.items[0].id === plainProduct.id &&
+        soldOutResult.linkHref === "shop.html",
+      JSON.stringify(soldOutResult)
+    );
+    check(
+      "no uncaught page errors during kit reorder flow",
+      kitPage.pageErrors.length === 0,
+      kitPage.pageErrors.join(" | ")
+    );
+    await kitPage.context.close();
+
+    // --- Alt-Points statement, reward vault, manual redemption, and cart drawer ---
+    console.log("\n--- Alt-Points statement, reward vault, and cart drawer ---");
+    const initialLoyalty = {
+      balance: 140,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 0,
+      canRedeem: true,
+      entries: [
+        {
+          id: "loy_1",
+          points: 80,
+          reason: "order",
+          orderId: "cs_test_newest",
+          createdAt: Date.UTC(2026, 11, 20)
+        },
+        {
+          id: "loy_2",
+          points: -100,
+          reason: "redemption",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 14)
+        },
+        {
+          id: "loy_3",
+          points: 160,
+          reason: "order",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 12)
+        }
+      ],
+      rewards: [
+        {
+          id: "rw_1",
+          code: "ALT5-8K2M",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: 1760500000
+        }
+      ]
+    };
+    const afterRedeemLoyalty = {
+      balance: 40,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 60,
+      canRedeem: false,
+      entries: [
+        {
+          id: "loy_4",
+          points: -100,
+          reason: "redemption",
+          orderId: null,
+          createdAt: Date.now()
+        },
+        ...initialLoyalty.entries
+      ],
+      rewards: [
+        {
+          id: "rw_2",
+          code: "ALT5-NEW1",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: Math.floor(Date.now() / 1000)
+        },
+        ...initialLoyalty.rewards
+      ]
+    };
+    let currentLoyalty = initialLoyalty;
+    const loyPage = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "sess_loyalty_vault_tok",
+          loyalty: initialLoyalty
+        }
+      },
+      loyaltyBalance: () => ({ status: 200, body: currentLoyalty }),
+      loyaltyRedeem: () => {
+        currentLoyalty = afterRedeemLoyalty;
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            reward: afterRedeemLoyalty.rewards[0],
+            promo: {
+              valid: true,
+              code: "ALT5-NEW1",
+              kind: "amount",
+              amountOffCents: 500,
+              minimumAmountCents: 0,
+              firstTimeOnly: false
+            },
+            loyalty: afterRedeemLoyalty
+          }
+        };
+      }
+    });
+    await loyPage.page.goto(`${base}/orders.html?token=loyalty_tok#list`, {
+      waitUntil: "networkidle0"
+    });
+    const vaultInitial = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const code = document.querySelector(".orders-loyalty-code");
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      const redeemBtn = document.querySelector(".orders-loyalty-redeem-btn");
+      if (!bal || !code || !rows.length || !redeemBtn) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codeText: code.textContent.trim(),
+        historyRows: rows.length,
+        redeemText: redeemBtn.textContent.trim(),
+        hasCopy: !!document.querySelector(".orders-loyalty-copy-btn"),
+        hasApply: !!document.querySelector(".orders-loyalty-apply-btn")
+      };
+    });
+    check(
+      "Alt-Points vault renders balance (140), active code (ALT5-8K2M), Copy/Apply buttons, redeem CTA, and history table",
+      !!vaultInitial &&
+        /140/.test(vaultInitial.balText) &&
+        vaultInitial.codeText === "ALT5-8K2M" &&
+        vaultInitial.historyRows === 3 &&
+        vaultInitial.hasCopy &&
+        vaultInitial.hasApply &&
+        /100/.test(vaultInitial.redeemText),
+      JSON.stringify(vaultInitial)
+    );
+
+    // Click Redeem 100 points for $5
+    await loyPage.page.click(".orders-loyalty-redeem-btn");
+    const vaultAfterRedeem = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const codes = Array.from(document.querySelectorAll(".orders-loyalty-code")).map((el) =>
+        el.textContent.trim()
+      );
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      if (!bal || !/40/.test(bal.textContent) || !codes.includes("ALT5-NEW1")) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codes,
+        historyRows: rows.length,
+        redeemGone: !document.querySelector(".orders-loyalty-redeem-btn")
+      };
+    });
+    check(
+      "manual Redeem calls POST /api/loyalty/redeem with Bearer token, updates balance to 40, and adds ALT5-NEW1 to vault & history",
+      !!vaultAfterRedeem &&
+        loyPage.seen.loyaltyRedeem.length === 1 &&
+        loyPage.seen.loyaltyRedeem[0].auth === "Bearer sess_loyalty_vault_tok" &&
+        vaultAfterRedeem.codes.includes("ALT5-NEW1") &&
+        vaultAfterRedeem.codes.includes("ALT5-8K2M") &&
+        vaultAfterRedeem.historyRows === 4 &&
+        vaultAfterRedeem.redeemGone,
+      JSON.stringify({ vaultAfterRedeem, seen: loyPage.seen.loyaltyRedeem })
+    );
+
+    // Seed an item in cart (keeping drawer closed) and click Apply to cart on ALT5-NEW1
+    await loyPage.page.evaluate((prod) => {
+      if (window.YLCart && typeof window.YLCart.addItem === "function") {
+        window.YLCart.addItem({ id: prod.id, name: prod.name, price: prod.price, qty: 1 });
+        if (typeof window.YLCart.close === "function") window.YLCart.close();
+      }
+    }, plainProduct);
+    await loyPage.page.click(".orders-loyalty-apply-btn");
+    const drawerAfterApply = await waitFor(loyPage.page, () => {
+      const drawer = document.querySelector(".yl-cart-drawer.is-open, #yl-cart-drawer.is-open");
+      const foot = document.getElementById("yl-cart-foot");
+      const applied = localStorage.getItem("yl_applied_promo");
+      if (!foot || !applied) return null;
+      const html = foot.innerHTML || "";
+      if (!html.includes("ALT5-NEW1")) return null;
+      return {
+        open: !!drawer,
+        appliedCode: JSON.parse(applied).code,
+        hasVault: html.includes("yl-cart-loyalty-vault")
+      };
+    });
+    check(
+      "clicking Apply to cart applies ALT5-NEW1 to localStorage and opens cart drawer with live Alt-Points vault",
+      !!drawerAfterApply &&
+        drawerAfterApply.appliedCode === "ALT5-NEW1" &&
+        drawerAfterApply.hasVault,
+      JSON.stringify(drawerAfterApply)
+    );
+    check(
+      "no uncaught page errors during Alt-Points vault & cart drawer flow",
+      loyPage.pageErrors.length === 0,
+      loyPage.pageErrors.join(" | ")
+    );
+    await loyPage.context.close();
+
+    /* ----------------------------------------------------------------------
+       11. Server-driven order change action capabilities (EN & ES, history + lookup)
+       ---------------------------------------------------------------------- */
+    const CAP_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_cap_ship_1111",
+          placedAt: Math.floor(Date.now() / 1000) - 3600,
+          amountTotalCents: 3800,
+          currency: "usd",
+          status: "processing",
+          delivery: "ship",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order", "edit_address"],
+          changeRequestEligible: true,
+          items: [{ name: "Sleep Salve", quantity: 1, productId: "sleep-salve", kind: "product" }]
+        },
+        {
+          sessionId: "cs_cap_pickup_2222",
+          placedAt: Math.floor(Date.now() / 1000) - 7200,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order"],
+          changeRequestEligible: true,
+          items: [{ name: "Sleep Salve", quantity: 1, productId: "sleep-salve", kind: "product" }]
+        },
+        {
+          sessionId: "cs_cap_dig_unsent_3333",
+          placedAt: Math.floor(Date.now() / 1000) - 10800,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order"],
+          changeRequestEligible: true,
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_cap_dig_unsent_3333",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "future@example.com",
+              status: "scheduled",
+              deliverOn: "2027-01-15",
+              canAct: true
+            }
+          ],
+          items: [{ name: "Digital Gift Card ($25.00)", quantity: 1, kind: "gift-card" }]
+        },
+        {
+          sessionId: "cs_cap_dig_sent_4444",
+          placedAt: Math.floor(Date.now() / 1000) - 14400,
+          amountTotalCents: 5000,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          trackingUrl: null,
+          allowedChangeActions: [],
+          changeRequestEligible: false,
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_cap_dig_sent_4444",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "sent@example.com",
+              status: "sent",
+              sentAt: Math.floor(Date.now() / 1000) - 1000,
+              canAct: true
+            },
+            {
+              sessionId: "cs_cap_dig_sent_4444",
+              unitKey: "1-2",
+              amountCents: 2500,
+              recipientEmail: "later@example.com",
+              status: "scheduled",
+              deliverOn: "2027-02-01",
+              canAct: true
+            }
+          ],
+          items: [{ name: "Digital Gift Card ($25.00)", quantity: 2, kind: "gift-card" }]
+        }
+      ],
+      loyalty: null,
+      claimToken: "v1.cap-claim.sig",
+      sessionToken: "v1.cap-session.sig"
+    };
+
+    const capPage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: CAP_ORDERS }),
+      orderStatus: ({ body }) => {
+        const req = JSON.parse(body || "{}");
+        const isSentDigital = req.sessionId === "cs_test_capdigsent4444";
+        return {
+          status: 200,
+          body: {
+            found: true,
+            sessionId: req.sessionId,
+            status: "complete",
+            paymentStatus: "paid",
+            amountTotal: 2500,
+            amountTotalCents: 2500,
+            currency: "usd",
+            placedAt: Math.floor(Date.now() / 1000) - 3600,
+            items: [{ name: "Digital Gift Card ($25.00)", quantity: 1, kind: "gift-card" }],
+            shipping: null,
+            fulfillment: { status: "processing", trackingUrl: null, shippedAt: null },
+            delivery: isSentDigital ? "digital" : "pickup",
+            pickupMarket: isSentDigital ? "" : "Landrum Farmers Market",
+            refund: "",
+            disputed: false,
+            claimToken: "v1.cap-single.sig",
+            claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+            claims: [],
+            changeRequests: [],
+            allowedChangeActions: isSentDigital ? [] : ["cancel_order"],
+            changeRequestEligible: !isSentDigital
+          }
+        };
+      }
+    });
+
+    await capPage.page.goto(`${base}/orders.html?token=v1.cap-test.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(capPage.page, () => document.querySelectorAll(".orders-card").length === 4);
+
+    const enCards = await capPage.page.evaluate(() =>
+      Array.from(document.querySelectorAll(".orders-card")).map((card) => {
+        const changeBtn = card.querySelector(".orders-change-btn");
+        const claimBtn = card.querySelector(".orders-claim-btn");
+        return {
+          changeText: changeBtn ? changeBtn.textContent.trim() : null,
+          changeAria: changeBtn ? changeBtn.getAttribute("aria-label") : null,
+          hasClaimBtn: !!claimBtn
+        };
+      })
+    );
+    check(
+      "order history renders Cancel or edit address for ship, Cancel order for pickup/unsent digital, and hides button for sent digital (EN)",
+      enCards[0].changeText === "Cancel or edit address" &&
+        enCards[1].changeText === "Cancel order" &&
+        /^Cancel order\b/.test(enCards[1].changeAria || "") &&
+        enCards[2].changeText === "Cancel order" &&
+        enCards[3].changeText === null &&
+        enCards[3].hasClaimBtn === true,
+      JSON.stringify(enCards)
+    );
+
+    // Open cancel-only dialog for pickup order -> cancel-only heading, hidden type selector, focus on notes
+    await capPage.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    const pickupDialog = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      const typeField = document.getElementById("ordersChangeTypeField");
+      const editOpt = document.querySelector('#ordersChangeType option[value="edit_address"]');
+      return {
+        title: title ? title.textContent.trim() : "",
+        typeFieldHidden: !!(typeField && typeField.hidden),
+        editOptHidden: !!(editOpt && editOpt.hidden && editOpt.disabled),
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "cancel-only dialog for pickup order shows Cancel order heading, hides request-type selector, and focuses notes",
+      pickupDialog.title === "Cancel order" &&
+        pickupDialog.typeFieldHidden === true &&
+        pickupDialog.editOptHidden === true &&
+        pickupDialog.activeId === "ordersChangeNotes",
+      JSON.stringify(pickupDialog)
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Open ship dialog -> combined heading and visible request-type selector
+    await capPage.page.click(".orders-card:nth-child(1) .orders-change-btn");
+    const shipDialog = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      const typeField = document.getElementById("ordersChangeTypeField");
+      return {
+        title: title ? title.textContent.trim() : "",
+        typeFieldHidden: !!(typeField && typeField.hidden)
+      };
+    });
+    check(
+      "ship order dialog shows combined heading and visible request-type selector",
+      shipDialog.title === "Cancel order or update shipping address" &&
+        shipDialog.typeFieldHidden === false,
+      JSON.stringify(shipDialog)
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Switch to Spanish (es) and verify localized button labels & cancel-only dialog title
+    await capPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("es");
+      }
+    });
+    const esCards = await waitFor(capPage.page, () => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      if (cards.length !== 4) return null;
+      const firstBtn = cards[0].querySelector(".orders-change-btn");
+      if (!firstBtn || !/Cancelar o editar/.test(firstBtn.textContent.trim())) return null;
+      return cards.map((card) => {
+        const changeBtn = card.querySelector(".orders-change-btn");
+        return {
+          changeText: changeBtn ? changeBtn.textContent.trim() : null,
+          changeAria: changeBtn ? changeBtn.getAttribute("aria-label") : null
+        };
+      });
+    });
+    check(
+      "Spanish locale renders Cancelar o editar dirección for ship and Cancelar pedido for pickup/unsent digital",
+      !!esCards &&
+        esCards[0].changeText === "Cancelar o editar dirección" &&
+        esCards[1].changeText === "Cancelar pedido" &&
+        /^Cancelar el pedido\b/.test(esCards[1].changeAria || "") &&
+        esCards[2].changeText === "Cancelar pedido" &&
+        esCards[3].changeText === null,
+      JSON.stringify(esCards)
+    );
+    await capPage.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    const esDialogTitle = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      return title ? title.textContent.trim() : "";
+    });
+    check(
+      "Spanish cancel-only dialog shows Cancelar pedido heading",
+      esDialogTitle === "Cancelar pedido",
+      JSON.stringify({ esDialogTitle })
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Switch back to EN and check single-order lookup for pickup (Cancel order) and sent digital (hidden)
+    await capPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("en");
+      }
+      sessionStorage.clear();
+    });
+    await capPage.page.goto(`${base}/orders.html?session_id=cs_test_cappickup2222`, {
+      waitUntil: "networkidle2"
+    });
+    await capPage.page.type("#orderEmailInput", "cap@example.com");
+    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await capPage.page.click("#orderLookupSubmitBtn");
+    const singlePickupBtn = await waitFor(capPage.page, () => {
+      const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
+      return btn
+        ? { text: btn.textContent.trim(), aria: btn.getAttribute("aria-label") || "" }
+        : null;
+    });
+    check(
+      "single-order lookup renders Cancel order for pickup order",
+      !!singlePickupBtn &&
+        singlePickupBtn.text === "Cancel order" &&
+        /^Cancel order\b/.test(singlePickupBtn.aria),
+      JSON.stringify(singlePickupBtn)
+    );
+
+    await capPage.page.evaluate(() => {
+      const refInput = document.getElementById("orderQueryInput");
+      if (refInput) refInput.value = "cs_test_capdigsent4444";
+    });
+    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await capPage.page.click("#orderLookupSubmitBtn");
+    const singleSentState = await waitFor(capPage.page, () => {
+      const heading = document.querySelector(
+        "#orderTimelineContainer .order-status-result-heading"
+      );
+      if (!heading || !/email/i.test(heading.textContent.trim())) return null;
+      return {
+        hasChangeBtn: !!document.querySelector("#orderTimelineContainer .orders-change-btn"),
+        hasClaimBtn: !!document.querySelector("#orderTimelineContainer .orders-claim-btn")
+      };
+    });
+    check(
+      "single-order lookup hides change button for sent digital order while keeping claim button",
+      !!singleSentState &&
+        singleSentState.hasChangeBtn === false &&
+        singleSentState.hasClaimBtn === true,
+      JSON.stringify(singleSentState)
+    );
+    check(
+      "no uncaught page errors during server-driven change action capability flow",
+      capPage.pageErrors.length === 0,
+      capPage.pageErrors.join(" | ")
+    );
+    await capPage.context.close();
+
+    /* ── 12. Inline Email preferences card (re-opt-in, unsubscribe, reload, read-only) ── */
+    console.log("\n12. Inline Email preferences card");
+    let serverPrefs = {
+      bounced: false,
+      manualSuppressed: false,
+      topics: { lifecycle: false, restock: false, market: false, birthday: false }
+    };
+    const prefsPage = await pageWith(browser, base, {
+      list: () => ({
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.prefs-session-token.sig",
+          emailPreferences: {
+            bounced: serverPrefs.bounced,
+            manualSuppressed: serverPrefs.manualSuppressed,
+            topics: { ...serverPrefs.topics }
+          }
+        }
+      }),
+      emailPreferences: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (parsed.unsubscribeAll) {
+          serverPrefs.topics = { lifecycle: false, restock: false, market: false, birthday: false };
+        } else if (parsed.topics) {
+          serverPrefs.topics = {
+            lifecycle: Boolean(parsed.topics.lifecycle),
+            restock: Boolean(parsed.topics.restock),
+            market: Boolean(parsed.topics.market),
+            birthday: Boolean(parsed.topics.birthday)
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            emailPreferences: {
+              bounced: false,
+              manualSuppressed: false,
+              topics: { ...serverPrefs.topics }
+            }
+          }
+        };
+      }
+    });
+    await prefsPage.page.goto(`${base}/orders.html?token=v1.prefs-magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const initialPrefsUi = await waitFor(prefsPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return {
+        count: checks.length,
+        states: Object.fromEntries(checks.map((c) => [c.getAttribute("data-topic"), c.checked])),
+        hasSave: !!card.querySelector(".orders-email-prefs-save"),
+        hasUnsub: !!card.querySelector(".orders-email-prefs-unsub"),
+        hasFieldset: !!card.querySelector("fieldset > legend")
+      };
+    });
+    check(
+      "email preferences card renders all 4 topic checkboxes, fieldset/legend, and action buttons",
+      !!initialPrefsUi &&
+        initialPrefsUi.count === 4 &&
+        initialPrefsUi.hasSave &&
+        initialPrefsUi.hasUnsub &&
+        initialPrefsUi.hasFieldset &&
+        initialPrefsUi.states.lifecycle === false &&
+        initialPrefsUi.states.restock === false &&
+        initialPrefsUi.states.market === false &&
+        initialPrefsUi.states.birthday === false,
+      JSON.stringify(initialPrefsUi)
+    );
+
+    // Unsubscribed buyer re-enables Back-in-stock alerts and Birthday club rewards
+    await prefsPage.page.click('.orders-email-prefs input[data-topic="restock"]');
+    await prefsPage.page.click('.orders-email-prefs input[data-topic="birthday"]');
+    await prefsPage.page.click(".orders-email-prefs-save");
+    const savedMsg = await waitFor(prefsPage.page, () => {
+      const el = document.querySelector(".orders-email-prefs-status");
+      return el && /Preferences saved/i.test(el.textContent) ? el.textContent.trim() : null;
+    });
+    check(
+      "saving selected topics shows inline Preferences saved confirmation",
+      !!savedMsg,
+      savedMsg
+    );
+    check(
+      "POST /api/orders/email-preferences sends Bearer session token and 4 topic booleans",
+      prefsPage.seen.emailPreferences.length === 1 &&
+        prefsPage.seen.emailPreferences[0].auth === "Bearer v1.prefs-session-token.sig" &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.restock === true &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.birthday === true &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.lifecycle === false &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.market === false,
+      JSON.stringify(prefsPage.seen.emailPreferences)
+    );
+
+    // Reloading /orders.html with the active session token displays the updated topic states
+    await prefsPage.page.reload({ waitUntil: "networkidle2" });
+    const reloadedPrefs = await waitFor(prefsPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return Object.fromEntries(checks.map((c) => [c.getAttribute("data-topic"), c.checked]));
+    });
+    check(
+      "reloading /orders.html with active session token displays updated topic states",
+      !!reloadedPrefs &&
+        reloadedPrefs.restock === true &&
+        reloadedPrefs.birthday === true &&
+        reloadedPrefs.lifecycle === false &&
+        reloadedPrefs.market === false,
+      JSON.stringify(reloadedPrefs)
+    );
+
+    // Clicking Unsubscribe from all emails turns all four topics off
+    await prefsPage.page.click(".orders-email-prefs-unsub");
+    const unsubState = await waitFor(prefsPage.page, () => {
+      const status = document.querySelector(".orders-email-prefs-status");
+      if (!status || !/Unsubscribed/i.test(status.textContent)) return null;
+      const checks = Array.from(
+        document.querySelectorAll('.orders-email-prefs input[type="checkbox"][data-topic]')
+      );
+      return {
+        status: status.textContent.trim(),
+        allOff: checks.every((c) => c.checked === false)
+      };
+    });
+    check(
+      "Unsubscribe from all emails unchecks all topics and shows confirmation",
+      !!unsubState && unsubState.allOff === true,
+      JSON.stringify(unsubState)
+    );
+    check(
+      "no uncaught page errors during editable email preferences flow",
+      prefsPage.pageErrors.length === 0,
+      prefsPage.pageErrors.join(" | ")
+    );
+    await prefsPage.context.close();
+
+    // Hard-bounced buyer sees read-only notice and disabled topic controls
+    const bouncedPage = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.bounced-session.sig",
+          emailPreferences: {
+            bounced: true,
+            manualSuppressed: false,
+            topics: { lifecycle: false, restock: false, market: false, birthday: false }
+          }
+        }
+      }
+    });
+    await bouncedPage.page.goto(`${base}/orders.html?token=v1.bounced-magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const bouncedUi = await waitFor(bouncedPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const notice = card.querySelector(".orders-email-prefs-notice");
+      const mail = card.querySelector(".orders-email-prefs-support-link");
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return {
+        hasNotice: !!notice,
+        noticeText: notice ? notice.textContent : "",
+        mailto: mail ? mail.getAttribute("href") : "",
+        allDisabled: checks.length === 4 && checks.every((c) => c.disabled === true),
+        hasSaveBtn: !!card.querySelector(".orders-email-prefs-save"),
+        hasUnsubBtn: !!card.querySelector(".orders-email-prefs-unsub")
+      };
+    });
+    check(
+      "hard-bounced buyer sees read-only delivery paused notice, support email, and disabled checkboxes",
+      !!bouncedUi &&
+        bouncedUi.hasNotice &&
+        /bounced/i.test(bouncedUi.noticeText) &&
+        bouncedUi.mailto === "mailto:orders@yallternativeliving.com" &&
+        bouncedUi.allDisabled &&
+        !bouncedUi.hasSaveBtn &&
+        !bouncedUi.hasUnsubBtn,
+      JSON.stringify(bouncedUi)
+    );
+    await bouncedPage.context.close();
+
+    // ------------------------------------------------------------------
+    // Inline gift card recipient, delivery date & personal message editor
+    // ------------------------------------------------------------------
+    console.log("\nInline gift card recipient, schedule & message editor");
+    const editOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_gcedit_sched",
+          placedAt: 1760500000,
+          amountTotalCents: 12500,
+          currency: "usd",
+          status: "paid",
+          trackingUrl: "",
+          items: [
+            {
+              name: "Digital Gift Card ($50.00)",
+              quantity: 1,
+              unitCents: 5000,
+              productId: "gift-card",
+              variant: "Preset $50",
+              kind: "gift-card",
+              reorderable: false
+            }
+          ],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-0",
+              recipientEmail: "alex.rivera@example.com",
+              senderName: "Jordan",
+              personalMessage: "Happy early birthday!",
+              amountCents: 5000,
+              deliverOn: "2027-01-15",
+              deliverAt: 1800021600,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            },
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-1",
+              recipientEmail: "bounced@exampel.com",
+              senderName: "Jordan",
+              personalMessage: "Enjoy!",
+              amountCents: 5000,
+              deliverOn: "2027-01-20",
+              deliverAt: 1800453600,
+              status: "failed",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 5,
+              resendsRemaining: 5,
+              canResend: true
+            },
+            {
+              sessionId: "cs_test_gcedit_sched",
+              unitKey: "0-2",
+              recipientEmail: "already.sent@example.com",
+              senderName: "Jordan",
+              personalMessage: "Already delivered",
+              amountCents: 2500,
+              deliverOn: "",
+              deliverAt: 0,
+              status: "sent",
+              sentAt: 1760500100,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 1,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 10, threshold: 100, rewardCents: 500, pointsToReward: 90 },
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.mock-gcedit-token.sig"
+    };
+
+    const editPage = await pageWith(browser, base, {
+      list: { status: 200, body: editOrdersPayload },
+      giftCardUpdate: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        const deliverOn = parsed.deliver_on || "";
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            delivery: {
+              sessionId: parsed.session_id,
+              unitKey: parsed.unit_key,
+              recipientEmail: parsed.recipient_email,
+              senderName: "Jordan",
+              personalMessage: parsed.personal_message || "",
+              amountCents: 5000,
+              deliverOn,
+              deliverAt: deliverOn ? 1800885600 : 0,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          }
+        };
+      }
+    });
+
+    await editPage.page.goto(`${base}/orders.html?token=v1.gcedit.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const initialEditRows = await waitFor(editPage.page, () => {
+      const rows = Array.from(document.querySelectorAll(".orders-gift-card-row"));
+      if (rows.length !== 3) return null;
+      return rows.map((row) => {
+        const editBtn = row.querySelector(".orders-gift-edit-btn");
+        const resendBtn = row.querySelector(".orders-gift-resend-btn");
+        return {
+          title: row.querySelector(".orders-gift-card-title")?.textContent.trim() || "",
+          badge: row.querySelector(".orders-gift-status")?.textContent.trim() || "",
+          hasEditBtn: !!(editBtn && !editBtn.hidden),
+          hasResendBtn: !!(resendBtn && !resendBtn.hidden)
+        };
+      });
+    });
+    check(
+      "Edit details button appears on scheduled and failed rows, hidden on sent row",
+      !!initialEditRows &&
+        initialEditRows[0].hasEditBtn === true &&
+        initialEditRows[1].hasEditBtn === true &&
+        initialEditRows[2].hasEditBtn === false &&
+        initialEditRows[2].hasResendBtn === true,
+      JSON.stringify(initialEditRows)
+    );
+
+    // Open inline editor on scheduled card and verify prefill + focus
+    await editPage.page.evaluate(() => {
+      document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-btn")
+        .click();
+    });
+    const openEditorState = await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[0];
+      const form = row.querySelector(".orders-gift-edit-form");
+      const email = form?.querySelector('input[type="email"]');
+      const date = form?.querySelector('input[type="date"]');
+      const msg = form?.querySelector("textarea");
+      return {
+        open: !!(form && !form.hidden),
+        email: email?.value || "",
+        date: date?.value || "",
+        msg: msg?.value || "",
+        focusedEmail: document.activeElement === email
+      };
+    });
+    check(
+      "clicking Edit details opens inline form prefilled with email, date, and personal message",
+      openEditorState.open &&
+        openEditorState.email === "alex.rivera@example.com" &&
+        openEditorState.date === "2027-01-15" &&
+        openEditorState.msg === "Happy early birthday!" &&
+        openEditorState.focusedEmail === true,
+      JSON.stringify(openEditorState)
+    );
+
+    // Invalid email shows inline validation error without clearing user input
+    await editPage.page.evaluate(() => {
+      const form = document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-form");
+      form.querySelector('input[type="email"]').value = "not-an-email";
+      form.querySelector('button[type="submit"]').click();
+    });
+    const invalidState = await editPage.page.evaluate(() => {
+      const form = document
+        .querySelectorAll(".orders-gift-card-row")[0]
+        .querySelector(".orders-gift-edit-form");
+      const email = form.querySelector('input[type="email"]');
+      const err = form.querySelector(".orders-gift-edit-error");
+      return {
+        emailValue: email.value,
+        errorText: err && !err.hidden ? err.textContent.trim() : "",
+        ariaInvalid: email.getAttribute("aria-invalid")
+      };
+    });
+    check(
+      "invalid email displays inline error without clearing input or hitting API",
+      invalidState.emailValue === "not-an-email" &&
+        invalidState.errorText.length > 0 &&
+        invalidState.ariaInvalid === "true" &&
+        editPage.seen.giftCardUpdates.length === 0,
+      JSON.stringify(invalidState)
+    );
+
+    // Press Escape -> closes inline form and returns focus to Edit details button
+    await editPage.page.keyboard.press("Escape");
+    const afterEscape = await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[0];
+      const form = row.querySelector(".orders-gift-edit-form");
+      const btn = row.querySelector(".orders-gift-edit-btn");
+      return {
+        formHidden: !!(form && form.hidden),
+        focusedBtn: document.activeElement === btn
+      };
+    });
+    check(
+      "pressing Escape closes inline editor and restores focus to Edit details button",
+      afterEscape.formHidden === true && afterEscape.focusedBtn === true,
+      JSON.stringify(afterEscape)
+    );
+
+    // Open failed card editor, fix typo email & save -> status flips to Scheduled and form closes
+    await editPage.page.evaluate(() => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[1];
+      row.querySelector(".orders-gift-edit-btn").click();
+      const form = row.querySelector(".orders-gift-edit-form");
+      form.querySelector('input[type="email"]').value = "fixed@example.com";
+      form.querySelector('input[type="date"]').value = "2027-01-25";
+      form.querySelector("textarea").value = "Fixed the email!";
+      form.querySelector('button[type="submit"]').click();
+    });
+    const afterSave = await waitFor(editPage.page, () => {
+      const row = document.querySelectorAll(".orders-gift-card-row")[1];
+      const form = row?.querySelector(".orders-gift-edit-form");
+      if (!row || !form || !form.hidden) return null;
+      return {
+        title: row.querySelector(".orders-gift-card-title")?.textContent.trim() || "",
+        badge: row.querySelector(".orders-gift-status")?.textContent.trim() || "",
+        feedbackText: row.querySelector(".orders-gift-feedback")?.textContent.trim() || ""
+      };
+    });
+    const sentReq = editPage.seen.giftCardUpdates[0]
+      ? JSON.parse(editPage.seen.giftCardUpdates[0].body)
+      : null;
+    check(
+      "saving failed card updates recipient, resets status badge to Scheduled, and sends expected payload",
+      !!afterSave &&
+        afterSave.title.includes("fixed@example.com") &&
+        afterSave.badge.includes("Scheduled") &&
+        afterSave.feedbackText.includes("fixed@example.com") &&
+        sentReq &&
+        sentReq.session_id === "cs_test_gcedit_sched" &&
+        sentReq.unit_key === "0-1" &&
+        sentReq.recipient_email === "fixed@example.com" &&
+        sentReq.deliver_on === "2027-01-25" &&
+        sentReq.personal_message === "Fixed the email!",
+      JSON.stringify({ afterSave, sentReq })
+    );
+    check(
+      "no uncaught page errors during inline gift card editor flow",
+      editPage.pageErrors.length === 0,
+      editPage.pageErrors.join(" | ")
+    );
+    await editPage.context.close();
   } finally {
     await browser.close();
     server.close();

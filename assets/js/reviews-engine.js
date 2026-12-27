@@ -249,7 +249,13 @@
       var summaryParts = [];
       for (var star = 5; star >= 1; star--) {
         var count = counts[star - 1];
-        summaryParts.push(tr("tpl.reviewDistStar", { count, star }, count + " " + star + "-star"));
+        summaryParts.push(
+          tr(
+            star === 1 ? "tpl.reviewDistStarOne" : "tpl.reviewDistStar",
+            { count, star },
+            count + " " + star + "-star"
+          )
+        );
         rows +=
           '<div class="review-dist-row"><span class="review-dist-label">' +
           star +

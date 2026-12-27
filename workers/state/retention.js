@@ -40,6 +40,7 @@ export const EMAIL_KINDS = [
   "recovery",
   "birthday",
   "loyalty-reward",
+  "referral-reward",
   "welcome-code"
 ];
 
@@ -56,6 +57,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   replenishment: "lifecycle",
   recovery: "lifecycle",
   "loyalty-reward": "lifecycle",
+  "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
   birthday: "birthday"
 });
@@ -448,21 +450,21 @@ function allTopicsMap(value) {
  *   2. Explicit row in `email_topic_preferences` -> `subscribed === 1`.
  *   3. Fallback -> `false` if present in `email_suppression`, else `true`.
  *
- * @returns {Promise<{bounced: boolean, topics: Record<string, boolean>}>}
+ * @returns {Promise<{bounced: boolean, manualSuppressed: boolean, topics: Record<string, boolean>}>}
  */
 export async function getEmailPreferences(db, email) {
   let key;
   try {
     key = normalizeEmail(email);
   } catch {
-    return { bounced: false, topics: allTopicsMap(false) };
+    return { bounced: false, manualSuppressed: false, topics: allTopicsMap(false) };
   }
   const reason = await suppressionReason(db, key);
   if (reason === "bounce") {
-    return { bounced: true, topics: allTopicsMap(false) };
+    return { bounced: true, manualSuppressed: false, topics: allTopicsMap(false) };
   }
   if (reason === "manual") {
-    return { bounced: false, topics: allTopicsMap(false) };
+    return { bounced: false, manualSuppressed: true, topics: allTopicsMap(false) };
   }
   const keys = emailLookupKeys(key);
   const topics = allTopicsMap(!reason);
@@ -491,7 +493,7 @@ export async function getEmailPreferences(db, email) {
       }
     }
   }
-  return { bounced: false, topics };
+  return { bounced: false, manualSuppressed: false, topics };
 }
 
 /**
@@ -503,14 +505,19 @@ export async function getEmailPreferences(db, email) {
  * @param {object} db D1 binding
  * @param {string} email
  * @param {Record<string, boolean>} preferences
- * @returns {Promise<{updated: boolean, bounced: boolean, topics: Record<string, boolean>}>}
+ * @returns {Promise<{updated: boolean, bounced: boolean, manualSuppressed: boolean, topics: Record<string, boolean>}>}
  */
 export async function setEmailPreferences(db, email, preferences, now = Date.now()) {
   const key = normalizeEmail(email);
   const keys = emailLookupKeys(key);
   const reason = await suppressionReason(db, key);
-  if (NON_OVERRIDABLE_REASONS.has(reason)) {
-    return { updated: false, bounced: reason === "bounce", topics: allTopicsMap(false) };
+  if (reason !== null && reason !== "unsubscribe") {
+    return {
+      updated: false,
+      bounced: reason === "bounce",
+      manualSuppressed: reason !== "bounce",
+      topics: allTopicsMap(false)
+    };
   }
   const input = preferences && typeof preferences === "object" ? preferences : {};
   const topics = {};
@@ -522,15 +529,13 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
   }
   if (!anyEnabled) {
     await suppressEmail(db, key, "unsubscribe", now);
-    return { updated: true, bounced: false, topics };
+    return { updated: true, bounced: false, manualSuppressed: false, topics };
   }
-  // At least one topic is enabled: remove any non-bounce, non-manual global
-  // suppression row and persist explicit per-topic rows for all four topics.
+  // At least one topic is enabled: remove only self-service 'unsubscribe'
+  // suppression rows and persist explicit per-topic rows for all four topics.
   for (const k of keys) {
     await db
-      .prepare(
-        "DELETE FROM email_suppression WHERE email = ? AND reason NOT IN ('bounce', 'manual')"
-      )
+      .prepare("DELETE FROM email_suppression WHERE email = ? AND reason = 'unsubscribe'")
       .bind(k)
       .run();
     for (const topic of EMAIL_TOPICS) {
@@ -546,24 +551,36 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
         .run();
     }
   }
-  return { updated: true, bounced: false, topics };
+  return { updated: true, bounced: false, manualSuppressed: false, topics };
 }
 
 /**
- * Re-enables a single topic for a non-bounced, non-manually-suppressed address
- * without affecting any other topic's opt-out state. Public unauthenticated
- * forms MUST check `isSuppressed` first so they cannot silently override a
- * user's unsubscribe.
+ * Enables a single topic without affecting any other topic's opt-out state.
  *
+ * Refuses hard-bounced, manually suppressed, and already-suppressed addresses
+ * (global unsubscribe or per-topic opt-out) by default so public unauthenticated
+ * signup forms cannot silently override a user's unsubscribe. Authenticated
+ * flows with verified ownership may pass `{ allowSuppressedOverride: true }`
+ * to re-enable a non-bounced, non-manually-suppressed address.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email
+ * @param {string} topic
+ * @param {number} [now=Date.now()]
+ * @param {{ allowSuppressedOverride?: boolean }} [options]
  * @returns {Promise<{enabled: boolean, bounced: boolean}>}
  */
-export async function enableEmailTopic(db, email, topic, now = Date.now()) {
+export async function enableEmailTopic(db, email, topic, now = Date.now(), options = {}) {
   if (!isValidEmailTopic(topic)) {
     throw new TypeError(`retention: unknown email topic "${topic}".`);
   }
   const key = normalizeEmail(email);
   const reason = await suppressionReason(db, key);
   if (NON_OVERRIDABLE_REASONS.has(reason)) {
+    return { enabled: false, bounced: reason === "bounce" };
+  }
+  const allowOverride = Boolean(options && options.allowSuppressedOverride);
+  if (!allowOverride && (await isSuppressed(db, key, topic))) {
     return { enabled: false, bounced: reason === "bounce" };
   }
   for (const k of emailLookupKeys(key)) {

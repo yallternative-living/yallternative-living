@@ -68,7 +68,13 @@ import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
 import { fromAddress, generateReferenceCode, sendEmail } from "./gift-cards.js";
-import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
+import {
+  CANONICAL_SAFETY_EMAIL,
+  emailP,
+  renderEmailSectionLabel,
+  renderEmailShell,
+  renderKeyValueTable
+} from "./email-shell.js";
 
 export const SAFETY_REPORT_RATE_LIMIT = { limit: 5, period: 60 };
 export const SAFETY_REPORT_RECIPIENT_LIMIT = { limit: 5, period: 3600 };
@@ -282,24 +288,13 @@ export function ownerEmailBody(row, reference) {
     ? `SERIOUS ADVERSE EVENT. Under MoCRA this has to be reported to the FDA within 15 BUSINESS DAYS of today, on Form FDA 3500A (MedWatch). Keep this record for at least ${RECORD_RETENTION_YEARS} years.`
     : `Not a serious adverse event by the MoCRA definition. Keep the record for at least ${RECORD_RETENTION_YEARS} years.`;
 
-  const tableHtml =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 20px;">' +
-    rows
-      .map(
-        (r) =>
-          "<tr>" +
-          `<td width="136" class="yl-muted" style="width:136px;padding:5px 12px 5px 0;font-size:13px;color:#5b4d3d;vertical-align:top;">${escapeHtml(r[0])}</td>` +
-          `<td class="yl-body" style="padding:5px 0;font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${escapeHtml(r[1])}</td>` +
-          "</tr>"
-      )
-      .join("") +
-    "</table>";
+  const tableHtml = renderKeyValueTable(rows);
 
   const bodyHtml =
     clock +
     tableHtml +
     '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:18px;">' +
-    '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">In their words</p>' +
+    renderEmailSectionLabel("In their words") +
     '<div class="yl-body" style="font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
     escapeHtml(row.description).replace(/\n/g, "<br>") +
     "</div></div>";

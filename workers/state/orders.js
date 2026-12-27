@@ -39,7 +39,68 @@ export const MAX_ORDERS_LISTED = 25;
 const MAX_LINES = 50;
 
 /** Line kinds the cart can put straight back in the drawer. */
-export const REORDERABLE_KINDS = ["product", "bundle"];
+export const REORDERABLE_KINDS = ["product", "bundle", "gift-set", "custom-box"];
+
+const MAX_KIT_MEMBERS = 20;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function normalizeBundleVariants(raw) {
+  let obj = raw;
+  if (typeof obj === "string") {
+    const trimmed = obj.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const out = {};
+  let count = 0;
+  for (const key of Object.keys(obj).sort()) {
+    if (count >= MAX_KIT_MEMBERS) break;
+    const pid = text(key, 80).trim();
+    const label = text(obj[key], 80).trim();
+    if (!pid || !label || FORBIDDEN_KEYS.has(pid)) continue;
+    out[pid] = label;
+    count += 1;
+  }
+  return count > 0 ? out : null;
+}
+
+function normalizeBoxProductIds(raw) {
+  let list = raw;
+  if (typeof list === "string") {
+    const trimmed = list.trim();
+    if (!trimmed) return null;
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const entry of list) {
+    if (out.length >= MAX_KIT_MEMBERS) break;
+    if (typeof entry !== "string") continue;
+    const pid = text(entry, 80).trim();
+    if (pid) out.push(pid);
+  }
+  return out.length > 0 ? out : null;
+}
+
+export function isLineReorderable(line) {
+  if (!line || !REORDERABLE_KINDS.includes(line.kind) || !line.productId) return false;
+  if (line.kind === "gift-set") {
+    return Boolean(line.bundleVariants && Object.keys(line.bundleVariants).length > 0);
+  }
+  if (line.kind === "custom-box") {
+    return Array.isArray(line.boxProductIds) && line.boxProductIds.length > 0;
+  }
+  return true;
+}
 
 export function text(value, max) {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -50,14 +111,14 @@ export function whole(value, fallback = 0) {
   return Number.isFinite(n) ? Math.round(n) : fallback;
 }
 
-const VALID_DELIVERY_MODES = new Set(["ship", "pickup", "digital"]);
+const VALID_DELIVERY_MODES = new Set(["ship", "pickup", "digital", "workshop"]);
 
 /**
- * Normalises a delivery mode (`ship`, `pickup`, or `digital`), returning null
- * when absent or unrecognised so legacy rows degrade cleanly.
+ * Normalises a delivery mode (`ship`, `pickup`, `digital`, or `workshop`),
+ * returning null when absent or unrecognised so legacy rows degrade cleanly.
  *
  * @param {unknown} value
- * @returns {"ship"|"pickup"|"digital"|null}
+ * @returns {"ship"|"pickup"|"digital"|"workshop"|null}
  */
 export function normalizeDelivery(value) {
   if (typeof value !== "string") return null;
@@ -95,7 +156,13 @@ export function normalizeLineItems(items) {
         : Number.isFinite(Number(raw.amount_subtotal)) && qty > 0
           ? Math.round(Number(raw.amount_subtotal) / qty)
           : 0;
-    return {
+    const bundleVariants = normalizeBundleVariants(
+      raw.bundleVariants !== undefined ? raw.bundleVariants : meta.yl_bundle_variants
+    );
+    const boxProductIds = normalizeBoxProductIds(
+      raw.boxProductIds !== undefined ? raw.boxProductIds : meta.yl_box_product_ids
+    );
+    const line = {
       name: text(raw.name || raw.description || (price.nickname ?? ""), 160) || "Item",
       quantity: qty > 0 ? qty : 1,
       unitCents: unit,
@@ -103,6 +170,9 @@ export function normalizeLineItems(items) {
       variant: text(raw.variant || meta.yl_variant, 80),
       kind: text(raw.kind || meta.yl_kind, 24) || "product"
     };
+    if (bundleVariants) line.bundleVariants = bundleVariants;
+    if (boxProductIds) line.boxProductIds = boxProductIds;
+    return line;
   });
 }
 
@@ -127,12 +197,14 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   const lines = normalizeLineItems(params.items);
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const delivery = normalizeDelivery(params.delivery);
+  const isGiftOrder = params.isGiftOrder === true || params.is_gift_order === true || Number(params.isGiftOrder) === 1 || Number(params.is_gift_order) === 1 ? 1 : 0;
+  const hidePrices = params.hidePrices === true || params.hide_prices === true || Number(params.hidePrices) === 1 || Number(params.hide_prices) === 1 ? 1 : 0;
   const res = await db
     .prepare(
       `INSERT OR IGNORE INTO orders
          (session_id, email_hash, payment_intent, created, amount_total, currency, status,
-          line_items_json, tracking_url, shipped_at, delivery, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       sessionId,
@@ -146,6 +218,8 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       text(params.trackingUrl, 500) || null,
       shippedAt,
       delivery,
+      isGiftOrder,
+      hidePrices,
       now
     )
     .run();
@@ -394,29 +468,10 @@ export function shortOrderRef(sessionId) {
   return clean ? clean.slice(-8).toUpperCase() : "";
 }
 
-/**
- * Looks up a stored order row verifying that it belongs to `emailHash`,
- * hydrating normalized line items and returning both `status` and `trackingUrl`.
- *
- * @param {object} db D1 binding
- * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
- * @param {string} emailHash SHA-256 hex digest of normalized buyer email
- * @returns {Promise<object|null>}
- */
-export async function findOrderForEmailHash(db, sessionId, emailHash) {
-  const sid = text(sessionId, 255).trim();
-  const hash = text(emailHash, 128).trim();
-  if (!db || !sid || !hash) return null;
-  const row = await db
-    .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status,
-              line_items_json, tracking_url, shipped_at, delivery
-         FROM orders
-        WHERE session_id = ? AND email_hash = ?
-        LIMIT 1`
-    )
-    .bind(sid, hash)
-    .first();
+const ORDER_COLUMNS =
+  "session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices";
+
+function mapOrderRow(row) {
   if (!row) return null;
   let items;
   try {
@@ -435,8 +490,60 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
     trackingUrl: text(row.tracking_url, 500).trim() || null,
     shippedAt: row.shipped_at || null,
     delivery: normalizeDelivery(row.delivery),
+    isGiftOrder: Boolean(row.is_gift_order),
+    hidePrices: Boolean(row.hide_prices),
     items
   };
+}
+
+/**
+ * Looks up a stored order row verifying that it belongs to `emailHash`,
+ * hydrating normalized line items and returning both `status` and `trackingUrl`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @param {string} emailHash SHA-256 hex digest of normalized buyer email
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderForEmailHash(db, sessionId, emailHash) {
+  const sid = text(sessionId, 255).trim();
+  const hash = text(emailHash, 128).trim();
+  if (!db || !sid || !hash) return null;
+  const row = await db
+    .prepare(
+      `SELECT ${ORDER_COLUMNS}
+         FROM orders
+        WHERE session_id = ? AND email_hash = ?
+        LIMIT 1`
+    )
+    .bind(sid, hash)
+    .first();
+  return mapOrderRow(row);
+}
+
+/**
+ * Looks up a stored order row by `session_id` alone. Used strictly after
+ * verifying a scoped `gift_receipt` HMAC token bound to `session_id`.
+ * Callers MUST strip prices and buyer hashes before returning any data to a
+ * gift recipient.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session or PaymentIntent id
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderBySessionId(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return null;
+  const row = await db
+    .prepare(
+      `SELECT ${ORDER_COLUMNS}
+         FROM orders
+        WHERE session_id = ?
+        LIMIT 1`
+    )
+    .bind(sid)
+    .first();
+  return mapOrderRow(row);
 }
 
 /**
@@ -484,7 +591,7 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
   const res = await db
     .prepare(
       `SELECT session_id, created, amount_total, currency, status, line_items_json,
-              tracking_url, shipped_at, delivery
+              tracking_url, shipped_at, delivery, is_gift_order, hide_prices
          FROM orders WHERE email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?`
     )
     .bind(String(emailHash || ""), cap)
@@ -505,9 +612,11 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
       trackingUrl: row.tracking_url || null,
       shippedAt: row.shipped_at || null,
       delivery: normalizeDelivery(row.delivery),
+      isGiftOrder: Boolean(row.is_gift_order),
+      hidePrices: Boolean(row.hide_prices),
       items: items.map((line) => ({
         ...line,
-        reorderable: REORDERABLE_KINDS.includes(line.kind) && Boolean(line.productId)
+        reorderable: isLineReorderable(line)
       }))
     };
   });
@@ -522,11 +631,34 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
  * @returns {Promise<string|null>}
  */
 export async function emailForHash(db, emailHash) {
+  const hash = String(emailHash || "");
+  if (!db || !hash) return null;
   const row = await db
     .prepare("SELECT email FROM order_signals WHERE email_hash = ? ORDER BY placed_at DESC LIMIT 1")
-    .bind(String(emailHash || ""))
+    .bind(hash)
     .first();
-  return (row && row.email) || null;
+  if (row && row.email) return row.email;
+  const refRow = await db
+    .prepare("SELECT email FROM referral_codes WHERE email_hash = ? LIMIT 1")
+    .bind(hash)
+    .first();
+  return (refRow && refRow.email) || null;
+}
+
+/**
+ * Cron housekeeping: deletes expired 6-digit sign-in challenges from
+ * `order_auth_codes` so unverified codes do not accumulate indefinitely.
+ *
+ * @param {object} db D1 binding
+ * @param {number} [now] epoch ms
+ * @returns {Promise<number>} rows deleted
+ */
+export async function sweepExpiredOrderAuthCodes(db, now = Date.now()) {
+  const res = await db
+    .prepare("DELETE FROM order_auth_codes WHERE expires_at <= ?")
+    .bind(Math.floor(now / 1000))
+    .run();
+  return (res && res.meta && res.meta.changes) || 0;
 }
 
 /**

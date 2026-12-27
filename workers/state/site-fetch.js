@@ -22,7 +22,7 @@ export const SITE_FETCH_RETRY_DELAY_MS = 200;
 
 const SITE_FETCH_INIT = { cf: { cacheTtl: 300, cacheEverything: true } };
 
-function pause(ms) {
+export function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 

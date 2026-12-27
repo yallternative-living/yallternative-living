@@ -127,6 +127,7 @@
 .orders-claim-field select,
 .orders-claim-field textarea,
 .orders-claim-field input[type="text"],
+.orders-claim-field input[type="email"],
 .orders-claim-field input[type="file"] {
   width: 100%;
   padding: 10px 12px;
@@ -140,6 +141,7 @@
 
 .orders-claim-field [aria-invalid="true"],
 .orders-claim-field input[type="text"][aria-invalid="true"],
+.orders-claim-field input[type="email"][aria-invalid="true"],
 .orders-claim-field select[aria-invalid="true"],
 .orders-claim-field textarea[aria-invalid="true"] {
   border-color: var(--error);
@@ -156,6 +158,44 @@
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   background: var(--ink);
+}
+
+.orders-change-transfer-fields legend {
+  padding: 0 6px;
+  color: var(--whiskey);
+}
+
+.orders-change-transfer-fields .orders-claim-field:last-child {
+  margin-bottom: 0;
+}
+
+.orders-change-workshop-helper {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note[hidden] {
+  display: none;
+}
+
+.orders-change-workshop-note p {
+  margin: 0;
+}
+
+.orders-change-workshop-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--whiskey);
 }
 
 .orders-change-address-grid {
@@ -433,19 +473,335 @@
 }
 
 .orders-loyalty {
-  padding: 14px 16px;
+  padding: 20px 22px;
   border: 1px solid var(--hide);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--ink-2);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .orders-loyalty p {
   margin: 0;
 }
 
+.orders-loyalty-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-loyalty-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .orders-loyalty-balance {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+}
+
+.orders-loyalty-sub {
+  font-size: 0.9rem;
+}
+
+.orders-loyalty-redeem-btn,
+.orders-loyalty-copy-btn,
+.orders-loyalty-apply-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.orders-loyalty-status {
+  font-size: 0.85rem;
+  color: var(--whiskey);
+}
+
+.orders-loyalty-status:empty {
+  display: none;
+}
+
+.orders-loyalty-status.is-error {
+  color: var(--crimson);
+}
+
+.orders-loyalty-section-title {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.orders-loyalty-rewards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.orders-loyalty-reward-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+}
+
+.orders-loyalty-reward-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.orders-loyalty-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.92rem;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+}
+
+.orders-loyalty-reward-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+}
+
+.orders-loyalty-reward-expiry {
+  font-size: 0.85rem;
+}
+
+.orders-loyalty-reward-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-loyalty-table-wrap {
+  overflow-x: auto;
+}
+
+.orders-loyalty-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.orders-loyalty-table th {
+  padding: 8px 10px 8px 0;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-loyalty-table td {
+  padding: 10px 10px 10px 0;
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.orders-loyalty-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.orders-loyalty-date-cell {
+  color: var(--paper-dim);
+  white-space: nowrap;
+}
+
+.orders-loyalty-pts-col,
+.orders-loyalty-pts-cell {
+  text-align: right;
+  padding-right: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.orders-loyalty-pts-cell.is-credit {
+  color: var(--whiskey);
+  font-weight: 600;
+}
+
+.orders-loyalty-pts-cell.is-debit {
+  color: var(--paper-dim);
+}
+
+.yl-workshop-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.yl-workshop-item + .yl-workshop-item {
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+}
+.yl-workshop-name {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--paper);
+}
+.yl-workshop-meta {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.yl-workshop-links {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+}
+.yl-workshop-links a,
+.yl-workshop-meta a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.orders-referral,
+.orders-email-prefs {
+  padding: 16px 18px;
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-md);
+  background: var(--ink-2);
+  margin-bottom: 14px;
+}
+
+.orders-referral-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 12px;
+}
+
+.orders-referral-copy {
+  flex: 1 1 260px;
+}
+
+.orders-referral-eyebrow,
+.orders-email-prefs-eyebrow {
+  display: block;
+  font-size: 0.72rem;
   font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 2px;
+}
+
+.orders-referral-title {
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.orders-referral-copy p.muted {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.orders-referral-stats {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.orders-referral-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 82px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+}
+
+.orders-referral-stat-val {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.orders-referral-stat-label {
+  font-size: 0.74rem;
+  color: var(--paper-dim);
+}
+
+.orders-referral-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.orders-referral-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.orders-referral-copy-btn,
+.orders-referral-share-btn {
+  min-height: 44px;
+}
+
+.orders-referral-code-line {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+}
+
+.orders-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-referral-rewards {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hide);
 }
 
 .orders-list {
@@ -668,7 +1024,7 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
   background: var(--ink-2);
   color: var(--paper);
@@ -705,7 +1061,7 @@
   min-height: 36px;
   min-width: 56px;
   padding: 4px 12px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper);
@@ -805,6 +1161,11 @@
 .orders-notice {
   margin: 12px 0 0;
 }
+.orders-rebuild-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
+}
 
 /* =====================================================================
    ORDERS PRINT RECEIPT (@media print)
@@ -818,34 +1179,27 @@
     display: none !important;
   }
 
-  body:has(.orders-card[data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) {
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"]) {
     background: #ffffff !important;
     color: #000000 !important;
   }
 
-  body:has(.orders-card[data-print-active="true"]) .site-header,
-  body:has(.orders-card[data-print-active="true"]) .site-footer,
-  body:has(.orders-card[data-print-active="true"]) .announcement-bar,
-  body:has(.orders-card[data-print-active="true"]) .order-status-header,
-  body:has(.orders-card[data-print-active="true"]) .order-lookup-card,
-  body:has(.orders-card[data-print-active="true"]) .orders-list-heading,
-  body:has(.orders-card[data-print-active="true"]) .orders-loyalty,
-  body:has(.orders-card[data-print-active="true"]) .orders-actions,
-  body:has(.orders-card[data-print-active="true"]) .orders-reorder-note,
-  body:has(.orders-card[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
-  body:has(.orders-card[data-print-active="true"]) .order-status-result:not([data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) .site-header,
-  body:has(.order-status-result[data-print-active="true"]) .site-footer,
-  body:has(.order-status-result[data-print-active="true"]) .announcement-bar,
-  body:has(.order-status-result[data-print-active="true"]) .order-status-header,
-  body:has(.order-status-result[data-print-active="true"]) .order-lookup-card,
-  body:has(.order-status-result[data-print-active="true"]) .orders-list-heading,
-  body:has(.order-status-result[data-print-active="true"]) .orders-loyalty,
-  body:has(.order-status-result[data-print-active="true"]) .orders-actions,
-  body:has(.order-status-result[data-print-active="true"]) .orders-reorder-note,
-  body:has(.order-status-result[data-print-active="true"]) .orders-card:not([data-print-active="true"]),
-  body:has(.order-status-result[data-print-active="true"]) .order-status-result:not([data-print-active="true"]) {
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"])
+    :is(
+      .site-header,
+      .site-footer,
+      .announcement-bar,
+      .order-status-header,
+      .order-lookup-card,
+      .orders-list-heading,
+      .orders-loyalty,
+      .orders-referral,
+      .orders-email-prefs,
+      .orders-actions,
+      .orders-reorder-note,
+      .orders-card:not([data-print-active="true"]),
+      .order-status-result:not([data-print-active="true"])
+    ) {
     display: none !important;
   }
 
@@ -875,9 +1229,17 @@
     border-top-color: #cccccc !important;
   }
 
+  .orders-card[data-print-gift="true"] .orders-item-unit-price,
+  .orders-card[data-print-gift="true"] .orders-total,
+  .orders-card[data-print-gift="true"] .orders-gift-cards,
+  .order-status-result[data-print-gift="true"] .order-status-total,
+  .no-print,
+  .gift-receipt-claim-panel,
   .yl-copy-btn,
   .yl-track-btn,
   .orders-gift-resend-btn,
+  .orders-gift-edit-btn,
+  .orders-gift-edit-form,
   .orders-gift-confirm {
     display: none !important;
   }
@@ -974,13 +1336,13 @@
 }
 
 .orders-gift-status.is-sent {
-  border-color: var(--sage, #6e8f6b);
+  border-color: var(--sage);
   color: var(--paper);
 }
 
 .orders-gift-status.is-failed {
-  border-color: var(--error, var(--rose-text));
-  color: var(--error, var(--rose-text));
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .orders-gift-status.is-cancelled,
@@ -995,22 +1357,108 @@
   color: var(--paper-dim);
 }
 
-.orders-gift-resend-btn {
+.orders-gift-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-gift-resend-btn,
+.orders-gift-edit-btn {
   min-height: 44px;
 }
 
+.orders-gift-edit-btn.is-active {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+}
+
 .orders-gift-resend-btn[hidden],
+.orders-gift-edit-btn[hidden],
+.orders-gift-edit-form[hidden],
 .orders-gift-confirm[hidden] {
   display: none;
 }
 
+.orders-gift-edit-form,
 .orders-gift-confirm {
   flex: 1 0 100%;
   margin-top: 4px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--whiskey);
   border-radius: var(--radius);
   background: var(--panel, var(--ink));
+}
+
+.orders-gift-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.orders-gift-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 540px) {
+  .orders-gift-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.orders-gift-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.orders-gift-edit-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+}
+
+.orders-gift-edit-input,
+.orders-gift-edit-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+}
+
+.orders-gift-edit-input[aria-invalid="true"],
+.orders-gift-edit-textarea[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.orders-gift-edit-input {
+  min-height: 44px;
+}
+
+.orders-gift-edit-textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+.orders-gift-edit-input:focus-visible,
+.orders-gift-edit-textarea:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-color: var(--whiskey);
+}
+
+.orders-gift-edit-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--error);
 }
 
 .orders-gift-confirm-text {
@@ -1019,12 +1467,14 @@
   color: var(--paper);
 }
 
+.orders-gift-edit-actions,
 .orders-gift-confirm-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
+.orders-gift-edit-actions button,
 .orders-gift-confirm-actions button {
   min-height: 44px;
 }
@@ -1040,7 +1490,378 @@
 }
 
 .orders-gift-feedback.is-error {
-  color: var(--error, var(--rose-text));
+  color: var(--error);
+}
+
+/* ---- orders.html: gift receipt badge, two-column recipient view & claim panel ---- */
+.orders-gift-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--whiskey);
+  background: var(--ink);
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.gift-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.container-sm.container-gift-receipt {
+  max-width: 1120px;
+}
+
+.gift-receipt-layout,
+.gift-resolution-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.gift-receipt-layout {
+  gap: 24px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .gift-receipt-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gift-receipt-track-strip,
+.gift-resolution-card,
+.gift-claim-confirmation {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.gift-receipt-track-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+}
+
+.gift-receipt-track-strip a {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.gift-receipt-track-strip a:hover,
+.gift-receipt-track-strip a:focus-visible {
+  text-decoration: underline;
+}
+
+.gift-receipt-section-label {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.gift-claim-heading {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+}
+
+.gift-claim-subtitle {
+  margin: 0 0 18px;
+  font-size: 0.92rem;
+  color: var(--paper-dim);
+}
+
+.gift-resolution-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.gift-resolution-fieldset legend {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.gift-resolution-grid {
+  gap: 10px;
+}
+
+@media (min-width: 520px) {
+  .gift-resolution-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gift-resolution-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.gift-resolution-card:has(input:checked),
+.gift-claim-confirmation {
+  border-color: var(--whiskey);
+}
+
+.gift-resolution-card input[type="radio"] {
+  margin-top: 3px;
+  accent-color: var(--whiskey);
+}
+
+.gift-claim-submit-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.gift-claim-confirmation {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.gift-claim-confirmation p {
+  margin: 0 0 4px;
+}
+
+.gift-claim-confirmation p:last-child {
+  margin-bottom: 0;
+}
+
+.orders-email-prefs-title {
+  margin: 2px 0 6px;
+  font-size: 1.35rem;
+}
+
+.orders-email-prefs-intro {
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-email-prefs-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+
+.orders-email-prefs-list {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  overflow: hidden;
+}
+
+.orders-email-prefs-list.is-readonly {
+  opacity: 0.6;
+}
+
+.orders-email-prefs-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.orders-email-prefs-row + .orders-email-prefs-row {
+  border-top: 1px solid var(--hide);
+}
+
+.orders-email-prefs-list.is-readonly .orders-email-prefs-row {
+  cursor: not-allowed;
+}
+
+.orders-email-prefs-check {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  flex-shrink: 0;
+  accent-color: var(--whiskey);
+}
+
+.orders-email-prefs-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.orders-email-prefs-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-email-prefs-desc {
+  font-size: 0.84rem;
+  color: var(--paper-dim);
+  line-height: 1.4;
+}
+
+.orders-email-prefs-footer,
+.orders-email-prefs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.orders-email-prefs-footer {
+  justify-content: space-between;
+}
+
+.orders-email-prefs-actions .btn {
+  min-height: 44px;
+}
+
+.orders-email-prefs-status {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-email-prefs-status.is-saved {
+  color: var(--sage);
+}
+
+.orders-email-prefs-status.is-error {
+  color: var(--crimson);
+}
+
+.orders-email-prefs-notice {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.88rem;
+}
+
+.orders-email-prefs-notice-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--whiskey);
+}
+
+.orders-email-prefs-notice p {
+  margin: 0 0 6px;
+}
+
+.orders-email-prefs-notice p:last-child {
+  margin-bottom: 0;
+}
+
+.orders-email-prefs-support-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .orders-claim-badge,
+  .orders-claim-dialog,
+  .orders-claim-close,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-loyalty-code,
+  .order-lookup-card,
+  .orders-gift-badge,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border-width: 1.5px;
+  }
+
+  .orders-claim-close,
+  .orders-claim-field input,
+  .orders-claim-field select,
+  .orders-claim-field textarea,
+  .orders-claim-item-qty,
+  .orders-claim-photo-remove {
+    border-color: var(--control-border);
+    border-width: 1.5px;
+  }
+
+  .orders-claim-dialog :focus-visible,
+  .order-lookup-card :focus-visible,
+  .orders-loyalty :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  .orders-claim-dialog,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .orders-claim-badge,
+  .orders-gift-badge,
+  .orders-loyalty-code {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .orders-claim-close,
+  .orders-claim-photo-remove,
+  .orders-loyalty-apply-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .timeline-step.step-done {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .orders-claim-dialog :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
 }
 
 

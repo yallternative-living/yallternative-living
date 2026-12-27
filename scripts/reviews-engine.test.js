@@ -986,12 +986,16 @@ console.log(
       "Spanish Etsy attribution on PDP card: " + esEtsyCard
     );
 
-    // 16d. reviewDistributionHTML in Spanish
+    // 16d. reviewDistributionHTML in Spanish (spoken words, no raw ★ in aria-label)
     var esDist = main.reviewDistributionHTML([{ rating: 5 }, { rating: 4 }]);
+    var esDistAriaMatch = esDist.match(/aria-label="([^"]+)"/);
+    var esDistAria = esDistAriaMatch ? esDistAriaMatch[1] : "";
     assert.ok(
-      esDist.includes("Desglose de calificaciones de 2 reseñas") &&
-        esDist.includes("1 de 5 estrellas"),
-      "Spanish distribution aria-label: " + esDist
+      esDistAria.includes("Desglose de calificaciones de 2 reseñas") &&
+        esDistAria.includes("1 de 5 estrellas") &&
+        esDistAria.includes("0 de 1 estrella") &&
+        !esDistAria.includes("★"),
+      "Spanish distribution aria-label: " + esDistAria
     );
 
     // 16e. mergeReviewPhotos returns all 5 Spanish validation messages

@@ -174,6 +174,9 @@ const PRODUCT_PAGE_PIN = {
     { selector: "#checkBalanceSubmitBtn", allowance: 1 },
     // Gradient Add Set to Cart (.btn-primary) and Start Custom Box (.btn-secondary) buttons in #pdpBundlesSection.
     { selector: "#pdpBundlesSection .btn", allowance: 1 },
+    // Hydrated quick-add / restock-alert / configure-card buttons in Recently Viewed cards
+    // (each .btn carries a ::before pseudo-element; fallback a.btn-outline.btn-sm links are counted below).
+    { selector: ".recently-viewed-foot button.btn", allowance: 1 },
     { selector: "a.btn-outline.btn-sm", allowance: 1 }
   ]
 };
@@ -287,11 +290,19 @@ const INCOMPLETE_BASELINE = {
      107 -> 111 when the two coming-soon spell-bottle cards joined the grid. */
   "shop.html [dark]": {
     base: 111,
-    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+    perElement: [
+      { selector: ".ugc-card", allowance: 1 },
+      { selector: ".recently-viewed-foot button.btn", allowance: 1 },
+      { selector: ".recently-viewed-foot a.btn-outline.btn-sm", allowance: 1 }
+    ]
   },
   "shop.html [light]": {
     base: 111,
-    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+    perElement: [
+      { selector: ".ugc-card", allowance: 1 },
+      { selector: ".recently-viewed-foot button.btn", allowance: 1 },
+      { selector: ".recently-viewed-foot a.btn-outline.btn-sm", allowance: 1 }
+    ]
   },
   "terms.html [dark]": 19,
   "terms.html [light]": 19,
@@ -338,6 +349,32 @@ const BUYABLE_PRODUCT_PAGE = (() => {
   const pick = buyable.find((p) => p.id === "miracle-balm") || buyable[0];
   if (!pick) throw new Error("No product can be bought, so no cart drawer can be scanned.");
   return `products/${pick.id}.html`;
+})();
+
+/* A product page carrying a Complete the Ritual section with at least one
+   uncheckable companion item. Prefer frankincense-salve.html, falling back to
+   any generated PDP with companion ritual checkboxes so CMS edits never break
+   the gate while still asserting a real subject exists. */
+const RITUAL_PRODUCT_PAGE = (() => {
+  const hasCompanionRitual = (relPath) => {
+    const full = path.join(ROOT, relPath);
+    if (!fs.existsSync(full)) return false;
+    const html = fs.readFileSync(full, "utf8");
+    return /class="pdp-ritual-checkbox"(?![^>]*\bdisabled\b)/i.test(html);
+  };
+  const preferred = "products/frankincense-salve.html";
+  if (hasCompanionRitual(preferred)) return preferred;
+  const productsDir = path.join(ROOT, "products");
+  const fallback = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".html"))
+    .sort()
+    .map((f) => `products/${f}`)
+    .find(hasCompanionRitual);
+  if (!fallback) {
+    throw new Error("No product page has companion ritual checkboxes to scan.");
+  }
+  return fallback;
 })();
 
 const OPEN_HELPERS = `
@@ -458,6 +495,12 @@ const INTERACTIVE_STATES = [
     name: "cart drawer open @390",
     pages: ["shop.html", BUYABLE_PRODUCT_PAGE],
     borderContrastRoot: "#yl-cart-drawer",
+    placeholderContrastChecks: [
+      {
+        revealToggle: "#yl-cart-giftorder-checkbox",
+        selector: "#yl-cart-giftmessage-input"
+      }
+    ],
     settle: 700,
     open: `
       ${OPEN_HELPERS}
@@ -477,6 +520,32 @@ const INTERACTIVE_STATES = [
         "#yl-cart-drawer button, #yl-cart-drawer a[href], #yl-cart-drawer input," +
         " #yl-cart-drawer select, #yl-cart-drawer textarea"
       ).length + " controls";
+    `
+  },
+  {
+    name: "pdp ritual unchecked @390",
+    pages: [RITUAL_PRODUCT_PAGE],
+    settle: 400,
+    open: `
+      ${OPEN_HELPERS}
+      assertPresent("#pdpRitualSection", "the Complete the Ritual section");
+      var companions = assertAll(
+        ".pdp-ritual-checkbox:not([disabled])",
+        1,
+        "companion ritual checkboxes"
+      );
+      for (var i = 0; i < companions.length; i++) {
+        var cb = companions[i];
+        if (cb.checked) cb.click();
+        if (cb.checked) {
+          throw new Error("expected companion ritual checkbox #" + cb.id + " to uncheck");
+        }
+        var tile = cb.closest(".pdp-ritual-item");
+        if (!tile || tile.classList.contains("is-checked")) {
+          throw new Error("expected unchecked ritual card for #" + cb.id + " to drop .is-checked");
+        }
+      }
+      return "unchecked " + companions.length + " companion ritual item(s)";
     `
   },
   {
@@ -545,6 +614,7 @@ const INTERACTIVE_STATES = [
     storage: { "yl-lang": "es" },
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var activeLang = document.documentElement.getAttribute("data-yl-lang");
       if (activeLang !== "es") {
@@ -553,6 +623,13 @@ const INTERACTIVE_STATES = [
       var docLang = document.documentElement.getAttribute("lang");
       if (docLang !== "es") {
         throw new Error("expected documentElement lang='es', found " + JSON.stringify(docLang));
+      }
+      if (!document.querySelector(".ugc-card")) {
+        var anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+        if (anchor) {
+          anchor.scrollIntoView({ behavior: "instant" });
+          await new Promise(function (r) { setTimeout(r, 200); });
+        }
       }
       var ugcCards = assertAll(".ugc-card", 1, "UGC cards");
       var postLinks = document.querySelectorAll(".ugc-post-link");
@@ -585,6 +662,7 @@ const INTERACTIVE_STATES = [
       }
       var footerLinkCount = assertFooterLegalTargets();
       return "es mode, " + ugcCards.length + " ugc cards, " + postLinks.length + " ugc post links, " + productLinks.length + " ugc product links, " + footerLinkCount + " footer legal links >= 24px";
+      })();
     `
   },
   {
@@ -758,10 +836,21 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
      contrast); 0 violations. */
   "shop.html [dark] {cart drawer open @390}": 11,
   "shop.html [light] {cart drawer open @390}": 11,
-  "products/*.html [dark] {cart drawer open @390}": 11,
-  "products/*.html [light] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [dark] {cart drawer open @390}": 11,
-  "products/miracle-balm.html [light] {cart drawer open @390}": 11,
+  /* Re-measured 2026-12-26 after replacing the inline .yl-cart-loyalty-link
+     with the 44px .yl-cart-loyalty-signin button: the taller loyalty card
+     pushes .yl-cart-note (bottom of .yl-cart-foot-scroll) behind the sticky
+     .yl-cart-foot-dock at scrollTop=0 on 390x844, adding 1 color-contrast
+     incomplete node ("overlapped by another element") in both themes;
+     0 violations. */
+  "products/*.html [dark] {cart drawer open @390}": 12,
+  "products/*.html [light] {cart drawer open @390}": 12,
+  "products/miracle-balm.html [dark] {cart drawer open @390}": 12,
+  "products/miracle-balm.html [light] {cart drawer open @390}": 12,
+
+  /* Unchecked PDP ritual companion items at 390x844: shares the same product-page
+     chrome pin as phase 1 (0 violations in both themes). */
+  "products/*.html [dark] {pdp ritual unchecked @390}": PRODUCT_PAGE_PIN,
+  "products/*.html [light] {pdp ritual unchecked @390}": PRODUCT_PAGE_PIN,
 
   /* Measured on 390x844 with #wishDrawer open and one saved item: 5 nodes in
      both themes (color-contrast including the new .wish-share-btn / variant
@@ -1101,6 +1190,192 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
   return { violations: report.failures.length, checkedCount: report.checkedCount };
 }
 
+const MIN_PLACEHOLDER_CONTRAST = 4.5;
+
+/* Verifies WCAG 2.2 SC 1.4.3 text contrast (>= 4.5:1) and full opacity
+   (opacity >= 1) on ::placeholder pseudo-elements for visible inputs/textareas
+   matching `selectors`. axe-core does not always resolve ::placeholder contrast
+   on empty controls, so this closes the blind spot directly in Chromium. */
+async function checkPlaceholderContrast(page, checks, label, violationDetails = null) {
+  const report = await page.evaluate(
+    (specs, minRatio) => {
+      function parseRgba(value) {
+        if (!value || typeof value !== "string") return null;
+        const m = value
+          .trim()
+          .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+        if (!m) return null;
+        let a = 1;
+        if (m[4] !== undefined) {
+          a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+        }
+        return {
+          r: parseFloat(m[1]),
+          g: parseFloat(m[2]),
+          b: parseFloat(m[3]),
+          a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
+        };
+      }
+
+      function composite(fg, bg) {
+        const a = fg.a;
+        return {
+          r: fg.r * a + bg.r * (1 - a),
+          g: fg.g * a + bg.g * (1 - a),
+          b: fg.b * a + bg.b * (1 - a),
+          a: 1
+        };
+      }
+
+      function relLuminance(rgb) {
+        const channels = [rgb.r, rgb.g, rgb.b].map((c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      }
+
+      function contrastRatio(a, b) {
+        const lumA = relLuminance(a);
+        const lumB = relLuminance(b);
+        return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
+      }
+
+      function resolveSurfaceBg(startEl) {
+        const layers = [];
+        let el = startEl;
+        while (el) {
+          const bg = parseRgba(window.getComputedStyle(el).backgroundColor);
+          if (bg && bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 1) break;
+          }
+          el = el.parentElement;
+        }
+        let surface = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i--) {
+          surface = composite(layers[i], surface);
+        }
+        return surface;
+      }
+
+      let checkedCount = 0;
+      const ratios = [];
+      const failures = [];
+      const missing = [];
+
+      specs.forEach((spec) => {
+        const sel = typeof spec === "string" ? spec : spec.selector;
+        const toggleSel = typeof spec === "object" && spec ? spec.revealToggle : null;
+        if (toggleSel) {
+          const toggle = document.querySelector(toggleSel);
+          if (!toggle) {
+            missing.push(`${toggleSel} (reveal toggle not found)`);
+            return;
+          }
+          if (toggle.type === "checkbox" && !toggle.checked) {
+            toggle.click();
+          }
+        }
+        const el = document.querySelector(sel);
+        if (!el) {
+          missing.push(`${sel} (not found)`);
+          return;
+        }
+        const cs = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          cs.display === "none" ||
+          cs.visibility === "hidden"
+        ) {
+          missing.push(`${sel} (not visible)`);
+          return;
+        }
+        if (!el.getAttribute("placeholder")) {
+          missing.push(`${sel} (missing placeholder attribute)`);
+          return;
+        }
+
+        checkedCount++;
+        const pcs = window.getComputedStyle(el, "::placeholder");
+        const fgRaw = parseRgba(pcs.color);
+        const placeholderOpacity = parseFloat(pcs.opacity);
+        const elOpacity = parseFloat(cs.opacity);
+        if (!fgRaw) {
+          failures.push({
+            target: `${sel}::placeholder`,
+            reason: `unparseable placeholder color (${pcs.color})`
+          });
+          return;
+        }
+        const effectiveOpacity =
+          (Number.isFinite(placeholderOpacity) ? placeholderOpacity : 1) *
+          (Number.isFinite(elOpacity) ? elOpacity : 1);
+        const bg = resolveSurfaceBg(el);
+        const fg = composite(
+          { r: fgRaw.r, g: fgRaw.g, b: fgRaw.b, a: fgRaw.a * effectiveOpacity },
+          bg
+        );
+        const ratio = contrastRatio(fg, bg);
+        ratios.push(`${ratio.toFixed(2)}:1`);
+
+        if (!(placeholderOpacity >= 1) || !(elOpacity >= 1)) {
+          failures.push({
+            target: `${sel}::placeholder`,
+            reason: `expected full opacity (>= 1), got placeholder opacity=${pcs.opacity}, element opacity=${cs.opacity} (contrast ${ratio.toFixed(2)}:1)`
+          });
+        } else if (ratio < minRatio) {
+          failures.push({
+            target: `${sel}::placeholder`,
+            reason: `placeholder contrast ${ratio.toFixed(2)}:1 is below ${minRatio.toFixed(1)}:1 (${pcs.color} on rgb(${Math.round(bg.r)}, ${Math.round(bg.g)}, ${Math.round(bg.b)}))`
+          });
+        }
+      });
+
+      return { checkedCount, ratios, failures, missing };
+    },
+    checks,
+    MIN_PLACEHOLDER_CONTRAST
+  );
+
+  if (report.missing.length) {
+    throw new Error(
+      `Placeholder contrast check on ${label}: target(s) unavailable: ${report.missing.join(", ")}`
+    );
+  }
+  if (!report.checkedCount) {
+    throw new Error(`Placeholder contrast check on ${label}: checked 0 placeholders`);
+  }
+  if (!report.failures.length) {
+    return { violations: 0, checkedCount: report.checkedCount, ratios: report.ratios };
+  }
+
+  console.log(
+    `  ✗ ${label} -- ${report.failures.length} placeholder contrast failure(s) ` +
+      `(WCAG 2.2 SC 1.4.3 >= ${MIN_PLACEHOLDER_CONTRAST}:1 at full opacity):`
+  );
+  report.failures.forEach((f) => {
+    console.log(`      [serious] placeholder-contrast: ${f.target} -> ${f.reason}`);
+  });
+  if (Array.isArray(violationDetails)) {
+    violationDetails.push({
+      label,
+      page: label.split(" ")[0],
+      id: "placeholder-contrast",
+      impact: "serious",
+      help: `Input placeholders must render at full opacity with >= ${MIN_PLACEHOLDER_CONTRAST}:1 contrast (WCAG 2.2 SC 1.4.3)`,
+      nodes: report.failures.length
+    });
+  }
+  return {
+    violations: report.failures.length,
+    checkedCount: report.checkedCount,
+    ratios: report.ratios
+  };
+}
+
 (async () => {
   const pages = collectPages();
   if (!pages.length) {
@@ -1390,8 +1665,23 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
               borderViolations = borderReport.violations;
               borderNote = `, ${borderReport.checkedCount} bordered control(s) >= ${MIN_CONTROL_BORDER_CONTRAST}:1`;
             }
-            if (found || borderViolations) violationCount += found + borderViolations;
-            else console.log(`  ✓ ${label} -- ${note}${borderNote}`);
+            let placeholderViolations = 0;
+            let placeholderNote = "";
+            if (state.placeholderContrastChecks && state.placeholderContrastChecks.length) {
+              const placeholderReport = await checkPlaceholderContrast(
+                page,
+                state.placeholderContrastChecks,
+                label,
+                violationDetails
+              );
+              placeholderViolations = placeholderReport.violations;
+              placeholderNote = `, ${placeholderReport.checkedCount} placeholder(s) >= ${MIN_PLACEHOLDER_CONTRAST}:1 (${placeholderReport.ratios.join(", ")})`;
+            }
+            if (found || borderViolations || placeholderViolations) {
+              violationCount += found + borderViolations + placeholderViolations;
+            } else {
+              console.log(`  ✓ ${label} -- ${note}${borderNote}${placeholderNote}`);
+            }
           } finally {
             await page.close().catch(() => {});
             await context.close().catch(() => {});

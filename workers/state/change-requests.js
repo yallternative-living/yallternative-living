@@ -7,13 +7,145 @@
  * free-text notes are NEVER written here.
  */
 
+import { isNoSuchTable } from "./migrations.js";
 import { findOrderForEmailHash, text } from "./orders.js";
 
-export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
+export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
+export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
 
-function isNoSuchTable(err) {
-  return /no such table/i.test(String((err && err.message) || err));
+const CLOSED_CHANGE_STATUS_SET = new Set(CLOSED_CHANGE_REQUEST_STATUSES);
+
+/**
+ * Returns true if any `gift_card_deliveries` row for `sessionId` is already `sent`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @returns {Promise<boolean>}
+ */
+export async function hasSentGiftCardDelivery(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return false;
+  try {
+    const row = await db
+      .prepare("SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1")
+      .bind(sid)
+      .first();
+    return Boolean(row);
+  } catch (err) {
+    if (isNoSuchTable(err)) return false;
+    throw err;
+  }
+}
+
+function hasOpenChangeRequestInList(list) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.some((req) => {
+    if (!req || typeof req !== "object") return false;
+    const status = String(req.status || "pending")
+      .trim()
+      .toLowerCase();
+    return !CLOSED_CHANGE_STATUS_SET.has(status);
+  });
+}
+
+function hasSentGiftCardInList(list) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.some(
+    (card) =>
+      card &&
+      typeof card === "object" &&
+      String(card.status || "")
+        .trim()
+        .toLowerCase() === "sent"
+  );
+}
+
+/**
+ * Evaluates pre-fulfillment change-request capabilities for an order.
+ * Shared across GET /api/orders, POST /api/order-status, and POST /api/orders/change-request.
+ *
+ * @param {object} order Order record (`status`, `trackingUrl`, `delivery`, etc.)
+ * @param {object} [context] Optional overrides (`hasTracking`, `isShipped`, `refund`,
+ *   `disputed`, `activeChangeRequest`, `hasActiveChangeRequest`, `changeRequests`,
+ *   `hasSentGiftCard`, `giftCardDeliveries`)
+ * @returns {Array<"cancel_order"|"edit_address">}
+ */
+export function getAllowedChangeActions(order, context = {}) {
+  if (!order || typeof order !== "object") return [];
+  const ctx = context && typeof context === "object" ? context : {};
+
+  const status = String(ctx.status != null ? ctx.status : order.status || "")
+    .trim()
+    .toLowerCase();
+  if (status !== "processing") return [];
+
+  const hasTracking = Boolean(
+    ctx.hasTracking ||
+      order.trackingUrl ||
+      (order.fulfillment && order.fulfillment.trackingUrl) ||
+      (order.fulfilment && order.fulfilment.trackingUrl)
+  );
+  if (hasTracking) return [];
+
+  const fulfillmentStatus = String(
+    (order.fulfillment && order.fulfillment.status) ||
+      (order.fulfilment && order.fulfilment.status) ||
+      ""
+  );
+  const isShipped = Boolean(
+    ctx.isShipped || /shipped|delivered|fulfilled|complete/i.test(fulfillmentStatus)
+  );
+  if (isShipped) return [];
+
+  if (ctx.refund || order.refund) return [];
+  if (ctx.disputed === true || order.disputed === true) return [];
+
+  const hasActiveChange = Boolean(
+    ctx.hasActiveChangeRequest ||
+      ctx.activeChangeRequest ||
+      hasOpenChangeRequestInList(
+        ctx.changeRequests != null ? ctx.changeRequests : order.changeRequests
+      )
+  );
+  if (hasActiveChange) return [];
+
+  let delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
+    .trim()
+    .toLowerCase();
+  if (!delivery && Array.isArray(order.items) && order.items.length > 0) {
+    const allTickets = order.items.every(
+      (it) =>
+        it &&
+        typeof it === "object" &&
+        (String(it.kind || "")
+          .trim()
+          .toLowerCase() === "ticket" ||
+          String(it.productId || "")
+            .trim()
+            .startsWith("ticket-"))
+    );
+    if (allTickets) delivery = "workshop";
+  }
+
+  // Mixed orders (ship/pickup/workshop + digital gift card) also emit
+  // gift_card_deliveries rows that send immediately on payment; never allow
+  // online cancellation once any digital gift card on the order has been sent.
+  const hasSentGiftCard = Boolean(
+    ctx.hasSentGiftCard ||
+      hasSentGiftCardInList(
+        ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
+      )
+  );
+
+  if (delivery === "workshop") {
+    return hasSentGiftCard ? ["transfer_seat"] : ["transfer_seat", "cancel_order"];
+  }
+  if (delivery === "digital" || delivery === "pickup") {
+    return hasSentGiftCard ? [] : ["cancel_order"];
+  }
+
+  return hasSentGiftCard ? ["edit_address"] : ["cancel_order", "edit_address"];
 }
 
 /**
@@ -47,17 +179,23 @@ export async function findActiveChangeRequest(db, sessionId) {
   const sid = text(sessionId, 255).trim();
   if (!db || !sid) return null;
   const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
-  const row = await db
-    .prepare(
-      `SELECT id, request_type, status, created_at
-         FROM order_change_requests
-        WHERE session_id = ?
-          AND status NOT IN (${closedMarks})
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1`
-    )
-    .bind(sid, ...CLOSED_CHANGE_REQUEST_STATUSES)
-    .first();
+  let row;
+  try {
+    row = await db
+      .prepare(
+        `SELECT id, request_type, status, created_at
+           FROM order_change_requests
+          WHERE session_id = ?
+            AND status NOT IN (${closedMarks})
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1`
+      )
+      .bind(sid, ...CLOSED_CHANGE_REQUEST_STATUSES)
+      .first();
+  } catch (err) {
+    if (isNoSuchTable(err)) return null;
+    throw err;
+  }
   if (!row) return null;
   return {
     id: row.id,
@@ -100,6 +238,102 @@ export async function recordChangeRequest(db, req, now = Date.now()) {
     requestType: r.requestType,
     status,
     createdAt: Math.floor(now / 1000)
+  };
+}
+
+/**
+ * Closes an active pre-fulfillment change request in `order_change_requests`
+ * by updating only its `status` (`resolved` or `rejected`) and `updated_at`.
+ * Preserves the zero-PII rule: no customer details or notes are stored.
+ *
+ * @param {object} db D1 binding
+ * @param {{id: string, status: string, sessionId?: string}} params
+ * @param {number} [now]
+ * @returns {Promise<{ok: boolean, reason: string|null, request: object|null}>}
+ */
+export async function resolveChangeRequest(db, params, now = Date.now()) {
+  const p = params || {};
+  const id = text(p.id, 32).trim();
+  const nextStatus = text(p.status, 32).trim().toLowerCase();
+  const sid = text(p.sessionId, 255).trim();
+  if (!db || !id || !RESOLVABLE_CHANGE_REQUEST_STATUSES.includes(nextStatus)) {
+    return { ok: false, reason: "invalid", request: null };
+  }
+
+  let existing;
+  try {
+    if (sid) {
+      existing = await db
+        .prepare(
+          `SELECT id, session_id, request_type, status, created_at, updated_at
+             FROM order_change_requests
+            WHERE id = ? AND session_id = ?
+            LIMIT 1`
+        )
+        .bind(id, sid)
+        .first();
+    } else {
+      existing = await db
+        .prepare(
+          `SELECT id, session_id, request_type, status, created_at, updated_at
+             FROM order_change_requests
+            WHERE id = ?
+            LIMIT 1`
+        )
+        .bind(id)
+        .first();
+    }
+  } catch (err) {
+    if (isNoSuchTable(err)) return { ok: false, reason: "not_found", request: null };
+    throw err;
+  }
+
+  if (!existing) {
+    return { ok: false, reason: "not_found", request: null };
+  }
+
+  const currentStatus = String(existing.status || "pending")
+    .trim()
+    .toLowerCase();
+  const formattedExisting = {
+    id: existing.id,
+    sessionId: existing.session_id,
+    requestType: existing.request_type,
+    status: currentStatus,
+    createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
+    updatedAt: Math.floor(Number(existing.updated_at) / 1000) || null
+  };
+
+  if (CLOSED_CHANGE_REQUEST_STATUSES.includes(currentStatus)) {
+    return { ok: false, reason: "already_closed", request: formattedExisting };
+  }
+
+  const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
+  const res = await db
+    .prepare(
+      `UPDATE order_change_requests
+          SET status = ?, updated_at = ?
+        WHERE id = ?
+          AND status NOT IN (${closedMarks})`
+    )
+    .bind(nextStatus, now, existing.id, ...CLOSED_CHANGE_REQUEST_STATUSES)
+    .run();
+
+  if (!res || !res.meta || res.meta.changes < 1) {
+    return { ok: false, reason: "already_closed", request: formattedExisting };
+  }
+
+  return {
+    ok: true,
+    reason: null,
+    request: {
+      id: existing.id,
+      sessionId: existing.session_id,
+      requestType: existing.request_type,
+      status: nextStatus,
+      createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
+      updatedAt: Math.floor(now / 1000) || null
+    }
   };
 }
 

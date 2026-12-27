@@ -624,9 +624,11 @@ assert(
   const priceRowMatch = deltaPdp.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
   assert(
     priceRowMatch &&
-      priceRowMatch[1].indexOf('<span class="alt-points-badge">') !== -1 &&
-      priceRowMatch[1].indexOf('<span class="pts-val">19</span>') !== -1,
-    "renderProductPdpHtml renders .alt-points-badge inside .pdp-price-row with default variant earn count"
+      priceRowMatch[1].indexOf(
+        '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="'
+      ) !== -1 &&
+      priceRowMatch[1].indexOf(">★ Earn 19 Alt-Points</span>") !== -1,
+    "renderProductPdpHtml renders .alt-points-badge with data-i18n-tpl=tpl.earnPoints inside .pdp-price-row"
   );
   const customPdp = buildScript.renderProductPdpHtml(
     deltaProd,
@@ -646,7 +648,7 @@ assert(
   );
   assert(
     customPdp.indexOf(
-      '<span class="alt-points-badge">🌙 Earn <span class="pts-val">38</span> Hex Points</span>'
+      '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="{&quot;emoji&quot;:&quot;🌙&quot;,&quot;points&quot;:&quot;38&quot;,&quot;unit&quot;:&quot;Hex Points&quot;}">🌙 Earn 38 Hex Points</span>'
     ) !== -1,
     "renderProductPdpHtml respects custom loyalty rate, name, and emoji"
   );
@@ -664,19 +666,38 @@ assert(
     "renderProductPdpHtml omits .alt-points-badge when enableLoyaltyPoints is false"
   );
   const repoRoot = path.resolve(__dirname, "..");
+  const liveContent = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "assets/data/content.json"), "utf8")
+  );
+  const liveProducts = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "assets/data/products.json"), "utf8")
+  );
+  const liveLoyaltyEnabled = !(
+    liveContent &&
+    liveContent.site &&
+    liveContent.site.enableLoyaltyPoints === false
+  );
   const pdpFiles = fs
     .readdirSync(path.join(repoRoot, "products"))
     .filter((f) => f.endsWith(".html"));
-  assert(pdpFiles.length >= 10, "generated products/*.html directory is populated");
-  const missingBadge = pdpFiles.filter((f) => {
+  eq(
+    pdpFiles.length,
+    (liveProducts.products || []).length,
+    "generated products/*.html count matches live products.json"
+  );
+  const mismatchedBadge = pdpFiles.filter((f) => {
     const html = fs.readFileSync(path.join(repoRoot, "products", f), "utf8");
     const row = html.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
-    return !row || row[1].indexOf('class="alt-points-badge"') === -1;
+    const hasBadge =
+      !!row && row[1].indexOf('class="alt-points-badge" data-i18n-tpl="tpl.earnPoints"') !== -1;
+    return hasBadge !== liveLoyaltyEnabled;
   });
   eq(
-    missingBadge,
+    mismatchedBadge,
     [],
-    "every generated products/*.html contains .alt-points-badge inside .pdp-price-row"
+    liveLoyaltyEnabled
+      ? "every generated products/*.html contains .alt-points-badge with data-i18n-tpl=tpl.earnPoints inside .pdp-price-row"
+      : "every generated products/*.html omits .alt-points-badge when site.enableLoyaltyPoints is false"
   );
 })();
 
@@ -3902,6 +3923,28 @@ assert(
     featuredInner.indexOf('loading="lazy"') !== -1,
     "index.html #featuredGrid explicitly marks images loading=lazy"
   );
+  assert(
+    featuredInner.indexOf("card-media-alt") === -1,
+    "index.html #featuredGrid omits hidden .card-media-alt hover images"
+  );
+  const featuredSources = featuredInner.match(/<source\b[^>]*>/g) || [];
+  assert(featuredSources.length > 0, "index.html #featuredGrid renders responsive <source> tags");
+  assert(
+    featuredSources.every(function (tag) {
+      return tag.indexOf('sizes="(max-width: 980px) 50vw, 33vw"') !== -1;
+    }),
+    'index.html #featuredGrid sets sizes="(max-width: 980px) 50vw, 33vw" on every <source>'
+  );
+  assert(
+    featuredInner.indexOf('class="card-gallery-slide" data-idx="1" data-image="') !== -1 &&
+      featuredInner.indexOf('class="card-gallery-dot') !== -1,
+    "index.html #featuredGrid emits lazy data-image gallery slides and interactive gallery dots"
+  );
+  assert(
+    featuredInner.indexOf('href="shop.html#gift-cards"') !== -1 &&
+      featuredInner.indexOf('href="#gift-cards"') === -1,
+    "index.html #featuredGrid links gift card CTA to shop.html#gift-cards"
+  );
 
   // 2. reviews.html #reviewsDistribution, #reviewsGrid, <noscript>, and JSON-LD
   const reviewsHtml = fs.readFileSync(path.join(__dirname, "../reviews.html"), "utf8");
@@ -4020,13 +4063,46 @@ assert(
       return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
     });
   });
-  assert(availableBundles.length > 0, "catalog has available gift bundles to pre-render");
+  const fixtureCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureProductsById = {};
+  (fixtureCatalog.products || []).forEach(function (p) {
+    fixtureProductsById[p.id] = p;
+  });
+  const fixtureAvailableBundles = (fixtureCatalog.bundles || []).filter(function (b) {
+    return (b.productIds || []).every(function (id) {
+      const p = fixtureProductsById[id];
+      return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    });
+  });
+  assert(
+    fixtureAvailableBundles.length > 0,
+    "fixture catalog has available gift bundles to pre-render"
+  );
+  const fixtureBundlesHtml = buildScript.renderShopBundlesHtml(
+    fixtureCatalog.bundles || [],
+    fixtureProductsById
+  );
+  fixtureAvailableBundles.forEach(function (b) {
+    assert(
+      fixtureBundlesHtml.indexOf('data-bundle-id="' + b.id + '"') !== -1,
+      "renderShopBundlesHtml pre-renders fixture bundle " + b.id
+    );
+  });
+
   availableBundles.forEach(function (b) {
     assert(
       bundlesInner.indexOf('data-bundle-id="' + b.id + '"') !== -1,
       "shop.html #bundlesList pre-renders available bundle " + b.id
     );
   });
+  if (availableBundles.length === 0) {
+    assert(
+      bundlesInner.indexOf("data-bundle-id=") === -1,
+      "shop.html #bundlesList renders no bundle cards when live bundles are empty"
+    );
+  }
 
   // Skip bundles with missing, comingSoon, or sold-out members
   const syntheticBundlesHtml = buildScript.renderShopBundlesHtml(
@@ -4910,6 +4986,194 @@ assert(
       xssHtml.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Points") &&
       xssHtml.includes("&lt;b&gt;Point&lt;/b&gt;"),
     "renderShopLoyaltyCalloutHtml escapes custom CMS strings"
+  );
+})();
+
+/* projectClientCatalog */
+(function testProjectClientCatalog() {
+  const input = {
+    products: [
+      {
+        id: "salve",
+        name: "Miracle Salve",
+        description: "",
+        price: 18,
+        originalPrice: null,
+        etsyUrl: "https://www.etsy.com/listing/123",
+        ritualTitle: "Working Hands Ritual",
+        usageGuide: {
+          howToApply: "Apply a small dab.",
+          storage: "Store in a cool, dry place.",
+          patchTest: "Patch test first."
+        }
+      },
+      {
+        id: "gift-card",
+        name: "Gift Card",
+        description: "Delivered straight to their inbox.",
+        price: 25,
+        originalPrice: 30,
+        etsyUrl: "https://www.etsy.com/shop/YallternativeLivinCO",
+        usageGuide: {
+          howToApply: "Redeem at checkout.",
+          storage: ""
+        }
+      },
+      {
+        id: "tee",
+        name: "Unisex Tee",
+        description: "",
+        price: 28,
+        originalPrice: null,
+        usageGuide: {
+          howToApply: "Wash cold."
+        }
+      }
+    ],
+    faq: [{ question: "Shipping?", answer: "Ships in 2 days." }],
+    bundles: [{ id: "set-1" }],
+    shop: { freeShippingThreshold: 40 }
+  };
+
+  const snapshot = JSON.stringify(input);
+  const projected = buildScript.projectClientCatalog(input);
+
+  eq(
+    JSON.stringify(input),
+    snapshot,
+    "projectClientCatalog does not mutate the input catalog or products"
+  );
+  assert(!Object.hasOwn(projected, "faq"), "projectClientCatalog omits top-level faq");
+  eq(projected.bundles, input.bundles, "projectClientCatalog preserves bundles");
+  eq(projected.shop, input.shop, "projectClientCatalog preserves shop");
+
+  const [salve, giftCard, tee] = projected.products;
+  assert(!Object.hasOwn(salve, "etsyUrl"), "projectClientCatalog omits etsyUrl");
+  assert(!Object.hasOwn(salve, "ritualTitle"), "projectClientCatalog omits ritualTitle");
+  assert(!Object.hasOwn(salve, "description"), "projectClientCatalog omits empty description");
+  assert(!Object.hasOwn(salve, "originalPrice"), "projectClientCatalog omits null originalPrice");
+  eq(
+    salve.usageGuide,
+    { storage: "Store in a cool, dry place." },
+    "projectClientCatalog retains only usageGuide.storage when non-empty"
+  );
+
+  eq(
+    giftCard.description,
+    "Delivered straight to their inbox.",
+    "projectClientCatalog retains non-empty description"
+  );
+  eq(giftCard.originalPrice, 30, "projectClientCatalog retains numeric originalPrice");
+  assert(
+    !Object.hasOwn(giftCard, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is empty string"
+  );
+  assert(
+    !Object.hasOwn(tee, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is absent"
+  );
+})();
+
+/* projectRuntimeContent: allowlisted runtime YL_CONTENT projection */
+(function testProjectRuntimeContent() {
+  const fullContent = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "content.json"), "utf8")
+  );
+  fullContent.quiz = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "quiz.json"), "utf8")
+  );
+  const snapshot = structuredClone(fullContent);
+  const projected = buildScript.projectRuntimeContent(fullContent);
+
+  eq(fullContent, snapshot, "projectRuntimeContent does not mutate input content object");
+
+  eq(
+    Object.keys(projected).sort(),
+    ["contact", "journal", "quiz", "search", "shop", "site"],
+    "projectRuntimeContent emits only runtime-consumed top-level sections"
+  );
+
+  const expectedPresentSiteKeys = buildScript.RUNTIME_CONTENT_SITE_KEYS.filter((k) =>
+    Object.hasOwn(fullContent.site, k)
+  ).sort();
+  eq(
+    Object.keys(projected.site).sort(),
+    expectedPresentSiteKeys,
+    "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
+  );
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 32, "RUNTIME_CONTENT_SITE_KEYS has 32 entries");
+
+  for (const key of expectedPresentSiteKeys) {
+    eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);
+  }
+
+  const withCartFlags = structuredClone(fullContent);
+  withCartFlags.site.enableGiftOrders = false;
+  withCartFlags.site.enableShareCart = false;
+  const projectedWithCartFlags = buildScript.projectRuntimeContent(withCartFlags);
+  eq(
+    projectedWithCartFlags.site.enableGiftOrders,
+    false,
+    "projectRuntimeContent preserves site.enableGiftOrders when configured"
+  );
+  eq(
+    projectedWithCartFlags.site.enableShareCart,
+    false,
+    "projectRuntimeContent preserves site.enableShareCart when configured"
+  );
+
+  for (const omittedSection of ["about", "home", "events", "orders", "legal", "faq"]) {
+    assert(
+      !Object.hasOwn(projected, omittedSection),
+      `projectRuntimeContent omits build-only section '${omittedSection}'`
+    );
+  }
+  for (const omittedSiteKey of [
+    "automations",
+    "logoDesktop",
+    "footerTagline",
+    "kitFormAction",
+    "umamiWebsiteId",
+    "birthdayTitle",
+    "enableLowStockAlerts"
+  ]) {
+    assert(
+      !Object.hasOwn(projected.site, omittedSiteKey),
+      `projectRuntimeContent omits non-runtime site key '${omittedSiteKey}'`
+    );
+  }
+
+  eq(Object.keys(projected.shop), ["safetyNotes"], "projected.shop keeps only safetyNotes");
+  eq(
+    projected.shop.safetyNotes,
+    fullContent.shop.safetyNotes,
+    "projected.shop.safetyNotes matches source"
+  );
+  eq(Object.keys(projected.contact), ["email"], "projected.contact keeps only email");
+  eq(projected.contact.email, fullContent.contact.email, "projected.contact.email matches source");
+  eq(Object.keys(projected.journal), ["title"], "projected.journal keeps only title");
+  eq(projected.journal.title, fullContent.journal.title, "projected.journal.title matches source");
+  eq(Object.keys(projected.search), ["popularChips"], "projected.search keeps only popularChips");
+  eq(
+    projected.search.popularChips,
+    fullContent.search.popularChips,
+    "projected.search.popularChips matches source"
+  );
+  eq(
+    Object.keys(projected.quiz).sort(),
+    ["eyebrow", "questions", "subtitle", "title"],
+    "projected.quiz keeps only eyebrow, title, subtitle, and questions"
+  );
+  eq(
+    projected.quiz.questions,
+    fullContent.quiz.questions,
+    "projected.quiz.questions matches source"
+  );
+  assert(
+    !Object.hasOwn(projected.quiz, "buttonText") &&
+      !Object.hasOwn(projected.quiz, "modalTitle") &&
+      !Object.hasOwn(projected.quiz, "modalSubtitle"),
+    "projected.quiz omits unused static modal/button keys"
   );
 })();
 

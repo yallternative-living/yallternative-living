@@ -7,17 +7,7 @@
    ========================================================== */
 
 /* Monoline SVG Icon System */
-.yl-icon,
-.yl-cart-icon {
-  display: inline-block;
-  vertical-align: -0.125em;
-  flex-shrink: 0;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
+/* .yl-icon and .yl-cart-icon are defined in assets/css/styles.css. */
 
 .yl-cart-drawer {
   position: fixed;
@@ -301,13 +291,19 @@
   border-bottom: 1px solid var(--hide);
   position: relative;
 }
-/* The free pocket salve, once the order has earned it: a line with nothing
-   to press. Not a .yl-cart-line -- see render() in cart.js. */
+/* The free pocket salve, once the order has earned it. Not a .yl-cart-line
+   so nothing that counts or walks the shopper's own lines sees it. */
 .yl-cart-gift-line {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   padding: 12px 0;
+}
+.yl-cart-gift-line.is-declined .yl-cart-gift-thumb {
+  opacity: 0.65;
+}
+.yl-cart-gift-line.is-declined .yl-cart-name {
+  color: var(--paper-dim);
 }
 .yl-cart-gift-line .yl-cart-gift-thumb {
   width: 44px;
@@ -324,12 +320,53 @@
   color: var(--whiskey);
   white-space: nowrap;
 }
+.yl-cart-gift-select {
+  width: 100%;
+}
+.yl-cart-gift-allergens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.yl-cart-allergen-tag {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+}
+.yl-cart-gift-ing {
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+  margin-top: 2px;
+}
+.yl-cart-gift-ing summary {
+  cursor: pointer;
+  color: var(--paper);
+  min-height: 44px;
+  padding: 12px 0;
+  align-content: center;
+}
+.yl-cart-gift-ing p {
+  margin: 4px 0 0;
+  line-height: 1.35;
+}
+.yl-cart-gift-note {
+  color: var(--paper);
+  font-weight: 500;
+}
+.yl-cart-gift-toggle {
+  margin-top: -2px;
+}
 .yl-cart-thumb {
   width: 60px;
   height: 60px;
   flex-shrink: 0;
   object-fit: cover;
-  border-radius: var(--radius-sm, 8px);
+  border-radius: var(--radius-sm);
   background: var(--ink-3);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -364,7 +401,8 @@
   overflow-wrap: break-word;
   word-break: break-word;
 }
-.yl-cart-deliver {
+.yl-cart-deliver,
+.yl-cart-recipient-edit {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -389,13 +427,14 @@
   color: var(--paper);
   background: var(--ink-3);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
 }
 .yl-cart-deliver-input {
   min-width: 0;
   flex: 1 1 130px;
 }
-.yl-cart-deliver.is-invalid .yl-cart-deliver-input {
+.yl-cart-deliver.is-invalid .yl-cart-deliver-input,
+.yl-cart-recipient-edit.is-invalid .yl-cart-deliver-input {
   border-color: var(--error);
 }
 .yl-cart-deliver-now {
@@ -416,7 +455,7 @@
   margin: 2px 0 0;
   padding: 6px 8px;
   border: 1px solid var(--error);
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   background: oklch(from var(--error) l c h / 0.12);
   color: var(--paper);
   font-size: 0.75rem;
@@ -498,7 +537,7 @@
   color: var(--paper);
   background-color: var(--ink-3);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -595,7 +634,12 @@
   color: var(--paper);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 600px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
+  .yl-cart-name-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
   .yl-cart-qty-pill {
     height: 48px;
   }
@@ -603,11 +647,12 @@
     width: 44px;
     height: 44px;
   }
-  .yl-cart-variant-select {
+  .yl-cart-variant-select,
+  .yl-cart-deliver-input {
     min-height: 44px;
     font-size: 16px;
   }
-  .yl-cart-save-btn {
+  .yl-cart-deliver-now {
     min-height: 44px;
     min-width: 44px;
   }
@@ -1041,6 +1086,148 @@
 .yl-cart-loyalty-link:focus-visible {
   color: var(--paper);
 }
+.yl-cart-loyalty-vault {
+  gap: 8px;
+  padding: 11px 12px;
+}
+.yl-cart-lv-head,
+.yl-cart-lv-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yl-cart-lv-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+.yl-cart-lv-bal {
+  font-size: 0.78rem;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.yl-cart-lv-code-row {
+  padding: 6px 0;
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+}
+.yl-cart-lv-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--whiskey);
+}
+.yl-cart-lv-off {
+  font-size: 0.8rem;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.yl-cart-lv-rm,
+.yl-cart-lv-apply,
+.yl-cart-lv-redeem,
+.yl-cart-loyalty-signin,
+.yl-cart-lv-submit,
+.yl-cart-lv-change,
+.yl-cart-lv-resend,
+.yl-cart-lv-retry {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.yl-cart-loyalty-signin,
+.yl-cart-lv-change {
+  background: transparent;
+  border: 0;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.yl-cart-loyalty-signin:hover,
+.yl-cart-loyalty-signin:focus-visible,
+.yl-cart-lv-change:hover,
+.yl-cart-lv-change:focus-visible {
+  color: var(--paper);
+}
+.yl-cart-lv-hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 2px 0;
+}
+.yl-cart-lv-note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+  line-height: 1.35;
+}
+.yl-cart-lv-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.yl-cart-lv-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  color: var(--paper);
+  font-size: 1rem;
+}
+.yl-cart-lv-otp {
+  text-align: center;
+  letter-spacing: 0.25em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.yl-cart-lv-resend {
+  align-self: center;
+}
+.yl-cart-lv-resend,
+.yl-cart-lv-rm {
+  background: transparent;
+  border: 0;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  padding: 0 6px;
+}
+.yl-cart-lv-apply,
+.yl-cart-lv-submit {
+  background: var(--whiskey);
+  color: var(--ink);
+  border: 0;
+  padding: 8px 12px;
+}
+.yl-cart-lv-submit {
+  width: 100%;
+}
+.yl-cart-lv-redeem,
+.yl-cart-lv-retry {
+  width: 100%;
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  padding: 8px 12px;
+}
+.yl-cart-lv-redeem:hover,
+.yl-cart-lv-redeem:focus-visible,
+.yl-cart-lv-retry:hover,
+.yl-cart-lv-retry:focus-visible {
+  border-color: var(--whiskey);
+}
+.yl-cart-lv-err {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--crimson);
+}
 
 /* Points & Nudges */
 .yl-cart-salve-nudge {
@@ -1155,11 +1342,7 @@
   outline-offset: 2px;
   border-color: var(--whiskey);
   border-radius: 6px;
-  box-shadow: var(
-    --focus-ring-shadow,
-    0 0 0 2px var(--ink),
-    0 0 0 4px var(--focus-ring, var(--whiskey))
-  );
+  box-shadow: var(--focus-ring-shadow);
 }
 /* When and where, for the market chosen above. The option itself is only
    "Market, Dec 13": a full label was cut off mid-date on a phone. */
@@ -1371,7 +1554,8 @@
     background 0.2s ease;
 }
 .yl-cart-giftorder-wrap:hover,
-.yl-cart-giftorder-wrap:focus-within {
+.yl-cart-giftorder-wrap:focus-within,
+.yl-cart-giftorder-wrap.is-active {
   border-color: var(--whiskey);
 }
 .yl-cart-giftorder-label {
@@ -1394,9 +1578,6 @@
   height: 24px;
   flex-shrink: 0;
 }
-.yl-cart-giftorder-custom-check {
-  display: none;
-}
 .yl-cart-giftorder-title {
   display: flex;
   align-items: center;
@@ -1406,6 +1587,62 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid oklch(from var(--whiskey) l c h / 0.15);
+}
+.yl-gift-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0 8px;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+.yl-gift-opt input[type="checkbox"] {
+  accent-color: var(--whiskey);
+  cursor: pointer;
+  margin: 2px 0 0;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.yl-gift-opt > span {
+  flex: 1;
+  min-width: 0;
+}
+.yl-gift-opt > span > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yl-gift-opt b {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.35;
+}
+.yl-gift-opt em {
+  font-style: normal;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.yl-gift-opt small {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--paper-dim);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+.yl-gift-note-lbl {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+  margin: 4px 0 6px;
 }
 .yl-cart-giftmessage-input {
   width: 100%;
@@ -1426,15 +1663,11 @@
   outline-offset: 2px;
   border-color: var(--whiskey);
   border-radius: 6px;
-  box-shadow: var(
-    --focus-ring-shadow,
-    0 0 0 2px var(--ink),
-    0 0 0 4px var(--focus-ring, var(--whiskey))
-  );
+  box-shadow: var(--focus-ring-shadow);
 }
 .yl-cart-giftmessage-input::placeholder {
   color: var(--paper-dim);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 /* Gift Card / Stored-Value Voucher */
@@ -1493,11 +1726,7 @@
   outline-offset: 2px;
   border-color: var(--whiskey);
   border-radius: 6px;
-  box-shadow: var(
-    --focus-ring-shadow,
-    0 0 0 2px var(--ink),
-    0 0 0 4px var(--focus-ring, var(--whiskey))
-  );
+  box-shadow: var(--focus-ring-shadow);
 }
 .yl-cart-giftcard-btn {
   flex: 0 0 auto;
@@ -1650,7 +1879,7 @@
 .yl-cart-subtotal strong {
   font-size: 1.35rem;
   color: var(--paper);
-  font-family: var(--font-display, inherit);
+  font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -1664,7 +1893,7 @@
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.03em;
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   box-shadow:
     0 -4px 12px rgba(0, 0, 0, 0.35),
     0 4px 16px oklch(from var(--rose) l c h / 0.35);
@@ -1724,7 +1953,7 @@
   margin: 10px 0 0;
   padding: 8px 10px;
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   color: var(--paper-dim);
   font-size: 0.76rem;
   line-height: 1.4;
@@ -1773,7 +2002,7 @@
   min-width: 72px;
   padding: 0 16px;
   border: 1px solid var(--whiskey);
-  border-radius: var(--radius-sm, 8px);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--whiskey);
   font: inherit;
@@ -1788,7 +2017,7 @@
   background: oklch(from var(--whiskey) l c h / 0.14);
 }
 .yl-cart-undo-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--whiskey));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1798,7 +2027,7 @@
   margin: 10px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--error);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   background: oklch(from var(--error) l c h / 0.12);
   /* Body colour on the tint, not the error red: red on its own tint was
      4.37:1 in the dark theme. The border and role="alert" carry "error". */
@@ -1856,13 +2085,6 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   color: var(--paper);
 }
 
-@media (max-height: 500px) {
-  .yl-cart-trust-badges {
-    margin-top: 4px;
-    gap: 4px;
-  }
-}
-
 /* ==========================================================
    Embedded Stripe Checkout Dialog (<dialog> top-layer)
    ========================================================== */
@@ -1870,7 +2092,7 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
 .yl-embedded-checkout-dialog {
   padding: 0;
   border: 1px solid var(--hide);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   background: var(--ink-2);
   color: var(--paper);
   width: min(680px, 94vw);
@@ -1919,8 +2141,8 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3, 0.75rem);
-  padding: var(--space-4, 1rem) var(--space-5, 1.5rem);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--hide);
   background: var(--ink-2);
   flex: 0 0 auto;
@@ -1928,8 +2150,8 @@ html:has(.yl-embedded-checkout-dialog[open]) {
 
 .yl-embedded-checkout-head h2 {
   margin: 0;
-  font-family: var(--font-display, serif);
-  font-size: var(--font-size-lg, 1.25rem);
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
   color: var(--paper);
 }
 
@@ -1942,7 +2164,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   cursor: pointer;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1960,7 +2182,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
 }
 
 .yl-embedded-checkout-close:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--whiskey));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1969,7 +2191,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   min-height: 360px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4, 1rem) var(--space-5, 1.5rem);
+  padding: var(--space-4) var(--space-5);
   background: var(--ink);
 }
 
@@ -1984,11 +2206,11 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   }
 
   .yl-embedded-checkout-head {
-    padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+    padding: var(--space-3) var(--space-4);
   }
 
   .yl-embedded-checkout-mount {
-    padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+    padding: var(--space-3) var(--space-4);
   }
 }
 
@@ -2011,13 +2233,37 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-pickup-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
-  .yl-embedded-checkout-dialog {
+  .yl-cart-loyalty-card,
+  .yl-cart-seasonal-content,
+  .yl-cart-dispatch-badge,
+  .yl-cart-salve-nudge,
+  .yl-cart-storage-notice,
+  .yl-cart-error,
+  .yl-cart-giftcard-btn,
+  .yl-cart-share-btn,
+  .yl-cart-undo-btn,
+  .yl-cart-upsell-item,
+  .yl-embedded-checkout-dialog,
+  .yl-promo-banner {
     border-width: 1.5px;
   }
 
+  .yl-cart-close,
+  .yl-cart-remove,
+  .yl-cart-qty-pill,
+  .yl-cart-giftcard-btn,
+  .yl-cart-share-btn,
+  .yl-cart-undo-btn,
+  .yl-embedded-checkout-close,
+  .yl-promo-banner-remove,
+  .yl-promo-banner-dismiss {
+    border-color: var(--control-border);
+  }
+
   .yl-cart-drawer :focus-visible,
-  .yl-embedded-checkout-dialog :focus-visible {
-    outline: 3px solid var(--focus-ring, var(--whiskey));
+  .yl-embedded-checkout-dialog :focus-visible,
+  .yl-promo-banner :focus-visible {
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
 }
@@ -2135,10 +2381,10 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   gap: 12px;
   width: min(560px, calc(100vw - 24px));
   padding: 10px 12px 10px 14px;
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
   background: var(--charcoal, #1e1a17);
-  color: var(--paper, #f5efe6);
+  color: var(--paper);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   font-size: 0.84rem;
   line-height: 1.35;
@@ -2158,7 +2404,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   border-radius: 4px;
   background: oklch(from var(--whiskey) l c h / 0.18);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
-  color: var(--whiskey, #d9a05b);
+  color: var(--whiskey);
   font-weight: 700;
   letter-spacing: 0.04em;
   font-size: 0.78rem;
@@ -2177,9 +2423,9 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   min-width: 32px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--hide, rgba(255, 255, 255, 0.22));
+  border: 1px solid var(--hide);
   background: transparent;
-  color: var(--paper, #f5efe6);
+  color: var(--paper);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
@@ -2193,30 +2439,30 @@ html:has(.yl-embedded-checkout-dialog[open]) {
 
 .yl-promo-banner-remove:hover,
 .yl-promo-banner-dismiss:hover {
-  border-color: var(--whiskey, #d9a05b);
-  color: var(--whiskey, #d9a05b);
+  border-color: var(--whiskey);
+  color: var(--whiskey);
 }
 
 .yl-promo-banner :focus-visible {
-  outline: 2px solid var(--whiskey, #d9a05b);
+  outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
 
 [data-theme="light"] .yl-promo-banner {
-  background: var(--paper, #fbf7f0);
-  color: var(--ink, #1e1815);
+  background: var(--paper);
+  color: var(--ink);
   border-color: oklch(from var(--whiskey) l c h / 0.65);
   box-shadow: 0 6px 20px rgba(30, 24, 21, 0.16);
 }
 
 [data-theme="light"] .yl-promo-banner-code {
-  color: var(--ink, #1e1815);
+  color: var(--ink);
   background: oklch(from var(--whiskey) l c h / 0.22);
 }
 
 [data-theme="light"] .yl-promo-banner-remove,
 [data-theme="light"] .yl-promo-banner-dismiss {
-  color: var(--ink, #1e1815);
+  color: var(--ink);
   border-color: rgba(30, 24, 21, 0.28);
 }
 
@@ -2249,7 +2495,7 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
 .yl-buy-now-promo-note {
   margin: 8px 0 0;
   padding: 10px 12px;
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
   background: oklch(from var(--whiskey) l c h / 0.1);
   color: var(--paper);
@@ -2274,7 +2520,7 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
 .yl-buy-now-promo-btn {
   min-height: 44px;
   padding: 8px 14px;
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
   background: transparent;
   color: var(--paper);

@@ -21,15 +21,24 @@
 
 import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
+import { normalizeEmail } from "../state/retention.js";
 import {
   CLAIM_RESOLUTIONS,
   CLAIM_TYPES,
   findActiveClaim,
   findOrderForClaim,
-  recordClaim
+  recordClaim,
+  stripClaimItemPrices
 } from "../state/claims.js";
 import { generateReferenceCode } from "./gift-cards.js";
-import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailP,
+  renderEmailList,
+  renderEmailSectionLabel,
+  renderEmailShell,
+  renderKeyValueTable
+} from "./email-shell.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
 import {
   MAX_PHOTO_REQUEST_BYTES,
@@ -52,6 +61,7 @@ export const ORDER_CLAIM_TOKEN_TTL_SECONDS = 60 * 60;
 
 export const CLAIM_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CLAIM_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
+export const GIFT_CLAIM_RESOLUTIONS = ["replacement", "exchange"];
 
 export const MAX_CLAIM_PHOTOS = 3;
 const MAX_NOTES_LENGTH = 2000;
@@ -232,6 +242,8 @@ export function ownerClaimEmailBody({
   notes,
   photoCount,
   buyerEmail,
+  recipientEmail,
+  isGiftRecipient,
   createdAt
 }) {
   const orderRef = shortOrderRef(order.sessionId);
@@ -243,43 +255,39 @@ export function ownerClaimEmailBody({
 
   const rows = [
     ["Claim reference", reference],
+    ...(isGiftRecipient ? [["Submission type", "Gift recipient claim (do not email buyer)"]] : []),
     ["Order", orderRef ? `#${orderRef} (${order.sessionId})` : order.sessionId],
     ["Order placed", order.placedAt ? new Date(order.placedAt * 1000).toISOString().slice(0, 10) : "unknown"],
     ["Days since order", daysSinceOrder !== null ? `${daysSinceOrder} day(s)` : "unknown"],
     ["Claim type", typeLabel],
     ["Preferred resolution", resolutionLabel],
-    ["Buyer email", buyerEmail || "not found in order_signals"],
+    isGiftRecipient
+      ? ["Recipient email", recipientEmail || "not provided"]
+      : ["Buyer email", buyerEmail || "not found in order_signals"],
     ["Photos attached", String(photoCount)]
   ];
 
-  const tableHtml =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 18px;">' +
-    rows
-      .map(
-        (r) =>
-          "<tr>" +
-          `<td width="144" class="yl-muted" style="width:144px;padding:5px 12px 5px 0;font-size:13px;color:#5b4d3d;vertical-align:top;">${escapeHtml(r[0])}</td>` +
-          `<td class="yl-body" style="padding:5px 0;font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${escapeHtml(r[1])}</td>` +
-          "</tr>"
-      )
-      .join("") +
-    "</table>";
+  const tableHtml = renderKeyValueTable(rows, { width: 144, margin: "0 0 18px" });
 
   const itemsHtml =
     '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin-bottom:16px;">' +
-    '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">Selected items</p>' +
-    '<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#221a14;">' +
-    items
-      .map(
-        (item) =>
-          `<li>${escapeHtml(item.name)}${item.variant ? ` (${escapeHtml(item.variant)})` : ""} &times; ${escapeHtml(String(item.quantity))}</li>`
-      )
-      .join("") +
-    "</ul></div>";
+    renderEmailSectionLabel("Selected items") +
+    renderEmailList(
+      items
+        .map(
+          (item) =>
+            `<li>${escapeHtml(item.name)}${item.variant ? ` (${escapeHtml(item.variant)})` : ""} &times; ${escapeHtml(String(item.quantity))}</li>`
+        )
+        .join(""),
+      "0",
+      14,
+      18
+    ) +
+    "</div>";
 
   const notesHtml = notes
     ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;">' +
-      '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">Customer notes</p>' +
+      renderEmailSectionLabel("Customer notes") +
       '<div class="yl-body" style="font-size:14px;line-height:1.6;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
       escapeHtml(notes).replace(/\n/g, "<br>") +
       "</div></div>"
@@ -303,24 +311,28 @@ export function ownerClaimEmailBody({
     (notes ? `\nCustomer notes:\n${notes}\n` : "");
 
   return {
-    subject: `[Claim ${reference}] ${typeLabel}${orderRef ? ` — Order #${orderRef}` : ""}`,
+    subject: `[${isGiftRecipient ? "Gift Claim" : "Claim"} ${reference}] ${typeLabel}${orderRef ? ` — Order #${orderRef}` : ""}`,
     html,
     text
   };
 }
 
 /**
- * Fixed-text buyer confirmation email (never echoes raw user-supplied notes
+ * Fixed-text confirmation email (never echoes raw user-supplied notes
  * so the endpoint cannot be abused as an email-content relay).
  */
-export function buyerClaimConfirmationEmail(reference, orderRef, claimType) {
+export function buyerClaimConfirmationEmail(reference, orderRef, claimType, isGiftRecipient = false) {
   const typeLabel = CLAIM_TYPE_LABELS[claimType] || "Order claim";
   const orderLine = orderRef ? ` for order #${orderRef}` : "";
+  const giftPrivacyLine = isGiftRecipient
+    ? "Your gift giver will not be notified, and prices stay hidden."
+    : "";
   const bodyHtml =
     emailP(`We received your ${escapeHtml(typeLabel.toLowerCase())}${escapeHtml(orderLine)}.`) +
     emailP(
       `Your claim reference number is <strong>${escapeHtml(reference)}</strong>. Keep it handy — you can reply to this email or write to ${escapeHtml(CANONICAL_ORDERS_EMAIL)} with that reference if you need to add anything.`
     ) +
+    (giftPrivacyLine ? emailP(escapeHtml(giftPrivacyLine)) : "") +
     emailP(
       "A real person reviews every request and will follow up within 1–2 business days with next steps."
     ) +
@@ -336,6 +348,7 @@ export function buyerClaimConfirmationEmail(reference, orderRef, claimType) {
     `We received your ${typeLabel.toLowerCase()}${orderLine}.\n\n` +
     `Your claim reference number is ${reference}. Keep it handy — you can reply to this email ` +
     `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
+    (giftPrivacyLine ? `${giftPrivacyLine}\n\n` : "") +
     "A real person reviews every request and will follow up within 1-2 business days with next steps.\n\n" +
     "— Y'allternative Living, Landrum, SC\n";
 
@@ -365,9 +378,12 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       "We could not save your claim right now. Please email orders@yallternativeliving.com so we can take care of it.",
     responseKey: "claim",
     successStatus: 200,
+    allowGiftReceiptToken: true,
     parsePayload: parseClaimRequest,
-    validateFields(fields) {
-      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+    validateFields(fields, _parsed, auth = {}) {
+      const isGiftRecipient = Boolean(auth && auth.isGiftRecipient);
+      const rawSessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      const sessionId = rawSessionId || (isGiftRecipient ? cleanText(auth.scope, 255) : "");
       if (!sessionId) {
         throw new ClientError("Order session_id is required.", 400);
       }
@@ -381,11 +397,34 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       }
 
       const resolution = cleanText(fields.resolution, 32).toLowerCase();
-      if (!CLAIM_RESOLUTIONS.includes(resolution)) {
+      if (isGiftRecipient) {
+        if (!GIFT_CLAIM_RESOLUTIONS.includes(resolution)) {
+          throw new ClientError(
+            "Gift recipients can request an exchange or replacement. Refunds to the original payment method are not available on gift receipts.",
+            400
+          );
+        }
+      } else if (!CLAIM_RESOLUTIONS.includes(resolution)) {
         throw new ClientError(
           "Please choose a valid preferred resolution (replacement, refund, or exchange).",
           400
         );
+      }
+
+      let recipientEmail = null;
+      if (isGiftRecipient) {
+        const rawRecipientEmail = cleanText(
+          fields.recipient_email || fields.recipientEmail,
+          254
+        );
+        try {
+          recipientEmail = normalizeEmail(rawRecipientEmail);
+        } catch {
+          throw new ClientError(
+            "Please enter a valid email address so we can send your claim updates.",
+            400
+          );
+        }
       }
 
       const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
@@ -396,11 +435,31 @@ export async function handleOrderClaim(request, env, origin, ctx) {
         claimType,
         resolution,
         notes,
+        recipientEmail,
         rawItems: fields.items
       };
     },
     findOrder: findOrderForClaim,
     async prepareRecord(db, { order, validated, parsed }) {
+      const orderStatus = String((order && order.status) || "").toLowerCase();
+      if (
+        orderStatus === "refunded" ||
+        orderStatus === "disputed" ||
+        orderStatus === "disputed_lost" ||
+        orderStatus === "cancelled" ||
+        orderStatus === "canceled"
+      ) {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error:
+                "Claims cannot be submitted for a refunded, disputed, or cancelled order. Please email orders@yallternativeliving.com if you need help."
+            }
+          }
+        };
+      }
+
       const selectedItems = validateSelectedItems(validated.rawItems, order.items);
       const attachments = await validateAndEncodePhotos(parsed.files, validated.claimType);
 
@@ -441,7 +500,16 @@ export async function handleOrderClaim(request, env, origin, ctx) {
     shouldSuppressEmails(validated) {
       return validated.claimType === "damaged" || validated.claimType === "wrong_item";
     },
-    buildOwnerEmail({ reference, order, validated, prepared, buyerEmail, createdAt }) {
+    buildOwnerEmail({
+      reference,
+      order,
+      validated,
+      prepared,
+      buyerEmail,
+      recipientEmail,
+      isGiftRecipient,
+      createdAt
+    }) {
       return ownerClaimEmailBody({
         reference,
         order,
@@ -451,11 +519,27 @@ export async function handleOrderClaim(request, env, origin, ctx) {
         notes: validated.notes,
         photoCount: prepared.attachments.length,
         buyerEmail,
+        recipientEmail,
+        isGiftRecipient,
         createdAt
       });
     },
-    buildBuyerEmail({ reference, orderRef, validated }) {
-      return buyerClaimConfirmationEmail(reference, orderRef, validated.claimType);
+    buildBuyerEmail({ reference, orderRef, validated, isGiftRecipient }) {
+      return buyerClaimConfirmationEmail(
+        reference,
+        orderRef,
+        validated.claimType,
+        Boolean(isGiftRecipient)
+      );
+    },
+    sanitizeResponseRecord(record, { isGiftRecipient }) {
+      if (!isGiftRecipient || !record) return record;
+      const { sessionId: _omitSessionId, ...rest } = record;
+      void _omitSessionId;
+      return {
+        ...rest,
+        items: stripClaimItemPrices(record.items)
+      };
     }
   });
 }

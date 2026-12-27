@@ -999,9 +999,9 @@ async function testRequestLink() {
   eq(routes.ORDERS_LINK_DAILY_LIMIT, { limit: 10, period: 86400 }, "10 links per address per day");
   assert(
     [...env.RATE_LIMIT_COUNTER._instances.keys()].some((k) =>
-      k.startsWith("86400:10:orders-link:d:")
+      k.startsWith("86400:10:orders-auth:d:")
     ),
-    "the daily per-address counter was consulted for the requests above"
+    "the shared daily per-address counter was consulted for the requests above"
   );
 
   await withMocks(
@@ -1177,12 +1177,14 @@ async function testList() {
       "claimToken",
       "claimTokenExpiresAt",
       "claims",
+      "emailPreferences",
       "giftCardDeliveries",
       "loyalty",
       "orders",
+      "referral",
       "sessionToken"
     ],
-    "the body holds orders, loyalty, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1198,17 +1200,22 @@ async function testList() {
     "ALICE'S orders, newest first -- and none of Bob's"
   );
   const text = JSON.stringify(data);
+  const nonTokenText = JSON.stringify({ ...data, sessionToken: undefined, claimToken: undefined });
   assert(!text.includes("@"), "NO ADDRESS ANYWHERE IN THE ANSWER");
-  assert(!text.includes("Bob"), "and nothing of another customer's");
+  assert(!nonTokenText.includes("Bob"), "and nothing of another customer's");
   eq(
     Object.keys(data.orders[0]).sort(),
     [
+      "allowedChangeActions",
       "amountTotalCents",
+      "changeRequestEligible",
       "changeRequests",
       "claims",
       "currency",
       "delivery",
       "giftCardDeliveries",
+      "hidePrices",
+      "isGiftOrder",
       "items",
       "placedAt",
       "sessionId",
@@ -1216,7 +1223,7 @@ async function testList() {
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -1275,11 +1282,13 @@ async function testList() {
         "claimToken",
         "claimTokenExpiresAt",
         "claims",
+        "emailPreferences",
         "giftCardDeliveries",
         "loyalty",
-        "orders"
+        "orders",
+        "referral"
       ],
-      "Bearer replay returns orders, loyalty, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      "Bearer replay returns orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),
@@ -1655,6 +1664,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(data.claims.length, 1, "order-status returns existing claims for the order");
     eq(data.claims[0].id, "YL-RC-1111-2222", "returned claim id matches recorded claim");
     eq(data.changeRequests, [], "shipped order with no change requests returns empty array");
+    eq(data.allowedChangeActions, [], "shipped order has empty allowedChangeActions");
     eq(data.changeRequestEligible, false, "shipped order is not eligible for change request");
     eq(data.items[0].productId, "sleep-salve", "first item enriched with productId");
     eq(data.items[0].variant, "2 oz tin", "first item enriched with variant");
@@ -1674,6 +1684,11 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procRes.status, 200, "order-status returns 200 for processing order");
     const procData = await procRes.json();
     eq(procData.status, "complete", "Stripe checkout session status remains complete");
+    eq(
+      procData.allowedChangeActions,
+      ["cancel_order", "edit_address"],
+      "processing ship order without tracking returns both change actions"
+    );
     eq(
       procData.changeRequestEligible,
       true,
@@ -1725,6 +1740,16 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procReloadRes.status, 200, "order-status reload returns 200");
     const procReloadData = await procReloadRes.json();
     eq(
+      procReloadData.allowedChangeActions,
+      [],
+      "order with active changeRequest returns empty allowedChangeActions"
+    );
+    eq(
+      procReloadData.changeRequestEligible,
+      false,
+      "order with active changeRequest returns changeRequestEligible: false"
+    );
+    eq(
       procReloadData.changeRequests.length,
       1,
       "reloaded order-status includes active changeRequest"
@@ -1753,11 +1778,146 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     );
     eq(trackedRes.status, 200, "order-status returns 200 for tracked processing order");
     const trackedData = await trackedRes.json();
+    eq(trackedData.allowedChangeActions, [], "tracked order has empty allowedChangeActions");
     eq(
       trackedData.changeRequestEligible,
       false,
       "order with D1 trackingUrl is not eligible for change request"
     );
+
+    // 1d. Pickup, unsent digital, and sent-gift-card digital capability checks
+    {
+      const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+      const pickupSid = "cs_test_status_pickup1";
+      const unsentDigSid = "cs_test_status_digunsent1";
+      const sentDigSid = "cs_test_status_digsent1";
+      for (const [sid, delivery] of [
+        [pickupSid, "pickup"],
+        [unsentDigSid, "digital"],
+        [sentDigSid, "digital"]
+      ]) {
+        await recordOrderRow(env.STATE_DB, {
+          sessionId: sid,
+          email,
+          paymentIntent: `pi_${sid}`,
+          created: Date.now() - 3600_000,
+          amountTotal: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery,
+          items: [
+            { name: "Digital Gift Card ($25.00)", quantity: 1, unitCents: 2500, kind: "gift-card" }
+          ]
+        });
+      }
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: unsentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "future@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "done@example.com",
+        status: "sent",
+        sentAt: Date.now() - 1000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-2",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "later@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+
+      const prevFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        const makeRes = (payload) => ({
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => payload,
+          text: async () => JSON.stringify(payload)
+        });
+        if (u.includes(`/checkout/sessions/${pickupSid}`)) {
+          return makeRes({
+            ...makeStripeSession(pickupSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: { pickup_market: "Landrum Farmers Market" }
+          });
+        }
+        if (u.includes(`/checkout/sessions/${unsentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(unsentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        if (u.includes(`/checkout/sessions/${sentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(sentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        return prevFetch(url, opts);
+      };
+      try {
+        const pickupRes = await worker.fetch(
+          post("/api/order-status", { sessionId: pickupSid, email }),
+          env,
+          {}
+        );
+        const pickupData = await pickupRes.json();
+        eq(
+          pickupData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status pickup order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(pickupData.changeRequestEligible, true, "order-status pickup order is eligible");
+
+        const unsentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: unsentDigSid, email }),
+          env,
+          {}
+        );
+        const unsentData = await unsentRes.json();
+        eq(
+          unsentData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status unsent digital order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(unsentData.changeRequestEligible, true, "order-status unsent digital order is eligible");
+
+        const sentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: sentDigSid, email }),
+          env,
+          {}
+        );
+        const sentData = await sentRes.json();
+        eq(
+          sentData.allowedChangeActions,
+          [],
+          "order-status digital order with sent gift card returns allowedChangeActions: []"
+        );
+        eq(
+          sentData.changeRequestEligible,
+          false,
+          "order-status digital order with sent gift card returns changeRequestEligible: false"
+        );
+      } finally {
+        global.fetch = prevFetch;
+      }
+    }
 
     // 2. End-to-end acceptance by POST /api/orders/claims
     const fd = new FormData();
@@ -2507,6 +2667,1057 @@ async function testRound3OrderAndHttpGuards() {
   }
 }
 
+async function testKitChoiceMetadataAndReorderability() {
+  console.log(
+    "\n5d. Kit choice metadata (yl_bundle_variants, yl_box_product_ids) & reorderability"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow, listOrders, normalizeLineItems } =
+    await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const kitCatalog = {
+    products: [
+      { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 18, inStock: true },
+      { id: "miracle-balm", name: "Miracle Balm", category: "salves", price: 16, inStock: true },
+      {
+        id: "shimmer-oil",
+        name: "Shimmer Body Oil",
+        category: "body-care",
+        price: 22,
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [{ label: "Lavender" }, { label: "Peach", priceDelta: 2 }]
+        }
+      },
+      {
+        id: "unisex-tshirt",
+        name: "Y'all Means All Tee",
+        category: "apparel",
+        price: 28,
+        inStock: true,
+        variants: { name: "Size", options: [{ label: "M" }, { label: "L" }] }
+      }
+    ],
+    bundles: [
+      {
+        id: "pride-set",
+        name: "Y'all Means All Pride Set",
+        price: 45,
+        inStock: true,
+        productIds: ["unisex-tshirt", "shimmer-oil"]
+      }
+    ],
+    sales: [],
+    shop: {
+      freeShippingThreshold: 40,
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 10,
+        eligibleCategories: ["salves", "body-care"]
+      }
+    }
+  };
+
+  const env = await makeEnv();
+  const origFetch = global.fetch;
+  const sessionBodies = [];
+  let webhookLines = [];
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    const body = (opts && opts.body) || "";
+    const jsonRes = (data, status = 200) => ({
+      ok: status < 400,
+      status,
+      clone: () => ({ body: null }),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes("products.json")) return jsonRes(kitCatalog);
+    if (u.includes("content.json")) return jsonRes({ site: { loyaltyPointsPerDollar: 2 } });
+    if (u.includes("events.json")) return jsonRes({ events: [] });
+    if (/checkout\/sessions\/[^/]+\/line_items/.test(u)) {
+      return jsonRes({ data: webhookLines, has_more: false });
+    }
+    if (u.includes("api.stripe.com/v1/checkout/sessions")) {
+      sessionBodies.push(new URLSearchParams(body));
+      return jsonRes({ id: "cs_test_kit_meta", url: "https://checkout.stripe.com/pay/kit" });
+    }
+    if (u.includes("api.stripe.com")) return jsonRes({});
+    if (u.includes("api.resend.com")) return jsonRes({ id: "email_kit" });
+    return jsonRes({}, 404);
+  };
+
+  try {
+    const checkoutRes = await worker.fetch(
+      post("/api/checkout", {
+        items: [
+          {
+            id: "bundle-pride-set",
+            qty: 1,
+            bundleVariants: { "unisex-tshirt": "M", "shimmer-oil": "Peach" }
+          },
+          {
+            id: "custom-box",
+            qty: 1,
+            boxProductIds: ["sleep-salve", "miracle-balm", "shimmer-oil"],
+            bundleVariants: { "shimmer-oil": "Lavender" }
+          }
+        ]
+      }),
+      env,
+      noCtx
+    );
+    eq(checkoutRes.status, 200, "checkout with variant gift set + custom box succeeds");
+    const params = sessionBodies[0];
+    assert(Boolean(params), "Stripe Checkout session params recorded");
+    eq(
+      params.get("line_items[0][price_data][product_data][metadata][yl_kind]"),
+      "gift-set",
+      "variant bundle is tagged yl_kind=gift-set"
+    );
+    eq(
+      params.get("line_items[0][price_data][product_data][metadata][yl_product_id]"),
+      "pride-set",
+      "variant bundle stamps bare catalog id in yl_product_id"
+    );
+    const rawSetMeta = params.get(
+      "line_items[0][price_data][product_data][metadata][yl_bundle_variants]"
+    );
+    eq(
+      JSON.parse(rawSetMeta || "{}"),
+      { "shimmer-oil": "Peach", "unisex-tshirt": "M" },
+      "gift set writes canonical yl_bundle_variants JSON to Stripe line metadata"
+    );
+    assert(rawSetMeta && rawSetMeta.length <= 500, "yl_bundle_variants stays within 500 chars");
+
+    eq(
+      params.get("line_items[1][price_data][product_data][metadata][yl_kind]"),
+      "custom-box",
+      "custom box is tagged yl_kind=custom-box"
+    );
+    const rawBoxIds = params.get(
+      "line_items[1][price_data][product_data][metadata][yl_box_product_ids]"
+    );
+    const rawBoxVariants = params.get(
+      "line_items[1][price_data][product_data][metadata][yl_bundle_variants]"
+    );
+    eq(
+      JSON.parse(rawBoxIds || "[]"),
+      ["sleep-salve", "miracle-balm", "shimmer-oil"],
+      "custom box writes yl_box_product_ids JSON to Stripe line metadata"
+    );
+    eq(
+      JSON.parse(rawBoxVariants || "{}"),
+      { "shimmer-oil": "Lavender" },
+      "custom box writes yl_bundle_variants JSON to Stripe line metadata"
+    );
+
+    // Round-trip through webhook -> D1 -> listOrders
+    webhookLines = [
+      stripeLine("pride-set", "Y'all Means All Pride Set", 4700, 1, {
+        yl_kind: "gift-set",
+        yl_bundle_variants: rawSetMeta
+      }),
+      stripeLine("custom-box", "Build-Your-Own Box (3 items)", 5040, 1, {
+        yl_kind: "custom-box",
+        yl_box_product_ids: rawBoxIds,
+        yl_bundle_variants: rawBoxVariants
+      })
+    ];
+    const whRes = await worker.fetch(
+      webhookRequest(completedEvent("evt_kit_rt", "cs_test_kit_rt", "kits@example.com")),
+      env,
+      noCtx
+    );
+    eq(whRes.status, 200, "webhook persists gift-set and custom-box metadata");
+
+    const emailHash = await hashEmail("kits@example.com");
+    const listed = await listOrders(env.STATE_DB, emailHash);
+    eq(listed.length, 1, "one kit order persisted in D1");
+    eq(listed[0].items[0].kind, "gift-set", "persisted gift-set kind");
+    eq(
+      listed[0].items[0].bundleVariants,
+      { "shimmer-oil": "Peach", "unisex-tshirt": "M" },
+      "listOrders returns saved bundleVariants for gift-set"
+    );
+    eq(listed[0].items[0].reorderable, true, "gift-set with saved bundleVariants is reorderable");
+    eq(listed[0].items[1].kind, "custom-box", "persisted custom-box kind");
+    eq(
+      listed[0].items[1].boxProductIds,
+      ["sleep-salve", "miracle-balm", "shimmer-oil"],
+      "listOrders returns saved boxProductIds for custom-box"
+    );
+    eq(
+      listed[0].items[1].bundleVariants,
+      { "shimmer-oil": "Lavender" },
+      "listOrders returns saved bundleVariants for custom-box"
+    );
+    eq(listed[0].items[1].reorderable, true, "custom-box with saved boxProductIds is reorderable");
+
+    // Legacy D1 rows lacking bundleVariants / boxProductIds stay non-reorderable
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: "cs_test_legacy_kits",
+      email: "legacy-kits@example.com",
+      created: 1_750_000_000_000,
+      amountTotal: 9500,
+      items: [
+        {
+          name: "Legacy Pride Set",
+          quantity: 1,
+          unitCents: 4500,
+          productId: "pride-set",
+          kind: "gift-set"
+        },
+        {
+          name: "Legacy Box",
+          quantity: 1,
+          unitCents: 5000,
+          productId: "custom-box",
+          kind: "custom-box"
+        }
+      ]
+    });
+    const legacyListed = await listOrders(env.STATE_DB, await hashEmail("legacy-kits@example.com"));
+    eq(
+      legacyListed[0].items[0].reorderable,
+      false,
+      "legacy gift-set without bundleVariants remains reorderable: false"
+    );
+    eq(
+      legacyListed[0].items[1].reorderable,
+      false,
+      "legacy custom-box without boxProductIds remains reorderable: false"
+    );
+
+    // Malformed / prototype-polluting metadata is sanitized safely
+    const sanitized = normalizeLineItems([
+      stripeLine("pride-set", "Bad Meta Set", 4500, 1, {
+        yl_kind: "gift-set",
+        yl_bundle_variants: "{not-json",
+        yl_box_product_ids: "not-an-array"
+      })
+    ]);
+    eq(sanitized[0].bundleVariants, undefined, "invalid yl_bundle_variants JSON is dropped");
+    eq(sanitized[0].boxProductIds, undefined, "invalid yl_box_product_ids JSON is dropped");
+  } finally {
+    global.fetch = origFetch;
+  }
+}
+
+async function testInlineOrderCodeFlow() {
+  console.log("\n3b. POST /api/orders/request-code and POST /api/orders/verify-code");
+  const { default: worker } = await import("../workers/checkout.js");
+  const routes = await import("../workers/routes/orders.js");
+  const { verifyToken } = await import("../workers/state/magic-link.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail, recordOrder, suppressEmail } = await import("../workers/state/retention.js");
+  const env = await makeEnv();
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_code_known",
+    email: "coder@example.com",
+    created: 1_750_000_000_000,
+    amountTotal: 4200,
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 2000, productId: "sleep-salve" }]
+  });
+  await recordOrder(env.STATE_DB, { orderId: "cs_code_known", email: "coder@example.com" }, 1);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_code_bounced",
+    email: "bounced-code@example.com",
+    created: 1_750_000_000_000,
+    amountTotal: 2000,
+    items: []
+  });
+  await suppressEmail(env.STATE_DB, "bounced-code@example.com", "bounce");
+
+  // Malformed email -> 400
+  const badReq = await worker.fetch(
+    post("/api/orders/request-code", { email: "not-an-email" }),
+    env,
+    collectingCtx()
+  );
+  eq(badReq.status, 400, "request-code: malformed email returns 400");
+
+  // Known email -> neutral 200 + 6-digit code emailed
+  const bodies = {};
+  let issuedCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "  CODER@Example.com " }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: known address gets 200");
+    eq(res.headers.get("Cache-Control"), "no-store", "request-code: never cached");
+    bodies.known = await res.json();
+    eq(bodies.known.ok, true, "request-code: ok is true");
+    eq(calls.resend.length, 1, "request-code: sends 1 email for known address");
+    const msg = calls.resend[0].message;
+    eq(msg.to, "coder@example.com", "request-code: normalized recipient");
+    const m = /\b(\d{6})\b/.exec(msg.text);
+    assert(m !== null, "request-code: plain-text email contains a 6-digit code");
+    issuedCode = m[1];
+    assert(
+      msg.html.includes(issuedCode),
+      "request-code: HTML email contains the same 6-digit code"
+    );
+    assert(!/unsubscribe/i.test(msg.html), "request-code: transactional email has no unsubscribe");
+  });
+
+  // Unknown email -> identical neutral 200, 0 emails
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "nobody-here@example.com" }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: unknown address gets 200");
+    bodies.unknown = await res.json();
+    eq(calls.resend.length, 0, "request-code: sends 0 emails for unknown address");
+  });
+  eq(bodies.unknown, bodies.known, "request-code: unknown and known responses are identical");
+
+  // Bounced email -> identical neutral 200, 0 emails
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "bounced-code@example.com" }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: bounced address gets 200");
+    eq(await res.json(), bodies.known, "request-code: bounced response matches known response");
+    eq(calls.resend.length, 0, "request-code: sends 0 emails for bounced address");
+  });
+
+  // Verify-code: malformed inputs -> 400
+  const badVerify = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: "abc" }),
+    env,
+    collectingCtx()
+  );
+  eq(badVerify.status, 400, "verify-code: non-6-digit code returns 400");
+
+  // Verify-code: valid code (with spaces) -> 200 + 30-min orders-session Bearer token
+  const spacedCode = `${issuedCode.slice(0, 3)} ${issuedCode.slice(3)}`;
+  const okVerify = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: spacedCode }),
+    env,
+    collectingCtx()
+  );
+  eq(okVerify.status, 200, "verify-code: valid 6-digit code returns 200");
+  eq(okVerify.headers.get("Cache-Control"), "no-store", "verify-code: never cached");
+  const verifyBody = await okVerify.json();
+  eq(verifyBody.ok, true, "verify-code: ok is true");
+  assert(typeof verifyBody.expiresAt === "number", "verify-code: returns numeric expiresAt");
+  assert(
+    typeof verifyBody.sessionToken === "string" && verifyBody.sessionToken.length > 20,
+    "verify-code: returns signed sessionToken"
+  );
+  const sessCheck = await verifyToken(SIGNING_SECRET, verifyBody.sessionToken, {
+    purpose: routes.ORDERS_SESSION_PURPOSE
+  });
+  eq(sessCheck.valid, true, "verify-code: token verifies for orders-session purpose");
+  const ttlLeft = sessCheck.expiresAt - Math.floor(Date.now() / 1000);
+  assert(ttlLeft <= 1800 && ttlLeft > 1700, "verify-code: token expires in ~30 minutes");
+
+  // Returned sessionToken immediately unlocks POST /api/loyalty-balance
+  const balRes = await worker.fetch(
+    post("/api/loyalty-balance", {}, { Authorization: `Bearer ${verifyBody.sessionToken}` }),
+    env,
+    collectingCtx()
+  );
+  eq(balRes.status, 200, "verify-code: returned sessionToken unlocks /api/loyalty-balance");
+  const balJson = await balRes.json();
+  assert(
+    typeof balJson.balance === "number",
+    "verify-code: loyalty-balance returns numeric balance"
+  );
+
+  // Replay of already-used code -> 403 (challenge burned atomically)
+  const replay = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: issuedCode }),
+    env,
+    collectingCtx()
+  );
+  eq(replay.status, 403, "verify-code: replaying a burned code returns 403");
+
+  // 5-attempt lockout: issue a fresh code, send 5 wrong codes -> ALL return identical neutral 403 & 5th deletes challenge (zero existence oracle)
+  let secondCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: "coder@example.com" },
+        { "CF-Connecting-IP": "198.51.100.21" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    secondCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const wrongCode = secondCode === "000000" ? "111111" : "000000";
+  const attemptStatuses = [];
+  const attemptBodies = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await worker.fetch(
+      post(
+        "/api/orders/verify-code",
+        { email: "coder@example.com", code: wrongCode },
+        { "CF-Connecting-IP": "198.51.100.21" }
+      ),
+      env,
+      collectingCtx()
+    );
+    attemptStatuses.push(r.status);
+    attemptBodies.push(await r.json());
+  }
+  eq(
+    attemptStatuses,
+    [403, 403, 403, 403, 403],
+    "verify-code: 5 wrong attempts return identical neutral 403 (zero existence oracle)"
+  );
+  // Unknown account gets the exact same 403 + body on 5th bad guess
+  const unknownBadRes = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "unknown-oracle-check@example.com", code: "123456" },
+      { "CF-Connecting-IP": "198.51.100.24" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(unknownBadRes.status, 403, "verify-code: unknown address gets 403");
+  eq(
+    await unknownBadRes.json(),
+    attemptBodies[4],
+    "verify-code: 5th failed attempt matches unknown-account response identically"
+  );
+  const afterLock = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "coder@example.com", code: secondCode },
+      { "CF-Connecting-IP": "198.51.100.21" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(afterLock.status, 403, "verify-code: challenge is deleted after 5th failed attempt");
+
+  // Per-emailHash verify-code rate limit (10 per 10m across distinct IPs)
+  const rlVerifyStatuses = [];
+  for (let i = 0; i < 11; i++) {
+    const r = await worker.fetch(
+      post(
+        "/api/orders/verify-code",
+        { email: "verify-rl-target@example.com", code: "123456" },
+        { "CF-Connecting-IP": `198.51.100.${40 + i}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    rlVerifyStatuses.push(r.status);
+  }
+  eq(
+    rlVerifyStatuses[10],
+    429,
+    "verify-code: per-emailHash rate limit returns 429 on 11th attempt across distinct IPs"
+  );
+
+  // Loyalty-only account (no orders / order_signals row) can request-code, verify, and unlock /api/loyalty-balance
+  const loyaltyOnlyEmail = "loyalty-only@example.com";
+  await env.STATE_DB.prepare(
+    `INSERT INTO loyalty_ledger (email, points, order_id, reason, created_at)
+     VALUES (?, 120, 'admin_grant_1', 'birthday', ?)`
+  )
+    .bind(loyaltyOnlyEmail, Date.now())
+    .run();
+  let loyaltyCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const r = await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: loyaltyOnlyEmail },
+        { "CF-Connecting-IP": "198.51.100.70" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(r.status, 200, "request-code: loyalty-only address returns 200");
+    eq(calls.resend.length, 1, "request-code: loyalty-only address receives 6-digit code");
+    loyaltyCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const loyaltyVerify = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: loyaltyOnlyEmail, code: loyaltyCode },
+      { "CF-Connecting-IP": "198.51.100.70" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(loyaltyVerify.status, 200, "verify-code: loyalty-only account gets 200 sessionToken");
+  const loyaltySess = (await loyaltyVerify.json()).sessionToken;
+  const loyaltyBalRes = await worker.fetch(
+    post("/api/loyalty-balance", {}, { Authorization: `Bearer ${loyaltySess}` }),
+    env,
+    collectingCtx()
+  );
+  eq(loyaltyBalRes.status, 200, "loyalty-only sessionToken unlocks /api/loyalty-balance");
+  eq((await loyaltyBalRes.json()).balance, 120, "loyalty-only balance matches 120 points");
+
+  // sweepExpiredOrderAuthCodes cleans expired challenges and preserves active ones
+  const { sweepExpiredOrderAuthCodes } = await import("../workers/state/orders.js");
+  const nowSec = Math.floor(Date.now() / 1000);
+  await env.STATE_DB.prepare(
+    "INSERT OR REPLACE INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) VALUES (?, 'dead', 0, ?, ?)"
+  )
+    .bind("expired_hash_1", nowSec - 10, nowSec - 610)
+    .run();
+  await env.STATE_DB.prepare(
+    "INSERT OR REPLACE INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) VALUES (?, 'live', 0, ?, ?)"
+  )
+    .bind("live_hash_1", nowSec + 300, nowSec)
+    .run();
+  const swept = await sweepExpiredOrderAuthCodes(env.STATE_DB, nowSec * 1000);
+  assert(swept >= 1, "sweepExpiredOrderAuthCodes removes expired challenge rows");
+  const stillLive = await env.STATE_DB.prepare(
+    "SELECT email_hash FROM order_auth_codes WHERE email_hash = 'live_hash_1'"
+  ).first();
+  assert(Boolean(stillLive), "sweepExpiredOrderAuthCodes preserves unexpired challenge rows");
+
+  // Expired code -> 403
+  let thirdCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: "coder@example.com" },
+        { "CF-Connecting-IP": "198.51.100.22" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    thirdCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const coderHash = await hashEmail("coder@example.com");
+  await env.STATE_DB.prepare("UPDATE order_auth_codes SET expires_at = ? WHERE email_hash = ?")
+    .bind(Math.floor(Date.now() / 1000) - 60, coderHash)
+    .run();
+  const expiredRes = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "coder@example.com", code: thirdCode },
+      { "CF-Connecting-IP": "198.51.100.22" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(expiredRes.status, 403, "verify-code: expired code returns 403");
+
+  // IP rate limit on request-code (3 per 10-min window, 4th -> 429)
+  await withMocks(async () => {
+    const statuses = [];
+    for (let i = 0; i < 4; i++) {
+      const ctx = collectingCtx();
+      const r = await worker.fetch(
+        post(
+          "/api/orders/request-code",
+          { email: `rl${i}@example.com` },
+          { "CF-Connecting-IP": "198.51.100.99" }
+        ),
+        env,
+        ctx
+      );
+      await ctx.settle();
+      statuses.push(r.status);
+    }
+    eq(statuses, [200, 200, 200, 429], "request-code: 3 per client per window, 4th is 429");
+  });
+
+  // Shared daily per-address counter is consulted
+  assert(
+    [...env.RATE_LIMIT_COUNTER._instances.keys()].some((k) =>
+      k.startsWith("86400:10:orders-auth:d:")
+    ),
+    "request-code: shared daily per-address counter was consulted"
+  );
+}
+
+/* ==========================================================================
+   5e. Inline email preferences in GET /api/orders & POST /api/orders/email-preferences
+   ========================================================================== */
+
+async function testOrdersEmailPreferences() {
+  console.log(
+    "\n5e. Orders portal email preferences (GET /api/orders & POST /api/orders/email-preferences)"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { hashEmail, isSuppressed, recordOrder, suppressEmail, suppressionReason } =
+    await import("../workers/state/retention.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const {
+    ORDERS_EMAIL_PREFS_RATE_LIMIT,
+    ORDERS_SESSION_PURPOSE,
+    ORDERS_TOKEN_PURPOSE,
+    sendOrderLink
+  } = await import("../workers/routes/orders.js");
+  const { ORDER_CLAIM_TOKEN_PURPOSE } = await import("../workers/routes/claims.js");
+
+  const env = await makeEnv();
+  const buyerEmail = "prefs-buyer@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_1",
+    email: buyerEmail,
+    paymentIntent: "pi_prefs_1",
+    created: 1757400000000,
+    amountTotal: 3200,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(env.STATE_DB, { orderId: "cs_prefs_1", email: buyerEmail }, 1757400000000);
+
+  // 1) GET /api/orders returns emailPreferences even when loyalty & promo codes are disabled
+  const magic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+  let sessionToken = "";
+  await withMocks(
+    async () => {
+      const res = await worker.fetch(
+        get(`/api/orders?token=${encodeURIComponent(magic.token)}`),
+        env,
+        collectingCtx()
+      );
+      eq(res.status, 200, "GET /api/orders succeeds with loyalty & promo disabled");
+      eq(
+        res.headers.get("Cache-Control"),
+        "no-store",
+        "GET /api/orders sends Cache-Control: no-store"
+      );
+      const body = await res.json();
+      eq(body.loyalty, null, "loyalty omitted when enableLoyaltyPoints is false");
+      eq(body.referral, undefined, "referral omitted when enablePromoCodes is false");
+      eq(
+        body.emailPreferences,
+        {
+          bounced: false,
+          manualSuppressed: false,
+          topics: { lifecycle: true, restock: true, market: true, birthday: true }
+        },
+        "GET /api/orders returns all four default email topics even with loyalty & promo off"
+      );
+      sessionToken = body.sessionToken;
+      assert(typeof sessionToken === "string" && sessionToken.length > 10, "sessionToken minted");
+    },
+    { content: { site: { enableLoyaltyPoints: false, enablePromoCodes: false } } }
+  );
+
+  // 2) Auth guards: missing, expired, tampered, wrong-purpose tokens -> 403 + no-store
+  const expiredSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 60,
+    now: Date.now() - 120 * 1000
+  });
+  const wrongPurposeMagic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+  const wrongPurposeClaim = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+
+  await withMocks(async () => {
+    const authCases = [
+      ["missing bearer token", {}],
+      ["tampered bearer token", { Authorization: "Bearer v1.not-a-valid-token.sig" }],
+      ["expired bearer token", { Authorization: `Bearer ${expiredSession.token}` }],
+      ["wrong-purpose magic link token", { Authorization: `Bearer ${wrongPurposeMagic.token}` }],
+      ["wrong-purpose claim token", { Authorization: `Bearer ${wrongPurposeClaim.token}` }]
+    ];
+    for (const [label, headers] of authCases) {
+      const r = await worker.fetch(
+        post(
+          "/api/orders/email-preferences",
+          { topics: { lifecycle: true, restock: true, market: false, birthday: true } },
+          headers
+        ),
+        env,
+        collectingCtx()
+      );
+      eq(r.status, 403, `POST /api/orders/email-preferences rejects ${label} with 403`);
+      eq(
+        r.headers.get("Cache-Control"),
+        "no-store",
+        `POST /api/orders/email-preferences 403 (${label}) sends Cache-Control: no-store`
+      );
+    }
+  });
+
+  // 3) Unsubscribe from all emails turns all 4 topics off & suppresses marketing while keeping order links working
+  await withMocks(async (calls) => {
+    const unsubRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { unsubscribeAll: true },
+        { Authorization: `Bearer ${sessionToken}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(unsubRes.status, 200, "POST /api/orders/email-preferences unsubscribeAll returns 200");
+    eq(
+      unsubRes.headers.get("Cache-Control"),
+      "no-store",
+      "POST /api/orders/email-preferences sends Cache-Control: no-store"
+    );
+    const unsubBody = await unsubRes.json();
+    eq(unsubBody.ok, true, "unsubscribeAll ok is true");
+    eq(
+      unsubBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "unsubscribeAll turns all four topics off"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, buyerEmail),
+      "unsubscribe",
+      "unsubscribeAll writes unsubscribe row to email_suppression"
+    );
+
+    const linkResult = await sendOrderLink(env, buyerEmail, buyerHash);
+    eq(linkResult.sent, true, "transactional order link still sends for unsubscribed buyer");
+    assert(calls.resend.length === 1, "Resend called for transactional order link");
+
+    // 4) Globally unsubscribed buyer re-enables restock + birthday -> clears email_suppression & persists all 4 rows
+    const reoptRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        {
+          topics: { lifecycle: false, restock: true, market: false, birthday: true }
+        },
+        { Authorization: `Bearer ${sessionToken}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(reoptRes.status, 200, "re-opt-in returns 200");
+    const reoptBody = await reoptRes.json();
+    eq(
+      reoptBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: true, market: false, birthday: true }
+      },
+      "re-opt-in returns updated topic booleans"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, buyerEmail),
+      null,
+      "re-enabling >=1 topic removes unsubscribe row from email_suppression"
+    );
+    const topicRows = await env.STATE_DB.prepare(
+      "SELECT topic, subscribed FROM email_topic_preferences WHERE email = ? ORDER BY topic"
+    )
+      .bind(buyerEmail)
+      .all();
+    eq(topicRows.results.length, 4, "all four topic rows persisted in email_topic_preferences");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "restock"), false, "restock is active");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "birthday"), false, "birthday is active");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "lifecycle"), true, "lifecycle stays off");
+    eq(await isSuppressed(env.STATE_DB, buyerEmail, "market"), true, "market stays off");
+
+    // Reloading GET /api/orders with sessionToken reflects updated topic states
+    const reloadRes = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${sessionToken}` }),
+      env,
+      collectingCtx()
+    );
+    eq(reloadRes.status, 200, "GET /api/orders with sessionToken succeeds");
+    const reloadBody = await reloadRes.json();
+    eq(
+      reloadBody.emailPreferences.topics,
+      { lifecycle: false, restock: true, market: false, birthday: true },
+      "reloaded GET /api/orders reflects updated topic states"
+    );
+  });
+
+  // 5) Hard-bounced and manually suppressed addresses remain protected & read-only
+  const bouncedEmail = "bounced-portal@example.com";
+  const bouncedHash = await hashEmail(bouncedEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_bounce",
+    email: bouncedEmail,
+    paymentIntent: "pi_prefs_bounce",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    env.STATE_DB,
+    { orderId: "cs_prefs_bounce", email: bouncedEmail },
+    1757400000000
+  );
+  await suppressEmail(env.STATE_DB, bouncedEmail, "bounce");
+  const bouncedSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, bouncedHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+
+  const manualEmail = "manual-portal@example.com";
+  const manualHash = await hashEmail(manualEmail);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_prefs_manual",
+    email: manualEmail,
+    paymentIntent: "pi_prefs_manual",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    env.STATE_DB,
+    { orderId: "cs_prefs_manual", email: manualEmail },
+    1757400000000
+  );
+  await suppressEmail(env.STATE_DB, manualEmail, "manual");
+  const manualSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, manualHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+
+  await withMocks(async () => {
+    const bounceGet = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${bouncedSession.token}` }),
+      env,
+      collectingCtx()
+    );
+    const bounceGetBody = await bounceGet.json();
+    eq(
+      bounceGetBody.emailPreferences,
+      {
+        bounced: true,
+        manualSuppressed: false,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "GET /api/orders reports bounced: true for hard-bounced buyer"
+    );
+
+    const bouncePost = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${bouncedSession.token}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    const bouncePostBody = await bouncePost.json();
+    eq(bouncePost.status, 200, "hard-bounced POST returns 200 with ok: false");
+    eq(bouncePostBody.ok, false, "hard-bounced POST does not update");
+    eq(bouncePostBody.emailPreferences.bounced, true, "hard-bounced POST reports bounced: true");
+    eq(
+      await suppressionReason(env.STATE_DB, bouncedEmail),
+      "bounce",
+      "hard-bounce row preserved in email_suppression"
+    );
+
+    const manualGet = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${manualSession.token}` }),
+      env,
+      collectingCtx()
+    );
+    const manualGetBody = await manualGet.json();
+    eq(
+      manualGetBody.emailPreferences,
+      {
+        bounced: false,
+        manualSuppressed: true,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      },
+      "GET /api/orders reports manualSuppressed: true for manually suppressed buyer"
+    );
+
+    const manualPost = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${manualSession.token}` }
+      ),
+      env,
+      collectingCtx()
+    );
+    const manualPostBody = await manualPost.json();
+    eq(manualPostBody.ok, false, "manual suppression POST does not update");
+    eq(
+      manualPostBody.emailPreferences.manualSuppressed,
+      true,
+      "manual suppression POST reports manualSuppressed: true"
+    );
+    eq(
+      await suppressionReason(env.STATE_DB, manualEmail),
+      "manual",
+      "manual suppression row preserved in email_suppression"
+    );
+  });
+
+  // 6) Rate limit enforcement (per-IP & per-address -> 429 + no-store)
+  const rlEnv = await makeEnv();
+  const rlEmail = "rl-prefs@example.com";
+  const rlHash = await hashEmail(rlEmail);
+  await recordOrderRow(rlEnv.STATE_DB, {
+    sessionId: "cs_prefs_rl",
+    email: rlEmail,
+    paymentIntent: "pi_prefs_rl",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(rlEnv.STATE_DB, { orderId: "cs_prefs_rl", email: rlEmail }, 1757400000000);
+  const rlSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, rlHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+  await withMocks(async () => {
+    let lastRes = null;
+    for (let i = 0; i <= ORDERS_EMAIL_PREFS_RATE_LIMIT.limit; i++) {
+      lastRes = await worker.fetch(
+        post(
+          "/api/orders/email-preferences",
+          { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+          { Authorization: `Bearer ${rlSession.token}`, "CF-Connecting-IP": "198.51.100.210" }
+        ),
+        rlEnv,
+        collectingCtx()
+      );
+    }
+    eq(lastRes.status, 429, "POST /api/orders/email-preferences enforces rate limit with 429");
+    eq(
+      lastRes.headers.get("Cache-Control"),
+      "no-store",
+      "POST /api/orders/email-preferences 429 sends Cache-Control: no-store"
+    );
+    // Changing IP still hits per-address rate limit
+    const addrLimited = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${rlSession.token}`, "CF-Connecting-IP": "198.51.100.211" }
+      ),
+      rlEnv,
+      collectingCtx()
+    );
+    eq(
+      addrLimited.status,
+      429,
+      "POST /api/orders/email-preferences enforces per-address rate limit"
+    );
+  });
+
+  // 7) Strict topics validation (rejects empty/partial/unknown/non-boolean) & allowlist suppression guard
+  const valEnv = await makeEnv();
+  const valEmail = "strict-prefs@example.com";
+  const valHash = await hashEmail(valEmail);
+  await recordOrderRow(valEnv.STATE_DB, {
+    sessionId: "cs_prefs_strict",
+    email: valEmail,
+    paymentIntent: "pi_prefs_strict",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    valEnv.STATE_DB,
+    { orderId: "cs_prefs_strict", email: valEmail },
+    1757400000000
+  );
+  const valSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, valHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+  await withMocks(async () => {
+    const badPayloads = [
+      { topics: {} },
+      { topics: { lifecycle: true } },
+      { topics: { lifecycle: true, restock: true, market: true, birthday: true, extra: true } },
+      { topics: { lifecycle: "false", restock: false, market: false, birthday: false } },
+      { unsubscribeAll: "true" }
+    ];
+    for (const [idx, payload] of badPayloads.entries()) {
+      const r = await worker.fetch(
+        post("/api/orders/email-preferences", payload, {
+          Authorization: `Bearer ${valSession.token}`,
+          "CF-Connecting-IP": `198.51.100.${220 + idx}`
+        }),
+        valEnv,
+        collectingCtx()
+      );
+      eq(
+        r.status,
+        400,
+        `POST /api/orders/email-preferences rejects malformed payload #${idx + 1} with 400`
+      );
+    }
+    // Fail-closed suppression allowlist: non-'unsubscribe' reasons like 'complaint' cannot be self-cleared
+    await suppressEmail(valEnv.STATE_DB, valEmail, "complaint", 1757400000000);
+    const complaintRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${valSession.token}`, "CF-Connecting-IP": "198.51.100.230" }
+      ),
+      valEnv,
+      collectingCtx()
+    );
+    eq(complaintRes.status, 200, "complaint-suppressed account returns 200 ok:false");
+    const complaintJson = await complaintRes.json();
+    eq(complaintJson.ok, false, "complaint-suppressed account cannot self-re-enable");
+    eq(
+      await suppressionReason(valEnv.STATE_DB, valEmail),
+      "complaint",
+      "complaint suppression row remains intact"
+    );
+  });
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -2516,10 +3727,13 @@ async function testRound3OrderAndHttpGuards() {
   await testOrdersState();
   await testCheckoutAndWebhook();
   await testRequestLink();
+  await testInlineOrderCodeFlow();
   await testList();
   await testOrderStatusClaimTokenAndEnrichment();
   await testExpressPaymentIntentPostPurchase();
   await testRound3OrderAndHttpGuards();
+  await testKitChoiceMetadataAndReorderability();
+  await testOrdersEmailPreferences();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

@@ -9,10 +9,11 @@
     assign = Object.assign,
     err = (m) => new Error(m),
     str = (v) => String(v ?? ""),
+    strTrim = (v) => (typeof v == "string" ? v.trim() : ""),
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
     posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
-    cents = (n) => Math.round((+n || 0) * 100),
+    cents = (n) => (isFinite((n = +n)) ? Math.round(n * 100) : 0),
     resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n],
     resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0),
     once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true }),
@@ -105,10 +106,10 @@
       var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {},
         n = "Alt-Point";
       return {
-        name: s.loyaltyPointsName || n + "s",
-        singular: s.loyaltyPointsSingular || n,
+        name: strTrim(s.loyaltyPointsName) || n + "s",
+        singular: strTrim(s.loyaltyPointsSingular) || n,
         rate: posNum(s.loyaltyPointsPerDollar) || 1,
-        emoji: s.loyaltyBadgeEmoji || "★",
+        emoji: strTrim(s.loyaltyBadgeEmoji) || "★",
         enabled: s.enableLoyaltyPoints !== false
       };
     },
@@ -119,6 +120,33 @@
         : 0,
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
+
+    formatLoyaltyBadgeText(price, c = api.getLoyaltyConfig()) {
+      var pts = api.loyaltyPointsForPrice(price, 1, c);
+      var unit = pts === 1 && c.singular ? c.singular : c.name;
+      return {
+        points: pts,
+        unit: unit,
+        text: c.emoji + " Earn " + pts + " " + unit
+      };
+    },
+
+    promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
+
+    tr(key, vars, fb) {
+      if (fb === undefined) {
+        fb = vars;
+        vars = 0;
+      }
+      var t = resolveFn("YL_T");
+      if (!t) return fb;
+      try {
+        var out = t(key, vars || {});
+        return typeof out == "string" && out && out !== key ? out : fb;
+      } catch {
+        return fb;
+      }
+    },
 
     escapeHtml: (s) =>
       str(s).replace(
@@ -309,6 +337,67 @@
       } catch {
         /* ignore private-mode storage failures */
       }
+    },
+
+    getGiftWrapConfig(shop) {
+      var gw = shop?.giftWrap,
+        p,
+        c;
+      if (
+        !gw ||
+        typeof gw != "object" ||
+        isArr(gw) ||
+        gw.enabled !== true ||
+        (!isNum(gw.price) && typeof gw.price != "string") ||
+        (p = posNum(gw.price)) < 0.01 ||
+        p > 100 ||
+        !(c = cents(p))
+      )
+        return null;
+      return {
+        enabled: true,
+        label: str(gw.label || "").trim() || "Add gift wrapping",
+        description: str(gw.description || "").trim(),
+        price: c / 100,
+        priceCents: c
+      };
+    },
+
+    renderGiftOptionRow: (id, name, chk, title, desc, price) =>
+      `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`,
+
+    isValidGiftEmail(raw) {
+      var v = String(raw || "").trim();
+      return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
+    },
+
+    giftRecipientHtml(email, key, idx, lbl, err) {
+      var v = String(email || "").trim(),
+        e = api.escapeHtml,
+        c = "yl-cart-deliver",
+        id = "yl-r-" + idx;
+      return (
+        `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
+        `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
+        (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
+        "</div>"
+      );
+    },
+
+    hydrateDialog(dialog) {
+      if (!dialog || dialog._ylHydrated) return false;
+      var tpl = dialog.querySelector?.("template");
+      if (!tpl || !tpl.content) {
+        dialog._ylHydrated = true;
+        return false;
+      }
+      dialog.appendChild(tpl.content.cloneNode(true));
+      tpl.remove();
+      dialog._ylHydrated = true;
+      var tx = resolveGlobal("YL_TRANSLATOR"),
+        lang = tx?.getCurrentLanguage?.();
+      if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
+      return true;
     }
   };
 

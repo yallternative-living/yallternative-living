@@ -51,6 +51,8 @@ import { loadSiteSettings } from "../state/site-data.js";
 import { ensureSchema } from "../state/migrations.js";
 import { hasOrders } from "../state/orders.js";
 import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
+import { getRewardByPromoId } from "../state/loyalty.js";
+import { getReferralAttributionByRewardPromoId } from "../state/referrals.js";
 
 /** Lookups per client per minute. Fails open: a limiter that cannot count
  *  must not hide a working code. */
@@ -319,8 +321,9 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   // checkout would refuse is refused here with checkout's own sentence -- the
   // drawer already knows how to show those.
   let priced;
+  let catalog;
   try {
-    const catalog = await deps.loadCatalog(env, ctx);
+    catalog = await deps.loadCatalog(env, ctx);
     const availability =
       typeof deps.availabilityForCheckout === "function"
         ? await deps.availabilityForCheckout(env, catalog)
@@ -348,9 +351,44 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   if (found === null) return json(miss("unavailable"), 200, origin, env);
   if (!found) return json(miss("unknown"), 200, origin, env);
 
-  const verdict = evaluatePromotion(found, priced.subtotalCents);
+  // Include optional gift wrap fee when physical items are present, matching
+  // handleCheckout / handleExpressCheckout and Stripe's session discount basis.
+  let evalSubtotalCents = priced.subtotalCents;
+  const isGift = Boolean(
+    body.is_gift_order === true ||
+      body.is_gift_order === "true" ||
+      body.isGiftOrder === true ||
+      body.isGiftOrder === "true"
+  );
+  const wantsWrap = Boolean(
+    body.gift_wrap === true ||
+      body.gift_wrap === "true" ||
+      body.giftWrap === true ||
+      body.giftWrap === "true"
+  );
+  const hasPhysical = priced.lineItems.some((li) => li && !li.isGiftCard && !li.isTicket);
+  if (isGift && wantsWrap && hasPhysical && typeof deps.resolveGiftWrap === "function") {
+    const gw = deps.resolveGiftWrap(catalog);
+    if (gw && gw.priceCents > 0) evalSubtotalCents += gw.priceCents;
+  }
+
+  const verdict = evaluatePromotion(found, evalSubtotalCents);
   if (verdict.valid && (await isPromoExhaustedInD1(env, found))) {
     return json(miss("expired"), 200, origin, env);
+  }
+  if (verdict.valid && env && env.STATE_DB && found.id) {
+    try {
+      const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
+      if (vaultReward && vaultReward.status !== "active") {
+        return json(miss("expired"), 200, origin, env);
+      }
+      const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
+      if (refReward && refReward.status !== "rewarded") {
+        return json(miss("expired"), 200, origin, env);
+      }
+    } catch (err) {
+      console.warn("promo-preview: loyalty_rewards status check failed:", err && err.message);
+    }
   }
   if (verdict.valid && (await welcomeCodeOwnerHasOrdered(env, found))) {
     return json(firstOrderOnlyMiss(), 200, origin, env);

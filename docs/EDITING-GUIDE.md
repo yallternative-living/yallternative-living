@@ -20,7 +20,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ### Store Operations (Sections)
 1. **Shop & Catalog Settings** — Your store mechanics:
-   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, **Free gift** threshold and name, cart reward tiers, and Build-Your-Own Box settings.
+   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, **Free gift** threshold and name, **Gift wrapping** add-on settings, cart reward tiers, and Build-Your-Own Box settings.
    - **Multi-buy deals**: Set up mix-and-match multi-buy category tiers (like *Any 2+ 2 oz Salves for $15 each*).
    - **Category sales**: Put whole categories on sale at once with percentage discounts (e.g. *15% off Body & Skin*).
    - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) at a price you set.
@@ -69,7 +69,7 @@ right down", "helps with eczema") or a bug-repellent promise ("keeps the
 mosquitoes off"):
 
 - **Live pre-save claims warning banner in `/admin`:** While you type in any
-  open field across the editor, a live warning banner (`#cms-claims-banner`)
+  open field across the editor, a live warning banner
   appears in the bottom-right overlay dock above the publish bar before you
   save if a phrase matches a health or pesticide claim (collapsed sections are
   checked as soon as you open them; see `Help` inside `/admin` for a quick
@@ -149,7 +149,7 @@ it anywhere yourself.
 3. Find the **Price (USD)** field and type the new price (e.g. `20`).
 4. Click **Save** in the top bar. All bundle discounts, cart calculations, and SEO tags update automatically!
 
-#### B. Adding Sizes, Scents, or Style Variants (with `priceDelta`)
+#### B. Adding Sizes, Scents, or Style Variants (using Price difference)
 For products available in different sizes (e.g. 1 oz vs 2 oz salve, 4 oz vs 8 oz soak) or scent blends:
 1. Open the product and expand the **Variants** section.
 2. Set **Variant type** to `Size`, `Scent`, `Blend`, or `Option`.
@@ -188,7 +188,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 
 ---
 
-### Walkthrough 2: Multi-Buy Volume Deals (`volumePricing`)
+### Walkthrough 2: Multi-Buy Volume Deals
 
 Multi-buy deals encourage customers to mix and match multiple items within a category to unlock volume savings (e.g., *Buy 2 or more 2 oz Salves for $15 each*, regularly $20 each).
 
@@ -201,7 +201,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
 1. In `/admin`, open **Shop & Catalog Settings** in the left sidebar.
 2. Click to expand **Multi-buy deals**.
 3. Click an existing rule (e.g., `2 oz Salve Multi-Buy`) or click **Add Deal**:
-   - **Deal ID**: Read-only (`readonly: true`) and auto-generated from the deal name when you save a new deal — leave it blank on a new deal and never change it once the deal is live.
+   - **Deal ID**: Read-only and auto-generated from the deal name when you save a new deal — leave it blank on a new deal and never change it once the deal is live.
    - **Deal name**: A descriptive title for your reference (e.g. `2 oz Salve Multi-Buy`).
    - **Category**: Select the category from the dropdown (e.g. `Salves & Balms`).
    - **Qualifying variant** *(optional)*:
@@ -217,7 +217,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
 
 ### Walkthrough 3: Category Sales & Single-Item Sales
 
-#### A. Running a Storewide Category Sale (`sales`)
+#### A. Running a Storewide Category Sale
 Put an entire category on sale at once (e.g. 15% off all *Body & Skin*):
 1. In `/admin` → **Shop & Catalog Settings**, open **Category sales**.
 2. Click **Add Sale**.
@@ -236,7 +236,7 @@ Put just one item on flash sale:
 
 ---
 
-### Walkthrough 4: Curated Gift Sets & Bundles (`bundles`)
+### Walkthrough 4: Curated Gift Sets & Bundles
 
 Bundles are pre-curated collections (like the *Grit & Grace Starter Set* or *Discovery Flight*).
 
@@ -259,7 +259,8 @@ At the top of **Shop & Catalog Settings**:
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
 | **Free shipping threshold** | `Shop details & shipping` | Set the dollar amount where shipping becomes free (default is `$40`). Set to `0` to disable free shipping. |
-| **Free gift** | `Shop details & shipping` | Set **Free gift threshold** (`freeGift.threshold`, default `$60`; set to `0` to turn the free gift off) and **Free gift name** (`freeGift.name`, e.g. `Free Handcrafted Pocket Salve`) for the automatic $0 gift added to the cart drawer and Stripe Checkout once physical items reach that subtotal. |
+| **Free gift** | `Shop details & shipping` | Set **Free gift threshold** (default `$60`; set to `0` to pause the promotion while keeping your saved gift choices), **Free gift name** (e.g. `Free Handcrafted Pocket Salve`), and **Free gift options** (pick, reorder, or remove the products eligible shoppers can choose from—or opt out of—in the cart drawer, with their chosen salve printed on the order and packing slip). Any out-of-stock or coming-soon product is hidden from shoppers automatically and flagged in the live **Cart Drawer Free Gift Preview** card so you can verify formulas, allergens, and ingredients before publishing. |
+| **Gift wrapping** | `Shop details & shipping` | Toggle **Enable gift wrapping** to show or hide the paid gift-wrap add-on in the cart drawer and Stripe Checkout. When enabled, edit **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`). Saving with a `$0`, negative, or blank price while enabled is blocked because non-positive prices hide gift wrapping at runtime; toggle **Enable gift wrapping** off to pause it without erasing your saved copy or price. Check the live **Cart Drawer Gift Wrap Preview** card in the preview pane before publishing. When a buyer marks an order as a gift, they also get a shareable price-free gift receipt link that shows the items and gift note while hiding prices, totals, and buyer details. |
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
@@ -299,9 +300,10 @@ on Spanish" above).
 ### Walkthrough 5a: Promo codes (discount codes)
 
 Promo codes are **not** created in the dashboard -- they live in Stripe, which
-is what actually takes the money off. The click-by-click for making one is in
-`docs/SETUP-GUIDE.md`, Step 3, part E. What the dashboard controls is how the
-shop *presents* them:
+is what actually takes the money off. To jump straight there from `/admin`, open
+**Orders & Fulfillment → More → Stripe Coupons**. The click-by-click for making
+one is in `docs/SETUP-GUIDE.md`, Step 3, part E. What the dashboard controls is
+how the shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
@@ -333,8 +335,9 @@ Things worth knowing:
 Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidden while you are signed out; it appears once you sign in) — to send your customer their tracking number without logging into Stripe:
 
 1. Open **Orders & Fulfillment** and look under **To Ship**.
-2. Paste the carrier's tracking link (`http://` or `https://` — anything else is refused with a message rather than saved).
-3. Click **Mark Shipped** to push the update to Stripe automatically.
+2. To include a slip in the box, click **Print Packing Slip** on the order card (also available under **All Orders**). The printed sheet lists the customer's items, any free salve they selected, any gift wrapping or gift note, and shipping or market-pickup details. If a buyer marked the order as a gift, they also receive a price-free gift receipt link to share with the recipient (no prices, totals, or buyer details shown).
+3. Paste the carrier's tracking link (`http://` or `https://` — anything else is refused with a message rather than saved).
+4. Click **Mark Shipped** to push the update to Stripe automatically.
 
 If it ever tells you that you are signed out, click its **Go to CMS Sign-In** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute.
 
@@ -485,22 +488,22 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 
    **Two switches in that panel worth understanding in detail:**
 
-   - **Show Customer Rewards Points** (`enableLoyaltyPoints`) and the four
-     related **Rewards** fields (`loyaltyPointsName`, `loyaltyPointsSingular`,
-     `loyaltyPointsPerDollar`, and `loyaltyBadgeEmoji`). All five settings are
-     normalized server-side by `workers/state/site-data.js` so the Worker and
-     the storefront use the same earn rate, singular/plural label, badge
-     symbol, and on/off state. Together they control customer-facing rewards
-     across product cards, product detail pages (PDPs), the cart drawer's
-     points-earned preview, thank-you page badges, the **Your Orders** page
-     (`/orders.html`, Walkthrough 5c), and customer emails (turning the switch
-     off hides points badges across those screens and suppresses rewards
-     mentions in customer emails, while the configured points-per-dollar rate
-     and labels drive what is earned and displayed when on).
-   - **Show Order Lookup Tool** (`enableOrderStatusLookup`). Order lookup is
-     now consolidated into **Your Orders** (`/orders.html`), and `/order-status`
-     and `/order-status.html` permanently redirect (301) there (`netlify.toml`);
-     off hides the lookup form and shows the contact route instead.
+   - **Shop · Show Customer Rewards Points** and the four related **Rewards**
+     fields (**Rewards · Points name (plural)**, **Rewards · Points name (singular)**,
+     **Rewards · Points earned per $1 spent**, and **Rewards · Badge symbol**).
+     All five settings stay in sync across the storefront and checkout so the
+     earn rate, singular/plural label, badge symbol, and on/off state always
+     match. Together they control customer-facing rewards across product cards,
+     product detail pages (PDPs), the cart drawer's points-earned preview,
+     thank-you page badges, the **Your Orders** page (`/orders.html`,
+     Walkthrough 5c), and customer emails (turning the switch off hides points
+     badges across those screens and suppresses rewards mentions in customer
+     emails, while the configured points-per-dollar rate and labels drive what
+     is earned and displayed when on).
+   - **Shop · Show Order Lookup Tool**. Order lookup is now consolidated into
+     **Your Orders** (`/orders.html`), and `/order-status` and
+     `/order-status.html` permanently redirect there; off hides the lookup form
+     and shows the contact route instead.
 
 #### F. Seasonal Hiatus & Shipping Delay Notice
 When traveling between pop-up markets, taking time off for the holidays, or experiencing weather shipping delays, you can display an announcement banner across the site and inside the shopping cart:
@@ -516,18 +519,19 @@ When traveling between pop-up markets, taking time off for the holidays, or expe
 6. When you return: uncheck **Turn on seasonal notice** and click **Save**. The notice disappears completely from both the header and cart drawer, while your message stays saved in the form so you don't have to retype it next time!
 
 #### G. Interactive Apothecary Product Quiz
-Shoppers on the Shop page can take a 3-step quiz to find their personalized product match.
+Shoppers on the Shop page can take a 4-step quiz — three preference questions plus an optional Step 4 for allergen exclusions (such as tree nuts, beeswax, baking soda, essential oils, lanolin, or SLS) — to find their personalized product match.
 1. Open **Quiz** in the sidebar.
 2. Edit quiz banner headers:
    - **Banner eyebrow**, **Banner title**, and **Banner subtitle**.
 3. Edit questions & options:
-   - For each answer, you can select:
+   - For each answer on the first three preference questions, you can select:
      - **Shop shelf this answer opens**: Which vibe shelf the shop link opens (e.g., Wind-Down & Relaxation, Sore Muscles; used by the first question).
      - **Recommended products**: Specific products to recommend when chosen.
      - **Recommended gift sets**: Curated gift sets to recommend when chosen.
      - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
-     - **Weight** (`scoreWeight`): An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
-4. Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!
+     - **Weight**: An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
+   - Step 4 is an optional multi-select allergen exclusions step where shoppers check any ingredients to avoid (or choose No Sensitivities) to filter recommendations without adding score weight.
+4. Internal technical identifiers stay hidden and managed automatically behind the scenes.
 
 ---
 
@@ -567,7 +571,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | What You Want to Do | Where in `/admin` | Result |
 |---|---|---|
 | **Change product price** | `Products` → Click product → `Price` | Instant price update on card, modal & checkout |
-| **Add size/scent option** | `Products` → `Variants (Sizes / Scents)` → `Options` (add option with `priceDelta`) | Dropdown picker appears on product page |
+| **Add size/scent option** | `Products` → `Variants (Sizes / Scents)` → `Options` → `Price difference` | Dropdown picker appears on product page |
 | **Mark one size sold out** | `Products` → `Variants (Sizes / Scents)` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
 | **Mark whole item sold out** | `Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
 | **Show low stock urgency** | `Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
@@ -579,16 +583,18 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Run category % off sale** | `Shop & Catalog Settings` → `Category sales` | Sale banner, strikethrough prices & cart discounts |
 | **Create gift bundle** | `Shop & Catalog Settings` → `Gift bundles` → Pick products & set the price | Pre-made set at the price you typed |
 | **Change free shipping minimum** | `Shop & Catalog Settings` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
+| **Update or pause gift wrapping** | `Shop & Catalog Settings` → `Shop details & shipping` → `Gift wrapping` | Toggle `Enable gift wrapping` or set `Gift wrap price` (`$0.01`–`$100.00`) and wording; preview updates live |
 | **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
-| **Make a promo code** | Stripe → `Products` → `Coupons` → `New` → then `Promotion codes` → `New` (see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
+| **Make a promo code** | `Orders & Fulfillment` → `More` → `Stripe Coupons` (in Stripe, create a Coupon then add a Promotion code; see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
+| **Print a packing slip** | `Orders & Fulfillment` → `To Ship` → `Print Packing Slip` | Prints a packing slip with items, chosen free salve, gift note, and address |
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |

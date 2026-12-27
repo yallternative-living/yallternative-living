@@ -1000,6 +1000,49 @@ singletons:
                   default: "Free Handcrafted Pocket Salve",
                   hint: "Shown in the cart drawer, milestone bar, and Stripe Checkout receipt, e.g. Free Handcrafted Pocket Salve."
                 }
+              - name: options
+                label: "Free gift options"
+                widget: relation
+                multiple: true
+                required: false
+                collection: products
+                value_field: id
+                display_fields: ["name"]
+                search_fields: ["name"]
+                hint: "Products shoppers can choose from in the cart drawer once their order reaches the free gift threshold. Out-of-stock or coming-soon items are hidden automatically."
+          - name: giftWrap
+            label: "Gift wrapping"
+            widget: object
+            required: false
+            collapsed: false
+            hint: "Optional paid gift wrap add-on shown in the cart drawer when a buyer marks their order as a gift."
+            fields:
+              - name: enabled
+                label: "Enable gift wrapping"
+                widget: boolean
+                default: true
+                required: false
+              - name: label
+                label: "Gift wrap label"
+                widget: string
+                required: false
+                default: "Add gift wrapping"
+              - name: description
+                label: "Gift wrap description"
+                widget: string
+                required: false
+                default: "Hand-wrapped in kraft paper, twine, and dried botanical sprig."
+              - name: price
+                label: "Gift wrap price"
+                widget: number
+                value_type: float
+                min: 0
+                max: 100
+                step: 0.01
+                before_input: "$"
+                default: 5
+                required: false
+                hint: "Paid gift wrap requires a positive price between $0.01 and $100.00 when enabled. Toggle Enable gift wrapping off to pause without losing your wording or price."
           - name: shippingMilestones
             label: "Cart reward tiers"
             widget: list
@@ -2054,27 +2097,21 @@ singletons:
               required: false,
               hint: "Shows earned points on price tags and in the cart."
             }
-          # Rewards naming/rate constants appear only when Customer Rewards Points
-          # above is toggled ON (native Sveltia CMS `condition` keeps Site Settings
-          # clean while letting Savanna customize them whenever rewards are active).
+          # Rewards wording/badge fields stay always visible so saved copy is
+          # never hidden when rewards are toggled off; only the numeric earn
+          # rate uses a Sveltia `condition`.
           - name: loyaltyPointsName
             label: "Rewards · Points name (plural)"
             widget: string
             required: false
             default: "Alt-Points"
-            hint: "Shown on price tags and in the cart, e.g. Alt-Points or Porch Points."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Shown on price tags and in the cart, e.g. Alt-Points or Porch Points. Your wording stays saved if Customer Rewards Points is turned off."
           - name: loyaltyPointsSingular
             label: "Rewards · Points name (singular)"
             widget: string
             required: false
             default: "Alt-Point"
-            hint: "Used when someone earns 1 point, e.g. Alt-Point."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Used when someone earns 1 point, e.g. Alt-Point. Your wording stays saved if Customer Rewards Points is turned off."
           - name: loyaltyPointsPerDollar
             label: "Rewards · Points earned per $1 spent"
             widget: number
@@ -2092,10 +2129,7 @@ singletons:
             widget: string
             required: false
             default: "★"
-            hint: "Short icon shown beside points, e.g. ★ or ✨."
-            condition:
-              field: enableLoyaltyPoints
-              eq: true
+            hint: "Short icon shown beside points, e.g. ★ or ✨. Your symbol stays saved if Customer Rewards Points is turned off."
 
 
           - {
@@ -2120,17 +2154,14 @@ singletons:
               widget: boolean,
               default: true,
               required: false,
-              hint: "Adds a 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
+              hint: "Adds an 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Promo codes stack with up to 5 gift cards at checkout, and never discount gift-card purchases or shipping."
             }
           - name: promoCodePrompt
             label: "Shop · Promo code prompt"
             widget: string
             required: false
             default: "Add promo code"
-            hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link."
-            condition:
-              field: enablePromoCodes
-              eq: true
+            hint: "The short link in the cart that opens the promo code box. Keep it short; it sits beside the gift card link. Your wording stays saved if promo codes are turned off."
           - {
               name: enableLiveChat,
               label: "Site · Show live chat (Tawk.to)",
@@ -2159,10 +2190,7 @@ singletons:
             label: "Site · Behold Instagram Feed ID"
             widget: string
             required: false
-            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead."
-            condition:
-              field: enableSocialFeed
-              eq: true
+            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead. Your feed ID stays saved if the social media feed is turned off."
           - {
               name: enableCountdownTicker,
               label: "Site · Show event countdown ticker",
@@ -2273,6 +2301,14 @@ singletons:
               default: true,
               required: false,
               hint: "One email the day before each market to people who signed up on the Events page."
+            }
+          - {
+              name: enableWorkshopReminders,
+              label: "Emails to customers · Remind attendees before a workshop",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "One transactional reminder email the day before each workshop with venue directions, calendar link, and seat-management link."
             }
           - {
               name: enableLowStockAlerts,
@@ -2869,6 +2905,7 @@ singletons:
                   required: false,
                   hint: "What to call the secondary filter row across the shop (e.g. Vibe). Updates the mobile filter panel heading."
                 }
+              - { name: priceHeading, label: "Price filter label", widget: string, required: false, hint: "Heading for the price-range filter pills inside the filter panel. Standard: Price." }
               - { name: formulaHeading, label: "Formula & sensitivities label", widget: string, required: false, hint: "Heading for the Vegan, Essential Oil Free, Unscented, and Sensitive Safe filter row. Standard: Formula & Sensitivities." }
               - { name: allergenHeading, label: "Allergen exclusions label", widget: string, required: false, hint: "Heading for the Avoid Ingredients allergen filter row. Standard: Avoid Ingredients." }
               - { name: inStockOnly, label: "In-Stock Only toggle", widget: string, required: false, hint: "Label for the button that hides Coming Soon and Sold Out items. Standard: In-Stock Only." }
@@ -3258,6 +3295,23 @@ singletons:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
           - { name: step, label: "Step number", widget: number, value_type: int, min: 1, max: 20, hint: "The order the questions are asked in, starting at 1." }
+          - name: type
+            label: "Step mode"
+            widget: select
+            required: false
+            default: single
+            options:
+              - { label: "Single-select", value: single }
+              - { label: "Multi-select filter", value: multi }
+            hint: "Single-select scores answers toward product matches. Multi-select filter lets shoppers check multiple sensitivities without affecting scores."
+          - {
+              name: optional,
+              label: "Optional step",
+              widget: boolean,
+              default: false,
+              required: false,
+              hint: "Allows shoppers to continue past this step without picking an answer."
+            }
           - name: options
             label: Answers
             widget: list
@@ -3274,6 +3328,14 @@ singletons:
                   required: false
                 }
               - { name: icon, label: "Emoji", widget: string, required: false }
+              - {
+                  name: exclusive,
+                  label: "Clears other choices",
+                  widget: boolean,
+                  default: false,
+                  required: false,
+                  hint: "On a multi-select filter step, picking this answer unchecks every other choice (e.g. No Sensitivities)."
+                }
               # Picks from the live vibe filters under Shop & Catalog Settings,
               # the same way a product's "Product vibes" does, so a filter
               # added there can be chosen here at once. The build refuses a
@@ -3370,7 +3432,8 @@ singletons:
                   value_type: int,
                   min: 1,
                   max: 100,
-                  hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
+                  required: false,
+                  hint: "How strongly this answer counts towards its recommendations, e.g. 5. In the 4-step quiz, weights from the first three preference questions are added up for each product and the highest total wins (Step 4 is an optional allergen exclusions step that filters out sensitivities without adding weight). To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two scored questions added together."
                 }
               # Internal quiz keys: hidden so editors cannot accidentally break
               # quiz links or scoring; left declared so Sveltia preserves saved

@@ -37,11 +37,13 @@
     "options": [
       {
         "label": "10 oz",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/backroad-soak.jpg"
       },
       {
         "label": "24 oz",
-        "priceDelta": 8
+        "priceDelta": 8,
+        "image": "assets/img/backroad-soak-alt2.jpg"
       }
     ]
   },

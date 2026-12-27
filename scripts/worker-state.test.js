@@ -1360,6 +1360,186 @@ async function testMigrations() {
     ["M", "S"],
     "after v11 upgrade, one email can subscribe to two variants of the same product"
   );
+
+  // v17 -> v18+ upgrade: rebuilds legacy gift_card_deliveries lacking 'cancelled'
+  // in its status CHECK constraint, preserving existing rows and enabling 'cancelled'.
+  const v17Db = makeD1(new DatabaseSync(":memory:"));
+  await v17Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v17Db
+    .prepare(
+      `CREATE TABLE gift_card_deliveries (
+         session_id TEXT NOT NULL,
+         unit_key TEXT NOT NULL,
+         buyer_email_hash TEXT NOT NULL,
+         amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+         recipient_email TEXT NOT NULL,
+         sender_name TEXT NOT NULL DEFAULT '',
+         personal_message TEXT NOT NULL DEFAULT '',
+         deliver_on TEXT,
+         deliver_at INTEGER NOT NULL,
+         status TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed')),
+         attempts INTEGER NOT NULL DEFAULT 0,
+         sent_at INTEGER,
+         resend_count INTEGER NOT NULL DEFAULT 0,
+         last_resent_at INTEGER,
+         created_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL,
+         PRIMARY KEY (session_id, unit_key)
+       )`
+    )
+    .run();
+  await v17Db
+    .prepare(
+      `INSERT INTO gift_card_deliveries
+         (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+          sender_name, personal_message, deliver_on, deliver_at, status,
+          attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      "cs_v17_gc",
+      "unit_1",
+      "buyer_hash_17",
+      2500,
+      "friend@example.com",
+      "Savanna",
+      "Happy birthday!",
+      "2026-12-30",
+      1798588800000,
+      "scheduled",
+      0,
+      null,
+      0,
+      null,
+      1760000000000,
+      1760000000000
+    )
+    .run();
+  await v17Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 17, 1760000000000)")
+    .run();
+
+  const v18Upgraded = await applyMigrations(v17Db);
+  eq(
+    v18Upgraded,
+    { applied: true, version: SCHEMA_VERSION },
+    "v17 database upgrades to current schema"
+  );
+  const v17Kept = await v17Db
+    .prepare(
+      "SELECT session_id, unit_key, amount_cents, recipient_email, status, sending_at, edit_version FROM gift_card_deliveries WHERE session_id = ?"
+    )
+    .bind("cs_v17_gc")
+    .first();
+  eq(
+    v17Kept,
+    {
+      session_id: "cs_v17_gc",
+      unit_key: "unit_1",
+      amount_cents: 2500,
+      recipient_email: "friend@example.com",
+      status: "scheduled",
+      sending_at: null,
+      edit_version: 0
+    },
+    "v18 rebuild preserves legacy gift_card_deliveries row with v25 defaults"
+  );
+  await v17Db
+    .prepare("UPDATE gift_card_deliveries SET status = 'cancelled' WHERE session_id = ?")
+    .bind("cs_v17_gc")
+    .run();
+  const v17Cancelled = await v17Db
+    .prepare("SELECT status FROM gift_card_deliveries WHERE session_id = ?")
+    .bind("cs_v17_gc")
+    .first();
+  eq(
+    v17Cancelled && v17Cancelled.status,
+    "cancelled",
+    "rebuilt gift_card_deliveries accepts status = 'cancelled'"
+  );
+
+  // v21 -> v22+ upgrade: rebuilds legacy order_change_requests lacking 'transfer_seat'
+  // in its request_type CHECK constraint, preserving existing rows and enabling 'transfer_seat'.
+  const v21Db = makeD1(new DatabaseSync(":memory:"));
+  await v21Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v21Db
+    .prepare(
+      `CREATE TABLE order_change_requests (
+         id TEXT PRIMARY KEY,
+         session_id TEXT NOT NULL,
+         email_hash TEXT NOT NULL,
+         request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+         status TEXT NOT NULL DEFAULT 'pending',
+         created_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await v21Db
+    .prepare(
+      `INSERT INTO order_change_requests
+         (id, session_id, email_hash, request_type, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      "cr_v21_1",
+      "cs_v21_ord",
+      "hash_21",
+      "cancel_order",
+      "pending",
+      1765000000000,
+      1765000000000
+    )
+    .run();
+  await v21Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 21, 1765000000000)")
+    .run();
+
+  const v22Upgraded = await applyMigrations(v21Db);
+  eq(
+    v22Upgraded,
+    { applied: true, version: SCHEMA_VERSION },
+    "v21 database upgrades to current schema"
+  );
+  const v21Kept = await v21Db
+    .prepare("SELECT id, session_id, request_type, status FROM order_change_requests WHERE id = ?")
+    .bind("cr_v21_1")
+    .first();
+  eq(
+    v21Kept,
+    {
+      id: "cr_v21_1",
+      session_id: "cs_v21_ord",
+      request_type: "cancel_order",
+      status: "pending"
+    },
+    "v22 rebuild preserves legacy order_change_requests row"
+  );
+  await v21Db
+    .prepare(
+      `INSERT INTO order_change_requests
+         (id, session_id, email_hash, request_type, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      "cr_v22_seat",
+      "cs_v22_workshop",
+      "hash_22",
+      "transfer_seat",
+      "pending",
+      1766000000000,
+      1766000000000
+    )
+    .run();
+  const v22Seat = await v21Db
+    .prepare("SELECT request_type FROM order_change_requests WHERE id = ?")
+    .bind("cr_v22_seat")
+    .first();
+  eq(
+    v22Seat && v22Seat.request_type,
+    "transfer_seat",
+    "rebuilt order_change_requests accepts request_type = 'transfer_seat'"
+  );
 }
 
 /* ==========================================================================
