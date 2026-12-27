@@ -3806,7 +3806,10 @@
       '" data-i18n-aria-label="wish.close">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
-      '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
+      '<button class="btn btn-primary btn-block wish-add-all-btn" id="wishAddAllBtn" type="button" data-i18n="pdp.addAllToCart">' +
+      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+      "</button>" +
+      '<button class="btn btn-outline btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
       attrEsc(tr("wish.viewCartCheckout", null, "View Cart & Checkout")) +
       "</button>" +
       '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button" data-i18n="wish.share">' +
@@ -3884,6 +3887,11 @@
       if (closeEl) {
         closeEl.setAttribute("aria-label", tr("wish.close", null, "Close saved items"));
         closeEl.__ylOriginalAriaLabel = "Close saved items";
+      }
+      var addAllEl = byId("wishAddAllBtn");
+      if (addAllEl) {
+        addAllEl.textContent = tr("pdp.addAllToCart", null, "Add All to Cart");
+        addAllEl.__ylOriginalText = "Add All to Cart";
       }
       var checkoutEl =
         typeof drawer.querySelector === "function"
@@ -4101,6 +4109,86 @@
       .filter(Boolean);
   }
 
+  function buildWishlistCartLines(resolvedItems) {
+    var items = [];
+    var skippedCount = 0;
+    (resolvedItems || []).forEach(function (entry) {
+      var p = entry && entry.product;
+      if (
+        !p ||
+        p.id === "yallternative-gift-card" ||
+        p.comingSoon ||
+        p.stock === 0 ||
+        p.inStock === false
+      ) {
+        skippedCount++;
+        return;
+      }
+      var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      var avail = opts.filter(function (o) {
+        return o && !o.soldOut;
+      });
+      var req = typeof entry.variantLabel === "string" ? entry.variantLabel.trim() : "";
+      var reqOpt = req ? findVariantOption(p, req) : null;
+      if ((opts.length && !avail.length) || (reqOpt && reqOpt.soldOut)) {
+        skippedCount++;
+        return;
+      }
+      var opt = reqOpt && !reqOpt.soldOut ? reqOpt : avail[0] || null;
+      var cap = sizeStockLeft(p, opt ? opt.label : null);
+      if (cap === 0) {
+        skippedCount++;
+        return;
+      }
+      var line = {
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image || p.img || "",
+        category: p.category || "",
+        qty: 1
+      };
+      if (typeof cap === "number" && cap > 0) line.maxQty = cap;
+      if (opt) {
+        line.variantName = p.variants.name || "Option";
+        line.variantLabel = opt.label;
+        line.variantDelta = Number(opt.priceDelta) || 0;
+      }
+      items.push(line);
+    });
+    return { items: items, skippedCount: skippedCount };
+  }
+
+  function addAllWishlistToCart(source) {
+    var bulk = buildWishlistCartLines(
+      resolveWishItems(source === "shared" ? sharedWishlist : getWishlist(), getProductMap())
+    );
+    if (!bulk.items.length) return false;
+    closeWishDrawer();
+    if (window.YLCart && typeof window.YLCart.addItems === "function") {
+      window.YLCart.addItems(bulk.items);
+    } else if (window.YLCart && typeof window.YLCart.addItem === "function") {
+      bulk.items.forEach(window.YLCart.addItem);
+    }
+    if (bulk.skippedCount > 0 && a11y && typeof a11y.announce === "function") {
+      var n = bulk.items.length;
+      var s = bulk.skippedCount;
+      var cartDrawer = byId("yl-cart-drawer");
+      a11y.announce(
+        n +
+          (n === 1 ? " item" : " items") +
+          " added to cart. " +
+          s +
+          (s === 1
+            ? " unavailable or gift card item was"
+            : " unavailable or gift card items were") +
+          " skipped.",
+        cartDrawer ? { container: cartDrawer } : undefined
+      );
+    }
+    return true;
+  }
+
   function wishItemHTML(item, isShared) {
     var p = item.product;
     var v = item.variantLabel;
@@ -4167,6 +4255,13 @@
     var pMap = getProductMap();
     var items = resolveWishItems(getWishlist(), pMap);
     var sharedItems = resolveWishItems(sharedWishlist, pMap);
+    var personalBulk = buildWishlistCartLines(items);
+    var sharedBulk = buildWishlistCartLines(sharedItems);
+    var addAllBtn =
+      byId("wishAddAllBtn") ||
+      (foot && typeof foot.querySelector === "function"
+        ? foot.querySelector("#wishAddAllBtn")
+        : null);
     var noticeText = buildSharedWishlistNotice(sharedItems.length, sharedWishlistMeta);
     var hasSharedSection = !!(sharedItems.length || noticeText);
     var hasUndoBar = !!wishUndoState;
@@ -4179,6 +4274,7 @@
 
     if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
+      if (addAllBtn) addAllBtn.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
       var onShop = !!(
         loc &&
@@ -4212,6 +4308,7 @@
     }
 
     if (foot) foot.hidden = !items.length;
+    if (addAllBtn) addAllBtn.hidden = !personalBulk.items.length;
     var html = "";
     if (hasSharedSection) {
       var sn = sharedItems.length;
@@ -4229,8 +4326,15 @@
         attrEsc(sharedHeading) +
         "</h4>" +
         '<div class="wish-shared-actions">' +
+        (sharedBulk.items.length
+          ? '<button class="btn btn-primary btn-sm wish-shared-add-all" type="button">' +
+            attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+            "</button>"
+          : "") +
         (sn
-          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">' +
+          ? '<button class="btn ' +
+            (sharedBulk.items.length ? "btn-outline" : "btn-primary") +
+            ' btn-sm wish-save-all" type="button">' +
             attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
             "</button>"
           : "") +
@@ -4320,6 +4424,8 @@
   document.addEventListener("click", (e) => {
     var btn = e.target.closest(".wish-btn");
     var removeBtn = e.target.closest(".wish-remove");
+    var addAllPersonalBtn = e.target.closest("#wishAddAllBtn");
+    var addAllSharedBtn = e.target.closest(".wish-shared-add-all");
     var saveAllBtn = e.target.closest(".wish-save-all");
     var undoBtn = e.target.closest(".wish-undo");
     var dismissBtn = e.target.closest(".wish-dismiss");
@@ -4327,6 +4433,10 @@
     if (btn) {
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
+    } else if (addAllPersonalBtn) {
+      addAllWishlistToCart("personal");
+    } else if (addAllSharedBtn) {
+      addAllWishlistToCart("shared");
     } else if (saveAllBtn) {
       saveAllSharedWishlist();
       focusWishControl(".wish-undo");
@@ -16152,6 +16262,8 @@
       saveOneSharedWishlistItem: saveOneSharedWishlistItem,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
+      buildWishlistCartLines: buildWishlistCartLines,
+      addAllWishlistToCart: addAllWishlistToCart,
       trapDialogTabFocus: trapDialogTabFocus,
       getEventDateParts: getEventDateParts,
       getNextDayStr: getNextDayStr,

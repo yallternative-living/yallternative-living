@@ -4219,7 +4219,8 @@ section {
   gap: 6px;
 }
 
-.wish-save-all {
+.wish-save-all,
+.wish-shared-add-all {
   min-height: 44px;
   padding: 8px 12px;
   font-size: 0.78rem;
@@ -4301,7 +4302,7 @@ section {
 .wish-drawer-foot {
   padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--hide);
-  & .wish-share-btn {
+  & .btn-block:not([hidden]) ~ .btn-block {
     margin-top: 8px;
   }
   & p {
