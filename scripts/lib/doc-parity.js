@@ -562,39 +562,34 @@ function extractActiveStripeWebhookEvents(src) {
   return { events: activeEvents };
 }
 
-/**
- * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
- *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
- */
-function checkStripeWebhookEventParity(root, { ok, fail }) {
+function checkStripeWebhookDocParity(
+  root,
+  { ok, fail },
+  { docPath, label, sectionStart, sectionEnd, sectionLabel, includePathsInSetupErrors = false }
+) {
   const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
   const doc = readRel(root, docPath, { fail });
   if (src === null || doc === null) return;
 
+  const fullLabel = `${label} (${srcPath} -> ${docPath})`;
+  const errorLabel = includePathsInSetupErrors ? fullLabel : label;
+
   const parsed = extractActiveStripeWebhookEvents(src);
   if (parsed.error) {
-    fail("Stripe webhook event parity", `${parsed.error} in ${srcPath}`);
+    fail(errorLabel, `${parsed.error} in ${srcPath}`);
     return;
   }
   const activeEvents = parsed.events;
 
   if (activeEvents.size === 0) {
-    fail("Stripe webhook event parity", `extracted 0 active Stripe webhook events from ${srcPath}`);
+    fail(errorLabel, `extracted 0 active Stripe webhook events from ${srcPath}`);
     return;
   }
 
-  const webhookSection = extractMarkdownSection(
-    doc,
-    /^### 4\. Register the Stripe webhook\b/m,
-    /^### /m
-  );
+  const webhookSection = extractMarkdownSection(doc, sectionStart, sectionEnd);
   if (!webhookSection) {
-    fail(
-      "Stripe webhook event parity",
-      `could not locate \`### 4. Register the Stripe webhook\` section in ${docPath}`
-    );
+    fail(errorLabel, `could not locate \`${sectionLabel}\` section in ${docPath}`);
     return;
   }
 
@@ -604,15 +599,27 @@ function checkStripeWebhookEventParity(root, { ok, fail }) {
 
   if (missingInDoc.length) {
     fail(
-      `Stripe webhook event parity (${srcPath} -> ${docPath})`,
+      fullLabel,
       `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
     );
     return;
   }
 
-  ok(
-    `Stripe webhook event parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
-  );
+  ok(`${label}: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`);
+}
+
+/**
+ * 4. Active Stripe webhook event parity: `workers/routes/stripe-webhook.js` vs `workers/README.md`.
+ *    Excludes explicitly ignored no-op event branches (`outcome.ignored = true` only).
+ */
+function checkStripeWebhookEventParity(root, reporters) {
+  checkStripeWebhookDocParity(root, reporters, {
+    docPath: "workers/README.md",
+    label: "Stripe webhook event parity",
+    sectionStart: /^### 4\. Register the Stripe webhook\b/m,
+    sectionEnd: /^### /m,
+    sectionLabel: "### 4. Register the Stripe webhook"
+  });
 }
 
 /**
@@ -2536,52 +2543,15 @@ function checkStateLayerContractParity(root, { ok, fail }) {
  * 17. Setup guide Stripe webhook event parity: `workers/routes/stripe-webhook.js`
  *     vs `docs/SETUP-GUIDE.md` Step 3.
  */
-function checkSetupGuideWebhookParity(root, { ok, fail }) {
-  const srcPath = "workers/routes/stripe-webhook.js";
-  const docPath = "docs/SETUP-GUIDE.md";
-  const src = readRel(root, srcPath, { fail });
-  const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
-
-  const parsed = extractActiveStripeWebhookEvents(src);
-  if (parsed.error) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `${parsed.error} in ${srcPath}`
-    );
-    return;
-  }
-  const activeEvents = parsed.events;
-  if (activeEvents.size === 0) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `extracted 0 active Stripe webhook events from ${srcPath}`
-    );
-    return;
-  }
-
-  const step3 = extractMarkdownSection(doc, /^## Step 3:/m, /^## Step 4:/m);
-  if (!step3) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `could not locate \`## Step 3:\` section in ${docPath}`
-    );
-    return;
-  }
-
-  const missingInDoc = [...activeEvents].filter((evt) => !step3.includes("`" + evt + "`")).sort();
-
-  if (missingInDoc.length) {
-    fail(
-      `Setup guide Stripe webhook parity (${srcPath} -> ${docPath})`,
-      `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
-    );
-    return;
-  }
-
-  ok(
-    `Setup guide Stripe webhook parity: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`
-  );
+function checkSetupGuideWebhookParity(root, reporters) {
+  checkStripeWebhookDocParity(root, reporters, {
+    docPath: "docs/SETUP-GUIDE.md",
+    label: "Setup guide Stripe webhook parity",
+    sectionStart: /^## Step 3:/m,
+    sectionEnd: /^## Step 4:/m,
+    sectionLabel: "## Step 3:",
+    includePathsInSetupErrors: true
+  });
 }
 
 /**
