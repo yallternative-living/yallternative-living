@@ -3902,6 +3902,28 @@ assert(
     featuredInner.indexOf('loading="lazy"') !== -1,
     "index.html #featuredGrid explicitly marks images loading=lazy"
   );
+  assert(
+    featuredInner.indexOf("card-media-alt") === -1,
+    "index.html #featuredGrid omits hidden .card-media-alt hover images"
+  );
+  const featuredSources = featuredInner.match(/<source\b[^>]*>/g) || [];
+  assert(featuredSources.length > 0, "index.html #featuredGrid renders responsive <source> tags");
+  assert(
+    featuredSources.every(function (tag) {
+      return tag.indexOf('sizes="(max-width: 980px) 50vw, 33vw"') !== -1;
+    }),
+    'index.html #featuredGrid sets sizes="(max-width: 980px) 50vw, 33vw" on every <source>'
+  );
+  assert(
+    featuredInner.indexOf('class="card-gallery-slide" data-idx="1" data-image="') !== -1 &&
+      featuredInner.indexOf('class="card-gallery-dot') !== -1,
+    "index.html #featuredGrid emits lazy data-image gallery slides and interactive gallery dots"
+  );
+  assert(
+    featuredInner.indexOf('href="shop.html#gift-cards"') !== -1 &&
+      featuredInner.indexOf('href="#gift-cards"') === -1,
+    "index.html #featuredGrid links gift card CTA to shop.html#gift-cards"
+  );
 
   // 2. reviews.html #reviewsDistribution, #reviewsGrid, <noscript>, and JSON-LD
   const reviewsHtml = fs.readFileSync(path.join(__dirname, "../reviews.html"), "utf8");

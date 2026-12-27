@@ -5706,8 +5706,14 @@
       // element and already carries its own preload + fetchpriority=high;
       // eagerly loading featured-grid photos too would just compete with
       // it for bandwidth at the moment that matters most.
-      if (featuredGrid)
-        renderCards(featuredGrid, pickFeatured(data.products), { eagerFirst: false });
+      if (featuredGrid) {
+        var featuredProducts = pickFeatured(data.products);
+        if (canHydrateStaticCards(featuredGrid, featuredProducts)) {
+          hydrateStaticCards(featuredGrid, featuredProducts, { eagerFirst: false });
+        } else {
+          renderCards(featuredGrid, featuredProducts, { eagerFirst: false });
+        }
+      }
       if (notFoundPopularGrid)
         renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, data);
       if (shopGrid) {
@@ -6730,7 +6736,8 @@
     return true;
   }
 
-  function hydrateStaticCards(container, products) {
+  function hydrateStaticCards(container, products, opts) {
+    var eagerFirst = !opts || opts.eagerFirst !== false;
     var cards = directStaticCards(container);
     var loyalty = getLoyaltyConfig();
     var compareIds = getCompareIds();
@@ -6776,7 +6783,7 @@
       }
     }
     syncWishButtons();
-    wireReveal(container, true);
+    wireReveal(container, eagerFirst);
   }
 
   /* ---------- Customer Reviews Engine (extracted to assets/js/reviews-engine.js) ---------- */
