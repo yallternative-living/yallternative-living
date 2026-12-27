@@ -9,157 +9,96 @@
  * Run: node scripts/m2-adversarial-challenger.test.js
  */
 
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+
 // Mock browser environment for Node.js test execution
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const mockLocalStorage = createMockStorage();
 
 const mockDocElements = new Map();
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const eventListeners = new Map();
-  let elementId = "";
-
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    get id() {
-      return elementId;
-    },
-    set id(val) {
-      if (elementId && mockDocElements.get(elementId) === el) {
-        mockDocElements.delete(elementId);
-      }
-      elementId = String(val);
-      if (elementId) {
-        mockDocElements.set(elementId, el);
-      }
-      attrs.set("id", String(val));
-    },
-    setAttribute: (name, val) => {
-      attrs.set(name, String(val));
-      if (name === "id") {
-        el.id = val;
-      }
-    },
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => {
-      attrs.delete(name);
-      if (name === "id" && elementId) {
-        mockDocElements.delete(elementId);
-        elementId = "";
-      }
-    },
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
+const createEl = (tagName = "div") =>
+  createMockElement(tagName, {
+    overrides: {
+      options: [],
+      selectedIndex: 0,
+      checked: false,
+      scrollIntoView: () => {},
+      get id() {
+        return this.attributes.get("id") || "";
       },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    parentNode: null,
-    children: children,
-    options: [],
-    selectedIndex: 0,
-    checked: false,
-    addEventListener: (evt, cb) => {
-      if (!eventListeners.has(evt)) eventListeners.set(evt, []);
-      eventListeners.get(evt).push(cb);
-    },
-    removeEventListener: (evt, cb) => {
-      if (eventListeners.has(evt)) {
-        const list = eventListeners.get(evt).filter((c) => c !== cb);
-        eventListeners.set(evt, list);
-      }
-    },
-    dispatchEvent: (event) => {
-      const handlers = eventListeners.get(event.type) || [];
-      handlers.forEach((h) => h(event));
-      return true;
-    },
-    appendChild: (child) => {
-      child.parentNode = el;
-      children.push(child);
-      return child;
-    },
-    insertBefore: (newChild, refChild) => {
-      newChild.parentNode = el;
-      const idx = children.indexOf(refChild);
-      if (idx !== -1) {
-        children.splice(idx, 0, newChild);
-      } else {
-        children.push(newChild);
-      }
-      return newChild;
-    },
-    remove: () => {
-      if (elementId && mockDocElements.get(elementId) === el) {
-        mockDocElements.delete(elementId);
-      }
-      if (el.parentNode && el.parentNode.children) {
-        const idx = el.parentNode.children.indexOf(el);
-        if (idx !== -1) el.parentNode.children.splice(idx, 1);
-      }
-    },
-    querySelector: (sel) => {
-      if (sel && sel.startsWith("#")) {
-        const id = sel.slice(1);
-        if (elementId === id) return el;
-        for (const c of children) {
-          const res = c.querySelector ? c.querySelector(sel) : null;
-          if (res) return res;
+      set id(val) {
+        const prev = this.attributes.get("id");
+        if (prev && mockDocElements.get(prev) === this) {
+          mockDocElements.delete(prev);
         }
-        if (mockDocElements.has(id)) return mockDocElements.get(id);
+        const next = String(val);
+        this.attributes.set("id", next);
+        if (next) {
+          mockDocElements.set(next, this);
+        }
+      },
+      setAttribute: function (name, val) {
+        this.attributes.set(name, String(val));
+        if (name === "id") {
+          this.id = val;
+        }
+      },
+      removeAttribute: function (name) {
+        if (name === "id") {
+          const prev = this.attributes.get("id");
+          if (prev && mockDocElements.get(prev) === this) {
+            mockDocElements.delete(prev);
+          }
+        }
+        this.attributes.delete(name);
+      },
+      remove: function () {
+        const prev = this.attributes.get("id");
+        if (prev && mockDocElements.get(prev) === this) {
+          mockDocElements.delete(prev);
+        }
+        if (this.parentNode && this.parentNode.children) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx !== -1) this.parentNode.children.splice(idx, 1);
+        }
+      },
+      querySelector: function (sel) {
+        if (sel && sel.startsWith("#")) {
+          const id = sel.slice(1);
+          if (this.id === id) return this;
+          for (const c of this.children) {
+            const res = c.querySelector ? c.querySelector(sel) : null;
+            if (res) return res;
+          }
+          if (mockDocElements.has(id)) return mockDocElements.get(id);
+        }
+        return createEl("div");
       }
-      return createMockElement("div");
-    },
-    querySelectorAll: () => [],
-    scrollIntoView: () => {}
-  };
-  return el;
-}
+    }
+  });
 
 const mockDocument = {
-  documentElement: createMockElement("html"),
-  body: createMockElement("body"),
+  documentElement: createEl("html"),
+  body: createEl("body"),
   getElementById: (id) => mockDocElements.get(id) || null,
   querySelector: (sel) => {
     if (sel && sel.startsWith("#")) {
       const id = sel.slice(1);
       return mockDocElements.get(id) || null;
     }
-    return createMockElement("div");
+    return createEl("div");
   },
   querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
+  createElement: (tag) => createEl(tag),
   addEventListener: () => {}
 };
 
 // Setup root catalog element in body
-const mockCatalog = createMockElement("section");
+const mockCatalog = createEl("section");
 mockCatalog.id = "shop-catalog";
 mockDocument.body.appendChild(mockCatalog);
 
-const mockSelect = createMockElement("select");
+const mockSelect = createEl("select");
 mockSelect.id = "yl-cart-pickup-select";
 mockSelect.options = [
   { value: "", text: "Choose a market..." },
@@ -173,10 +112,10 @@ mockSelect.options = [
   }
 ];
 
-const mockCheckbox = createMockElement("input");
+const mockCheckbox = createEl("input");
 mockCheckbox.id = "yl-cart-pickup-checkbox";
 
-const mockContainer = createMockElement("div");
+const mockContainer = createEl("div");
 mockContainer.id = "yl-cart-pickup-select-container";
 
 class MockEvent {
