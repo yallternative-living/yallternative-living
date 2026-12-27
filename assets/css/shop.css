@@ -145,6 +145,17 @@
   }
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .shop-controls .shop-search input,
+  .shop-controls #shopFilterOpenBtn,
+  .shop-controls .shop-sort select,
+  .shop-search input,
+  #shopFilterOpenBtn,
+  .shop-sort select {
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 
 .concern-filter-wrap,
 .attr-filters-wrap {
