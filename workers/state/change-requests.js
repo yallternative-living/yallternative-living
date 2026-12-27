@@ -7,6 +7,7 @@
  * free-text notes are NEVER written here.
  */
 
+import { isNoSuchTable } from "./migrations.js";
 import { findOrderForEmailHash, text } from "./orders.js";
 
 export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
@@ -14,10 +15,6 @@ export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected",
 export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
 
 const CLOSED_CHANGE_STATUS_SET = new Set(CLOSED_CHANGE_REQUEST_STATUSES);
-
-function isNoSuchTable(err) {
-  return /no such table/i.test(String((err && err.message) || err));
-}
 
 /**
  * Returns true if any `gift_card_deliveries` row for `sessionId` is already `sent`.

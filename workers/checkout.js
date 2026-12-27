@@ -245,7 +245,7 @@ import {
   handlePromoPreview,
   welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
-import { handleStripeWebhook } from "./routes/stripe-webhook.js";
+import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock } from "./routes/restock.js";
@@ -587,22 +587,6 @@ async function isTaxEnabled(env, ctx) {
     ctx.waitUntil(cache.put(cacheKey, toCache));
   }
   return active;
-}
-
-// Rebuild the exact <option> label cart.js renders for a market, so a
-// client-sent pickupMarket string can be matched against the real calendar
-// instead of being trusted. Must stay byte-identical to the label built in
-// cart.js's pickup <select> -- if that format changes, change it here too
-// (the backend test suite pins both).
-function pickupLabelFor(evt) {
-  return (
-    (evt.name || "Pop-up Market") +
-    " — " +
-    (evt.dateLabel || "") +
-    " (" +
-    (evt.location || "Landrum, SC") +
-    ")"
-  );
 }
 
 /**

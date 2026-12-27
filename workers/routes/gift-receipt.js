@@ -28,13 +28,11 @@ import {
 import { openText, sealText } from "../state/magic-link.js";
 import { findOrderBySessionId, shortOrderRef } from "../state/orders.js";
 import { listClaimsForSession } from "../state/claims.js";
-import { safeUrl } from "../state/stripe-orders.js";
+import { isOrderId, safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig } from "./retention-emails.js";
 import { ORDER_STATUS_RATE_LIMIT, ORDER_STATUS_TARGET_RATE_LIMIT } from "./order-status.js";
 
-const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9_]{8,255}$/;
-const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 const TOKEN_RE = /^([A-Za-z0-9_-]{32,512})\.(\d{1,12})\.([A-Za-z0-9_-]{20,128})$/;
 
 export const GIFT_RECEIPT_TOKEN_PURPOSE = "gift_receipt";
@@ -43,11 +41,6 @@ export const GIFT_RECEIPT_TTL_SECONDS = 180 * 24 * 60 * 60;
 const GIFT_RECEIPT_SECRET_ERROR = `gift-receipt: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
 const INVALID_TOKEN_MESSAGE =
   "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email orders@yallternativeliving.com.";
-
-function isOrderId(value) {
-  const id = String(value || "");
-  return SESSION_ID_RE.test(id) || PAYMENT_INTENT_ID_RE.test(id);
-}
 
 /**
  * Mints a scoped, sealed `gift_receipt` token bound to `sessionId`.
