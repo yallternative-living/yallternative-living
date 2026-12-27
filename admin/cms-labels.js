@@ -4221,6 +4221,16 @@
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
+    var rawFreeGift =
+      configJson && configJson.shop && configJson.shop.freeGift !== undefined
+        ? configJson.shop.freeGift
+        : productsJson && productsJson.shop && productsJson.shop.freeGift !== undefined
+          ? productsJson.shop.freeGift
+          : null;
+    var freeGift =
+      rawFreeGift && typeof rawFreeGift === "object" && !Array.isArray(rawFreeGift)
+        ? rawFreeGift
+        : null;
     var rawThreshold =
       configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
         ? configJson.shop.freeShippingThreshold
@@ -4288,6 +4298,7 @@
       journalPosts: journalPosts,
       socialFeedPosts: socialFeedPosts,
       etsyListingIds: null,
+      freeGift: freeGift,
       freeShippingThreshold: freeShippingThreshold,
       announcementText: announcementText,
       liveDataUnavailable: Boolean(offline)

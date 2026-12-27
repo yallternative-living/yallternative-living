@@ -558,6 +558,43 @@ function dropRemovedProducts(source) {
     post.productId = "";
     post.productName = "";
   });
+  const freeGift =
+    source.shop &&
+    source.shop.freeGift &&
+    typeof source.shop.freeGift === "object" &&
+    !Array.isArray(source.shop.freeGift)
+      ? source.shop.freeGift
+      : null;
+  if (freeGift && Array.isArray(freeGift.options)) {
+    const rawOptions = freeGift.options
+      .map(function (id) {
+        return typeof id === "string" ? id.trim() : "";
+      })
+      .filter(Boolean);
+    const keptOptions = [];
+    const removedOptions = [];
+    rawOptions.forEach(function (id) {
+      if (live[id]) {
+        keptOptions.push(id);
+      } else {
+        removedOptions.push(id);
+      }
+    });
+    if (removedOptions.length) {
+      freeGift.options = keptOptions;
+      if (rawOptions.length && !keptOptions.length) {
+        freeGift.enabled = false;
+        freeGift.threshold = 0;
+        notes.push(
+          "free gift is OFF the shop: all configured free gift options (" +
+            removedOptions.join(", ") +
+            ") were removed"
+        );
+      } else {
+        notes.push("free gift options dropped removed product(s): " + removedOptions.join(", "));
+      }
+    }
+  }
   return { bundles: bundles, notes: notes };
 }
 
@@ -685,6 +722,48 @@ function applyFreeGiftToCatalog(catalog) {
       return !isGiftTier(t);
     });
     return catalog;
+  }
+  const fg =
+    catalog.shop.freeGift &&
+    typeof catalog.shop.freeGift === "object" &&
+    !Array.isArray(catalog.shop.freeGift)
+      ? catalog.shop.freeGift
+      : null;
+  if (fg && Array.isArray(fg.options) && Array.isArray(catalog.products)) {
+    const configuredOptions = fg.options
+      .map(function (id) {
+        return typeof id === "string" ? id.trim() : "";
+      })
+      .filter(Boolean);
+    if (configuredOptions.length > 0) {
+      const productsById = {};
+      catalog.products.forEach(function (p) {
+        if (p && p.id) productsById[p.id] = p;
+      });
+      const hasValidOption = configuredOptions.some(function (id) {
+        const p = productsById[id];
+        return Boolean(
+          p &&
+          p.draft !== true &&
+          !p.comingSoon &&
+          p.inStock !== false &&
+          !(typeof p.stock === "number" && p.stock <= 0)
+        );
+      });
+      if (!hasValidOption) {
+        fg.enabled = false;
+        fg.threshold = 0;
+        catalog.shop.shippingMilestones = tiers.filter(function (t) {
+          return !isGiftTier(t);
+        });
+        console.warn(
+          "[build] WARNING free gift: disabled because none of the configured options (" +
+            configuredOptions.join(", ") +
+            ") are currently live and in stock."
+        );
+        return catalog;
+      }
+    }
   }
   let updated = false;
   const next = tiers.map(function (t) {
@@ -837,7 +916,11 @@ function loadCatalog() {
       return a.id.localeCompare(b.id);
     });
   }
-  const cleaned = dropRemovedProducts({ products: products, bundles: config.bundles });
+  const cleaned = dropRemovedProducts({
+    products: products,
+    bundles: config.bundles,
+    shop: config.shop
+  });
   warnRemovedProducts(cleaned.notes);
   const catalog = {
     products: products,
@@ -3373,6 +3456,7 @@ function buildSiteData() {
     dropRemovedProducts({
       products: PRODUCTS,
       bundles: BUNDLES,
+      shop: CATALOG.shop,
       quiz: CONTENT.quiz,
       categories: CATALOG.categories,
       concerns: CATALOG.concerns,

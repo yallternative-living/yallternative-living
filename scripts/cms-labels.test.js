@@ -6966,6 +6966,89 @@ assert(
         price: 12
       });
 
+      // shop.freeGift extraction in buildValidationContextFromPayloads & session storeConfig overlay
+      const fgCtxFromConfig = cmsLabels.buildValidationContextFromPayloads(
+        {
+          products: [{ id: "frankincense-salve", name: "Frankincense Salve", inStock: true }],
+          shop: {
+            freeGift: { threshold: 50, name: "Fallback Gift", options: ["sleep-salve"] }
+          }
+        },
+        {
+          shop: {
+            freeGift: {
+              threshold: 60,
+              name: "Free Handcrafted Pocket Salve",
+              options: ["frankincense-salve"]
+            }
+          }
+        },
+        { reviews: [] },
+        false,
+        { site: {} }
+      );
+      assert.deepStrictEqual(
+        fgCtxFromConfig.freeGift,
+        {
+          threshold: 60,
+          name: "Free Handcrafted Pocket Salve",
+          options: ["frankincense-salve"]
+        },
+        "buildValidationContextFromPayloads must prefer configJson.shop.freeGift"
+      );
+
+      const fgCtxFallback = cmsLabels.buildValidationContextFromPayloads(
+        {
+          products: [{ id: "sleep-salve", name: "Sleep Salve", inStock: true }],
+          shop: {
+            freeGift: { threshold: 55, name: "Fallback Gift", options: ["sleep-salve"] }
+          }
+        },
+        null,
+        { reviews: [] },
+        false,
+        { site: {} }
+      );
+      assert.deepStrictEqual(
+        fgCtxFallback.freeGift,
+        { threshold: 55, name: "Fallback Gift", options: ["sleep-salve"] },
+        "buildValidationContextFromPayloads must fall back to productsJson.shop.freeGift"
+      );
+
+      // Saving storeConfig in session immediately updates ctx.freeGift for subsequent product draft checks
+      recordSessionSave("storeConfig", {
+        shop: {
+          freeShippingThreshold: 40,
+          freeGift: {
+            threshold: 70,
+            name: "Free Session Salve",
+            options: ["published-elixir"]
+          }
+        },
+        categories: [{ id: "salves", label: "Salves" }],
+        sales: [],
+        bundles: []
+      });
+      const updatedSessionCtx = await loadValidationContext();
+      assert.deepStrictEqual(
+        updatedSessionCtx.freeGift,
+        {
+          threshold: 70,
+          name: "Free Session Salve",
+          options: ["published-elixir"]
+        },
+        "Saving storeConfig in a session must immediately update ctx.freeGift"
+      );
+      const cmsRulesMod = require(path.join(ROOT, "admin/cms-validation-rules.js"));
+      const sessionDraftWarns = cmsRulesMod.validateProductDraftReferences(
+        { id: "published-elixir", name: "Published Elixir", draft: true },
+        updatedSessionCtx
+      );
+      assert(
+        sessionDraftWarns.some((w) => w.ruleId === "product-draft-referenced-free-gift"),
+        "Subsequent product draft validation in the same session must see updated ctx.freeGift"
+      );
+
       // Journal pending-branch overlay (add, edit, delete, draft) & session-save SERP blocking
       invalidateValidationContext();
       const liveJournalPayloads = {
