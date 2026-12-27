@@ -5611,6 +5611,597 @@ assert(
       );
     }
 
+    // ------------------------------------------------------------------
+    // Buy Now refusal reconciliation: 409 gift card conflict, 400 fatal
+    // promo rejection, 200 skipped promo blocking Stripe launch, and
+    // 5xx/network state preservation.
+    // ------------------------------------------------------------------
+    {
+      const savedFetch = global.fetch;
+      const savedProducts = mockWindow.YL_PRODUCTS;
+      const savedContent = mockWindow.YL_CONTENT;
+      const savedEmbedded = mockWindow.YL_EMBEDDED_CHECKOUT;
+      const savedExpress = mockWindow.YL_EXPRESS_CHECKOUT;
+      const savedPlausible = mockWindow.plausible;
+      const savedLocation = mockWindow.location;
+      const plausibleCalls = [];
+      let syncPdpCount = 0;
+      let embeddedOpenCount = 0;
+      let lastRedirect = null;
+
+      const makeBuyNowBtn = () => {
+        const parent = createMockElement("div");
+        parent.querySelector = function (sel) {
+          if (sel === ".yl-buy-now-error") {
+            return (
+              this.children.find((c) => c.className && c.className.includes("yl-buy-now-error")) ||
+              null
+            );
+          }
+          if (sel === ".yl-buy-now-promo-note") {
+            return (
+              this.children.find(
+                (c) => c.className && c.className.includes("yl-buy-now-promo-note")
+              ) || null
+            );
+          }
+          return null;
+        };
+        const btn = createMockElement("button");
+        btn.textContent = "Buy Now";
+        btn.disabled = false;
+        btn.parentNode = parent;
+        parent.appendChild(btn);
+        return { btn, parent };
+      };
+
+      const readSavedGiftCards = () => JSON.parse(storage.get("yl_applied_gift_card") || "[]");
+      const readSavedPromo = () => {
+        const raw = storage.get("yl_applied_promo");
+        return raw ? JSON.parse(raw) : null;
+      };
+
+      try {
+        mockWindow.YL_PRODUCTS = {
+          products: [{ id: "salve-ok", name: "Salve OK", price: 24, stock: 5 }],
+          bundles: []
+        };
+        mockWindow.YL_CONTENT = {
+          site: {
+            stripePublishableKey: "pk_test_buy_now_reconcile",
+            enablePromoCodes: true,
+            loyaltyPointsPerDollar: 1
+          }
+        };
+        mockWindow.YL_EXPRESS_CHECKOUT = {
+          syncPdp: () => {
+            syncPdpCount++;
+          },
+          syncCart: () => Promise.resolve({ mounted: false })
+        };
+        mockWindow.YL_EMBEDDED_CHECKOUT = {
+          open: () => {
+            embeddedOpenCount++;
+            return Promise.resolve({ mode: "embedded" });
+          }
+        };
+        mockWindow.plausible = (name, opts) => plausibleCalls.push({ name, opts });
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          get: () => savedLocation,
+          set: (val) => {
+            lastRedirect = val;
+          }
+        });
+
+        /* 1. HTTP 409 gift card conflict clears only the conflicted card, saves, renders
+              (syncing PDP Express Checkout) without opening drawer, and tracks gift-card. */
+        storage.clear();
+        storage.set(
+          "yl_applied_gift_card",
+          JSON.stringify([
+            { code: "YALL-1111-2222-3333", balance: 10 },
+            { code: "YALL-4444-5555-6666", balance: 5 }
+          ])
+        );
+        YLCart.init({ force: true });
+        const drawerEl = mockDocument.body.children.find((c) => c.id === "yl-cart-drawer");
+        const { btn: gcBtn, parent: gcParent } = makeBuyNowBtn();
+        const checkoutPayloads = [];
+        syncPdpCount = 0;
+        plausibleCalls.length = 0;
+        global.fetch = async (url, opts) => {
+          checkoutPayloads.push(JSON.parse(opts.body));
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({
+              error: "Gift card YALL-1111-2222-3333 balance changed; please re-apply it.",
+              errorCode: "gift_card_conflict",
+              giftCardCode: "YALL-1111-2222-3333"
+            })
+          };
+        };
+
+        const gcRes = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, gcBtn);
+        eq(gcRes, false, "Buy Now 409 conflict resolves to false");
+        eq(gcBtn.disabled, false, "Buy Now 409 conflict restores button enabled state");
+        eq(gcBtn.textContent, "Buy Now", "Buy Now 409 conflict restores button label");
+        assert(
+          gcParent.querySelector(".yl-buy-now-error")?.textContent.length > 0,
+          "Buy Now 409 conflict renders inline error next to button"
+        );
+        assert(
+          !drawerEl.classList.contains("is-open"),
+          "Buy Now 409 conflict does not open the cart drawer"
+        );
+        assert(syncPdpCount >= 1, "Buy Now 409 conflict calls render() and syncs PDP Express");
+        eq(
+          JSON.stringify(readSavedGiftCards().map((c) => c.code)),
+          JSON.stringify(["YALL-4444-5555-6666"]),
+          "Buy Now 409 conflict removes only conflicted gift card and persists state"
+        );
+        const gcFailEv = plausibleCalls.find((c) => c.name === "Checkout Failed");
+        eq(
+          gcFailEv?.opts?.props?.reason,
+          "gift-card",
+          "Buy Now 409 conflict reports Checkout Failed reason=gift-card"
+        );
+
+        // Second tap sends only the remaining gift card and launches cleanly.
+        global.fetch = async (url, opts) => {
+          checkoutPayloads.push(JSON.parse(opts.body));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ clientSecret: "cs_test_retry_ok" })
+          };
+        };
+        const retryRes = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, gcBtn);
+        eq(retryRes.mode, "embedded", "Buy Now retry after 409 launches checkout cleanly");
+        eq(
+          JSON.stringify(checkoutPayloads[1].giftCardCodes),
+          JSON.stringify(["YALL-4444-5555-6666"]),
+          "Buy Now retry payload excludes the removed conflicted gift card"
+        );
+
+        /* 2. HTTP 400 fatal promo rejection clears appliedPromo, saves, tracks
+              Promo Code Rejected + Checkout Failed (reason=promo-code), and shows error. */
+        storage.clear();
+        storage.set(
+          "yl_applied_promo",
+          JSON.stringify({
+            code: "EXPIRED10",
+            kind: "percent",
+            percentOff: 10,
+            checkedAt: Date.now()
+          })
+        );
+        YLCart.init({ force: true });
+        const { btn: promo400Btn, parent: promo400Parent } = makeBuyNowBtn();
+        plausibleCalls.length = 0;
+        syncPdpCount = 0;
+        let promo400SentBody = null;
+        global.fetch = async (url, opts) => {
+          if (String(url).includes("/api/promo-preview")) {
+            throw new TypeError("preview network failure");
+          }
+          promo400SentBody = JSON.parse(opts.body);
+          return {
+            ok: false,
+            status: 400,
+            json: async () => ({
+              error: "That code has expired.",
+              promo: { code: "EXPIRED10", applied: false, reason: "expired" }
+            })
+          };
+        };
+
+        const promo400Res = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, promo400Btn);
+        eq(
+          promo400SentBody?.discountCode,
+          "EXPIRED10",
+          "Buy Now 400 test actually sent EXPIRED10 in checkout payload"
+        );
+        eq(promo400Res, false, "Buy Now 400 fatal promo resolves to false");
+        eq(promo400Btn.disabled, false, "Buy Now 400 fatal promo restores button");
+        assert(
+          promo400Parent.querySelector(".yl-buy-now-error")?.textContent.length > 0,
+          "Buy Now 400 fatal promo renders inline promo error"
+        );
+        eq(
+          readSavedPromo(),
+          null,
+          "Buy Now 400 fatal promo clears appliedPromo and persists state"
+        );
+        assert(syncPdpCount >= 1, "Buy Now 400 fatal promo calls render() after reconciliation");
+        assert(
+          !drawerEl.classList.contains("is-open"),
+          "Buy Now 400 fatal promo does not open the cart drawer"
+        );
+        const promoRejectedEv = plausibleCalls.find((c) => c.name === "Promo Code Rejected");
+        eq(
+          promoRejectedEv?.opts?.props?.reason,
+          "expired",
+          "Buy Now 400 fatal promo tracks Promo Code Rejected with reason=expired"
+        );
+        const promo400FailEv = plausibleCalls.find((c) => c.name === "Checkout Failed");
+        eq(
+          promo400FailEv?.opts?.props?.reason,
+          "promo-code",
+          "Buy Now 400 fatal promo tracks Checkout Failed with reason=promo-code"
+        );
+
+        /* 3. HTTP 200 with skipped promo blocks Stripe launch and reconciles refusal. */
+        storage.clear();
+        storage.set(
+          "yl_applied_promo",
+          JSON.stringify({
+            code: "SKIPME10",
+            kind: "percent",
+            percentOff: 10,
+            checkedAt: Date.now()
+          })
+        );
+        YLCart.init({ force: true });
+        const { btn: promo200Btn, parent: promo200Parent } = makeBuyNowBtn();
+        plausibleCalls.length = 0;
+        embeddedOpenCount = 0;
+        lastRedirect = null;
+        let promo200SentBody = null;
+        global.fetch = async (url, opts) => {
+          if (String(url).includes("/api/promo-preview")) {
+            throw new TypeError("preview network failure");
+          }
+          promo200SentBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "cs_test_should_not_launch",
+              url: "https://checkout.stripe.com/pay/should_not_launch",
+              promo: { code: "SKIPME10", applied: false, reason: "expired" }
+            })
+          };
+        };
+
+        const promo200Res = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, promo200Btn);
+        eq(
+          promo200SentBody?.discountCode,
+          "SKIPME10",
+          "Buy Now 200 skipped promo test actually sent SKIPME10 in checkout payload"
+        );
+        eq(promo200Res, false, "Buy Now 200 skipped promo resolves to false");
+        eq(embeddedOpenCount, 0, "Buy Now 200 skipped promo blocks embedded Stripe launch");
+        eq(lastRedirect, null, "Buy Now 200 skipped promo blocks hosted Stripe redirect");
+        eq(promo200Btn.disabled, false, "Buy Now 200 skipped promo restores button");
+        assert(
+          promo200Parent.querySelector(".yl-buy-now-error")?.textContent.length > 0,
+          "Buy Now 200 skipped promo renders inline promo error"
+        );
+        eq(readSavedPromo(), null, "Buy Now 200 skipped promo clears fatal appliedPromo");
+        eq(
+          plausibleCalls.find((c) => c.name === "Promo Code Rejected")?.opts?.props?.reason,
+          "expired",
+          "Buy Now 200 skipped promo tracks Promo Code Rejected"
+        );
+        eq(
+          plausibleCalls.find((c) => c.name === "Checkout Failed")?.opts?.props?.reason,
+          "promo-code",
+          "Buy Now 200 skipped promo tracks Checkout Failed reason=promo-code"
+        );
+
+        /* 4. HTTP 503 and network error preserve appliedGiftCards and appliedPromo. */
+        storage.clear();
+        storage.set(
+          "yl_applied_gift_card",
+          JSON.stringify([{ code: "YALL-KEEP-1111-2222", balance: 15 }])
+        );
+        storage.set(
+          "yl_applied_promo",
+          JSON.stringify({
+            code: "KEEP10",
+            kind: "percent",
+            percentOff: 10,
+            checkedAt: Date.now()
+          })
+        );
+        YLCart.init({ force: true });
+        const { btn: err503Btn, parent: err503Parent } = makeBuyNowBtn();
+        global.fetch = async (url) => {
+          if (String(url).includes("/api/promo-preview")) {
+            throw new TypeError("preview network failure");
+          }
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({
+              error: "Temporarily unavailable.",
+              promo: { code: "KEEP10", applied: false, reason: "unavailable" }
+            })
+          };
+        };
+
+        const res503 = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, err503Btn);
+        eq(res503, false, "Buy Now 503 resolves to false");
+        eq(err503Btn.disabled, false, "Buy Now 503 restores button");
+        assert(
+          err503Parent.querySelector(".yl-buy-now-error")?.textContent.length > 0,
+          "Buy Now 503 shows inline error"
+        );
+        eq(
+          JSON.stringify(readSavedGiftCards().map((c) => c.code)),
+          JSON.stringify(["YALL-KEEP-1111-2222"]),
+          "Buy Now 503 preserves appliedGiftCards"
+        );
+        eq(readSavedPromo()?.code, "KEEP10", "Buy Now 503 preserves appliedPromo");
+
+        plausibleCalls.length = 0;
+        global.fetch = async () => {
+          throw new TypeError("Failed to fetch");
+        };
+        const resNet = await YLCart.buyNow({ id: "salve-ok", qty: 1 }, err503Btn);
+        eq(resNet, false, "Buy Now network error resolves to false");
+        eq(err503Btn.disabled, false, "Buy Now network error restores button");
+        eq(
+          JSON.stringify(readSavedGiftCards().map((c) => c.code)),
+          JSON.stringify(["YALL-KEEP-1111-2222"]),
+          "Buy Now network error preserves appliedGiftCards"
+        );
+        eq(readSavedPromo()?.code, "KEEP10", "Buy Now network error preserves appliedPromo");
+        eq(
+          plausibleCalls.find((c) => c.name === "Checkout Failed")?.opts?.props?.reason,
+          "network",
+          "Buy Now network error tracks Checkout Failed reason=network"
+        );
+      } finally {
+        global.fetch = savedFetch;
+        mockWindow.YL_PRODUCTS = savedProducts;
+        mockWindow.YL_CONTENT = savedContent;
+        if (savedEmbedded === undefined) delete mockWindow.YL_EMBEDDED_CHECKOUT;
+        else mockWindow.YL_EMBEDDED_CHECKOUT = savedEmbedded;
+        if (savedExpress === undefined) delete mockWindow.YL_EXPRESS_CHECKOUT;
+        else mockWindow.YL_EXPRESS_CHECKOUT = savedExpress;
+        if (savedPlausible === undefined) delete mockWindow.plausible;
+        else mockWindow.plausible = savedPlausible;
+        Object.defineProperty(mockWindow, "location", {
+          configurable: true,
+          writable: true,
+          value: savedLocation
+        });
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Decouple Buy Now from cart fulfillment flags + reset flags on last item removal
+    // ------------------------------------------------------------------
+    {
+      const origEvents = mockWindow.YL_EVENTS;
+      const origFetch = global.fetch;
+      const origLocation = mockWindow.location;
+      const futureIso = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+      const marketEvt = {
+        name: "Landrum Farmers Market",
+        date: futureIso,
+        dateLabel: "Sat Next",
+        city: "Landrum, SC",
+        pickupEnabled: true
+      };
+      const marketLabel = require("../assets/js/cart.js").pickupLabelFor(marketEvt);
+      mockWindow.YL_EVENTS = { upcoming: [marketEvt] };
+
+      const postedBodies = [];
+      global.fetch = (url, opts) => {
+        if (String(url).includes("/api/checkout")) {
+          postedBodies.push(JSON.parse(opts.body));
+          return Promise.resolve({
+            ok: false,
+            status: 400,
+            json: async () => ({ error: "mock stop" })
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [
+            { id: "salve-ok", name: "Salve OK", price: 20, variantLabel: "2 oz", qty: 1 },
+            { id: "balm-ok", name: "Balm OK", price: 14, qty: 1 }
+          ]
+        })
+      );
+      storage.set("yl_cart_is_pickup", "true");
+      storage.set("yl_cart_pickup_market", marketLabel);
+      storage.set("yl_is_gift_order", "true");
+      storage.set("yl_gift_message", "Happy birthday!");
+      YLCart.init({ force: true });
+
+      // 1) Buy Now omits cart pickup and gift flags by default
+      await YLCart.buyNow({
+        id: "salve-ok",
+        name: "Salve OK",
+        price: 20,
+        variantLabel: "2 oz",
+        qty: 1
+      });
+      const buyNowBody = postedBodies[postedBodies.length - 1];
+      eq(buyNowBody?.pickupMarket, undefined, "Buy Now omits cart pickupMarket");
+      eq(buyNowBody?.pickup_market, undefined, "Buy Now omits cart pickup_market");
+      eq(buyNowBody?.isGiftOrder, undefined, "Buy Now omits cart isGiftOrder");
+      eq(buyNowBody?.is_gift_order, undefined, "Buy Now omits cart is_gift_order");
+      eq(buyNowBody?.giftMessage, undefined, "Buy Now omits cart giftMessage");
+      eq(buyNowBody?.gift_message, undefined, "Buy Now omits cart gift_message");
+
+      // 2) Direct buildBuyNowPayload still accepts explicit option overrides
+      const explicitPayload = YLCart.buildBuyNowPayload(
+        { id: "salve-ok", name: "Salve OK", price: 20, variantLabel: "2 oz", qty: 1 },
+        {
+          pickupMarket: marketLabel,
+          isGiftOrder: true,
+          giftMessage: "Explicit note",
+          discountCode: "SAVE10"
+        }
+      );
+      eq(
+        explicitPayload.pickupMarket,
+        marketLabel,
+        "buildBuyNowPayload accepts explicit pickupMarket"
+      );
+      eq(explicitPayload.isGiftOrder, true, "buildBuyNowPayload accepts explicit isGiftOrder");
+      eq(
+        explicitPayload.giftMessage,
+        "Explicit note",
+        "buildBuyNowPayload accepts explicit giftMessage"
+      );
+      eq(
+        explicitPayload.discountCode,
+        "SAVE10",
+        "buildBuyNowPayload preserves explicit discountCode"
+      );
+
+      // 3) Cart drawer checkout still sends pickupMarket, isGiftOrder, and giftMessage
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 20));
+      const cartBody = postedBodies[postedBodies.length - 1];
+      eq(cartBody?.pickupMarket, marketLabel, "Cart drawer checkout sends pickupMarket");
+      eq(cartBody?.isGiftOrder, true, "Cart drawer checkout sends isGiftOrder");
+      eq(cartBody?.giftMessage, "Happy birthday!", "Cart drawer checkout sends giftMessage");
+
+      // 4) Removing a non-final item preserves pickup and gift flags
+      const fireDrawerClick = (action, key) => {
+        const fakeBtn = {
+          getAttribute: (a) => (a === "data-cart-action" ? action : a === "data-key" ? key : null),
+          closest: (s) => (s === "[data-cart-action]" ? fakeBtn : null)
+        };
+        (drawer._listeners.click || []).slice().forEach((fn) =>
+          fn({
+            type: "click",
+            target: fakeBtn,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        );
+      };
+      fireDrawerClick("remove", "salve-ok|2 oz");
+      eq(YLCart.items().length, 1, "one item remains after removing first of two");
+      eq(storage.get("yl_cart_is_pickup"), "true", "pickup flag preserved while cart has items");
+      eq(storage.get("yl_is_gift_order"), "true", "gift flag preserved while cart has items");
+
+      // 5) Removing the final item clears pickup and gift flags from localStorage and memory
+      fireDrawerClick("remove", require("../assets/js/cart.js").lineKey(YLCart.items()[0]));
+      eq(YLCart.items().length, 0, "cart is empty after removing final item");
+      eq(
+        storage.get("yl_cart_is_pickup"),
+        undefined,
+        "removing last item clears yl_cart_is_pickup"
+      );
+      eq(
+        storage.get("yl_cart_pickup_market"),
+        undefined,
+        "removing last item clears yl_cart_pickup_market"
+      );
+      eq(storage.get("yl_is_gift_order"), undefined, "removing last item clears yl_is_gift_order");
+      eq(storage.get("yl_gift_message"), undefined, "removing last item clears yl_gift_message");
+
+      // 6) ?pickup= URL activation still works on an empty cart
+      mockWindow.location = {
+        pathname: "/shop.html",
+        search: "?pickup=" + encodeURIComponent(marketEvt.name),
+        hash: ""
+      };
+      YLCart.init({ force: true });
+      eq(storage.get("yl_cart_is_pickup"), "true", "?pickup= activates pickup on an empty cart");
+      eq(
+        storage.get("yl_cart_pickup_market"),
+        marketLabel,
+        "?pickup= persists matched pickupMarket on an empty cart"
+      );
+
+      mockWindow.location = origLocation;
+      mockWindow.YL_EVENTS = origEvents;
+      global.fetch = origFetch;
+    }
+
+    /* ---- Batched DOM reads & deferred drawer open work ---- */
+    {
+      YLCart.close();
+      if (!YLCart.items().length) {
+        YLCart.addItem({
+          id: "salve-ok",
+          name: "Salve OK",
+          price: 20,
+          variantLabel: "2 oz",
+          qty: 1
+        });
+        YLCart.close();
+      }
+      let captureCalls = 0;
+      let restoreCalls = 0;
+      let gutterOrder = [];
+      const origCapture = mockWindow.YL_A11y.captureScroll;
+      const origRestore = mockWindow.YL_A11y.restoreScroll;
+      const origGutter = mockWindow.YL_A11y.markScrollGutter;
+      const origRaf = mockWindow.requestAnimationFrame;
+
+      mockWindow.YL_A11y.captureScroll = (els) => {
+        captureCalls++;
+        return origCapture(els);
+      };
+      mockWindow.YL_A11y.restoreScroll = (els, saved) => {
+        restoreCalls++;
+        return origRestore(els, saved);
+      };
+      mockWindow.YL_A11y.markScrollGutter = (...args) => {
+        gutterOrder.push("markScrollGutter");
+        return origGutter(...args);
+      };
+
+      // When drawer is closed, render() must skip captureScroll and restoreScroll.
+      YLCart.render();
+      eq(captureCalls, 0, "renderDrawer skips captureScroll when drawer is closed");
+      eq(restoreCalls, 0, "renderDrawer skips restoreScroll when drawer is closed");
+
+      // When requestAnimationFrame is available, openDrawer runs markScrollGutter first and
+      // defers upsell rendering into the scheduled post-paint callback.
+      const queuedRafs = [];
+      mockWindow.requestAnimationFrame = (fn) => {
+        queuedRafs.push(fn);
+        return queuedRafs.length;
+      };
+      gutterOrder = [];
+      YLCart.open();
+      eq(gutterOrder[0], "markScrollGutter", "openDrawer runs markScrollGutter before opening");
+      assert(
+        queuedRafs.length === 1,
+        "openDrawer schedules post-open work via requestAnimationFrame"
+      );
+      const drawerFoot = drawer.querySelector("#yl-cart-foot");
+      assert(
+        drawerFoot.innerHTML.includes("yl-cart-upsell-slot"),
+        "openDrawer defers upsell HTML to placeholder slot on initial open frame"
+      );
+
+      // While open, subsequent render() calls captureScroll and restoreScroll.
+      captureCalls = 0;
+      restoreCalls = 0;
+      YLCart.render();
+      eq(captureCalls, 1, "renderDrawer calls captureScroll when drawer is open");
+      eq(restoreCalls, 1, "renderDrawer calls restoreScroll when drawer is open");
+
+      // Restore mocks
+      mockWindow.YL_A11y.captureScroll = origCapture;
+      mockWindow.YL_A11y.restoreScroll = origRestore;
+      mockWindow.YL_A11y.markScrollGutter = origGutter;
+      mockWindow.requestAnimationFrame = origRaf;
+      YLCart.close();
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

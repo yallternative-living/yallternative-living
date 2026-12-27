@@ -14,6 +14,11 @@
  */
 
 import { availabilityForCheckout } from "./inventory.js";
+import {
+  resolveVariantDimension,
+  resolveVariantOptionAttrs,
+  variantFeedId
+} from "../state/merchant-variants.js";
 import { isOptionCounted, productStock, unitFor } from "../state/stock-units.js";
 
 const DEFAULT_ORIGIN = "https://yallternativeliving.com";
@@ -64,16 +69,6 @@ function absImageUrl(origin, rawPath) {
 function isRasterImageUrl(url) {
   if (!url) return false;
   return !/\.svg(?:[?#].*)?$/i.test(url);
-}
-
-function variantSlug(label) {
-  return (
-    String(label || "")
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "opt"
-  );
 }
 
 function variantDescription(baseDesc, activeLabel, allOptions, isSizeVariant) {
@@ -322,7 +317,8 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
       price,
       salePrice,
       availability,
-      sizeLabel
+      attrs,
+      productDetail
     }) => {
       const effectivePrice = salePrice !== null ? salePrice : price;
       const shippingRate =
@@ -330,6 +326,7 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
           ? "0.00 USD"
           : `${FLAT_SHIPPING_DOLLARS.toFixed(2)} USD`;
 
+      const resolvedAttrs = attrs || { size: "", color: "", material: "", pattern: "" };
       let variantTags = "";
       if (groupId) {
         variantTags += `      <g:item_group_id>${xmlText(groupId)}</g:item_group_id>\n`;
@@ -338,10 +335,26 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
         variantTags +=
           "      <g:age_group>adult</g:age_group>\n" +
           "      <g:gender>unisex</g:gender>\n" +
-          "      <g:color>Black</g:color>\n";
+          `      <g:color>${xmlText(resolvedAttrs.color || "Black")}</g:color>\n`;
+      } else if (resolvedAttrs.color) {
+        variantTags += `      <g:color>${xmlText(resolvedAttrs.color)}</g:color>\n`;
       }
-      if (sizeLabel) {
-        variantTags += `      <g:size>${xmlText(sizeLabel)}</g:size>\n`;
+      if (resolvedAttrs.size) {
+        variantTags += `      <g:size>${xmlText(resolvedAttrs.size)}</g:size>\n`;
+      }
+      if (resolvedAttrs.material) {
+        variantTags += `      <g:material>${xmlText(resolvedAttrs.material)}</g:material>\n`;
+      }
+      if (resolvedAttrs.pattern) {
+        variantTags += `      <g:pattern>${xmlText(resolvedAttrs.pattern)}</g:pattern>\n`;
+      }
+      if (productDetail) {
+        variantTags +=
+          "      <g:product_detail>\n" +
+          "        <g:section_name>Variant</g:section_name>\n" +
+          `        <g:attribute_name>${xmlText(productDetail.name)}</g:attribute_name>\n` +
+          `        <g:attribute_value>${xmlText(productDetail.value)}</g:attribute_value>\n` +
+          "      </g:product_detail>\n";
       }
 
       const salePriceXml =
@@ -381,10 +394,10 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
     const options = stock.hasVariants
       ? product.variants.options.filter((opt) => opt && opt.label)
       : [];
-    const variantKind = String((product.variants && product.variants.name) || "").toLowerCase();
-    const isSizeVariant = variantKind === "size" || isApparel;
+    const dimension = resolveVariantDimension(product, isApparel);
+    const isSizeVariant = Boolean(dimension && dimension.schemaProp === "size");
 
-    if (options.length > 0) {
+    if (options.length > 1) {
       for (const opt of options) {
         const label = String(opt.label).trim();
         const delta = Number(opt.priceDelta) || 0;
@@ -401,9 +414,13 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
         ) {
           availability = "out_of_stock";
         }
-        const itemId = `${sku}-${variantSlug(label)}`.slice(0, 50);
+        const attrs = resolveVariantOptionAttrs(opt, dimension);
+        const productDetail =
+          dimension && dimension.emitProductDetail && dimension.rawName
+            ? { name: dimension.rawName, value: label }
+            : null;
         emitItem({
-          id: itemId,
+          id: variantFeedId(sku, label),
           groupId: sku,
           title: `${baseName} — ${label}`,
           description: variantDescription(rawDesc, label, options, isSizeVariant),
@@ -411,10 +428,13 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
           price: itemPrice,
           salePrice: itemSalePrice,
           availability,
-          sizeLabel: isSizeVariant ? label : ""
+          attrs,
+          productDetail
         });
       }
     } else {
+      const singleOpt = options.length === 1 ? options[0] : null;
+      const delta = singleOpt ? Number(singleOpt.priceDelta) || 0 : 0;
       let availability = "in_stock";
       /* Not "preorder": nothing coming soon can be ordered yet, and Google
          wants a ship date with that word. The pages' JSON-LD and the static
@@ -422,19 +442,29 @@ export function buildMerchantFeedXml(catalog, liveMap, origin) {
       if (
         stock.comingSoon ||
         product.inStock === false ||
+        (singleOpt && optionSoldOut(product, singleOpt, liveMap)) ||
         (stock.available !== null && stock.available <= 0)
       ) {
         availability = "out_of_stock";
       }
       emitItem({
-        id: sku.slice(0, 50),
+        id: sku.slice(0, 50).replace(/-+$/, ""),
         groupId: "",
         title: baseName,
         link: baseUrl,
-        price: roundMoney(originalBasePrice !== null ? originalBasePrice : basePrice),
-        salePrice: originalBasePrice !== null ? roundMoney(basePrice) : null,
+        price: roundMoney((originalBasePrice !== null ? originalBasePrice : basePrice) + delta),
+        salePrice: originalBasePrice !== null ? roundMoney(basePrice + delta) : null,
         availability,
-        sizeLabel: ""
+        attrs: {
+          size:
+            isSizeVariant && singleOpt
+              ? String(singleOpt.label).trim()
+              : String(product.size || "").trim(),
+          color: "",
+          material: "",
+          pattern: ""
+        },
+        productDetail: null
       });
     }
   }

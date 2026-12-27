@@ -7,26 +7,29 @@
   let auth = {};
 
   const money = (c, w) => {
-    const n = +c > 0 && isFinite(c) ? Math.round(c) : 500;
+    const n = +c > 0 && +c < 1 / 0 ? (c + 0.5) | 0 : 500;
     return "$" + (w && n % 100 === 0 ? n / 100 : (n / 100).toFixed(2));
   };
-  const promoObj = (code, cents) => ({
+  const promoObj = (code, c) => ({
     valid: true,
     code,
     kind: "amount",
-    amountOffCents: cents || 500,
+    amountOffCents: c || 500,
     minimumAmountCents: 0,
     firstTimeOnly: false
   });
   const redeemErr = (ctx) =>
     ctx.tr("cart.loyaltyRedeemFailed", "Could not redeem Alt-Points right now.");
   const focusIn = () =>
-    typeof document !== "undefined" &&
-    setTimeout(() => document.getElementById?.("yl-cart-lv-in")?.focus?.(), 0);
-  const setSnapshot = (snapshot, token) => {
-    if (snapshot && typeof snapshot === "object")
-      Object.assign(cache, { snapshot, error: "", failed: "" });
-    if (token) cache.token = "" + token;
+    typeof document < "u" &&
+    setTimeout(() => document.getElementById?.("yl-cart-lv-in")?.focus?.());
+  const setSnapshot = (s, tok) => {
+    if (s && typeof s === "object") {
+      const ar = cache.snapshot?.activeRewards;
+      cache.snapshot = !s.activeRewards && ar ? { ...s, activeRewards: ar } : s;
+      cache.error = cache.failed = "";
+    }
+    if (tok) cache.token = "" + tok;
   };
 
   function postJson(url, body = {}, tok = "") {
@@ -45,13 +48,12 @@
 
   function ensureLoaded(ctx) {
     const tok = ctx?.sessionToken || "";
-    if (!tok) return Promise.resolve(null);
-    if (cache.token === tok && (cache.snapshot || cache.loading || cache.failed)) {
-      return Promise.resolve(cache.snapshot || null);
+    if (!tok || (cache.token === tok && (cache.snapshot || cache.loading || cache.failed))) {
+      return Promise.resolve(tok ? cache.snapshot || null : null);
     }
-    cache = { token: tok, loading: true };
+    cache = { token: tok, loading: 1 };
     return postJson("/api/loyalty-balance", {}, tok).then((r) => {
-      cache.loading = false;
+      cache.loading = 0;
       if (r.ok && typeof r.data?.balance === "number") {
         cache.snapshot = r.data;
         ctx?.render?.();
@@ -66,8 +68,8 @@
   function renderHTML(ctx) {
     const { escapeHtml: esc, tr } = ctx;
     const t = (...a) => esc(tr(...a));
-    const btn = (cls, txt, ex = "") =>
-      `<button type="button" class="yl-cart-lv-${cls}"${ex}>${txt}</button>`;
+    const btn = (cls, txt, ex = "", tp = "button") =>
+      `<button type="${tp}" class="yl-cart-lv-${cls}"${ex}>${txt}</button>`;
     const snap = cache.snapshot;
     let body;
     let err;
@@ -85,25 +87,42 @@
         (c
           ? `<div class="yl-cart-lv-head"><p class="yl-cart-lv-note">${esc(auth.notice || "")}</p>${btn("change", "Change")}</div>`
           : '<p class="yl-cart-lv-note">Email for a 6-digit code.</p>') +
-        `<form class="yl-cart-lv-form" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required><button type="submit" class="yl-cart-lv-submit"${dis}>${c ? (auth.busy ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code"}</button></form>` +
+        `<form class="yl-cart-lv-form" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required>${btn("submit", c ? (auth.busy ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code", dis, "submit")}</form>` +
         (c ? btn("resend", "Resend code", dis) : "");
       err = auth.error;
     } else {
       const name = ctx.loyalty?.name || "Alt-Points";
-      const bal = Math.max(0, +snap.balance || 0);
-      const { threshold = 100, rewardCents: rc = 500, rewards = [] } = snap;
+      const bal = +snap.balance > 0 ? +snap.balance : 0;
+      const {
+        threshold = 100,
+        rewardCents: rc = 500,
+        rewards = [],
+        activeRewards: ref = []
+      } = snap;
       const ok = ctx.promosAllowed !== false;
       const canRedeem = ok && (snap.canRedeem ?? bal >= threshold);
       const applied = ok ? ctx.appliedPromo : null;
       const matched =
         applied &&
-        rewards.some(
-          (rw) => rw && String(rw.code).toUpperCase() === String(applied.code).toUpperCase()
+        [...rewards, ...ref].some(
+          (r) => r?.code && ("" + r.code).toUpperCase() === ("" + applied.code).toUpperCase()
         );
-      const active = ok && rewards[0]?.code ? rewards[0] : null;
       const rwW = money(rc, 1);
-      const row = matched ? applied : active;
-      const need = Math.max(0, threshold - bal);
+      const need = threshold > bal ? threshold - bal : 0;
+      const codeRow = (code, c, isRm) => {
+        const w = money(c, 1);
+        return `<div class="yl-cart-lv-code-row"><span class="yl-cart-lv-code-wrap"><code class="yl-cart-lv-code">${esc(
+          code
+        )}</code> <span class="yl-cart-lv-off">(${isRm ? "-" : ""}${esc(money(c))})</span></span>${
+          isRm
+            ? btn("rm", t("cart.remove", "Remove"))
+            : btn(
+                "apply",
+                t("tpl.cartLoyaltyApplyBtn", { reward: w }, `Apply ${w} reward`),
+                ` data-code="${esc(code)}" data-cents="${+c || rc}"`
+              )
+        }</div>`;
+      };
 
       body = `<div class="yl-cart-lv-head"><span class="yl-cart-lv-title">${t(
         "tpl.cartLoyaltyRewardsTitle",
@@ -115,23 +134,16 @@
         `${bal} ${name} available`
       )}</span></div>`;
 
-      if (row) {
-        const c = (matched ? applied.amountOffCents : active.amountCents) || rc;
-        body += `<div class="yl-cart-lv-code-row"><span class="yl-cart-lv-code-wrap"><code class="yl-cart-lv-code">${esc(
-          row.code
-        )}</code> <span class="yl-cart-lv-off">(${matched ? "-" : ""}${esc(money(c))})</span></span>${
-          matched
-            ? btn("rm", t("cart.remove", "Remove"))
-            : btn(
-                "apply",
-                t(
-                  "tpl.cartLoyaltyApplyBtn",
-                  { reward: money(c, 1) },
-                  `Apply ${money(c, 1)} reward`
-                ),
-                ` data-code="${esc(active.code)}" data-cents="${esc("" + c)}"`
-              )
-        }</div>`;
+      let hasRow = matched;
+      if (matched) {
+        body += codeRow(applied.code, applied.amountOffCents || rc, 1);
+      } else if (ok) {
+        for (const r of [rewards[0], ...ref]) {
+          if (r?.code) {
+            hasRow = 1;
+            body += codeRow(r.code, r.amountCents || rc);
+          }
+        }
       }
 
       if (canRedeem) {
@@ -146,7 +158,7 @@
               ),
           cache.redeeming ? " disabled" : ""
         );
-      } else if (!row) {
+      } else if (!hasRow) {
         body += `<div class="yl-cart-loyalty-summary"><span>${t(
           "tpl.cartLoyaltyPointsToGo",
           { points: "" + need, reward: rwW },
@@ -167,13 +179,10 @@
       return focusIn();
     }
     if (!isCode) auth.email = clean;
-    auth.busy = true;
+    auth.busy = 1;
     auth.error = "";
     const tel = root.YL_TELEMETRY;
-    (!isCode && tel?.waitForTurnstileToken
-      ? tel.waitForTurnstileToken(card)
-      : Promise.resolve("")
-    ).then((ts) => {
+    Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card)).then((ts) => {
       ctx.render();
       return postJson(
         "/api/orders/" + (isCode ? "verify-code" : "request-code"),
@@ -194,7 +203,7 @@
           return focusIn();
         }
         if (!isCode) tel?.resetTurnstile?.(card);
-        auth.busy = false;
+        auth.busy = 0;
         auth.error = d?.error || (isCode ? "Invalid or expired code." : "Could not send code.");
         ctx.render();
         if (isCode) focusIn();
@@ -212,12 +221,7 @@
     on("submit", (e) => {
       e.preventDefault();
       if (!auth.busy)
-        submitAuth(
-          auth.step === "code",
-          e.target.querySelector("#yl-cart-lv-in")?.value,
-          card,
-          ctx
-        );
+        submitAuth(auth.step === "code", card.querySelector("#yl-cart-lv-in")?.value, card, ctx);
     });
     on("click", (e) => {
       const b = e.target.closest("button");
@@ -229,26 +233,26 @@
         ctx.render();
         focusIn();
       } else if (is("resend") && !auth.busy) {
-        submitAuth(false, auth.email, card, ctx);
+        submitAuth(0, auth.email, card, ctx);
       } else if (is("apply")) {
         const code = b.getAttribute("data-code");
         if (code) ctx.applyPromoCode(promoObj(code, +b.getAttribute("data-cents")));
       } else if (is("rm")) {
         ctx.removePromo(false);
       } else if (is("redeem") && !cache.redeeming) {
-        cache.redeeming = true;
+        cache.redeeming = 1;
         cache.error = "";
         ctx.render();
         ctx
-          .redeemLoyaltyPoints({ idempotencyKey: crypto?.randomUUID?.() || "cart-" + Date.now() })
+          .redeemLoyaltyPoints({ idempotencyKey: "cart-" + Date.now() })
           .then((d) => {
-            if (d?.loyalty) cache.snapshot = d.loyalty;
+            if (d?.loyalty) setSnapshot(d.loyalty);
           })
           .catch((err) => {
             cache.error = err?.message || redeemErr(ctx);
           })
           .finally(() => {
-            cache.redeeming = false;
+            cache.redeeming = 0;
             ctx.render();
           });
       }
@@ -267,12 +271,12 @@
     const ik = o.idempotencyKey?.trim();
     if (ik) payload.idempotencyKey = ik;
     return postJson("/api/loyalty/redeem", payload, tok).then((r) => {
-      if (!r.ok || !r.data?.ok) throw new Error(r.data?.error || redeemErr(ctx));
-      const promo =
-        r.data.promo || (r.data.reward && promoObj(r.data.reward.code, r.data.reward.amountCents));
+      const d = r.data;
+      if (!r.ok || !d?.ok) throw new Error(d?.error || redeemErr(ctx));
+      const promo = d.promo || (d.reward && promoObj(d.reward.code, d.reward.amountCents));
       if (promo && o.autoApply !== false) ctx.applyPromoCode?.(promo);
-      if (r.data.loyalty) setSnapshot(r.data.loyalty, tok);
-      return r.data;
+      if (d.loyalty) setSnapshot(d.loyalty, tok);
+      return d;
     });
   }
 
@@ -293,5 +297,5 @@
       auth = {};
     }
   };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.YL_LOYALTY_DRAWER;
-})(typeof window !== "undefined" ? window : this);
+  if (typeof module < "u" && module.exports) module.exports = root.YL_LOYALTY_DRAWER;
+})(typeof window < "u" ? window : this);

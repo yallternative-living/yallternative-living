@@ -85,10 +85,15 @@
  * v20 (2026-12-26) added `loyalty_rewards` -- self-serve Alt-Points reward
  * vault storing minted Stripe promotion codes and statuses (`active`,
  * `redeemed`, `revoked`).
- * v21 (2026-12-26) added `order_auth_codes` -- hashed 10-minute 6-digit codes
+ * v21 (2026-12-26) added `reward_expires_at`, `'redeemed'` status, and
+ * `referral_attributions_reward_promo` index to `referral_attributions` so
+ * active and spent referral rewards remain distinguishable on-site.
+ * v22 (2026-12-26) added `'transfer_seat'` to `order_change_requests.request_type`
+ * CHECK constraint so workshop buyers can submit self-serve seat transfer requests.
+ * v23 (2026-12-26) added `order_auth_codes` -- hashed 10-minute 6-digit codes
  * with a 5-attempt cap for inline cart-drawer sign-in.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 23;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -325,12 +330,12 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
-  // v14: pre-fulfillment cancel & shipping-address edit requests (see workers/schema.sql)
+  // v14 / v21: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
   `CREATE TABLE IF NOT EXISTS order_change_requests (
   id           TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
   email_hash   TEXT NOT NULL,
-  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
   status       TEXT NOT NULL DEFAULT 'pending',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
@@ -388,13 +393,15 @@ export const SCHEMA_STATEMENTS = [
   reward_promo_id         TEXT,
   reward_code             TEXT,
   reward_email_id         TEXT,
-  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status)`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status)`,
   `CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status)`,
+  `CREATE INDEX IF NOT EXISTS referral_attributions_reward_promo ON referral_attributions (reward_promo_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked'`,
   // v20: self-serve Alt-Points reward vault (see workers/schema.sql and workers/state/loyalty.js)
   `CREATE TABLE IF NOT EXISTS loyalty_rewards (
@@ -412,7 +419,7 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at)`,
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
-  // v21: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
+  // v23: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
   `CREATE TABLE IF NOT EXISTS order_auth_codes (
   email_hash TEXT PRIMARY KEY,
   code_hash  TEXT NOT NULL,
@@ -553,6 +560,96 @@ export async function applyMigrations(db, now = Date.now()) {
       .run();
     await db.prepare("DROP TABLE gift_card_deliveries").run();
     await db.prepare("ALTER TABLE gift_card_deliveries_v18 RENAME TO gift_card_deliveries").run();
+  }
+
+  // v21 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v21 referral_attributions table lacking 'redeemed' or reward_expires_at.
+  const refTableRow = await db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'referral_attributions'"
+    )
+    .first();
+  if (
+    refTableRow &&
+    typeof refTableRow.sql === "string" &&
+    (!refTableRow.sql.includes("'redeemed'") || !refTableRow.sql.includes("reward_expires_at"))
+  ) {
+    const refCols = await db.prepare("PRAGMA table_info(referral_attributions)").all();
+    const hasExpiresCol = ((refCols && refCols.results) || []).some(
+      (c) => c && c.name === "reward_expires_at"
+    );
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS referral_attributions_v21 (
+  referred_session_id     TEXT PRIMARY KEY,
+  referrer_canonical      TEXT NOT NULL,
+  referrer_email_hash     TEXT NOT NULL,
+  referred_canonical_hash TEXT NOT NULL,
+  friend_code             TEXT NOT NULL,
+  friend_promo_id         TEXT NOT NULL,
+  reward_promo_id         TEXT,
+  reward_code             TEXT,
+  reward_email_id         TEXT,
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
+  created_at              INTEGER NOT NULL,
+  updated_at              INTEGER NOT NULL
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO referral_attributions_v21
+           (referred_session_id, referrer_canonical, referrer_email_hash,
+            referred_canonical_hash, friend_code, friend_promo_id,
+            reward_promo_id, reward_code, reward_email_id, reward_expires_at,
+            status, created_at, updated_at)
+         SELECT referred_session_id, referrer_canonical, referrer_email_hash,
+                referred_canonical_hash, friend_code, friend_promo_id,
+                reward_promo_id, reward_code, reward_email_id, ${hasExpiresCol ? "reward_expires_at" : "NULL"},
+                status, created_at, updated_at
+           FROM referral_attributions`
+      )
+      .run();
+    await db.prepare("DROP TABLE referral_attributions").run();
+    await db.prepare("ALTER TABLE referral_attributions_v21 RENAME TO referral_attributions").run();
+  }
+
+  // v22 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v22 order_change_requests table lacking the 'transfer_seat' type.
+  const crTableRow = await db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'order_change_requests'"
+    )
+    .first();
+  if (
+    crTableRow &&
+    typeof crTableRow.sql === "string" &&
+    !crTableRow.sql.includes("'transfer_seat'")
+  ) {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS order_change_requests_v22 (
+  id           TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  email_hash   TEXT NOT NULL,
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO order_change_requests_v22
+           (id, session_id, email_hash, request_type, status, created_at, updated_at)
+         SELECT id, session_id, email_hash, request_type, status, created_at, updated_at
+           FROM order_change_requests`
+      )
+      .run();
+    await db.prepare("DROP TABLE order_change_requests").run();
+    await db.prepare("ALTER TABLE order_change_requests_v22 RENAME TO order_change_requests").run();
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

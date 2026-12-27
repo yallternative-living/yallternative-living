@@ -214,7 +214,7 @@ async function run() {
   );
 
   await checkAsync(
-    "POST /api/express-checkout rejects non-US shipping and market pickup orders",
+    "POST /api/express-checkout rejects non-US shipping and unknown pickup without US shipping address",
     async () => {
       const origFetch = global.fetch;
       try {
@@ -247,7 +247,11 @@ async function run() {
           })
         });
         const resPickup = await worker.fetch(reqPickup, env, { waitUntil() {} });
-        assert.strictEqual(resPickup.status, 400, "rejects market pickup on express route");
+        assert.strictEqual(
+          resPickup.status,
+          400,
+          "rejects unvalidated market pickup without US shipping address"
+        );
       } finally {
         global.fetch = origFetch;
       }
@@ -2947,7 +2951,7 @@ async function run() {
         assert.strictEqual(resNonUs.status, 400);
         assert.strictEqual(dataNonUs.errorCode, "express_us_shipping_only");
 
-        // Market pickup
+        // Unknown market pickup falls back to shipping and requires a US shipping address
         const resPickup = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
             method: "POST",
@@ -2963,7 +2967,7 @@ async function run() {
         );
         const dataPickup = await resPickup.json();
         assert.strictEqual(resPickup.status, 400);
-        assert.strictEqual(dataPickup.errorCode, "express_pickup_unsupported");
+        assert.strictEqual(dataPickup.errorCode, "express_shipping_address_required");
 
         // Missing digital billing tax address
         const resBillingTax = await worker.fetch(
@@ -3937,6 +3941,91 @@ async function run() {
   );
 
   await checkAsync(
+    "syncPdp keeps #pdpExpressCheckout mounted on physical products when cart opts.isPickup() is true",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      let mountedCount = 0;
+      let unmountedCount = 0;
+
+      const mountEl = {
+        id: "pdpExpressCheckout",
+        hidden: true,
+        parentNode: null,
+        setAttribute() {},
+        getAttribute() {
+          return null;
+        }
+      };
+      const buyBtn = {
+        id: "pdpBuyNow",
+        hidden: false,
+        disabled: false,
+        dataset: {
+          itemId: "sleep-salve",
+          itemName: "Sleep Salve",
+          itemPrice: "22",
+          itemQuantity: "1"
+        },
+        getAttribute(name) {
+          if (name === "data-item-id") return this.dataset.itemId;
+          if (name === "data-item-price") return this.dataset.itemPrice;
+          if (name === "data-item-quantity") return this.dataset.itemQuantity;
+          return null;
+        }
+      };
+      global.window = {
+        Stripe: () => ({
+          elements: () => ({
+            create: () => ({
+              on: (ev, cb) => {
+                if (ev === "ready") cb({ availablePaymentMethods: { applePay: true } });
+              },
+              mount: () => {
+                mountedCount++;
+              },
+              unmount: () => {
+                unmountedCount++;
+              },
+              destroy: () => {}
+            }),
+            update: () => {}
+          })
+        })
+      };
+      global.document = {
+        getElementById: (id) =>
+          id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyBtn : null
+      };
+
+      try {
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+        const res = await freshClient.syncPdp({
+          pk: "pk_test_pdp_pickup_decoupled",
+          mountEl,
+          buyNowBtn: buyBtn,
+          freeShippingThresholdCents: 4000,
+          isPickup: () => true,
+          readBuyNowItem: () => ({ id: "sleep-salve", qty: 1 }),
+          buildBuyNowPayload: (it, extra) => ({ items: [it], ...(extra || {}) })
+        });
+        assert.strictEqual(
+          res.mounted,
+          true,
+          "physical PDP stays mounted even when isPickup() is true"
+        );
+        assert.strictEqual(mountedCount, 1, "mounts Express Checkout element");
+        assert.strictEqual(unmountedCount, 0, "never unmounts due to cart pickup flag");
+        assert.strictEqual(mountEl.hidden, false, "#pdpExpressCheckout remains visible");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
     "Round 3: shippingTampered settles GC/inventory/order while halting fulfillment and alerting owner",
     async () => {
       const origFetch = global.fetch;
@@ -4358,6 +4447,200 @@ async function run() {
   );
 
   await checkAsync(
+    "checkoutSource propagates through express-checkout.js, /api/express-checkout metadata, and /api/order-summary",
+    async () => {
+      const origFetch = global.fetch;
+      const capturedSources = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            const params = new URLSearchParams(opts.body);
+            capturedSources.push(params.get("metadata[yl_checkout_source]"));
+            return new Response(
+              JSON.stringify({ id: "pi_src_test_001", client_secret: "pi_src_test_001_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        for (const [input, expected] of [
+          ["buy_now", "buy_now"],
+          ["cart", "cart"],
+          [undefined, "cart"],
+          ["BUY_NOW", "cart"],
+          ["tampered", "cart"],
+          [123, "cart"]
+        ]) {
+          const payload = {
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          };
+          if (input !== undefined) payload.checkoutSource = input;
+          const res = await worker.fetch(
+            new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(payload)
+            }),
+            env,
+            { waitUntil() {} }
+          );
+          assert.strictEqual(
+            res.status,
+            200,
+            `express create accepts checkoutSource=${String(input)}`
+          );
+          assert.strictEqual(
+            capturedSources[capturedSources.length - 1],
+            expected,
+            `express metadata.yl_checkout_source coerces ${String(input)} -> ${expected}`
+          );
+        }
+      } finally {
+        global.fetch = origFetch;
+      }
+
+      // Order summary returns checkoutSource for PaymentIntents and defaults legacy PIs to "cart"
+      const summaryMod = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/order-summary.js")).href
+      );
+      for (const [metaSource, expected] of [
+        ["buy_now", "buy_now"],
+        ["cart", "cart"],
+        [undefined, "cart"],
+        ["invalid", "cart"]
+      ]) {
+        const meta = {
+          yl_checkout_flow: "express",
+          yl_subtotal_cents: "2200",
+          yl_shipping_cents: "1000",
+          yl_has_physical: "true"
+        };
+        if (metaSource !== undefined) meta.yl_checkout_source = metaSource;
+        const sumEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                id: "pi_test_src_999",
+                status: "succeeded",
+                amount: 3200,
+                amount_received: 3200,
+                currency: "usd",
+                created: 1700000000,
+                metadata: meta
+              }),
+              { status: 200 }
+            )
+        };
+        const sumReq = new Request(`${SITE}/api/order-summary`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({ sessionId: "pi_test_src_999" })
+        });
+        const sumRes = await summaryMod.handleOrderSummary(sumReq, sumEnv, SITE);
+        const sumData = await sumRes.json();
+        assert.strictEqual(sumRes.status, 200);
+        assert.strictEqual(
+          sumData.checkoutSource,
+          expected,
+          `order-summary PI checkoutSource maps ${String(metaSource)} -> ${expected}`
+        );
+      }
+
+      // Client express-checkout.js sends checkoutSource="buy_now" on pdp surface and "cart" on cart surface
+      const origWindow = global.window;
+      const origFetchClient = global.fetch;
+      try {
+        for (const [surface, expected] of [
+          ["pdp", "buy_now"],
+          ["cart", "cart"]
+        ]) {
+          const listeners = {};
+          let postedCreateBody = null;
+          global.window = {
+            location: { origin: SITE },
+            Stripe: () => ({
+              elements: () => ({
+                update: () => {},
+                submit: async () => ({}),
+                create: () => ({
+                  on: (ev, cb) => {
+                    listeners[ev] = cb;
+                  },
+                  mount: () => {},
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              }),
+              confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } })
+            })
+          };
+          Object.defineProperty(global.window, "location", {
+            configurable: true,
+            get: () => ({ origin: SITE }),
+            set: () => {}
+          });
+          global.fetch = async (url, opts) => {
+            if (String(url).includes("/api/express-checkout")) {
+              postedCreateBody = JSON.parse(opts.body);
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  ok: true,
+                  paymentIntentId: "pi_client_src_1",
+                  clientSecret: "pi_client_src_1_secret"
+                })
+              };
+            }
+            throw new Error("Unexpected client fetch: " + url);
+          };
+
+          const mountEl = {
+            hidden: true,
+            setAttribute: () => {},
+            removeAttribute: () => {}
+          };
+          await expressClient.mount({
+            surface,
+            pk: "pk_test_surface_12345",
+            mountEl,
+            amountCents: 2200,
+            getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] })
+          });
+          listeners.confirm({
+            billingDetails: { email: "buyer@example.com", name: "Buyer" },
+            shippingAddress: {
+              name: "Buyer",
+              address: { country: "US", state: "SC", postal_code: "29356" }
+            }
+          });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.ok(postedCreateBody, `express-checkout.js posted create body for ${surface}`);
+          assert.strictEqual(
+            postedCreateBody.checkoutSource,
+            expected,
+            `express-checkout.js surface="${surface}" sends checkoutSource="${expected}"`
+          );
+          expressClient.unmount(surface);
+        }
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetchClient;
+      }
+    }
+  );
+
+  await checkAsync(
     "PDP Express Checkout onPromoConfirmation moves focus to msgEl before removing confirmBtn (with and without YL_A11y) and showPdpConfirm recovers lost focus",
     async () => {
       const origWindow = global.window;
@@ -4655,6 +4938,482 @@ async function run() {
         global.fetch = origFetch;
         global.YL_PROMO_BANNER = origPromoBanner;
         global.YL_A11y = origA11y;
+      }
+    }
+  );
+
+  await checkAsync(
+    "POST /api/express-checkout supports validated local market pickup with $0 shipping, market tax pinning, billing fallback, and invalid pickup rejection",
+    async () => {
+      const origFetch = global.fetch;
+      const sampleEvents = {
+        upcoming: [
+          {
+            name: "Landrum Farmers Market",
+            date: "2099-06-14",
+            dateLabel: "Sat, Jun 14",
+            location: "Landrum, SC",
+            zip: "29356"
+          },
+          {
+            name: "Flat Rock Pop-Up",
+            date: "2099-07-04",
+            dateLabel: "Sat, Jul 4",
+            location: "Flat Rock, NC"
+          },
+          {
+            name: "Expired Market",
+            date: "2020-01-01",
+            dateLabel: "Wed, Jan 1",
+            location: "Landrum, SC",
+            zip: "29356"
+          }
+        ],
+        workshops: []
+      };
+      const validLabel = "Landrum Farmers Market — Sat, Jun 14 (Landrum, SC)";
+      const noZipLabel = "Flat Rock Pop-Up — Sat, Jul 4 (Flat Rock, NC)";
+      const expiredLabel = "Expired Market — Wed, Jan 1 (Landrum, SC)";
+      const stripeCalls = [];
+
+      try {
+        global.fetch = async (url, opts) => {
+          const s = String(url);
+          if (s.includes("/assets/data/products.json")) {
+            return new Response(JSON.stringify(catalogJson), { status: 200 });
+          }
+          if (s.includes("/assets/data/content.json")) {
+            return new Response(JSON.stringify(contentJson), { status: 200 });
+          }
+          if (s.includes("/assets/data/events.json")) {
+            return new Response(JSON.stringify(sampleEvents), { status: 200 });
+          }
+          if (s.includes("/v1/tax/calculations")) {
+            stripeCalls.push({ path: "/tax/calculations", params: new URLSearchParams(opts.body) });
+            return new Response(
+              JSON.stringify({ id: "taxcalc_pickup_1", tax_amount_exclusive: 150 }),
+              { status: 200 }
+            );
+          }
+          if (s.includes("/v1/payment_intents")) {
+            stripeCalls.push({ path: "/payment_intents", params: new URLSearchParams(opts.body) });
+            return new Response(
+              JSON.stringify({
+                id: "pi_test_pickup_001",
+                client_secret: "pi_test_pickup_001_secret_xyz"
+              }),
+              { status: 200 }
+            );
+          }
+          throw new Error("Unexpected fetch: " + s);
+        };
+
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "true"
+        };
+
+        // 1. Valid pickup with market ZIP: $0 shipping, no shippingAddress required,
+        //    tax rated at market ZIP/state, metadata[pickup_market] persisted, no shipping params.
+        const resValid = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: validLabel,
+              email: "pickup@example.com",
+              billingAddress: { country: "US", state: "NC", postal_code: "28801" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataValid = await resValid.json();
+        assert.strictEqual(resValid.status, 200, "valid pickup create returns 200");
+        assert.strictEqual(dataValid.shippingCents, 0, "valid pickup waives shipping");
+        assert.strictEqual(
+          dataValid.amountCents,
+          Math.round(sampleProduct.price * 100) + 150,
+          "amountCents equals subtotal + tax with $0 shipping"
+        );
+        assert.strictEqual(dataValid.taxCents, 150, "tax calculated for pickup order");
+
+        const taxCall1 = stripeCalls.find((c) => c.path === "/tax/calculations");
+        assert.ok(taxCall1, "called Stripe Tax Calculations");
+        assert.strictEqual(
+          taxCall1.params.get("customer_details[address][postal_code]"),
+          "29356",
+          "tax rated at market ZIP rather than buyer billing ZIP"
+        );
+        assert.strictEqual(
+          taxCall1.params.get("customer_details[address][state]"),
+          "SC",
+          "tax rated at market state"
+        );
+        assert.strictEqual(
+          taxCall1.params.get("customer_details[address_source]"),
+          "shipping",
+          "market address passed as shipping source"
+        );
+
+        const piCall1 = stripeCalls.find((c) => c.path === "/payment_intents");
+        assert.ok(piCall1, "created PaymentIntent for pickup");
+        assert.strictEqual(
+          piCall1.params.get("metadata[pickup_market]"),
+          validLabel,
+          "persists canonical pickup_market metadata"
+        );
+        assert.strictEqual(
+          piCall1.params.get("metadata[pickup_market_rejected]"),
+          null,
+          "does not set pickup_market_rejected on valid pickup"
+        );
+        assert.strictEqual(
+          piCall1.params.get("shipping[address][country]"),
+          null,
+          "omits PaymentIntent shipping address on pickup"
+        );
+
+        // 2. Valid pickup for market without a ZIP: falls back to billingAddress for tax
+        stripeCalls.length = 0;
+        const resNoZip = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: noZipLabel,
+              email: "pickup@example.com",
+              billingAddress: { country: "US", state: "NC", postal_code: "28731" }
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataNoZip = await resNoZip.json();
+        assert.strictEqual(
+          resNoZip.status,
+          200,
+          "pickup without market ZIP succeeds with billing fallback"
+        );
+        assert.strictEqual(dataNoZip.shippingCents, 0, "pickup without ZIP still waives shipping");
+        const taxCall2 = stripeCalls.find((c) => c.path === "/tax/calculations");
+        assert.strictEqual(
+          taxCall2.params.get("customer_details[address][postal_code]"),
+          "28731",
+          "falls back to billingAddress ZIP when market has no ZIP"
+        );
+        assert.strictEqual(
+          taxCall2.params.get("customer_details[address_source]"),
+          "billing",
+          "uses billing address_source on fallback"
+        );
+
+        // 3. Expired or unknown pickupMarket: does NOT waive shipping, sets pickup_market_rejected
+        stripeCalls.length = 0;
+        const resExpiredQuote = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "quote",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: expiredLabel,
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        const dataExpiredQuote = await resExpiredQuote.json();
+        assert.strictEqual(resExpiredQuote.status, 200);
+        assert.strictEqual(
+          dataExpiredQuote.shippingCents,
+          1000,
+          "expired pickup market does not waive $10 shipping"
+        );
+
+        stripeCalls.length = 0;
+        const resInvalidCreate = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              pickupMarket: "Fake Market — Never",
+              shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+            })
+          }),
+          { ...env, STRIPE_TAX_ENABLED: "false" },
+          { waitUntil() {} }
+        );
+        const dataInvalidCreate = await resInvalidCreate.json();
+        assert.strictEqual(resInvalidCreate.status, 200);
+        assert.strictEqual(
+          dataInvalidCreate.shippingCents,
+          1000,
+          "unknown pickup falls back to $10 shipped order"
+        );
+        const piCall3 = stripeCalls.find((c) => c.path === "/payment_intents");
+        assert.strictEqual(
+          piCall3.params.get("metadata[pickup_market_rejected]"),
+          "true",
+          "flags rejected pickup in PaymentIntent metadata"
+        );
+        assert.strictEqual(
+          piCall3.params.get("metadata[pickup_market]"),
+          null,
+          "does not store unvalidated pickup_market"
+        );
+      } finally {
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "Storefront syncCart and syncPdp keep Express Checkout active in pickup mode, forward pickupMarket, and update amount/click options on toggle",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      const origFetch = global.fetch;
+      const listenersBySurface = {};
+      const updatedAmounts = [];
+      let mountedAmounts = [];
+
+      try {
+        let surfaceCounter = 0;
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: (opts) => {
+              mountedAmounts.push(opts.amount);
+              const myIdx = surfaceCounter++;
+              return {
+                submit: async () => ({}),
+                update: (u) => {
+                  if (typeof u.amount === "number") updatedAmounts.push(u.amount);
+                },
+                create: () => ({
+                  on: (ev, cb) => {
+                    if (!listenersBySurface[myIdx]) listenersBySurface[myIdx] = {};
+                    listenersBySurface[myIdx][ev] = cb;
+                  },
+                  mount: () => {},
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              };
+            },
+            confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        // 1. Cart drawer in pickup mode
+        const cartMountEl = { hidden: true };
+        const cartBadgesEl = { hidden: false };
+        const footEl = {
+          querySelector: (sel) => {
+            if (sel === ".yl-cart-express-slot") return cartMountEl;
+            if (sel === ".yl-cart-trust-badges") return cartBadgesEl;
+            return null;
+          }
+        };
+        const buildBodyArgs = [];
+        const cartState = {
+          items: [{ id: sampleProduct.id, qty: 1 }],
+          isPickup: true,
+          pickupMarket: "Landrum Farmers Market — Sat, Jun 14 (Landrum, SC)"
+        };
+        const cartRes = await freshClient.syncCart(
+          { footEl, hasPhysical: true, totalDue: 22 },
+          "pk_test_pickup_cart",
+          true,
+          cartState,
+          () => 22,
+          () => 40,
+          (includePickup) => {
+            buildBodyArgs.push(includePickup);
+            return {
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              ...(includePickup && cartState.isPickup
+                ? { pickupMarket: cartState.pickupMarket }
+                : {})
+            };
+          },
+          () => {},
+          () => {}
+        );
+        assert.strictEqual(cartRes.mounted, true, "syncCart stays mounted during pickup");
+
+        let cartPickupClick = null;
+        listenersBySurface[0].click({ resolve: (r) => (cartPickupClick = r) });
+        assert.strictEqual(
+          cartPickupClick.shippingAddressRequired,
+          false,
+          "cart pickup click sets shippingAddressRequired: false"
+        );
+        assert.strictEqual(
+          cartPickupClick.billingAddressRequired,
+          true,
+          "cart pickup click sets billingAddressRequired: true"
+        );
+        assert.strictEqual(
+          cartPickupClick.shippingRates,
+          undefined,
+          "cart pickup click omits shippingRates"
+        );
+
+        // Toggle cart from pickup to shipping: amount updates from 2200 -> 3200 and click requires shipping
+        cartState.isPickup = false;
+        await freshClient.syncCart(
+          { footEl, hasPhysical: true, totalDue: 32 },
+          "pk_test_pickup_cart",
+          true,
+          cartState,
+          () => 22,
+          () => 40,
+          (includePickup) => {
+            buildBodyArgs.push(includePickup);
+            return { items: [{ id: sampleProduct.id, qty: 1 }] };
+          },
+          () => {},
+          () => {}
+        );
+        assert.ok(
+          updatedAmounts.includes(3200),
+          "toggling cart off pickup updates amount to include shipping"
+        );
+        let cartShipClick = null;
+        listenersBySurface[0].click({ resolve: (r) => (cartShipClick = r) });
+        assert.strictEqual(
+          cartShipClick.shippingAddressRequired,
+          true,
+          "toggling cart off pickup restores shippingAddressRequired: true"
+        );
+        assert.ok(
+          Array.isArray(cartShipClick.shippingRates) && cartShipClick.shippingRates.length === 1,
+          "toggling cart off pickup restores shippingRates"
+        );
+
+        // Verify confirm forwards buildBodyFn(true) in pickup mode
+        cartState.isPickup = true;
+        await freshClient.syncCart(
+          { footEl, hasPhysical: true, totalDue: 22 },
+          "pk_test_pickup_cart",
+          true,
+          cartState,
+          () => 22,
+          () => 40,
+          (includePickup) => {
+            buildBodyArgs.push(includePickup);
+            return {
+              items: [{ id: sampleProduct.id, qty: 1 }],
+              ...(includePickup && cartState.isPickup
+                ? { pickupMarket: cartState.pickupMarket }
+                : {})
+            };
+          },
+          () => {},
+          () => {}
+        );
+        let postedBody = null;
+        global.fetch = async (_url, opts) => {
+          postedBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              clientSecret: "pi_cart_pickup_secret",
+              paymentIntentId: "pi_cart_pickup",
+              amountCents: 2200
+            })
+          };
+        };
+        listenersBySurface[0].confirm({
+          billingDetails: {
+            email: "buyer@example.com",
+            address: { country: "US", state: "SC", postal_code: "29356" }
+          }
+        });
+        await new Promise((r) => setTimeout(r, 15));
+        assert.strictEqual(buildBodyArgs[0], true, "syncCart calls buildBodyFn(true)");
+        assert.strictEqual(
+          postedBody.pickupMarket,
+          cartState.pickupMarket,
+          "cart confirm forwards pickupMarket"
+        );
+        assert.strictEqual(
+          postedBody.shippingAddress,
+          null,
+          "cart pickup confirm sends null shippingAddress"
+        );
+
+        // 2. PDP in pickup mode + toggle back to shipping
+        const pdpMountEl = { hidden: true };
+        const pdpFallbackEl = { hidden: false };
+        const buyBtn = {
+          disabled: false,
+          hidden: false,
+          dataset: { itemId: sampleProduct.id, itemPrice: "22", itemQuantity: "1" },
+          getAttribute: () => null
+        };
+        let pdpPickup = true;
+        const pdpOpts = {
+          pk: "pk_test_pickup_pdp",
+          mountEl: pdpMountEl,
+          buyNowBtn: buyBtn,
+          fallbackEl: pdpFallbackEl,
+          freeShippingThresholdCents: 4000,
+          isPickup: () => pdpPickup,
+          readBuyNowItem: () => ({ id: sampleProduct.id, qty: 1 }),
+          buildBuyNowPayload: () => ({
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            ...(pdpPickup ? { pickupMarket: cartState.pickupMarket } : {})
+          })
+        };
+        const pdpRes1 = await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(pdpRes1.mounted, true, "syncPdp stays mounted during pickup");
+        assert.strictEqual(
+          mountedAmounts[mountedAmounts.length - 1],
+          2200,
+          "syncPdp computes $0 shipping when pickup is active"
+        );
+        let pdpPickupClick = null;
+        listenersBySurface[1].click({ resolve: (r) => (pdpPickupClick = r) });
+        assert.strictEqual(pdpPickupClick.shippingAddressRequired, false);
+        assert.strictEqual(pdpPickupClick.billingAddressRequired, true);
+        assert.strictEqual(pdpPickupClick.shippingRates, undefined);
+
+        // Toggle PDP off pickup -> amount updates to 3200 ($22 + $10 shipping)
+        pdpPickup = false;
+        await freshClient.syncPdp(pdpOpts);
+        assert.strictEqual(
+          updatedAmounts[updatedAmounts.length - 1],
+          3200,
+          "toggling PDP off pickup updates amount to include $10 shipping"
+        );
+        let pdpShipClick = null;
+        listenersBySurface[1].click({ resolve: (r) => (pdpShipClick = r) });
+        assert.strictEqual(pdpShipClick.shippingAddressRequired, true);
+        assert.ok(
+          Array.isArray(pdpShipClick.shippingRates) && pdpShipClick.shippingRates.length === 1
+        );
+
+        freshClient.unmount("cart");
+        freshClient.unmount("pdp");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+        global.fetch = origFetch;
       }
     }
   );

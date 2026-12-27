@@ -431,6 +431,18 @@ function check(cond, msg, detail) {
       );
     });
 
+    /* ------------------------------------------------------------------
+       5. The global search dialog is a search surface too.
+       ------------------------------------------------------------------ */
+    console.log("\n[5] the global search modal");
+    await page.evaluate(() => {
+      const trigger =
+        document.getElementById("globalSearchTrigger") ||
+        document.querySelector("[data-action='open-global-search']");
+      if (trigger) trigger.click();
+    });
+    await sleep(400);
+
     const chipQueries = await page.evaluate(() =>
       Array.from(document.querySelectorAll(".search-chip")).map(
         (c) => (c.getAttribute("data-search-query") || "") + " " + c.textContent
@@ -445,18 +457,6 @@ function check(cond, msg, detail) {
       "and no chip offers a medical word as a search",
       chipHit.join(" | ")
     );
-
-    /* ------------------------------------------------------------------
-       5. The global search dialog is a search surface too.
-       ------------------------------------------------------------------ */
-    console.log("\n[5] the global search modal");
-    await page.evaluate(() => {
-      const trigger =
-        document.getElementById("globalSearchTrigger") ||
-        document.querySelector("[data-action='open-global-search']");
-      if (trigger) trigger.click();
-    });
-    await sleep(400);
 
     async function modalSearch(text) {
       await page.evaluate((t) => {

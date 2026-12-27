@@ -180,7 +180,23 @@ async function run() {
                 completedReferrals: 2,
                 earnedRewards: 2,
                 discountCents: 500,
-                minimumCents: 2000
+                minimumCents: 2000,
+                activeRewards: [
+                  {
+                    code: "REF-9M2X",
+                    promoId: "promo_ref_1",
+                    amountCents: 500,
+                    expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
+                    createdAt: Date.now() - 86400 * 1000
+                  },
+                  {
+                    code: "REF-4T7Q",
+                    promoId: "promo_ref_2",
+                    amountCents: 500,
+                    expiresAt: Math.floor(Date.now() / 1000) + 7 * 86400,
+                    createdAt: Date.now() - 2 * 86400 * 1000
+                  }
+                ]
               },
               claims: [],
               changeRequests: [],
@@ -223,6 +239,78 @@ async function run() {
         info.link === "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
         info.link
       );
+
+      const vaultInfo = await page.evaluate(() => {
+        const heading = document.querySelector(
+          ".orders-referral-rewards .orders-loyalty-section-title"
+        );
+        const desc = document.querySelector(".orders-referral-copy p.muted");
+        const rows = Array.from(document.querySelectorAll(".orders-referral-reward-row"));
+        const codes = rows.map(
+          (r) => (r.querySelector(".orders-loyalty-code") || {}).textContent || ""
+        );
+        return {
+          heading: heading ? heading.textContent.trim() : "",
+          desc: desc ? desc.textContent.trim() : "",
+          rowCount: rows.length,
+          codes
+        };
+      });
+      check(
+        "Refer a Friend card shows Active referral rewards heading",
+        vaultInfo.heading === "Active referral rewards",
+        vaultInfo.heading
+      );
+      check(
+        "Refer a Friend copy mentions cart and email",
+        vaultInfo.desc.includes("cart") && vaultInfo.desc.includes("email"),
+        vaultInfo.desc
+      );
+      check(
+        "Refer a Friend card renders both active referral reward codes",
+        vaultInfo.rowCount === 2 &&
+          vaultInfo.codes[0] === "REF-9M2X" &&
+          vaultInfo.codes[1] === "REF-4T7Q",
+        JSON.stringify(vaultInfo)
+      );
+
+      // Copy code button feedback
+      await page.click(".orders-referral-reward-copy-btn");
+      await page.waitForFunction(
+        () => {
+          const btn = document.querySelector(".orders-referral-reward-copy-btn");
+          return btn && btn.textContent.trim() === "Copied";
+        },
+        { timeout: 3000 }
+      );
+      check("Copy code button updates to Copied", true);
+
+      // Apply to cart applies promo and opens cart drawer
+      await page.click(".orders-referral-reward-apply-btn");
+      await page.waitForFunction(
+        () => {
+          const raw = localStorage.getItem("yl_applied_promo") || "";
+          return raw.includes("REF-9M2X");
+        },
+        { timeout: 3000 }
+      );
+      const appliedFromOrders = await page.evaluate(() => {
+        const promo = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");
+        const drawer = document.querySelector(
+          ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
+        );
+        return { promo, drawerOpen: Boolean(drawer) };
+      });
+      check(
+        "Apply to cart applies $5 referral reward to YLCart",
+        Boolean(
+          appliedFromOrders.promo &&
+          appliedFromOrders.promo.code === "REF-9M2X" &&
+          appliedFromOrders.promo.amountOffCents === 500
+        ),
+        JSON.stringify(appliedFromOrders)
+      );
+      check("Apply to cart opens cart drawer", appliedFromOrders.drawerOpen);
       await page.close();
     }
 
@@ -298,6 +386,114 @@ async function run() {
           appliedPromo && appliedPromo.code === "YALL-7K4M" && appliedPromo.amountOffCents === 500
         ),
         JSON.stringify(appliedPromo)
+      );
+      await page.close();
+    }
+
+    // 4. Cart drawer renders active referral rewards from POST /api/loyalty-balance
+    console.log("4. Cart drawer active referral rewards vault & one-click apply");
+    {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u.endsWith("/api/loyalty-balance")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              balance: 40,
+              threshold: 100,
+              rewardCents: 500,
+              pointsToReward: 60,
+              canRedeem: false,
+              entries: [],
+              rewards: [],
+              activeRewards: [
+                {
+                  code: "REF-CART5",
+                  promoId: "promo_ref_cart",
+                  amountCents: 500,
+                  expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
+                  createdAt: Date.now()
+                }
+              ]
+            })
+          });
+        }
+        return req.continue();
+      });
+
+      await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle2" });
+      await page.evaluate(() => {
+        sessionStorage.setItem("yl_orders_session_token", "test-session-token");
+        localStorage.removeItem("yl_applied_promo");
+        const catalog = window.YL_PRODUCTS && window.YL_PRODUCTS.products;
+        const item = (catalog || []).find((p) => p.inStock !== false && p.price >= 20);
+        if (item && window.YLCart) {
+          window.YLCart.add({
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            qty: 1
+          });
+          window.YLCart.open();
+        }
+      });
+
+      await page.waitForSelector(".yl-cart-loyalty-vault .yl-cart-lv-apply", { timeout: 5000 });
+      const drawerState = await page.evaluate(() => {
+        const codeEl = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-code");
+        const btnEl = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+        return {
+          code: codeEl ? codeEl.textContent.trim() : "",
+          btnText: btnEl ? btnEl.textContent.trim() : ""
+        };
+      });
+      check(
+        "cart drawer displays active referral reward code",
+        drawerState.code === "REF-CART5",
+        JSON.stringify(drawerState)
+      );
+      check(
+        "cart drawer renders Apply $5 reward button",
+        drawerState.btnText.includes("Apply $5 reward"),
+        JSON.stringify(drawerState)
+      );
+
+      await page.evaluate(() => {
+        const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+        if (btn) btn.scrollIntoView({ behavior: "instant", block: "center" });
+      });
+      await page.waitForFunction(
+        () => {
+          const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+          if (!btn) return false;
+          const r = btn.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        },
+        { timeout: 3000 }
+      );
+      await page.click(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+      await page.waitForFunction(
+        () => {
+          const raw = localStorage.getItem("yl_applied_promo") || "";
+          return raw.includes("REF-CART5");
+        },
+        { timeout: 3000 }
+      );
+      const appliedFromDrawer = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem("yl_applied_promo") || "null")
+      );
+      check(
+        "clicking Apply $5 reward in cart drawer applies referral code",
+        Boolean(
+          appliedFromDrawer &&
+          appliedFromDrawer.code === "REF-CART5" &&
+          appliedFromDrawer.amountOffCents === 500
+        ),
+        JSON.stringify(appliedFromDrawer)
       );
       await page.close();
     }

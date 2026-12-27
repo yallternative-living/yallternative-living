@@ -1280,6 +1280,7 @@
     }
     var uiMode = isStr(o.uiMode) ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
     if (uiMode === "embedded") payload.uiMode = "embedded";
+    payload.checkoutSource = "buy_now";
     return payload;
   };
 
@@ -2069,7 +2070,7 @@
      what open did. */
   var drawerClaimedPage = false;
 
-  var handleDrawerOpened = () => {
+  var handleDrawerOpened = (deferPostPaint) => {
     if (drawerIsOpen) return;
     drawerIsOpen = true;
     if (a11y?.hasOtherModalDialog?.(drawer)) {
@@ -2077,12 +2078,16 @@
       return;
     }
     drawerClaimedPage = true;
-    a11y?.setSiblingsInert?.(true, [drawer, liveEl, dispatchLiveEl], "data-yl-cart-inert");
     focusDrawer();
-    syncCartExpressCheckout();
+    a11y?.setSiblingsInert?.(true, [drawer, liveEl, dispatchLiveEl], "data-yl-cart-inert");
+    if (!deferPostPaint) {
+      syncCartExpressCheckout();
+    }
   };
 
   var handleDrawerClosed = () => {
+    postOpenRafToken++;
+    pendingStockRefresh = false;
     if (!drawerIsOpen) return;
     drawerIsOpen = false;
     if (!drawerClaimedPage) {
@@ -2116,18 +2121,57 @@
 
   var flashAdded = (b) => a11y?.flashInlineConfirm?.(b);
 
+  var postOpenRafToken = 0;
+  var pendingStockRefresh = false;
+
+  var flushDeferredDrawerWork = (runToken) => {
+    var shouldRefreshStock = pendingStockRefresh && drawerIsOpen && state.items.length > 0;
+    pendingStockRefresh = false;
+    if (!drawerIsOpen || a11y?.hasOtherModalDialog?.(drawer)) return;
+    if (runToken === postOpenRafToken) {
+      syncDockHeight();
+      syncCartExpressCheckout();
+      var upsellSlot = footQuery(".yl-cart-upsell-slot");
+      if (upsellSlot && state.items.length) {
+        var html = upsellHTML();
+        if (html && document.createElement) {
+          var holder = document.createElement("div");
+          holder.innerHTML = html;
+          if (holder.firstChild && upsellSlot.parentNode) {
+            upsellSlot.parentNode.replaceChild(holder.firstChild, upsellSlot);
+          }
+        } else if (upsellSlot.parentNode) {
+          upsellSlot.parentNode.removeChild(upsellSlot);
+        }
+      }
+    }
+    if (shouldRefreshStock) root.YL_REFRESH_STOCK?.();
+  };
+
   var openDrawer = (opener) => {
+    markScrollGutter();
     ensureDrawer();
-    render();
-    if (state.items.length) root.YL_REFRESH_STOCK?.();
+    var deferNonCritical = !drawerIsOpen && isFn(root.requestAnimationFrame);
+    render(deferNonCritical ? { deferDockSync: true, deferUpsells: true } : null);
     var h = a11y?.handoffModalDialog?.(drawer);
-    if (h?.blocked || a11y?.hasOtherModalDialog?.(drawer)) return false;
+    if (h?.blocked || a11y?.hasOtherModalDialog?.(drawer)) {
+      if (state.items.length) root.YL_REFRESH_STOCK?.();
+      return false;
+    }
     var p = a11y?.pickOpener?.(opener || h?.opener, drawer) || h?.opener;
     if (p && h?.dialog?.contains?.(p)) p = h.opener || null;
     drawerOpener = p || drawerOpener;
-    markScrollGutter();
     a11y?.showPopoverOrAttr?.(drawer);
-    handleDrawerOpened();
+    handleDrawerOpened(deferNonCritical);
+    if (deferNonCritical) {
+      var runToken = ++postOpenRafToken;
+      pendingStockRefresh = state.items.length > 0;
+      root.requestAnimationFrame(() => {
+        setTimeout(() => flushDeferredDrawerWork(runToken), 0);
+      });
+    } else if (state.items.length) {
+      root.YL_REFRESH_STOCK?.();
+    }
     return true;
   };
 
@@ -2215,9 +2259,9 @@
      is typing (a promo re-check, the share notice timing out, a live count)
      must leave the field, its text and the caret where they were: the rest
      of a gift note went nowhere (live audit 2026-12-11). */
-  var render = () => {
+  var render = (opts) => {
     var cap = a11y && a11y.captureFocus && footEl ? a11y.captureFocus(footEl) : null;
-    renderDrawer();
+    renderDrawer(opts);
     if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
   };
 
@@ -2322,8 +2366,15 @@
     }
   };
 
-  var renderDrawer = () => {
+  var renderDrawer = (opts) => {
+    var deferDockSync = !!(opts && opts.deferDockSync);
+    var deferUpsells = !!(opts && opts.deferUpsells);
+    if (!deferDockSync && !deferUpsells) postOpenRafToken++;
     ensureDrawer();
+    var savedFootScroll =
+      drawerIsOpen && footEl
+        ? a11y?.captureScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer])
+        : null;
     if (seasonalNoticeEl) {
       var seasonalCfg = siteConf().seasonalNotice;
       var rawSeasonalLink = isStr(seasonalCfg?.link) ? seasonalCfg.link.trim() : "";
@@ -2405,7 +2456,7 @@
       footEl.innerHTML = state.undoItem
         ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
         : "";
-      syncDockHeight();
+      if (!deferDockSync) syncDockHeight();
       if (lastExpressCtx) lastExpressCtx.totalDue = 0;
       syncCartExpressCheckout();
       updateBadges();
@@ -2859,8 +2910,32 @@
       }
     }
 
+    var activeOpts = [];
+    if (state.appliedGiftCards.length) {
+      activeOpts.push(
+        state.appliedGiftCards.length > 1
+          ? tr(
+              "tpl.cartOptGiftCards",
+              { count: state.appliedGiftCards.length },
+              "Gift cards (" + state.appliedGiftCards.length + ")"
+            )
+          : tr("cart.optGiftCard", "Gift card")
+      );
+    }
+    if (state.appliedPromo) activeOpts.push(tr("cart.optPromo", "Promo"));
+    if (state.isGiftOrder || (state.giftMessage && state.giftMessage.trim())) {
+      activeOpts.push(tr("cart.optGift", "Gift"));
+    }
+    if (hasPhysical && state.isPickup) activeOpts.push(tr("cart.optPickup", "Pickup"));
+    var hasActiveOption =
+      activeOpts.length > 0 || state.giftCardOpen || state.promoOpen || !!state.shareCartNotice;
+    var optionsExpanded = state.optionsOpen === null ? hasActiveOption : !!state.optionsOpen;
+
     var pickupHTML = "";
-    if (siteCfg.enableLocalPickup !== false) {
+    if (siteCfg.enableLocalPickup === false) {
+      state.isPickup = false;
+      state.pickupMarket = "";
+    } else {
       var eventsLoaded = !!(root.YL_EVENTS && isArr(root.YL_EVENTS.upcoming));
       var upcomingEvts = upcomingPickupEvents();
 
@@ -3258,26 +3333,6 @@
         .join("") +
       '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span></div>';
 
-    var activeOpts = [];
-    if (state.appliedGiftCards.length) {
-      activeOpts.push(
-        state.appliedGiftCards.length > 1
-          ? tr(
-              "tpl.cartOptGiftCards",
-              { count: state.appliedGiftCards.length },
-              "Gift cards (" + state.appliedGiftCards.length + ")"
-            )
-          : tr("cart.optGiftCard", "Gift card")
-      );
-    }
-    if (state.appliedPromo) activeOpts.push(tr("cart.optPromo", "Promo"));
-    if (state.isGiftOrder || (state.giftMessage && state.giftMessage.trim())) {
-      activeOpts.push(tr("cart.optGift", "Gift"));
-    }
-    if (hasPhysical && state.isPickup) activeOpts.push(tr("cart.optPickup", "Pickup"));
-    var hasActiveOption =
-      activeOpts.length > 0 || state.giftCardOpen || state.promoOpen || !!state.shareCartNotice;
-    var optionsExpanded = state.optionsOpen === null ? hasActiveOption : !!state.optionsOpen;
     var orderOptionsHTML =
       '<div class="yl-cart-options-wrap' +
       (optionsExpanded ? " is-open" : "") +
@@ -3301,20 +3356,15 @@
       '<div class="yl-cart-options-panel" id="yl-cart-options-panel"' +
       (optionsExpanded ? "" : " hidden") +
       ">" +
-      codesHTML +
-      (hasPhysical ? pickupHTML : "") +
-      giftOrderHTML +
-      shareCartHTML +
+      (codesHTML + (hasPhysical ? pickupHTML : "") + giftOrderHTML + shareCartHTML) +
       "</div>" +
       "</div>";
 
-    var footEls = [footQuery(".yl-cart-foot-scroll"), footEl, drawer],
-      savedFootScroll = footEl && a11y?.captureScroll?.(footEls);
     var scrollHTML =
       loyaltyHTML +
       orderOptionsHTML +
       volumeNudgesHTML +
-      upsellHTML() +
+      (deferUpsells ? '<div class="yl-cart-upsell-slot"></div>' : upsellHTML()) +
       '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
     var dockHeadHTML =
       noticeBlockHTML(true) +
@@ -3346,10 +3396,12 @@
         trustBadgesHTML +
         "</div>";
     }
-    if (footEl) a11y?.restoreScroll?.(footEls, savedFootScroll);
-    syncDockHeight();
+    if (drawerIsOpen && footEl && savedFootScroll) {
+      a11y?.restoreScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer], savedFootScroll);
+    }
+    if (!deferDockSync) syncDockHeight();
     lastExpressCtx = { footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal };
-    syncCartExpressCheckout();
+    if (!deferDockSync) syncCartExpressCheckout();
 
     var optionsToggleBtn = footQuery(".yl-cart-options-toggle");
     if (optionsToggleBtn) {
@@ -3567,6 +3619,7 @@
         var whereEl = footQuery(".yl-cart-pickup-where");
         if (whenEl) whenEl.textContent = detail.when;
         if (whereEl) whereEl.textContent = detail.where;
+        if (state.isPickup) syncCartExpressCheckout();
         announce("Pick-up market set to " + state.pickupMarket + ".");
       });
     }
@@ -3952,7 +4005,6 @@
     var before = lineQty(item);
     state.items = addToList(state.items, item);
     save();
-    render();
     if (!openDrawer()) flashAdded(btn);
     if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
     applyPendingPromo();
@@ -4116,6 +4168,14 @@
       armUndoTimer(UNDO_MS);
     }
     state.items = state.items.filter((it) => lineKey(it) !== key);
+    if (!state.items.length) {
+      state.isPickup = false;
+      state.pickupMarket = "";
+      state.isGiftOrder = false;
+      state.giftMessage = "";
+      state.giftWrap = false;
+      state.hidePrices = true;
+    }
     save();
     render();
     if (!removed) return;
@@ -4316,14 +4376,9 @@
       buildBuyNowPayload: (item, opts) => {
         var o = opts || {};
         var merged = {
-          pickupMarket: o.includePickup !== false && state.isPickup ? state.pickupMarket : null,
           giftCardCodes: state.appliedGiftCards.length
             ? state.appliedGiftCards.map((c) => c.code)
             : null,
-          isGiftOrder: state.isGiftOrder,
-          giftMessage: state.giftMessage,
-          hidePrices: state.hidePrices !== false,
-          giftWrap: false,
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),
@@ -4332,7 +4387,6 @@
         if (o.includePickup === false) merged.pickupMarket = null;
         return buildBuyNowPayload(item, merged);
       },
-      isPickup: () => !!state.isPickup,
       computeSubtotalCents: (item) => {
         if (!item?.id) return 0;
         var qty = Math.max(1, Number(item.qty) || 1);
@@ -4691,7 +4745,6 @@
     var before = lineQty(line);
     state.items = addToList(state.items, line);
     save();
-    render();
     if (!openDrawer()) flashAdded();
     if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
     applyPendingPromo();
@@ -4712,7 +4765,6 @@
       if (short) capped.push(short);
     });
     save();
-    render();
     if (!openDrawer()) flashAdded();
     if (capped.length) showNotice(capped.join(" "));
     else announce(itemsArray.length + " items added to cart");
@@ -5153,8 +5205,6 @@
     });
     save();
     if (recovery) state.recoveryNotice = recovery;
-    render();
-    updateBadges();
     stripParams();
     openDrawer();
     var n = parsedItems.length;
@@ -5371,7 +5421,6 @@
     var before = lineQty(boxLine);
     state.items = addToList(state.items, boxLine);
     save();
-    render();
     openDrawer();
     if (noteStockCap(boxLine, 1, before)) return false;
     announce("Custom box added to cart.");

@@ -67,7 +67,7 @@ async function makeEnv(overrides = {}) {
 
 async function withMocks(fn, options = {}) {
   const original = global.fetch;
-  const calls = { resend: [] };
+  const calls = { resend: [], stripe: [] };
   global.fetch = async (url, opts) => {
     const u = String(url);
     const body = (opts && opts.body) || "";
@@ -81,6 +81,10 @@ async function withMocks(fn, options = {}) {
       json: async () => data,
       text: async () => JSON.stringify(data)
     });
+    if (u.includes("api.stripe.com")) {
+      calls.stripe.push({ url: u, method: (opts && opts.method) || "GET", body: String(body) });
+      return jsonRes({ id: "pi_mock_ok" }, 200);
+    }
     if (u.includes("content.json")) {
       return jsonRes(options.content || { site: { enableOrderHistory: true } });
     }
@@ -121,8 +125,10 @@ async function seedOrder(
   {
     sessionId,
     email,
+    paymentIntent,
     status = "processing",
     trackingUrl = null,
+    delivery = "ship",
     created = Date.now() - 3600_000,
     items
   }
@@ -134,12 +140,13 @@ async function seedOrder(
   await recordOrderRow(env.STATE_DB, {
     sessionId,
     email: normalized,
-    paymentIntent: `pi_${sessionId}`,
+    paymentIntent: paymentIntent !== undefined ? paymentIntent : `pi_${sessionId}`,
     created,
     amountTotal: 4200,
     currency: "usd",
     status,
     trackingUrl,
+    delivery,
     items: items || [
       {
         name: "Y'all Heal Now Salve",
@@ -637,6 +644,903 @@ async function run() {
         noCtx
       );
       eq(sixth.status, 429, "6th request from same IP within 10m returns 429");
+    });
+  }
+
+  /* 8. Shared capability helper, GET /api/orders capabilities, and 409 parity */
+  console.log("\n8. Shared capability helper, GET /api/orders capabilities, and 409 parity");
+  {
+    const { getAllowedChangeActions } = await import("../workers/state/change-requests.js");
+    const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: "ship" }),
+      ["cancel_order", "edit_address"],
+      "ship processing order allows cancel_order and edit_address"
+    );
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: null }),
+      ["cancel_order", "edit_address"],
+      "legacy order with null delivery allows cancel_order and edit_address"
+    );
+    eq(
+      getAllowedChangeActions({ status: "processing", delivery: "pickup" }),
+      ["cancel_order"],
+      "pickup processing order allows only cancel_order"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "digital",
+        giftCardDeliveries: [{ status: "scheduled" }]
+      }),
+      ["cancel_order"],
+      "unsent digital order allows only cancel_order"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "digital",
+        giftCardDeliveries: [{ status: "sent" }, { status: "scheduled" }]
+      }),
+      [],
+      "mixed-schedule digital order with any sent gift card allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        giftCardDeliveries: [{ status: "sent" }]
+      }),
+      ["edit_address"],
+      "mixed physical+gift-card ship order with sent gift card blocks cancel_order but keeps edit_address"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"
+      }),
+      [],
+      "tracked order allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        changeRequests: [{ id: "YL-CR-1", status: "pending" }]
+      }),
+      [],
+      "order with open change request allows no change actions"
+    );
+    eq(
+      getAllowedChangeActions({
+        status: "processing",
+        delivery: "ship",
+        changeRequests: [{ id: "YL-CR-OLD", status: "resolved" }]
+      }),
+      ["cancel_order", "edit_address"],
+      "order with only closed change request still allows actions"
+    );
+
+    const env = await makeEnv();
+    const buyer = "cap@example.com";
+    const emailHash = await seedOrder(env, {
+      sessionId: "cs_test_cap_ship",
+      email: buyer,
+      delivery: "ship",
+      created: Date.now() - 4000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_pickup",
+      email: buyer,
+      delivery: "pickup",
+      created: Date.now() - 3000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_dig_unsent",
+      email: buyer,
+      delivery: "digital",
+      created: Date.now() - 2000
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_cap_dig_mixed",
+      email: buyer,
+      delivery: "digital",
+      created: Date.now() - 1000
+    });
+    const mixedShipEmailHash = await seedOrder(env, {
+      sessionId: "cs_test_cap_ship_sent_gc",
+      email: "cap-mixed@example.com",
+      delivery: "ship",
+      created: Date.now() - 500
+    });
+
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_ship_sent_gc",
+      unitKey: "1-1",
+      buyerEmailHash: mixedShipEmailHash,
+      amountCents: 2500,
+      recipientEmail: "sent-mixed@example.com",
+      status: "sent",
+      sentAt: Date.now() - 1000
+    });
+
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_unsent",
+      unitKey: "1-1",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "friend@example.com",
+      status: "scheduled",
+      deliverAt: Date.now() + 86400_000
+    });
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_mixed",
+      unitKey: "1-1",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "sent@example.com",
+      status: "sent",
+      sentAt: Date.now() - 1000
+    });
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_cap_dig_mixed",
+      unitKey: "1-2",
+      buyerEmailHash: emailHash,
+      amountCents: 2500,
+      recipientEmail: "later@example.com",
+      status: "scheduled",
+      deliverAt: Date.now() + 86400_000
+    });
+
+    const ordersToken = await mintOrdersToken(emailHash);
+    const claimToken = await mintClaimToken(emailHash);
+    const ordersTokenMixed = await mintOrdersToken(mixedShipEmailHash);
+    const claimTokenMixed = await mintClaimToken(mixedShipEmailHash);
+
+    await withMocks(async () => {
+      const listRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listRes.status, 200, "GET /api/orders returns 200 for capability check");
+      const listData = await listRes.json();
+      const byId = new Map(listData.orders.map((o) => [o.sessionId, o]));
+
+      eq(
+        byId.get("cs_test_cap_ship").allowedChangeActions,
+        ["cancel_order", "edit_address"],
+        "GET /api/orders ship order advertises cancel_order and edit_address"
+      );
+      eq(byId.get("cs_test_cap_ship").changeRequestEligible, true, "ship order eligible=true");
+      eq(
+        byId.get("cs_test_cap_pickup").allowedChangeActions,
+        ["cancel_order"],
+        "GET /api/orders pickup order advertises only cancel_order"
+      );
+      eq(byId.get("cs_test_cap_pickup").changeRequestEligible, true, "pickup order eligible=true");
+      eq(
+        byId.get("cs_test_cap_dig_unsent").allowedChangeActions,
+        ["cancel_order"],
+        "GET /api/orders unsent digital order advertises only cancel_order"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_unsent").changeRequestEligible,
+        true,
+        "unsent digital order eligible=true"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_mixed").allowedChangeActions,
+        [],
+        "GET /api/orders mixed digital order with sent gift card advertises []"
+      );
+      eq(
+        byId.get("cs_test_cap_dig_mixed").changeRequestEligible,
+        false,
+        "mixed digital order with sent gift card eligible=false"
+      );
+
+      const listResMixed = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersTokenMixed)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listResMixed.status, 200, "GET /api/orders returns 200 for mixed ship+gift-card check");
+      const listDataMixed = await listResMixed.json();
+      const mixedShipOrder = listDataMixed.orders.find(
+        (o) => o.sessionId === "cs_test_cap_ship_sent_gc"
+      );
+      eq(
+        mixedShipOrder.allowedChangeActions,
+        ["edit_address"],
+        "GET /api/orders mixed ship+sent-gift-card order advertises only edit_address"
+      );
+      eq(
+        mixedShipOrder.changeRequestEligible,
+        true,
+        "mixed ship+sent-gift-card order eligible=true (for edit_address)"
+      );
+
+      // 409 Conflict parity on POST /api/orders/change-request
+      const validAddr = {
+        line1: "123 Main St",
+        city: "Landrum",
+        state: "SC",
+        postal_code: "29356"
+      };
+      const pickupAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_pickup",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(pickupAddrRes.status, 409, "pickup edit_address rejected with 409");
+
+      const digitalAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_dig_unsent",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(digitalAddrRes.status, 409, "digital edit_address rejected with 409");
+
+      const mixedCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_dig_mixed", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(mixedCancelRes.status, 409, "digital order with sent gift card cancel_order rejected 409");
+
+      const shipSentGcCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_ship_sent_gc", request_type: "cancel_order" },
+          { token: claimTokenMixed }
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        shipSentGcCancelRes.status,
+        409,
+        "mixed ship order with sent gift card cancel_order rejected 409"
+      );
+
+      const shipSentGcAddrRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_cap_ship_sent_gc",
+            request_type: "edit_address",
+            shipping_address: validAddr
+          },
+          { token: claimTokenMixed }
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        shipSentGcAddrRes.status,
+        201,
+        "mixed ship order with sent gift card still allows edit_address (201)"
+      );
+
+      const pickupCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_pickup", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(pickupCancelRes.status, 201, "pickup cancel_order succeeds with 201");
+
+      const unsentCancelRes = await worker.fetch(
+        postChange(
+          { session_id: "cs_test_cap_dig_unsent", request_type: "cancel_order" },
+          { token: claimToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(unsentCancelRes.status, 201, "unsent digital cancel_order succeeds with 201");
+    });
+  }
+
+  /* 9. Fulfillment hold blocking (409), admin hold resolution, & gift card unblocking */
+  console.log("\n9. Fulfillment hold enforcement (409) & admin hold resolution");
+  {
+    const env = await makeEnv();
+    const { listDueGiftCardDeliveries, recordGiftCardDelivery } =
+      await import("../workers/state/gift-card-deliveries.js");
+    const { recordChangeRequest } = await import("../workers/state/change-requests.js");
+    const { resetAuthMemo } = await import("../workers/routes/fulfillment.js");
+    resetAuthMemo();
+
+    const paidEmailHash = await seedOrder(env, {
+      sessionId: "cs_test_hold_paid",
+      email: "paidhold@example.com",
+      paymentIntent: "pi_3HoldPaid0001"
+    });
+    // Also seed a $0 / no-PaymentIntent order
+    await env.STATE_DB.prepare(
+      `INSERT INTO orders
+         (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+       VALUES (?, ?, NULL, ?, 0, 'usd', 'processing', '[]', ?)`
+    )
+      .bind("cs_test_hold_zero", paidEmailHash, Date.now() - 1000, Date.now() - 1000)
+      .run();
+
+    // Create pending holds for both orders
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-PAID-0001",
+      sessionId: "cs_test_hold_paid",
+      emailHash: paidEmailHash,
+      requestType: "cancel_order",
+      status: "pending"
+    });
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-ZERO-0002",
+      sessionId: "cs_test_hold_zero",
+      emailHash: paidEmailHash,
+      requestType: "edit_address",
+      status: "pending"
+    });
+
+    // Schedule a due gift card delivery on the cancel_order held order
+    await recordGiftCardDelivery(env.STATE_DB, {
+      sessionId: "cs_test_hold_paid",
+      unitKey: "gc_unit_1",
+      buyerEmailHash: paidEmailHash,
+      amountCents: 2500,
+      recipientEmail: "friend@example.com",
+      senderName: "Alex",
+      personalMessage: "Enjoy!",
+      deliverOn: "2026-12-20",
+      deliverAt: Date.now() - 60_000,
+      status: "scheduled"
+    });
+
+    const dueWhileHeld = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+    eq(
+      dueWhileHeld.length,
+      0,
+      "listDueGiftCardDeliveries suppresses scheduled gift cards while cancel_order hold is pending"
+    );
+
+    const adminAuth = `Bearer gho_${"b".repeat(36)}`;
+    await withMocks(async (calls) => {
+      // 8a. POST /api/fulfill-order blocked with 409 for paid PaymentIntent order
+      const paidBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3HoldPaid0001",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=123",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(paidBlocked.status, 409, "POST /api/fulfill-order returns 409 for held PI order");
+      const paidBlockedBody = await paidBlocked.json();
+      eq(paidBlockedBody.code, "fulfillment_hold", "409 body includes code=fulfillment_hold");
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.id,
+        "YL-CR-PAID-0001",
+        "409 body includes active change request id"
+      );
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.request_type,
+        "cancel_order",
+        "409 body includes active request_type"
+      );
+      eq(
+        paidBlockedBody.change_request && paidBlockedBody.change_request.status,
+        "pending",
+        "409 body includes active status"
+      );
+      eq(calls.stripe.length, 0, "blocked PI fulfillment makes 0 Stripe calls");
+      const paidRowAfterBlock = await env.STATE_DB.prepare(
+        "SELECT status, tracking_url FROM orders WHERE session_id = 'cs_test_hold_paid'"
+      ).first();
+      eq(paidRowAfterBlock.status, "processing", "blocked PI order remains processing in D1");
+
+      // 8b. POST /api/fulfill-order blocked with 409 for $0 session-fallback order
+      const zeroBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: "cs_test_hold_zero",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(zeroBlocked.status, 409, "POST /api/fulfill-order returns 409 for held $0 order");
+      const zeroBlockedBody = await zeroBlocked.json();
+      eq(
+        zeroBlockedBody.change_request && zeroBlockedBody.change_request.id,
+        "YL-CR-ZERO-0002",
+        "409 body for $0 order includes active change request id"
+      );
+      const zeroRowAfterBlock = await env.STATE_DB.prepare(
+        "SELECT status FROM orders WHERE session_id = 'cs_test_hold_zero'"
+      ).first();
+      eq(zeroRowAfterBlock.status, "processing", "blocked $0 order remains processing in D1");
+
+      // 8c. POST /api/fulfillment/change-request auth & validation
+      const unauthResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-PAID-0001", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(unauthResolve.status, 401, "POST /api/fulfillment/change-request rejects missing auth");
+
+      const badStatusResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-PAID-0001", status: "pending" })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        badStatusResolve.status,
+        400,
+        "POST /api/fulfillment/change-request rejects invalid status"
+      );
+
+      const missingResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-NONE-9999", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        missingResolve.status,
+        404,
+        "POST /api/fulfillment/change-request returns 404 for unknown id"
+      );
+
+      // 8d. Resolve cancel_order hold (rejected) and edit_address hold (resolved) + audit log
+      const logged = [];
+      const realLog = console.log;
+      console.log = (...args) => logged.push(args.join(" "));
+      let resolvePaidRes;
+      let resolveZeroRes;
+      try {
+        resolvePaidRes = await worker.fetch(
+          new Request(`${SITE}/api/fulfillment/change-request`, {
+            method: "POST",
+            headers: {
+              Origin: SITE,
+              Authorization: adminAuth,
+              "Content-Type": "application/json",
+              "CF-Connecting-IP": freshIp()
+            },
+            body: JSON.stringify({
+              id: "YL-CR-PAID-0001",
+              session_id: "cs_test_hold_paid",
+              status: "rejected"
+            })
+          }),
+          env,
+          noCtx
+        );
+        resolveZeroRes = await worker.fetch(
+          new Request(`${SITE}/api/fulfillment/change-request`, {
+            method: "POST",
+            headers: {
+              Origin: SITE,
+              Authorization: adminAuth,
+              "Content-Type": "application/json",
+              "CF-Connecting-IP": freshIp()
+            },
+            body: JSON.stringify({
+              id: "YL-CR-ZERO-0002",
+              session_id: "cs_test_hold_zero",
+              status: "resolved"
+            })
+          }),
+          env,
+          noCtx
+        );
+      } finally {
+        console.log = realLog;
+      }
+
+      eq(resolvePaidRes.status, 200, "POST /api/fulfillment/change-request declines hold with 200");
+      eq(resolveZeroRes.status, 200, "POST /api/fulfillment/change-request resolves hold with 200");
+      assert(
+        logged.some(
+          (l) => l.includes("shop-owner") && l.includes("YL-CR-PAID-0001") && l.includes("rejected")
+        ),
+        "hold resolution logs GitHub login, request id, and new status"
+      );
+
+      // Re-resolving an already closed request returns 409 already_closed
+      const doubleResolve = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({ id: "YL-CR-ZERO-0002", status: "resolved" })
+        }),
+        env,
+        noCtx
+      );
+      eq(doubleResolve.status, 409, "re-closing an already resolved hold returns 409");
+
+      // 8e. Closing cancel_order hold unblocks scheduled gift card deliveries immediately
+      const dueAfterClose = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+      eq(
+        dueAfterClose.length,
+        1,
+        "listDueGiftCardDeliveries returns due gift card once cancel_order hold is closed"
+      );
+
+      // 8f. Customer GET /api/orders no longer reports closed change requests as active
+      const ordersToken = await mintOrdersToken(paidEmailHash);
+      const custRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(custRes.status, 200, "GET /api/orders returns 200 after hold resolution");
+      const custData = await custRes.json();
+      const custPaid = custData.orders.find(
+        (o) => o.sessionId === "cs_test_hold_paid" || o.id === "cs_test_hold_paid"
+      );
+      eq(
+        custPaid && Array.isArray(custPaid.changeRequests) ? custPaid.changeRequests.length : -1,
+        0,
+        "customer /orders.html view reflects resolved hold immediately"
+      );
+
+      // 8g. POST /api/fulfill-order now succeeds for BOTH paid PI and $0 orders
+      const paidOk = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3HoldPaid0001",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=123",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(paidOk.status, 200, "POST /api/fulfill-order succeeds for PI order after hold closed");
+      eq(calls.stripe.length, 1, "unblocked PI fulfillment updates Stripe once");
+
+      const zeroOk = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: "cs_test_hold_zero",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(zeroOk.status, 200, "POST /api/fulfill-order succeeds for $0 order after hold closed");
+
+      // 8h. Express Checkout (pi_...) hold resolves with 200 and cancelling via status="resolved"
+      //     permanently cancels scheduled gift cards instead of unblocking them
+      await seedOrder(env, {
+        sessionId: "pi_3ExpressHold0001",
+        email: "paidhold@example.com",
+        paymentIntent: "pi_3ExpressHold0001"
+      });
+      await recordChangeRequest(env.STATE_DB, {
+        id: "YL-CR-EXP-0003",
+        sessionId: "pi_3ExpressHold0001",
+        emailHash: paidEmailHash,
+        requestType: "cancel_order",
+        status: "pending"
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: "pi_3ExpressHold0001",
+        unitKey: "gc_exp_1",
+        buyerEmailHash: paidEmailHash,
+        amountCents: 5000,
+        recipientEmail: "exp-friend@example.com",
+        senderName: "Sam",
+        personalMessage: "Hi",
+        deliverOn: "2026-12-20",
+        deliverAt: Date.now() - 60_000,
+        status: "scheduled"
+      });
+
+      const expBlocked = await worker.fetch(
+        new Request(`${SITE}/api/fulfill-order`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            payment_intent: "pi_3ExpressHold0001",
+            status: "shipped"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(expBlocked.status, 409, "Express Checkout pi_... order blocked by hold with 409");
+
+      const expResolved = await worker.fetch(
+        new Request(`${SITE}/api/fulfillment/change-request`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            Authorization: adminAuth,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            id: "YL-CR-EXP-0003",
+            session_id: "pi_3ExpressHold0001",
+            status: "resolved"
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(
+        expResolved.status,
+        200,
+        "POST /api/fulfillment/change-request accepts Express Checkout pi_... session_id (200)"
+      );
+
+      const expGcRow = await env.STATE_DB.prepare(
+        "SELECT status FROM gift_card_deliveries WHERE session_id = 'pi_3ExpressHold0001'"
+      ).first();
+      eq(
+        expGcRow && expGcRow.status,
+        "cancelled",
+        "resolving cancel_order with status=resolved cancels scheduled gift card delivery"
+      );
+
+      const dueAfterCancel = await listDueGiftCardDeliveries(env.STATE_DB, Date.now());
+      assert(
+        !dueAfterCancel.some((d) => d.session_id === "pi_3ExpressHold0001"),
+        "cancelled Express Checkout order gift card is NOT returned as due"
+      );
+    });
+  }
+
+  /* 10. Workshop seat transfers (transfer_seat): validation, 409 non-workshop, 201 zero-PII + emails */
+  console.log("\n10. Workshop seat transfer (transfer_seat)");
+  {
+    const env = await makeEnv();
+    const wsHash = await seedOrder(env, {
+      sessionId: "cs_test_ws_transfer",
+      email: "original-buyer@example.com",
+      delivery: "workshop",
+      items: [
+        {
+          name: "Ticket: Sip, Sparkle & Create: A Yuletide Gathering",
+          quantity: 1,
+          unitCents: 6000,
+          productId: "ticket-yuletide-gathering-workshop-2026-12-11",
+          kind: "ticket"
+        }
+      ]
+    });
+    const shipHash = await seedOrder(env, {
+      sessionId: "cs_test_ship_no_transfer",
+      email: "shipper-transfer@example.com",
+      delivery: "ship"
+    });
+    const pickupHash = await seedOrder(env, {
+      sessionId: "cs_test_pickup_no_transfer",
+      email: "pickup-transfer@example.com",
+      delivery: "pickup"
+    });
+    const digitalHash = await seedOrder(env, {
+      sessionId: "cs_test_digital_no_transfer",
+      email: "digital-transfer@example.com",
+      delivery: "digital"
+    });
+
+    const wsToken = await mintClaimToken(wsHash);
+    const shipToken = await mintClaimToken(shipHash);
+    const pickupToken = await mintClaimToken(pickupHash);
+    const digitalToken = await mintClaimToken(digitalHash);
+
+    await withMocks(async (calls) => {
+      // Missing attendee_name -> 400
+      const noName = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "   ",
+            attendee_email: "jordan@example.com"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(noName.status, 400, "transfer_seat without attendee_name returns 400");
+
+      // Invalid attendee_email -> 400
+      const badEmail = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "Jordan Avery",
+            attendee_email: "not-an-email"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(badEmail.status, 400, "transfer_seat with invalid attendee_email returns 400");
+
+      // Non-workshop orders (ship, pickup, digital) -> 409
+      for (const [label, sid, tok] of [
+        ["ship", "cs_test_ship_no_transfer", shipToken],
+        ["pickup", "cs_test_pickup_no_transfer", pickupToken],
+        ["digital", "cs_test_digital_no_transfer", digitalToken]
+      ]) {
+        const res = await worker.fetch(
+          postChange(
+            {
+              session_id: sid,
+              request_type: "transfer_seat",
+              attendee_name: "Jordan Avery",
+              attendee_email: "jordan@example.com"
+            },
+            { token: tok }
+          ),
+          env,
+          noCtx
+        );
+        eq(res.status, 409, `transfer_seat on ${label} order returns 409`);
+      }
+
+      // Valid workshop transfer_seat -> 201, non-PII D1 row, owner + buyer emails
+      const okRes = await worker.fetch(
+        postChange(
+          {
+            session_id: "cs_test_ws_transfer",
+            request_type: "transfer_seat",
+            attendee_name: "Jordan Avery",
+            attendee_email: "Jordan@Example.com",
+            notes: "Giving my seat to my friend Jordan!"
+          },
+          { token: wsToken }
+        ),
+        env,
+        noCtx
+      );
+      eq(okRes.status, 201, "valid workshop transfer_seat returns 201");
+      const okData = await okRes.json();
+      assert(okData.ok === true, "response ok is true");
+      assert(/^YL-CR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(okData.reference), "returns YL-CR reference");
+      eq(
+        okData.changeRequest.requestType,
+        "transfer_seat",
+        "changeRequest has requestType=transfer_seat"
+      );
+
+      // Zero PII in order_change_requests table
+      const d1Row = await env.STATE_DB.prepare("SELECT * FROM order_change_requests WHERE id = ?")
+        .bind(okData.reference)
+        .first();
+      assert(Boolean(d1Row), "non-PII row persisted in order_change_requests");
+      eq(d1Row.request_type, "transfer_seat", "D1 row records request_type=transfer_seat");
+      const serializedRow = JSON.stringify(d1Row);
+      assert(
+        !serializedRow.includes("Jordan") &&
+          !serializedRow.includes("jordan@example.com") &&
+          !serializedRow.includes("Giving my seat"),
+        "D1 order_change_requests row stores zero transferee PII or notes"
+      );
+
+      // Owner alert email + buyer confirmation email both sent
+      eq(calls.resend.length, 2, "owner alert and buyer confirmation emails sent");
+      const ownerMail = calls.resend.find((c) => c.message.to === "orders@yallternativeliving.com");
+      const buyerMail = calls.resend.find((c) => c.message.to === "original-buyer@example.com");
+      assert(Boolean(ownerMail), "owner email delivered to ORDER_NOTIFY_EMAIL");
+      assert(Boolean(buyerMail), "buyer confirmation delivered to original buyer");
+      assert(
+        ownerMail.message.text.includes("Jordan Avery") &&
+          ownerMail.message.text.includes("jordan@example.com") &&
+          ownerMail.message.text.includes("Giving my seat to my friend Jordan!"),
+        "owner email contains transferee name, email, and buyer notes"
+      );
+      assert(
+        buyerMail.message.text.includes(okData.reference) &&
+          buyerMail.message.text.includes("Jordan Avery") &&
+          buyerMail.message.text.includes("jordan@example.com"),
+        "buyer confirmation contains reference and transferee details"
+      );
     });
   }
 

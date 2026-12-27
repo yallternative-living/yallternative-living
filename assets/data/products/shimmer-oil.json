@@ -36,15 +36,18 @@
     "options": [
       {
         "label": "Seduction",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/shimmer-oil-alt2.jpg"
       },
       {
         "label": "Y'all Means All",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/shimmer-oil-alt3.jpg"
       },
       {
         "label": "Coconut Barefoot & Dangerous",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "image": "assets/img/shimmer-oil.jpg"
       }
     ]
   },

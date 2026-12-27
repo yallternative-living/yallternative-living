@@ -544,20 +544,21 @@ CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon
 
 -- ---------------------------------------------------------------------------
 -- v14 (2026-12-25): order_change_requests -- authenticated pre-fulfillment
--- cancel and shipping-address edit requests from /orders.html
--- (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- cancel, shipping-address edit, and workshop seat transfer requests from
+-- /orders.html (workers/state/change-requests.js, workers/routes/change-requests.js).
+-- (v22 2026-12-26 adds 'transfer_seat' for workshop orders.)
 --
 -- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
 -- request_type, status, timestamps). Raw customer names, street addresses,
--- raw email addresses, and free-text notes are NEVER written here: replacement
--- shipping address details are delivered solely in the urgent Resend email to
--- ORDER_NOTIFY_EMAIL.
+-- transferee details, raw email addresses, and free-text notes are NEVER
+-- written here: replacement shipping addresses and seat transfer details are
+-- delivered solely in the urgent Resend email to ORDER_NOTIFY_EMAIL.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_change_requests (
   id           TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
   email_hash   TEXT NOT NULL,
-  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address')),
+  request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
   status       TEXT NOT NULL DEFAULT 'pending',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL
@@ -651,13 +652,15 @@ CREATE TABLE IF NOT EXISTS referral_attributions (
   reward_promo_id         TEXT,
   reward_code             TEXT,
   reward_email_id         TEXT,
-  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
+  reward_expires_at       INTEGER,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','redeemed','suppressed','revoked','revoked_redeemed')),
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_reward_promo ON referral_attributions (reward_promo_id);
 CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked';
 
 -- ---------------------------------------------------------------------------
@@ -686,7 +689,7 @@ CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, stat
 CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
 
 -- ---------------------------------------------------------------------------
--- v21 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
+-- v23 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
 -- codes for inline cart-drawer sign-in (POST /api/orders/request-code and
 -- POST /api/orders/verify-code in workers/routes/orders.js).
 --

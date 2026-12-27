@@ -1388,7 +1388,7 @@
     wireRetry(start);
   }
 
-  /** Reads the Worker's `{error}` body, keeping the status for the copy below. */
+  /** Reads the Worker's `{error}` body, keeping the status and parsed payload for callers. */
   function errorFrom(res) {
     return res
       .json()
@@ -1400,6 +1400,7 @@
           data && data.error ? String(data.error) : "Request failed (" + res.status + ")";
         var err = new Error(message);
         err.status = res.status;
+        err.data = data && typeof data === "object" ? data : {};
         return err;
       });
   }
@@ -1611,6 +1612,235 @@
     );
   }
 
+  function holdRequestLabel(changeRequest) {
+    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
+    if (cr.request_type === "cancel_order") return "Cancellation requested";
+    if (cr.request_type === "edit_address") return "Address update requested";
+    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
+    return "Change requested";
+  }
+
+  function syncCachedOrderHold(sessionId, held, changeRequest) {
+    if (!sessionId) return;
+    ["unfulfilled", "all"].forEach(function (bucket) {
+      var list = cachedOrders[bucket];
+      if (!Array.isArray(list)) return;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].session_id || "") === sessionId) {
+          list[i].fulfillment_hold = Boolean(held);
+          list[i].change_request = held ? changeRequest || null : null;
+        }
+      }
+    });
+  }
+
+  function setFormHoldLocked(form, locked) {
+    if (!form) return;
+    var isLocked = Boolean(locked);
+    var trackingInput = form.querySelector('input[name="tracking"]');
+    var select = form.querySelector('select[name="status"]');
+    var submitBtn = form.querySelector('button[type="submit"]');
+    if (trackingInput) trackingInput.disabled = isLocked;
+    if (select) select.disabled = isLocked;
+    if (submitBtn) submitBtn.disabled = isLocked;
+    if (form.classList) {
+      form.classList.toggle("fulfillment-form--held", isLocked);
+    }
+    if (isLocked) {
+      form.setAttribute("aria-disabled", "true");
+    } else {
+      form.removeAttribute("aria-disabled");
+    }
+  }
+
+  function buildHoldBannerElement(order, sessionId, card, form, cardError) {
+    var cr =
+      order && order.change_request && typeof order.change_request === "object"
+        ? order.change_request
+        : {};
+    var crId = cr.id ? String(cr.id) : "";
+    var crLabel = holdRequestLabel(cr);
+    var crRef = crId ? " (" + escapeHtml(crId) + ")" : "";
+
+    var banner = document.createElement("div");
+    banner.className = "order-gift-note order-fulfillment-hold";
+    banner.setAttribute("role", "status");
+
+    var actionsHtml = crId
+      ? '<div class="order-hold-actions">' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-hold-btn" data-hold-action="resolved">Mark Resolved</button>' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-hold-btn" data-hold-action="rejected">Decline Request</button>' +
+        "</div>" +
+        '<div class="order-hold-confirm" hidden>' +
+        '<span class="order-hold-confirm-text"></span>' +
+        '<div class="order-hold-confirm-buttons">' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-hold-confirm-btn">Confirm</button>' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-hold-cancel-btn">Cancel</button>' +
+        "</div>" +
+        "</div>"
+      : "";
+
+    var isSeatTransfer = cr.request_type === "transfer_seat";
+    banner.innerHTML =
+      '<div class="order-hold-message">' +
+      (isSeatTransfer
+        ? "<strong>WORKSHOP SEAT TRANSFER:</strong> " +
+          escapeHtml(crLabel) +
+          crRef +
+          " &mdash; check your inbox to update the attendee roster before marking fulfilled."
+        : "<strong>HOLD SHIPMENT:</strong> " +
+          escapeHtml(crLabel) +
+          crRef +
+          " &mdash; check your inbox before packing or printing a label.") +
+      "</div>" +
+      actionsHtml;
+
+    if (!crId) return banner;
+
+    var actionsWrap = banner.querySelector(".order-hold-actions");
+    var confirmWrap = banner.querySelector(".order-hold-confirm");
+    var confirmText = banner.querySelector(".order-hold-confirm-text");
+    var confirmBtn = banner.querySelector(".order-hold-confirm-btn");
+    var cancelBtn = banner.querySelector(".order-hold-cancel-btn");
+    var actionBtns = banner.querySelectorAll(".order-hold-btn");
+    var pendingAction = "";
+    var lastTriggerBtn = null;
+
+    function unlockCardAfterResolution(statusWord, alreadyClosed) {
+      order.fulfillment_hold = false;
+      order.change_request = null;
+      syncCachedOrderHold(sessionId, false, null);
+      if (banner.parentNode) banner.remove();
+      setFormHoldLocked(form, false);
+      if (cardError) {
+        cardError.textContent = "";
+        cardError.hidden = true;
+      }
+      setLiveMessage(
+        alreadyClosed
+          ? "Change request " + crId + " was already closed. Shipping unlocked."
+          : "Change request " +
+              crId +
+              " marked " +
+              (statusWord === "rejected" ? "declined" : "resolved") +
+              ". Shipping unlocked."
+      );
+      if (form) {
+        var nextFocus =
+          form.querySelector('input[name="tracking"]') || form.querySelector('button[type="submit"]');
+        if (nextFocus && typeof nextFocus.focus === "function") {
+          nextFocus.focus();
+        }
+      }
+    }
+
+    Array.prototype.forEach.call(actionBtns, function (btn) {
+      btn.addEventListener("click", function () {
+        pendingAction = btn.getAttribute("data-hold-action") || "";
+        lastTriggerBtn = btn;
+        if (!pendingAction) return;
+        if (confirmText) {
+          confirmText.textContent =
+            pendingAction === "rejected"
+              ? "Decline " + crId + " and unlock shipping?"
+              : "Mark " + crId + " as resolved and unlock shipping?";
+        }
+        if (actionsWrap) actionsWrap.hidden = true;
+        if (confirmWrap) confirmWrap.hidden = false;
+        if (confirmBtn && typeof confirmBtn.focus === "function") {
+          confirmBtn.focus();
+        }
+      });
+    });
+
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", function () {
+        pendingAction = "";
+        if (confirmWrap) confirmWrap.hidden = true;
+        if (actionsWrap) actionsWrap.hidden = false;
+        if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
+          lastTriggerBtn.focus();
+        }
+      });
+    }
+
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", function () {
+        if (!pendingAction) return;
+        var chosenAction = pendingAction;
+        var renderSeq = fetchSeq;
+        if (cardError) {
+          cardError.textContent = "";
+          cardError.hidden = true;
+        }
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = "Saving...";
+        if (cancelBtn) cancelBtn.disabled = true;
+
+        var payload = { id: crId, status: chosenAction };
+        if (sessionId) payload.session_id = sessionId;
+
+        fetch("/api/fulfillment/change-request", {
+          method: "POST",
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload)
+        })
+          .then(function (res) {
+            if (!res.ok) {
+              return errorFrom(res).then(function (err) {
+                throw err;
+              });
+            }
+            return res.json().catch(function () {
+              return {};
+            });
+          })
+          .then(function () {
+            if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+            unlockCardAfterResolution(chosenAction, false);
+          })
+          .catch(function (err) {
+            if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+            if (err && err.status === 409 && err.data && err.data.code === "already_closed") {
+              unlockCardAfterResolution(chosenAction, true);
+              return;
+            }
+            if (cardError) {
+              renderInlineFailure(cardError, err);
+            }
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = "Confirm";
+            if (cancelBtn) cancelBtn.disabled = false;
+          });
+      });
+    }
+
+    return banner;
+  }
+
+  function applyCardHoldState(card, form, order, sessionId, cardError, changeRequest) {
+    var cr =
+      changeRequest && typeof changeRequest === "object"
+        ? changeRequest
+        : order && order.change_request && typeof order.change_request === "object"
+          ? order.change_request
+          : {};
+    order.fulfillment_hold = true;
+    order.change_request = cr;
+    syncCachedOrderHold(sessionId, true, cr);
+    setFormHoldLocked(form, true);
+    if (!card) return;
+    var cardBody = card.querySelector(".card-body");
+    if (!cardBody) return;
+    var existingBanner = cardBody.querySelector(".order-fulfillment-hold");
+    var newBanner = buildHoldBannerElement(order, sessionId, card, form, cardError);
+    if (existingBanner) {
+      existingBanner.replaceWith(newBanner);
+    } else {
+      cardBody.insertBefore(newBanner, cardBody.firstChild);
+    }
+  }
+
   function renderOrder(order, options) {
     var showStatusBadge = Boolean(options && options.showStatusBadge);
     var date = formatOrderDate(order.created);
@@ -1627,6 +1857,7 @@
     var pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
     var giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
     var canFulfill = tone === "processing";
+    var isHeld = Boolean(order.fulfillment_hold);
 
     var card = document.createElement("div");
     card.className = "card";
@@ -1655,35 +1886,30 @@
         "</div>"
       : "";
 
-    var holdHtml = "";
-    if (order.fulfillment_hold) {
-      var cr = order.change_request && typeof order.change_request === "object" ? order.change_request : {};
-      var crLabel =
-        cr.request_type === "cancel_order"
-          ? "Cancellation requested"
-          : cr.request_type === "edit_address"
-            ? "Address update requested"
-            : "Change requested";
-      var crRef = cr.id ? " (" + escapeHtml(String(cr.id)) + ")" : "";
-      holdHtml =
-        '<div class="order-gift-note order-fulfillment-hold" role="status">' +
-        "<strong>HOLD SHIPMENT:</strong> " +
-        escapeHtml(crLabel) +
-        crRef +
-        " &mdash; check your inbox before packing or printing a label.</div>";
-    }
-
     var fulfillmentAreaHtml = "";
     if (canFulfill) {
+      var disabledAttr = isHeld ? " disabled" : "";
+      var formClass = isHeld ? "fulfillment-form fulfillment-form--held" : "fulfillment-form";
+      var formAria = isHeld ? ' aria-disabled="true"' : "";
       fulfillmentAreaHtml =
-        '<form class="fulfillment-form" novalidate>' +
-        '<input type="text" inputmode="url" autocomplete="off" name="tracking" maxlength="500" aria-label="Tracking link (https://..., optional)" placeholder="Tracking link (https://..., optional)" />' +
-        '<select name="status" aria-label="Fulfillment status">' +
+        '<form class="' +
+        formClass +
+        '"' +
+        formAria +
+        " novalidate>" +
+        '<input type="text" inputmode="url" autocomplete="off" name="tracking" maxlength="500" aria-label="Tracking link (https://..., optional)" placeholder="Tracking link (https://..., optional)"' +
+        disabledAttr +
+        " />" +
+        '<select name="status" aria-label="Fulfillment status"' +
+        disabledAttr +
+        ">" +
         '<option value="shipped" selected>Shipped</option>' +
         '<option value="delivered">Delivered</option>' +
         '<option value="fulfilled">Fulfilled</option>' +
         "</select>" +
-        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary">Mark Shipped</button>' +
+        '<button type="submit" class="fulfillment-btn fulfillment-btn--primary"' +
+        disabledAttr +
+        ">Mark Shipped</button>" +
         "</form>";
     } else if (trackingUrl) {
       fulfillmentAreaHtml =
@@ -1726,7 +1952,6 @@
       "</div>" +
       "</div>" +
       '<div class="card-body">' +
-      holdHtml +
       contextHtml +
       '<ul class="items-list">' +
       itemsHtml(order) +
@@ -1758,18 +1983,50 @@
       });
     }
 
-    var printSlipBtn = card.querySelector(".btn-print-slip");
-    if (printSlipBtn) {
-      printSlipBtn.addEventListener("click", function () {
-        printPackingSlip(order);
-      });
-    }
-
     var form = card.querySelector("form");
     var trackingInput = card.querySelector('input[name="tracking"]');
     var select = card.querySelector('select[name="status"]');
     var submitBtn = card.querySelector('button[type="submit"]');
     var cardError = card.querySelector(".card-error");
+
+    if (isHeld) {
+      var cardBody = card.querySelector(".card-body");
+      if (cardBody) {
+        cardBody.insertBefore(
+          buildHoldBannerElement(order, sessionId, card, form, cardError),
+          cardBody.firstChild
+        );
+      }
+    }
+
+    var printSlipBtn = card.querySelector(".btn-print-slip");
+    if (printSlipBtn) {
+      printSlipBtn.addEventListener("click", function () {
+        if (order.fulfillment_hold) {
+          var cr =
+            order.change_request && typeof order.change_request === "object"
+              ? order.change_request
+              : {};
+          var crRef = cr.id ? " (" + String(cr.id) + ")" : "";
+          var holdWarn =
+            "HOLD ACTIVE: " +
+            holdRequestLabel(cr) +
+            crRef +
+            " — resolve or decline the change request before printing a packing slip.";
+          if (cardError) {
+            cardError.textContent = holdWarn;
+            cardError.hidden = false;
+          }
+          setLiveMessage(holdWarn);
+          var holdBtn = card.querySelector(".order-hold-btn");
+          if (holdBtn && typeof holdBtn.focus === "function") {
+            holdBtn.focus();
+          }
+          return;
+        }
+        printPackingSlip(order);
+      });
+    }
 
     if (trackingInput) {
       trackingInput.addEventListener("input", function () {
@@ -1869,6 +2126,26 @@
     var select = form.querySelector('select[name="status"]');
     var tracking = input ? input.value.trim() : "";
     var chosenStatus = select && STATUS_LABELS[select.value] ? select.value : "shipped";
+
+    if (order && order.fulfillment_hold) {
+      var heldCr =
+        order.change_request && typeof order.change_request === "object"
+          ? order.change_request
+          : {};
+      var heldRef = heldCr.id ? " (" + String(heldCr.id) + ")" : "";
+      var heldMsg =
+        "Order is on hold: " +
+        holdRequestLabel(heldCr) +
+        heldRef +
+        ". Resolve or decline the change request before marking shipped.";
+      setFormHoldLocked(form, true);
+      if (cardError) {
+        cardError.textContent = heldMsg;
+        cardError.hidden = false;
+      }
+      setLiveMessage(heldMsg);
+      return;
+    }
 
     if (tracking && !/^https?:\/\//i.test(tracking)) {
       if (cardError) {
@@ -1981,6 +2258,29 @@
       })
       .catch(function (err) {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+        if (
+          err &&
+          err.status === 409 &&
+          err.data &&
+          (err.data.change_request || err.data.code === "fulfillment_hold")
+        ) {
+          var heldCard = form.closest(".card");
+          var crData =
+            err.data.change_request && typeof err.data.change_request === "object"
+              ? err.data.change_request
+              : {};
+          applyCardHoldState(heldCard, form, order, sessionId, cardError, crData);
+          button.textContent = STATUS_LABELS[chosenStatus] || "Mark Shipped";
+          if (crData.id && (!err.message || err.message.indexOf(String(crData.id)) === -1)) {
+            err.message =
+              (err.message || "Order is on hold.") + " (Ref: " + String(crData.id) + ")";
+          }
+          if (cardError) {
+            renderInlineFailure(cardError, err);
+          }
+          setLiveMessage(failureMessage(err));
+          return;
+        }
         if (cardError) {
           renderInlineFailure(cardError, err);
         }
