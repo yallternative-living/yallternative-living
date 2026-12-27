@@ -11,6 +11,11 @@
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -28,10 +33,14 @@ function check(desc, ok, extra = "") {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function newPage(browser, base, inventoryBody = "{}") {
+async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
-  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  }
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = req.url();
@@ -525,6 +534,57 @@ async function newPage(browser, base, inventoryBody = "{}") {
           boxNoticeRes.openCount >= 3,
         JSON.stringify(boxNoticeRes)
       );
+      await ctx.close();
+    }
+
+    console.log("7. Testing mobile viewport (390x844) PDP bundles & cart flow...");
+    {
+      const { ctx, page } = await newPage(browser, base, "{}", { mobile: "iphone" });
+      await page.goto(base + "/products/frankincense-salve.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      const overflowPdp = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] frankincense-salve.html with inline bundles has zero horizontal overflow",
+        !overflowPdp.hasOverflow,
+        JSON.stringify(overflowPdp)
+      );
+      const touchPdp = await inspectTouchControls(
+        page,
+        [
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn',
+          "#pdpBundlesSection .pdp-custom-box-link"
+        ],
+        { minHeight: 36, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] bundle Add Set button and custom-box link fit viewport with usable touch targets",
+        touchPdp.ok,
+        JSON.stringify(touchPdp.results)
+      );
+
+      await page.evaluate(() => {
+        const card = document.querySelector(
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
+        );
+        card.querySelectorAll(".bundle-variant-group").forEach((grp) => {
+          const open = Array.from(grp.querySelectorAll(".bundle-variant-radio")).filter(
+            (r) => !r.disabled
+          );
+          if (open[0]) {
+            open[0].checked = true;
+            open[0].dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+      });
+      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
+      await sleep(150);
+      const mobileCart = await page.evaluate(() => {
+        const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
+        return items.some((i) => i.id === "bundle-discovery-flight");
+      });
+      check("[mobile 390x844] tapping Add Set adds bundle-discovery-flight to cart", mobileCart);
       await ctx.close();
     }
   } finally {
