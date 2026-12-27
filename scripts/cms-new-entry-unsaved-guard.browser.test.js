@@ -231,6 +231,7 @@ async function clickCancelEditing(page) {
   const clicked = await page.evaluate(() => {
     const btn = document.querySelector('.app-shell button[aria-label="Cancel Editing"]');
     if (!btn) return false;
+    btn.focus();
     btn.click();
     return true;
   });
@@ -325,13 +326,81 @@ async function verifyViewport(browser, baseUrl, tree, viewport, tag) {
       await page.screenshot({ path: `/tmp/new-entry-edited-guard-${tag}.png` });
     }
 
-    // Stay & Keep Editing closes dialog and keeps user on /new
+    // Verify dialog focus, touch target sizing, and landscape scroll containment
+    const dialogMetrics = await page.evaluate(() => {
+      const dlg = document.getElementById("unsaved-guard-dialog");
+      const rect = dlg.getBoundingClientRect();
+      const cs = window.getComputedStyle(dlg);
+      const buttons = Array.from(dlg.querySelectorAll(".unsaved-guard-btn")).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { id: b.id, width: r.width, height: r.height };
+      });
+      return {
+        activeId: document.activeElement ? document.activeElement.id : null,
+        height: rect.height,
+        innerHeight: window.innerHeight,
+        overflowY: cs.overflowY,
+        buttons
+      };
+    });
+    if (dialogMetrics.activeId !== "unsaved-guard-save") {
+      throw new Error(
+        `[${label}] Opening #unsaved-guard-dialog must focus #unsaved-guard-save, got ${dialogMetrics.activeId}`
+      );
+    }
+    if (dialogMetrics.height > dialogMetrics.innerHeight) {
+      throw new Error(
+        `[${label}] #unsaved-guard-dialog height (${dialogMetrics.height}px) exceeded viewport (${dialogMetrics.innerHeight}px)`
+      );
+    }
+    if (dialogMetrics.overflowY !== "auto" && dialogMetrics.overflowY !== "scroll") {
+      throw new Error(
+        `[${label}] #unsaved-guard-dialog overflow-y must be auto, got ${dialogMetrics.overflowY}`
+      );
+    }
+    if (viewport.hasTouch || viewport.width <= 767 || viewport.height <= 500) {
+      const smallBtns = dialogMetrics.buttons.filter((b) => b.width < 43.5 || b.height < 43.5);
+      if (smallBtns.length > 0) {
+        throw new Error(
+          `[${label}] .unsaved-guard-btn below 44x44px: ${JSON.stringify(smallBtns)}`
+        );
+      }
+    }
+
+    // Stay & Keep Editing closes dialog, keeps user on /new, and restores focus to triggering control
     await page.click("#unsaved-guard-stay");
     await new Promise((r) => setTimeout(r, 200));
     const afterStay = await getGuardSnapshot(page);
+    const activeAfterStay = await page.evaluate(
+      () => document.activeElement && document.activeElement.getAttribute("aria-label")
+    );
     if (afterStay.dialogOpen || !afterStay.hash.includes("/collections/products/new")) {
       throw new Error(
         `[${label}] Stay & Keep Editing must close dialog and keep route on products/new: ${JSON.stringify(afterStay)}`
+      );
+    }
+    if (activeAfterStay !== "Cancel Editing") {
+      throw new Error(
+        `[${label}] Keep Editing must restore focus to triggering Cancel Editing button, got aria-label="${activeAfterStay}"`
+      );
+    }
+
+    // Escape key dismisses dialog and restores focus to triggering control
+    await clickCancelEditing(page);
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 200));
+    const afterEscape = await getGuardSnapshot(page);
+    const activeAfterEscape = await page.evaluate(
+      () => document.activeElement && document.activeElement.getAttribute("aria-label")
+    );
+    if (afterEscape.dialogOpen || !afterEscape.hash.includes("/collections/products/new")) {
+      throw new Error(
+        `[${label}] Escape must close #unsaved-guard-dialog and keep route on products/new: ${JSON.stringify(afterEscape)}`
+      );
+    }
+    if (activeAfterEscape !== "Cancel Editing") {
+      throw new Error(
+        `[${label}] Escape dismissal must restore focus to triggering Cancel Editing button, got aria-label="${activeAfterEscape}"`
       );
     }
 
@@ -454,6 +523,20 @@ async function run() {
     });
 
     await verifyViewport(browser, baseUrl, tree, { width: 375, height: 812 }, "mobile");
+    await verifyViewport(
+      browser,
+      baseUrl,
+      tree,
+      { width: 768, height: 1024, hasTouch: true, isMobile: true },
+      "tablet-coarse"
+    );
+    await verifyViewport(
+      browser,
+      baseUrl,
+      tree,
+      { width: 667, height: 375, hasTouch: true, isMobile: true },
+      "landscape-phone"
+    );
     await verifyViewport(browser, baseUrl, tree, { width: 1440, height: 900 }, "desktop");
 
     console.log("All CMS new-entry unsaved guard checks passed.");

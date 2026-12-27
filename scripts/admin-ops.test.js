@@ -2304,7 +2304,7 @@ async function runSessionRecoveryTests() {
     );
     const layoutCss = layoutMediaMatch ? layoutMediaMatch[1] : "";
     const touchMediaMatch = adminCss.match(
-      /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+      /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
     );
     const touchCss = touchMediaMatch ? touchMediaMatch[1] : "";
     const landscapeMediaMatch = adminCss.match(
