@@ -894,7 +894,6 @@
     box-shadow: none !important;
     padding: 20pt !important;
     margin: 0 !important;
-    page-break-inside: avoid;
     break-inside: avoid;
   }
 

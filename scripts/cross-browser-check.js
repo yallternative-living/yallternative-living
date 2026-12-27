@@ -51,7 +51,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 let playwright;
 try {
@@ -66,13 +66,6 @@ try {
 const PORT = 8086;
 const ROOT = path.resolve(__dirname, "..");
 const BASE = `http://127.0.0.1:${PORT}`;
-
-function createStaticServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(ROOT), PORT);
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -721,7 +714,7 @@ async function executeMobileProfile(profile) {
   console.log(
     "Starting parallel cross-browser gate (Chromium, Firefox, WebKit, Mobile Safari, Mobile Chrome)..."
   );
-  const server = await createStaticServer();
+  const server = await startStaticServer({ root: ROOT, port: PORT });
   try {
     const tasks = [
       ...ENGINES.map((engine) => executeEngine(engine)),

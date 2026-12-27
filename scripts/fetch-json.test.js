@@ -238,7 +238,7 @@ async function run() {
         this._attrs[name] = String(value);
       },
       getAttribute(name) {
-        return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+        return Object.hasOwn(this._attrs, name) ? this._attrs[name] : null;
       },
       removeAttribute(name) {
         delete this._attrs[name];

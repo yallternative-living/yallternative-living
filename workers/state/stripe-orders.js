@@ -230,7 +230,11 @@ function readPaymentIntentShipping(pi) {
   };
 }
 
-function readPaymentIntentItems(metadata) {
+/**
+ * Decodes chunked `yl_items`..`yl_items_4` JSON metadata stored on an express
+ * PaymentIntent into normalized items with formatted variant display names.
+ */
+export function decodeExpressItemsMetadata(metadata) {
   const m = metadata || {};
   const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
     .filter((v) => typeof v === "string" && v.length > 0)
@@ -241,19 +245,32 @@ function readPaymentIntentItems(metadata) {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((entry) => entry && typeof entry === "object")
-      .slice(0, 50)
       .map((entry) => {
-        const base = String(entry.n || entry.id || "Item");
+        const baseName = String(entry.n || entry.id || "Item");
         const variant = typeof entry.v === "string" ? entry.v.trim() : "";
-        const full = variant && !base.endsWith(` (${variant})`) ? `${base} (${variant})` : base;
+        const fullName =
+          variant && !baseName.endsWith(` (${variant})`) ? `${baseName} (${variant})` : baseName;
         return {
-          name: trimText(full, 120),
-          quantity: Math.max(1, Number(entry.q) || 1)
+          id: String(entry.id || ""),
+          name: fullName,
+          variant,
+          kind: String(entry.k || "product"),
+          quantity: Math.max(1, Number(entry.q) || 1),
+          unitAmount: Math.max(0, Number(entry.a) || 0)
         };
       });
   } catch {
     return [];
   }
+}
+
+function readPaymentIntentItems(metadata) {
+  return decodeExpressItemsMetadata(metadata)
+    .slice(0, 50)
+    .map((item) => ({
+      name: trimText(item.name, 120),
+      quantity: item.quantity
+    }));
 }
 
 export function deliveryKindOfPaymentIntent(pi, shipTo) {

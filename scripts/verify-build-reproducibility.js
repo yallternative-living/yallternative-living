@@ -172,7 +172,7 @@ if (!lastBuild) {
   const dates = (journal.posts || [])
     .map((post) => new Date(post.date))
     .filter((d) => !isNaN(d.getTime()));
-  const newest = dates.length ? new Date(Math.max.apply(null, dates)) : new Date(0);
+  const newest = dates.length ? new Date(Math.max(...dates)) : new Date(0);
   if (lastBuild[1] === newest.toUTCString()) {
     console.log(`  ✓ feed.xml lastBuildDate is the newest post's date: ${lastBuild[1]}`);
   } else {

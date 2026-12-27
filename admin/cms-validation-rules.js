@@ -4422,6 +4422,152 @@
     return issues;
   }
 
+  var PRESCRIPTION_CHECK_TARGETS = {
+    content: true,
+    storeConfig: true,
+    events: true,
+    reviews: true,
+    journal: true,
+    quiz: true,
+    socialFeed: true,
+    products: true,
+    product: true
+  };
+
+  var PRESCRIPTION_LABEL_OVERRIDES = {
+    faq: "FAQ",
+    seo: "SEO",
+    seoTitle: "Google / tab title",
+    seoDescription: "Google search description",
+    ogImage: "Link preview image",
+    blurb: "Short description",
+    cta: "Button text",
+    url: "Link",
+    id: "ID",
+    sku: "SKU",
+    usageGuide: "Usage guide",
+    howToApply: "How to apply",
+    ingredientsNote: "Ingredients note",
+    extraSynonyms: "Extra search words",
+    modalSubtitle: "Quiz popup subtitle"
+  };
+
+  function humanizeFieldKey(key) {
+    if (Object.prototype.hasOwnProperty.call(PRESCRIPTION_LABEL_OVERRIDES, key)) {
+      return PRESCRIPTION_LABEL_OVERRIDES[key];
+    }
+    var spaced = String(key)
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!spaced) return "Field";
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+  }
+
+  function formatPrescriptionFieldLabel(labelParts) {
+    if (!labelParts || labelParts.length === 0) return "Copy";
+    return labelParts.join(" -> ");
+  }
+
+  /**
+   * Cross-collection pre-save check matching scripts/qa-check.js (/prescription/i):
+   * blocks saving any CMS entry that renders into TOP_PAGES when any string field
+   * contains "prescription" (case-insensitive, including plurals and hyphenated
+   * forms like "non-prescription").
+   *
+   * Skips quiz.subtitle, quiz.modalSubtitle (covered by validateQuizCopy /
+   * quiz-copy-prescription) and content.search.extraSynonyms (covered by
+   * validateSearchExtraSynonyms) so existing rules never emit duplicate errors.
+   */
+  function validatePrescriptionCopy(target, data) {
+    var issues = [];
+    if (!target || !PRESCRIPTION_CHECK_TARGETS[target]) return issues;
+    if (!data || typeof data !== "object") return issues;
+
+    function shouldSkipPath(fieldPath) {
+      if (target === "quiz" && (fieldPath === "subtitle" || fieldPath === "modalSubtitle")) {
+        return true;
+      }
+      if (
+        target === "content" &&
+        (fieldPath === "search.extraSynonyms" || fieldPath.indexOf("search.extraSynonyms.") === 0)
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    function walk(node, pathParts, labelParts) {
+      if (node === null || node === undefined) return;
+      var fieldPath = pathParts.join(".");
+      if (fieldPath && shouldSkipPath(fieldPath)) return;
+
+      if (typeof node === "string") {
+        if (QUIZ_PRESCRIPTION_RE.test(node)) {
+          var fieldLabel = formatPrescriptionFieldLabel(labelParts);
+          issues.push(
+            makeIssue(
+              "copy-prescription-word",
+              "error",
+              fieldLabel,
+              fieldPath || "copy",
+              fieldLabel +
+                ' uses the word "prescription", which reads as a drug/medical claim and blocks publishing.',
+              "Rephrase " +
+                fieldLabel +
+                ' without the word "prescription" (for example, use "match", "recommendation", or "routine").'
+            )
+          );
+        }
+        return;
+      }
+
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) {
+          var item = node[i];
+          var itemPath = pathParts.concat([String(i)]);
+          var itemLabelParts = labelParts.slice();
+          var itemIndexTag = "#" + (i + 1);
+          if (itemLabelParts.length > 0) {
+            itemLabelParts[itemLabelParts.length - 1] =
+              itemLabelParts[itemLabelParts.length - 1] + " " + itemIndexTag;
+          } else {
+            itemLabelParts.push("Item " + itemIndexTag);
+          }
+          walk(item, itemPath, itemLabelParts);
+        }
+        return;
+      }
+
+      if (typeof node === "object") {
+        var keys = Object.keys(node);
+        for (var k = 0; k < keys.length; k++) {
+          var key = keys[k];
+          walk(
+            node[key],
+            pathParts.concat([key]),
+            labelParts.concat([humanizeFieldKey(key)])
+          );
+        }
+      }
+    }
+
+    if (Array.isArray(data)) {
+      if (target === "reviews") {
+        walk(data, ["reviews"], ["Review"]);
+      } else if (target === "socialFeed") {
+        walk(data, ["posts"], ["Social post"]);
+      } else {
+        walk(data, [], []);
+      }
+    } else {
+      walk(data, [], []);
+    }
+
+    return issues;
+  }
+
   /**
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
@@ -4449,6 +4595,7 @@
     }
 
     issues = issues.concat(validateEntryImages(target, data));
+    issues = issues.concat(validatePrescriptionCopy(target, data));
 
     var errors = issues.filter(function (item) {
       return item.severity === "error";
@@ -4524,6 +4671,7 @@
     validateReviews: validateReviews,
     validateImagePath: validateImagePath,
     validateEntryImages: validateEntryImages,
+    validatePrescriptionCopy: validatePrescriptionCopy,
     validateEntry: validateEntry
   };
 

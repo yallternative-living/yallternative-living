@@ -12,78 +12,29 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// Mock element creator
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: function (name, val) {
-      attrs.set(name, String(val));
-      this[name] = String(val);
-    },
-    getAttribute: function (name) {
-      return attrs.has(name)
-        ? attrs.get(name)
-        : this[name] !== undefined
-          ? String(this[name])
-          : null;
-    },
-    removeAttribute: function (name) {
-      attrs.delete(name);
-      delete this[name];
-    },
-    hasAttribute: function (name) {
-      return attrs.has(name) || this[name] !== undefined;
-    },
-    style: {},
-    children,
-    childNodes: children,
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: function (child) {
-      children.push(child);
-      return child;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => [],
+const { createMockElement } = require("./lib/mock-dom.js");
+
+const PREFETCH_MOCK_OPTS = {
+  reflectAttributes: true,
+  overrides: {
     closest: function (selector) {
       if (selector === "a[href]" && this.tagName === "A" && this.hasAttribute("href")) {
         return this;
       }
       return null;
     }
-  };
-  return el;
-}
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, PREFETCH_MOCK_OPTS);
 
-const mockHead = createMockElement("head");
+const mockHead = createEl("head");
 const mockDocument = {
-  documentElement: createMockElement("html"),
+  documentElement: createEl("html"),
   head: mockHead,
-  body: createMockElement("body"),
-  createElement: (tag) => createMockElement(tag),
-  getElementById: () => createMockElement("div"),
-  querySelector: () => createMockElement("div"),
+  body: createEl("body"),
+  createElement: (tag) => createEl(tag),
+  getElementById: () => createEl("div"),
+  querySelector: () => createEl("div"),
   querySelectorAll: () => [],
   addEventListener: () => {}
 };
@@ -172,7 +123,7 @@ console.log("\n--- 2. URL Candidate Validation & Filtering ---");
 
 it("accepts valid internal same-origin links", () => {
   const controller = mainJs.initHoverPrefetch();
-  const validLink = createMockElement("a");
+  const validLink = createEl("a");
   validLink.setAttribute("href", "/products/sleep-salve.html");
   validLink.href = "https://yallternativeliving.com/products/sleep-salve.html";
 
@@ -182,7 +133,7 @@ it("accepts valid internal same-origin links", () => {
 
 it("rejects current active page (prevents self-prefetch loop)", () => {
   const controller = mainJs.initHoverPrefetch();
-  const selfLink = createMockElement("a");
+  const selfLink = createEl("a");
   selfLink.setAttribute("href", "/shop.html");
   selfLink.href = "https://yallternativeliving.com/shop.html";
 
@@ -191,7 +142,7 @@ it("rejects current active page (prevents self-prefetch loop)", () => {
 
 it("rejects external domains", () => {
   const controller = mainJs.initHoverPrefetch();
-  const externalLink = createMockElement("a");
+  const externalLink = createEl("a");
   externalLink.setAttribute("href", "https://instagram.com/yallternativeliving");
   externalLink.href = "https://instagram.com/yallternativeliving";
 
@@ -201,19 +152,19 @@ it("rejects external domains", () => {
 it("rejects anchor hash jumps, javascript:, mailto:, and tel: schemes", () => {
   const controller = mainJs.initHoverPrefetch();
 
-  const hashLink = createMockElement("a");
+  const hashLink = createEl("a");
   hashLink.setAttribute("href", "#reviews");
   assert.strictEqual(controller._getCleanCandidateUrl(hashLink), null);
 
-  const jsLink = createMockElement("a");
+  const jsLink = createEl("a");
   jsLink.setAttribute("href", "javascript:void(0)");
   assert.strictEqual(controller._getCleanCandidateUrl(jsLink), null);
 
-  const mailLink = createMockElement("a");
+  const mailLink = createEl("a");
   mailLink.setAttribute("href", "mailto:howdy@yallternativeliving.com");
   assert.strictEqual(controller._getCleanCandidateUrl(mailLink), null);
 
-  const telLink = createMockElement("a");
+  const telLink = createEl("a");
   telLink.setAttribute("href", "tel:8645551234");
   assert.strictEqual(controller._getCleanCandidateUrl(telLink), null);
 });
@@ -221,19 +172,19 @@ it("rejects anchor hash jumps, javascript:, mailto:, and tel: schemes", () => {
 it("rejects links with rel='nofollow', download, or data-no-prefetch attributes", () => {
   const controller = mainJs.initHoverPrefetch();
 
-  const nofollowLink = createMockElement("a");
+  const nofollowLink = createEl("a");
   nofollowLink.setAttribute("href", "/policies.html");
   nofollowLink.setAttribute("rel", "nofollow");
   nofollowLink.href = "https://yallternativeliving.com/policies.html";
   assert.strictEqual(controller._getCleanCandidateUrl(nofollowLink), null);
 
-  const downloadLink = createMockElement("a");
+  const downloadLink = createEl("a");
   downloadLink.setAttribute("href", "/assets/doc.pdf");
   downloadLink.setAttribute("download", "");
   downloadLink.href = "https://yallternativeliving.com/assets/doc.pdf";
   assert.strictEqual(controller._getCleanCandidateUrl(downloadLink), null);
 
-  const noPrefetchLink = createMockElement("a");
+  const noPrefetchLink = createEl("a");
   noPrefetchLink.setAttribute("href", "/events.html");
   noPrefetchLink.setAttribute("data-no-prefetch", "true");
   noPrefetchLink.href = "https://yallternativeliving.com/events.html";
@@ -243,12 +194,12 @@ it("rejects links with rel='nofollow', download, or data-no-prefetch attributes"
 it("rejects backend API, admin, and serverless paths", () => {
   const controller = mainJs.initHoverPrefetch();
 
-  const apiLink = createMockElement("a");
+  const apiLink = createEl("a");
   apiLink.setAttribute("href", "/api/checkout");
   apiLink.href = "https://yallternativeliving.com/api/checkout";
   assert.strictEqual(controller._getCleanCandidateUrl(apiLink), null);
 
-  const adminLink = createMockElement("a");
+  const adminLink = createEl("a");
   adminLink.setAttribute("href", "/admin/#/collections");
   adminLink.href = "https://yallternativeliving.com/admin/#/collections";
   assert.strictEqual(controller._getCleanCandidateUrl(adminLink), null);

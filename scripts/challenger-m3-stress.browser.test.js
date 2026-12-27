@@ -15,7 +15,7 @@ const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const buildScript = require("./build-site-data.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -137,24 +137,6 @@ async function blockThirdPartyRequests(page, origin) {
     const local = url.startsWith(origin) || url.startsWith("data:");
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
-}
-
-// Static server for Puppeteer tests
-function createServer(port = 0) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(ROOT, {
-    // A PDP redirects to the shop grid on load; neutralise it so the PDP
-    // DOM and its interactions can be driven directly.
-    transform: (body, info) =>
-      info.pathname.startsWith("/products/") && info.pathname.endsWith(".html")
-        ? body
-            .toString("utf8")
-            .replace(/window\.location\.replace\(.*?\);/g, "/* redirect disabled for test */;")
-        : body
-  });
-  return listenLoopback(server, port);
 }
 
 async function runAdversarialStressTests() {
@@ -479,7 +461,18 @@ async function runAdversarialStressTests() {
     "\n>>> TEST GROUP 3: Headless Browser DOM, Accordion Keyboard/Rapid Click & 320px Stress"
   );
 
-  const server = await createServer(0);
+  const server = await startStaticServer({
+    root: ROOT,
+    port: 0,
+    // A PDP redirects to the shop grid on load; neutralise it so the PDP
+    // DOM and its interactions can be driven directly.
+    transform: (body, info) =>
+      info.pathname.startsWith("/products/") && info.pathname.endsWith(".html")
+        ? body
+            .toString("utf8")
+            .replace(/window\.location\.replace\(.*?\);/g, "/* redirect disabled for test */;")
+        : body
+  });
   const serverPort = server.address().port;
   const browser = await puppeteer.launch({
     headless: "new",
