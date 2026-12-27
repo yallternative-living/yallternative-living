@@ -2761,6 +2761,12 @@
 
   var CLAIMS_SCAN_DEBOUNCE_MS = 180;
   var claimsScanTimer = null;
+  var claimsBannerState = {
+    dismissedWarning: "",
+    dismissedRoute: "",
+    renderedWarning: "",
+    renderedBanner: null
+  };
 
   function getCopyClaimsRules() {
     if (typeof window !== "undefined" && window.CopyClaimsRules) {
@@ -3096,14 +3102,77 @@
     if (!scope || typeof scope.getElementById !== "function") return;
     var banner = scope.getElementById("cms-claims-banner");
     if (!banner) return;
+    var route = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (claimsBannerState.dismissedRoute && claimsBannerState.dismissedRoute !== route) {
+      claimsBannerState.dismissedWarning = "";
+      claimsBannerState.dismissedRoute = "";
+    }
     var warning = inspectEditorClaimInputs(scope, hash);
-    if (warning) {
-      if (banner.textContent !== warning) banner.textContent = warning;
-      if (banner.hidden !== false) banner.hidden = false;
-    } else {
+    if (!warning) {
+      claimsBannerState.dismissedWarning = "";
+      claimsBannerState.dismissedRoute = "";
+      claimsBannerState.renderedWarning = "";
+      claimsBannerState.renderedBanner = null;
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
+      return;
     }
+    if (
+      claimsBannerState.dismissedWarning === warning &&
+      claimsBannerState.dismissedRoute === route
+    ) {
+      if (banner.hidden !== true) banner.hidden = true;
+      return;
+    }
+    claimsBannerState.dismissedWarning = "";
+    claimsBannerState.dismissedRoute = "";
+
+    var canBuildDom =
+      typeof scope.createElement === "function" && typeof banner.appendChild === "function";
+    if (canBuildDom) {
+      var hasRenderedChildren =
+        banner.childNodes && typeof banner.childNodes.length === "number"
+          ? banner.childNodes.length > 0
+          : true;
+      if (
+        claimsBannerState.renderedBanner !== banner ||
+        claimsBannerState.renderedWarning !== warning ||
+        !hasRenderedChildren
+      ) {
+        banner.textContent = "";
+        var header = scope.createElement("div");
+        header.className = "cms-error-card__header";
+
+        var textEl = scope.createElement("p");
+        textEl.className = "cms-claims-banner__text";
+        textEl.textContent = warning;
+        header.appendChild(textEl);
+
+        var dismissBtn = scope.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "cms-error-card__dismiss";
+        dismissBtn.textContent = "Dismiss";
+        if (typeof dismissBtn.setAttribute === "function") {
+          dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
+        }
+        if (typeof dismissBtn.addEventListener === "function") {
+          dismissBtn.addEventListener("click", function () {
+            claimsBannerState.dismissedWarning = warning;
+            claimsBannerState.dismissedRoute = route;
+            banner.hidden = true;
+          });
+        }
+        header.appendChild(dismissBtn);
+        banner.appendChild(header);
+        claimsBannerState.renderedWarning = warning;
+        claimsBannerState.renderedBanner = banner;
+      }
+    } else {
+      if (banner.textContent !== warning) banner.textContent = warning;
+      claimsBannerState.renderedWarning = warning;
+      claimsBannerState.renderedBanner = banner;
+    }
+    if (banner.hidden !== false) banner.hidden = false;
   }
 
   function scheduleClaimsWarningBanner(delayMs, root, hash) {

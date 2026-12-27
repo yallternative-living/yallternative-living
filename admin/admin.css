@@ -313,6 +313,10 @@ html[data-theme="light"] .fulfillment-link {
   );
 }
 
+body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+}
+
 /* Persistent publish status bar & "Publish Now" button: anchored bottom-right
    inside .cms-overlay-dock and shown whenever saved cms/* edits are waiting to
    batch-publish, actively publishing, or stopped by a site check. Switches to a
@@ -585,6 +589,19 @@ html[data-theme="light"] .fulfillment-link {
   background: rgba(255, 255, 255, 0.22);
   outline: 2px solid #f0c28a;
   outline-offset: 1px;
+}
+
+#cms-claims-banner .cms-error-card__header {
+  margin-bottom: 0;
+}
+
+#cms-claims-banner .cms-claims-banner__text {
+  margin: 0;
+}
+
+#cms-claims-banner .cms-error-card__dismiss {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .cms-error-card__list {
@@ -1920,6 +1937,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
       100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
         env(safe-area-inset-bottom, 0px) - 16px
     );
+  }
+
+  body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
   }
 
   .publish-now-control[data-cms-view="collection-list"],
