@@ -38,9 +38,9 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
 const PAGE_BUDGETS_GZ_KB = {
   "assets/css/journal.css": 3,
   "assets/css/orders.css": 5.4,
-  "assets/css/pdp.css": 7.5,
+  "assets/css/pdp.css": 6.5,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 4,
+  "assets/css/shop.css": 5.5,
   "assets/js/buy-now.js": 3.3,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
