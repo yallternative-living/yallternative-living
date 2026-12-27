@@ -458,8 +458,31 @@ async function run() {
           ]
         },
         content: {
-          site: { announcement: { enabled: true, text: "Free shipping $40+" } },
-          home: { heroTitle: "Self-Care For Bold Hearts" }
+          site: {
+            announcement: {
+              enabled: true,
+              text: "Free shipping $40+",
+              accent: "whiskey",
+              link: "shop.html"
+            },
+            seasonalNotice: {
+              enabled: true,
+              text: "Holiday cutoff Dec 18",
+              link: "events.html",
+              showInHeader: true,
+              showInCart: true
+            },
+            logoDesktop: "assets/img/logo.png",
+            logoMobile: "assets/img/logo.png",
+            logoMobileAlt: "Mobile logo alt",
+            ogImage: "assets/img/og-image.jpg",
+            ogImageAlt: "Social share preview"
+          },
+          home: {
+            heroTitle: "Self-Care For Bold Hearts",
+            featureImage: "assets/img/shea-butter.jpg",
+            featureImageAlt: "Small batch shea butter"
+          }
         },
         quiz: {
           title: "Find Your Match",
@@ -571,6 +594,225 @@ async function run() {
     }
     console.log(
       "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings)"
+    );
+
+    // 1b. ContentPreview parity: all 5 banner accents (with computed light/dark styles),
+    // safe & rejected links, seasonal placement badges, and logoMobile/ogImage/featureImage
+    const contentParityCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const ContentPreview = previews.content;
+
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const walk = (node, fn) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach((n) => walk(n, fn));
+          return;
+        }
+        fn(node);
+        getChildren(node).forEach((child) => walk(child, fn));
+      };
+      const findByClass = (tree, cls) => {
+        const out = [];
+        walk(tree, (n) => {
+          const c = (n.props && n.props.className) || "";
+          if (typeof c === "string" && c.split(/\s+/).includes(cls)) out.push(n);
+        });
+        return out;
+      };
+      const findByProp = (tree, prop, val) => {
+        const out = [];
+        walk(tree, (n) => {
+          if (n.props && n.props[prop] !== undefined) {
+            if (val === undefined || n.props[prop] === val) out.push(n);
+          }
+        });
+        return out;
+      };
+
+      // Load admin/preview.css into a temporary style tag so computed accent colors are verified
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-content-preview-host";
+      document.body.appendChild(host);
+
+      const accents = ["default", "whiskey", "moss", "lavender", "rust"];
+      const accentResults = {};
+      for (const accent of accents) {
+        const inst = new ContentPreview({
+          entry: {
+            data: {
+              site: {
+                announcement: {
+                  enabled: true,
+                  text: "Accent " + accent,
+                  accent,
+                  link: "shop.html"
+                }
+              }
+            }
+          }
+        });
+        accentResults[accent] = {};
+        for (const theme of ["dark", "light"]) {
+          inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+          const tree = inst.render();
+          const banner = findByClass(tree, "cms-banner-announcement")[0];
+          const cls = (banner && banner.props && banner.props.className) || "";
+          const dataAccent = banner && banner.props && banner.props["data-banner-accent"];
+          const links = findByProp(banner, "data-banner-link", "/shop.html");
+
+          host.innerHTML = "";
+          const wrap = document.createElement("div");
+          wrap.className = "cms-preview-wrapper";
+          wrap.setAttribute("data-preview-theme", theme);
+          const bar = document.createElement("div");
+          bar.className = cls;
+          bar.textContent = "Accent " + accent;
+          wrap.appendChild(bar);
+          host.appendChild(wrap);
+          const cs = window.getComputedStyle(bar);
+
+          accentResults[accent][theme] = {
+            classOk:
+              accent === "default"
+                ? !cls.includes("announcement-accent-")
+                : cls.includes("announcement-accent-" + accent),
+            attrOk: accent === "default" ? dataAccent === undefined : dataAccent === accent,
+            linkOk: links.length === 1,
+            bg: cs.backgroundColor,
+            color: cs.color
+          };
+        }
+      }
+
+      // Unsafe links + inactive seasonal placement + brand & story images (blank story copy)
+      const fullInst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Unsafe link check",
+                accent: "bogus",
+                link: "javascript:alert(1)"
+              },
+              seasonalNotice: {
+                enabled: true,
+                text: "Paused notice",
+                link: "data:text/html,x",
+                showInHeader: false,
+                showInCart: false
+              },
+              logoDesktop: "assets/img/logo.png",
+              logoMobile: "assets/img/logo.png",
+              logoMobileAlt: "Mobile logo alt",
+              ogImage: "assets/img/og-image.jpg",
+              ogImageAlt: "Social share preview"
+            },
+            home: {
+              heroTitle: "Bold Hearts",
+              featureImage: "assets/img/shea-butter.jpg",
+              featureImageAlt: "Small batch shea butter"
+            }
+          }
+        }
+      });
+      const fullTree = fullInst.render();
+      const unsafeLinkCount = findByClass(fullTree, "cms-banner-link").length;
+      const inactivePills = findByProp(fullTree, "data-seasonal-placement", "none");
+      const mobileMedia = findByProp(fullTree, "data-brand-media", "logoMobile");
+      const ogMedia = findByProp(fullTree, "data-brand-media", "ogImage");
+      const storyMedia = findByProp(fullTree, "data-home-media", "featureImage");
+
+      // Active header + cart placement badges
+      const activeSeasonalTree = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              seasonalNotice: {
+                enabled: true,
+                text: "Active notice",
+                link: "events.html",
+                showInHeader: true,
+                showInCart: true
+              }
+            }
+          }
+        }
+      }).render();
+      const activePlacements = findByProp(activeSeasonalTree, "data-seasonal-placement").map(
+        (n) => n.props["data-seasonal-placement"]
+      );
+
+      styleEl.remove();
+      host.remove();
+
+      return {
+        accentResults,
+        unsafeLinkCount,
+        inactiveCount: inactivePills.length,
+        activePlacements,
+        mobileOk: mobileMedia.length === 1,
+        ogOk: ogMedia.length === 1,
+        storyOk: storyMedia.length === 1 && storyMedia[0].props.alt === "Small batch shea butter"
+      };
+    });
+
+    for (const accent of ["default", "whiskey", "moss", "lavender", "rust"]) {
+      for (const theme of ["dark", "light"]) {
+        const r = contentParityCheck.accentResults[accent][theme];
+        if (!r.classOk || !r.attrOk || !r.linkOk) {
+          throw new Error(
+            `ContentPreview accent ${accent} (${theme}) check failed: ${JSON.stringify(r)}`
+          );
+        }
+      }
+    }
+    if (
+      contentParityCheck.accentResults.whiskey.dark.bg ===
+      contentParityCheck.accentResults.whiskey.light.bg
+    ) {
+      throw new Error(
+        `ContentPreview whiskey accent must adapt between dark and light themes: ${JSON.stringify(contentParityCheck.accentResults.whiskey)}`
+      );
+    }
+    if (
+      contentParityCheck.accentResults.default.dark.bg ===
+        contentParityCheck.accentResults.moss.dark.bg ||
+      contentParityCheck.accentResults.moss.dark.bg ===
+        contentParityCheck.accentResults.lavender.dark.bg ||
+      contentParityCheck.accentResults.lavender.dark.bg ===
+        contentParityCheck.accentResults.rust.dark.bg
+    ) {
+      throw new Error(
+        `ContentPreview banner accents must render distinct background colors: ${JSON.stringify(contentParityCheck.accentResults)}`
+      );
+    }
+    if (
+      contentParityCheck.unsafeLinkCount !== 0 ||
+      contentParityCheck.inactiveCount !== 1 ||
+      JSON.stringify(contentParityCheck.activePlacements) !== JSON.stringify(["header", "cart"]) ||
+      !contentParityCheck.mobileOk ||
+      !contentParityCheck.ogOk ||
+      !contentParityCheck.storyOk
+    ) {
+      throw new Error(
+        `ContentPreview links/placement/media browser check failed: ${JSON.stringify(contentParityCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
     );
 
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens

@@ -879,18 +879,46 @@ const SINGLETON_CASES = [
     Comp: ContentPreview,
     sample: {
       site: {
-        announcement: { enabled: true, text: "Free shipping $40+" },
-        seasonalNotice: { enabled: true, text: "Holiday cutoff Dec 18" },
+        announcement: {
+          enabled: true,
+          text: "Free shipping $40+",
+          accent: "whiskey",
+          link: "shop.html"
+        },
+        seasonalNotice: {
+          enabled: true,
+          text: "Holiday cutoff Dec 18",
+          link: "events.html",
+          showInHeader: true,
+          showInCart: true
+        },
+        logoDesktop: "assets/img/logo.png",
+        logoDesktopAlt: "Desktop brand mark",
+        logoMobile: "assets/img/logo.png",
+        logoMobileAlt: "Mobile brand mark",
+        ogImage: "assets/img/og-image.jpg",
+        ogImageAlt: "Social share card",
         newsletterTitle: "Join The Inner Circle",
         welcomeCode: "YALL10"
       },
       home: {
         heroTitle: "Bold Self-Care",
         heroImage: "javascript:alert(1)",
+        featureImage: "assets/img/shea-butter.jpg",
+        featureImageAlt: "Small-batch shea butter jar",
         badges: { badge1Title: "Small Batch", badge1Text: "Made by hand." }
       }
     },
-    expectText: ["Free shipping $40+", "Holiday cutoff Dec 18", "Bold Self-Care", "YALL10"]
+    expectText: [
+      "Free shipping $40+",
+      "/shop.html",
+      "Holiday cutoff Dec 18",
+      "/events.html",
+      "Header",
+      "Cart Drawer",
+      "Bold Self-Care",
+      "YALL10"
+    ]
   },
   {
     name: "QuizPreview",
@@ -1260,6 +1288,228 @@ runTest(
       assert(
         String(nodes[0].props.className || "").includes("is-muted"),
         `Switch '${flagKey}' must have is-muted class when off`
+      );
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders all 5 announcement accents, safe/rejected banner links, and seasonal placement badges in dark and light themes",
+  () => {
+    const accents = ["default", "whiskey", "moss", "lavender", "rust"];
+    accents.forEach((accent) => {
+      const inst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Promo for " + accent,
+                accent,
+                link: "shop.html"
+              }
+            }
+          }
+        }
+      });
+      ["dark", "light"].forEach((theme) => {
+        inst.setState({ previewTheme: theme });
+        const vdom = inst.render();
+        assert.strictEqual(vdom.props["data-preview-theme"], theme);
+        const banners = findNodesByClass(vdom, "cms-banner-announcement");
+        assert.strictEqual(banners.length, 1, `Expected announcement banner for ${accent}`);
+        const cls = String(banners[0].props.className || "");
+        if (accent === "default") {
+          assert(
+            !cls.includes("announcement-accent-"),
+            `default accent must not add announcement-accent-* class (got '${cls}')`
+          );
+          assert.strictEqual(
+            banners[0].props["data-banner-accent"],
+            undefined,
+            "default accent must omit data-banner-accent"
+          );
+        } else {
+          assert(
+            cls.includes("announcement-accent-" + accent),
+            `${accent} must add announcement-accent-${accent} class (got '${cls}')`
+          );
+          assert.strictEqual(
+            banners[0].props["data-banner-accent"],
+            accent,
+            `${accent} must set data-banner-accent='${accent}'`
+          );
+        }
+        const links = findNodesByProp(banners[0], "data-banner-link", "/shop.html");
+        assert.strictEqual(links.length, 1, `Expected safe link label on ${accent} (${theme})`);
+      });
+    });
+
+    // Unrecognized, missing, and prototype-key accents fall back to default; unsafe links are dropped
+    [undefined, "", "neon-pink", "toString", "__proto__"].forEach((badAccent) => {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Fallback test",
+                accent: badAccent,
+                link: "javascript:alert(1)"
+              },
+              seasonalNotice: {
+                enabled: true,
+                text: "Unsafe seasonal link",
+                link: "data:text/html,<script>alert(1)</script>",
+                showInHeader: false,
+                showInCart: false
+              }
+            }
+          }
+        }
+      }).render();
+      const ann = findNodesByClass(vdom, "cms-banner-announcement")[0];
+      assert(
+        !String(ann.props.className || "").includes("announcement-accent-"),
+        `Invalid accent '${String(badAccent)}' must fall back to default`
+      );
+      assert.strictEqual(ann.props["data-banner-accent"], undefined);
+      assert.strictEqual(
+        findNodesByClass(vdom, "cms-banner-link").length,
+        0,
+        "Unsafe javascript: and data: banner links must be dropped"
+      );
+      const text = extractText(vdom);
+      assert(!text.includes("javascript:"), "javascript: link must not appear in preview text");
+      assert(!text.includes("data:text/html"), "data: link must not appear in preview text");
+    });
+
+    // Seasonal placement badge matrix: header only, cart only, both, neither
+    const placementCases = [
+      { showInHeader: true, showInCart: false, expected: ["header"], inactive: false },
+      { showInHeader: false, showInCart: true, expected: ["cart"], inactive: false },
+      { showInHeader: true, showInCart: true, expected: ["header", "cart"], inactive: false },
+      { showInHeader: false, showInCart: false, expected: ["none"], inactive: true }
+    ];
+    placementCases.forEach(({ showInHeader, showInCart, expected, inactive }) => {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              seasonalNotice: {
+                enabled: true,
+                text: "Foraging break",
+                link: "events.html",
+                showInHeader,
+                showInCart
+              }
+            }
+          }
+        }
+      }).render();
+      const seasonalBars = findNodesByClass(vdom, "cms-banner-seasonal");
+      assert.strictEqual(seasonalBars.length, 1, "Enabled seasonal notice must stay visible");
+      const pills = findNodesByProp(seasonalBars[0], "data-seasonal-placement");
+      assert.deepStrictEqual(
+        pills.map((p) => p.props["data-seasonal-placement"]),
+        expected,
+        `Placement badges mismatch for header=${showInHeader}, cart=${showInCart}`
+      );
+      if (inactive) {
+        assert(
+          String(pills[0].props.className || "").includes("is-inactive"),
+          "Inactive placement badge must carry is-inactive class"
+        );
+      }
+      assert.strictEqual(
+        findNodesByProp(seasonalBars[0], "data-banner-link", "/events.html").length,
+        1,
+        "Seasonal notice must display sanitized link target"
+      );
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders site.logoMobile, site.ogImage, and home.featureImage with alt text and URL sanitization",
+  () => {
+    const getAsset = (p) => ({ url: "/resolved/" + p });
+    const inst = new ContentPreview({
+      getAsset,
+      entry: {
+        data: {
+          site: {
+            logoDesktop: "assets/img/logo.png",
+            logoDesktopAlt: "Desktop Logo Alt",
+            logoMobile: "assets/img/logo-mobile.png",
+            logoMobileAlt: "Mobile Logo Alt",
+            ogImage: "assets/img/og-image.jpg",
+            ogImageAlt: "Social Share Alt"
+          },
+          home: {
+            heroTitle: "Homepage",
+            featureImage: "assets/img/shea-butter.jpg",
+            featureImageAlt: "Hand-poured shea butter"
+            // Intentionally omit home.story.title and home.story.body to verify image-only story card renders
+          }
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+      assert.strictEqual(vdom.props["data-preview-theme"], theme);
+
+      const desktopWrap = findNodesByProp(vdom, "data-brand-media", "logoDesktop");
+      const mobileWrap = findNodesByProp(vdom, "data-brand-media", "logoMobile");
+      const ogWrap = findNodesByProp(vdom, "data-brand-media", "ogImage");
+      assert.strictEqual(desktopWrap.length, 1, "Expected logoDesktop figure");
+      assert.strictEqual(mobileWrap.length, 1, "Expected logoMobile figure");
+      assert.strictEqual(ogWrap.length, 1, "Expected ogImage figure");
+
+      const desktopImg = findNodesByType(desktopWrap[0], "img")[0];
+      const mobileImg = findNodesByType(mobileWrap[0], "img")[0];
+      const ogImg = findNodesByType(ogWrap[0], "img")[0];
+      assert.strictEqual(desktopImg.props.src, "/resolved/assets/img/logo.png");
+      assert.strictEqual(desktopImg.props.alt, "Desktop Logo Alt");
+      assert.strictEqual(mobileImg.props.src, "/resolved/assets/img/logo-mobile.png");
+      assert.strictEqual(mobileImg.props.alt, "Mobile Logo Alt");
+      assert.strictEqual(ogImg.props.src, "/resolved/assets/img/og-image.jpg");
+      assert.strictEqual(ogImg.props.alt, "Social Share Alt");
+
+      const storyCards = findNodesByProp(vdom, "data-content-card", "home-story");
+      assert.strictEqual(
+        storyCards.length,
+        1,
+        "Story card must render when home.featureImage is set even if story title and body are blank"
+      );
+      const storyImgs = findNodesByProp(storyCards[0], "data-home-media", "featureImage");
+      assert.strictEqual(storyImgs.length, 1, "Expected home.featureImage inside story card");
+      assert.strictEqual(storyImgs[0].props.src, "/resolved/assets/img/shea-butter.jpg");
+      assert.strictEqual(storyImgs[0].props.alt, "Hand-poured shea butter");
+    });
+
+    // Malicious image URLs on logoMobile, ogImage, and featureImage are replaced with safe placeholder
+    const badVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            logoMobile: "javascript:alert(1)",
+            ogImage: "data:text/html,<b>bad</b>"
+          },
+          home: {
+            featureImage: "//evil.example/x.jpg"
+          }
+        }
+      }
+    }).render();
+    findNodesByType(badVdom, "img").forEach((img) => {
+      const src = String(img.props.src || "");
+      assert.strictEqual(
+        src,
+        "/assets/img/placeholder-coming-soon-1200.png",
+        `Malicious image URL must sanitize to placeholder, got '${src}'`
       );
     });
   }
