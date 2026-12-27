@@ -323,17 +323,6 @@
   }
 }
 
-.shop-active-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  &[hidden] {
-    display: none;
-  }
-}
-
 .shop-mobile-btn {
   display: inline-flex;
   align-items: center;

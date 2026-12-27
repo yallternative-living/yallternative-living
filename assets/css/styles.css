@@ -163,9 +163,10 @@
 
   --pride: linear-gradient(90deg, #e0505a, #e8935a, #e8c65a, #5fae7a, #4f8fc7, #9a6bc9);
 
-  --font-display: "CleanAmpersand", "Gloock", "Georgia", serif;
+  --font-display: "CleanAmpersand", "Gloock", "Gloock Fallback", "Georgia", serif;
   --font-body:
-    "CleanAmpersand", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    "CleanAmpersand", "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
 
   --container: 1320px;
   --radius: 8px;
@@ -5966,6 +5967,7 @@ dialog.gift-modal::backdrop {
 
 /* ── Event Card Specifics ──────────────────────────── */
 .event-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   text-align: center;
@@ -6119,9 +6121,6 @@ dialog.gift-modal::backdrop {
 }
 /* Share: a small icon in the top-right corner of every upcoming card --
    the phone's share sheet, or a copied link with a "Link copied!" bubble. */
-.event-card {
-  position: relative;
-}
 .event-share-btn {
   position: absolute;
   top: 10px;
@@ -8345,12 +8344,16 @@ dialog.global-search-modal::backdrop {
 }
 
 .global-search-clear-btn {
-  background: none;
+  background: color-mix(in srgb, var(--paper-dim) 22%, transparent);
   border: none;
   color: var(--paper-dim);
   cursor: pointer;
-  padding: 6px;
-  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8358,6 +8361,10 @@ dialog.global-search-modal::backdrop {
   transition:
     color 0.15s ease,
     transform 0.15s ease;
+}
+.global-search-clear-btn svg {
+  width: 15px;
+  height: 15px;
 }
 
 .global-search-clear-btn[hidden] {
@@ -9897,19 +9904,6 @@ html[data-yl-lang="es"] {
   line-gap-override: 0%;
 }
 
-/* Re-declared here rather than edited in place at :root above -- this file is
-   append-only for this pass. Same values as before with the metric-matched
-   fallback slotted in front of the generic families, so the swap from
-   fallback to real font no longer re-flows the paragraph it happens in.
-   "CleanAmpersand" stays first: it is scoped to unicode-range U+0026 and
-   exists only to borrow the system font's ampersand. */
-:root {
-  --font-display: "CleanAmpersand", "Gloock", "Gloock Fallback", "Georgia", serif;
-  --font-body:
-    "CleanAmpersand", "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-}
-
 /* Search results: a product that is not on sale yet (coming soon) gets an
    amber badge and a "Notify me" link in place of the add button. */
 .stock-badge.coming-soon {
@@ -9930,23 +9924,6 @@ html[data-yl-lang="es"] {
   font-size: 0.92rem;
   color: var(--paper);
   text-align: center;
-}
-/* Search modal: the clear-query control must not look like the close
-   control beside it (verify-A L7) -- a small filled circle, not a bare X. */
-.global-search-clear-btn {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--paper-dim) 22%, transparent);
-  width: 26px;
-  height: 26px;
-  font-size: 0.8rem;
-  line-height: 1;
-}
-.global-search-clear-btn {
-  padding: 4px;
-}
-.global-search-clear-btn svg {
-  width: 15px;
-  height: 15px;
 }
 
 /* Search on a phone is a sheet pinned to the top of the screen, not a card
@@ -10198,10 +10175,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
    ===================================================================== */
 
 /* ---- Shop Card Hover Image Rollover ---- */
-.card-media {
-  position: relative;
-}
-
 .card-media-alt {
   position: absolute;
   inset: 0;
@@ -10650,6 +10623,9 @@ dialog.yl-compare-modal::backdrop {
 }
 .yl-select-wrap-block {
   display: flex;
+  width: 100%;
+}
+.yl-select-wrap-block > select {
   width: 100%;
 }
 .yl-compare-table .yl-select-wrap-block {
