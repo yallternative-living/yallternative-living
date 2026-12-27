@@ -1022,11 +1022,6 @@
   color: var(--paper);
   line-height: 1.3;
 }
-.yl-cart-loyalty-badge {
-  color: var(--whiskey);
-  font-size: 0.9rem;
-  line-height: 1;
-}
 .yl-cart-loyalty-earn strong {
   color: var(--whiskey);
   font-variant-numeric: tabular-nums;
@@ -1862,29 +1857,6 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   color: var(--paper);
 }
 
-.yl-cart-trust-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm, 6px);
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  color: var(--paper);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.yl-cart-trust-badge svg {
-  width: 13px;
-  height: 13px;
-  color: var(--whiskey);
-  flex-shrink: 0;
-}
-
 @media (max-height: 500px) {
   .yl-cart-trust-badges {
     margin-top: 4px;
@@ -2040,7 +2012,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-pickup-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
-  .yl-cart-trust-badge,
   .yl-embedded-checkout-dialog {
     border-width: 1.5px;
   }
@@ -2094,7 +2065,6 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-salve-nudge,
   .yl-cart-storage-notice,
   .yl-cart-error,
-  .yl-cart-trust-badge,
   .yl-cart-qty-pill {
     border: 1px solid CanvasText;
   }
