@@ -133,6 +133,14 @@ async function runTests() {
     { page: "shop.html", section: "#shopSocialFeed", grid: "#shopSocialFeedGrid" }
   ]) {
     await page.goto(`${URL_BASE}/${target.page}`, { waitUntil: "networkidle2" });
+    if (target.page === "shop.html") {
+      await page.evaluate(() => {
+        const anchor =
+          document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+        if (anchor) anchor.scrollIntoView({ behavior: "instant" });
+      });
+      await new Promise((r) => setTimeout(r, 150));
+    }
     const visible = await page.$eval(
       target.section,
       (el) => getComputedStyle(el).display !== "none"
@@ -362,6 +370,11 @@ async function runTests() {
 
   // shop.html axe check
   await page.goto(`${URL_BASE}/shop.html`, { waitUntil: "networkidle2" });
+  await page.evaluate(() => {
+    const anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+    if (anchor) anchor.scrollIntoView({ behavior: "instant" });
+  });
+  await new Promise((r) => setTimeout(r, 150));
   const shopAxeResults = await analyzeAxe(page, "#shopSocialFeed");
 
   assert(
@@ -486,6 +499,11 @@ async function runTests() {
   });
 
   await fixturePage.goto(`${URL_BASE}/shop.html`, { waitUntil: "networkidle2" });
+  await fixturePage.evaluate(() => {
+    const anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+    if (anchor) anchor.scrollIntoView({ behavior: "instant" });
+  });
+  await new Promise((r) => setTimeout(r, 150));
   const fixtureChecks = await fixturePage.evaluate(() => {
     const postLinks = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-post-link"));
     const badges = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-media-badge"));
@@ -518,6 +536,10 @@ async function runTests() {
     window.localStorage.setItem("yl-lang", "es");
   });
   await fixturePage.goto(`${URL_BASE}/shop.html`, { waitUntil: "networkidle2" });
+  await fixturePage.evaluate(() => {
+    const anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
+    if (anchor) anchor.scrollIntoView({ behavior: "instant" });
+  });
   await new Promise((r) => setTimeout(r, 300));
   const esFixtureChecks = await fixturePage.evaluate(() => {
     const links = Array.from(document.querySelectorAll("#shopSocialFeedGrid .ugc-post-link"));

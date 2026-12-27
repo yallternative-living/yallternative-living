@@ -131,7 +131,30 @@
         (url = safeUrl(url))
       )
         ? url
-        : ""
+        : "",
+
+    observeNear(el, fn, margin) {
+      if (!el) return null;
+      if (typeof IntersectionObserver !== "function") {
+        if (typeof document !== "undefined" && document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", fn, { once: true });
+        } else {
+          fn();
+        }
+        return null;
+      }
+      var io = new IntersectionObserver(
+        (es) => {
+          if (es.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            fn();
+          }
+        },
+        { rootMargin: margin || "600px 0px" }
+      );
+      io.observe(el);
+      return io;
+    }
   };
 
   if (root) {

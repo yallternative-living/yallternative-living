@@ -481,6 +481,13 @@
         if (w) setMissingErr(w);
       });
 
+      var rendered = false;
+      var hydrateBox = () => {
+        if (rendered) return;
+        rendered = true;
+        render();
+      };
+
       /* The live count lands after the list is drawn. A product that has just
          sold out used to stay tickable, and a box holding it vanished on its
          way to the cart (live audit 2026-12-11). */
@@ -490,15 +497,31 @@
         eligibleMap = new Map(eligible.map((x) => [x.id, x]));
         chosen = chosen.filter((id) => eligibleMap.has(id));
         updateSidNotice();
+        if (!rendered) return;
         var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
         render();
         var again = focused && byId(focused);
         if (again) again.focus({ preventScroll: true });
       });
 
-      render();
-      if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
-        section.scrollIntoView();
+      var isDeepLink = loc.hash === "#custom-box-section" || Boolean(sid);
+      if (isDeepLink) {
+        hydrateBox();
+        if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
+          section.scrollIntoView();
+        }
+      } else {
+        var boxObserver = root?.YL_UTILS?.observeNear
+          ? root.YL_UTILS.observeNear(section, hydrateBox)
+          : (hydrateBox(), null);
+        if (boxObserver) {
+          window.addEventListener?.("hashchange", () => {
+            if (window.location?.hash === "#custom-box-section") {
+              boxObserver.disconnect();
+              hydrateBox();
+            }
+          });
+        }
       }
     };
 
@@ -559,9 +582,15 @@
 
       var modal = byId("apothecary-quiz-modal");
       var openBtn = byId("open-apothecary-quiz-btn");
-      var closeBtn = byId("close-apothecary-quiz-modal");
+      var closeBtn = null;
+      var results = null;
+      var resetBtn = null;
+      var quizBodyWired = false;
+      var wireQuizBody = () => {};
 
       var openQuizModal = (opener) => {
+          root?.YL_UTILS?.hydrateDialog?.(modal);
+          wireQuizBody();
           var ae = document.activeElement;
           if (modal) {
             modal._ylOpener =
@@ -590,7 +619,6 @@
           if (fs?.open) fs.close?.();
         });
       }
-      if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
       if (modal) {
         modal.addEventListener("click", (e) => e.target === modal && closeQuizModal());
         modal.addEventListener("close", () => {
@@ -619,8 +647,6 @@
         p.variants.options.filter((o) => o && !o.soldOut).length > 1;
 
       var quizVariantAttrs = variantAttrs || (() => "");
-      var results = byId("quiz-results-container");
-      var resetBtn = byId("start-apothecary-quiz-btn");
 
       /* One radio-group name per question, in screen order: screen N holds
          question N. With no questions in the CMS the three shipped names stand
@@ -717,58 +743,6 @@
         else showQuizStep(steps[idx + 1]);
       };
 
-      if (results) {
-        results.addEventListener("click", (e) => {
-          /* Links out of the result close the quiz modal immediately; Add to
-             Cart clicks (.yl-add-item) use cart.js's shared modal-to-cart
-             handoff contract. */
-          if (e.target.closest(".yl-add-item")) return;
-          if (e.target.closest("a[href]")) {
-            closeQuizModal();
-            return;
-          }
-          /* Add to Cart before a size / scent / blend is chosen. The button is
-             not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
-             ignored this click; say what is missing and go to it. */
-          var pendingAdd = e.target.closest(".quiz-rec-add");
-          if (pendingAdd) {
-            var hint = qs(results, ".quiz-rec-hint");
-            var group = qs(results, ".quiz-rec-variants");
-            if (hint) hint.textContent = "Pick one above to add it to your cart.";
-            if (group) {
-              group.classList.add("is-missing");
-              var firstOpen = qs(group, "input[type='radio']:not(:disabled)");
-              if (firstOpen) firstOpen.focus();
-            }
-          }
-        });
-
-        /* A size / scent / blend picked on the result. From here the button is
-           the same `.yl-add-item` a product page's Add to Cart is: base price on
-           the button, the chosen label beside it, and cart.js adds that option's
-           price difference itself (writing base+delta here would apply it
-           twice). */
-        results.addEventListener("change", (e) => {
-          var radio = e.target;
-          if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
-          var addBtn = qs(results, ".quiz-rec-add");
-          if (!addBtn) return;
-          addBtn.setAttribute("data-item-custom1-value", radio.value);
-          addBtn.classList.add("yl-add-item");
-          var price =
-              (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
-              (parseFloat(radio.getAttribute("data-delta")) || 0),
-            priceEl = qs(results, ".quiz-rec-price"),
-            pointsEl = qs(results, ".pts-val"),
-            hint = qs(results, ".quiz-rec-hint"),
-            group = qs(results, ".quiz-rec-variants");
-          if (priceEl) priceEl.textContent = formatMoney(price);
-          if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
-          if (hint) hint.textContent = "";
-          if (group) group.classList.remove("is-missing");
-        });
-      }
-
       var resetQuiz = () => {
         clearTimeout(quizAdvanceTimer);
         qsa(quizSection, ".quiz-step input[type='radio']").forEach((r) => {
@@ -782,7 +756,68 @@
         steps.length ? showQuizStep(steps[0]) : syncQuizControls();
       };
 
-      if (resetBtn) resetBtn.addEventListener("click", resetQuiz);
+      wireQuizBody = () => {
+        if (quizBodyWired) return;
+        closeBtn = byId("close-apothecary-quiz-modal");
+        results = byId("quiz-results-container");
+        resetBtn = byId("start-apothecary-quiz-btn");
+        if (!closeBtn && !results && !resetBtn) return;
+        quizBodyWired = true;
+        if (closeBtn && modal) closeBtn.addEventListener("click", closeQuizModal);
+        if (resetBtn) resetBtn.addEventListener("click", resetQuiz);
+        if (results) {
+          results.addEventListener("click", (e) => {
+            /* Links out of the result close the quiz modal immediately; Add to
+               Cart clicks (.yl-add-item) use cart.js's shared modal-to-cart
+               handoff contract. */
+            if (e.target.closest(".yl-add-item")) return;
+            if (e.target.closest("a[href]")) {
+              closeQuizModal();
+              return;
+            }
+            /* Add to Cart before a size / scent / blend is chosen. The button is
+               not a `.yl-add-item` yet (see quizVariantPickerHTML), so cart.js has
+               ignored this click; say what is missing and go to it. */
+            var pendingAdd = e.target.closest(".quiz-rec-add");
+            if (pendingAdd) {
+              var hint = qs(results, ".quiz-rec-hint");
+              var group = qs(results, ".quiz-rec-variants");
+              if (hint) hint.textContent = "Pick one above to add it to your cart.";
+              if (group) {
+                group.classList.add("is-missing");
+                var firstOpen = qs(group, "input[type='radio']:not(:disabled)");
+                if (firstOpen) firstOpen.focus();
+              }
+            }
+          });
+
+          /* A size / scent / blend picked on the result. From here the button is
+             the same `.yl-add-item` a product page's Add to Cart is: base price on
+             the button, the chosen label beside it, and cart.js adds that option's
+             price difference itself (writing base+delta here would apply it
+             twice). */
+          results.addEventListener("change", (e) => {
+            var radio = e.target;
+            if (!radio?.matches?.(".quiz-rec-variants input[type='radio']")) return;
+            var addBtn = qs(results, ".quiz-rec-add");
+            if (!addBtn) return;
+            addBtn.setAttribute("data-item-custom1-value", radio.value);
+            addBtn.classList.add("yl-add-item");
+            var price =
+                (parseFloat(addBtn.getAttribute("data-item-price")) || 0) +
+                (parseFloat(radio.getAttribute("data-delta")) || 0),
+              priceEl = qs(results, ".quiz-rec-price"),
+              pointsEl = qs(results, ".pts-val"),
+              hint = qs(results, ".quiz-rec-hint"),
+              group = qs(results, ".quiz-rec-variants");
+            if (priceEl) priceEl.textContent = formatMoney(price);
+            if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
+            if (hint) hint.textContent = "";
+            if (group) group.classList.remove("is-missing");
+          });
+        }
+      };
+      wireQuizBody();
 
       /* Tap an answer to move on. Only a real tap or mouse click does it
          (`detail` counts the presses, so it is 1 or more): the arrow keys and
