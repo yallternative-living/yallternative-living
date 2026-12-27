@@ -1080,6 +1080,153 @@ async function run() {
         JSON.stringify(esSheet)
       );
       await esContext.close();
+
+      /* Keyboard focus trap, aria-modal, arrow selection, Escape fallback & all-disabled edge case at 390x844 */
+      const trapPage = await openPage(browser, base, "/products/unisex-tshirt.html", mobile390);
+      await trapPage.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
+      await sleep(600);
+      await trapPage.click("#pdpStickyVariantTrigger");
+      await sleep(150);
+
+      const describeActive = () =>
+        trapPage.evaluate(() => {
+          const sheet = document.getElementById("pdpStickyVariantSheet");
+          const close = document.getElementById("pdpStickyVariantSheetClose");
+          const trigger = document.getElementById("pdpStickyVariantTrigger");
+          const checked = sheet ? sheet.querySelector('input[type="radio"]:checked') : null;
+          const active = document.activeElement;
+          return {
+            ariaModal: sheet ? sheet.getAttribute("aria-modal") : null,
+            sheetOpen: !!sheet && !sheet.hidden,
+            insideSheet: !!sheet && !!active && sheet.contains(active),
+            onClose: !!close && active === close,
+            onCheckedRadio: !!checked && active === checked,
+            onTrigger: !!trigger && active === trigger,
+            checkedVal: checked ? checked.value : null,
+            activeTag: active ? active.tagName : null,
+            activeId: active ? active.id : null
+          };
+        });
+
+      const initialTrap = await describeActive();
+      check(
+        "sticky variant sheet exposes aria-modal='true' and focuses the checked radio on open at 390x844",
+        initialTrap.ariaModal === "true" && initialTrap.sheetOpen && initialTrap.onCheckedRadio,
+        JSON.stringify(initialTrap)
+      );
+
+      await trapPage.keyboard.press("Tab");
+      await sleep(80);
+      const afterTab1 = await describeActive();
+      check(
+        "Tab #1 from checked radio wraps to #pdpStickyVariantSheetClose instead of escaping",
+        afterTab1.sheetOpen && afterTab1.insideSheet && afterTab1.onClose,
+        JSON.stringify(afterTab1)
+      );
+
+      await trapPage.keyboard.press("Tab");
+      await sleep(80);
+      const afterTab2 = await describeActive();
+      check(
+        "Tab #2 from #pdpStickyVariantSheetClose returns to the checked radio",
+        afterTab2.sheetOpen && afterTab2.insideSheet && afterTab2.onCheckedRadio,
+        JSON.stringify(afterTab2)
+      );
+
+      await trapPage.keyboard.down("Shift");
+      await trapPage.keyboard.press("Tab");
+      await trapPage.keyboard.up("Shift");
+      await sleep(80);
+      const afterShiftTab1 = await describeActive();
+      check(
+        "Shift+Tab #1 from checked radio moves to #pdpStickyVariantSheetClose",
+        afterShiftTab1.sheetOpen && afterShiftTab1.insideSheet && afterShiftTab1.onClose,
+        JSON.stringify(afterShiftTab1)
+      );
+
+      await trapPage.keyboard.down("Shift");
+      await trapPage.keyboard.press("Tab");
+      await trapPage.keyboard.up("Shift");
+      await sleep(80);
+      const afterShiftTab2 = await describeActive();
+      check(
+        "Shift+Tab #2 from #pdpStickyVariantSheetClose wraps back to the checked radio",
+        afterShiftTab2.sheetOpen && afterShiftTab2.insideSheet && afterShiftTab2.onCheckedRadio,
+        JSON.stringify(afterShiftTab2)
+      );
+
+      await trapPage.keyboard.press("ArrowRight");
+      await sleep(100);
+      const afterArrowTrap = await describeActive();
+      await trapPage.keyboard.press("Tab");
+      await sleep(80);
+      const afterArrowTab = await describeActive();
+      check(
+        "arrow-key radio selection stays open and subsequent Tab still wraps to #pdpStickyVariantSheetClose",
+        afterArrowTrap.sheetOpen &&
+          afterArrowTrap.checkedVal !== initialTrap.checkedVal &&
+          afterArrowTab.sheetOpen &&
+          afterArrowTab.insideSheet &&
+          afterArrowTab.onClose,
+        JSON.stringify({ initialTrap, afterArrowTrap, afterArrowTab })
+      );
+
+      await trapPage.keyboard.press("Escape");
+      await sleep(100);
+      const afterEsc = await describeActive();
+      check(
+        "Escape closes the sticky variant sheet and restores focus to #pdpStickyVariantTrigger",
+        !afterEsc.sheetOpen && afterEsc.onTrigger,
+        JSON.stringify(afterEsc)
+      );
+
+      /* Document-level Escape fallback when focus is outside the sheet */
+      await trapPage.click("#pdpStickyVariantTrigger");
+      await sleep(100);
+      await trapPage.evaluate(() => {
+        if (document.activeElement && typeof document.activeElement.blur === "function") {
+          document.activeElement.blur();
+        }
+      });
+      await trapPage.keyboard.press("Escape");
+      await sleep(100);
+      const afterDocEsc = await describeActive();
+      check(
+        "document-level Escape fallback closes open sheet and restores focus to #pdpStickyVariantTrigger",
+        !afterDocEsc.sheetOpen && afterDocEsc.onTrigger,
+        JSON.stringify(afterDocEsc)
+      );
+
+      /* Edge case: all variant radios disabled -> focus stays on #pdpStickyVariantSheetClose */
+      await trapPage.evaluate(() => {
+        document
+          .querySelectorAll('#pdpStickyVariantSheet input[type="radio"]')
+          .forEach((r) => (r.disabled = true));
+      });
+      await trapPage.click("#pdpStickyVariantTrigger");
+      await sleep(100);
+      const disabledOpen = await describeActive();
+      await trapPage.keyboard.press("Tab");
+      await sleep(80);
+      const disabledTab = await describeActive();
+      await trapPage.keyboard.down("Shift");
+      await trapPage.keyboard.press("Tab");
+      await trapPage.keyboard.up("Shift");
+      await sleep(80);
+      const disabledShiftTab = await describeActive();
+      check(
+        "when all variant radios are disabled, focus stays trapped on #pdpStickyVariantSheetClose",
+        disabledOpen.sheetOpen &&
+          disabledOpen.onClose &&
+          disabledTab.sheetOpen &&
+          disabledTab.onClose &&
+          disabledShiftTab.sheetOpen &&
+          disabledShiftTab.onClose,
+        JSON.stringify({ disabledOpen, disabledTab, disabledShiftTab })
+      );
+      await trapPage.browserContext().close();
     }
 
     /* ---- 10: PDP Alt-Points badge updates on variant and quantity changes ---- */
