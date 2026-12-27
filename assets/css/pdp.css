@@ -1236,6 +1236,7 @@ a.pdp-ritual-item-name:focus-visible {
   justify-content: space-between;
   align-items: center;
   user-select: none;
+  scroll-margin-top: var(--sticky-top-offset);
 }
 
 .pdp-accordion-summary:focus-visible {

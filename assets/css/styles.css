@@ -9033,7 +9033,7 @@ html {
   scroll-padding-bottom: var(--sticky-bottom-offset);
 }
 html:has(.announcement-bar) {
-  --sticky-top-offset: calc(var(--announcement-h) + 80px);
+  --sticky-top-offset: calc(var(--announcement-h) + 96px);
 }
 html:has(.yl-compare-bar:not([hidden])) {
   --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
