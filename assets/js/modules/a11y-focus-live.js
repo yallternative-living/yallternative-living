@@ -526,7 +526,6 @@
     };
   }
 
-
   function scheduleRepeatWrite(fn) {
     if (typeof requestAnimationFrame === "function") {
       var rafId = requestAnimationFrame(fn);
@@ -809,12 +808,21 @@
     var html = !isLocked ? document.documentElement : null;
     if (!html || !html.setAttribute) return;
     var w = win || (typeof window !== "undefined" ? window : null);
-    var gutter =
-      w && w.innerWidth > 0 && html.clientWidth > 0 ? w.innerWidth - html.clientWidth : 0;
+    var innerW = w ? w.innerWidth : 0;
+    var clientW = html.clientWidth;
+    var gutter = innerW > 0 && clientW > 0 ? innerW - clientW : 0;
+    var hasAttr =
+      typeof html.hasAttribute === "function" ? html.hasAttribute("data-yl-scroll-gutter") : true;
     if (gutter > 0) {
-      html.setAttribute("data-yl-scroll-gutter", "");
-      html.style?.setProperty?.("--yl-scroll-gutter", gutter + "px");
-    } else {
+      var val = gutter + "px";
+      if (!hasAttr) html.setAttribute("data-yl-scroll-gutter", "");
+      if (
+        typeof html.style?.getPropertyValue !== "function" ||
+        html.style.getPropertyValue("--yl-scroll-gutter") !== val
+      ) {
+        html.style?.setProperty?.("--yl-scroll-gutter", val);
+      }
+    } else if (hasAttr) {
       html.removeAttribute?.("data-yl-scroll-gutter");
       html.style?.removeProperty?.("--yl-scroll-gutter");
     }
@@ -880,6 +888,9 @@
     var share = typeof maxShare === "number" ? maxShare : 0.6;
     var activeDrawer = null;
     var activeDock = null;
+    var lastDrawer = null;
+    var lastH = null;
+    var lastTall = null;
     var watch = createResizeWatcher(function () {
       sync(activeDrawer, activeDock);
     });
@@ -889,12 +900,36 @@
       if (!drawer?.style?.setProperty || !dock) return;
       watch([drawer, dock]);
       var h = dock.offsetHeight || 0;
-      if (h > 0) drawer.style.setProperty("--yl-cart-dock-h", h + "px");
-      else drawer.style.removeProperty("--yl-cart-dock-h");
-      drawer.toggleAttribute?.(
-        "data-yl-dock-tall",
-        h > 0 && (drawer.clientHeight || 0) > 0 && h > drawer.clientHeight * share
-      );
+      var drawerH = drawer.clientHeight || 0;
+      var tall = h > 0 && drawerH > 0 && h > drawerH * share;
+      if (drawer !== lastDrawer) {
+        lastDrawer = drawer;
+        lastH = null;
+        lastTall = null;
+      }
+      if (h !== lastH) {
+        if (h > 0) {
+          drawer.style.setProperty("--yl-cart-dock-h", h + "px");
+        } else if (
+          lastH !== null ||
+          typeof drawer.style.getPropertyValue !== "function" ||
+          drawer.style.getPropertyValue("--yl-cart-dock-h")
+        ) {
+          drawer.style.removeProperty("--yl-cart-dock-h");
+        }
+        lastH = h;
+      }
+      if (tall !== lastTall) {
+        if (
+          tall ||
+          lastTall !== null ||
+          typeof drawer.hasAttribute !== "function" ||
+          drawer.hasAttribute("data-yl-dock-tall")
+        ) {
+          drawer.toggleAttribute?.("data-yl-dock-tall", tall);
+        }
+        lastTall = tall;
+      }
     }
     return sync;
   }
@@ -912,11 +947,7 @@
       ) {
         return false;
       }
-      if (
-        el.hidden ||
-        el.hasAttribute?.("hidden") ||
-        el.getAttribute?.("aria-hidden") === "true"
-      ) {
+      if (el.hidden || el.hasAttribute?.("hidden") || el.getAttribute?.("aria-hidden") === "true") {
         return false;
       }
       if (

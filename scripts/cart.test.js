@@ -5374,6 +5374,70 @@ assert(
       );
     }
 
+    /* ---- Batched DOM reads & deferred drawer open work ---- */
+    {
+      YLCart.close();
+      let captureCalls = 0;
+      let restoreCalls = 0;
+      let gutterOrder = [];
+      const origCapture = mockWindow.YL_A11y.captureScroll;
+      const origRestore = mockWindow.YL_A11y.restoreScroll;
+      const origGutter = mockWindow.YL_A11y.markScrollGutter;
+      const origRaf = mockWindow.requestAnimationFrame;
+
+      mockWindow.YL_A11y.captureScroll = (els) => {
+        captureCalls++;
+        return origCapture(els);
+      };
+      mockWindow.YL_A11y.restoreScroll = (els, saved) => {
+        restoreCalls++;
+        return origRestore(els, saved);
+      };
+      mockWindow.YL_A11y.markScrollGutter = (...args) => {
+        gutterOrder.push("markScrollGutter");
+        return origGutter(...args);
+      };
+
+      // When drawer is closed, render() must skip captureScroll and restoreScroll.
+      YLCart.render();
+      eq(captureCalls, 0, "renderDrawer skips captureScroll when drawer is closed");
+      eq(restoreCalls, 0, "renderDrawer skips restoreScroll when drawer is closed");
+
+      // When requestAnimationFrame is available, openDrawer runs markScrollGutter first and
+      // defers upsell rendering into the scheduled post-paint callback.
+      const queuedRafs = [];
+      mockWindow.requestAnimationFrame = (fn) => {
+        queuedRafs.push(fn);
+        return queuedRafs.length;
+      };
+      gutterOrder = [];
+      YLCart.open();
+      eq(gutterOrder[0], "markScrollGutter", "openDrawer runs markScrollGutter before opening");
+      assert(
+        queuedRafs.length === 1,
+        "openDrawer schedules post-open work via requestAnimationFrame"
+      );
+      const drawerFoot = drawer.querySelector("#yl-cart-foot");
+      assert(
+        drawerFoot.innerHTML.includes("yl-cart-upsell-slot"),
+        "openDrawer defers upsell HTML to placeholder slot on initial open frame"
+      );
+
+      // While open, subsequent render() calls captureScroll and restoreScroll.
+      captureCalls = 0;
+      restoreCalls = 0;
+      YLCart.render();
+      eq(captureCalls, 1, "renderDrawer calls captureScroll when drawer is open");
+      eq(restoreCalls, 1, "renderDrawer calls restoreScroll when drawer is open");
+
+      // Restore mocks
+      mockWindow.YL_A11y.captureScroll = origCapture;
+      mockWindow.YL_A11y.restoreScroll = origRestore;
+      mockWindow.YL_A11y.markScrollGutter = origGutter;
+      mockWindow.requestAnimationFrame = origRaf;
+      YLCart.close();
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();
