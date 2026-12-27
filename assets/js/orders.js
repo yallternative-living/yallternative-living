@@ -46,9 +46,11 @@
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
+  var EMAIL_PREFS_ENDPOINT = "/api/orders/email-preferences";
   var CLAIMS_ENDPOINT = "/api/orders/claims";
   var CHANGE_REQUEST_ENDPOINT = "/api/orders/change-request";
   var GIFT_CARD_RESEND_ENDPOINT = "/api/orders/gift-card-resend";
+  var GIFT_CARD_UPDATE_ENDPOINT = "/api/orders/gift-card-update";
   var GIFT_RECEIPT_ENDPOINT = "/api/gift-receipt";
   var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var US_STATES = [
@@ -1152,13 +1154,17 @@
     return name || "Alt-Points";
   }
 
+  var inMemorySessionToken = "";
+
   function readSavedSessionToken() {
     try {
-      return (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+      var stored =
+        (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+      if (stored) return stored;
     } catch (e) {
       void e;
-      return "";
     }
+    return inMemorySessionToken || "";
   }
 
   function formatShortDate(ms) {
@@ -1775,6 +1781,302 @@
   }
 
   /**
+   * Renders the inline Email preferences card inside #ordersList so signed-in
+   * buyers can view, update, or re-enable automated email topics without
+   * leaving /orders.html. Hard-bounced and manually suppressed addresses stay
+   * read-only with a support contact notice.
+   *
+   * @param {!Object} emailPreferences State returned from /api/orders.
+   * @return {!HTMLElement}
+   */
+  function renderEmailPreferences(emailPreferences) {
+    var box = el("section", "orders-email-prefs");
+    box.setAttribute("aria-label", tr("orders.emailPrefsAria", null, "Email preferences"));
+
+    var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
+    var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
+    var isReadOnly = isBounced || isManual;
+    var topicsState =
+      emailPreferences && emailPreferences.topics && typeof emailPreferences.topics === "object"
+        ? emailPreferences.topics
+        : {};
+
+    box.appendChild(
+      el(
+        "span",
+        "orders-email-prefs-eyebrow",
+        tr("orders.emailPrefsEyebrow", null, "Email preferences")
+      )
+    );
+    box.appendChild(
+      el(
+        "h3",
+        "orders-email-prefs-title",
+        tr("orders.emailPrefsHeading", null, "Manage your automated emails")
+      )
+    );
+    box.appendChild(
+      el(
+        "p",
+        "orders-email-prefs-intro",
+        tr(
+          "orders.emailPrefsIntro",
+          null,
+          "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
+        )
+      )
+    );
+
+    if (isReadOnly) {
+      var notice = el("div", "orders-email-prefs-notice");
+      notice.setAttribute("role", "status");
+      notice.appendChild(
+        el(
+          "strong",
+          "orders-email-prefs-notice-title",
+          tr("orders.emailPrefsPausedHeading", null, "Email delivery is paused")
+        )
+      );
+      notice.appendChild(
+        el(
+          "p",
+          "",
+          isBounced
+            ? tr(
+                "orders.emailPrefsBouncedBody",
+                null,
+                "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here."
+              )
+            : tr(
+                "orders.emailPrefsManualBody",
+                null,
+                "Automated emails to this address are currently paused and topic settings cannot be changed here."
+              )
+        )
+      );
+      var supportLine = el("p", "", "");
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportPrefix", null, "To restore delivery, email us at ")
+        )
+      );
+      var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
+      mailLink.href = "mailto:" + CONTACT_EMAIL;
+      supportLine.appendChild(mailLink);
+      supportLine.appendChild(
+        document.createTextNode(
+          tr("orders.emailPrefsSupportSuffix", null, " and we'll get you sorted out.")
+        )
+      );
+      notice.appendChild(supportLine);
+      box.appendChild(notice);
+    }
+
+    var topicDefs = [
+      {
+        id: "lifecycle",
+        label: tr("orders.emailPrefsLifecycleLabel", null, "Order follow-ups & loyalty"),
+        desc: tr(
+          "orders.emailPrefsLifecycleDesc",
+          null,
+          "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
+        )
+      },
+      {
+        id: "restock",
+        label: tr("orders.emailPrefsRestockLabel", null, "Back-in-stock alerts"),
+        desc: tr(
+          "orders.emailPrefsRestockDesc",
+          null,
+          "One-time notifications when a sold-out item you asked about returns."
+        )
+      },
+      {
+        id: "market",
+        label: tr("orders.emailPrefsMarketLabel", null, "Local market reminders"),
+        desc: tr(
+          "orders.emailPrefsMarketDesc",
+          null,
+          "A day-before heads-up when we'll have a table at an upcoming market."
+        )
+      },
+      {
+        id: "birthday",
+        label: tr("orders.emailPrefsBirthdayLabel", null, "Birthday club rewards"),
+        desc: tr(
+          "orders.emailPrefsBirthdayDesc",
+          null,
+          "Your annual birthday treat and birthday date confirmations."
+        )
+      }
+    ];
+
+    var fieldset = document.createElement("fieldset");
+    fieldset.className = "orders-email-prefs-fieldset";
+    if (isReadOnly) fieldset.disabled = true;
+    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", null, "Email topics"));
+    fieldset.appendChild(legend);
+
+    var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
+    var checkboxes = {};
+    for (var ti = 0; ti < topicDefs.length; ti++) {
+      var def = topicDefs[ti];
+      var rowLabel = el("label", "orders-email-prefs-row");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "orders-email-prefs-check";
+      cb.name = "email_topic_" + def.id;
+      cb.setAttribute("data-topic", def.id);
+      cb.checked = !isReadOnly && Boolean(topicsState[def.id]);
+      if (isReadOnly) cb.disabled = true;
+      checkboxes[def.id] = cb;
+      rowLabel.appendChild(cb);
+
+      var textWrap = el("span", "orders-email-prefs-text");
+      textWrap.appendChild(el("span", "orders-email-prefs-label", def.label));
+      textWrap.appendChild(el("span", "orders-email-prefs-desc", def.desc));
+      rowLabel.appendChild(textWrap);
+      list.appendChild(rowLabel);
+    }
+    fieldset.appendChild(list);
+    box.appendChild(fieldset);
+
+    if (isReadOnly) return box;
+
+    var footer = el("div", "orders-email-prefs-footer");
+    var actions = el("div", "orders-email-prefs-actions");
+    var saveBtn = el(
+      "button",
+      "btn btn-primary btn-sm orders-email-prefs-save",
+      tr("orders.emailPrefsSaveBtn", null, "Save preferences")
+    );
+    saveBtn.type = "button";
+    var unsubBtn = el(
+      "button",
+      "btn btn-outline btn-sm orders-email-prefs-unsub",
+      tr("orders.emailPrefsUnsubBtn", null, "Unsubscribe from all emails")
+    );
+    unsubBtn.type = "button";
+    actions.appendChild(saveBtn);
+    actions.appendChild(unsubBtn);
+    footer.appendChild(actions);
+
+    var statusEl = el("p", "orders-email-prefs-status", "");
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    footer.appendChild(statusEl);
+    box.appendChild(footer);
+
+    function submitPrefs(payload) {
+      var sessionToken = readSavedSessionToken();
+      if (!sessionToken) {
+        statusEl.classList.remove("is-saved");
+        statusEl.classList.add("is-error");
+        statusEl.textContent = tr(
+          "orders.emailPrefsSessionExpired",
+          null,
+          "Your orders session expired. Request a fresh link to update email preferences."
+        );
+        return;
+      }
+      saveBtn.disabled = true;
+      unsubBtn.disabled = true;
+      statusEl.classList.remove("is-error");
+      statusEl.classList.remove("is-saved");
+      statusEl.textContent = tr("orders.emailPrefsSaving", null, "Saving preferences…");
+
+      request(EMAIL_PREFS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: "Bearer " + sessionToken
+        },
+        cache: "no-store",
+        body: JSON.stringify(payload)
+      })
+        .then(function (res) {
+          if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
+            throw new Error(
+              (res && res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
+          }
+          var nextPrefs = res.data.emailPreferences;
+          if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
+          if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
+            var readOnlyCard = renderEmailPreferences(nextPrefs);
+            if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
+            var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
+            if (noticeEl) {
+              noticeEl.setAttribute("tabindex", "-1");
+              if (typeof noticeEl.focus === "function") noticeEl.focus();
+            }
+            return;
+          }
+          if (res.data.ok !== true) {
+            throw new Error(
+              (res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
+          }
+          var nextTopics = nextPrefs.topics || {};
+          var anyOn = false;
+          for (var k = 0; k < topicDefs.length; k++) {
+            var id = topicDefs[k].id;
+            var on = Boolean(nextTopics[id]);
+            if (checkboxes[id]) checkboxes[id].checked = on;
+            if (on) anyOn = true;
+          }
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-error");
+          statusEl.classList.add("is-saved");
+          statusEl.textContent = anyOn
+            ? tr("orders.emailPrefsSaved", null, "Preferences saved")
+            : tr("orders.emailPrefsUnsubSaved", null, "Unsubscribed from automated emails");
+        })
+        .catch(function (err) {
+          saveBtn.disabled = false;
+          unsubBtn.disabled = false;
+          statusEl.classList.remove("is-saved");
+          statusEl.classList.add("is-error");
+          statusEl.textContent =
+            (err && err.message) ||
+            tr("orders.emailPrefsSaveError", null, "Could not update email preferences right now.");
+        });
+    }
+
+    saveBtn.addEventListener("click", function () {
+      submitPrefs({
+        topics: {
+          lifecycle: Boolean(checkboxes.lifecycle && checkboxes.lifecycle.checked),
+          restock: Boolean(checkboxes.restock && checkboxes.restock.checked),
+          market: Boolean(checkboxes.market && checkboxes.market.checked),
+          birthday: Boolean(checkboxes.birthday && checkboxes.birthday.checked)
+        }
+      });
+    });
+
+    unsubBtn.addEventListener("click", function () {
+      submitPrefs({
+        unsubscribeAll: true,
+        topics: { lifecycle: false, restock: false, market: false, birthday: false }
+      });
+    });
+
+    return box;
+  }
+
+  /**
    * Renders the complete order list and loyalty details into the target container.
    *
    * @param {!HTMLElement} container Destination element to mount orders.
@@ -1808,6 +2110,9 @@
         : null;
     if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
       container.appendChild(renderReferral(data.referral));
+    }
+    if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
+      container.appendChild(renderEmailPreferences(data.emailPreferences));
     }
     if (!orders.length) {
       container.appendChild(
@@ -2180,6 +2485,106 @@
     });
   }
 
+  function submitGiftCardUpdate(sessionId, unitKey, fields) {
+    var headers = { Accept: "application/json", "Content-Type": "application/json" };
+    if (claimSessionToken) headers.Authorization = "Bearer " + claimSessionToken;
+    var payload = {
+      session_id: sessionId,
+      unit_key: unitKey,
+      recipient_email: fields.recipientEmail,
+      deliver_on: fields.deliverOn,
+      personal_message: fields.personalMessage
+    };
+    return request(GIFT_CARD_UPDATE_ENDPOINT, {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+  }
+
+  function giftCardDateBounds() {
+    var min =
+      typeof utils.todayInEastern === "function"
+        ? utils.todayInEastern()
+        : new Date().toISOString().slice(0, 10);
+    var disp = typeof window !== "undefined" ? window.YL_DISPATCH : null;
+    if (disp && typeof disp.giftDeliverBounds === "function") {
+      return disp.giftDeliverBounds(min);
+    }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(min);
+    var max = min;
+    if (m) {
+      var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 365));
+      max = d.toISOString().slice(0, 10);
+    }
+    return { min: min, max: max };
+  }
+
+  function validateGiftCardEditFields(recipientEmail, deliverOn, personalMessage, bounds) {
+    var email = String(recipientEmail || "").trim();
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(email)
+    ) {
+      return {
+        field: "email",
+        error: tr(
+          "orders.giftEditBadEmail",
+          null,
+          "Please enter a valid email address for your gift card recipient."
+        )
+      };
+    }
+    var date = String(deliverOn || "").trim();
+    if (date) {
+      var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+      var parsedCal = dm
+        ? new Date(Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3])))
+        : null;
+      if (
+        !dm ||
+        !parsedCal ||
+        parsedCal.getUTCFullYear() !== Number(dm[1]) ||
+        parsedCal.getUTCMonth() + 1 !== Number(dm[2]) ||
+        parsedCal.getUTCDate() !== Number(dm[3])
+      ) {
+        return {
+          field: "date",
+          error: tr("orders.giftEditBadDate", null, "Please enter a valid send date (YYYY-MM-DD).")
+        };
+      }
+      if (bounds && bounds.min && date < bounds.min) {
+        return {
+          field: "date",
+          error: tr("orders.giftEditPastDate", null, "Send date cannot be in the past.")
+        };
+      }
+      if (bounds && bounds.max && date > bounds.max) {
+        return {
+          field: "date",
+          error: tr(
+            "orders.giftEditMaxDate",
+            null,
+            "Gift cards can be scheduled up to 365 days in advance."
+          )
+        };
+      }
+    }
+    var msg = String(personalMessage || "").trim();
+    if (msg.length > 500) {
+      return {
+        field: "message",
+        error: tr(
+          "orders.giftEditLongMsg",
+          null,
+          "Personal message must be 500 characters or fewer."
+        )
+      };
+    }
+    return null;
+  }
+
   function hasPendingCancelChangeRequest(order) {
     var list = order && Array.isArray(order.changeRequests) ? order.changeRequests : [];
     for (var i = 0; i < list.length; i++) {
@@ -2202,7 +2607,7 @@
     var resendCount = Number(s.resendCount) || 0;
     var maxResends = Number(s.maxResends) || 5;
 
-    if (status === "cancelled") {
+    if (status === "cancelled" || orderStatus === "cancelled" || orderStatus === "canceled") {
       return { canAct: false, blockedReason: "cancelled", requiresConfirmation: false };
     }
     if (orderStatus === "refunded") {
@@ -2286,19 +2691,15 @@
       (function (initialCard, cardIndex) {
         var cardData = initialCard || {};
         var confirmOpen = false;
+        var editOpen = false;
+        var editSaving = false;
         var row = el("div", "orders-gift-card-row");
         row.setAttribute("data-unit-key", String(cardData.unitKey || ""));
 
         var info = el("div", "orders-gift-card-info");
         var amt = money(cardData.amountCents, order.currency);
-        var titleText = amt
-          ? tr(
-              "orders.giftCardRecipient",
-              { amount: amt, email: cardData.recipientEmail || "" },
-              amt + " gift card · " + (cardData.recipientEmail || "")
-            )
-          : String(cardData.recipientEmail || "");
-        info.appendChild(el("p", "orders-gift-card-title", titleText));
+        var titleEl = el("p", "orders-gift-card-title", "");
+        info.appendChild(titleEl);
 
         var statusRow = el("div", "orders-gift-card-meta");
         var badge = el("span", "orders-gift-status", "");
@@ -2317,10 +2718,108 @@
         feedback.hidden = true;
         info.appendChild(feedback);
 
+        var actionsWrap = el("div", "orders-gift-card-actions");
+        var editBtn = el(
+          "button",
+          "btn btn-outline btn-sm orders-gift-edit-btn",
+          tr("orders.giftEditDetails", null, "Edit details")
+        );
+        editBtn.type = "button";
+        editBtn.setAttribute("data-session-id", String(order.sessionId || ""));
+        editBtn.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+        editBtn.setAttribute("aria-expanded", "false");
+
         var actionBtn = el("button", "btn btn-outline btn-sm orders-gift-resend-btn", "");
         actionBtn.type = "button";
         actionBtn.setAttribute("data-session-id", String(order.sessionId || ""));
         actionBtn.setAttribute("data-unit-key", String(cardData.unitKey || ""));
+        actionsWrap.appendChild(editBtn);
+        actionsWrap.appendChild(actionBtn);
+
+        var fieldPrefix =
+          "gc-edit-" +
+          String(order.sessionId || "o").replace(/[^A-Za-z0-9_-]/g, "") +
+          "-" +
+          String(cardData.unitKey || cardIndex).replace(/[^A-Za-z0-9_-]/g, "");
+
+        var editForm = el("form", "orders-gift-edit-form");
+        editForm.setAttribute("novalidate", "");
+        editForm.hidden = true;
+
+        var editGrid = el("div", "orders-gift-edit-grid");
+
+        var emailField = el("div", "orders-gift-edit-field");
+        var emailLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditEmailLabel", null, "Recipient email")
+        );
+        emailLabel.setAttribute("for", fieldPrefix + "-email");
+        var emailInput = el("input", "orders-gift-edit-input");
+        emailInput.type = "email";
+        emailInput.id = fieldPrefix + "-email";
+        emailInput.name = "recipient_email";
+        emailInput.required = true;
+        emailInput.autocomplete = "email";
+        emailField.appendChild(emailLabel);
+        emailField.appendChild(emailInput);
+
+        var dateField = el("div", "orders-gift-edit-field");
+        var dateLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditDateLabel", null, "Delivery date")
+        );
+        dateLabel.setAttribute("for", fieldPrefix + "-date");
+        var dateInput = el("input", "orders-gift-edit-input");
+        dateInput.type = "date";
+        dateInput.id = fieldPrefix + "-date";
+        dateInput.name = "deliver_on";
+        dateField.appendChild(dateLabel);
+        dateField.appendChild(dateInput);
+
+        editGrid.appendChild(emailField);
+        editGrid.appendChild(dateField);
+
+        var msgField = el("div", "orders-gift-edit-field");
+        var msgLabel = el(
+          "label",
+          "orders-gift-edit-label",
+          tr("orders.giftEditMessageLabel", null, "Personal message")
+        );
+        msgLabel.setAttribute("for", fieldPrefix + "-msg");
+        var msgInput = el("textarea", "orders-gift-edit-textarea");
+        msgInput.id = fieldPrefix + "-msg";
+        msgInput.name = "personal_message";
+        msgInput.rows = 2;
+        msgInput.maxLength = 500;
+        msgField.appendChild(msgLabel);
+        msgField.appendChild(msgInput);
+
+        var editError = el("p", "orders-gift-edit-error", "");
+        editError.setAttribute("role", "alert");
+        editError.hidden = true;
+
+        var editActions = el("div", "orders-gift-edit-actions");
+        var saveEditBtn = el(
+          "button",
+          "btn btn-primary btn-sm orders-gift-edit-save",
+          tr("orders.giftEditSave", null, "Save changes")
+        );
+        saveEditBtn.type = "submit";
+        var cancelEditBtn = el(
+          "button",
+          "btn btn-outline btn-sm orders-gift-edit-cancel",
+          tr("orders.giftEditCancel", null, "Cancel")
+        );
+        cancelEditBtn.type = "button";
+        editActions.appendChild(saveEditBtn);
+        editActions.appendChild(cancelEditBtn);
+
+        editForm.appendChild(editGrid);
+        editForm.appendChild(msgField);
+        editForm.appendChild(editError);
+        editForm.appendChild(editActions);
 
         var confirmStrip = el("div", "orders-gift-confirm");
         confirmStrip.setAttribute("role", "region");
@@ -2349,6 +2848,52 @@
         confirmStrip.appendChild(confirmText);
         confirmStrip.appendChild(confirmActions);
 
+        function clearEditInvalid() {
+          emailInput.removeAttribute("aria-invalid");
+          dateInput.removeAttribute("aria-invalid");
+          msgInput.removeAttribute("aria-invalid");
+        }
+
+        function closeEdit(restoreFocus) {
+          editOpen = false;
+          editSaving = false;
+          editForm.hidden = true;
+          editError.hidden = true;
+          editError.textContent = "";
+          clearEditInvalid();
+          editBtn.classList.remove("is-active");
+          editBtn.setAttribute("aria-expanded", "false");
+          saveEditBtn.disabled = false;
+          cancelEditBtn.disabled = false;
+          saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+          if (restoreFocus && !editBtn.hidden && !editBtn.disabled) {
+            focusControl(editBtn);
+          }
+        }
+
+        function openEdit(state) {
+          if (confirmOpen) closeConfirm(false);
+          var bounds = giftCardDateBounds();
+          emailInput.value = String(state.recipientEmail || "");
+          dateInput.min = bounds.min;
+          dateInput.max = bounds.max;
+          var prefillDate = String(state.deliverOn || "").trim();
+          dateInput.value = prefillDate && prefillDate >= bounds.min ? prefillDate : "";
+          msgInput.value = String(state.personalMessage || "");
+          editError.hidden = true;
+          editError.textContent = "";
+          feedback.hidden = true;
+          feedback.className = "orders-gift-feedback";
+          editOpen = true;
+          editBtn.classList.add("is-active");
+          editBtn.setAttribute("aria-expanded", "true");
+          saveEditBtn.disabled = false;
+          cancelEditBtn.disabled = false;
+          saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+          editForm.hidden = false;
+          focusControl(emailInput);
+        }
+
         function closeConfirm(restoreFocus) {
           confirmOpen = false;
           confirmStrip.hidden = true;
@@ -2365,6 +2910,7 @@
         }
 
         function openConfirm(state) {
+          if (editOpen) closeEdit(false);
           var email = String(state.recipientEmail || "");
           var schedLabel = state.deliverOn
             ? formatDeliverOnDate(state.deliverOn)
@@ -2397,10 +2943,36 @@
           var maxResends = Number(state.maxResends) || 5;
           var resendCount = Number(state.resendCount) || 0;
           var eligibility = resolveGiftCardEligibility(order, state);
+          var canEdit = eligibility.canAct && (status === "scheduled" || status === "failed");
           var isOrderBlock =
             eligibility.blockedReason === "order_refunded" ||
             eligibility.blockedReason === "order_disputed" ||
             eligibility.blockedReason === "pending_cancel";
+
+          titleEl.textContent = amt
+            ? tr(
+                "orders.giftCardRecipient",
+                { amount: amt, email: state.recipientEmail || "" },
+                amt + " gift card · " + (state.recipientEmail || "")
+              )
+            : String(state.recipientEmail || "");
+
+          if (!canEdit) {
+            if (editOpen) closeEdit(false);
+            editBtn.hidden = true;
+            editBtn.disabled = true;
+          } else {
+            editBtn.hidden = false;
+            editBtn.disabled = false;
+            label(
+              editBtn,
+              tr(
+                "orders.giftEditDetailsAria",
+                { email: state.recipientEmail || "" },
+                "Edit details for gift card to " + (state.recipientEmail || "")
+              )
+            );
+          }
 
           if (status === "cancelled") {
             badge.className = "orders-gift-status is-cancelled";
@@ -2592,6 +3164,124 @@
 
         paintState(cardData);
 
+        editBtn.addEventListener("click", function () {
+          if (editBtn.disabled) return;
+          if (editOpen) {
+            closeEdit(true);
+          } else {
+            openEdit(cardData);
+          }
+        });
+
+        cancelEditBtn.addEventListener("click", function () {
+          if (editSaving) return;
+          closeEdit(true);
+        });
+
+        editForm.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape" && !editSaving) {
+            ev.preventDefault();
+            closeEdit(true);
+          }
+        });
+
+        editForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          if (editSaving) return;
+          var nextEmail = String(emailInput.value || "").trim();
+          var nextDate = String(dateInput.value || "").trim();
+          var nextMsg = String(msgInput.value || "").trim();
+          var bounds = giftCardDateBounds();
+          clearEditInvalid();
+          var validation = validateGiftCardEditFields(nextEmail, nextDate, nextMsg, bounds);
+          if (validation) {
+            editError.textContent = validation.error;
+            editError.hidden = false;
+            var badField =
+              validation.field === "email"
+                ? emailInput
+                : validation.field === "date"
+                  ? dateInput
+                  : msgInput;
+            badField.setAttribute("aria-invalid", "true");
+            focusControl(badField);
+            return;
+          }
+
+          editSaving = true;
+          editError.hidden = true;
+          editError.textContent = "";
+          saveEditBtn.disabled = true;
+          cancelEditBtn.disabled = true;
+          saveEditBtn.textContent = tr("orders.giftEditSaving", null, "Saving...");
+
+          submitGiftCardUpdate(order.sessionId, cardData.unitKey, {
+            recipientEmail: nextEmail,
+            deliverOn: nextDate,
+            personalMessage: nextMsg
+          })
+            .then(function (res) {
+              editSaving = false;
+              var okStatus = res && res.status >= 200 && res.status < 300;
+              if (okStatus && res.data && res.data.ok) {
+                if (res.data.delivery) {
+                  cardData = res.data.delivery;
+                  order.giftCardDeliveries[cardIndex] = cardData;
+                }
+                closeEdit(false);
+                paintState(cardData);
+                feedback.textContent = tr(
+                  "orders.giftEditSaved",
+                  { email: cardData.recipientEmail || nextEmail },
+                  "Gift card details updated for " + (cardData.recipientEmail || nextEmail) + "."
+                );
+                feedback.className = "orders-gift-feedback is-ok";
+                feedback.hidden = false;
+                focusControl(!editBtn.hidden && !editBtn.disabled ? editBtn : feedback);
+                return;
+              }
+              if (res && res.data && res.data.delivery) {
+                cardData = res.data.delivery;
+                order.giftCardDeliveries[cardIndex] = cardData;
+              }
+              saveEditBtn.disabled = false;
+              cancelEditBtn.disabled = false;
+              saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+              var errMsg =
+                (res && res.data && res.data.error) ||
+                tr(
+                  "orders.giftEditFailed",
+                  null,
+                  "We couldn't save those gift card changes right now. Please try again."
+                );
+              if (res && res.status === 409) {
+                closeEdit(false);
+                paintState(cardData);
+                feedback.textContent = errMsg;
+                feedback.className = "orders-gift-feedback is-error";
+                feedback.hidden = false;
+                focusControl(feedback);
+              } else {
+                editError.textContent = errMsg;
+                editError.hidden = false;
+                focusControl(emailInput);
+              }
+            })
+            .catch(function () {
+              editSaving = false;
+              saveEditBtn.disabled = false;
+              cancelEditBtn.disabled = false;
+              saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+              editError.textContent = tr(
+                "orders.giftEditFailed",
+                null,
+                "We couldn't save those gift card changes right now. Please try again."
+              );
+              editError.hidden = false;
+              focusControl(saveEditBtn);
+            });
+        });
+
         actionBtn.addEventListener("click", function () {
           if (actionBtn.disabled) return;
           var eligibility = resolveGiftCardEligibility(order, cardData);
@@ -2635,7 +3325,8 @@
         });
 
         row.appendChild(info);
-        row.appendChild(actionBtn);
+        row.appendChild(actionsWrap);
+        row.appendChild(editForm);
         row.appendChild(confirmStrip);
         wrap.appendChild(row);
       })(order.giftCardDeliveries[i], i);
@@ -5163,9 +5854,14 @@
       }
     }
     function storeSession(op, value) {
+      if (op === "set" && typeof value === "string" && value) {
+        inMemorySessionToken = value;
+      } else if (op === "clear") {
+        inMemorySessionToken = "";
+      }
       try {
         var store = window.sessionStorage;
-        if (!store) return "";
+        if (!store) return inMemorySessionToken || "";
         if (op === "set" && typeof value === "string" && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
           try {
@@ -5189,10 +5885,10 @@
             void bcClearErr;
           }
         }
-        return store.getItem(SESSION_TOKEN_KEY) || "";
+        return store.getItem(SESSION_TOKEN_KEY) || inMemorySessionToken || "";
       } catch (e) {
         void e;
-        return "";
+        return inMemorySessionToken || "";
       }
     }
 

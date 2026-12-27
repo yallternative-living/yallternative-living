@@ -1316,6 +1316,19 @@ assert(
 );
 const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
 assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+assert(
+  mobileMediaMatch[1].includes(
+    "bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+  ) && mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
+  "admin/admin.css @media (max-width: 768px) must keep narrow-viewport bottom-bar positioning and collection-list hiding"
+);
+const overlayTouchMediaMatch = adminCss.match(
+  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  overlayTouchMediaMatch,
+  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) overlay touch rules"
+);
 for (const mobileSelector of [
   ".fulfillment-link",
   ".admin-help-link",
@@ -1324,10 +1337,10 @@ for (const mobileSelector of [
   ".cms-error-card__dismiss"
 ]) {
   assert(
-    mobileMediaMatch[1].includes(mobileSelector) &&
-      mobileMediaMatch[1].includes("min-width: 44px") &&
-      mobileMediaMatch[1].includes("min-height: 44px"),
-    `admin/admin.css @media (max-width: 768px) must enforce 44x44px touch targets including ${mobileSelector}`
+    overlayTouchMediaMatch[1].includes(mobileSelector) &&
+      overlayTouchMediaMatch[1].includes("min-width: 44px") &&
+      overlayTouchMediaMatch[1].includes("min-height: 44px"),
+    `admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
   );
 }
 assert(
@@ -4134,7 +4147,10 @@ assert(
   "socialFeed.posts must carry the section guidance in comment:"
 );
 
-const contentJson = JSON.parse(
+const fixtureContentJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/content.json"), "utf8")
+);
+const liveContentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
 for (const flagKey of [
@@ -4147,10 +4163,22 @@ for (const flagKey of [
   const field = byName(siteFields, flagKey);
   assert(field, `site.${flagKey} must exist in admin/config.yml`);
   assert.strictEqual(
-    field.default,
-    contentJson.site[flagKey],
-    `admin/config.yml default for site.${flagKey} (${field.default}) must match content.json (${contentJson.site[flagKey]})`
+    typeof field.default,
+    "boolean",
+    `admin/config.yml default for site.${flagKey} must be a boolean`
   );
+  assert.strictEqual(
+    field.default,
+    fixtureContentJson.site[flagKey],
+    `admin/config.yml default for site.${flagKey} (${field.default}) must match fixture content.json (${fixtureContentJson.site[flagKey]})`
+  );
+  if (liveContentJson.site && liveContentJson.site[flagKey] !== undefined) {
+    assert.strictEqual(
+      typeof liveContentJson.site[flagKey],
+      "boolean",
+      `live content.json site.${flagKey} must be a boolean`
+    );
+  }
 }
 console.log("✓ CMS bestseller, inStock filters, tags, comments, and defaults verified");
 
@@ -7778,6 +7806,208 @@ assert(
       syncClaimsWarningBanner(domDoc, "#/collections/products");
     }
 
+    // 11i. Claims banner dismissal restores keyboard focus to prior field, relatedTarget, or fallback
+    {
+      const makeFocusableEl = (docRef, tagName, extras = {}) => {
+        const el = {
+          tagName: String(tagName || "div").toUpperCase(),
+          className: "",
+          type: "",
+          id: "",
+          _textContent: "",
+          hidden: false,
+          disabled: false,
+          isConnected: true,
+          attributes: {},
+          listeners: {},
+          childNodes: [],
+          focusCount: 0,
+          get textContent() {
+            if (this.childNodes.length) {
+              return this.childNodes.map((c) => c.textContent).join("");
+            }
+            return this._textContent;
+          },
+          set textContent(val) {
+            this._textContent = String(val == null ? "" : val);
+            this.childNodes = [];
+          },
+          setAttribute(name, value) {
+            this.attributes[name] = String(value);
+          },
+          getAttribute(name) {
+            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+          },
+          hasAttribute(name) {
+            return Object.hasOwn(this.attributes, name);
+          },
+          addEventListener(type, fn) {
+            if (!this.listeners[type]) this.listeners[type] = [];
+            this.listeners[type].push(fn);
+          },
+          focus() {
+            this.focusCount += 1;
+            docRef.activeElement = this;
+          },
+          dispatchFocus(relatedTarget) {
+            docRef.activeElement = this;
+            const fns = this.listeners.focus || [];
+            for (const fn of fns) fn({ target: this, relatedTarget });
+          },
+          click() {
+            const fns = this.listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          appendChild(child) {
+            this.childNodes.push(child);
+            return child;
+          },
+          contains(node) {
+            if (node === this) return true;
+            return this.childNodes.some((child) =>
+              typeof child.contains === "function" ? child.contains(node) : child === node
+            );
+          },
+          ...extras
+        };
+        return el;
+      };
+
+      const focusDoc = {
+        body: { tagName: "BODY" },
+        documentElement: { tagName: "HTML" },
+        activeElement: null,
+        buttons: [],
+        publishBtn: null,
+        headings: [],
+        controls: [],
+        createElement(tag) {
+          return makeFocusableEl(focusDoc, tag);
+        },
+        getElementById(id) {
+          if (id === "cms-claims-banner") return claimsBanner;
+          if (id === "publish-now-btn") return focusDoc.publishBtn;
+          return null;
+        },
+        querySelector(sel) {
+          if (sel === "#publish-now-btn") return focusDoc.publishBtn;
+          return null;
+        },
+        querySelectorAll(sel) {
+          if (sel === "button") return focusDoc.buttons;
+          if (sel === "h1, h2") return focusDoc.headings;
+          return focusDoc.controls;
+        }
+      };
+
+      // Intentionally omit claimsBanner.ownerDocument to verify docFallback/scope support
+      const claimsBanner = makeFocusableEl(focusDoc, "div", { hidden: true });
+      const blurbField = makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "blurb",
+        label: "Short blurb",
+        value: "Soothes inflamed skin fast."
+      });
+      blurbField.isConnected = true;
+      blurbField.focusCount = 0;
+      blurbField.focus = function () {
+        this.focusCount += 1;
+        focusDoc.activeElement = this;
+      };
+
+      const titleField = makeMockControl({
+        tagName: "INPUT",
+        type: "text",
+        keyPath: "name",
+        label: "Product name",
+        value: "Woodland Salve"
+      });
+      titleField.isConnected = true;
+      titleField.focusCount = 0;
+      titleField.focus = function () {
+        this.focusCount += 1;
+        focusDoc.activeElement = this;
+      };
+
+      const saveBtn = makeFocusableEl(focusDoc, "button", { _textContent: "Save" });
+      const publishBtn = makeFocusableEl(focusDoc, "button", { id: "publish-now-btn" });
+      const editorHeading = makeFocusableEl(focusDoc, "h1", { _textContent: "Edit Product" });
+
+      focusDoc.controls = [blurbField, titleField];
+      focusDoc.buttons = [saveBtn];
+      focusDoc.publishBtn = publishBtn;
+      focusDoc.headings = [editorHeading];
+
+      const routeFocus = "#/collections/products/entries/woodland-salve";
+
+      // 1) Dismissing restores focus to the prior focused editor field captured on show
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      assert.strictEqual(claimsBanner.hidden, false, "Claims banner must show for focus test");
+      let dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      // Simulate focus moving into dismiss button without a relatedTarget (e.g. pointer click)
+      dismissBtn.dispatchFocus(null);
+      dismissBtn.click();
+      assert.strictEqual(claimsBanner.hidden, true, "Dismiss must hide claims banner");
+      assert.strictEqual(
+        focusDoc.activeElement,
+        blurbField,
+        "Dismissing claims banner must restore focus to the prior focused editor field"
+      );
+      assert.strictEqual(blurbField.focusCount, 1, "Prior editor field must receive focus()");
+
+      // 2) Focusing dismissBtn with a new restorable relatedTarget updates the return target;
+      //    non-restorable relatedTarget (body / banner child) must not overwrite it
+      blurbField.value = "Soothes inflamed skin and keeps mosquitoes away.";
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      assert.strictEqual(claimsBanner.hidden, false, "Changed claim must re-show claims banner");
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      dismissBtn.dispatchFocus(titleField);
+      dismissBtn.dispatchFocus(focusDoc.body);
+      dismissBtn.dispatchFocus(claimsBanner.childNodes[0]);
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        titleField,
+        "Dismissing claims banner must restore focus to updated relatedTarget control"
+      );
+      assert.strictEqual(titleField.focusCount, 1, "Updated relatedTarget must receive focus()");
+
+      // 3) Detached captured element falls back through Save -> #publish-now-btn -> visible editor field -> heading
+      blurbField.value = "Cures eczema overnight.";
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      blurbField.isConnected = false;
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        saveBtn,
+        "Detached captured field must fall back to visible Save button"
+      );
+
+      // 4) Absent captured element (activeElement was document.body) with disabled Save & hidden Publish
+      //    falls back to first visible editor field
+      blurbField.isConnected = true;
+      blurbField.value = "Heals cuts and repels ticks.";
+      saveBtn.disabled = true;
+      publishBtn.hidden = true;
+      focusDoc.activeElement = focusDoc.body;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      dismissBtn.dispatchFocus(focusDoc.body);
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        blurbField,
+        "Absent captured target with unavailable Save/Publish must fall back to visible editor field"
+      );
+
+      // Clean up module state
+      syncClaimsWarningBanner(focusDoc, "#/collections/products");
+    }
+
     // 11h. Editor bottom scroll padding & claims dismiss CSS invariants
     assert(
       adminCss.includes(
@@ -7786,13 +8016,13 @@ assert(
         adminCss.includes(
           "padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
         ) &&
-        mobileMediaMatch[1].includes(
+        overlayTouchMediaMatch[1].includes(
           'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
         ) &&
-        mobileMediaMatch[1].includes(
+        overlayTouchMediaMatch[1].includes(
           "padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
         ),
-      "admin/admin.css must reserve 64px desktop and 76px mobile bottom scroll padding on .app-shell .content in editor view"
+      "admin/admin.css must reserve 64px desktop and 76px touch/mobile bottom scroll padding on .app-shell .content in editor view"
     );
     assert(
       /#cms-claims-banner\s+\.cms-error-card__dismiss\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s.test(

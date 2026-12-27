@@ -666,19 +666,38 @@ assert(
     "renderProductPdpHtml omits .alt-points-badge when enableLoyaltyPoints is false"
   );
   const repoRoot = path.resolve(__dirname, "..");
+  const liveContent = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "assets/data/content.json"), "utf8")
+  );
+  const liveProducts = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "assets/data/products.json"), "utf8")
+  );
+  const liveLoyaltyEnabled = !(
+    liveContent &&
+    liveContent.site &&
+    liveContent.site.enableLoyaltyPoints === false
+  );
   const pdpFiles = fs
     .readdirSync(path.join(repoRoot, "products"))
     .filter((f) => f.endsWith(".html"));
-  assert(pdpFiles.length >= 10, "generated products/*.html directory is populated");
-  const missingBadge = pdpFiles.filter((f) => {
+  eq(
+    pdpFiles.length,
+    (liveProducts.products || []).length,
+    "generated products/*.html count matches live products.json"
+  );
+  const mismatchedBadge = pdpFiles.filter((f) => {
     const html = fs.readFileSync(path.join(repoRoot, "products", f), "utf8");
     const row = html.match(/<div class="pdp-price-row">([\s\S]*?)<\/div>/);
-    return !row || row[1].indexOf('class="alt-points-badge" data-i18n-tpl="tpl.earnPoints"') === -1;
+    const hasBadge =
+      !!row && row[1].indexOf('class="alt-points-badge" data-i18n-tpl="tpl.earnPoints"') !== -1;
+    return hasBadge !== liveLoyaltyEnabled;
   });
   eq(
-    missingBadge,
+    mismatchedBadge,
     [],
-    "every generated products/*.html contains .alt-points-badge with data-i18n-tpl=tpl.earnPoints inside .pdp-price-row"
+    liveLoyaltyEnabled
+      ? "every generated products/*.html contains .alt-points-badge with data-i18n-tpl=tpl.earnPoints inside .pdp-price-row"
+      : "every generated products/*.html omits .alt-points-badge when site.enableLoyaltyPoints is false"
   );
 })();
 
@@ -4074,13 +4093,46 @@ assert(
       return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
     });
   });
-  assert(availableBundles.length > 0, "catalog has available gift bundles to pre-render");
+  const fixtureCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureProductsById = {};
+  (fixtureCatalog.products || []).forEach(function (p) {
+    fixtureProductsById[p.id] = p;
+  });
+  const fixtureAvailableBundles = (fixtureCatalog.bundles || []).filter(function (b) {
+    return (b.productIds || []).every(function (id) {
+      const p = fixtureProductsById[id];
+      return p && !(p.comingSoon === true || p.stock === 0 || p.inStock === false);
+    });
+  });
+  assert(
+    fixtureAvailableBundles.length > 0,
+    "fixture catalog has available gift bundles to pre-render"
+  );
+  const fixtureBundlesHtml = buildScript.renderShopBundlesHtml(
+    fixtureCatalog.bundles || [],
+    fixtureProductsById
+  );
+  fixtureAvailableBundles.forEach(function (b) {
+    assert(
+      fixtureBundlesHtml.indexOf('data-bundle-id="' + b.id + '"') !== -1,
+      "renderShopBundlesHtml pre-renders fixture bundle " + b.id
+    );
+  });
+
   availableBundles.forEach(function (b) {
     assert(
       bundlesInner.indexOf('data-bundle-id="' + b.id + '"') !== -1,
       "shop.html #bundlesList pre-renders available bundle " + b.id
     );
   });
+  if (availableBundles.length === 0) {
+    assert(
+      bundlesInner.indexOf("data-bundle-id=") === -1,
+      "shop.html #bundlesList renders no bundle cards when live bundles are empty"
+    );
+  }
 
   // Skip bundles with missing, comingSoon, or sold-out members
   const syntheticBundlesHtml = buildScript.renderShopBundlesHtml(

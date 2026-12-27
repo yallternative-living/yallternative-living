@@ -34,25 +34,33 @@ function eq(actual, expected, label) {
 
 console.log("Running PDP & Merchandising (Milestone 3) unit tests...\n");
 
-/* 1. Validate Product Catalog Data (assets/data/products.json) */
+/* 1. Validate Product Catalog Data (assets/data/products.json + fixtures) */
 console.log("--- 1. Product Catalog Data Integrity ---");
 const productsJsonPath = path.join(ROOT, "assets/data/products.json");
 assert(fs.existsSync(productsJsonPath), "products.json exists");
 const productsData = JSON.parse(fs.readFileSync(productsJsonPath, "utf8"));
+assert(Array.isArray(productsData.products), "products.json exposes a products array");
+
+const fixtureProductsData = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+);
 assert(
-  Array.isArray(productsData.products) && productsData.products.length >= 10,
-  `products.json has a catalogue to check (${(productsData.products || []).length} products)`
+  Array.isArray(fixtureProductsData.products) && fixtureProductsData.products.length >= 10,
+  `fixture products.json has a catalogue to check (${(fixtureProductsData.products || []).length} products)`
 );
 
 const VALID_INTENSITIES = new Set(["Subtle", "Medium", "Strong", "Bold", "Unscented"]);
 
-/* Usage & care and Scent notes are optional in /admin, and a save that leaves
-   them blank has to publish (2026-12-11: a new product could not). These check
-   what IS filled in; the counts keep them from examining nothing. */
-const guided = productsData.products.filter((p) => p.usageGuide);
-const scented = productsData.products.filter((p) => p.scentProfile);
-assert(guided.length >= 10, `${guided.length} products have a usageGuide to check`);
-assert(scented.length >= 10, `${scented.length} products have a scentProfile to check`);
+/* Usage & care and Scent notes are optional in /admin, so live products may
+   omit them. Fixed-subject floors run on scripts/fixtures/catalog/products.json,
+   while live checks validate every field that IS filled in. */
+const fixtureGuided = fixtureProductsData.products.filter((p) => p.usageGuide);
+const fixtureScented = fixtureProductsData.products.filter((p) => p.scentProfile);
+assert(fixtureGuided.length >= 10, `${fixtureGuided.length} fixture products have a usageGuide`);
+assert(
+  fixtureScented.length >= 10,
+  `${fixtureScented.length} fixture products have a scentProfile`
+);
 
 productsData.products.forEach((p) => {
   if (p.usageGuide) {
@@ -298,20 +306,27 @@ assert(
 
 /* 6. Validate "Complete the Ritual" Data Integrity */
 console.log("\n--- 6. Complete the Ritual Data Integrity ---");
-const botanicalProds = productsData.products.filter((p) =>
+const fixtureBotanicalProds = fixtureProductsData.products.filter((p) =>
   ["salves", "body", "soaks", "potions", "ritual"].includes(p.category)
 );
 assert(
-  botanicalProds.length >= 10,
-  `Catalog contains ${botanicalProds.length} botanical/apothecary products`
+  fixtureBotanicalProds.length >= 10,
+  `Fixture catalog contains ${fixtureBotanicalProds.length} botanical/apothecary products`
+);
+const fixturePaired = fixtureBotanicalProds.filter((p) => p.pairsWith || p.ritualTitle);
+assert(
+  fixturePaired.length >= 10,
+  `${fixturePaired.length} fixture products carry ritual pairings`
 );
 
+const botanicalProds = productsData.products.filter((p) =>
+  ["salves", "body", "soaks", "potions", "ritual"].includes(p.category)
+);
 const allProductIds = new Set(productsData.products.map((p) => p.id));
 
-/* Both fields are optional in /admin, so a new product may have neither (it
-   used to be refused, 2026-12-11). What is filled in has to be usable. */
+/* Both fields are optional in /admin, so live products may omit them. Validate
+   structural integrity for every live pairing that IS filled in. */
 const paired = botanicalProds.filter((p) => p.pairsWith || p.ritualTitle);
-assert(paired.length >= 10, `${paired.length} products carry ritual pairings`);
 
 paired.forEach((p) => {
   assert(

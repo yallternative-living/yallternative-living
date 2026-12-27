@@ -32,6 +32,8 @@
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
  *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
+ *   POST /api/orders/gift-card-update self-serve gift card recipient/schedule/message editor (routes/gift-card-deliveries.js)
+ *   POST /api/orders/email-preferences self-serve email topic preferences (routes/orders.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -254,6 +256,7 @@ import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import {
+  handleOrdersEmailPreferences,
   handleOrdersList,
   handleOrdersRequestCode,
   handleOrdersRequestLink,
@@ -261,7 +264,7 @@ import {
 } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
 import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
-import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
+import { handleGiftCardResend, handleGiftCardUpdate } from "./routes/gift-card-deliveries.js";
 import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
@@ -1681,9 +1684,12 @@ function formatGiftWrapLineName(label) {
 function resolveGiftWrap(catalog) {
   const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
   const gw = shop ? shop.giftWrap : undefined;
-  if (!gw || typeof gw !== "object" || gw.enabled !== true) return null;
+  if (!gw || typeof gw !== "object" || Array.isArray(gw) || gw.enabled !== true) return null;
+  if (typeof gw.price === "boolean" || (typeof gw.price === "object" && gw.price !== null)) {
+    return null;
+  }
   const dollars = Number(gw.price);
-  if (!Number.isFinite(dollars) || dollars <= 0) return null;
+  if (!Number.isFinite(dollars) || dollars < 0.01 || dollars > 100) return null;
   const priceCents = Math.round(dollars * 100);
   if (!(priceCents > 0)) return null;
   const label = String(gw.label || "").trim() || "Add gift wrapping";
@@ -2402,9 +2408,11 @@ const ROUTES = {
   "/orders/request-code": handleOrdersRequestCode,
   "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
+  "/orders/email-preferences": handleOrdersEmailPreferences,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
   "/orders/gift-card-resend": handleGiftCardResend,
+  "/orders/gift-card-update": handleGiftCardUpdate,
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is

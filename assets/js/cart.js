@@ -592,15 +592,34 @@
     return list;
   };
 
-  var setGiftDeliverInList = (items, key, nextDate) => {
+  var setGiftField = (items, key, prop, val) => {
     var list = (items || []).slice(),
       idx = findLineIndex(list, key),
       orig = list[idx],
-      clean = String(nextDate || "").trim();
-    if (!orig || orig.id !== GIFT_CARD_ID || (orig.giftDeliverOn || "") === clean) {
+      clean = String(val || "").trim();
+    if (!orig || orig.id !== GIFT_CARD_ID || (orig[prop] || "") === clean) {
       return { items: list, item: orig || null, changed: false };
     }
-    return { items: list, item: (list[idx] = { ...orig, giftDeliverOn: clean }), changed: true };
+    return { items: list, item: (list[idx] = { ...orig, [prop]: clean }), changed: true };
+  };
+
+  var setGiftDeliverInList = (items, key, nextDate) =>
+    setGiftField(items, key, "giftDeliverOn", nextDate);
+
+  var setGiftRecipientInList = (items, key, nextEmail) =>
+    setGiftField(items, key, "giftRecipientEmail", nextEmail);
+
+  var giftRecipientErr = (raw) =>
+    utils.isValidGiftEmail(raw)
+      ? ""
+      : tr("gift.cartBadRecipient", "Please enter a valid recipient email.");
+
+  var invalidGiftRecipient = (items) => {
+    for (var it of items || []) {
+      var err = it?.id === GIFT_CARD_ID ? giftRecipientErr(it.giftRecipientEmail) : "";
+      if (err) return { key: lineKey(it), item: it, error: err };
+    }
+    return null;
   };
 
   var invalidGiftDeliver = (items, now) => {
@@ -1350,7 +1369,9 @@
       addToList,
       changeVariantInList,
       setGiftDeliverInList,
+      setGiftRecipientInList,
       invalidGiftDeliver,
+      invalidGiftRecipient,
       optionCounted,
       stockOptionKey,
       applyOptionStock,
@@ -1997,6 +2018,8 @@
       if (el) return changeVariant(el.getAttribute("data-key"), el.value);
       if ((el = closestAct("deliver-date")))
         return setGiftDeliverOn(el.getAttribute("data-key"), el.value);
+      if ((el = closestAct("recipient-email")))
+        return setGiftRecipientEmail(el.getAttribute("data-key"), el.value);
       if ((el = closestAct("free-gift-select"))) {
         state.freeGiftId = el.value;
         return updateFreeGift("free-gift-select");
@@ -2048,6 +2071,7 @@
     !!a11y?.restoreActionFocus?.(itemsEl, key, action, {
       variant: ["variant", "inc", "dec", "remove"],
       "deliver-date": ["deliver-date", "deliver-now", "remove"],
+      "recipient-email": ["recipient-email", "deliver-date", "remove"],
       inc: ["inc", "dec", "remove"],
       dec: ["dec", "inc", "remove"]
     });
@@ -2571,17 +2595,19 @@
         /* --hide is a border/divider token; as text colour it rendered these
            two lines at roughly 2:1 against the drawer. --paper-dim is the
            site's muted *text* token and clears AA. */
-        var recipientText = it.giftRecipientEmail
-          ? '<span class="yl-cart-recipient">' +
-            escapeHtml(
-              tr(
-                "tpl.cartRecipient",
-                { email: it.giftRecipientEmail },
-                "For: " + it.giftRecipientEmail
+        var recipientText =
+          (it.giftRecipientEmail
+            ? `<span class="yl-cart-recipient${it.id === GIFT_CARD_ID ? " sr-only" : ""}">${escapeHtml(tr("tpl.cartRecipient", { email: it.giftRecipientEmail }, "For: " + it.giftRecipientEmail))}</span>`
+            : "") +
+          (it.id === GIFT_CARD_ID
+            ? utils.giftRecipientHtml(
+                it.giftRecipientEmail,
+                key,
+                idx,
+                tr("gift.cartRecipientLabel", "Recipient email"),
+                giftRecipientErr(it.giftRecipientEmail)
               )
-            ) +
-            "</span>"
-          : "";
+            : "");
         var deliverHTML =
           it.id === GIFT_CARD_ID && it.giftDeliverOn
             ? dispatch.giftDeliverHtml(it.giftDeliverOn, key, idx, todayEt, escapeHtml)
@@ -4188,17 +4214,27 @@
     applyPendingPromo();
   };
 
-  var setGiftDeliverOn = (key, nextDate) => {
-    var res = setGiftDeliverInList(state.items, key, nextDate);
+  var updateGiftField = (fn, key, val, act, fallback) => {
+    var res = fn(state.items, key, val);
     if (!res.changed) return;
     state.items = res.items;
     save();
     clearCheckoutError();
     render();
-    var d = res.item?.giftDeliverOn || "";
-    restoreLineFocus(key, d && "deliver-date");
-    announce(d || "Send now");
+    var v = res.item?.[act === "deliver-date" ? "giftDeliverOn" : "giftRecipientEmail"] || "";
+    restoreLineFocus(key, act === "deliver-date" ? v && act : act);
+    announce(v || fallback);
   };
+  var setGiftDeliverOn = (key, nextDate) =>
+    updateGiftField(setGiftDeliverInList, key, nextDate, "deliver-date", "Send now");
+  var setGiftRecipientEmail = (key, nextEmail) =>
+    updateGiftField(
+      setGiftRecipientInList,
+      key,
+      nextEmail,
+      "recipient-email",
+      tr("gift.cartRecipientCleared", "Recipient cleared")
+    );
 
   var saveForLater = (key) => {
     var idx = findLineIndex(state.items, key);
@@ -4586,7 +4622,7 @@
     var pk = getStripePublishableKey();
     var ex = root.YL_EXPRESS_CHECKOUT;
     ex?.syncPdp?.();
-    if (invalidGiftDeliver(state.items)) {
+    if (invalidGiftDeliver(state.items) || invalidGiftRecipient(state.items)) {
       if (ex && typeof ex.unmount === "function") ex.unmount("cart");
       if (ex && typeof ex.unmountCart === "function") ex.unmountCart();
       return;
@@ -4633,11 +4669,12 @@
   var checkout = () => {
     if (!state.items.length) return;
     if (checkoutInFlight || checkoutPhase === "redirecting") return;
-    var badGift = invalidGiftDeliver(state.items);
+    var badGift = invalidGiftDeliver(state.items) || invalidGiftRecipient(state.items);
     if (badGift) {
       render();
       showCheckoutError(badGift.error);
-      var badIn = lineControl(badGift.key, "deliver-date");
+      var badAct = invalidGiftDeliver(state.items) ? "deliver-date" : "recipient-email";
+      var badIn = lineControl(badGift.key, badAct);
       revealInDrawer(badIn);
       focusQuietly(badIn);
       return;
@@ -4965,8 +5002,9 @@
   };
 
   var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-    var prompt =
-      isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
+    var prompt = utils.promoCodePromptFor
+      ? utils.promoCodePromptFor(siteCfg)
+      : isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
         ? siteCfg.promoCodePrompt.trim()
         : "Add promo code";
     var tagIcon = cartSvg("tag", 14);

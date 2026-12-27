@@ -217,5 +217,67 @@ test("giftDeliverError and giftDeliverHtml resolve translations through window.Y
   );
 });
 
+test("setGiftRecipientInList updates giftRecipientEmail and persists into checkout payload", () => {
+  const original = {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    price: 50,
+    qty: 1,
+    variantLabel: "Preset $50",
+    variantDelta: 0,
+    lineId: "gc-line-99",
+    giftRecipientEmail: "sam@exmaple.com",
+    giftSenderName: "Taylor",
+    giftMessage: "Enjoy!",
+    giftDeliverOn: "2026-08-15"
+  };
+  const key = cart.lineKey(original);
+
+  const res = cart.setGiftRecipientInList([original], key, "  sam@example.com  ");
+  assert.strictEqual(res.changed, true);
+  assert.strictEqual(res.item.giftRecipientEmail, "sam@example.com");
+  assert.strictEqual(res.item.giftDeliverOn, "2026-08-15");
+  assert.strictEqual(res.item.giftMessage, "Enjoy!");
+
+  const payload = cart.toCheckoutPayload(res.items);
+  assert.strictEqual(payload.items[0].giftRecipientEmail, "sam@example.com");
+
+  const noop = cart.setGiftRecipientInList(res.items, key, "sam@example.com");
+  assert.strictEqual(noop.changed, false);
+});
+
+test("invalidGiftRecipient and giftRecipientHtml validate recipient email inline", () => {
+  assert.strictEqual(utils.isValidGiftEmail(""), true);
+  assert.strictEqual(utils.isValidGiftEmail("sam@example.com"), true);
+  assert.strictEqual(utils.isValidGiftEmail("not-an-email"), false);
+
+  const badCard = {
+    id: "yallternative-gift-card",
+    lineId: "gc-bad-email",
+    giftRecipientEmail: "bad-address"
+  };
+  const found = cart.invalidGiftRecipient([badCard]);
+  assert.ok(found, "detects invalid recipient email");
+  assert.strictEqual(found.key, "yallternative-gift-card|gc-bad-email");
+
+  const goodCard = {
+    id: "yallternative-gift-card",
+    lineId: "gc-good-email",
+    giftRecipientEmail: "sam@example.com"
+  };
+  assert.strictEqual(cart.invalidGiftRecipient([goodCard]), null);
+
+  const htmlInvalid = utils.giftRecipientHtml(
+    "bad-address",
+    "yallternative-gift-card|gc-bad-email",
+    0,
+    "Recipient email",
+    "Please enter a valid recipient email."
+  );
+  assert.ok(htmlInvalid.includes('data-cart-action="recipient-email"'));
+  assert.ok(htmlInvalid.includes('aria-invalid="true"'));
+  assert.ok(htmlInvalid.includes('role="alert"'));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

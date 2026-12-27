@@ -39,6 +39,9 @@ async function it(name, fn) {
   const productsJson = JSON.parse(
     fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
   );
+  const fixtureCatalogConfig = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/catalog-config.json"), "utf8")
+  );
   const cartEngine = require(path.join(ROOT, "assets/js/cart.js"));
   const utils = require(path.join(ROOT, "assets/js/storefront-utils.js"));
   const workerMod = await import("../workers/checkout.js");
@@ -46,20 +49,52 @@ async function it(name, fn) {
   const { resolveGiftWrap } = workerMod;
 
   console.log("\n--- Catalog config: shop.giftWrap ---");
-  await it("defines shop.giftWrap in catalog-config.json and compiles it into products.json", () => {
+  await it("compiles live shop.giftWrap identically into products.json and satisfies admin/config.yml types", () => {
     const gw = catalogConfig.shop && catalogConfig.shop.giftWrap;
-    assert.ok(gw && typeof gw === "object", "catalog-config.json has shop.giftWrap");
-    assert.strictEqual(gw.enabled, true, "giftWrap.enabled is true");
-    assert.strictEqual(typeof gw.label, "string");
-    assert.ok(gw.label.trim().length > 0, "giftWrap.label is non-empty");
-    assert.strictEqual(typeof gw.description, "string");
-    assert.ok(gw.description.trim().length > 0, "giftWrap.description is non-empty");
-    assert.ok(Number.isFinite(Number(gw.price)) && Number(gw.price) > 0, "giftWrap.price > 0");
+    if (gw !== undefined) {
+      assert.ok(gw && typeof gw === "object", "live shop.giftWrap, when present, is an object");
+      if (gw.enabled !== undefined) {
+        assert.strictEqual(typeof gw.enabled, "boolean", "giftWrap.enabled is a boolean");
+      }
+      if (gw.label !== undefined) {
+        assert.strictEqual(typeof gw.label, "string", "giftWrap.label is a string");
+      }
+      if (gw.description !== undefined) {
+        assert.strictEqual(typeof gw.description, "string", "giftWrap.description is a string");
+      }
+      if (gw.price !== undefined) {
+        assert.ok(
+          Number.isFinite(Number(gw.price)) && Number(gw.price) >= 0 && Number(gw.price) <= 100,
+          "giftWrap.price is a finite number between 0 and 100"
+        );
+      }
+    }
     assert.deepStrictEqual(
       productsJson.shop && productsJson.shop.giftWrap,
       gw,
-      "products.json carries compiled shop.giftWrap"
+      "products.json carries compiled shop.giftWrap matching catalog-config.json"
     );
+  });
+
+  await it("resolves enabled giftWrap behavior against fixed catalog-config fixture", () => {
+    const fixtureGw = fixtureCatalogConfig.shop && fixtureCatalogConfig.shop.giftWrap;
+    assert.ok(
+      fixtureGw && typeof fixtureGw === "object",
+      "fixture catalog-config.json has shop.giftWrap"
+    );
+    assert.strictEqual(fixtureGw.enabled, true, "fixture giftWrap.enabled is true");
+    assert.strictEqual(typeof fixtureGw.label, "string");
+    assert.ok(fixtureGw.label.trim().length > 0, "fixture giftWrap.label is non-empty");
+    assert.strictEqual(typeof fixtureGw.description, "string");
+    assert.ok(fixtureGw.description.trim().length > 0, "fixture giftWrap.description is non-empty");
+    assert.ok(
+      Number.isFinite(Number(fixtureGw.price)) && Number(fixtureGw.price) > 0,
+      "fixture giftWrap.price > 0"
+    );
+    const clientCfg = utils.getGiftWrapConfig(fixtureCatalogConfig.shop);
+    assert.ok(clientCfg && clientCfg.priceCents > 0, "getGiftWrapConfig resolves fixture giftWrap");
+    const serverCfg = resolveGiftWrap({ shop: fixtureCatalogConfig.shop });
+    assert.ok(serverCfg && serverCfg.priceCents > 0, "resolveGiftWrap resolves fixture giftWrap");
   });
 
   console.log("\n--- Pure helpers: getGiftWrapConfig / resolveGiftWrap ---");

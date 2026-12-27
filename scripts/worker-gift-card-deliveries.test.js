@@ -1141,6 +1141,411 @@ async function testEligibilityHelperAndConflictStates() {
   });
 }
 
+async function testSelfServeGiftCardUpdate() {
+  console.log("\n7. Self-serve gift card recipient, schedule, and message editor");
+  const { default: worker } = await import("../workers/checkout.js");
+  const { deriveGiftCardCode, parseGiftCardDeliverOn } =
+    await import("../workers/routes/gift-cards.js");
+  const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { signToken, sealSubject } = await import("../workers/state/magic-link.js");
+  const { giftCardDeliveryIdempotencyKey } =
+    await import("../workers/routes/gift-card-deliveries.js");
+
+  const env = await makeEnv();
+  const ctx = { waitUntil: () => {} };
+  const buyerEmail = "editor-buyer@example.com";
+  const otherEmail = "other-buyer@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  const otherHash = await hashEmail(otherEmail);
+  const now = Date.now();
+  const futureDate1 = futureIsoDate(5);
+  const futureDate2 = futureIsoDate(12);
+  const deliverAt1 = parseGiftCardDeliverOn(futureDate1).deliverAtMs;
+
+  const insertOrder = async (sid, status, email = buyerEmail) => {
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: sid,
+      email,
+      paymentIntent: `pi_${sid}`,
+      created: now - 5000,
+      amountTotal: 5000,
+      currency: "usd",
+      status,
+      delivery: "digital",
+      items: []
+    });
+  };
+
+  await insertOrder("cs_edit_active", "processing");
+  await insertOrder("cs_edit_refunded", "refunded");
+  await insertOrder("cs_edit_disputed", "disputed");
+  await insertOrder("cs_edit_disputed_lost", "disputed_lost");
+  await insertOrder("cs_edit_pending_cancel", "processing");
+  await insertOrder("cs_edit_other", "processing", otherEmail);
+
+  await env.STATE_DB.prepare(
+    `INSERT INTO order_change_requests
+       (id, session_id, email_hash, request_type, status, created_at, updated_at)
+     VALUES ('CHG-EDIT-1', 'cs_edit_pending_cancel', ?, 'cancel_order', 'pending', ?, ?)`
+  )
+    .bind(buyerHash, now, now)
+    .run();
+
+  const insertCard = async (sid, unitKey, status, opts = {}) => {
+    await env.STATE_DB.prepare(
+      `INSERT INTO gift_card_deliveries
+         (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+          sender_name, personal_message, deliver_on, deliver_at, status,
+          attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
+       VALUES (?, ?, ?, 5000, ?, 'Savanna', ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`
+    )
+      .bind(
+        sid,
+        unitKey,
+        opts.hash || buyerHash,
+        opts.email || "typo@exmaple.com",
+        opts.message != null ? opts.message : "Happy early birthday!",
+        opts.deliverOn !== undefined ? opts.deliverOn : futureDate1,
+        opts.deliverAt || deliverAt1,
+        status,
+        opts.attempts || 0,
+        status === "sent" ? now - 60_000 : null,
+        now,
+        now
+      )
+      .run();
+  };
+
+  await insertCard("cs_edit_active", "1-1", "scheduled");
+  await insertCard("cs_edit_active", "1-2", "failed", {
+    email: "alex@bad-domain.test",
+    message: "Original note",
+    deliverOn: null,
+    deliverAt: now - 3600_000,
+    attempts: 5
+  });
+  await insertCard("cs_edit_active", "1-3", "sent", { email: "sent@example.com" });
+  await insertCard("cs_edit_active", "1-4", "cancelled", { email: "cancelled@example.com" });
+  await insertCard("cs_edit_refunded", "1-1", "scheduled");
+  await insertCard("cs_edit_disputed", "1-1", "scheduled");
+  await insertCard("cs_edit_disputed_lost", "1-1", "scheduled");
+  await insertCard("cs_edit_pending_cancel", "1-1", "scheduled");
+  await insertCard("cs_edit_other", "1-1", "scheduled", { hash: otherHash });
+
+  const magic = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, buyerHash),
+    purpose: ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 3600
+  });
+
+  await withMockFetch({}, async ({ sentEmails }) => {
+    const listRes = await worker.fetch(
+      new Request(`${SITE}/api/orders?token=${encodeURIComponent(magic.token)}`, {
+        method: "GET",
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+      }),
+      env,
+      ctx
+    );
+    eq(listRes.status, 200, "GET /api/orders returns gift cards with personalMessage");
+    const listData = await listRes.json();
+    const activeOrder = listData.orders.find((o) => o.sessionId === "cs_edit_active");
+    const schedCard = activeOrder.giftCardDeliveries.find((c) => c.unitKey === "1-1");
+    eq(
+      schedCard.personalMessage,
+      "Happy early birthday!",
+      "serializeGiftCardDelivery exposes personalMessage for prefill"
+    );
+    assert(
+      !JSON.stringify(listData).includes("YALL-"),
+      "GET /api/orders with personalMessage never leaks gift card codes"
+    );
+
+    const claimToken = listData.claimToken;
+    const postUpdate = (body, auth = claimToken) =>
+      worker.fetch(
+        new Request(`${SITE}/api/orders/gift-card-update`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            ...(auth ? { Authorization: `Bearer ${auth}` } : {}),
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify(body)
+        }),
+        env,
+        ctx
+      );
+
+    // 7a. Scheduled card edit succeeds and preserves derived code
+    const codeBefore = await deriveGiftCardCode("cs_edit_active", "1-1", WEBHOOK_SECRET);
+    const okRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      deliver_on: futureDate2,
+      personal_message: "Updated birthday note!"
+    });
+    eq(okRes.status, 200, "POST /api/orders/gift-card-update updates scheduled card (200)");
+    const okBody = await okRes.json();
+    eq(okBody.ok, true, "update response ok=true");
+    eq(okBody.delivery.recipientEmail, "sam@example.com", "recipient email updated");
+    eq(okBody.delivery.deliverOn, futureDate2, "deliverOn updated");
+    eq(okBody.delivery.personalMessage, "Updated birthday note!", "personalMessage updated");
+    eq(okBody.delivery.status, "scheduled", "status stays scheduled");
+    assert(!JSON.stringify(okBody).includes("YALL-"), "update response never leaks gift code");
+    const codeAfter = await deriveGiftCardCode("cs_edit_active", "1-1", WEBHOOK_SECRET);
+    eq(codeAfter, codeBefore, "deriveGiftCardCode returns identical code after edit");
+
+    // 7b. Failed card edit resets attempts to 0, sets status to scheduled, and Send now uses fresh idempotency key
+    const failFixRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-2",
+      recipient_email: "alex@example.com",
+      deliver_on: "",
+      personal_message: "Fixed address note"
+    });
+    eq(failFixRes.status, 200, "POST /api/orders/gift-card-update recovers failed card (200)");
+    const failFixBody = await failFixRes.json();
+    eq(failFixBody.delivery.status, "scheduled", "failed card transitions to scheduled");
+    eq(failFixBody.delivery.recipientEmail, "alex@example.com", "failed card email updated");
+    eq(failFixBody.delivery.personalMessage, "Fixed address note", "failed card message updated");
+
+    const dbRow = await env.STATE_DB.prepare(
+      `SELECT attempts, status, edit_version, created_at, updated_at FROM gift_card_deliveries
+        WHERE session_id = 'cs_edit_active' AND unit_key = '1-2'`
+    ).first();
+    eq(Number(dbRow.attempts), 0, "failed card attempts reset to 0 in D1");
+    eq(dbRow.status, "scheduled", "failed card status is scheduled in D1");
+    assert(
+      Number(dbRow.updated_at) > Number(dbRow.created_at),
+      "updated_at strictly advances past created_at on edit"
+    );
+
+    const sendAfterFixRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({
+          session_id: "cs_edit_active",
+          unit_key: "1-2",
+          confirm_early_send: true
+        })
+      }),
+      env,
+      ctx
+    );
+    eq(sendAfterFixRes.status, 200, "Send now after failed-card edit succeeds (200)");
+    eq(sentEmails.length, 1, "one email dispatched to corrected address");
+    eq(sentEmails[0].body.to, "alex@example.com", "delivered to updated recipient email");
+    assert(
+      sentEmails[0].body.text.includes("Fixed address note"),
+      "delivered email includes updated personal message"
+    );
+    const expectedKey = giftCardDeliveryIdempotencyKey({
+      sessionId: "cs_edit_active",
+      unitKey: "1-2",
+      editVersion: dbRow.edit_version
+    });
+    eq(
+      sentEmails[0].idempotencyKey,
+      expectedKey,
+      "edited retry uses edit_version-based Resend idempotency key"
+    );
+    assert(
+      expectedKey !== "gift-email-cs_edit_active-1-2",
+      "edited retry idempotency key differs from original failed attempt key"
+    );
+
+    // Failed cron retry mutates updated_at but must NOT change edit_version or idempotency key
+    const {
+      claimGiftCardDeliveryForSend,
+      recordGiftCardDeliveryAttemptFailure,
+      releaseGiftCardDeliveryLease
+    } = await import("../workers/state/gift-card-deliveries.js");
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const { suppressEmail } = await import("../workers/state/retention.js");
+
+    const preFailRow = await env.STATE_DB.prepare(
+      "SELECT edit_version, updated_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+    )
+      .bind("cs_edit_active", "1-1")
+      .first();
+    const keyBeforeRetry = giftCardDeliveryIdempotencyKey({
+      sessionId: "cs_edit_active",
+      unitKey: "1-1",
+      editVersion: preFailRow.edit_version
+    });
+    const retryClaim = await claimGiftCardDeliveryForSend(
+      env.STATE_DB,
+      "cs_edit_active",
+      "1-1",
+      now + 1000
+    );
+    eq(retryClaim.claimed, true, "claimGiftCardDeliveryForSend acquires atomic lease");
+    // While send lease is active, concurrent edit must fail with 409
+    const leasedEditRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "race@example.com"
+    });
+    eq(leasedEditRes.status, 409, "concurrent edit while send lease is active returns 409");
+    await recordGiftCardDeliveryAttemptFailure(
+      env.STATE_DB,
+      "cs_edit_active",
+      "1-1",
+      now + 2000,
+      5,
+      retryClaim.leaseAt
+    );
+    const postFailRow = await env.STATE_DB.prepare(
+      "SELECT edit_version, sending_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+    )
+      .bind("cs_edit_active", "1-1")
+      .first();
+    eq(
+      postFailRow.edit_version,
+      preFailRow.edit_version,
+      "cron retry failure preserves edit_version so Resend deduplicates retries"
+    );
+    eq(postFailRow.sending_at, null, "cron retry failure releases send lease");
+    eq(
+      giftCardDeliveryIdempotencyKey({
+        sessionId: "cs_edit_active",
+        unitKey: "1-1",
+        editVersion: postFailRow.edit_version
+      }),
+      keyBeforeRetry,
+      "idempotency key stays identical across cron retry failures"
+    );
+
+    // Editing recipient_email MUST synchronize GiftCardLedger DO recipient_email
+    // so later spend/refund emails never leak the live bearer code to the old address.
+    const cardCode = await deriveGiftCardCode("cs_edit_active", "1-1", env.STRIPE_WEBHOOK_SECRET);
+    await giftCardLedger(env, cardCode).issue({
+      initialCents: 5000,
+      recipientEmail: "old-typo@example.com",
+      source: "checkout"
+    });
+    const syncRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "synced-friend@example.com"
+    });
+    eq(syncRes.status, 200, "recipient update with issued GiftCardLedger returns 200");
+    const ledgerSnap = await giftCardLedger(env, cardCode).getBalance();
+    eq(
+      ledgerSnap.recipientEmail,
+      "synced-friend@example.com",
+      "GiftCardLedger DO recipientEmail synchronized on gift-card-update"
+    );
+
+    // Reject whitespace inside recipient email, non-string payloads, and hard-bounced addresses
+    const spaceEmailRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "friend@example.com extra"
+    });
+    eq(spaceEmailRes.status, 400, "recipient email with embedded whitespace returns 400");
+    const nonStrDateRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      deliver_on: []
+    });
+    eq(nonStrDateRes.status, 400, "non-string deliver_on returns 400");
+    const nonStrMsgRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      personal_message: { text: "hi" }
+    });
+    eq(nonStrMsgRes.status, 400, "non-string personal_message returns 400");
+    await suppressEmail(env.STATE_DB, "bounced-recipient@example.com", "bounce", now);
+    const bouncedRecipRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "bounced-recipient@example.com"
+    });
+    eq(bouncedRecipRes.status, 400, "hard-bounced recipient email returns 400");
+    void releaseGiftCardDeliveryLease;
+
+    // 7c. Blocked statuses & parent order states return 409
+    const blockedTargets = [
+      ["cs_edit_active", "1-3", "sent card"],
+      ["cs_edit_active", "1-4", "cancelled card"],
+      ["cs_edit_refunded", "1-1", "refunded order"],
+      ["cs_edit_disputed", "1-1", "disputed order"],
+      ["cs_edit_disputed_lost", "1-1", "disputed_lost order"],
+      ["cs_edit_pending_cancel", "1-1", "pending cancel order"]
+    ];
+    for (const [sid, ukey, label] of blockedTargets) {
+      const r = await postUpdate({
+        session_id: sid,
+        unit_key: ukey,
+        recipient_email: "ok@example.com"
+      });
+      eq(r.status, 409, `edit rejected with 409 for ${label}`);
+      const b = await r.json();
+      assert(typeof b.error === "string" && b.error.length > 0, `409 for ${label} includes error`);
+    }
+
+    // 7d. Validation errors return 400
+    const badEmailRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "not-an-email"
+    });
+    eq(badEmailRes.status, 400, "invalid recipient email returns 400");
+
+    const pastDateRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      deliver_on: "2020-01-01"
+    });
+    eq(pastDateRes.status, 400, "past delivery date returns 400");
+
+    const farDateRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      deliver_on: futureIsoDate(400)
+    });
+    eq(farDateRes.status, 400, ">365 day delivery date returns 400");
+
+    const longMsgRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      personal_message: "x".repeat(501)
+    });
+    eq(longMsgRes.status, 400, ">500 char personal message returns 400");
+
+    // 7e. Auth / ownership checks return 403
+    const noAuthRes = await postUpdate(
+      { session_id: "cs_edit_active", unit_key: "1-1", recipient_email: "sam@example.com" },
+      ""
+    );
+    eq(noAuthRes.status, 403, "unauthenticated update returns 403");
+
+    const wrongOwnerRes = await postUpdate({
+      session_id: "cs_edit_other",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com"
+    });
+    eq(wrongOwnerRes.status, 403, "wrong-buyer order update returns 403");
+  });
+}
+
 (async () => {
   await testDateParsingAndValidation();
   await testCheckoutMetadata();
@@ -1148,6 +1553,7 @@ async function testEligibilityHelperAndConflictStates() {
   await testCronFailureAlert();
   await testRedTeamRefundAndPiResend();
   await testEligibilityHelperAndConflictStates();
+  await testSelfServeGiftCardUpdate();
   console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();
