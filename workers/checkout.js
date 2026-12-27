@@ -4928,6 +4928,7 @@ export default {
           "low-stock check": "daily",
           "order digest": "daily",
           "market reminders": "daily",
+          "workshop reminders": "daily",
           "reaction export": "monthly"
         };
         const maintenanceSweeps = new Set([
@@ -5082,6 +5083,11 @@ export default {
           [
             "market reminders",
             async () => (await import("./routes/market-alerts.js")).runMarketReminders(env, ctx)
+          ],
+          [
+            "workshop reminders",
+            async () =>
+              (await import("./routes/workshop-reminders.js")).runWorkshopReminders(env, ctx, now)
           ],
           [
             "reaction export",

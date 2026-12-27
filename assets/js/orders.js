@@ -969,11 +969,11 @@
 
     if (isProcessingWithoutTracking(order)) {
       var activeChange = findActiveChangeRequest(order);
-      var changeBtn = el(
-        "button",
-        "btn btn-outline btn-sm orders-change-btn",
-        tr("orders.changeBtn", null, "Cancel or edit address")
-      );
+      var isWorkshopOrder = order.delivery === "workshop";
+      var changeBtnLabel = isWorkshopOrder
+        ? tr("orders.changeBtnWorkshop", null, "Manage seat or cancel")
+        : tr("orders.changeBtn", null, "Cancel or edit address");
+      var changeBtn = el("button", "btn btn-outline btn-sm orders-change-btn", changeBtnLabel);
       changeBtn.type = "button";
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
       if (activeChange) {
@@ -982,8 +982,14 @@
         label(
           changeBtn,
           ref
-            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-            : tr("orders.changeBtn", null, "Cancel or edit address")
+            ? isWorkshopOrder
+              ? tr(
+                  "orders.changeBtnWorkshopAria",
+                  { ref: ref },
+                  "Manage seat or cancel for order " + ref
+                )
+              : tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+            : changeBtnLabel
         );
         changeBtn.addEventListener("click", function () {
           openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
@@ -1738,6 +1744,9 @@
     }
     if (requestType === "edit_address") {
       return tr("orders.changeBadgeAddress", null, "Address update pending");
+    }
+    if (requestType === "transfer_seat") {
+      return tr("orders.changeBadgeTransfer", null, "Seat transfer pending");
     }
     return tr("orders.changeBadgeGeneric", null, "Change request pending");
   }
@@ -3114,6 +3123,11 @@
     postal_code: "ordersChangeAddrZip"
   };
 
+  var CHANGE_TRANSFER_FIELD_IDS = {
+    attendee_name: "ordersChangeAttendeeName",
+    attendee_email: "ordersChangeAttendeeEmail"
+  };
+
   function clearChangeFieldInvalid(input) {
     clearFieldErrorState(input, "ordersChangeError");
   }
@@ -3123,8 +3137,36 @@
       .map(function (key) {
         return document.getElementById(CHANGE_ADDRESS_FIELD_IDS[key]);
       })
+      .concat(
+        Object.keys(CHANGE_TRANSFER_FIELD_IDS).map(function (key) {
+          return document.getElementById(CHANGE_TRANSFER_FIELD_IDS[key]);
+        })
+      )
       .filter(Boolean);
     clearFieldErrorState(inputs, "ordersChangeError");
+  }
+
+  function validateTransferAttendeeDetailed(attendee) {
+    var a = attendee && typeof attendee === "object" ? attendee : {};
+    var name = String(a.attendee_name || "").trim();
+    var email = String(a.attendee_email || "").trim();
+    if (!name) {
+      return {
+        field: "attendee_name",
+        message: tr("orders.changeErrAttendeeName", null, "Please enter the new attendee's name.")
+      };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return {
+        field: "attendee_email",
+        message: tr(
+          "orders.changeErrAttendeeEmail",
+          null,
+          "Please enter a valid email address for the new attendee."
+        )
+      };
+    }
+    return null;
   }
 
   function validateUsShippingAddressDetailed(addr) {
@@ -3242,11 +3284,13 @@
       "",
       tr("orders.changeTypeLabel", null, "What do you need before your order ships?")
     );
+    typeLabel.id = "ordersChangeTypeLabel";
     typeLabel.setAttribute("for", "ordersChangeType");
     var typeSelect = el("select", "");
     typeSelect.id = "ordersChangeType";
     typeSelect.name = "request_type";
     [
+      ["transfer_seat", tr("orders.changeOptTransfer", null, "Transfer seat to someone else")],
       ["cancel_order", tr("orders.changeOptCancel", null, "Cancel order")],
       ["edit_address", tr("orders.changeOptAddress", null, "Update shipping address")]
     ].forEach(function (pair) {
@@ -3275,12 +3319,12 @@
     );
     form.appendChild(policyBox);
 
-    /* US shipping address fields (only for edit_address) */
-    var addrFieldset = el("fieldset", "orders-claim-fieldset orders-change-address-fields");
-    addrFieldset.id = "ordersChangeAddressFields";
-    addrFieldset.hidden = true;
-    addrFieldset.appendChild(
-      el("legend", "", tr("orders.changeAddressLegend", null, "Replacement US shipping address"))
+    /* New attendee details (only for workshop transfer_seat) */
+    var transferFieldset = el("fieldset", "orders-claim-fieldset orders-change-transfer-fields");
+    transferFieldset.id = "ordersChangeTransferFields";
+    transferFieldset.hidden = true;
+    transferFieldset.appendChild(
+      el("legend", "", tr("orders.changeTransferLegend", null, "New attendee details"))
     );
 
     function makeTextField(id, name, labelText, opts) {
@@ -3288,7 +3332,7 @@
       var lbl = el("label", "", labelText);
       lbl.setAttribute("for", id);
       var input = el("input", "");
-      input.type = "text";
+      input.type = (opts && opts.type) || "text";
       input.id = id;
       input.name = name;
       if (opts && opts.autocomplete) input.setAttribute("autocomplete", opts.autocomplete);
@@ -3299,6 +3343,36 @@
       wrap.appendChild(input);
       return { wrap: wrap, input: input };
     }
+
+    var attendeeNameF = makeTextField(
+      "ordersChangeAttendeeName",
+      "attendee_name",
+      tr("orders.changeAttendeeName", null, "New attendee name"),
+      { autocomplete: "name", maxLength: 160, placeholder: "Jordan Avery", required: true }
+    );
+    var attendeeEmailF = makeTextField(
+      "ordersChangeAttendeeEmail",
+      "attendee_email",
+      tr("orders.changeAttendeeEmail", null, "New attendee email"),
+      {
+        type: "email",
+        autocomplete: "email",
+        maxLength: 160,
+        placeholder: "jordan@example.com",
+        required: true
+      }
+    );
+    transferFieldset.appendChild(attendeeNameF.wrap);
+    transferFieldset.appendChild(attendeeEmailF.wrap);
+    form.appendChild(transferFieldset);
+
+    /* US shipping address fields (only for edit_address) */
+    var addrFieldset = el("fieldset", "orders-claim-fieldset orders-change-address-fields");
+    addrFieldset.id = "ordersChangeAddressFields";
+    addrFieldset.hidden = true;
+    addrFieldset.appendChild(
+      el("legend", "", tr("orders.changeAddressLegend", null, "Replacement US shipping address"))
+    );
 
     var nameF = makeTextField(
       "ordersChangeAddrName",
@@ -3376,7 +3450,59 @@
     );
     notesField.appendChild(notesLabel);
     notesField.appendChild(notesInput);
+    var workshopHelper = el(
+      "p",
+      "orders-change-workshop-helper",
+      tr(
+        "orders.changeWorkshopHelper",
+        null,
+        "Our team will update the workshop roster and email your confirmation reference."
+      )
+    );
+    workshopHelper.id = "ordersChangeWorkshopHelper";
+    workshopHelper.hidden = true;
+    notesField.appendChild(workshopHelper);
     form.appendChild(notesField);
+
+    /* Quiet inline 24h workshop reminder notice */
+    var workshopReminderNote = el("div", "orders-change-workshop-note");
+    workshopReminderNote.id = "ordersChangeWorkshopReminderNote";
+    workshopReminderNote.hidden = true;
+    var svgNs = "http://www.w3.org/2000/svg";
+    if (typeof document.createElementNS === "function") {
+      var clockSvg = document.createElementNS(svgNs, "svg");
+      clockSvg.setAttribute("class", "orders-change-workshop-note-icon");
+      clockSvg.setAttribute("viewBox", "0 0 24 24");
+      clockSvg.setAttribute("width", "18");
+      clockSvg.setAttribute("height", "18");
+      clockSvg.setAttribute("fill", "none");
+      clockSvg.setAttribute("stroke", "currentColor");
+      clockSvg.setAttribute("stroke-width", "1.8");
+      clockSvg.setAttribute("stroke-linecap", "round");
+      clockSvg.setAttribute("stroke-linejoin", "round");
+      clockSvg.setAttribute("aria-hidden", "true");
+      var circle = document.createElementNS(svgNs, "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "9");
+      var hands = document.createElementNS(svgNs, "polyline");
+      hands.setAttribute("points", "12 7 12 12 15.5 14");
+      clockSvg.appendChild(circle);
+      clockSvg.appendChild(hands);
+      workshopReminderNote.appendChild(clockSvg);
+    }
+    workshopReminderNote.appendChild(
+      el(
+        "p",
+        "",
+        tr(
+          "orders.changeWorkshopReminderNote",
+          null,
+          "A 24-hour reminder email with venue directions is scheduled automatically."
+        )
+      )
+    );
+    form.appendChild(workshopReminderNote);
 
     /* Inline error */
     var errorBox = el("div", "field-error", "");
@@ -3424,18 +3550,25 @@
       state: stateSelect,
       postal_code: zipF.input
     };
+    var transferInputs = {
+      attendee_name: attendeeNameF.input,
+      attendee_email: attendeeEmailF.input
+    };
 
-    [line1F.input, cityF.input, zipF.input].forEach(function (inp) {
-      inp.addEventListener("input", function () {
-        clearChangeFieldInvalid(inp);
-      });
-    });
+    [line1F.input, cityF.input, zipF.input, attendeeNameF.input, attendeeEmailF.input].forEach(
+      function (inp) {
+        inp.addEventListener("input", function () {
+          clearChangeFieldInvalid(inp);
+        });
+      }
+    );
     stateSelect.addEventListener("change", function () {
       clearChangeFieldInvalid(stateSelect);
     });
 
     function syncAddressVisibility() {
       addrFieldset.hidden = typeSelect.value !== "edit_address";
+      transferFieldset.hidden = typeSelect.value !== "transfer_seat";
       clearClaimError(errorBox);
       clearAllChangeAddressInvalid();
     }
@@ -3485,6 +3618,21 @@
           return;
         }
         payload.shipping_address = addr;
+      } else if (requestType === "transfer_seat") {
+        var transfer = {
+          attendee_name: String(attendeeNameF.input.value || "").trim(),
+          attendee_email: String(attendeeEmailF.input.value || "").trim()
+        };
+        var transferErr = validateTransferAttendeeDetailed(transfer);
+        if (transferErr) {
+          var invalidTransferInput = transferInputs[transferErr.field];
+          showClaimError(errorBox, transferErr.message, {
+            invalidTargets: invalidTransferInput
+          });
+          return;
+        }
+        payload.attendee_name = transfer.attendee_name;
+        payload.attendee_email = transfer.attendee_email;
       }
 
       submitBtn.disabled = true;
@@ -3572,21 +3720,28 @@
   function renderChangeSuccess(successBox, form, reference, requestType, emailed) {
     form.hidden = true;
     while (successBox.firstChild) successBox.removeChild(successBox.firstChild);
-    successBox.appendChild(
-      el(
-        "p",
-        "",
-        requestType === "cancel_order"
-          ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
-          : tr("orders.changeSavedAddress", null, "Your address update request is on file.")
-      )
-    );
+    var savedHeadline =
+      requestType === "cancel_order"
+        ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
+        : requestType === "transfer_seat"
+          ? tr("orders.changeSavedTransfer", null, "Your seat transfer request is on file.")
+          : tr("orders.changeSavedAddress", null, "Your address update request is on file.");
+    successBox.appendChild(el("p", "", savedHeadline));
     successBox.appendChild(el("p", "orders-claim-success-ref", String(reference)));
-    successBox.appendChild(
-      el(
-        "p",
-        "muted",
-        emailed
+    var savedDetail =
+      requestType === "transfer_seat"
+        ? emailed
+          ? tr(
+              "orders.changeSavedTransferEmailed",
+              null,
+              "Our team will update the workshop roster and we emailed this reference to the address on your order."
+            )
+          : tr(
+              "orders.changeSavedTransferNoEmail",
+              null,
+              "Our team will update the workshop roster. Keep this reference handy while we confirm your transfer."
+            )
+        : emailed
           ? tr(
               "orders.changeSavedEmailed",
               null,
@@ -3596,9 +3751,8 @@
               "orders.changeSavedNoEmail",
               null,
               "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
-            )
-      )
-    );
+            );
+    successBox.appendChild(el("p", "muted", savedDetail));
     var actions = el("div", "orders-claim-actions");
     var doneBtn = el("button", "btn btn-primary", tr("orders.claimDone", null, "Done"));
     doneBtn.type = "button";
@@ -3638,7 +3792,13 @@
 
     var form = document.getElementById("ordersChangeForm");
     var successBox = document.getElementById("ordersChangeSuccess");
+    var titleEl = document.getElementById("ordersChangeTitle");
+    var typeLabelEl = document.getElementById("ordersChangeTypeLabel");
     var typeSelect = document.getElementById("ordersChangeType");
+    var policyBox = document.getElementById("ordersChangePolicyNote");
+    var transferFieldset = document.getElementById("ordersChangeTransferFields");
+    var attendeeNameInput = document.getElementById("ordersChangeAttendeeName");
+    var attendeeEmailInput = document.getElementById("ordersChangeAttendeeEmail");
     var addrFieldset = document.getElementById("ordersChangeAddressFields");
     var nameInput = document.getElementById("ordersChangeAddrName");
     var line1Input = document.getElementById("ordersChangeAddrLine1");
@@ -3647,19 +3807,44 @@
     var stateSelect = document.getElementById("ordersChangeAddrState");
     var zipInput = document.getElementById("ordersChangeAddrZip");
     var notesInput = document.getElementById("ordersChangeNotes");
+    var workshopHelper = document.getElementById("ordersChangeWorkshopHelper");
+    var workshopReminderNote = document.getElementById("ordersChangeWorkshopReminderNote");
     var errorBox = document.getElementById("ordersChangeError");
 
     form.hidden = false;
     successBox.hidden = true;
+    var isWorkshop = order.delivery === "workshop";
+    var transferOpt = typeSelect.querySelector('option[value="transfer_seat"]');
     var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
     var noAddressChange =
-      order.delivery === "pickup" || order.delivery === "digital" || order.delivery === "workshop";
+      order.delivery === "pickup" || order.delivery === "digital" || isWorkshop;
+    if (transferOpt) {
+      transferOpt.hidden = !isWorkshop;
+      transferOpt.disabled = !isWorkshop;
+    }
     if (editAddrOpt) {
       editAddrOpt.hidden = noAddressChange;
       editAddrOpt.disabled = noAddressChange;
     }
-    typeSelect.value = "cancel_order";
+    if (titleEl) {
+      titleEl.textContent = isWorkshop
+        ? tr("orders.changeDialogTitleWorkshop", null, "Manage workshop seat")
+        : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
+    }
+    if (typeLabelEl) {
+      typeLabelEl.textContent = isWorkshop
+        ? tr("orders.changeTypeLabelWorkshop", null, "What would you like to do?")
+        : tr("orders.changeTypeLabel", null, "What do you need before your order ships?");
+    }
+    if (policyBox) policyBox.hidden = isWorkshop;
+    if (workshopHelper) workshopHelper.hidden = !isWorkshop;
+    if (workshopReminderNote) workshopReminderNote.hidden = !isWorkshop;
+
+    typeSelect.value = isWorkshop ? "transfer_seat" : "cancel_order";
+    if (transferFieldset) transferFieldset.hidden = !isWorkshop;
     addrFieldset.hidden = true;
+    if (attendeeNameInput) attendeeNameInput.value = "";
+    if (attendeeEmailInput) attendeeEmailInput.value = "";
     nameInput.value = "";
     line1Input.value = "";
     line2Input.value = "";
@@ -3667,6 +3852,13 @@
     stateSelect.value = "";
     zipInput.value = "";
     notesInput.value = "";
+    notesInput.placeholder = isWorkshop
+      ? ""
+      : tr(
+          "orders.changeNotesPlaceholder",
+          null,
+          "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+        );
     clearClaimError(errorBox);
     clearAllChangeAddressInvalid();
 

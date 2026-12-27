@@ -1989,6 +1989,15 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.changeBtnWorkshopAria",
+      "text": "Manage seat or cancel for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeBtnWorkshopAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.changeClose",
       "text": "Close pre-fulfillment request dialog",
       "source": "assets/js/orders.js",

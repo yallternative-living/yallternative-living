@@ -9,7 +9,7 @@
 
 import { findOrderForEmailHash, text } from "./orders.js";
 
-export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
+export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
 
 function isNoSuchTable(err) {

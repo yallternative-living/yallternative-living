@@ -2314,6 +2314,14 @@ singletons:
               hint: "One email the day before each market to people who signed up on the Events page."
             }
           - {
+              name: enableWorkshopReminders,
+              label: "Emails to customers · Remind attendees before a workshop",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "One transactional reminder email the day before each workshop with venue directions, calendar link, and seat-management link."
+            }
+          - {
               name: enableLowStockAlerts,
               label: "Emails to me · Email me when stock runs low",
               widget: boolean,

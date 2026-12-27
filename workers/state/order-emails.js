@@ -35,12 +35,28 @@ export const DEFAULT_SWEEP_DAYS = 90;
  * collide with the first on the same Stripe id.
  */
 export const SHIP_NOTICE = "ship-notice";
+export const WORKSHOP_REMINDER = "workshop-reminder";
+
+/**
+ * Builds the deterministic idempotency id for a `(session_id, workshop_id)`
+ * workshop reminder pair.
+ */
+export function workshopReminderSendId(sessionId, workshopId) {
+  const sid = String(sessionId || "").trim();
+  const wid = String(workshopId || "")
+    .trim()
+    .slice(0, 160);
+  if (!sid || !wid) {
+    throw new TypeError("order-emails: sessionId and workshopId are required.");
+  }
+  return `${sid}:${wid}`;
+}
 
 function recordKey(kind, id) {
   if (typeof kind !== "string" || !/^[a-z0-9-]{3,40}$/.test(kind)) {
     throw new TypeError("order-emails: kind must be a short lowercase slug.");
   }
-  if (typeof id !== "string" || !/^[A-Za-z0-9_]{3,255}$/.test(id)) {
+  if (typeof id !== "string" || !/^[A-Za-z0-9_:-]{3,255}$/.test(id)) {
     throw new TypeError("order-emails: id must be a Stripe-style id string.");
   }
   return `${kind}:${id}`;

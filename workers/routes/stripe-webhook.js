@@ -914,7 +914,7 @@ function matchPickupEvent(events, pickupMarket) {
   return list.find((ev) => ev && pickupLabelFor(ev) === pickupMarket) || null;
 }
 
-function pickupEventLocation(evt) {
+export function pickupEventLocation(evt) {
   if (!evt) return "";
   const venue = oneLine(evt.venue);
   const address = oneLine(evt.address);
@@ -928,7 +928,7 @@ function pickupEventLocation(evt) {
   return zip && !where.includes(zip) ? `${where} ${zip}` : where;
 }
 
-function pickupGoogleMapsUrl(evt) {
+export function pickupGoogleMapsUrl(evt) {
   const dest = pickupEventLocation(evt) || oneLine(evt && evt.name);
   if (!dest) return "";
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
@@ -1004,7 +1004,7 @@ function matchWorkshopEvents(events, workshopIds) {
   return matched;
 }
 
-function workshopGoogleCalendarUrl(evt) {
+export function workshopGoogleCalendarUrl(evt) {
   if (!evt) return "";
   const startRaw = String(evt.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";

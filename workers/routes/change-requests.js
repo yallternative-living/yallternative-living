@@ -23,6 +23,7 @@
 
 import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
+import { normalizeEmail } from "../state/retention.js";
 import {
   CHANGE_REQUEST_TYPES,
   findActiveChangeRequest,
@@ -106,7 +107,8 @@ export const US_STATE_CODES = new Set([
 
 const REQUEST_TYPE_LABELS = {
   cancel_order: "Cancel order",
-  edit_address: "Update shipping address"
+  edit_address: "Update shipping address",
+  transfer_seat: "Transfer workshop seat"
 };
 
 const BAD_SESSION_MESSAGE =
@@ -169,6 +171,44 @@ export function validateUsShippingAddress(raw) {
   return { name, line1, line2, city, state, postalCode };
 }
 
+/**
+ * Validates new attendee details for workshop `transfer_seat` requests.
+ * Throws ClientError (400) if required fields are missing or invalid.
+ *
+ * @param {object} raw
+ * @returns {{name: string, email: string}}
+ */
+export function validateTransferAttendee(raw) {
+  const fields = raw && typeof raw === "object" ? raw : {};
+  const nested =
+    (fields.attendee && typeof fields.attendee === "object" && fields.attendee) ||
+    (fields.transferee && typeof fields.transferee === "object" && fields.transferee) ||
+    {};
+  const name = cleanText(
+    fields.attendee_name || fields.attendeeName || nested.name,
+    MAX_FIELD_LENGTH
+  );
+  const rawEmail = cleanText(
+    fields.attendee_email || fields.attendeeEmail || nested.email,
+    MAX_FIELD_LENGTH
+  );
+
+  if (!name) {
+    throw new ClientError("New attendee name is required to transfer a workshop seat.", 400);
+  }
+  if (!rawEmail) {
+    throw new ClientError("New attendee email is required to transfer a workshop seat.", 400);
+  }
+  let email;
+  try {
+    email = normalizeEmail(rawEmail);
+  } catch {
+    throw new ClientError("Please enter a valid email address for the new attendee.", 400);
+  }
+
+  return { name, email };
+}
+
 /* ------------------------------------------------------------------- emails */
 
 function ownerChangeRequestEmailBody({
@@ -176,12 +216,14 @@ function ownerChangeRequestEmailBody({
   order,
   requestType,
   address,
+  attendee,
   notes,
   buyerEmail,
   createdAt
 }) {
   const orderRef = shortOrderRef(order.sessionId);
   const typeLabel = REQUEST_TYPE_LABELS[requestType] || requestType;
+  const isTransfer = requestType === "transfer_seat";
   const submitted = new Date(createdAt).toISOString().replace("T", " ").slice(0, 19) + " UTC";
   const orderTotal = money(order.amountTotalCents, order.currency);
 
@@ -212,6 +254,20 @@ function ownerChangeRequestEmailBody({
         `</div>`
       : "";
 
+  const attendeeTextLines = [];
+  if (isTransfer && attendee) {
+    attendeeTextLines.push(`Name: ${attendee.name}`);
+    attendeeTextLines.push(`Email: ${attendee.email}`);
+  }
+
+  const attendeeHtml =
+    attendeeTextLines.length > 0
+      ? `<div style="margin:14px 0;padding:12px 14px;border:1px solid #d4b895;border-radius:6px;background:#faf5ef;">` +
+        `<p style="margin:0 0 6px;font-weight:700;color:#2b1e16;">Requested new workshop attendee (email-only, not stored in D1):</p>` +
+        `<p style="margin:0;white-space:pre-line;color:#2b1e16;">${escapeHtml(attendeeTextLines.join("\n"))}</p>` +
+        `</div>`
+      : "";
+
   const notesHtml = notes
     ? `<p style="margin:14px 0 0;"><strong>Buyer notes:</strong><br>${escapeHtml(notes).replace(/\n/g, "<br>")}</p>`
     : "";
@@ -219,12 +275,16 @@ function ownerChangeRequestEmailBody({
   const actionReminder =
     requestType === "cancel_order"
       ? "Action needed: Do NOT print a shipping label. Review this order in Stripe and the fulfillment queue to issue any refund (and restore any partial gift-card balance if applicable), then reply to the buyer."
-      : "Action needed: Hold packing until you update the shipping label to the corrected address above, then reply to the buyer to confirm.";
+      : isTransfer
+        ? "Action needed: Update the workshop attendee roster to the new attendee listed above, then reply to the buyer to confirm the seat transfer."
+        : "Action needed: Hold packing until you update the shipping label to the corrected address above, then reply to the buyer to confirm.";
+
+  const leadBanner = isTransfer
+    ? `<strong>WORKSHOP SEAT TRANSFER:</strong> A buyer submitted a <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>.`
+    : `<strong>HOLD SHIPMENT:</strong> A buyer submitted a pre-fulfillment <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>. This order is now flagged on hold in the fulfillment queue.`;
 
   const bodyHtml =
-    emailP(
-      `<strong>HOLD SHIPMENT:</strong> A buyer submitted a pre-fulfillment <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>. This order is now flagged on hold in the fulfillment queue.`
-    ) +
+    emailP(leadBanner) +
     `<table role="presentation" cellpadding="6" cellspacing="0" style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">` +
     `<tr><td style="font-weight:700;width:160px;">Reference</td><td>${escapeHtml(reference)}</td></tr>` +
     `<tr><td style="font-weight:700;">Request type</td><td>${escapeHtml(typeLabel)}</td></tr>` +
@@ -234,18 +294,20 @@ function ownerChangeRequestEmailBody({
     `<tr><td style="font-weight:700;">Submitted</td><td>${escapeHtml(submitted)}</td></tr>` +
     `</table>` +
     addressHtml +
+    attendeeHtml +
     `<div style="margin:12px 0;"><strong>Order items:</strong>${itemsHtml}</div>` +
     notesHtml +
     emailP(actionReminder);
 
+  const urgentTag = isTransfer ? "WORKSHOP TRANSFER" : "HOLD SHIPMENT";
   const html = renderEmailShell({
-    preheader: `HOLD SHIPMENT — ${typeLabel} for Order #${orderRef} (${reference})`,
+    preheader: `${urgentTag} — ${typeLabel} for Order #${orderRef} (${reference})`,
     heading: `[URGENT] ${typeLabel} — Order #${orderRef}`,
     bodyHtml
   });
 
   const textParts = [
-    `HOLD SHIPMENT — PRE-FULFILLMENT ${typeLabel.toUpperCase()} REQUEST`,
+    `${urgentTag} — ${typeLabel.toUpperCase()} REQUEST`,
     `Reference: ${reference}`,
     `Request type: ${typeLabel}`,
     `Order: #${orderRef} (${order.sessionId})`,
@@ -261,6 +323,13 @@ function ownerChangeRequestEmailBody({
       ""
     );
   }
+  if (attendeeTextLines.length > 0) {
+    textParts.push(
+      "Requested new workshop attendee (email-only, not stored in D1):",
+      ...attendeeTextLines,
+      ""
+    );
+  }
   if (itemsLines.length > 0) {
     textParts.push("Order items:", ...itemsLines, "");
   }
@@ -270,18 +339,29 @@ function ownerChangeRequestEmailBody({
   textParts.push(actionReminder, "");
 
   return {
-    subject: `[URGENT — HOLD SHIPMENT] ${typeLabel} — Order #${orderRef} (${reference})`,
+    subject: `[URGENT — ${urgentTag}] ${typeLabel} — Order #${orderRef} (${reference})`,
     html,
     text: textParts.join("\n")
   };
 }
 
-function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType, shippingAddress) {
+function buyerChangeRequestConfirmationEmail(
+  reference,
+  orderRef,
+  requestType,
+  shippingAddress,
+  attendee
+) {
   const isCancel = requestType === "cancel_order";
-  const noun = isCancel ? "cancellation request" : "shipping address update request";
+  const isTransfer = requestType === "transfer_seat";
+  const noun = isCancel
+    ? "cancellation request"
+    : isTransfer
+      ? "seat transfer request"
+      : "shipping address update request";
   const orderLine = orderRef ? ` for Order #${orderRef}` : "";
   const formattedAddress =
-    !isCancel && shippingAddress
+    !isCancel && !isTransfer && shippingAddress
       ? [
           shippingAddress.name,
           shippingAddress.line1,
@@ -289,36 +369,48 @@ function buyerChangeRequestConfirmationEmail(reference, orderRef, requestType, s
           `${shippingAddress.city}, ${shippingAddress.state} ${shippingAddress.postalCode}`
         ].filter(Boolean)
       : [];
+  const formattedAttendee =
+    isTransfer && attendee ? [`New attendee: ${attendee.name}`, `Email: ${attendee.email}`] : [];
   const nextSteps = isCancel
     ? "We have placed a hold flag on your order so it does not ship while we review your cancellation. A real person will follow up once your cancellation and any refund are processed."
-    : "We have placed a hold flag on your order and sent your updated shipping address to our packing desk. A real person will update your label before it ships and reply to confirm.";
-  const securityNote =
-    "If you did not request this address update, reply to this email right away so we keep your original shipping label.";
+    : isTransfer
+      ? "Our team will update the workshop attendee roster and reply to confirm your seat transfer."
+      : "We have placed a hold flag on your order and sent your updated shipping address to our packing desk. A real person will update your label before it ships and reply to confirm.";
+  const securityNote = isTransfer
+    ? "If you did not request this seat transfer, reply to this email right away so we keep your original reservation."
+    : "If you did not request this address update, reply to this email right away so we keep your original shipping label.";
 
-  const addressHtml = formattedAddress.length
-    ? renderQuoteWell(formattedAddress.join("\n")) +
+  const detailLines = formattedAttendee.length ? formattedAttendee : formattedAddress;
+  const detailHtml = detailLines.length
+    ? renderQuoteWell(detailLines.join("\n")) +
       emailP(`<strong>Not you?</strong> ${escapeHtml(securityNote)}`)
     : "";
   const bodyHtml =
     emailP(`We received your ${escapeHtml(noun)}${escapeHtml(orderLine)}.`) +
-    addressHtml +
+    detailHtml +
     emailP(
       `Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it handy — you can reply to this email or write to ${escapeHtml(CANONICAL_ORDERS_EMAIL)} with that reference if you need to add anything.`
     ) +
     emailP(nextSteps);
 
+  const heading = isCancel
+    ? "We got your cancellation request"
+    : isTransfer
+      ? "We got your seat transfer request"
+      : "We got your address update request";
+
   const html = renderEmailShell({
     preheader: `Request received: ${reference}`,
-    heading: isCancel ? "We got your cancellation request" : "We got your address update request",
+    heading,
     bodyHtml
   });
 
-  const addressText = formattedAddress.length
-    ? `Requested shipping address:\n${formattedAddress.join("\n")}\n\n${securityNote}\n\n`
+  const detailText = detailLines.length
+    ? `${isTransfer ? "Requested seat transfer" : "Requested shipping address"}:\n${detailLines.join("\n")}\n\n${securityNote}\n\n`
     : "";
   const text =
     `We received your ${noun}${orderLine}.\n\n` +
-    addressText +
+    detailText +
     `Your reference number is ${reference}. Keep it handy — you can reply to this email ` +
     `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
     `${nextSteps}\n\n` +
@@ -363,17 +455,20 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
       const requestType = cleanText(fields.request_type || fields.requestType, 32).toLowerCase();
       if (!CHANGE_REQUEST_TYPES.includes(requestType)) {
         throw new ClientError(
-          "Please choose a valid request type (cancel_order or edit_address).",
+          "Please choose a valid request type (cancel_order, edit_address, or transfer_seat).",
           400
         );
       }
 
       const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
       let shippingAddress = null;
+      let attendee = null;
       if (requestType === "edit_address") {
         const rawAddress =
           fields.shipping_address || fields.shippingAddress || fields.address || fields;
         shippingAddress = validateUsShippingAddress(rawAddress);
+      } else if (requestType === "transfer_seat") {
+        attendee = validateTransferAttendee(fields);
       }
 
       return {
@@ -381,11 +476,22 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
         actionType: requestType,
         requestType,
         notes,
-        shippingAddress
+        shippingAddress,
+        attendee
       };
     },
     findOrder: findOrderForChangeRequest,
     async prepareRecord(db, { order, validated }) {
+      if (validated.requestType === "transfer_seat" && order.delivery !== "workshop") {
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error: "Seat transfers are only available for workshop orders."
+            }
+          }
+        };
+      }
       if (
         validated.requestType === "edit_address" &&
         (order.delivery === "pickup" ||
@@ -471,6 +577,7 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
         order,
         requestType: validated.requestType,
         address: validated.shippingAddress,
+        attendee: validated.attendee,
         notes: validated.notes,
         buyerEmail,
         createdAt
@@ -481,7 +588,8 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
         reference,
         orderRef,
         validated.requestType,
-        validated.shippingAddress
+        validated.shippingAddress,
+        validated.attendee
       );
     }
   });

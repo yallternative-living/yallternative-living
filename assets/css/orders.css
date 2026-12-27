@@ -127,6 +127,7 @@
 .orders-claim-field select,
 .orders-claim-field textarea,
 .orders-claim-field input[type="text"],
+.orders-claim-field input[type="email"],
 .orders-claim-field input[type="file"] {
   width: 100%;
   padding: 10px 12px;
@@ -140,6 +141,7 @@
 
 .orders-claim-field [aria-invalid="true"],
 .orders-claim-field input[type="text"][aria-invalid="true"],
+.orders-claim-field input[type="email"][aria-invalid="true"],
 .orders-claim-field select[aria-invalid="true"],
 .orders-claim-field textarea[aria-invalid="true"] {
   border-color: var(--error);
@@ -156,6 +158,44 @@
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   background: var(--ink);
+}
+
+.orders-change-transfer-fields legend {
+  padding: 0 6px;
+  color: var(--whiskey);
+}
+
+.orders-change-transfer-fields .orders-claim-field:last-child {
+  margin-bottom: 0;
+}
+
+.orders-change-workshop-helper {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note[hidden] {
+  display: none;
+}
+
+.orders-change-workshop-note p {
+  margin: 0;
+}
+
+.orders-change-workshop-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--whiskey);
 }
 
 .orders-change-address-grid {
