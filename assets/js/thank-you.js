@@ -30,6 +30,8 @@
       : {});
   var money = utils.money;
   var pickupLabelFor = utils.pickupLabelFor;
+  var safeLinkUrl = utils.safeLinkUrl;
+  var tr = utils.tr;
 
   /* Both of those are once-per-order actions, but nothing stopped this page
      from running them again on every load of the same URL. Refreshing the
@@ -47,17 +49,6 @@
   var PICKUP_SNAPSHOT_PREFIX = "yl-thankyou-pickup:";
   var WORKSHOP_SNAPSHOT_PREFIX = "yl-thankyou-workshops:";
   var SVG_NS = "http://www.w3.org/2000/svg";
-
-  function safeLinkUrl(value) {
-    if (typeof utils.safeLinkUrl === "function") return utils.safeLinkUrl(value);
-    if (typeof value !== "string" || !value) return "";
-    try {
-      var u = new URL(value, window.location.href);
-      return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
-    } catch {
-      return "";
-    }
-  }
 
   function safeIcsUri(value) {
     return typeof value === "string" && /^data:text\/calendar;/i.test(value) ? value : "";
@@ -424,17 +415,6 @@
         .catch(function () {
           hideReferralCard();
         });
-    }
-
-    function tr(key, vars, fallback) {
-      var t = typeof window !== "undefined" ? window.YL_T : null;
-      if (typeof t !== "function") return fallback;
-      try {
-        var out = t(key, vars || {});
-        return typeof out === "string" && out && out !== key ? out : fallback;
-      } catch {
-        return fallback;
-      }
     }
 
     var confirmedState = null;

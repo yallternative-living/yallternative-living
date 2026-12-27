@@ -504,15 +504,11 @@
 }
 
 .orders-loyalty-balance {
-  font-family: var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--paper);
-}
-
-.orders-loyalty-balance-num {
-  color: var(--whiskey);
 }
 
 .orders-loyalty-sub {
@@ -538,7 +534,7 @@
 }
 
 .orders-loyalty-status.is-error {
-  color: var(--crimson, #e06c75);
+  color: var(--crimson);
 }
 
 .orders-loyalty-section-title {
@@ -1028,7 +1024,7 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
   background: var(--ink-2);
   color: var(--paper);
@@ -1065,7 +1061,7 @@
   min-height: 36px;
   min-width: 56px;
   padding: 4px 12px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper);
@@ -1340,13 +1336,13 @@
 }
 
 .orders-gift-status.is-sent {
-  border-color: var(--sage, #6e8f6b);
+  border-color: var(--sage);
   color: var(--paper);
 }
 
 .orders-gift-status.is-failed {
-  border-color: var(--error, var(--rose-text));
-  color: var(--error, var(--rose-text));
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .orders-gift-status.is-cancelled,
@@ -1440,7 +1436,7 @@
 
 .orders-gift-edit-input[aria-invalid="true"],
 .orders-gift-edit-textarea[aria-invalid="true"] {
-  border-color: var(--error, var(--rose-text));
+  border-color: var(--error);
 }
 
 .orders-gift-edit-input {
@@ -1462,7 +1458,7 @@
 .orders-gift-edit-error {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--error, var(--rose-text));
+  color: var(--error);
 }
 
 .orders-gift-confirm-text {
@@ -1494,7 +1490,7 @@
 }
 
 .orders-gift-feedback.is-error {
-  color: var(--error, var(--rose-text));
+  color: var(--error);
 }
 
 /* ---- orders.html: gift receipt badge, two-column recipient view & claim panel ---- */
@@ -1747,11 +1743,11 @@
 }
 
 .orders-email-prefs-status.is-saved {
-  color: var(--sage, var(--whiskey));
+  color: var(--sage);
 }
 
 .orders-email-prefs-status.is-error {
-  color: var(--crimson, #ff8a80);
+  color: var(--crimson);
 }
 
 .orders-email-prefs-notice {
@@ -1781,6 +1777,91 @@
   color: var(--whiskey);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .orders-claim-badge,
+  .orders-claim-dialog,
+  .orders-claim-close,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-loyalty-code,
+  .order-lookup-card,
+  .orders-gift-badge,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border-width: 1.5px;
+  }
+
+  .orders-claim-close,
+  .orders-claim-field input,
+  .orders-claim-field select,
+  .orders-claim-field textarea,
+  .orders-claim-item-qty,
+  .orders-claim-photo-remove {
+    border-color: var(--control-border);
+    border-width: 1.5px;
+  }
+
+  .orders-claim-dialog :focus-visible,
+  .order-lookup-card :focus-visible,
+  .orders-loyalty :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* =====================================================================
+   ACCESSIBILITY: WINDOWS HIGH CONTRAST / FORCED COLORS
+   ===================================================================== */
+
+@media (forced-colors: active) {
+  .orders-claim-dialog,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-loyalty,
+  .orders-loyalty-reward-row,
+  .orders-confirm,
+  .orders-email-prefs-notice {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .orders-claim-badge,
+  .orders-gift-badge,
+  .orders-loyalty-code {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .orders-claim-close,
+  .orders-claim-photo-remove,
+  .orders-loyalty-apply-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .timeline-step.step-done {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .orders-claim-dialog :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
 }
 
 

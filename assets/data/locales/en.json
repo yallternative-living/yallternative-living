@@ -1915,6 +1915,7 @@
     "tpl.reviewDistLabel": "Rating breakdown out of {total} reviews: {parts}",
     "tpl.reviewDistLabelOne": "Rating breakdown out of {total} review: {parts}",
     "tpl.reviewDistStar": "{count} {star}-star",
+    "tpl.reviewDistStarOne": "{count} {star}-star",
     "tpl.reviewPhotoAlt": "Customer photo by {who}",
     "tpl.reviewPhotoAltMulti": "Customer photo by {who} ({index} of {total})",
     "tpl.reviewPhotoAltProd": "Customer photo by {who} of {product}",

@@ -15,6 +15,11 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CHROME_PATH =
@@ -498,6 +503,181 @@ async function run() {
           appliedFromDrawer.amountOffCents === 500
         ),
         JSON.stringify(appliedFromDrawer)
+      );
+      await page.close();
+    }
+
+    // 5. Mobile viewport (390x844) referral cards on thank-you.html, orders.html, and shop.html?ref=
+    console.log("5. Mobile viewport (390x844) referral UI & touch controls");
+    {
+      const page = await browser.newPage();
+      await applyPuppeteerMobileViewport(page, "iphone");
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u === `${BASE}/sw.js`) return req.abort("blockedbyclient").catch(() => {});
+        if (u.endsWith("/api/order-summary")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              found: true,
+              sessionId: "cs_test_refmob12345",
+              status: "complete",
+              paymentStatus: "paid",
+              amountTotalCents: 4200,
+              amountSubtotalCents: 4200,
+              amountDiscountCents: 0,
+              giftCardAppliedCents: 0,
+              createdAt: 1761329640,
+              currency: "usd",
+              fulfillment: "ship"
+            })
+          });
+        }
+        if (u.endsWith("/api/referral")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              configured: true,
+              code: "YALL-7K4M",
+              shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+              discountCents: 500,
+              minimumCents: 2000
+            })
+          });
+        }
+        if (u.startsWith(`${BASE}/api/`)) {
+          return req.respond({ status: 200, contentType: "application/json", body: "{}" });
+        }
+        return u.startsWith(BASE) || u.startsWith("data:")
+          ? req.continue()
+          : req.abort("blockedbyclient");
+      });
+
+      await page.goto(`${BASE}/thank-you.html?session_id=cs_test_refmob12345`, {
+        waitUntil: "networkidle2"
+      });
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById("thankYouReferralCard");
+          return el && !el.hidden;
+        },
+        { timeout: 5000 }
+      );
+      const tyOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] thank-you.html referral card has zero horizontal overflow",
+        !tyOverflow.hasOverflow,
+        JSON.stringify(tyOverflow)
+      );
+      const tyTouch = await inspectTouchControls(
+        page,
+        ["#thankYouReferralLink", "#copyReferralLinkBtn"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] referral input and Copy Link button fit viewport with usable touch targets",
+        tyTouch.ok,
+        JSON.stringify(tyTouch.results)
+      );
+      await page.click("#copyReferralLinkBtn");
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector("#copyReferralLinkBtn .copy-text");
+          return el && el.textContent.trim() === "Copied!";
+        },
+        { timeout: 3000 }
+      );
+      check("[mobile 390x844] Copy Link button updates to Copied!", true);
+      await page.close();
+    }
+
+    {
+      const page = await browser.newPage();
+      await applyPuppeteerMobileViewport(page, "iphone");
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u === `${BASE}/sw.js`) return req.abort("blockedbyclient").catch(() => {});
+        if (u.includes("/api/orders?token=")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              orders: [
+                {
+                  sessionId: "cs_test_ord_mob",
+                  placedAt: 1761329640,
+                  amountTotalCents: 3800,
+                  currency: "usd",
+                  status: "paid",
+                  items: [
+                    {
+                      name: "Hush Y'all Sleep Salve",
+                      quantity: 1,
+                      unitCents: 2800,
+                      productId: "sleep-salve",
+                      kind: "product",
+                      reorderable: true
+                    }
+                  ]
+                }
+              ],
+              loyalty: { balance: 38, threshold: 100, rewardCents: 500, pointsToReward: 62 },
+              referral: {
+                code: "YALL-7K4M",
+                shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                completedReferrals: 2,
+                earnedRewards: 2,
+                discountCents: 500,
+                minimumCents: 2000,
+                activeRewards: [
+                  {
+                    code: "REF-9M2X",
+                    promoId: "promo_ref_1",
+                    amountCents: 500,
+                    expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
+                    createdAt: Date.now() - 86400 * 1000
+                  }
+                ]
+              },
+              claims: [],
+              changeRequests: [],
+              giftCardDeliveries: []
+            })
+          });
+        }
+        if (u.startsWith(`${BASE}/api/`)) {
+          return req.respond({ status: 200, contentType: "application/json", body: "{}" });
+        }
+        return u.startsWith(BASE) || u.startsWith("data:")
+          ? req.continue()
+          : req.abort("blockedbyclient");
+      });
+
+      await page.goto(`${BASE}/orders.html?token=testtokenmob`, { waitUntil: "networkidle2" });
+      await page.waitForSelector(".orders-referral", { timeout: 5000 });
+      const ordOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] orders.html Refer a Friend card has zero horizontal overflow",
+        !ordOverflow.hasOverflow,
+        JSON.stringify(ordOverflow)
+      );
+      const ordTouch = await inspectTouchControls(
+        page,
+        [
+          ".orders-referral-input",
+          ".orders-referral-reward-copy-btn",
+          ".orders-referral-reward-apply-btn"
+        ],
+        { minHeight: 34, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] orders.html referral controls fit viewport with usable touch targets",
+        ordTouch.ok,
+        JSON.stringify(ordTouch.results)
       );
       await page.close();
     }

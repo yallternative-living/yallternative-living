@@ -36,16 +36,7 @@
 
   var ENDPOINT = form.getAttribute("action") || "/api/safety-report";
 
-  function tr(key, fallbackEn) {
-    var t = typeof window !== "undefined" ? window.YL_T : null;
-    if (typeof t !== "function") return fallbackEn;
-    try {
-      var out = t(key, {});
-      return typeof out === "string" && out && out !== key ? out : fallbackEn;
-    } catch (e) {
-      return fallbackEn;
-    }
-  }
+  var tr = window.YL_UTILS.tr;
 
   /* ------------------------------------------------------------ product list
      Built from the same window.YL_PRODUCTS every other page reads, so a

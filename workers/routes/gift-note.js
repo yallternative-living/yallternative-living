@@ -26,6 +26,7 @@
 import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
 import { escapeHtml } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
+import { isOrderId, isPaymentIntentId } from "../state/stripe-orders.js";
 import { giftReceiptLink } from "./gift-receipt.js";
 import {
   MIN_SECRET_LENGTH,
@@ -35,15 +36,8 @@ import {
   timingSafeEqualStrings
 } from "../state/crypto.js";
 
-const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,}$/;
-const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 const DEFAULT_LINK_TTL_SECONDS = 180 * 24 * 60 * 60;
 const GIFT_NOTE_SECRET_ERROR = `gift-note: MAGIC_LINK_SECRET must be a string of at least ${MIN_SECRET_LENGTH} characters.`;
-
-function isOrderId(value) {
-  const id = String(value || "");
-  return SESSION_ID_RE.test(id) || PAYMENT_INTENT_ID_RE.test(id);
-}
 
 /**
  * Mint the print link for a session or Express Checkout PaymentIntent. Used by
@@ -273,7 +267,7 @@ export async function handleGiftNote(request, env) {
   const key = env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("gift-note: STRIPE_SECRET_KEY is not configured.");
   const doFetch = env.fetchImpl || fetch;
-  const isPaymentIntent = PAYMENT_INTENT_ID_RE.test(sessionId);
+  const isPaymentIntent = isPaymentIntentId(sessionId);
   const stripeUrl = isPaymentIntent
     ? `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`
     : `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`;

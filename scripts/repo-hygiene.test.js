@@ -339,7 +339,9 @@ console.log("\n2. netlify.toml [build] ignore command behavior");
       ".prettierrc.json",
       ".stylelintrc.json",
       "README.md",
-      "docs/GUIDE.md"
+      "docs/GUIDE.md",
+      "scripts/fixtures/catalog/products.json",
+      "scripts/fixtures/catalog/README.md"
     ];
 
     let prevSha = baseSha;

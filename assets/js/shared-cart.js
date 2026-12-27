@@ -85,18 +85,19 @@
         /* Gift set: "~pid=Label|pid=Label"; reject unknown/sold-out/missing choices. */
         var sharedBundle = isArr(product.productIds) && !product.variants ? product : null;
         if (sharedBundle) {
+          var emptyBundle = !sharedBundle.productIds.length;
           if (
             isUnavailableProduct(sharedBundle) ||
-            (isArr(sharedBundle.productIds) &&
-              sharedBundle.productIds.some(
-                (pid) => !pMap.get(pid) || isUnavailableProduct(pMap.get(pid))
-              ))
+            emptyBundle ||
+            sharedBundle.productIds.some(
+              (pid) => !pMap.get(pid) || isUnavailableProduct(pMap.get(pid))
+            )
           ) {
             return addLost(
               sharedBundle.id,
               sharedBundle.name,
               "",
-              sharedBundle.comingSoon ? "unavailable" : "sold_out"
+              sharedBundle.comingSoon || emptyBundle ? "unavailable" : "sold_out"
             );
           }
           var members = bundleVariantMembersFor(sharedBundle, catalog);

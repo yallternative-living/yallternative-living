@@ -632,6 +632,97 @@ async function run() {
         sharedStockInst.componentWillUnmount();
       }
 
+      // Preview parity checks: unscented 0/5 meter, gallery per-photo alt cycling,
+      // journal hero alt, formatted dates, and featured product CTA buttons
+      const findNodes = (node, pred, acc = []) => {
+        if (!node || typeof node !== "object") return acc;
+        if (Array.isArray(node)) {
+          node.forEach((n) => findNodes(n, pred, acc));
+          return acc;
+        }
+        if (pred(node)) acc.push(node);
+        getChildren(node).forEach((child) => findNodes(child, pred, acc));
+        return acc;
+      };
+
+      const unscentedInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Unscented Miracle Balm",
+            image: "assets/img/shea-butter.jpg",
+            imageAlt: "Main balm jar",
+            images: [
+              { photo: "assets/img/logo.png", alt: "Close-up balm texture" },
+              { photo: "assets/img/og-image.jpg", alt: "" }
+            ],
+            scentProfile: { intensityScore: 0 }
+          }
+        }
+      });
+      const uTree0 = unscentedInst.render();
+      const uImg0 = findNodes(uTree0, (n) => n.type === "img")[0];
+      const uDots = findNodes(uTree0, (n) =>
+        ((n.props && n.props.className) || "").split(/\s+/).includes("cms-intensity-dot")
+      );
+      const uFilledDots = uDots.filter((n) =>
+        ((n.props && n.props.className) || "").split(/\s+/).includes("is-filled")
+      );
+      const uText = extractTreeText(uTree0);
+
+      unscentedInst.state = Object.assign({}, unscentedInst.state, { activeImageIndex: 1 });
+      const uImg1 = findNodes(unscentedInst.render(), (n) => n.type === "img")[0];
+      unscentedInst.state = Object.assign({}, unscentedInst.state, { activeImageIndex: 2 });
+      const uImg2 = findNodes(unscentedInst.render(), (n) => n.type === "img")[0];
+
+      const JournalComp = previews.journal;
+      previews.setCatalogData({
+        products: [
+          {
+            id: "yallternative-gift-card",
+            name: "Gift Card",
+            category: "gift-cards",
+            price: 25
+          },
+          { id: "soon-item", name: "Soon Salve", category: "salves", price: 18, comingSoon: true },
+          { id: "sold-item", name: "Sold Salve", category: "salves", price: 18, stock: 0 },
+          { id: "live-item", name: "Live Salve", category: "salves", price: 18, stock: 5 }
+        ]
+      });
+      const renderJournalCta = (featuredProductId, extraData = {}) => {
+        const jInst = new JournalComp({
+          entry: {
+            data: Object.assign(
+              {
+                title: "Parity Journal Post",
+                date: "2026-12-01",
+                image: "assets/img/shea-butter.jpg",
+                featuredProductId,
+                content: "Body copy."
+              },
+              extraData
+            )
+          }
+        });
+        const jTree = jInst.render();
+        const hero = findNodes(jTree, (n) =>
+          ((n.props && n.props.className) || "").split(/\s+/).includes("cms-journal-hero")
+        )[0];
+        const cta = findNodes(jTree, (n) =>
+          ((n.props && n.props.className) || "").split(/\s+/).includes("cms-preview-inert-btn")
+        )[0];
+        return {
+          heroAlt: hero && hero.props ? hero.props.alt : null,
+          ctaText: cta ? extractTreeText(cta) : null,
+          fullText: extractTreeText(jTree)
+        };
+      };
+      const jLive = renderJournalCta("live-item");
+      const jGift = renderJournalCta("yallternative-gift-card", {
+        imageAlt: "Custom journal cover"
+      });
+      const jSoon = renderJournalCta("soon-item");
+      const jSold = renderJournalCta("sold-item");
+
       return {
         results,
         storeConfigBundleText,
@@ -640,6 +731,28 @@ async function run() {
           lowStockHasOnly3: lowStockVariantText.includes("Only 3 left"),
           backToWellStockedHasBadge: backToWellStockedText.includes("Only "),
           sharedStockHasOnly4: sharedStockText.includes("Only 4 left")
+        },
+        parityCheck: {
+          unscentedLabelOk: uText.includes("Intensity: Unscented (0/5)"),
+          unscentedNoteOk: uText.includes(
+            "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin."
+          ),
+          unscentedDotCount: uDots.length,
+          unscentedFilledCount: uFilledDots.length,
+          galleryAlts: [
+            uImg0 && uImg0.props.alt,
+            uImg1 && uImg1.props.alt,
+            uImg2 && uImg2.props.alt
+          ],
+          journalBlankHeroAlt: jLive.heroAlt,
+          journalCustomHeroAlt: jGift.heroAlt,
+          journalFormattedDateOk: jLive.fullText.includes("Published on December 1, 2026"),
+          journalCtas: {
+            live: jLive.ctaText,
+            gift: jGift.ctaText,
+            soon: jSoon.ctaText,
+            sold: jSold.ctaText
+          }
         }
       };
     });
@@ -667,6 +780,26 @@ async function run() {
     ) {
       throw new Error(
         `ProductPreview variant stock threshold mismatch in browser preview: ${JSON.stringify(vsc)}`
+      );
+    }
+    const pc = previewRenderCheck.parityCheck;
+    if (
+      !pc.unscentedLabelOk ||
+      !pc.unscentedNoteOk ||
+      pc.unscentedDotCount !== 5 ||
+      pc.unscentedFilledCount !== 0 ||
+      JSON.stringify(pc.galleryAlts) !==
+        JSON.stringify(["Main balm jar", "Close-up balm texture", "Unscented Miracle Balm"]) ||
+      pc.journalBlankHeroAlt !== "" ||
+      pc.journalCustomHeroAlt !== "Custom journal cover" ||
+      !pc.journalFormattedDateOk ||
+      pc.journalCtas.live !== "+ Add to Cart" ||
+      pc.journalCtas.gift !== "Configure Card" ||
+      pc.journalCtas.soon !== "Coming Soon" ||
+      pc.journalCtas.sold !== "Sold Out"
+    ) {
+      throw new Error(
+        `Product/Journal preview parity mismatch in browser preview: ${JSON.stringify(pc)}`
       );
     }
     console.log(
@@ -890,6 +1023,145 @@ async function run() {
     }
     console.log(
       "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
+    );
+
+    // 1b-2. QuizPreview allergen filter parity (Step 4 multi-select, badges, checkboxes, exclusive badge, option icons, dark & light themes)
+    const quizParityCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const QuizPreview = previews.quiz;
+      const quizData = await fetch("/assets/data/quiz.json").then((r) => r.json());
+      const quizWithIcons = structuredClone(quizData);
+      quizWithIcons.questions[0].options[0].icon = "🌙";
+      quizWithIcons.questions[3].options[0].icon = "🌿";
+
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const walk = (node, fn) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach((n) => walk(n, fn));
+          return;
+        }
+        fn(node);
+        getChildren(node).forEach((child) => walk(child, fn));
+      };
+      const findByClass = (tree, cls) => {
+        const out = [];
+        walk(tree, (n) => {
+          const c = (n.props && n.props.className) || "";
+          if (typeof c === "string" && c.split(/\s+/).includes(cls)) out.push(n);
+        });
+        return out;
+      };
+      const collectText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join(" ");
+        return getChildren(node).map(collectText).join(" ");
+      };
+
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-quiz-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-quiz-preview-host";
+      document.body.appendChild(host);
+
+      const inst = new QuizPreview({ entry: { data: quizWithIcons } });
+      if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+
+      const themeResults = {};
+      for (const theme of ["dark", "light"]) {
+        inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+        const tree = inst.render();
+        const steps = findByClass(tree, "cms-quiz-step");
+        const step1 = steps[0];
+        const step4 = steps[3];
+        const step1Pills = findByClass(step1, "cms-stat-pill").map(collectText);
+        const step1Icons = findByClass(step1, "cms-quiz-option-icon").map(collectText);
+        const step4MultiBadges = findByClass(step4, "cms-quiz-badge-multi").map(collectText);
+        const step4OptBadges = findByClass(step4, "cms-quiz-badge-optional").map(collectText);
+        const step4Checkboxes = findByClass(step4, "cms-quiz-checkbox");
+        const step4Pills = findByClass(step4, "cms-stat-pill").map(collectText);
+        const step4Exclusive = findByClass(step4, "cms-quiz-exclusive-badge").map(collectText);
+        const step4Icons = findByClass(step4, "cms-quiz-option-icon").map(collectText);
+
+        host.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "cms-preview-wrapper";
+        wrap.setAttribute("data-preview-theme", theme);
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "cms-quiz-badge cms-quiz-badge-multi";
+        badgeEl.textContent = "Multi-select filter";
+        const boxEl = document.createElement("span");
+        boxEl.className = "cms-quiz-checkbox";
+        wrap.appendChild(badgeEl);
+        wrap.appendChild(boxEl);
+        host.appendChild(wrap);
+        const badgeStyle = window.getComputedStyle(badgeEl);
+        const boxStyle = window.getComputedStyle(boxEl);
+
+        themeResults[theme] = {
+          stepCount: steps.length,
+          step1HasWeight: step1Pills.some((t) => t.includes("Weight:")),
+          step1Icon: step1Icons[0] || "",
+          step4MultiBadge: step4MultiBadges[0] || "",
+          step4OptBadge: step4OptBadges[0] || "",
+          step4CheckboxCount: step4Checkboxes.length,
+          step4HasWeight: step4Pills.some((t) => t.includes("Weight:")),
+          step4ExclusiveCount: step4Exclusive.length,
+          step4ExclusiveText: step4Exclusive[0] || "",
+          step4Icon: step4Icons[0] || "",
+          badgeColor: badgeStyle.color,
+          badgeBg: badgeStyle.backgroundColor,
+          badgePointerEvents: badgeStyle.pointerEvents,
+          boxWidth: boxStyle.width,
+          boxHeight: boxStyle.height,
+          boxPointerEvents: boxStyle.pointerEvents
+        };
+      }
+
+      if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+      styleEl.remove();
+      host.remove();
+      return themeResults;
+    });
+
+    for (const theme of ["dark", "light"]) {
+      const r = quizParityCheck[theme];
+      if (
+        r.stepCount !== 4 ||
+        !r.step1HasWeight ||
+        r.step1Icon !== "🌙" ||
+        r.step4MultiBadge !== "Multi-select filter" ||
+        r.step4OptBadge !== "Optional" ||
+        r.step4CheckboxCount !== 7 ||
+        r.step4HasWeight ||
+        r.step4ExclusiveCount !== 1 ||
+        r.step4ExclusiveText !== "Clears other choices" ||
+        r.step4Icon !== "🌿" ||
+        r.badgePointerEvents !== "none" ||
+        r.boxPointerEvents !== "none" ||
+        r.boxWidth !== "18px" ||
+        r.boxHeight !== "18px"
+      ) {
+        throw new Error(`QuizPreview allergen parity (${theme}) failed: ${JSON.stringify(r)}`);
+      }
+    }
+    if (quizParityCheck.dark.badgeColor === quizParityCheck.light.badgeColor) {
+      throw new Error(
+        `QuizPreview badge color must adapt between dark and light themes: ${JSON.stringify(quizParityCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ QuizPreview renders Step 4 allergen filter parity (badges, inert checkboxes, exclusive badge, option icons, zero Weight pills) in Dark and Light themes"
     );
 
     // 1c. ContentPreview storefront experience cards (loyalty, dispatch, promo, emails),
@@ -2189,6 +2461,294 @@ async function run() {
     }
     console.log(
       "  ✓ Mobile overlay dock (320x568, 375x812, 390x844), 44x44px tap targets, keyboard offset & desktop editor verified"
+    );
+
+    // 8c. Mobile preview iframe layout (375x812 & 768x1024): bottom clearance, 44px
+    // disclosure targets, :focus-visible rings in dark & light themes, scrollable
+    // size chart region, and stacked/wrapped featured journal card.
+    await page.setViewport({ width: 375, height: 812 });
+    const mobilePreviewSetup = await page.evaluate(async () => {
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-mobile-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-mobile-preview-host";
+      host.style.cssText =
+        "position:fixed;inset:0;z-index:999999;overflow:auto;background:#17130f;";
+      document.body.appendChild(host);
+
+      const vnodeToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return null;
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => {
+            const el = vnodeToDom(child);
+            if (el) frag.appendChild(el);
+          });
+          return frag;
+        }
+        if (typeof node !== "object" || typeof node.type !== "string") return null;
+        const el = document.createElement(node.type);
+        const props = node.props || {};
+        Object.keys(props).forEach((k) => {
+          if (k === "children" || k === "key" || typeof props[k] === "function") return;
+          const v = props[k];
+          if (v === undefined || v === null || v === false) return;
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "tabIndex") {
+            el.setAttribute("tabindex", String(v));
+          } else if (k === "htmlFor") {
+            el.setAttribute("for", String(v));
+          } else if (v === true) {
+            el.setAttribute(k, "");
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        });
+        const children = props.children !== undefined ? props.children : node.children;
+        const childDom = vnodeToDom(children);
+        if (childDom) el.appendChild(childDom);
+        return el;
+      };
+
+      const previews = window.YL_CMS_PREVIEWS;
+      previews.setCatalogData({
+        products: [
+          {
+            id: "cedar-sage-balm",
+            name: "Cedar & Sage Tallow Balm",
+            category: "salves",
+            scent: "Botanical Care",
+            price: 34,
+            sale: { price: 28, label: "Sale" },
+            blurb: "Whipped grass-fed tallow infused with wildcrafted desert sage and cedarwood.",
+            image: "assets/img/shea-butter.jpg"
+          }
+        ]
+      });
+
+      const productInst = new previews.products({
+        entry: {
+          data: {
+            name: "Botanical Apothecary Tee",
+            category: "apparel",
+            price: 32,
+            sizeChart: {
+              fitNote: "Unisex relaxed fit.",
+              rows: [
+                { size: "S", chest: '36–38"', length: '27.5"', notes: "Relaxed botanical fit" },
+                { size: "M", chest: '39–41"', length: '28.5"', notes: "True to apothecary cut" },
+                { size: "L", chest: '42–44"', length: '29.5"', notes: "Generous layering room" }
+              ]
+            }
+          }
+        }
+      });
+      const journalInst = new previews.journal({
+        entry: {
+          data: {
+            title: "Small-Batch Botanical Care",
+            date: "2026-12-01",
+            featuredProductId: "cedar-sage-balm",
+            content: "Notes from the apothecary bench."
+          }
+        }
+      });
+      const storeInst = new previews.storeConfig({
+        entry: {
+          data: {
+            shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
+            faq: [{ question: "How do I store tallow balms?", answer: "Keep cool and dry." }]
+          }
+        }
+      });
+      const contentInst = new previews.content({
+        entry: {
+          data: {
+            site: { announcement: { enabled: false } },
+            home: { heroTitle: "Self-Care For Bold Hearts" }
+          }
+        }
+      });
+
+      const productDom = vnodeToDom(productInst.render());
+      const journalDom = vnodeToDom(journalInst.render());
+      const storeDom = vnodeToDom(storeInst.render());
+      const contentDom = vnodeToDom(contentInst.render());
+
+      // Open the PDP details so size chart scrollability and summary geometry are measurable
+      const pdpDetails = productDom.querySelector(".cms-pdp-details");
+      if (pdpDetails) pdpDetails.open = true;
+
+      // Append journal featured card, FAQ item, and section tabs into the main preview wrapper
+      // so all interactive controls can be measured and keyboard-focused in both themes.
+      const featuredCard = journalDom.querySelector(".cms-journal-featured");
+      const faqItem = storeDom.querySelector(".cms-faq-item");
+      const sectionTabs = contentDom.querySelector(".cms-section-tabs");
+      if (sectionTabs) productDom.appendChild(sectionTabs);
+      if (featuredCard) productDom.appendChild(featuredCard);
+      if (faqItem) productDom.appendChild(faqItem);
+
+      host.appendChild(productDom);
+
+      const wrapperCs = window.getComputedStyle(productDom);
+      const pdpSummary = productDom.querySelector(".cms-pdp-summary");
+      const faqSummary = productDom.querySelector(".cms-faq-item summary");
+      const scrollRegion = productDom.querySelector(".cms-size-chart-scroll");
+      const featuredBody = productDom.querySelector(".cms-journal-featured-body");
+      const featuredThumb = productDom.querySelector(".cms-journal-featured-thumb");
+      const featuredDetails = productDom.querySelector(".cms-journal-featured-details");
+      const featuredFoot = productDom.querySelector(".cms-journal-featured-foot");
+
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+
+      const beforeScrollLeft = scrollRegion ? scrollRegion.scrollLeft : -1;
+      if (scrollRegion) scrollRegion.scrollTo({ left: 40, behavior: "instant" });
+      const afterScrollLeft = scrollRegion ? scrollRegion.scrollLeft : -1;
+      if (scrollRegion) scrollRegion.scrollTo({ left: 0, behavior: "instant" });
+
+      return {
+        paddingBottom: parseFloat(wrapperCs.paddingBottom),
+        pdpSummaryHeight: pdpSummary ? pdpSummary.getBoundingClientRect().height : 0,
+        pdpSummaryAlign: pdpSummary ? window.getComputedStyle(pdpSummary).alignItems : "",
+        faqSummaryHeight: faqSummary ? faqSummary.getBoundingClientRect().height : 0,
+        faqSummaryAlign: faqSummary ? window.getComputedStyle(faqSummary).alignItems : "",
+        scrollRole: scrollRegion ? scrollRegion.getAttribute("role") : null,
+        scrollAriaLabel: scrollRegion ? scrollRegion.getAttribute("aria-label") : null,
+        scrollTabIndex: scrollRegion ? scrollRegion.tabIndex : -1,
+        scrollOverflowX: scrollRegion ? window.getComputedStyle(scrollRegion).overflowX : "",
+        scrollWidth: scrollRegion ? scrollRegion.scrollWidth : 0,
+        clientWidth: scrollRegion ? scrollRegion.clientWidth : 0,
+        beforeScrollLeft,
+        afterScrollLeft,
+        featuredDirection: featuredBody ? window.getComputedStyle(featuredBody).flexDirection : "",
+        thumbBottom: featuredThumb ? featuredThumb.getBoundingClientRect().bottom : 0,
+        detailsTop: featuredDetails ? featuredDetails.getBoundingClientRect().top : 0,
+        footFlexWrap: featuredFoot ? window.getComputedStyle(featuredFoot).flexWrap : "",
+        footRight: featuredFoot ? featuredFoot.getBoundingClientRect().right : 0,
+        cardRight: featuredCard ? featuredCard.getBoundingClientRect().right : 0
+      };
+    });
+
+    if (
+      mobilePreviewSetup.paddingBottom < 88 ||
+      mobilePreviewSetup.pdpSummaryHeight < 44 ||
+      mobilePreviewSetup.pdpSummaryAlign !== "center" ||
+      mobilePreviewSetup.faqSummaryHeight < 44 ||
+      mobilePreviewSetup.faqSummaryAlign !== "center" ||
+      mobilePreviewSetup.scrollRole !== "region" ||
+      mobilePreviewSetup.scrollAriaLabel !== "Size chart" ||
+      mobilePreviewSetup.scrollTabIndex !== 0 ||
+      mobilePreviewSetup.scrollOverflowX !== "auto" ||
+      mobilePreviewSetup.scrollWidth <= mobilePreviewSetup.clientWidth ||
+      mobilePreviewSetup.afterScrollLeft <= mobilePreviewSetup.beforeScrollLeft ||
+      mobilePreviewSetup.featuredDirection !== "column" ||
+      mobilePreviewSetup.thumbBottom > mobilePreviewSetup.detailsTop + 1 ||
+      mobilePreviewSetup.footFlexWrap !== "wrap" ||
+      mobilePreviewSetup.footRight > mobilePreviewSetup.cardRight + 1
+    ) {
+      throw new Error(
+        `Mobile preview layout/target/scroll/stack check failed: ${JSON.stringify(mobilePreviewSetup)}`
+      );
+    }
+
+    // Verify :focus-visible outlines in both dark and light themes using keyboard modality
+    const focusSelectors = [
+      ".cms-preview-theme-btn",
+      ".cms-pdp-summary",
+      ".cms-size-chart-scroll",
+      ".cms-section-tab",
+      ".cms-faq-item summary"
+    ];
+    const focusResults = { dark: {}, light: {} };
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((t) => {
+        const wrap = document.querySelector("#test-mobile-preview-host .cms-preview-wrapper");
+        if (wrap) wrap.setAttribute("data-preview-theme", t);
+      }, theme);
+      for (const sel of focusSelectors) {
+        // Place a temporary sentinel button right before target and Tab into it so
+        // Chromium enters keyboard focus modality and matches :focus-visible.
+        await page.evaluate((selector) => {
+          const target = document.querySelector(`#test-mobile-preview-host ${selector}`);
+          if (!target) throw new Error(`Missing focus target: ${selector}`);
+          let sentinel = document.getElementById("test-focus-sentinel");
+          if (!sentinel) {
+            sentinel = document.createElement("button");
+            sentinel.id = "test-focus-sentinel";
+            sentinel.type = "button";
+            sentinel.textContent = "sentinel";
+            sentinel.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+          }
+          const insertBeforeNode =
+            target.tagName === "SUMMARY" && target.parentNode ? target.parentNode : target;
+          insertBeforeNode.parentNode.insertBefore(sentinel, insertBeforeNode);
+          sentinel.focus();
+        }, sel);
+        await page.keyboard.press("Tab");
+        focusResults[theme][sel] = await page.evaluate((selector) => {
+          const target = document.querySelector(`#test-mobile-preview-host ${selector}`);
+          const sentinel = document.getElementById("test-focus-sentinel");
+          if (sentinel) sentinel.remove();
+          const cs = window.getComputedStyle(target);
+          return {
+            isActive: document.activeElement === target,
+            matchesFocusVisible: target.matches(":focus-visible"),
+            outlineStyle: cs.outlineStyle,
+            outlineWidth: parseFloat(cs.outlineWidth),
+            outlineColor: cs.outlineColor
+          };
+        }, sel);
+      }
+    }
+    for (const sel of focusSelectors) {
+      const darkR = focusResults.dark[sel];
+      const lightR = focusResults.light[sel];
+      if (
+        !darkR.isActive ||
+        !darkR.matchesFocusVisible ||
+        darkR.outlineStyle === "none" ||
+        darkR.outlineWidth < 2 ||
+        !lightR.isActive ||
+        !lightR.matchesFocusVisible ||
+        lightR.outlineStyle === "none" ||
+        lightR.outlineWidth < 2 ||
+        darkR.outlineColor === lightR.outlineColor
+      ) {
+        throw new Error(
+          `:focus-visible outline check failed for '${sel}': ${JSON.stringify({ dark: darkR, light: lightR })}`
+        );
+      }
+    }
+
+    // Verify featured card stays side-by-side on wider (> 540px) viewports
+    await page.setViewport({ width: 768, height: 1024 });
+    const tabletFeaturedDirection = await page.evaluate(() => {
+      const featuredBody = document.querySelector(
+        "#test-mobile-preview-host .cms-journal-featured-body"
+      );
+      const dir = featuredBody ? window.getComputedStyle(featuredBody).flexDirection : "";
+      const host = document.getElementById("test-mobile-preview-host");
+      if (host) host.remove();
+      const styleEl = document.getElementById("test-mobile-preview-css");
+      if (styleEl) styleEl.remove();
+      return dir;
+    });
+    if (tabletFeaturedDirection !== "row") {
+      throw new Error(
+        `Expected .cms-journal-featured-body flexDirection='row' at 768px, got '${tabletFeaturedDirection}'`
+      );
+    }
+    await page.setViewport({ width: 1280, height: 800 });
+    console.log(
+      "  ✓ Mobile preview (375x812) bottom clearance, 44px disclosures, dark/light :focus-visible outlines, scrollable size chart & stacked featured card verified"
     );
 
     // 9. Zero unexpected console errors

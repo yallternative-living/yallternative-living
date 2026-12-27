@@ -309,6 +309,45 @@ function selectedStock(p) {
   return p ? p.stock : undefined;
 }
 
+/* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
+   Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
+   description, null originalPrice, and non-storage usageGuide fields) so later
+   build steps still read the full CATALOG while every storefront page ships a
+   smaller core JS bundle. */
+function projectClientCatalog(catalog) {
+  if (!catalog || typeof catalog !== "object") return catalog;
+  const out = {};
+  Object.keys(catalog).forEach(function (key) {
+    if (key === "faq") return;
+    if (key === "products" && Array.isArray(catalog.products)) {
+      out.products = catalog.products.map(function (p) {
+        if (!p || typeof p !== "object") return p;
+        const proj = {};
+        Object.keys(p).forEach(function (pk) {
+          if (pk === "etsyUrl" || pk === "ritualTitle") return;
+          if (pk === "description" && p[pk] === "") return;
+          if (pk === "originalPrice" && p[pk] === null) return;
+          if (pk === "usageGuide") {
+            if (
+              p.usageGuide &&
+              typeof p.usageGuide.storage === "string" &&
+              p.usageGuide.storage.length > 0
+            ) {
+              proj.usageGuide = { storage: p.usageGuide.storage };
+            }
+            return;
+          }
+          proj[pk] = p[pk];
+        });
+        return proj;
+      });
+    } else {
+      out[key] = catalog[key];
+    }
+  });
+  return out;
+}
+
 const CANONICAL_ALLERGENS = [
   "tree-nuts",
   "beeswax",
@@ -3213,6 +3252,78 @@ function umamiPreconnectHtml() {
   return "";
 }
 
+/* ---------- Runtime YL_CONTENT allowlist ----------
+   assets/js/content-data.js loads on every storefront page. Keep only the
+   keys actually read by browser scripts so build-only HTML copy and
+   Cloudflare Worker automation settings stay out of the core JS bundle. */
+const RUNTIME_CONTENT_SITE_KEYS = [
+  "announcement",
+  "seasonalNotice",
+  "social",
+  "welcomeCode",
+  "enablePromoCodes",
+  "promoCodePrompt",
+  "stripePublishableKey",
+  "turnstileSiteKey",
+  "enableJournal",
+  "enableSocialFeed",
+  "instagramFeedId",
+  "enableRestockAlerts",
+  "showLiveStock",
+  "enableCustomBoxBuilder",
+  "enableScentFilter",
+  "enableAllergenFilters",
+  "enableIngredientsModal",
+  "enableLocalPickup",
+  "enableCountdownTicker",
+  "enableOrderStatusLookup",
+  "enableOrderHistory",
+  "enableLoyaltyPoints",
+  "enableEventJsonLd",
+  "loyaltyPointsName",
+  "loyaltyPointsSingular",
+  "loyaltyPointsPerDollar",
+  "loyaltyBadgeEmoji",
+  "enableApothecaryQuiz",
+  "enableDispatchCountdown",
+  "dispatch",
+  "enableGiftOrders",
+  "enableShareCart"
+];
+
+const RUNTIME_CONTENT_SECTION_KEYS = {
+  shop: ["safetyNotes"],
+  contact: ["email"],
+  journal: ["title"],
+  search: ["popularChips"],
+  quiz: ["eyebrow", "title", "subtitle", "questions"]
+};
+
+function pickAllowedKeys(source, allowedKeys) {
+  if (!source || typeof source !== "object") return undefined;
+  const out = {};
+  let hasAny = false;
+  for (const key of allowedKeys) {
+    if (Object.hasOwn(source, key)) {
+      out[key] = source[key];
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
+function projectRuntimeContent(content) {
+  const src = content && typeof content === "object" ? content : {};
+  const projected = {};
+  const site = pickAllowedKeys(src.site, RUNTIME_CONTENT_SITE_KEYS);
+  if (site) projected.site = site;
+  for (const [section, keys] of Object.entries(RUNTIME_CONTENT_SECTION_KEYS)) {
+    const sectionObj = pickAllowedKeys(src[section], keys);
+    if (sectionObj) projected[section] = sectionObj;
+  }
+  return projected;
+}
+
 function buildSiteData() {
   PRODUCTS_BY_ID = {};
   const CATALOG = loadCatalog();
@@ -3685,7 +3796,7 @@ function buildSiteData() {
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_PRODUCTS = " +
-    JSON.stringify(CATALOG, null, 2) +
+    JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
 
@@ -3723,26 +3834,25 @@ function buildSiteData() {
   writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
 
   /* ---------- assets/js/content-data.js ----------
-   window.YL_CONTENT wrapper around assets/data/content.json.
+   window.YL_CONTENT runtime projection of assets/data/content.json + quiz.json.
 
-   assets/js/cart.js and assets/js/main.js already read
-   window.YL_CONTENT.site to decide whether loyalty points and local market
-   pick-up are switched on -- but nothing ever emitted that global, so those
-   reads always saw undefined. Both gates are written defensively as
-   `site.enableX !== false`, which means undefined evaluated to TRUE and the
-   features were permanently on: flipping either toggle in the CMS did
-   nothing at all. Emitting the file makes those two switches real, and gives
-   any future runtime flag a single place to come from. */
+   assets/js/cart.js and assets/js/main.js read window.YL_CONTENT.site for
+   runtime feature switches and config, plus narrow sub-keys in shop, contact,
+   journal, search, and quiz. Project through an explicit allowlist so
+   build-only static HTML copy and Worker-only automation settings never leak
+   into the core browser bundle. */
+  const runtimeContent = projectRuntimeContent(CONTENT);
   const contentDataJs =
     "/**\n" +
-    " * @fileoverview Auto-generated site content/config.\n" +
-    " * Wrap of assets/data/content.json into a global variable YL_CONTENT.\n" +
+    " * @fileoverview Auto-generated runtime site content/config.\n" +
+    " * Allowlisted runtime projection of assets/data/content.json (and quiz.json)\n" +
+    " * into a global variable YL_CONTENT.\n" +
     " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
     " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_CONTENT = " +
-    JSON.stringify(CONTENT, null, 2) +
+    JSON.stringify(runtimeContent, null, 2) +
     ";\n";
   writeFile("assets/js/content-data.js", contentDataJs);
 
@@ -3902,70 +4012,53 @@ function buildSiteData() {
   /* ==== BEGIN search-enrichment merge ==== */
   const SEARCH_ENRICHMENT = readSearchEnrichment(SEARCH_ENRICHMENT_PATH);
   /* ==== END search-enrichment merge ==== */
-  const searchProducts = PRODUCTS.map(function (p) {
-    return {
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      categoryLabel: CATEGORY_LABEL[p.category] || p.category || "Apothecary",
-      price: p.price,
-      originalPrice: p.originalPrice || null,
-      formattedPrice: formatMoney(p.price),
-      image: p.image,
-      inStock: p.inStock !== false && p.stock !== 0,
-      comingSoon: !!p.comingSoon,
-      estimatedBatchDate: p.estimatedBatchDate || null,
-      featured: !!p.featured,
-      bestseller: !!p.bestseller,
-      blurb: p.blurb || p.description || "",
-      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],
-      ingredientsLabel: resolveIngredientsLabel(p),
-      scent: p.scent || "",
-      tags: Array.isArray(p.tags) ? p.tags : [],
-      concerns: Array.isArray(p.concerns) ? p.concerns : [],
-      /* ==== BEGIN search-enrichment merge: owner's own, bot's kept apart ==== */
-      keywords: mergeEnrichedKeywords(p.keywords, []),
-      autoKeywords: enrichedKeywordsOnly(p.keywords, (SEARCH_ENRICHMENT[p.id] || {}).keywords),
-      /* ==== END search-enrichment merge ==== */
-      variants: p.variants || null,
-      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],
-      ritualTitle: p.ritualTitle || "",
-      url: "products/" + p.id + ".html",
-      shopUrl: "shop.html#" + p.id
-    };
+  const productOverlays = {};
+  PRODUCTS.forEach(function (p) {
+    const overlay = {};
+    const autoKw = enrichedKeywordsOnly(p.keywords, (SEARCH_ENRICHMENT[p.id] || {}).keywords);
+    if (autoKw.length) {
+      overlay.autoKeywords = autoKw;
+    }
+    const ingLabel = resolveIngredientsLabel(p);
+    if (ingLabel && ingLabel !== "Ingredients") {
+      overlay.ingredientsLabel = ingLabel;
+    }
+    const mergedKw = mergeEnrichedKeywords(p.keywords, []);
+    const baseKw = Array.isArray(p.keywords) ? p.keywords : [];
+    if (
+      mergedKw.length !== baseKw.length ||
+      mergedKw.some(function (k, i) {
+        return k !== baseKw[i];
+      })
+    ) {
+      overlay.keywords = mergedKw;
+    }
+    const expectedCatLabel = CATEGORY_LABEL[p.category] || p.category || "Apothecary";
+    const runtimeCatLabel =
+      (
+        (CATALOG.categories || []).find(function (c) {
+          return c && c.id === p.category;
+        }) || {}
+      ).label ||
+      p.category ||
+      "Apothecary";
+    if (expectedCatLabel !== runtimeCatLabel) {
+      overlay.categoryLabel = expectedCatLabel;
+    }
+    if (Object.keys(overlay).length) {
+      productOverlays[p.id] = overlay;
+    }
   });
 
-  const searchBundles = BUNDLES.map(function (b) {
+  const bundleOverlays = {};
+  BUNDLES.forEach(function (b) {
     const pricing = bundlePricing(b, PRODUCTS_BY_ID) || { fullPrice: 0, bundlePrice: 0 };
-    const firstProd = PRODUCTS_BY_ID[b.productIds[0]];
-    const bundleImg = b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png";
-    return {
-      id: "bundle-" + b.id,
-      name: b.name,
-      category: "gift-sets",
-      categoryLabel: "Gift Sets & Bundles",
-      price: pricing.bundlePrice,
-      originalPrice: pricing.fullPrice,
-      formattedPrice: formatMoney(pricing.bundlePrice),
-      image: bundleImg,
-      inStock: true,
-      comingSoon: false,
-      estimatedBatchDate: null,
-      featured: !!b.featured,
-      blurb:
-        b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",
-      ingredients: [],
-      scent: "",
-      tags: ["bundle", "gift-set", "bestseller"],
-      concerns: [],
-      keywords: ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"],
-      variants: null,
-      url: "shop.html#bundle-" + b.id,
-      shopUrl: "shop.html#bundle-" + b.id
-    };
+    const overlay = { originalPrice: pricing.fullPrice };
+    if (pricing.bundlePrice !== b.price) {
+      overlay.price = pricing.bundlePrice;
+    }
+    bundleOverlays[b.id] = overlay;
   });
-
-  const allSearchProducts = searchProducts.concat(searchBundles);
 
   const searchJournalSource = journalPublished
     ? Array.isArray(JOURNAL)
@@ -3977,7 +4070,6 @@ function buildSiteData() {
       id: post.id,
       title: post.title,
       date: post.date,
-      formattedDate: post.formattedDate || post.date,
       image: post.image || "assets/img/sleep-salve.jpg",
       readTime: post.readingTime || post.readTime || "4 min read",
       tags: Array.isArray(post.tags) ? post.tags : [],
@@ -3999,26 +4091,6 @@ function buildSiteData() {
       category: f.category || "General",
       keywords: Array.isArray(f.keywords) ? f.keywords : [],
       url: "faq.html#faq-" + idx
-    };
-  });
-
-  const searchEvents = (EVENTS.upcoming || []).concat(EVENTS.past || []).map(function (ev) {
-    return {
-      id: ev.id,
-      name: ev.name,
-      title: ev.name,
-      date: ev.date,
-      dateLabel: ev.dateLabel || ev.date,
-      endDate: ev.endDate || null,
-      type: ev.type || "Market",
-      location: ev.location || "",
-      zip: ev.zip || "",
-      note: ev.note || "",
-      description: ev.note || "",
-      isUpcoming: (EVENTS.upcoming || []).some(function (u) {
-        return u.id === ev.id;
-      }),
-      url: "events.html#" + ev.id
     };
   });
 
@@ -4683,11 +4755,11 @@ function buildSiteData() {
   });
   /* ==== END medical-query router ==== */
 
-  const searchIndex = {
+  const searchIndexPayload = {
     version: "2026.09.04",
-    products: allSearchProducts,
+    productOverlays: productOverlays,
+    bundleOverlays: bundleOverlays,
     journal: searchJournal,
-    events: searchEvents,
     faq: searchFaq,
     synonyms: searchSynonyms,
     autoSynonyms: autoSynonyms,
@@ -4700,9 +4772,115 @@ function buildSiteData() {
     " * Generated by scripts/build-site-data.js -- Do not hand-edit.\n" +
     " * @const {!Object}\n" +
     " */\n" +
-    "window.YL_SEARCH_INDEX = " +
-    JSON.stringify(searchIndex, null, 2) +
-    ";\n";
+    "window.YL_SEARCH_INDEX = (function () {\n" +
+    "  var data = " +
+    JSON.stringify(searchIndexPayload, null, 2) +
+    ";\n" +
+    "  var hasOwn = Object.prototype.hasOwnProperty;\n" +
+    '  var catalog = (typeof window !== "undefined" && window.YL_PRODUCTS) || {};\n' +
+    "  var rawProducts = Array.isArray(catalog.products) ? catalog.products : [];\n" +
+    "  var rawBundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];\n" +
+    "  var catLabels = {};\n" +
+    "  if (Array.isArray(catalog.categories)) {\n" +
+    "    catalog.categories.forEach(function (c) {\n" +
+    "      if (c && c.id) catLabels[c.id] = c.label;\n" +
+    "    });\n" +
+    "  }\n" +
+    "  var prodById = {};\n" +
+    "  var pOverlays = data.productOverlays || {};\n" +
+    "  var hydratedProducts = rawProducts.map(function (p) {\n" +
+    "    prodById[p.id] = p;\n" +
+    "    var o = hasOwn.call(pOverlays, p.id) ? pOverlays[p.id] : {};\n" +
+    "    return {\n" +
+    "      id: p.id,\n" +
+    "      name: p.name,\n" +
+    "      category: p.category,\n" +
+    '      categoryLabel: o.categoryLabel || catLabels[p.category] || p.category || "Apothecary",\n' +
+    "      price: p.price,\n" +
+    "      originalPrice: p.originalPrice || null,\n" +
+    "      image: p.image,\n" +
+    "      inStock: p.inStock !== false && p.stock !== 0,\n" +
+    "      comingSoon: !!p.comingSoon,\n" +
+    "      estimatedBatchDate: p.estimatedBatchDate || null,\n" +
+    "      featured: !!p.featured,\n" +
+    "      bestseller: !!p.bestseller,\n" +
+    '      blurb: p.blurb || p.description || "",\n' +
+    "      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],\n" +
+    '      ingredientsLabel: o.ingredientsLabel || "Ingredients",\n' +
+    '      scent: p.scent || "",\n' +
+    "      tags: Array.isArray(p.tags) ? p.tags : [],\n" +
+    "      concerns: Array.isArray(p.concerns) ? p.concerns : [],\n" +
+    "      keywords: Array.isArray(o.keywords) ? o.keywords : Array.isArray(p.keywords) ? p.keywords : [],\n" +
+    "      autoKeywords: Array.isArray(o.autoKeywords) ? o.autoKeywords : [],\n" +
+    "      variants: p.variants || null,\n" +
+    "      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],\n" +
+    '      url: "products/" + p.id + ".html"\n' +
+    "    };\n" +
+    "  });\n" +
+    "  var bOverlays = data.bundleOverlays || {};\n" +
+    '  var bundleTags = ["bundle", "gift-set", "bestseller"];\n' +
+    '  var bundleKeywords = ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"];\n' +
+    "  var hydratedBundles = rawBundles.map(function (b) {\n" +
+    "    var bo = hasOwn.call(bOverlays, b.id) ? bOverlays[b.id] : {};\n" +
+    "    var firstId = Array.isArray(b.productIds) && b.productIds.length ? b.productIds[0] : null;\n" +
+    "    var firstProd = firstId && hasOwn.call(prodById, firstId) ? prodById[firstId] : null;\n" +
+    "    return {\n" +
+    '      id: "bundle-" + b.id,\n' +
+    "      name: b.name,\n" +
+    '      category: "gift-sets",\n' +
+    '      categoryLabel: "Gift Sets & Bundles",\n' +
+    "      price: bo.price != null ? bo.price : b.price || 0,\n" +
+    "      originalPrice: bo.originalPrice != null ? bo.originalPrice : 0,\n" +
+    '      image: b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png",\n' +
+    "      inStock: true,\n" +
+    "      comingSoon: false,\n" +
+    "      estimatedBatchDate: null,\n" +
+    "      featured: !!b.featured,\n" +
+    '      blurb: b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",\n' +
+    "      ingredients: [],\n" +
+    '      scent: "",\n' +
+    "      tags: bundleTags.slice(),\n" +
+    "      concerns: [],\n" +
+    "      keywords: bundleKeywords.slice(),\n" +
+    "      variants: null,\n" +
+    '      url: "shop.html#bundle-" + b.id\n' +
+    "    };\n" +
+    "  });\n" +
+    '  var eventsData = (typeof window !== "undefined" && window.YL_EVENTS) || {};\n' +
+    "  var upcoming = Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];\n" +
+    "  var past = Array.isArray(eventsData.past) ? eventsData.past : [];\n" +
+    "  var upcomingIds = {};\n" +
+    "  upcoming.forEach(function (u) {\n" +
+    "    if (u && u.id) upcomingIds[u.id] = true;\n" +
+    "  });\n" +
+    "  var hydratedEvents = upcoming.concat(past).map(function (ev) {\n" +
+    "    return {\n" +
+    "      id: ev.id,\n" +
+    "      name: ev.name,\n" +
+    "      title: ev.name,\n" +
+    "      date: ev.date,\n" +
+    "      dateLabel: ev.dateLabel || ev.date,\n" +
+    "      endDate: ev.endDate || null,\n" +
+    '      type: ev.type || "Market",\n' +
+    '      location: ev.location || "",\n' +
+    '      zip: ev.zip || "",\n' +
+    '      note: ev.note || "",\n' +
+    '      description: ev.note || "",\n' +
+    "      isUpcoming: hasOwn.call(upcomingIds, ev.id),\n" +
+    '      url: "events.html#" + ev.id\n' +
+    "    };\n" +
+    "  });\n" +
+    "  return {\n" +
+    "    version: data.version,\n" +
+    "    products: hydratedProducts.concat(hydratedBundles),\n" +
+    "    journal: data.journal,\n" +
+    "    events: hydratedEvents,\n" +
+    "    faq: data.faq,\n" +
+    "    synonyms: data.synonyms,\n" +
+    "    autoSynonyms: data.autoSynonyms,\n" +
+    "    medicalQueryTerms: data.medicalQueryTerms\n" +
+    "  };\n" +
+    "})();\n";
   writeFile("assets/js/search-data.js", searchDataJs);
 
   /* ---------- 2) Bundle referential integrity check ----------
@@ -13795,6 +13973,7 @@ if (typeof module !== "undefined" && module.exports) {
     applyFreeShippingToAnnouncement,
     isOptionCounted,
     normalizeOptionStock,
+    projectClientCatalog,
     selectedStock,
     stockOptionKey,
     assertBundlePricesSane,
@@ -13941,6 +14120,9 @@ if (typeof module !== "undefined" && module.exports) {
     logoPictureHtml: logoPictureHtml,
     replaceLogoBlocks: replaceLogoBlocks,
     renderPdpGalleryHtml: renderPdpGalleryHtml,
+    RUNTIME_CONTENT_SITE_KEYS: RUNTIME_CONTENT_SITE_KEYS,
+    RUNTIME_CONTENT_SECTION_KEYS: RUNTIME_CONTENT_SECTION_KEYS,
+    projectRuntimeContent: projectRuntimeContent,
     buildSiteData: buildSiteData
   };
 }

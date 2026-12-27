@@ -11,6 +11,11 @@
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -28,10 +33,14 @@ function check(desc, ok, extra = "") {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function newPage(browser, base, inventoryBody = "{}") {
+async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
-  await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+  }
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = req.url();
@@ -135,7 +144,12 @@ async function newPage(browser, base, inventoryBody = "{}") {
       );
 
       /* Click Add Set to Cart with missing variants -> error alert, cart stays empty */
-      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
+      const discoveryAddSel =
+        '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn';
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, discoveryAddSel);
+      await page.click(discoveryAddSel);
       await sleep(100);
       const missingRes = await page.evaluate(() => {
         const card = document.querySelector(
@@ -184,8 +198,22 @@ async function newPage(browser, base, inventoryBody = "{}") {
         JSON.stringify(upgradeRes)
       );
 
-      await page.click('#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn');
-      await sleep(150);
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, discoveryAddSel);
+      await sleep(50);
+      await page.click(discoveryAddSel);
+      await page
+        .waitForFunction(
+          () =>
+            Boolean(
+              window.YLCart &&
+              window.YLCart.items &&
+              window.YLCart.items().some((i) => i.id === "bundle-discovery-flight")
+            ),
+          { timeout: 3000 }
+        )
+        .catch(() => {});
       const cartRes = await page.evaluate(() => {
         const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
         const line = items.find((i) => i.id === "bundle-discovery-flight");
@@ -212,7 +240,16 @@ async function newPage(browser, base, inventoryBody = "{}") {
         page.waitForNavigation({ waitUntil: "networkidle2", timeout: 45000 }),
         page.click("#pdpBundlesSection .pdp-custom-box-link")
       ]);
-      await sleep(250);
+      await page.evaluate(async () => {
+        if (document.activeViewTransition && document.activeViewTransition.finished) {
+          await document.activeViewTransition.finished.catch(() => {});
+        }
+        const vtAnims = document
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.pseudoElement?.startsWith("::view-transition"));
+        await Promise.all(vtAnims.map((a) => a.finished.catch(() => {})));
+      });
+      await sleep(150);
       const boxRes = await page.evaluate(() => {
         const sec = document.getElementById("custom-box-section");
         const cb = document.querySelector(
@@ -525,6 +562,73 @@ async function newPage(browser, base, inventoryBody = "{}") {
           boxNoticeRes.openCount >= 3,
         JSON.stringify(boxNoticeRes)
       );
+      await ctx.close();
+    }
+
+    console.log("7. Testing mobile viewport (390x844) PDP bundles & cart flow...");
+    {
+      const { ctx, page } = await newPage(browser, base, "{}", { mobile: "iphone" });
+      await page.goto(base + "/products/frankincense-salve.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      const overflowPdp = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] frankincense-salve.html with inline bundles has zero horizontal overflow",
+        !overflowPdp.hasOverflow,
+        JSON.stringify(overflowPdp)
+      );
+      const touchPdp = await inspectTouchControls(
+        page,
+        [
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn',
+          "#pdpBundlesSection .pdp-custom-box-link"
+        ],
+        { minHeight: 36, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] bundle Add Set button and custom-box link fit viewport with usable touch targets",
+        touchPdp.ok,
+        JSON.stringify(touchPdp.results)
+      );
+
+      await page.evaluate(() => {
+        const card = document.querySelector(
+          '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
+        );
+        card.querySelectorAll(".bundle-variant-group").forEach((grp) => {
+          const open = Array.from(grp.querySelectorAll(".bundle-variant-radio")).filter(
+            (r) => !r.disabled
+          );
+          if (open[0]) {
+            open[0].checked = true;
+            open[0].dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+      });
+      const mobileDiscoveryAddSel =
+        '#pdpBundlesSection [data-bundle-id="discovery-flight"] .bundle-add-btn';
+      await page.evaluate((sel) => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "instant", block: "center" });
+      }, mobileDiscoveryAddSel);
+      await sleep(50);
+      await page.click(mobileDiscoveryAddSel);
+      await page
+        .waitForFunction(
+          () =>
+            Boolean(
+              window.YLCart &&
+              window.YLCart.items &&
+              window.YLCart.items().some((i) => i.id === "bundle-discovery-flight")
+            ),
+          { timeout: 3000 }
+        )
+        .catch(() => {});
+      const mobileCart = await page.evaluate(() => {
+        const items = window.YLCart && window.YLCart.items ? window.YLCart.items() : [];
+        return items.some((i) => i.id === "bundle-discovery-flight");
+      });
+      check("[mobile 390x844] tapping Add Set adds bundle-discovery-flight to cart", mobileCart);
       await ctx.close();
     }
   } finally {

@@ -1164,10 +1164,15 @@ console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");
 // 4. Test protection-keychain and other products in built assets
 console.log("--- 4. Testing built PDP and search data invariants ---");
 
-const searchDataContent = fs.readFileSync(path.join(ROOT, "assets/js/search-data.js"), "utf8");
-const searchDataMatch = searchDataContent.match(/window\.YL_SEARCH_INDEX\s*=\s*(\{[\s\S]*\});/);
-assert(searchDataMatch, "window.YL_SEARCH_INDEX must be found in search-data.js");
-const searchData = JSON.parse(searchDataMatch[1]);
+const sandboxWindow = {};
+["assets/js/products-data.js", "assets/js/events-data.js", "assets/js/search-data.js"].forEach(
+  (rel) => {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    new Function("window", src)(sandboxWindow);
+  }
+);
+const searchData = sandboxWindow.YL_SEARCH_INDEX;
+assert(searchData && Array.isArray(searchData.products), "window.YL_SEARCH_INDEX must be hydrated");
 
 /* The heading follows the product's category, whichever products there are. */
 const fixedProducts = require("./fixtures/catalog/products.json").products;
@@ -1314,33 +1319,47 @@ assert(
     adminCss.includes("var(--cms-keyboard-offset, 0px)"),
   "admin/admin.css must apply safe-area insets and --cms-keyboard-offset to bottom-anchored overlays"
 );
-const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
-assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*767px\)\s*\{([\s\S]*?)\n\}/);
+assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 767px) rules");
 assert(
   mobileMediaMatch[1].includes(
     "bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
-  ) && mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
-  "admin/admin.css @media (max-width: 768px) must keep narrow-viewport bottom-bar positioning and collection-list hiding"
+  ) &&
+    mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]') &&
+    mobileMediaMatch[1].includes("100vh") &&
+    mobileMediaMatch[1].includes("100dvh") &&
+    mobileMediaMatch[1].includes("max-height: min(40vh, 240px)") &&
+    mobileMediaMatch[1].includes("max-height: min(40dvh, 240px)"),
+  "admin/admin.css @media (max-width: 767px) must keep narrow-viewport bottom-bar positioning, collection-list hiding, and dvh/vh fallbacks"
+);
+assert(
+  /\.cms-overlay-dock\s*\{[^}]*100vh[\s\S]*?100dvh/i.test(adminCss) &&
+    /\.cms-validation-banner\s*\{[^}]*min\(60vh,\s*420px\)[\s\S]*?min\(60dvh,\s*420px\)/i.test(
+      adminCss
+    ) &&
+    /\.unsaved-guard-dialog\s*\{[^}]*100vh[\s\S]*?100dvh[\s\S]*?overflow-y:\s*auto/i.test(adminCss),
+  "admin/admin.css must declare dvh with vh fallbacks on .cms-overlay-dock, .cms-validation-banner, and .unsaved-guard-dialog with overflow-y: auto"
 );
 const overlayTouchMediaMatch = adminCss.match(
-  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   overlayTouchMediaMatch,
-  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) overlay touch rules"
+  "admin/admin.css must define @media (max-width: 767px), (pointer: coarse), (max-height: 500px) overlay touch rules"
 );
 for (const mobileSelector of [
   ".fulfillment-link",
   ".admin-help-link",
   '.admin-help-link[data-cms-view="editor"]',
   ".publish-now-btn",
-  ".cms-error-card__dismiss"
+  ".cms-error-card__dismiss",
+  ".unsaved-guard-btn"
 ]) {
   assert(
     overlayTouchMediaMatch[1].includes(mobileSelector) &&
       overlayTouchMediaMatch[1].includes("min-width: 44px") &&
       overlayTouchMediaMatch[1].includes("min-height: 44px"),
-    `admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
+    `admin/admin.css @media (max-width: 767px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
   );
 }
 assert(
@@ -1400,6 +1419,46 @@ for (const requiredHelpLabel of [
     `admin/help.html must document <b>${requiredHelpLabel}</b>`
   );
 }
+
+const helpCss = fs.readFileSync(path.join(ROOT, "admin/help.css"), "utf8");
+assert(
+  /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*"/i.test(helpHtml),
+  "admin/help.html viewport meta tag must include viewport-fit=cover"
+);
+assert(
+  /<body\s+id="top">/i.test(helpHtml) &&
+    /<header\s+class="top-bar">[\s\S]*?class="back"[\s\S]*?href="#top"[\s\S]*?<\/header>/i.test(
+      helpHtml
+    ),
+  "admin/help.html must define id=top and a sticky top-bar header with .back and a #top anchor"
+);
+for (const insetToken of [
+  "env(safe-area-inset-top",
+  "env(safe-area-inset-bottom",
+  "env(safe-area-inset-left",
+  "env(safe-area-inset-right"
+]) {
+  assert(helpCss.includes(insetToken), `admin/help.css must include ${insetToken}`);
+}
+assert(
+  /\.top-bar\s*\{[^}]*position\s*:\s*sticky[^}]*top\s*:\s*0/is.test(helpCss),
+  "admin/help.css must style .top-bar with position: sticky; top: 0"
+);
+assert(
+  /section\[id\]\s*\{[^}]*scroll-margin-top\s*:[^;]*env\(safe-area-inset-top/is.test(helpCss),
+  "admin/help.css must set scroll-margin-top with env(safe-area-inset-top) on section[id]"
+);
+assert(
+  /a:focus-visible\s*\{[^}]*outline\s*:\s*2px\s+solid\s+var\(--accent\)[^}]*outline-offset\s*:\s*2px/is.test(
+    helpCss
+  ),
+  "admin/help.css must define a:focus-visible with a 2px solid var(--accent) outline and 2px offset"
+);
+assert(
+  /\.back,\s*\n\.back-to-top\s*\{[^}]*min-height\s*:\s*44px/is.test(helpCss) &&
+    /nav\s+a\s*\{[^}]*min-height\s*:\s*44px/is.test(helpCss),
+  "admin/help.css must enforce min-height: 44px on .back, .back-to-top, and nav a"
+);
 
 /* Validate CMS navigation paths in docs/EDITING-GUIDE.md against labels from
    admin/config.yml and admin UI screens, while ignoring external UI paths
@@ -3092,6 +3151,130 @@ assert(
   );
 
   resetUnsavedGuardState();
+
+  // 7e. #unsaved-guard-dialog focus capture, restoration, detached/hidden guard, and reset
+  {
+    const { openUnsavedGuardDialog, closeUnsavedGuardDialog } = cmsLabels;
+    const prevDocument = global.document;
+    try {
+      const mockBody = { tagName: "BODY" };
+      const mockTrigger = {
+        tagName: "BUTTON",
+        isConnected: true,
+        disabled: false,
+        hidden: false,
+        focusCount: 0,
+        focus() {
+          this.focusCount += 1;
+          mockDoc.activeElement = this;
+        }
+      };
+      const mockSaveAction = {
+        id: "unsaved-guard-save",
+        focusCount: 0,
+        focus() {
+          this.focusCount += 1;
+          mockDoc.activeElement = this;
+        }
+      };
+      const mockDlg = {
+        id: "unsaved-guard-dialog",
+        open: false,
+        contains(el) {
+          return el === mockSaveAction;
+        },
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
+        removeAttribute(attr) {
+          if (attr === "open") this.open = false;
+        }
+      };
+      const mockDoc = {
+        body: mockBody,
+        documentElement: { tagName: "HTML" },
+        activeElement: mockTrigger,
+        getElementById(id) {
+          if (id === "unsaved-guard-dialog") return mockDlg;
+          if (id === "unsaved-guard-save") return mockSaveAction;
+          return null;
+        }
+      };
+      global.document = mockDoc;
+
+      assert.strictEqual(
+        openUnsavedGuardDialog({ type: "back", button: mockTrigger }),
+        true,
+        "openUnsavedGuardDialog must open dialog and return true"
+      );
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        mockTrigger,
+        "openUnsavedGuardDialog must capture document.activeElement"
+      );
+      assert.strictEqual(
+        mockDoc.activeElement,
+        mockSaveAction,
+        "openUnsavedGuardDialog must move focus to #unsaved-guard-save"
+      );
+
+      closeUnsavedGuardDialog();
+      assert.strictEqual(
+        mockDoc.activeElement,
+        mockTrigger,
+        "closeUnsavedGuardDialog must restore focus to triggering element"
+      );
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        null,
+        "closeUnsavedGuardDialog must clear stored trigger reference"
+      );
+
+      // Detached element must not be focused on close
+      mockTrigger.focusCount = 0;
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      mockTrigger.isConnected = false;
+      closeUnsavedGuardDialog();
+      assert.strictEqual(
+        mockTrigger.focusCount,
+        0,
+        "closeUnsavedGuardDialog must not focus a detached trigger element"
+      );
+
+      // restoreFocus: false skips restoring focus (used by Leave Without Saving)
+      mockTrigger.isConnected = true;
+      mockTrigger.focusCount = 0;
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      closeUnsavedGuardDialog({ restoreFocus: false });
+      assert.strictEqual(
+        mockTrigger.focusCount,
+        0,
+        "closeUnsavedGuardDialog({ restoreFocus: false }) must not focus trigger element"
+      );
+
+      // resetUnsavedGuardState clears stored reference
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      resetUnsavedGuardState();
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        null,
+        "resetUnsavedGuardState must clear unsavedGuardTriggerEl"
+      );
+    } finally {
+      if (prevDocument === undefined) {
+        delete global.document;
+      } else {
+        global.document = prevDocument;
+      }
+      resetUnsavedGuardState();
+    }
+  }
 }
 
 console.log("✓ Unsaved-changes navigation guard verified");
@@ -3437,30 +3620,49 @@ console.log("--- Testing newly exposed CMS fields & auto-publish allow-list ---"
 const siteFields = siteObject && siteObject.fields ? siteObject.fields : [];
 const byName = (arr, name) => (arr || []).find((f) => f && f.name === name);
 
-for (const rewardKey of [
-  "loyaltyPointsName",
-  "loyaltyPointsSingular",
-  "loyaltyPointsPerDollar",
-  "loyaltyBadgeEmoji"
-]) {
-  const f = byName(siteFields, rewardKey);
-  assert(f && f.widget !== "hidden", `${rewardKey} must be editable when rewards are enabled`);
-  assert.deepStrictEqual(
+// Saved rewards copy/badge fields stay always visible (no `condition:`) so
+// toggling rewards off never hides saved wording; only the numeric earn rate
+// stays conditional.
+for (const rewardCopyKey of ["loyaltyPointsName", "loyaltyPointsSingular", "loyaltyBadgeEmoji"]) {
+  const f = byName(siteFields, rewardCopyKey);
+  assert(
+    f && f.widget === "string",
+    `${rewardCopyKey} must be a visible string field in content.site`
+  );
+  assert.strictEqual(
     f.condition,
-    { field: "enableLoyaltyPoints", eq: true },
-    `${rewardKey} must show conditionally only when enableLoyaltyPoints is true`
+    undefined,
+    `${rewardCopyKey} must not define a condition block (saved copy must stay visible when rewards are off)`
+  );
+  assert(
+    typeof f.hint === "string" && /stays saved/i.test(f.hint),
+    `${rewardCopyKey} hint must explain that the saved value stays stored when rewards are off`
   );
 }
+const pointsRateField = byName(siteFields, "loyaltyPointsPerDollar");
+assert(
+  pointsRateField && pointsRateField.widget === "number",
+  "loyaltyPointsPerDollar must be an editable number field"
+);
+assert.deepStrictEqual(
+  pointsRateField.condition,
+  { field: "enableLoyaltyPoints", eq: true },
+  "loyaltyPointsPerDollar must show conditionally only when enableLoyaltyPoints is true"
+);
 
 const igField = byName(siteFields, "instagramFeedId");
 assert(igField && igField.widget === "string", "site.instagramFeedId must be declared in schema");
-assert.deepStrictEqual(
+assert.strictEqual(
   igField.condition,
-  { field: "enableSocialFeed", eq: true },
-  "site.instagramFeedId must show conditionally only when enableSocialFeed is true"
+  undefined,
+  "site.instagramFeedId must not define a condition block (saved feed ID must stay visible when social feed is off)"
+);
+assert(
+  typeof igField.hint === "string" && /stays saved/i.test(igField.hint),
+  "site.instagramFeedId hint must explain that the saved feed ID stays stored when the social feed is off"
 );
 
-// Native Sveltia condition guards on email delay and promo prompt inputs
+// Native Sveltia condition guards stay on numeric operational delay inputs
 const usageDelayField = byName(siteFields, "usageGuideDelayDays");
 assert.deepStrictEqual(
   usageDelayField && usageDelayField.condition,
@@ -3474,10 +3676,187 @@ assert.deepStrictEqual(
   "site.replenishmentDelayDays must show conditionally only when enableReplenishmentEmails is true"
 );
 const promoPromptField = byName(siteFields, "promoCodePrompt");
+assert(
+  promoPromptField && promoPromptField.widget === "string",
+  "site.promoCodePrompt must be a visible string field in content.site"
+);
+assert.strictEqual(
+  promoPromptField.condition,
+  undefined,
+  "site.promoCodePrompt must not define a condition block (saved wording must stay visible when promo codes are off)"
+);
+assert(
+  typeof promoPromptField.hint === "string" && /stays saved/i.test(promoPromptField.hint),
+  "site.promoCodePrompt hint must explain that saved wording stays stored when promo codes are off"
+);
+
+// Schema guard: never attach Sveltia `condition:` rules to fields that store
+// saved copy (string/text/markdown/code) or prices/monetary amounts, or to
+// containers wrapping them.
+const COPY_WIDGETS = new Set(["string", "text", "markdown", "code"]);
+const PRICE_NAME_RE = /(price|cost|amount|discount|percentoff|threshold|subtotal|total|fee)/i;
+const PRICE_LABEL_RE = /(price|discount|percent off|cost|fee|cart total|threshold)/i;
+
+function isSavedCopyOrPriceField(field) {
+  if (!field || typeof field !== "object") return false;
+  const widget = field.widget || "string";
+  if (COPY_WIDGETS.has(widget)) return true;
+  if (widget === "number") {
+    const name = String(field.name || "");
+    const label = String(field.label || "");
+    return PRICE_NAME_RE.test(name) || PRICE_LABEL_RE.test(label);
+  }
+  if (widget === "list") {
+    if (Array.isArray(field.fields)) {
+      return field.fields.some((sub) => isSavedCopyOrPriceField(sub));
+    }
+    if (field.field) {
+      return isSavedCopyOrPriceField(field.field);
+    }
+    if (Array.isArray(field.types)) {
+      return field.types.some(
+        (t) => t && Array.isArray(t.fields) && t.fields.some((sub) => isSavedCopyOrPriceField(sub))
+      );
+    }
+    // A bare `widget: list` without `fields`/`field`/`types` stores string items
+    return true;
+  }
+  if (widget === "object") {
+    return Array.isArray(field.fields) && field.fields.some((sub) => isSavedCopyOrPriceField(sub));
+  }
+  return false;
+}
+
+function scanConditionalFields(cmsConfig) {
+  let scannedCount = 0;
+  const conditionalFields = [];
+  const violations = [];
+
+  function walkFields(fields, prefix) {
+    if (!Array.isArray(fields)) return;
+    for (const field of fields) {
+      if (!field || typeof field !== "object") continue;
+      scannedCount += 1;
+      const fieldPath = prefix ? `${prefix}.${field.name}` : String(field.name || "<unnamed>");
+      if (field.condition !== undefined) {
+        conditionalFields.push(fieldPath);
+        if (isSavedCopyOrPriceField(field)) {
+          violations.push({
+            path: fieldPath,
+            widget: field.widget || "string",
+            label: field.label || ""
+          });
+        }
+      }
+      if (Array.isArray(field.fields)) walkFields(field.fields, fieldPath);
+      if (field.field) walkFields([field.field], fieldPath);
+      if (Array.isArray(field.types)) {
+        for (const t of field.types) {
+          if (t && Array.isArray(t.fields)) {
+            walkFields(t.fields, `${fieldPath}<${t.name || "type"}>`);
+          }
+        }
+      }
+    }
+  }
+
+  for (const col of (cmsConfig && cmsConfig.collections) || []) {
+    if (Array.isArray(col.fields)) walkFields(col.fields, `collections.${col.name}`);
+    for (const file of col.files || []) {
+      if (Array.isArray(file.fields)) {
+        walkFields(file.fields, `collections.${col.name}/${file.name}`);
+      }
+    }
+  }
+  for (const singleton of (cmsConfig && cmsConfig.singletons) || []) {
+    if (Array.isArray(singleton.fields))
+      walkFields(singleton.fields, `singletons.${singleton.name}`);
+  }
+
+  return { scannedCount, conditionalFields, violations };
+}
+
+const liveSchemaScan = scanConditionalFields(config);
+assert(
+  liveSchemaScan.scannedCount >= 400,
+  `Schema guard must scan full admin/config.yml (expected >= 400 fields, saw ${liveSchemaScan.scannedCount})`
+);
 assert.deepStrictEqual(
-  promoPromptField && promoPromptField.condition,
-  { field: "enablePromoCodes", eq: true },
-  "site.promoCodePrompt must show conditionally only when enablePromoCodes is true"
+  liveSchemaScan.violations,
+  [],
+  `Disallowed Sveltia condition: rule on saved copy or price field(s): ${liveSchemaScan.violations
+    .map((v) => `${v.path} (widget: ${v.widget})`)
+    .join(
+      ", "
+    )}. Editorial safety rule: never attach condition: to fields that store saved copy or prices because turning a toggle off hides saved values from editors.`
+);
+assert.deepStrictEqual(
+  liveSchemaScan.conditionalFields,
+  [
+    "singletons.content.site.loyaltyPointsPerDollar",
+    "singletons.content.site.usageGuideDelayDays",
+    "singletons.content.site.replenishmentDelayDays"
+  ],
+  "Only the three numeric operational fields in Site Settings should carry Sveltia condition: rules"
+);
+
+// Positive controls proving the schema guard rejects condition: on copy or price fields
+const copyGuardProbe = scanConditionalFields({
+  singletons: [
+    {
+      name: "content",
+      fields: [
+        {
+          name: "site",
+          widget: "object",
+          fields: [
+            {
+              name: "promoCodePrompt",
+              widget: "string",
+              condition: { field: "enablePromoCodes", eq: true }
+            },
+            {
+              name: "usageGuideDelayDays",
+              widget: "number",
+              condition: { field: "enableUsageGuideEmails", eq: true }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+});
+assert.deepStrictEqual(
+  copyGuardProbe.violations.map((v) => v.path),
+  ["singletons.content.site.promoCodePrompt"],
+  "Schema guard must reject condition: on string copy fields while allowing numeric delay fields"
+);
+
+const priceGuardProbe = scanConditionalFields({
+  collections: [
+    {
+      name: "products",
+      fields: [
+        {
+          name: "salePrice",
+          label: "Sale price",
+          widget: "number",
+          condition: { field: "onSale", eq: true }
+        },
+        {
+          name: "announcement",
+          widget: "object",
+          condition: { field: "showAnnouncement", eq: true },
+          fields: [{ name: "text", widget: "text" }]
+        }
+      ]
+    }
+  ]
+});
+assert.deepStrictEqual(
+  priceGuardProbe.violations.map((v) => v.path),
+  ["collections.products.salePrice", "collections.products.announcement"],
+  "Schema guard must reject condition: on numeric price fields and on containers wrapping saved copy"
 );
 
 // enableMarketReminders uses customer prefix and sits contiguously with customer email switches
@@ -6840,23 +7219,50 @@ assert(
       sanitizeViewportContent(
         "width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content"
       ),
-      "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must strip maximum-scale=1 and restore width=device-width, initial-scale=1.0"
+      "width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover",
+      "sanitizeViewportContent must strip maximum-scale=1, keep safe tokens, and include viewport-fit=cover"
     );
     assert.strictEqual(
       sanitizeViewportContent("width=device-width, initial-scale=1.0, user-scalable=no"),
-      "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must strip user-scalable=no"
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must strip user-scalable=no and include viewport-fit=cover"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent(
+        "width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover"
+      ),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must not duplicate an existing viewport-fit=cover directive"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent(""),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT with viewport-fit=cover for empty input"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("   "),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT with viewport-fit=cover for whitespace-only input"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("maximum-scale=1, user-scalable=no"),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must fall back to SAFE_VIEWPORT_CONTENT when all tokens are zoom blockers"
+    );
+    assert.strictEqual(
+      sanitizeViewportContent("width=device-width, initial-scale=1.0, viewport-fit=cover"),
+      "width=device-width, initial-scale=1.0, viewport-fit=cover",
+      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
     );
     assert.strictEqual(
       sanitizeViewportContent("width=device-width, initial-scale=1.0"),
       "width=device-width, initial-scale=1.0",
-      "sanitizeViewportContent must preserve zoom-safe viewport content unchanged"
+      "sanitizeViewportContent must preserve zoom-safe viewport content without zoom blockers unchanged"
     );
 
     const metas = [
       {
-        content: "width=device-width, initial-scale=1.0",
+        content: "width=device-width, initial-scale=1.0, viewport-fit=cover",
         getAttribute(k) {
           return k === "content" ? this.content : null;
         },
@@ -6865,7 +7271,8 @@ assert(
         }
       },
       {
-        content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+        content:
+          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content",
         getAttribute(k) {
           return k === "content" ? this.content : null;
         },
@@ -6886,8 +7293,8 @@ assert(
     );
     assert.strictEqual(
       metas[1].content,
-      "width=device-width, initial-scale=1.0",
-      "restoreZoomableViewport must restore zoom-safe viewport content on injected meta tag"
+      "width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover",
+      "restoreZoomableViewport must preserve safe tokens and viewport-fit=cover on injected meta tag"
     );
     assert.strictEqual(
       restoreZoomableViewport(mockHead),
@@ -6920,15 +7327,29 @@ assert(
       assert.strictEqual(observedOpts.attributes, true, "observer must watch attributes");
       assert.strictEqual(
         metas[1].content,
-        "width=device-width, initial-scale=1.0",
-        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately"
+        "width=device-width, initial-scale=1, viewport-fit=cover",
+        "observeViewportMeta must sanitize existing zoom-blocking viewport immediately while preserving viewport-fit=cover"
       );
-      metas[1].content = "width=device-width, initial-scale=1, user-scalable=no";
+      metas[1].content =
+        "width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover";
       capturedCallback();
       assert.strictEqual(
         metas[1].content,
-        "width=device-width, initial-scale=1.0",
-        "observeViewportMeta callback must sanitize runtime viewport mutations"
+        "width=device-width, initial-scale=1, viewport-fit=cover",
+        "observeViewportMeta callback must sanitize runtime viewport mutations without duplicating viewport-fit=cover"
+      );
+      let setCalls = 0;
+      const origSet = metas[1].setAttribute;
+      metas[1].setAttribute = function (k, v) {
+        setCalls += 1;
+        return origSet.call(this, k, v);
+      };
+      capturedCallback();
+      metas[1].setAttribute = origSet;
+      assert.strictEqual(
+        setCalls,
+        0,
+        "observeViewportMeta callback must be idempotent and avoid redundant setAttribute calls"
       );
     } finally {
       global.MutationObserver = savedMO;

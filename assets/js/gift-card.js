@@ -16,7 +16,6 @@
   var utils = window.YL_UTILS;
   var money = utils.money;
   var normalizeGiftCardCode = utils.normalizeGiftCardCode;
-  var readJson = utils.readJsonSafely;
   var escapeHtml = utils.escapeHtml;
   var todayInEastern = utils.todayInEastern;
 
@@ -425,49 +424,10 @@
     }
 
     /**
-     * Calls the shared fetchWithTimeoutJson helper when loaded, or falls back to
-     * a local AbortController timeout + safe JSON parse when running standalone.
+     * Delegates balance lookup requests to the shared fetchWithTimeoutJson helper.
      */
     function fetchBalanceWithTimeout(url, options) {
-      if (
-        typeof window !== "undefined" &&
-        window.YL_FETCH_JSON &&
-        typeof window.YL_FETCH_JSON.fetchWithTimeoutJson === "function"
-      ) {
-        return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
-      }
-      var controller = typeof AbortController === "function" ? new AbortController() : null;
-      var timer =
-        typeof setTimeout === "function"
-          ? setTimeout(function () {
-              if (controller) controller.abort();
-            }, 15000)
-          : null;
-      var clear = function () {
-        if (timer !== null && typeof clearTimeout === "function") {
-          clearTimeout(timer);
-          timer = null;
-        }
-      };
-      var opts = Object.assign({}, options);
-      if (controller) opts.signal = controller.signal;
-      return fetch(url, opts)
-        .then(function (res) {
-          return readJson(res).then(function (data) {
-            clear();
-            return {
-              res: res,
-              ok: !!(res && res.ok),
-              status: res ? res.status : 0,
-              data: data,
-              isJson: data !== null
-            };
-          });
-        })
-        .catch(function (err) {
-          clear();
-          throw err;
-        });
+      return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
     }
 
     /**
@@ -493,9 +453,9 @@
      * Whether the Worker will accept this as a gift card recipient's address.
      *
      * The same rule as validateGiftRecipientEmail() in workers/checkout.js,
-     * character for character: control bytes and all whitespace removed, at
-     * most 254 characters, and a domain with at least one dot. The form used
-     * to ask the browser instead (checkValidity on type="email"), and a
+     * character for character: control bytes removed and outer whitespace
+     * trimmed, at most 254 characters, and a domain with at least one dot. The
+     * form used to ask the browser instead (checkValidity on type="email"), and a
      * browser calls "mama@gmail" a valid address -- so the card went into the
      * cart, and the shopper was only told at Checkout, by the Worker, about a
      * field on a form that had already closed (2026-12 rendered audit).
@@ -508,8 +468,7 @@
       var clean = String(raw === null || raw === undefined ? "" : raw)
         // eslint-disable-next-line no-control-regex
         .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-        .trim()
-        .replace(/\s+/g, "");
+        .trim();
       return (
         !!clean &&
         clean.length <= 254 &&
@@ -597,6 +556,14 @@
      Cart" at load). The build always marks one preset .active (25 by
      default); read it instead of assuming, so a custom-picked amount
      mid-session survives a reload of this script correctly too. */
+    function parseGiftAmount(raw) {
+      var trimmed = String(raw === null || raw === undefined ? "" : raw).trim();
+      if (!trimmed) return NaN;
+      var num = Number(trimmed);
+      if (!Number.isFinite(num)) return NaN;
+      return Math.round(num);
+    }
+
     (function renderInitialGiftButtonText() {
       var activePreset = null;
       for (var i = 0; i < presetBtns.length; i++) {
@@ -607,9 +574,9 @@
       }
       var initialAmount =
         activePreset && activePreset.getAttribute("data-amount")
-          ? parseInt(activePreset.getAttribute("data-amount"), 10)
+          ? parseGiftAmount(activePreset.getAttribute("data-amount"))
           : customGiftAmount && customGiftAmount.value
-            ? parseInt(customGiftAmount.value, 10)
+            ? parseGiftAmount(customGiftAmount.value)
             : 25;
       var resolvedAmount = isNaN(initialAmount) ? 25 : initialAmount;
       if (resolvedAmount < 10) resolvedAmount = 10;
@@ -620,6 +587,19 @@
       }
       renderGiftButtonText(resolvedAmount);
     })();
+
+    function applyGiftAmountUi(finalAmount) {
+      if (giftCardAmountDisplay) {
+        giftCardAmountDisplay.textContent = "$" + finalAmount;
+      }
+      renderGiftPointsBadge(finalAmount);
+      var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+      if (stickyPrice) {
+        stickyPrice.textContent = "$" + finalAmount;
+      }
+      addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + finalAmount);
+      renderGiftButtonText(finalAmount);
+    }
 
     /**
      * Clamps and updates the selected gift card denomination across UI elements.
@@ -635,19 +615,10 @@
       if (finalAmount < 10) finalAmount = 10;
       if (finalAmount > 500) finalAmount = 500;
 
-      if (giftCardAmountDisplay) {
-        giftCardAmountDisplay.textContent = "$" + finalAmount;
-      }
-      renderGiftPointsBadge(finalAmount);
-      var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
-      if (stickyPrice) {
-        stickyPrice.textContent = "$" + finalAmount;
-      }
+      applyGiftAmountUi(finalAmount);
       if (customGiftAmount) {
         customGiftAmount.value = finalAmount;
       }
-      addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + finalAmount);
-      renderGiftButtonText(finalAmount);
     }
 
     presetBtns.forEach(function (btn) {
@@ -661,10 +632,11 @@
 
         if (btn.id === "customPresetBtn") {
           if (customAmountGroup) customAmountGroup.style.display = "block";
-          updateGiftCardAmount(parseInt(customGiftAmount.value, 10) || 25);
+          var parsedCustom = parseGiftAmount(customGiftAmount ? customGiftAmount.value : "");
+          updateGiftCardAmount(isNaN(parsedCustom) ? 25 : parsedCustom);
         } else {
           if (customAmountGroup) customAmountGroup.style.display = "none";
-          updateGiftCardAmount(parseInt(btn.getAttribute("data-amount"), 10));
+          updateGiftCardAmount(parseGiftAmount(btn.getAttribute("data-amount")));
         }
       });
     });
@@ -681,8 +653,9 @@
        */
       function noteAmount(raw, clamped) {
         if (!amountNote) return;
-        var typed = Number(raw);
-        if (raw === "" || isNaN(typed))
+        var trimmed = String(raw === null || raw === undefined ? "" : raw).trim();
+        var typed = Number(trimmed);
+        if (trimmed === "" || !Number.isFinite(typed))
           amountNote.textContent = say(
             "gift.wholeDollar",
             null,
@@ -714,32 +687,22 @@
           );
       }
       customGiftAmount.addEventListener("input", function () {
-        var val = parseInt(customGiftAmount.value, 10);
-        if (!isNaN(val)) {
-          var clamped = val;
-          if (clamped < 10) clamped = 10;
-          if (clamped > 500) clamped = 500;
-          noteAmount(customGiftAmount.value, clamped);
-          if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
-          renderGiftPointsBadge(clamped);
-          var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
-          if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
-          addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);
-          /* The button kept whatever amount was last committed ("Add $25 Gift
-           Card to Cart") while the display and the cart attribute had already
-           moved on, so the button contradicted the price beside it. */
-          renderGiftButtonText(clamped);
-        }
+        var raw = customGiftAmount.value;
+        var val = parseGiftAmount(raw);
+        var clamped = isNaN(val) ? 25 : val;
+        if (clamped < 10) clamped = 10;
+        if (clamped > 500) clamped = 500;
+        noteAmount(raw, clamped);
+        applyGiftAmountUi(clamped);
       });
 
       customGiftAmount.addEventListener("change", function () {
         var raw = customGiftAmount.value;
-        var parsed = parseInt(raw, 10);
+        var parsed = parseGiftAmount(raw);
         var val = isNaN(parsed) ? 25 : parsed;
         if (val < 10) val = 10;
         if (val > 500) val = 500;
         noteAmount(raw, val);
-        customGiftAmount.value = val;
         updateGiftCardAmount(val);
       });
     }

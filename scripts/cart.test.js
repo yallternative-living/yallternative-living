@@ -2613,12 +2613,28 @@ assert(
     let savedTok = "";
     const fakeCardListeners = {};
     const fakeInput = { value: "" };
+    const fakeSubmitBtn = { disabled: false, textContent: "Verify & unlock" };
+    const fakeResendBtn = { disabled: false, textContent: "Resend code" };
+    const fakeChangeBtn = { disabled: false, textContent: "Change" };
+    let fakeCardConnected = true;
     const fakeCard = {
+      get isConnected() {
+        return fakeCardConnected;
+      },
       addEventListener(ev, fn) {
         fakeCardListeners[ev] = fn;
       },
       querySelector(sel) {
-        return sel === "#yl-cart-lv-in" ? fakeInput : null;
+        if (sel === "#yl-cart-lv-in") return fakeInput;
+        if (sel === ".yl-cart-lv-resend") return fakeResendBtn;
+        if (sel === ".yl-cart-lv-submit") return fakeSubmitBtn;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes(".yl-cart-lv-submit")) {
+          return [fakeSubmitBtn, fakeResendBtn, fakeChangeBtn];
+        }
+        return [];
       }
     };
     const fakeFoot = {
@@ -2641,6 +2657,8 @@ assert(
       tr: (_k, p, fb) => (typeof p === "string" ? p : fb || ""),
       render: () => {
         signInStepRenders++;
+        // Simulate real cart.js footEl.innerHTML rebuild detaching the prior card
+        fakeCardConnected = false;
       },
       applyPromoCode: () => {},
       removePromo: () => {},
@@ -2734,17 +2752,64 @@ assert(
       "Loyalty inline sign-in: invalid code displays inline alert error"
     );
 
-    // Resend code calls /api/orders/request-code again
+    // Input listener ignores events from elements other than #yl-cart-lv-in
+    fakeCardListeners.input({ target: { id: "yl-cart-lv-in", value: "112233" } });
+    fakeCardListeners.input({ target: { id: "cf-turnstile-input", value: "NOISE" } });
+    const scopedInputHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      scopedInputHtml.includes('value="112233"') && !scopedInputHtml.includes("NOISE"),
+      "Loyalty inline sign-in: input listener updates auth only for #yl-cart-lv-in"
+    );
+
+    // Resend code disables controls in place BEFORE Turnstile resolves WITHOUT detaching card
+    let resolveTurnstile = null;
+    let turnstileCardWasConnected = false;
+    fakeCardConnected = true;
+    fakeSubmitBtn.disabled = false;
+    fakeSubmitBtn.textContent = "Verify & unlock";
+    fakeResendBtn.disabled = false;
+    fakeResendBtn.textContent = "Resend code";
+    fakeChangeBtn.disabled = false;
+    const savedTelemetry = global.window.YL_TELEMETRY;
+    global.window.YL_TELEMETRY = {
+      waitForTurnstileToken: (cardEl) => {
+        turnstileCardWasConnected = Boolean(cardEl && cardEl.isConnected);
+        return new Promise((resolve) => {
+          resolveTurnstile = resolve;
+        });
+      },
+      resetTurnstile: () => {}
+    };
     const reqCountBefore = apiCalls.filter((c) => c.url === "/api/orders/request-code").length;
+    const rendersBeforeResend = signInStepRenders;
     fakeCardListeners.click({
       target: {
         closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-resend" } })
       }
     });
-    await new Promise((r) => setTimeout(r, 10));
+    const resendingHtml = loyaltyDrawer.renderHTML(signInCtx);
     assert(
-      apiCalls.filter((c) => c.url === "/api/orders/request-code").length === reqCountBefore + 1,
-      "Loyalty inline sign-in: Resend code requests a fresh code"
+      signInStepRenders === rendersBeforeResend &&
+        turnstileCardWasConnected &&
+        fakeSubmitBtn.disabled &&
+        fakeResendBtn.disabled &&
+        fakeChangeBtn.disabled &&
+        fakeResendBtn.textContent === "Sending…" &&
+        typeof resolveTurnstile === "function" &&
+        !resendingHtml.includes("Verifying…") &&
+        resendingHtml.includes("Sending…") &&
+        resendingHtml.includes("disabled"),
+      "Loyalty inline sign-in: Resend code keeps Turnstile card connected while disabling controls in place with Sending… state"
+    );
+    resolveTurnstile("ts_unit_tok_1");
+    await new Promise((r) => setTimeout(r, 10));
+    global.window.YL_TELEMETRY = savedTelemetry;
+    const reqCallsAfterResend = apiCalls.filter((c) => c.url === "/api/orders/request-code");
+    assert(
+      reqCallsAfterResend.length === reqCountBefore + 1 &&
+        reqCallsAfterResend[reqCallsAfterResend.length - 1].body["cf-turnstile-response"] ===
+          "ts_unit_tok_1",
+      "Loyalty inline sign-in: Resend code requests a fresh code with Turnstile token"
     );
 
     // Valid code -> verifies, saves session token, calls ensureLoaded -> renders live vault
@@ -2762,6 +2827,115 @@ assert(
         signInStepRenders >= 3,
       "Loyalty inline sign-in: valid code stores session token and immediately unlocks live vault"
     );
+
+    // Non-401/403 balance failures (500, 429, network) trigger render(), show alert + retry, and recover on retry
+    for (const errMode of [
+      {
+        label: "500",
+        res: () =>
+          Promise.resolve({ ok: false, status: 500, json: async () => ({ error: "Server busy." }) })
+      },
+      {
+        label: "429",
+        res: () =>
+          Promise.resolve({
+            ok: false,
+            status: 429,
+            json: async () => ({ error: "Rate limited." })
+          })
+      },
+      { label: "network", res: () => Promise.reject(new Error("offline")) }
+    ]) {
+      loyaltyDrawer.reset();
+      signInCtx.sessionToken = "sess_err_" + errMode.label;
+      let errRenders = 0;
+      let balanceCalls = 0;
+      const errCtx = {
+        ...signInCtx,
+        render: () => {
+          errRenders++;
+        }
+      };
+      global.fetch = async (url) => {
+        if (url === "/api/loyalty-balance") {
+          balanceCalls++;
+          if (balanceCalls === 1) return errMode.res();
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              balance: 120,
+              threshold: 100,
+              rewardCents: 500,
+              canRedeem: true,
+              rewards: []
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      };
+      await loyaltyDrawer.ensureLoaded(errCtx);
+      const failHtml = loyaltyDrawer.renderHTML(errCtx);
+      assert(
+        errRenders >= 1 &&
+          failHtml.includes('role="alert"') &&
+          failHtml.includes("yl-cart-lv-retry") &&
+          !failHtml.includes("Verifying…"),
+        `Loyalty balance ${errMode.label} failure: triggers render() and displays retryable alert error`
+      );
+      loyaltyDrawer.bind(fakeFoot, errCtx);
+      fakeCardListeners.click({
+        target: {
+          closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-retry" } })
+        }
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      const recoveredHtml = loyaltyDrawer.renderHTML(errCtx);
+      assert(
+        balanceCalls === 2 && recoveredHtml.includes("120 Alt-Points available"),
+        `Loyalty balance ${errMode.label} failure: clicking retry recovers into live vault`
+      );
+    }
+
+    // 401 and 403 balance failures clear the session via onSession("")
+    for (const code of [401, 403]) {
+      loyaltyDrawer.reset();
+      let cleared = null;
+      const authErrCtx = {
+        ...signInCtx,
+        sessionToken: "sess_expired_" + code,
+        onSession: (t) => {
+          cleared = t;
+        }
+      };
+      global.fetch = async () => ({
+        ok: false,
+        status: code,
+        json: async () => ({ error: "Unauthorized" })
+      });
+      await loyaltyDrawer.ensureLoaded(authErrCtx);
+      assert(cleared === "", `Loyalty balance ${code}: clears session via onSession("")`);
+    }
+
+    // Restore fetch mock for BroadcastChannel tests
+    global.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : {};
+      apiCalls.push({ url, body, auth: init.headers?.Authorization || "" });
+      if (url === "/api/loyalty-balance") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            balance: 140,
+            threshold: 100,
+            rewardCents: 500,
+            canRedeem: true,
+            rewards: [{ code: "ALT5-LIVE", amountCents: 500, status: "active" }]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
 
     // BroadcastChannel sync from /orders.html unlocks cart drawer
     let bcInstance = null;
@@ -2801,6 +2975,11 @@ assert(
           (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_from_orders_tab"
         ),
       "Loyalty BroadcastChannel: session broadcast from /orders.html unlocks cart drawer automatically"
+    );
+    bcInstance.listeners.message({ data: { type: "clear" } });
+    assert(
+      !ssMap.has("yl_orders_session_token"),
+      "Loyalty BroadcastChannel: clear broadcast removes stored session token"
     );
     global.window.BroadcastChannel = origBC;
     global.sessionStorage = origSS;
@@ -6372,6 +6551,203 @@ assert(
       mockWindow.YL_A11y.markScrollGutter = origGutter;
       mockWindow.requestAnimationFrame = origRaf;
       YLCart.close();
+    }
+
+    /* ==========================================================================
+       Fixture-backed adversarial free-salve tests:
+       - All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+       - Legacy fallback preserved when shop.freeGift.options is absent or empty
+       - DOM click/change event dispatch on decline-free-gift, restore-free-gift,
+         and free-gift-select with focus return and aria-live announce() checks
+       ========================================================================== */
+    {
+      const fixtureProductsJson = require("./fixtures/catalog/products.json");
+      const cloneFixtureCatalog = (freeGiftOverride) => {
+        const clone = structuredClone(fixtureProductsJson);
+        const allergenById = {
+          "frankincense-salve": ["tree-nuts", "beeswax", "essential-oils"],
+          "sleep-salve": ["tree-nuts", "beeswax"],
+          "beard-salve": ["beeswax", "essential-oils"]
+        };
+        clone.products.forEach((p) => {
+          if (allergenById[p.id]) p.allergens = allergenById[p.id].slice();
+        });
+        clone.shop = {
+          ...(clone.shop || {}),
+          freeGift:
+            freeGiftOverride !== undefined
+              ? freeGiftOverride
+              : {
+                  threshold: 60,
+                  name: "Free Handcrafted Pocket Salve",
+                  options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+                }
+        };
+        return clone;
+      };
+
+      const cartInternals = require("../assets/js/cart.js");
+      const drawerEl = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+      const liveRegion = mockDocument.body.children.find(
+        (child) => child.getAttribute && child.getAttribute("aria-live") === "polite"
+      );
+
+      // 1) All configured options sold out (stock: 0, inStock: false, comingSoon: true)
+      const soldOutCatalog = cloneFixtureCatalog();
+      soldOutCatalog.products.forEach((p) => {
+        if (p.id === "frankincense-salve") p.stock = 0;
+        if (p.id === "sleep-salve") p.inStock = false;
+        if (p.id === "beard-salve") p.comingSoon = true;
+      });
+      mockWindow.YL_PRODUCTS = soldOutCatalog;
+      storage.clear();
+      eq(
+        cartInternals.freeGiftFor(65),
+        null,
+        "fixture all-options-sold-out: freeGiftFor returns null when every configured salve is unavailable"
+      );
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify([
+          { id: "bug-spray", qty: 6, price: 12, name: "Bug Off B*tch Natural Bug Spray" }
+        ])
+      );
+      YLCart.init({ force: true });
+      YLCart.render();
+      assert(
+        !drawerEl.querySelector("#yl-cart-items").innerHTML.includes("yl-cart-gift-line"),
+        "fixture all-options-sold-out: drawer suppresses free gift row when zero options remain in stock"
+      );
+
+      // 2) Legacy fallback preserved when shop.freeGift.options is absent or empty
+      for (const [label, optsVal] of [
+        ["absent", undefined],
+        ["empty array", []]
+      ]) {
+        const legacyCfg = { threshold: 60, name: "Free Handcrafted Pocket Salve" };
+        if (optsVal !== undefined) legacyCfg.options = optsVal;
+        mockWindow.YL_PRODUCTS = cloneFixtureCatalog(legacyCfg);
+        const legacyGift = cartInternals.freeGiftFor(65);
+        assert(
+          legacyGift !== null &&
+            legacyGift.name === "Free Handcrafted Pocket Salve" &&
+            Array.isArray(legacyGift.options) &&
+            legacyGift.options.length === 0,
+          `fixture legacy fallback (${label}): freeGiftFor preserves generic gift object`
+        );
+      }
+
+      // 3) Interactive DOM click/change event dispatch on decline-free-gift, restore-free-gift,
+      //    and free-gift-select, verifying focus return and aria-live announce() output
+      mockWindow.YL_PRODUCTS = cloneFixtureCatalog();
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify([
+          { id: "bug-spray", qty: 6, price: 12, name: "Bug Off B*tch Natural Bug Spray" }
+        ])
+      );
+      YLCart.init({ force: true });
+
+      const focusedSelectors = [];
+      const origDrawerQs = drawerEl.querySelector.bind(drawerEl);
+      drawerEl.querySelector = (sel) => {
+        const el = origDrawerQs(sel);
+        if (sel.startsWith('[data-cart-action="') && el) {
+          el.focus = () => {
+            focusedSelectors.push(sel);
+          };
+        }
+        return el;
+      };
+
+      try {
+        const dispatchDrawerEvent = (type, action, value) => {
+          const fakeTarget = {
+            value,
+            getAttribute: (k) => (k === "data-cart-action" ? action : null),
+            closest: (sel) =>
+              sel === "[data-cart-action]" || sel === '[data-cart-action="' + action + '"]'
+                ? fakeTarget
+                : null
+          };
+          (drawerEl._listeners[type] || []).forEach((fn) =>
+            fn({
+              type,
+              target: fakeTarget,
+              preventDefault() {},
+              stopPropagation() {}
+            })
+          );
+        };
+
+        // Change free-gift-select to sleep-salve
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("change", "free-gift-select", "sleep-salve");
+        eq(
+          storage.get("yl_free_gift_id"),
+          "sleep-salve",
+          "DOM change on free-gift-select persists selected formula to localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="free-gift-select"]',
+          "DOM change on free-gift-select returns focus to free-gift-select"
+        );
+        const afterSelectHtml = drawerEl.querySelector("#yl-cart-items").innerHTML;
+        assert(
+          afterSelectHtml.includes('value="sleep-salve" selected') &&
+            afterSelectHtml.includes('data-allergen="tree-nuts"') &&
+            afterSelectHtml.includes('data-allergen="beeswax"') &&
+            !afterSelectHtml.includes('data-allergen="essential-oils"'),
+          "DOM change on free-gift-select updates rendered option and allergen tags"
+        );
+        assert(
+          liveRegion && liveRegion.textContent.includes("Hush Y'all Magnesium Arnica Sleep Salve"),
+          "DOM change on free-gift-select announces the selected salve name to aria-live region"
+        );
+
+        // Click decline-free-gift
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("click", "decline-free-gift");
+        eq(
+          storage.get("yl_decline_free_gift"),
+          "true",
+          "DOM click on decline-free-gift persists opt-out in localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="restore-free-gift"]',
+          "DOM click on decline-free-gift returns focus to restore-free-gift"
+        );
+        assert(
+          liveRegion && /removed/i.test(liveRegion.textContent),
+          "DOM click on decline-free-gift announces removal to aria-live region"
+        );
+
+        // Click restore-free-gift
+        focusedSelectors.length = 0;
+        if (liveRegion) liveRegion.textContent = "";
+        dispatchDrawerEvent("click", "restore-free-gift");
+        eq(
+          storage.get("yl_decline_free_gift") || "",
+          "",
+          "DOM click on restore-free-gift clears opt-out in localStorage"
+        );
+        eq(
+          focusedSelectors[focusedSelectors.length - 1],
+          '[data-cart-action="decline-free-gift"]',
+          "DOM click on restore-free-gift returns focus to decline-free-gift"
+        );
+        assert(
+          liveRegion && /added back/i.test(liveRegion.textContent),
+          "DOM click on restore-free-gift announces restoration to aria-live region"
+        );
+      } finally {
+        drawerEl.querySelector = origDrawerQs;
+      }
     }
 
     // Clean up

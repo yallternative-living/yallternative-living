@@ -507,6 +507,29 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
     await new Promise((r) => setTimeout(r, 400));
 
+    const viewportMetas = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('meta[name="viewport"]')).map((m) =>
+        (m.getAttribute("content") || "").trim()
+      )
+    );
+    if (viewportMetas.length === 0) {
+      throw new Error(
+        `[${label}] Expected at least one meta[name="viewport"] tag after Sveltia load`
+      );
+    }
+    for (const content of viewportMetas) {
+      if (!/\bviewport-fit\s*=\s*cover\b/i.test(content)) {
+        throw new Error(
+          `[${label}] meta[name="viewport"] lost viewport-fit=cover after Sveltia load: "${content}"`
+        );
+      }
+      if (/\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i.test(content)) {
+        throw new Error(
+          `[${label}] meta[name="viewport"] retains zoom-blocking directive after Sveltia load: "${content}"`
+        );
+      }
+    }
+
     await verifyEditorScrollAndClaimsDismiss(page, label, true);
 
     const editorAudit = await page.evaluate(() => {
@@ -1222,6 +1245,341 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
   }
 }
 
+async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
+  const label = `tablet-coarse ${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    // 1. Home view (#/collections): verify 44px touch targets & standard 14px bottom inset (no mobile 64px/116px gap)
+    await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
+    await new Promise((r) => setTimeout(r, 350));
+
+    const homeAudit = await page.evaluate(() => {
+      const fulfillment = document.getElementById("fulfillment-toggle");
+      const help = document.getElementById("admin-help-link");
+      const dock = document.getElementById("cms-overlay-dock");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishBtn = document.getElementById("publish-now-btn");
+      const validationBanner = document.getElementById("cms-validation-banner");
+      if (!fulfillment || !help || !dock || !publishControl || !publishBtn || !validationBanner) {
+        return { missing: true };
+      }
+
+      const prevFulfillmentHidden = fulfillment.hidden;
+      const prevPublishHidden = publishControl.hidden;
+      const prevBannerHidden = validationBanner.hidden;
+      fulfillment.hidden = false;
+      publishControl.hidden = false;
+
+      const probeBtn = document.createElement("button");
+      probeBtn.type = "button";
+      probeBtn.className = "cms-error-card__dismiss";
+      probeBtn.textContent = "Dismiss";
+      validationBanner.appendChild(probeBtn);
+      validationBanner.hidden = false;
+
+      const fulfillmentRect = fulfillment.getBoundingClientRect();
+      const helpRect = help.getBoundingClientRect();
+      const publishRect = publishBtn.getBoundingClientRect();
+      const dismissRect = probeBtn.getBoundingClientRect();
+      const fulfillmentBottom = parseFloat(window.getComputedStyle(fulfillment).bottom) || 0;
+      const dockBottom = parseFloat(window.getComputedStyle(dock).bottom) || 0;
+      const coarseMatched = window.matchMedia("(pointer: coarse)").matches;
+
+      probeBtn.remove();
+      validationBanner.hidden = prevBannerHidden;
+      publishControl.hidden = prevPublishHidden;
+      fulfillment.hidden = prevFulfillmentHidden;
+
+      return {
+        missing: false,
+        coarseMatched,
+        fulfillmentBottom,
+        dockBottom,
+        fulfillment: {
+          width: fulfillmentRect.width,
+          height: fulfillmentRect.height,
+          top: fulfillmentRect.top
+        },
+        help: {
+          width: helpRect.width,
+          height: helpRect.height,
+          bottom: helpRect.bottom
+        },
+        publish: { width: publishRect.width, height: publishRect.height },
+        dismiss: { width: dismissRect.width, height: dismissRect.height }
+      };
+    });
+
+    if (homeAudit.missing) {
+      throw new Error(`[${label}] Missing overlay elements on #/collections`);
+    }
+    if (!homeAudit.coarseMatched) {
+      throw new Error(`[${label}] Expected (pointer: coarse) media query to match`);
+    }
+    if (Math.abs(homeAudit.fulfillmentBottom - 14) > 1.5) {
+      throw new Error(
+        `[${label}] Expected .fulfillment-link bottom ~14px (no mobile bottom-nav gap), got ${homeAudit.fulfillmentBottom}px`
+      );
+    }
+    if (Math.abs(homeAudit.dockBottom - 14) > 1.5) {
+      throw new Error(
+        `[${label}] Expected .cms-overlay-dock bottom ~14px (no mobile bottom-nav gap), got ${homeAudit.dockBottom}px`
+      );
+    }
+    if (homeAudit.help.bottom > homeAudit.fulfillment.top + 0.5) {
+      throw new Error(
+        `[${label}] .admin-help-link overlaps .fulfillment-link: helpBottom=${homeAudit.help.bottom}, fulfillmentTop=${homeAudit.fulfillment.top}`
+      );
+    }
+    for (const [name, rect] of [
+      [".fulfillment-link", homeAudit.fulfillment],
+      [".admin-help-link", homeAudit.help],
+      [".publish-now-btn", homeAudit.publish],
+      [".cms-error-card__dismiss", homeAudit.dismiss]
+    ]) {
+      if (rect.width < 43.5 || rect.height < 43.5) {
+        throw new Error(
+          `[${label}] ${name} below 44x44px on tablet home view: ${JSON.stringify(rect)}`
+        );
+      }
+    }
+
+    // 2. Product editor view: verify 44px overlay controls and 44px #unsaved-guard-dialog buttons
+    await navigateHash(page, "#/collections/products/entries/cleansing-spray");
+    await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
+    await new Promise((r) => setTimeout(r, 350));
+
+    const editorOverlayAudit = await page.evaluate(() => {
+      const help = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishBtn = document.getElementById("publish-now-btn");
+      const validationBanner = document.getElementById("cms-validation-banner");
+      const dlg = document.getElementById("unsaved-guard-dialog");
+      if (!help || !publishControl || !publishBtn || !validationBanner || !dlg) {
+        return { missing: true };
+      }
+
+      const prevPublishHidden = publishControl.hidden;
+      const prevBannerHidden = validationBanner.hidden;
+      publishControl.hidden = false;
+
+      const probeBtn = document.createElement("button");
+      probeBtn.type = "button";
+      probeBtn.className = "cms-error-card__dismiss";
+      probeBtn.textContent = "Dismiss";
+      validationBanner.appendChild(probeBtn);
+      validationBanner.hidden = false;
+
+      const helpRect = help.getBoundingClientRect();
+      const publishRect = publishBtn.getBoundingClientRect();
+      const dismissRect = probeBtn.getBoundingClientRect();
+
+      if (!dlg.open) dlg.showModal();
+      const dialogButtons = Array.from(dlg.querySelectorAll(".unsaved-guard-btn")).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { id: b.id, width: r.width, height: r.height };
+      });
+      if (dlg.open) dlg.close();
+
+      probeBtn.remove();
+      validationBanner.hidden = prevBannerHidden;
+      publishControl.hidden = prevPublishHidden;
+
+      return {
+        missing: false,
+        help: { width: helpRect.width, height: helpRect.height },
+        publish: { width: publishRect.width, height: publishRect.height },
+        dismiss: { width: dismissRect.width, height: dismissRect.height },
+        dialogButtons
+      };
+    });
+
+    if (editorOverlayAudit.missing) {
+      throw new Error(`[${label}] Missing overlay or dialog elements on product editor`);
+    }
+    for (const [name, rect] of [
+      [".admin-help-link[editor]", editorOverlayAudit.help],
+      [".publish-now-btn[editor]", editorOverlayAudit.publish],
+      [".cms-error-card__dismiss[editor]", editorOverlayAudit.dismiss]
+    ]) {
+      if (rect.width < 43.5 || rect.height < 43.5) {
+        throw new Error(
+          `[${label}] ${name} below 44x44px on tablet editor view: ${JSON.stringify(rect)}`
+        );
+      }
+    }
+    if (editorOverlayAudit.dialogButtons.length !== 3) {
+      throw new Error(
+        `[${label}] Expected 3 .unsaved-guard-btn controls, found ${editorOverlayAudit.dialogButtons.length}`
+      );
+    }
+    const badDialogBtns = editorOverlayAudit.dialogButtons.filter(
+      (b) => b.width < 43.5 || b.height < 43.5
+    );
+    if (badDialogBtns.length > 0) {
+      throw new Error(
+        `[${label}] .unsaved-guard-btn below 44x44px on tablet: ${JSON.stringify(badDialogBtns)}`
+      );
+    }
+
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label}: 44px+ overlays & dialog buttons, bottom inset=14px (no mobile bottom-nav gap)`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree) {
+  const viewport = { width: 667, height: 375, hasTouch: true, isMobile: true };
+  const label = `landscape-phone ${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections/products/entries/cleansing-spray`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
+    await new Promise((r) => setTimeout(r, 350));
+
+    const audit = await page.evaluate(() => {
+      const dock = document.getElementById("cms-overlay-dock");
+      const dlg = document.getElementById("unsaved-guard-dialog");
+      const desc = document.getElementById("unsaved-guard-desc");
+      if (!dock || !dlg || !desc) return { missing: true };
+
+      const dockMaxHeight = parseFloat(window.getComputedStyle(dock).maxHeight) || 0;
+      const origDesc = desc.textContent;
+
+      if (!dlg.open) dlg.showModal();
+      const baseRect = dlg.getBoundingClientRect();
+      const overflowY = window.getComputedStyle(dlg).overflowY;
+      const baseButtons = Array.from(dlg.querySelectorAll(".unsaved-guard-btn")).map((b) => {
+        const r = b.getBoundingClientRect();
+        return { id: b.id, width: r.width, height: r.height, bottom: r.bottom };
+      });
+
+      // Verify scroll containment when content overflows the short 375px viewport
+      desc.textContent = `${origDesc} `.repeat(35);
+      const overflowRect = dlg.getBoundingClientRect();
+      const canScroll = dlg.scrollHeight > dlg.clientHeight;
+      dlg.scrollTo({ top: dlg.scrollHeight, behavior: "instant" });
+      const leaveBtn = document.getElementById("unsaved-guard-leave");
+      const leaveRect = leaveBtn.getBoundingClientRect();
+      const hitLeave = document.elementFromPoint(
+        leaveRect.left + leaveRect.width / 2,
+        leaveRect.top + leaveRect.height / 2
+      );
+      const leaveTappable = hitLeave === leaveBtn || leaveBtn.contains(hitLeave);
+
+      desc.textContent = origDesc;
+      dlg.scrollTop = 0;
+      if (dlg.open) dlg.close();
+
+      return {
+        missing: false,
+        innerHeight: window.innerHeight,
+        dockMaxHeight,
+        overflowY,
+        baseRect: { top: baseRect.top, bottom: baseRect.bottom, height: baseRect.height },
+        overflowRect: {
+          top: overflowRect.top,
+          bottom: overflowRect.bottom,
+          height: overflowRect.height
+        },
+        canScroll,
+        baseButtons,
+        leaveBottom: leaveRect.bottom,
+        leaveTappable
+      };
+    });
+
+    if (audit.missing) {
+      throw new Error(`[${label}] Missing dock or #unsaved-guard-dialog`);
+    }
+    if (audit.dockMaxHeight <= 0 || audit.dockMaxHeight > audit.innerHeight) {
+      throw new Error(
+        `[${label}] .cms-overlay-dock maxHeight (${audit.dockMaxHeight}px) must stay within ${audit.innerHeight}px viewport`
+      );
+    }
+    if (audit.overflowY !== "auto" && audit.overflowY !== "scroll") {
+      throw new Error(
+        `[${label}] #unsaved-guard-dialog overflow-y must be auto, got ${audit.overflowY}`
+      );
+    }
+    if (
+      audit.baseRect.height > audit.innerHeight ||
+      audit.overflowRect.height > audit.innerHeight
+    ) {
+      throw new Error(
+        `[${label}] #unsaved-guard-dialog exceeded viewport height: ${JSON.stringify(audit)}`
+      );
+    }
+    if (!audit.canScroll || !audit.leaveTappable || audit.leaveBottom > audit.innerHeight + 1) {
+      throw new Error(
+        `[${label}] #unsaved-guard-dialog failed scroll containment or button tappability: ${JSON.stringify(audit)}`
+      );
+    }
+    const badBtns = audit.baseButtons.filter((b) => b.width < 43.5 || b.height < 43.5);
+    if (badBtns.length > 0) {
+      throw new Error(
+        `[${label}] .unsaved-guard-btn below 44x44px on landscape phone: ${JSON.stringify(badBtns)}`
+      );
+    }
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= 375px), scrollable, all 3 buttons >=44px & tappable`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
   const viewport = { width: 812, height: 375, hasTouch: true, isMobile: true };
   const label = `${viewport.width}x${viewport.height}`;
@@ -1615,6 +1973,25 @@ async function run() {
       width: 667,
       height: 375
     });
+    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
+      width: 768,
+      height: 1024,
+      hasTouch: true,
+      isMobile: true
+    });
+    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
+      width: 820,
+      height: 1180,
+      hasTouch: true,
+      isMobile: true
+    });
+    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
+      width: 1024,
+      height: 768,
+      hasTouch: true,
+      isMobile: true
+    });
+    await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
 

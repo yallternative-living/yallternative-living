@@ -464,6 +464,7 @@
   if (form) {
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (isClaiming) return;
       var input = document.getElementById("welcome_email");
       var typed = input ? input.value.trim() : "";
       if (!EMAIL_RE.test(typed)) {
@@ -544,6 +545,7 @@
       }
 
       function fallbackSelect() {
+        var copied = false;
         try {
           var range = document.createRange();
           range.selectNodeContents(codeEl);
@@ -552,10 +554,24 @@
             sel.removeAllRanges();
             sel.addRange(range);
           }
+          if (typeof document.execCommand === "function") {
+            copied = Boolean(document.execCommand("copy"));
+          }
         } catch {
-          /* Ignore selection failures. */
+          /* Ignore selection or copy failures. */
         }
-        onCopied();
+        if (copied) {
+          onCopied();
+          return;
+        }
+        copiedCode = "";
+        copyBtn.textContent = "Select & copy";
+        if (copyStatus) {
+          copyStatus.textContent =
+            "Copying is unavailable here. Discount code " +
+            code +
+            " is selected; copy it manually.";
+        }
       }
 
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
