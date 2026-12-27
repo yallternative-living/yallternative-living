@@ -2842,6 +2842,150 @@ assert(
 mockDocument.body.classList.remove("pdp-page");
 mockWindow.location.pathname = "/";
 
+// Live catalog hydration, stock flags/badges, scoped variant radios, quick-add/notify-me,
+// tellStockChanged refresh, and missing-catalog fallback
+{
+  const prevProducts = mockWindow.YL_PRODUCTS;
+  const liveSalve = {
+    id: "rv-live-salve",
+    name: "Live Hydrated Salve",
+    price: 22.0,
+    stock: 3,
+    bestseller: true,
+    image: "assets/img/frankincense-salve.jpg",
+    category: "salves",
+    blurb: "Small-batch salve",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "1oz", priceDelta: 0 },
+        { label: "2oz", priceDelta: 8 }
+      ]
+    }
+  };
+  const liveSoldOut = {
+    id: "rv-sold-out",
+    name: "Sold Out Soak",
+    price: 16.0,
+    stock: 0,
+    image: "assets/img/backroad-soak.jpg",
+    category: "soaks",
+    blurb: "Out of stock soak"
+  };
+  const liveGiftCard = {
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    price: 25.0,
+    image: "assets/img/logo.png",
+    category: "gift-cards",
+    blurb: "Gift card"
+  };
+  mockWindow.YL_PRODUCTS = { products: [liveSalve, liveSoldOut, liveGiftCard] };
+  mockLocalStorage.clear();
+  main._resetState();
+
+  // variantSelectHTML optional namePrefix
+  assert(
+    main.variantSelectHTML(liveSalve).includes('name="variant-rv-live-salve"'),
+    "variantSelectHTML defaults to variant- radio name prefix"
+  );
+  assert(
+    main.variantSelectHTML(liveSalve, "rv-variant-").includes('name="rv-variant-rv-live-salve"'),
+    "variantSelectHTML supports custom namePrefix for Recently Viewed cards"
+  );
+
+  // Seed localStorage with stale cached prices + a missing-catalog entry
+  main.recordRecentlyViewed({
+    id: "rv-missing-item",
+    name: "Retired Balm",
+    price: 12.5,
+    image: "assets/img/retired.jpg",
+    category: "salves"
+  });
+  main.recordRecentlyViewed({
+    id: "yallternative-gift-card",
+    name: "Digital Gift Card",
+    price: 10.0,
+    image: "assets/img/logo.png",
+    category: "gift-cards"
+  });
+  main.recordRecentlyViewed({
+    id: "rv-sold-out",
+    name: "Sold Out Soak",
+    price: 99.0,
+    image: "assets/img/backroad-soak.jpg",
+    category: "soaks"
+  });
+  main.recordRecentlyViewed({
+    id: "rv-live-salve",
+    name: "Live Hydrated Salve",
+    price: 9.99,
+    image: "assets/img/frankincense-salve.jpg",
+    category: "salves"
+  });
+
+  main.renderRecentlyViewedCarousel();
+  const rvHtml = recentlyViewedTrackEl.innerHTML;
+
+  assert(
+    rvHtml.includes('<span class="price">$22</span>') && !rvHtml.includes("$9.99"),
+    "Recently Viewed hydrates live catalog price instead of stale localStorage price"
+  );
+  assert(
+    rvHtml.includes("card-foot recently-viewed-foot"),
+    "Recently Viewed footer includes .card-foot for syncVariantSelection compatibility"
+  );
+  assert(
+    rvHtml.includes("Only 3 left"),
+    "Recently Viewed renders live low-stock badge from catalog stock"
+  );
+  assert(rvHtml.includes("card-flag"), "Recently Viewed renders cardFlagHTML on card media");
+  assert(
+    rvHtml.includes('name="rv-variant-rv-live-salve"') &&
+      !rvHtml.includes('name="variant-rv-live-salve"'),
+    "Recently Viewed scopes variant picker radio names with rv-variant- prefix"
+  );
+  assert(
+    rvHtml.includes("yl-add-item recently-viewed-btn") && rvHtml.includes("Add to Cart"),
+    "Recently Viewed renders inline Add to Cart button for in-stock catalog items"
+  );
+  assert(
+    rvHtml.includes("card-unavailable") && rvHtml.includes("yl-notify-toggle"),
+    "Recently Viewed marks sold-out cards .card-unavailable and renders Notify Me button"
+  );
+  assert(
+    rvHtml.includes("Configure Card"),
+    "Recently Viewed renders Configure Card link for gift cards"
+  );
+  assert(
+    rvHtml.includes("$12.50") && rvHtml.includes(">View</a>"),
+    "Recently Viewed falls back to cached localStorage price and View link when missing from catalog"
+  );
+
+  // tellStockChanged ignores unrelated product IDs
+  recentlyViewedTrackEl.innerHTML = "sentinel-unchanged";
+  main.tellStockChanged(["some-other-product"]);
+  eq(
+    recentlyViewedTrackEl.innerHTML,
+    "sentinel-unchanged",
+    "tellStockChanged does not re-render Recently Viewed for unrelated product IDs"
+  );
+
+  // tellStockChanged re-renders when a displayed card's stock changes
+  liveSalve.stock = 0;
+  main.tellStockChanged(["rv-live-salve"]);
+  assert(
+    recentlyViewedTrackEl.innerHTML !== "sentinel-unchanged" &&
+      !recentlyViewedTrackEl.innerHTML.includes("Only 3 left") &&
+      recentlyViewedTrackEl.innerHTML.includes('data-notify-for="rv-live-salve"'),
+    "tellStockChanged re-renders Recently Viewed when a displayed product sells out"
+  );
+
+  mockWindow.YL_PRODUCTS = prevProducts;
+  mockLocalStorage.clear();
+  main._resetState();
+}
+
 // ============================================================================
 // R1: Mobile Sticky Add-to-Cart Bottom Bar on PDPs
 // ============================================================================

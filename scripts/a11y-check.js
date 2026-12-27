@@ -174,6 +174,9 @@ const PRODUCT_PAGE_PIN = {
     { selector: "#checkBalanceSubmitBtn", allowance: 1 },
     // Gradient Add Set to Cart (.btn-primary) and Start Custom Box (.btn-secondary) buttons in #pdpBundlesSection.
     { selector: "#pdpBundlesSection .btn", allowance: 1 },
+    // Hydrated quick-add / restock-alert / configure-card buttons in Recently Viewed cards
+    // (each .btn carries a ::before pseudo-element; fallback a.btn-outline.btn-sm links are counted below).
+    { selector: ".recently-viewed-foot button.btn", allowance: 1 },
     { selector: "a.btn-outline.btn-sm", allowance: 1 }
   ]
 };
