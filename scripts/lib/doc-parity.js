@@ -3504,6 +3504,189 @@ function checkEditingGuideParity(root, { ok, fail }) {
     return;
   }
 
+  // Non-vacuous helper: extract an indented YAML list item block starting at `- name: <fieldName>`
+  function extractYamlItemBlock(yamlSrc, fieldName) {
+    const startRe = new RegExp(`^([ \\t]*)-\\s+name:\\s*${fieldName}\\b`, "m");
+    const match = startRe.exec(yamlSrc);
+    if (!match) return null;
+    const indent = match[1].length;
+    const afterStart = yamlSrc.slice(match.index);
+    const lines = afterStart.split(/\r?\n/);
+    const out = [lines[0]];
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*$/.test(line) || /^\s*#/.test(line)) {
+        out.push(line);
+        continue;
+      }
+      const lineIndent = line.match(/^[ \t]*/)[0].length;
+      if (lineIndent < indent || (lineIndent === indent && /^[ \t]*-/.test(line))) {
+        break;
+      }
+      out.push(line);
+    }
+    return out.join("\n");
+  }
+
+  // Non-vacuous helper: extract a field's label from either flow `{ name: X, label: "..." }` or block `- name: X\n  label: "..."`
+  function extractCmsFieldLabel(yamlSrc, fieldName) {
+    const block = extractYamlItemBlock(yamlSrc, fieldName);
+    if (block) {
+      const blockLabel = /^\s*label:\s*(?:"([^"]+)"|'([^']+)')/m.exec(block);
+      if (blockLabel) return blockLabel[1] || blockLabel[2];
+    }
+    const flowRe = new RegExp(`\\bname:\\s*${fieldName}\\b`);
+    const flowMatch = flowRe.exec(yamlSrc);
+    if (flowMatch) {
+      const openIdx = yamlSrc.lastIndexOf("{", flowMatch.index);
+      if (openIdx !== -1 && flowMatch.index - openIdx < 80) {
+        const flowBlock = extractBalancedBlock(yamlSrc, openIdx, "{", "}");
+        const flowLabel = flowBlock ? /\blabel:\s*(?:"([^"]+)"|'([^']+)')/.exec(flowBlock) : null;
+        if (flowLabel) return flowLabel[1] || flowLabel[2];
+      }
+    }
+    return null;
+  }
+
+  // Non-vacuous source contract 5: filterUi labels in admin/config.yml
+  const filterUiBlock = extractYamlItemBlock(adminConfigSrc, "filterUi");
+  const filterUiKeys = [
+    "concernHeading",
+    "priceHeading",
+    "formulaHeading",
+    "allergenHeading",
+    "inStockOnly"
+  ];
+  const filterUiLabels = {};
+  if (!filterUiBlock) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate filterUi object in ${adminConfigPath}`
+    );
+    return;
+  }
+  for (const key of filterUiKeys) {
+    const label = extractCmsFieldLabel(filterUiBlock, key);
+    if (!label) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not extract filterUi.${key} label in ${adminConfigPath}`
+      );
+      return;
+    }
+    filterUiLabels[key] = label;
+  }
+
+  // Non-vacuous source contract 6: 6 customer email settings in admin/config.yml
+  const customerEmailKeys = [
+    "enableUsageGuideEmails",
+    "usageGuideDelayDays",
+    "enableReplenishmentEmails",
+    "replenishmentDelayDays",
+    "enableMarketReminders",
+    "enableWorkshopReminders"
+  ];
+  const customerEmailLabels = {};
+  for (const key of customerEmailKeys) {
+    const label = extractCmsFieldLabel(adminConfigSrc, key);
+    if (!label) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not extract customer email setting "${key}" label in ${adminConfigPath}`
+      );
+      return;
+    }
+    customerEmailLabels[key] = label;
+  }
+
+  // Non-vacuous source contract 7: Automated Email Messages (12 visible text fields + 3 hidden operational keys)
+  const automationsBlock = extractYamlItemBlock(adminConfigSrc, "automations");
+  const automationsParentLabel = automationsBlock
+    ? /^\s*label:\s*["']([^"']+)["']/m.exec(automationsBlock)
+    : null;
+  if (!automationsBlock || !automationsParentLabel) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate automations ("Automated Email Messages") object in ${adminConfigPath}`
+    );
+    return;
+  }
+  const automationsVisibleFields = [];
+  const autoFlowRe = /\{[^{}]*\bwidget:\s*text\b[^{}]*\}/g;
+  let autoMatch;
+  while ((autoMatch = autoFlowRe.exec(automationsBlock)) !== null) {
+    const nameMatch = /\bname:\s*(\w+)/.exec(autoMatch[0]);
+    const labelMatch = /\blabel:\s*(?:"([^"]+)"|'([^']+)')/.exec(autoMatch[0]);
+    if (nameMatch && labelMatch) {
+      automationsVisibleFields.push({ name: nameMatch[1], label: labelMatch[1] || labelMatch[2] });
+    }
+  }
+  if (automationsVisibleFields.length < 12) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `extracted only ${automationsVisibleFields.length} visible text fields under automations in ${adminConfigPath} (expected >= 12)`
+    );
+    return;
+  }
+  const automationsHiddenKeys = ["lowStockThreshold", "orderDigestHour", "marketReminderHour"];
+  for (const hiddenKey of automationsHiddenKeys) {
+    const hiddenRe = new RegExp(
+      `\\bname:\\s*${hiddenKey}\\b[\\s\\S]{0,40}?\\bwidget:\\s*hidden\\b`
+    );
+    if (!hiddenRe.test(automationsBlock)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not verify hidden operational key "${hiddenKey}" under automations in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract 8: shipping cutoff controls (enableDispatchCountdown + dispatch.cutoffHour/cutoffMinute)
+  const dispatchCountdownLabel = extractCmsFieldLabel(adminConfigSrc, "enableDispatchCountdown");
+  const dispatchBlock = extractYamlItemBlock(adminConfigSrc, "dispatch");
+  const dispatchParentLabel = dispatchBlock
+    ? /^\s*label:\s*["']([^"']+)["']/m.exec(dispatchBlock)
+    : null;
+  const cutoffHourLabel = dispatchBlock ? extractCmsFieldLabel(dispatchBlock, "cutoffHour") : null;
+  const cutoffMinuteLabel = dispatchBlock
+    ? extractCmsFieldLabel(dispatchBlock, "cutoffMinute")
+    : null;
+  if (
+    !dispatchCountdownLabel ||
+    !dispatchBlock ||
+    !dispatchParentLabel ||
+    !cutoffHourLabel ||
+    !cutoffMinuteLabel
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not extract shipping cutoff controls (enableDispatchCountdown / dispatch / cutoffHour / cutoffMinute) in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 9: six walkthrough labels in admin/config.yml
+  const productsBlock = extractYamlItemBlock(adminConfigSrc, "products");
+  const saleBlock = productsBlock ? extractYamlItemBlock(productsBlock, "sale") : null;
+  const walkthroughLabels = {
+    price: productsBlock ? extractCmsFieldLabel(productsBlock, "price") : null,
+    variants: productsBlock ? extractCmsFieldLabel(productsBlock, "variants") : null,
+    squareSkus: productsBlock ? extractCmsFieldLabel(productsBlock, "squareSkus") : null,
+    unitPrice: extractCmsFieldLabel(adminConfigSrc, "unitPrice"),
+    salePrice: saleBlock ? extractCmsFieldLabel(saleBlock, "price") : null,
+    originalPrice: productsBlock ? extractCmsFieldLabel(productsBlock, "originalPrice") : null
+  };
+  for (const [key, label] of Object.entries(walkthroughLabels)) {
+    if (!label) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not extract walkthrough field "${key}" label in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+
   // Non-vacuous section extraction in docs/EDITING-GUIDE.md
   const claimsSection = extractMarkdownSection(doc, /^### A note on wording\b/m, /^### /m);
   const quizSection = extractMarkdownSection(
@@ -3511,6 +3694,15 @@ function checkEditingGuideParity(root, { ok, fail }) {
     /^#### G\. Interactive Apothecary Product Quiz\b/m,
     /^## /m
   );
+  const filterBarSection = extractMarkdownSection(doc, /^#### The phone filter bar\b/m, /^---$/m);
+  const customerEmailSection = extractMarkdownSection(
+    doc,
+    /^#### Customer email settings\b/m,
+    /^---$/m
+  );
+  const walkthrough1Section = extractMarkdownSection(doc, /^### Walkthrough 1:/m, /^---$/m);
+  const walkthrough2Section = extractMarkdownSection(doc, /^### Walkthrough 2:/m, /^---$/m);
+  const walkthrough3Section = extractMarkdownSection(doc, /^### Walkthrough 3:/m, /^---$/m);
   if (!claimsSection) {
     fail(
       `Editing guide parity (${adminIndexPath} -> ${docPath})`,
@@ -3522,6 +3714,27 @@ function checkEditingGuideParity(root, { ok, fail }) {
     fail(
       `Editing guide parity (${adminConfigPath} -> ${docPath})`,
       `could not locate "#### G. Interactive Apothecary Product Quiz" section in ${docPath}`
+    );
+    return;
+  }
+  if (!filterBarSection) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate "#### The phone filter bar" section in ${docPath}`
+    );
+    return;
+  }
+  if (!customerEmailSection) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate "#### Customer email settings" section in ${docPath}`
+    );
+    return;
+  }
+  if (!walkthrough1Section || !walkthrough2Section || !walkthrough3Section) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate Walkthrough 1, 2, or 3 sections in ${docPath}`
     );
     return;
   }
@@ -3597,10 +3810,155 @@ function checkEditingGuideParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // 3) Phone filter bar table must match filterUi labels and reject stale "Vibe group heading"
+  if (/\bVibe group heading\b/i.test(doc)) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale label "Vibe group heading" in ${docPath} contradicts filterUi.concernHeading ("${filterUiLabels.concernHeading}") in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  for (const key of filterUiKeys) {
+    const label = filterUiLabels[key];
+    if (!filterBarSection.includes(`**${label}**`)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing filterUi.${key} ("${label}") in phone filter bar table of ${docPath} required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 4) Customer email settings, Automated Email Messages (12 visible fields), and shipping cutoff controls
+  if (/The two customer-email settings/i.test(doc)) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale heading "The two customer-email settings" in ${docPath} omits the 6 customer email settings in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  for (const key of customerEmailKeys) {
+    const label = customerEmailLabels[key];
+    if (!customerEmailSection.includes(`**${label}**`)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing customer email setting "${label}" (${key}) in ${docPath} required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  if (!customerEmailSection.includes(automationsParentLabel[1])) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing "${automationsParentLabel[1]}" section in ${docPath} required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  for (const { name, label } of automationsVisibleFields) {
+    if (!customerEmailSection.includes(`**${label}**`)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing Automated Email Messages field "${label}" (${name}) in ${docPath} required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const hiddenKey of automationsHiddenKeys) {
+    if (new RegExp(`\\b${hiddenKey}\\b`).test(doc)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `hidden operational key "${hiddenKey}" under site.automations must not be exposed in ${docPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const [key, label] of [
+    ["enableDispatchCountdown", dispatchCountdownLabel],
+    ["dispatch", dispatchParentLabel[1]],
+    ["cutoffHour", cutoffHourLabel],
+    ["cutoffMinute", cutoffMinuteLabel]
+  ]) {
+    if (!customerEmailSection.includes(`**${label}**`)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing shipping cutoff control "${label}" (${key}) in ${docPath} required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 5) Six walkthrough labels must match admin/config.yml and reject drifted wording
+  const walkthroughChecks = [
+    {
+      section: walkthrough1Section,
+      sectionName: "Walkthrough 1",
+      key: "price",
+      label: walkthroughLabels.price,
+      staleRe: /\*\*Price \(USD\)\*\*/,
+      staleText: "Price (USD)"
+    },
+    {
+      section: walkthrough1Section,
+      sectionName: "Walkthrough 1",
+      key: "variants",
+      label: walkthroughLabels.variants,
+      staleRe: /expand the \*\*Variants\*\* section/,
+      staleText: "Variants"
+    },
+    {
+      section: walkthrough1Section,
+      sectionName: "Walkthrough 1",
+      key: "squareSkus",
+      label: walkthroughLabels.squareSkus,
+      staleRe: /\*\*Square SKUs\*\* field/,
+      staleText: "Square SKUs"
+    },
+    {
+      section: walkthrough2Section,
+      sectionName: "Walkthrough 2",
+      key: "unitPrice",
+      label: walkthroughLabels.unitPrice,
+      staleRe: /\*\*Discounted unit price \(\$\)\*\*/,
+      staleText: "Discounted unit price ($)"
+    },
+    {
+      section: walkthrough3Section,
+      sectionName: "Walkthrough 3",
+      key: "sale.price",
+      label: walkthroughLabels.salePrice,
+      staleRe: /\*\*Sale price \(\$\)\*\*/,
+      staleText: "Sale price ($)"
+    },
+    {
+      section: walkthrough3Section,
+      sectionName: "Walkthrough 3",
+      key: "originalPrice",
+      label: walkthroughLabels.originalPrice,
+      staleRe: /Leave \*\*Original price\*\* blank/,
+      staleText: "Original price"
+    }
+  ];
+  for (const chk of walkthroughChecks) {
+    if (chk.staleRe.test(chk.section)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `stale walkthrough label "${chk.staleText}" in ${chk.sectionName} of ${docPath} contradicts ${chk.key} ("${chk.label}") in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+    if (!chk.section.includes(`**${chk.label}**`)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing walkthrough label "${chk.label}" (${chk.key}) in ${chk.sectionName} of ${docPath} required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Editing guide parity: ${docPath} matches bottom-right overlay dock claims banner placement and editable Quiz "${weightLabel}" (${weightMin}-${weightMax}, default ${weightDefault}) contracts`
+    `Editing guide parity: ${docPath} matches bottom-right overlay dock claims banner placement, editable Quiz "${weightLabel}" (${weightMin}-${weightMax}, default ${weightDefault}), filterUi (${filterUiKeys.length} fields), customer emails (${customerEmailKeys.length} settings + ${automationsVisibleFields.length} Automated Email Messages), shipping cutoff controls, and ${walkthroughChecks.length} walkthrough labels`
   );
 }
 
