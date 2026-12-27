@@ -560,12 +560,10 @@ console.log("--- 2d. Testing validation banner focus restoration on dismiss ---"
             this.attributes[k] = String(v);
           },
           getAttribute(k) {
-            return Object.prototype.hasOwnProperty.call(this.attributes, k)
-              ? this.attributes[k]
-              : null;
+            return Object.hasOwn(this.attributes, k) ? this.attributes[k] : null;
           },
           hasAttribute(k) {
-            return Object.prototype.hasOwnProperty.call(this.attributes, k);
+            return Object.hasOwn(this.attributes, k);
           },
           addEventListener(type, fn) {
             if (!listeners[type]) listeners[type] = [];
@@ -7644,9 +7642,7 @@ assert(
             this.attributes[name] = String(value);
           },
           getAttribute(name) {
-            return Object.prototype.hasOwnProperty.call(this.attributes, name)
-              ? this.attributes[name]
-              : null;
+            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
           },
           addEventListener(type, fn) {
             if (!this.listeners[type]) this.listeners[type] = [];

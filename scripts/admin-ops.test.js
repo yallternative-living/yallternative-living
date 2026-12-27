@@ -2314,8 +2314,8 @@ async function runSessionRecoveryTests() {
       "admin/admin.css compacts the header and scrolls panel chrome on short viewports (max-height: 500px)"
     );
     assert(
-      mobileCss.includes("content: attr(data-label);") &&
-        mobileCss.includes('content: attr(data-label) / ""'),
+      layoutCss.includes("content: attr(data-label);") &&
+        layoutCss.includes('content: attr(data-label) / ""'),
       'admin/admin.css includes CSS Content Level 3 empty alt text (content: attr(data-label) / "") after fallback on mobile inventory cell labels'
     );
 

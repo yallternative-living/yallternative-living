@@ -4558,7 +4558,7 @@ async function run() {
               return this.attrs[k] || null;
             },
             hasAttribute(k) {
-              return Object.prototype.hasOwnProperty.call(this.attrs, k);
+              return Object.hasOwn(this.attrs, k);
             },
             appendChild(child) {
               child.parentNode = this;

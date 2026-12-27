@@ -278,7 +278,7 @@ function createMockElement(tagName = "div", options = {}) {
     const querySelectorAllFromQsa = !!qsOpts.querySelectorAllFromQsa;
 
     el.querySelector = function (sel) {
-      if (this._qs && Object.prototype.hasOwnProperty.call(this._qs, sel)) {
+      if (this._qs && Object.hasOwn(this._qs, sel)) {
         return this._qs[sel];
       }
       if (matchChildren) {

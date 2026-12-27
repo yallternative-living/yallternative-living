@@ -473,7 +473,7 @@ section("CSS Safari / WebKit parity");
     blocks.forEach(function (block) {
       block.declarations.forEach(function (d) {
         deprecatedDeclsChecked++;
-        if (Object.prototype.hasOwnProperty.call(DEPRECATED_CSS_PROPS, d.prop)) {
+        if (Object.hasOwn(DEPRECATED_CSS_PROPS, d.prop)) {
           deprecatedViolations.push({
             prop: d.prop,
             detail:

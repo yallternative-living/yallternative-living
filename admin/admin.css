@@ -2278,7 +2278,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 @media (max-height: 500px) {
   .fulfillment-workspace__panel {
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
   }
 
   .fulfillment-workspace__header {
