@@ -2320,7 +2320,8 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
   color: var(--ink);
 }
 
-.yl-buy-now-promo-btn:focus-visible {
+.yl-buy-now-promo-btn:focus-visible,
+.yl-buy-now-promo-msg:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
