@@ -3980,13 +3980,6 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     }
 
     const rawPickup = body && (body.pickupMarket || body.pickup_market);
-    if (rawPickup && typeof rawPickup === "string" && rawPickup.trim()) {
-      throw new ClientError(
-        "Market pick-up orders use standard Checkout so we can pin the market location.",
-        400,
-        { errorCode: "express_pickup_unsupported" }
-      );
-    }
 
     const catalog = await loadCatalog(env, ctx);
     const metadata = {
@@ -4056,17 +4049,33 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const hasPhysicalItems = physicalSubtotalCents > 0;
     metadata.yl_has_physical = hasPhysicalItems ? "true" : "false";
 
+    let pickupEvent = null;
+    if (hasPhysicalItems && rawPickup && typeof rawPickup === "string" && rawPickup.trim()) {
+      try {
+        pickupEvent = findPickupEvent(await loadEvents(env, ctx), rawPickup);
+      } catch (e) {
+        pickupEvent = null;
+      }
+      if (pickupEvent) {
+        metadata.pickup_market = truncate(pickupLabelFor(pickupEvent), 250);
+      } else {
+        metadata.pickup_market_rejected = "true";
+      }
+    }
+    const isPickup = Boolean(pickupEvent && hasPhysicalItems);
+    const needsShipping = hasPhysicalItems && !isPickup;
+
     const shippingAddress = normalizeExpressAddress(body && (body.shippingAddress || body.shipping_address));
     const billingAddress = normalizeExpressAddress(body && (body.billingAddress || body.billing_address));
 
-    if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
+    if (needsShipping && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
       throw new ClientError("We currently ship physical orders within the United States only.", 400, {
         errorCode: "express_us_shipping_only"
       });
     }
     if (
       action === "create" &&
-      hasPhysicalItems &&
+      needsShipping &&
       (!shippingAddress ||
         shippingAddress.country !== "US" ||
         !US_STATE_CODES.has(String(shippingAddress.state || "").toUpperCase()) ||
@@ -4085,7 +4094,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const qualifiesForFreeShipping =
       freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
     const shippingCents =
-      hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
+      needsShipping && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
     const freeGift = resolveFreeGift(catalog);
     if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
@@ -4382,7 +4391,22 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const taxEnabled = await isTaxEnabled(env, ctx);
     let taxCents = 0;
     let taxCalculationId = null;
-    const taxAddress = hasPhysicalItems ? shippingAddress : billingAddress || shippingAddress;
+    const pickupTaxAddress =
+      isPickup && pickupEvent
+        ? resolvePickupAddress({ upcoming: [pickupEvent] }, pickupLabelFor(pickupEvent))
+        : null;
+    const taxAddress = isPickup
+      ? pickupTaxAddress || billingAddress
+      : hasPhysicalItems
+        ? shippingAddress
+        : billingAddress || shippingAddress;
+    const taxAddressSource = isPickup
+      ? pickupTaxAddress
+        ? "shipping"
+        : "billing"
+      : hasPhysicalItems
+        ? "shipping"
+        : "billing";
     if (taxEnabled) {
       const hasTaxableItems = hasTaxableExpressItems(lineItems, chargeShippingCents);
       const hasRequiredTaxAddress = Boolean(
@@ -4392,12 +4416,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       );
       if (action === "create" && hasTaxableItems && !hasRequiredTaxAddress) {
         throw new ClientError(
-          hasPhysicalItems
+          needsShipping
             ? "A valid US shipping address with ZIP code is required to calculate sales tax."
             : "A valid billing address is required to calculate sales tax.",
           400,
           {
-            errorCode: hasPhysicalItems
+            errorCode: needsShipping
               ? "express_shipping_tax_address_required"
               : "express_billing_tax_address_required"
           }
@@ -4410,12 +4434,12 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           totalGoodsDiscountCents,
           chargeShippingCents,
           taxAddress,
-          hasPhysicalItems ? "shipping" : "billing"
+          taxAddressSource
         );
         if (!taxCalc.ok || (!taxCalc.skipped && !taxCalc.calculationId)) {
           if (taxCalc.status === 400 || taxCalc.status === 422) {
             throw new ClientError(
-              hasPhysicalItems
+              needsShipping
                 ? "We couldn't calculate sales tax for that shipping address. Please check your street, state, and ZIP code and try again."
                 : "We couldn't calculate sales tax for that billing address. Please check your address and try again.",
               400,
@@ -4442,7 +4466,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const amountCents =
       Math.max(0, totalCents - totalGoodsDiscountCents) + chargeShippingCents + taxCents;
     const shippingRates = buildExpressShippingRates(
-      hasPhysicalItems,
+      needsShipping,
       chargeShippingCents,
       gcShippingAppliedCents
     );
@@ -4499,7 +4523,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       if (promoCodeMeta.couponId) metadata.promo_coupon_id = promoCodeMeta.couponId;
       metadata.promo_via = "express_pi";
     }
-    if (hasPhysicalItems && shippingAddress && shippingAddress.country === "US") {
+    if (needsShipping && shippingAddress && shippingAddress.country === "US") {
       metadata.yl_ship_country = shippingAddress.country;
       if (shippingAddress.state) {
         metadata.yl_ship_state = String(shippingAddress.state).toUpperCase();
@@ -4535,7 +4559,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (typeof rawEmail === "string" && rawEmail.trim() && rawEmail.includes("@")) {
       params.append("receipt_email", truncate(stripControlChars(rawEmail).trim(), 250));
     }
-    if (hasPhysicalItems && shippingAddress && shippingAddress.country) {
+    if (needsShipping && shippingAddress && shippingAddress.country) {
       const shipName =
         (body && typeof body.shippingName === "string" && body.shippingName.trim()) ||
         (body && typeof body.name === "string" && body.name.trim()) ||
