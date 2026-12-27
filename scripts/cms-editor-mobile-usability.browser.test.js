@@ -1295,6 +1295,174 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
   }
 }
 
+async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, viewport) {
+  const label = `${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  const collectionRoutes = ["#/collections/products", "#/collections/journal"];
+
+  try {
+    for (let i = 0; i < collectionRoutes.length; i++) {
+      const hash = collectionRoutes[i];
+      if (i === 0) {
+        await page.goto(`${baseUrl}/admin/index.html${hash}`, {
+          waitUntil: "networkidle2",
+          timeout: 25000
+        });
+      } else {
+        await navigateHash(page, hash);
+      }
+
+      await page.waitForFunction(
+        () => {
+          const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+          const dock = document.querySelector(".cms-overlay-dock");
+          if (!createBtn || !dock) return false;
+          const r = createBtn.getBoundingClientRect();
+          return (
+            r.width > 0 && r.height > 0 && dock.getAttribute("data-cms-view") === "collection-list"
+          );
+        },
+        { timeout: 12000 }
+      );
+      await new Promise((r) => setTimeout(r, 250));
+
+      const audit = await page.evaluate(() => {
+        const dock = document.querySelector(".cms-overlay-dock");
+        const publishControl = document.getElementById("publish-now-control");
+        const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+        if (!dock || !publishControl || !createBtn) {
+          return {
+            missing: {
+              dock: !dock,
+              publishControl: !publishControl,
+              createBtn: !createBtn
+            }
+          };
+        }
+
+        const prevHidden = publishControl.hidden;
+        publishControl.hidden = false;
+
+        const dockView = dock.getAttribute("data-cms-view");
+        const publishRect = publishControl.getBoundingClientRect();
+        const createRect = createBtn.getBoundingClientRect();
+
+        const overlapWidth = Math.max(
+          0,
+          Math.min(publishRect.right, createRect.right) -
+            Math.max(publishRect.left, createRect.left)
+        );
+        const overlapHeight = Math.max(
+          0,
+          Math.min(publishRect.bottom, createRect.bottom) -
+            Math.max(publishRect.top, createRect.top)
+        );
+        const overlapArea = overlapWidth * overlapHeight;
+
+        const cx = createRect.left + createRect.width / 2;
+        const cy = createRect.top + createRect.height / 2;
+        const hitCenter = document.elementFromPoint(cx, cy);
+        const describeEl = (el) =>
+          el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+        const result = {
+          dockView,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          publishRect: {
+            top: publishRect.top,
+            bottom: publishRect.bottom,
+            left: publishRect.left,
+            right: publishRect.right,
+            width: publishRect.width,
+            height: publishRect.height
+          },
+          createRect: {
+            top: createRect.top,
+            bottom: createRect.bottom,
+            left: createRect.left,
+            right: createRect.right,
+            width: createRect.width,
+            height: createRect.height
+          },
+          overlapArea,
+          centerHitsCreate: hitCenter === createBtn || createBtn.contains(hitCenter),
+          hitCenterDesc: describeEl(hitCenter)
+        };
+
+        publishControl.hidden = prevHidden;
+        return result;
+      });
+
+      if (audit.missing) {
+        throw new Error(
+          `[${label}] Missing elements on ${hash} for collection-list overlay check: ${JSON.stringify(audit.missing)}`
+        );
+      }
+      if (audit.dockView !== "collection-list") {
+        throw new Error(
+          `[${label}] Expected .cms-overlay-dock data-cms-view="collection-list" on ${hash}, got "${audit.dockView}"`
+        );
+      }
+      if (audit.publishRect.width <= 0 || audit.publishRect.height <= 0) {
+        throw new Error(
+          `[${label}] #publish-now-control not visible on ${hash}: ${JSON.stringify(audit.publishRect)}`
+        );
+      }
+      if (audit.publishRect.top < 0 || audit.publishRect.bottom > audit.innerHeight + 0.5) {
+        throw new Error(
+          `[${label}] #publish-now-control clipped outside viewport on ${hash}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (audit.overlapArea > 0) {
+        throw new Error(
+          `[${label}] #publish-now-control overlaps Create New Entry button on ${hash}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (!audit.centerHitsCreate) {
+        throw new Error(
+          `[${label}] elementFromPoint at Create New Entry center on ${hash} was intercepted by ${audit.hitCenterDesc}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (audit.scrollWidth > audit.innerWidth + 1) {
+        throw new Error(
+          `[${label}] Horizontal overflow on ${hash}: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+        );
+      }
+    }
+
+    if (pageErrors.length > 0) {
+      throw new Error(
+        `[${label}] Uncaught page errors during collection-list check: ${pageErrors.join("; ")}`
+      );
+    }
+
+    console.log(
+      `  ✓ ${label}: collection-list #publish-now-control clears Create New Entry button on products & journal (0px overlap, center hit-test passed)`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
   const tree = buildMockTree();
@@ -1316,6 +1484,14 @@ async function run() {
 
     await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
     await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
+      width: 375,
+      height: 812
+    });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
+      width: 667,
+      height: 375
+    });
     await verifyDesktopBaseline(browser, baseUrl, tree);
 
     console.log("All CMS mobile typography & 44px touch-target checks passed.");

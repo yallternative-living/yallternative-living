@@ -1978,7 +1978,14 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     );
   }
 
-  .cms-overlay-dock[data-cms-view="collection-list"],
+  .cms-overlay-dock[data-cms-view="collection-list"] {
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    max-height: calc(
+      100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 136px
+    );
+  }
+
   .cms-overlay-dock[data-cms-view="tab-bar"],
   .cms-overlay-dock[data-cms-view="workflow"] {
     max-width: calc(
