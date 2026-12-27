@@ -307,6 +307,12 @@ export function retentionConfig(env) {
     // One $5-off coupon can back both payouts, so LOYALTY falls back to the
     // birthday coupon rather than silently doing nothing when only one is set.
     loyaltyCouponId: e.STRIPE_LOYALTY_COUPON_ID || e.STRIPE_BIRTHDAY_COUPON_ID || "",
+    // Referral friend and referrer $5 codes share the same $5 coupon fallback.
+    referralCouponId:
+      e.STRIPE_REFERRAL_COUPON_ID ||
+      e.STRIPE_LOYALTY_COUPON_ID ||
+      e.STRIPE_BIRTHDAY_COUPON_ID ||
+      "",
     loyaltyThreshold: intVar(e.LOYALTY_REDEEM_THRESHOLD, DEFAULT_LOYALTY_THRESHOLD),
     loyaltyRewardCents: intVar(e.LOYALTY_REWARD_CENTS, DEFAULT_LOYALTY_REWARD_CENTS)
   };
@@ -769,6 +775,39 @@ export function loyaltyRewardEmail(
   return { subject: `Your ${loyalty.name} just turned into $${amount} off`, html, text };
 }
 
+/** Referral reward: a friend completed their first order using your link. */
+export function referralRewardEmail(code, amountCents, siteOrigin) {
+  const amount = (amountCents / 100).toFixed(2);
+  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
+  const bodyHtml =
+    emailP(
+      "Your friend just placed their first order using your referral link, so here is your thank-you from the workbench."
+    ) +
+    renderCodeWell({
+      label: "Your $5 referral reward code",
+      value: code,
+      subline: "One use, yours only, good for 30 days."
+    }) +
+    renderEmailButton(shopUrl, "Shop with your $5 off") +
+    emailP(
+      "Tap the button above to apply it automatically in your cart. Your personal referral link in Your Orders keeps working for every new friend you send our way.",
+      {
+        muted: true,
+        margin: "0"
+      }
+    );
+  const html = renderEmailShell({
+    preheader: `Your friend ordered — here is your $${amount} off code.`,
+    heading: `You earned $${amount} off`,
+    bodyHtml
+  });
+  const text =
+    `You earned $${amount} off!\n\n` +
+    `Your friend just placed their first order using your referral link.\n\n` +
+    `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n`;
+  return { subject: `Your friend ordered — here's $${amount} off`, html, text };
+}
+
 /* -------------------------------------------------------------- the sender */
 
 /**
@@ -1185,6 +1224,14 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       config.siteOrigin,
       loyalty.enabled ? await pointsUrlFor(config, row.email) : null,
       loyalty
+    );
+  }
+  if (row.kind === "referral-reward") {
+    if (!payload.code) return null;
+    return referralRewardEmail(
+      String(payload.code),
+      Number(payload.amountCents) || 500,
+      config.siteOrigin
     );
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);

@@ -1105,6 +1105,148 @@
   }
 
   /**
+   * Renders the Refer a Friend card alongside Alt-Points in the order portal.
+   *
+   * @param {!Object} referral Referral link and counts returned from /api/orders.
+   * @return {!HTMLElement}
+   */
+  function renderReferral(referral) {
+    var box = el("section", "orders-referral");
+    box.setAttribute("aria-label", tr("orders.referralAria", null, "Refer a Friend"));
+
+    var head = el("div", "orders-referral-head");
+    var titleWrap = el("div", "orders-referral-copy");
+    titleWrap.appendChild(
+      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", null, "Refer a Friend"))
+    );
+    titleWrap.appendChild(
+      el("p", "orders-referral-title", tr("orders.referralTitle", null, "Give $5, Get $5"))
+    );
+    titleWrap.appendChild(
+      el(
+        "p",
+        "muted",
+        tr(
+          "orders.referralDesc",
+          null,
+          "Send a friend $5 off their first $20+ order. Once they check out, we email you a $5 off code automatically."
+        )
+      )
+    );
+    head.appendChild(titleWrap);
+
+    var completed = Math.max(0, Math.round(Number(referral.completedReferrals) || 0));
+    var earned = Math.max(0, Math.round(Number(referral.earnedRewards) || 0));
+    var stats = el("div", "orders-referral-stats");
+    var statCompleted = el("div", "orders-referral-stat");
+    statCompleted.appendChild(el("span", "orders-referral-stat-val", String(completed)));
+    statCompleted.appendChild(
+      el(
+        "span",
+        "orders-referral-stat-label",
+        tr("orders.referralCompletedLabel", null, completed === 1 ? "Referral" : "Referrals")
+      )
+    );
+    var statEarned = el("div", "orders-referral-stat");
+    statEarned.appendChild(el("span", "orders-referral-stat-val", String(earned)));
+    statEarned.appendChild(
+      el(
+        "span",
+        "orders-referral-stat-label",
+        tr("orders.referralRewardsLabel", null, earned === 1 ? "$5 reward" : "$5 rewards")
+      )
+    );
+    stats.appendChild(statCompleted);
+    stats.appendChild(statEarned);
+    head.appendChild(stats);
+    box.appendChild(head);
+
+    var shareUrl = String(referral.shareUrl || "").trim();
+    var code = String(referral.code || "").trim();
+    if (shareUrl) {
+      var row = el("div", "orders-referral-input-row");
+      var input = document.createElement("input");
+      input.type = "text";
+      input.readOnly = true;
+      input.className = "orders-referral-input";
+      input.value = shareUrl;
+      input.setAttribute("aria-label", tr("orders.referralLinkAria", null, "Your referral link"));
+      row.appendChild(input);
+
+      var statusNote = el("span", "sr-only", "");
+      statusNote.setAttribute("role", "status");
+      statusNote.setAttribute("aria-live", "polite");
+
+      var copyBtn = el(
+        "button",
+        "btn btn-primary btn-sm orders-referral-copy-btn",
+        tr("orders.referralCopy", null, "Copy Link")
+      );
+      copyBtn.type = "button";
+      var doCopy = function () {
+        var finish = function () {
+          copyBtn.textContent = tr("orders.referralCopied", null, "Copied!");
+          statusNote.textContent = tr("orders.referralCopiedStatus", null, "Referral link copied.");
+          if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+            window.setTimeout(function () {
+              copyBtn.textContent = tr("orders.referralCopy", null, "Copy Link");
+            }, 1800);
+          }
+        };
+        if (
+          typeof navigator !== "undefined" &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.writeText === "function"
+        ) {
+          navigator.clipboard.writeText(shareUrl).then(finish, finish);
+        } else {
+          if (typeof input.select === "function") input.select();
+          finish();
+        }
+      };
+      copyBtn.addEventListener("click", doCopy);
+      row.appendChild(copyBtn);
+
+      var shareBtn = el(
+        "button",
+        "btn btn-outline btn-sm orders-referral-share-btn",
+        tr("orders.referralShare", null, "Share")
+      );
+      shareBtn.type = "button";
+      shareBtn.addEventListener("click", function () {
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          navigator
+            .share({
+              title: "Give $5, Get $5 at Y'allternative Living",
+              text:
+                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
+                (code ? " with code " + code : "") +
+                ":",
+              url: shareUrl
+            })
+            .catch(function () {});
+        } else {
+          doCopy();
+        }
+      });
+      row.appendChild(shareBtn);
+      box.appendChild(row);
+      box.appendChild(statusNote);
+    }
+
+    if (code) {
+      var codeLine = el("p", "muted orders-referral-code-line", "");
+      codeLine.appendChild(
+        document.createTextNode(tr("orders.referralCodePrefix", null, "Or share code "))
+      );
+      codeLine.appendChild(el("code", "orders-referral-code", code));
+      box.appendChild(codeLine);
+    }
+
+    return box;
+  }
+
+  /**
    * Renders the complete order list and loyalty details into the target container.
    *
    * @param {!HTMLElement} container Destination element to mount orders.
@@ -1132,6 +1274,13 @@
     );
     container.appendChild(heading);
     if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
+    var site =
+      typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
+        ? window.YL_CONTENT.site
+        : null;
+    if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
+      container.appendChild(renderReferral(data.referral));
+    }
     if (!orders.length) {
       container.appendChild(
         el(

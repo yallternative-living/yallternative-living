@@ -619,4 +619,42 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at);
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id);
 
+-- ---------------------------------------------------------------------------
+-- v19 (2026-12-26): referral_codes & referral_attributions -- first-party
+-- Give-$5/Get-$5 referral program (workers/state/referrals.js,
+-- workers/routes/referrals.js).
+--
+-- `referral_codes` holds one stable friend Stripe Promotion Code per canonical
+-- buyer email. `referral_attributions` records each qualifying referred order
+-- (keyed by referred_session_id for webhook idempotency) and tracks the
+-- single-use referrer reward promotion code for refund/dispute clawback.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS referral_codes (
+  canonical_email TEXT PRIMARY KEY,
+  email           TEXT NOT NULL,
+  email_hash      TEXT NOT NULL,
+  code            TEXT NOT NULL UNIQUE,
+  promo_id        TEXT NOT NULL UNIQUE,
+  created_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS referral_codes_email_hash ON referral_codes (email_hash);
+
+CREATE TABLE IF NOT EXISTS referral_attributions (
+  referred_session_id     TEXT PRIMARY KEY,
+  referrer_canonical      TEXT NOT NULL,
+  referrer_email_hash     TEXT NOT NULL,
+  referred_canonical_hash TEXT NOT NULL,
+  friend_code             TEXT NOT NULL,
+  friend_promo_id         TEXT NOT NULL,
+  reward_promo_id         TEXT,
+  reward_code             TEXT,
+  reward_email_id         TEXT,
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked')),
+  created_at              INTEGER NOT NULL,
+  updated_at              INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status);
+CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status);
+
 

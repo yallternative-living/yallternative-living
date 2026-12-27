@@ -1032,7 +1032,14 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
        "network", an HTTP status number, or a summary body. The last repeats. */
     let requests = 0;
     const delays = [];
-    global.fetch = () => {
+    global.fetch = (url) => {
+      if (String(url || "").includes("/api/referral")) {
+        return syncResolved({
+          ok: true,
+          status: 200,
+          json: () => syncResolved({ configured: false })
+        });
+      }
       requests += 1;
       let step = summary === null ? "network" : summary;
       if (opts.responses) {

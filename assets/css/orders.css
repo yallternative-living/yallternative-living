@@ -483,6 +483,115 @@
   text-underline-offset: 2px;
 }
 
+.orders-referral {
+  padding: 16px 18px;
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-md);
+  background: var(--ink-2);
+  margin-bottom: 14px;
+}
+
+.orders-referral-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 12px;
+}
+
+.orders-referral-copy {
+  flex: 1 1 260px;
+}
+
+.orders-referral-eyebrow {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 2px;
+}
+
+.orders-referral-title {
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.orders-referral-copy p.muted {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.orders-referral-stats {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.orders-referral-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 82px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+}
+
+.orders-referral-stat-val {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.orders-referral-stat-label {
+  font-size: 0.74rem;
+  color: var(--paper-dim);
+}
+
+.orders-referral-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.orders-referral-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.orders-referral-copy-btn,
+.orders-referral-share-btn {
+  min-height: 44px;
+}
+
+.orders-referral-code-line {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+}
+
+.orders-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: var(--paper);
+}
+
 .orders-list {
   display: flex;
   flex-direction: column;
