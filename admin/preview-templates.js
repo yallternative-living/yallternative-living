@@ -1355,11 +1355,11 @@
         if (
           selectedOption &&
           typeof selectedOption.stock === "number" &&
-          isFinite(selectedOption.stock) &&
-          selectedOption.stock > 0 &&
-          selectedOption.stock <= LOW_STOCK_THRESHOLD
+          isFinite(selectedOption.stock)
         ) {
-          lowStockCount = Math.floor(selectedOption.stock);
+          if (selectedOption.stock > 0 && selectedOption.stock <= LOW_STOCK_THRESHOLD) {
+            lowStockCount = Math.floor(selectedOption.stock);
+          }
         } else if (
           typeof data.stock === "number" &&
           isFinite(data.stock) &&

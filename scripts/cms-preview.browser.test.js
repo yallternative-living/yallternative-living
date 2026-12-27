@@ -552,7 +552,69 @@ async function run() {
             (key !== "reviews" || checkReviewsTree(lightTree))
         };
       }
-      return { results, storeConfigBundleText };
+      const ProductComp = previews.products;
+      const variantInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Rainbow Stag Tank",
+            category: "apparel",
+            price: 28,
+            stock: 4,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0, stock: 8 },
+                { label: "M", priceDelta: 0, stock: 3 }
+              ]
+            }
+          }
+        }
+      });
+      if (typeof variantInst.componentDidMount === "function") variantInst.componentDidMount();
+      const wellStockedText = extractTreeText(variantInst.render());
+      variantInst.state = Object.assign({}, variantInst.state, { selectedVariantIndex: 1 });
+      const lowStockVariantText = extractTreeText(variantInst.render());
+      variantInst.state = Object.assign({}, variantInst.state, { selectedVariantIndex: 0 });
+      const backToWellStockedText = extractTreeText(variantInst.render());
+      if (typeof variantInst.componentWillUnmount === "function") {
+        variantInst.componentWillUnmount();
+      }
+
+      const sharedStockInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Shared Stock Tank",
+            category: "apparel",
+            price: 26,
+            stock: 4,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0 },
+                { label: "M", priceDelta: 0 }
+              ]
+            }
+          }
+        }
+      });
+      if (typeof sharedStockInst.componentDidMount === "function") {
+        sharedStockInst.componentDidMount();
+      }
+      const sharedStockText = extractTreeText(sharedStockInst.render());
+      if (typeof sharedStockInst.componentWillUnmount === "function") {
+        sharedStockInst.componentWillUnmount();
+      }
+
+      return {
+        results,
+        storeConfigBundleText,
+        variantStockCheck: {
+          wellStockedHasBadge: wellStockedText.includes("Only "),
+          lowStockHasOnly3: lowStockVariantText.includes("Only 3 left"),
+          backToWellStockedHasBadge: backToWellStockedText.includes("Only "),
+          sharedStockHasOnly4: sharedStockText.includes("Only 4 left")
+        }
+      };
     });
     const failedTemplates = Object.entries(previewRenderCheck.results).filter(
       ([, r]) => !r.darkOk || !r.lightOk
@@ -569,8 +631,19 @@ async function run() {
         `StoreConfigPreview bundle savings mismatch in browser preview: ${previewRenderCheck.storeConfigBundleText}`
       );
     }
+    const vsc = previewRenderCheck.variantStockCheck;
+    if (
+      vsc.wellStockedHasBadge ||
+      !vsc.lowStockHasOnly3 ||
+      vsc.backToWellStockedHasBadge ||
+      !vsc.sharedStockHasOnly4
+    ) {
+      throw new Error(
+        `ProductPreview variant stock threshold mismatch in browser preview: ${JSON.stringify(vsc)}`
+      );
+    }
     console.log(
-      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings)"
+      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
     );
 
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens

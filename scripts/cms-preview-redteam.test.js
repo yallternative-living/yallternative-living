@@ -694,6 +694,133 @@ runTest(
 );
 
 runTest(
+  "ProductPreview does not fall back to stale top-level stock when selected variant has stock > 5",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Rainbow Stag Tank",
+          price: 28,
+          stock: 4,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0, stock: 8 },
+              { label: "M", priceDelta: 0, stock: 10 }
+            ]
+          }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const lowStockBadges = findNodesByClass(vdom, "low-stock");
+    assert.strictEqual(
+      lowStockBadges.length,
+      0,
+      "Well-stocked variant (stock: 8) must not render a low-stock badge from stale data.stock: 4"
+    );
+    const priceBlockText = extractText(findNodesByClass(vdom, "card-price-block")[0]);
+    assert(
+      !priceBlockText.includes("Only"),
+      "Price block must not show 'Only N left' when selected option has stock > LOW_STOCK_THRESHOLD"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview toggles low-stock badge when switching radios between low-stock and well-stocked variants",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Whipped Shea Butter",
+          price: 20,
+          stock: 4,
+          variants: {
+            name: "Scent",
+            options: [
+              { label: "Lavender", priceDelta: 0, stock: 3 },
+              { label: "Unscented", priceDelta: 0, stock: 8 }
+            ]
+          }
+        }
+      }
+    });
+
+    const initialVdom = inst.render();
+    const initialPriceBlock = extractText(findNodesByClass(initialVdom, "card-price-block")[0]);
+    assert(
+      initialPriceBlock.includes("Only 3 left"),
+      "Initial low-stock option (stock: 3) must render 'Only 3 left'"
+    );
+
+    const initialRadios = findNodesByType(initialVdom, "input").filter(
+      (n) => n.props.type === "radio"
+    );
+    assert.strictEqual(initialRadios.length, 2);
+    initialRadios[1].props.onChange();
+
+    const switchedVdom = inst.render();
+    assert.strictEqual(
+      findNodesByClass(switchedVdom, "low-stock").length,
+      0,
+      "Switching to well-stocked option (stock: 8) must remove the low-stock badge despite data.stock: 4"
+    );
+    const switchedPriceBlock = extractText(findNodesByClass(switchedVdom, "card-price-block")[0]);
+    assert(
+      !switchedPriceBlock.includes("Only"),
+      "Well-stocked option must not display any 'Only N left' badge"
+    );
+
+    const switchedRadios = findNodesByType(switchedVdom, "input").filter(
+      (n) => n.props.type === "radio"
+    );
+    switchedRadios[0].props.onChange();
+
+    const restoredVdom = inst.render();
+    const restoredPriceBlock = extractText(findNodesByClass(restoredVdom, "card-price-block")[0]);
+    assert(
+      restoredPriceBlock.includes("Only 3 left"),
+      "Switching back to low-stock option (stock: 3) must restore 'Only 3 left'"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview falls back to top-level data.stock for shared-stock variant products without per-option stock",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Shared Stock Tank",
+          price: 26,
+          stock: 4,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0 },
+              { label: "M", priceDelta: 0 }
+            ]
+          }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const lowStockBadges = findNodesByClass(vdom, "low-stock");
+    assert.strictEqual(
+      lowStockBadges.length,
+      1,
+      "Shared-stock variant product must render low-stock badge from top-level data.stock"
+    );
+    const priceBlockText = extractText(findNodesByClass(vdom, "card-price-block")[0]);
+    assert(
+      priceBlockText.includes("Only 4 left"),
+      "Shared-stock variant product with data.stock: 4 must render 'Only 4 left'"
+    );
+  }
+);
+
+runTest(
   "ProductPreview triggers Bestseller photo flag from boolean bestseller or tags, excludes bestseller pill",
   () => {
     // 1. data.bestseller = true WITHOUT tag -> Bestseller photo flag shown (matches #211)
