@@ -3046,9 +3046,13 @@ function checkPromoRedemptionsParity(root, { ok, fail }) {
   }
 
   const cleanCheckout = stripJsComments(checkoutSrc);
+  const hasExpressPiPromoReserve =
+    /reservePromoRedemption\s*\([\s\S]{0,200}?sessionId\s*:\s*pi\.id\b/.test(cleanCheckout) ||
+    (/reservePromoRedemption\s*\(/.test(cleanCheckout) &&
+      /reserveCheckoutHoldsAndPromos\s*\([\s\S]{0,200}?\bpi\.id\b/.test(cleanCheckout));
   if (
     !/hasPromoRedemptionCap\s*\(\s*promoCodeMeta\s*\)/.test(cleanCheckout) ||
-    !/reservePromoRedemption\s*\([\s\S]{0,200}?sessionId\s*:\s*pi\.id\b/.test(cleanCheckout)
+    !hasExpressPiPromoReserve
   ) {
     fail(
       `Promo redemptions parity (${checkoutPath} -> ${docPath})`,
