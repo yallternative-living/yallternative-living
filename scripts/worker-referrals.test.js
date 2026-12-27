@@ -478,6 +478,21 @@ async function run() {
     eq(ordersBody.referral.code, issued.code, "/api/orders returns buyer referral code");
     eq(ordersBody.referral.completedReferrals, 1, "/api/orders returns completedReferrals=1");
     eq(ordersBody.referral.earnedRewards, 1, "/api/orders returns earnedRewards=1");
+    eq(
+      Array.isArray(ordersBody.referral.activeRewards) && ordersBody.referral.activeRewards.length,
+      1,
+      "/api/orders returns 1 active referral reward"
+    );
+    eq(
+      ordersBody.referral.activeRewards[0].code,
+      attr1.rewardCode,
+      "/api/orders activeRewards includes minted code"
+    );
+    eq(
+      ordersBody.referral.activeRewards[0].amountCents,
+      500,
+      "/api/orders activeRewards includes amountCents=500"
+    );
     assert(
       !JSON.stringify(ordersBody).toLowerCase().includes("referrer.one@gmail.com"),
       "/api/orders response never exposes customer email"
@@ -492,7 +507,7 @@ async function run() {
     eq(attrRow.status, "revoked", "attribution row status is revoked");
   }
 
-  console.log("4. Suppressed referrer receives no reward code and no email");
+  console.log("4. Suppressed referrer still mints & vaults reward code while skipping email");
   {
     const { env, db, sessions, promoStore, resendCalls } = await makeEnv();
     sessions.set("cs_test_supref1234", {
@@ -522,10 +537,101 @@ async function run() {
       metadata: { promo_id: friendPromo.id },
       customer_details: { email: "friend2@example.com" }
     });
-    eq(attr.rewarded, false, "suppressed referrer is not minted a reward code");
-    eq(attr.reason, "suppressed", "suppressed referrer reports suppressed reason");
+    eq(attr.attributed, true, "suppressed referrer order is attributed");
+    eq(attr.rewarded, true, "suppressed referrer still receives minted reward code");
+    eq(attr.emailSuppressed, true, "suppressed referrer flags emailSuppressed=true");
+    eq(attr.emailId, null, "suppressed referrer queues no email id");
+    assert(Boolean(attr.rewardCode), "suppressed referrer receives reward code");
+    assert(
+      Number(attr.rewardExpiresAt) > Math.floor(Date.now() / 1000),
+      "suppressed referrer reward has future rewardExpiresAt"
+    );
+
+    const supRow = await getReferralAttribution(db, "cs_test_sup_friend_1");
+    eq(supRow.status, "rewarded", "suppressed referrer attribution saved as rewarded");
+    eq(supRow.reward_code, attr.rewardCode, "suppressed referrer reward_code persisted");
+    eq(
+      Number(supRow.reward_expires_at),
+      Number(attr.rewardExpiresAt),
+      "suppressed referrer reward_expires_at persisted"
+    );
+
     await drainEmailQueue(env, null, Date.now() + 1000);
     eq(resendCalls.length, 0, "zero emails sent to suppressed referrer");
+
+    // Verify suppressed referrer sees activeRewards in GET /api/orders and POST /api/loyalty-balance
+    const supHash = await hashEmail("optedout@example.com");
+    await recordOrder(db, {
+      orderId: "cs_test_supref1234",
+      email: "optedout@example.com",
+      productIds: ["sleep-salve"],
+      categories: ["body-care"]
+    });
+    await recordOrderRow(db, {
+      sessionId: "cs_test_supref1234",
+      email: "optedout@example.com",
+      paymentIntent: "pi_test_supref1234",
+      created: Math.floor(Date.now() / 1000),
+      amountTotal: 3200,
+      currency: "usd",
+      status: "paid",
+      items: []
+    });
+    const supOrdersToken = await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, supHash),
+      purpose: "orders",
+      ttlSeconds: 3600
+    });
+    const supOrdersRes = await worker.fetch(
+      new Request(`${SITE}/api/orders?token=${encodeURIComponent(supOrdersToken.token)}`, {
+        method: "GET",
+        headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+      }),
+      env
+    );
+    eq(supOrdersRes.status, 200, "GET /api/orders returns 200 for suppressed referrer");
+    const supOrdersBody = await supOrdersRes.json();
+    eq(
+      supOrdersBody.referral.activeRewards.length,
+      1,
+      "suppressed referrer sees 1 active reward in GET /api/orders"
+    );
+    eq(
+      supOrdersBody.referral.activeRewards[0].code,
+      attr.rewardCode,
+      "GET /api/orders activeRewards matches minted code"
+    );
+
+    const balRes = await worker.fetch(
+      new Request(`${SITE}/api/loyalty-balance`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${supOrdersBody.sessionToken}`,
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "{}"
+      }),
+      env
+    );
+    eq(balRes.status, 200, "POST /api/loyalty-balance returns 200 for suppressed referrer");
+    const balBody = await balRes.json();
+    eq(
+      Array.isArray(balBody.activeRewards) && balBody.activeRewards.length,
+      1,
+      "POST /api/loyalty-balance returns 1 active referral reward"
+    );
+    eq(
+      balBody.activeRewards[0].code,
+      attr.rewardCode,
+      "POST /api/loyalty-balance activeRewards includes minted code"
+    );
+    eq(
+      balBody.activeRewards[0].promoId,
+      attr.rewardPromoId,
+      "POST /api/loyalty-balance activeRewards includes promoId"
+    );
   }
 
   console.log("5. Red-team #450 C1/C2: existing-customer rejection & refund-after-redeem lock");
@@ -595,6 +701,205 @@ async function run() {
     });
     eq(repeatRes.attributed, false, "refund-after-redeem blocks repeat referral farming");
     eq(repeatRes.reason, "already_referred", "reports already_referred after revoked_redeemed");
+  }
+
+  console.log(
+    "6. Checkout webhook marks referral rewards redeemed (cart-applied + manual) & filters expired"
+  );
+  {
+    const { env, db, sessions, promoStore } = await makeEnv();
+    const { processStripeEvent } = await import("../workers/routes/stripe-webhook.js");
+    const { getReferralStats, listActiveReferralRewards } =
+      await import("../workers/state/referrals.js");
+
+    sessions.set("cs_test_redeemowner1", {
+      id: "cs_test_redeemowner1",
+      status: "complete",
+      payment_status: "paid",
+      customer_details: { email: "vault.owner@example.com" }
+    });
+    const issueRes = await worker.fetch(
+      new Request(`${SITE}/api/referral`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ sessionId: "cs_test_redeemowner1" })
+      }),
+      env
+    );
+    const issued = await issueRes.json();
+    const friendPromo = Array.from(promoStore.values()).find((p) => p.code === issued.code);
+
+    const now = Date.now();
+    const r1 = await attributeReferralForOrder(
+      env,
+      null,
+      {
+        id: "cs_test_ref_friend_a",
+        amount_subtotal: 3000,
+        metadata: { promo_id: friendPromo.id },
+        customer_details: { email: "friend.a@example.com" }
+      },
+      now
+    );
+    const r2 = await attributeReferralForOrder(
+      env,
+      null,
+      {
+        id: "cs_test_ref_friend_b",
+        amount_subtotal: 3000,
+        metadata: { promo_id: friendPromo.id },
+        customer_details: { email: "friend.b@example.com" }
+      },
+      now + 1000
+    );
+    // Insert an expired reward to ensure expiry filtering excludes it
+    await db
+      .prepare(
+        `INSERT INTO referral_attributions
+           (referred_session_id, referrer_canonical, referrer_email_hash,
+            referred_canonical_hash, friend_code, friend_promo_id,
+            reward_promo_id, reward_code, reward_email_id, reward_expires_at,
+            status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'rewarded', ?, ?)`
+      )
+      .bind(
+        "cs_test_ref_expired",
+        "vault.owner@example.com",
+        await hashEmail("vault.owner@example.com"),
+        await hashEmail("expired.friend@example.com"),
+        issued.code,
+        friendPromo.id,
+        "promo_expired_1",
+        "EXPIRED5",
+        Math.floor(now / 1000) - 60,
+        now - 31 * 86400 * 1000,
+        now - 31 * 86400 * 1000
+      )
+      .run();
+
+    const activeBefore = await listActiveReferralRewards(
+      db,
+      "vault.owner@example.com",
+      now + 2000
+    );
+    eq(activeBefore.length, 2, "activeRewards returns only the 2 unexpired rewards");
+
+    // 6a. Cart-applied redemption via metadata.promo_id
+    await processStripeEvent(
+      {
+        id: "evt_test_spend_r1",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_test_spendr100",
+            payment_status: "paid",
+            status: "complete",
+            amount_subtotal: 2500,
+            amount_total: 2000,
+            currency: "usd",
+            customer_details: { email: "vault.owner@example.com" },
+            metadata: { promo_id: r1.rewardPromoId },
+            total_details: { amount_discount: 500 }
+          }
+        }
+      },
+      env,
+      null
+    );
+    const row1After = await getReferralAttribution(db, "cs_test_ref_friend_a");
+    eq(row1After.status, "redeemed", "cart-applied referral reward transitions to redeemed");
+
+    const activeMid = await listActiveReferralRewards(db, "vault.owner@example.com", now + 3000);
+    eq(activeMid.length, 1, "redeemed reward leaves activeRewards immediately");
+    eq(activeMid[0].code, r2.rewardCode, "remaining active reward is r2");
+
+    // 6b. Manual promo entry inside Stripe Checkout (no metadata.promo_id)
+    await processStripeEvent(
+      {
+        id: "evt_test_spend_r2",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_test_spendr200",
+            payment_status: "paid",
+            status: "complete",
+            amount_subtotal: 2500,
+            amount_total: 2000,
+            currency: "usd",
+            customer_details: { email: "vault.owner@example.com" },
+            metadata: {},
+            total_details: {
+              amount_discount: 500,
+              breakdown: {
+                discounts: [{ discount: { promotion_code: r2.rewardPromoId } }]
+              }
+            }
+          }
+        }
+      },
+      env,
+      null
+    );
+    const row2After = await getReferralAttribution(db, "cs_test_ref_friend_b");
+    eq(row2After.status, "redeemed", "manually entered referral reward transitions to redeemed");
+
+    const activeAfter = await listActiveReferralRewards(db, "vault.owner@example.com", now + 4000);
+    eq(activeAfter.length, 0, "all redeemed rewards removed from activeRewards");
+
+    const statsAfter = await getReferralStats(db, "vault.owner@example.com");
+    eq(statsAfter.earnedRewards, 3, "earnedRewards still counts redeemed referral rewards");
+
+    // 6c. Refunding a referred order whose reward was already marked 'redeemed' -> 'revoked_redeemed'
+    const revAfterRedeem = await revokeReferralForOrder(
+      env,
+      "cs_test_ref_friend_a",
+      "order_refunded"
+    );
+    eq(revAfterRedeem.revoked, true, "refund after redeemed revokes attribution");
+    eq(revAfterRedeem.alreadyRedeemed, true, "recognizes status=redeemed as alreadyRedeemed");
+    const row1Revoked = await getReferralAttribution(db, "cs_test_ref_friend_a");
+    eq(row1Revoked.status, "revoked_redeemed", "transitions redeemed -> revoked_redeemed");
+  }
+
+  console.log("7. v20 -> v21 migration preserves existing referral_attributions rows");
+  {
+    const { applyMigrations, resetSchemaMemo, SCHEMA_VERSION } =
+      await import("../workers/state/migrations.js");
+    resetSchemaMemo();
+    const raw = new DatabaseSync(":memory:");
+    raw.exec(`
+      CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, applied_at INTEGER NOT NULL);
+      INSERT INTO schema_version (id, version, applied_at) VALUES (1, 20, 1700000000000);
+      CREATE TABLE referral_attributions (
+        referred_session_id     TEXT PRIMARY KEY,
+        referrer_canonical      TEXT NOT NULL,
+        referrer_email_hash     TEXT NOT NULL,
+        referred_canonical_hash TEXT NOT NULL,
+        friend_code             TEXT NOT NULL,
+        friend_promo_id         TEXT NOT NULL,
+        reward_promo_id         TEXT,
+        reward_code             TEXT,
+        reward_email_id         TEXT,
+        status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
+        created_at              INTEGER NOT NULL,
+        updated_at              INTEGER NOT NULL
+      );
+      INSERT INTO referral_attributions VALUES
+        ('cs_legacy_1', 'a@example.com', 'h1', 'b1', 'FR1', 'promo_f1', 'promo_r1', 'REW1', 'em1', 'rewarded', 1700000000000, 1700000000000);
+    `);
+    const migDb = makeD1(raw);
+    const migRes = await applyMigrations(migDb);
+    eq(migRes.applied, true, "v20 -> v21 migration runs");
+    eq(migRes.version, SCHEMA_VERSION, "schema reaches current SCHEMA_VERSION");
+    const migrated = await getReferralAttribution(migDb, "cs_legacy_1");
+    eq(migrated.reward_code, "REW1", "legacy referral row preserved across v21 rebuild");
+    const { markReferralRewardRedeemed } = await import("../workers/state/referrals.js");
+    const marked = await markReferralRewardRedeemed(migDb, "promo_r1");
+    eq(marked.redeemed, true, "migrated table accepts status='redeemed'");
   }
 
   console.log(`\nworker-referrals.test.js: ${passed} passed, ${failed} failed`);
