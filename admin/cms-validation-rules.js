@@ -882,10 +882,10 @@
         makeIssue(
           "seasonal-notice-show-in-header",
           "error",
-          "Show in header banner",
+          "Show banner at top of site",
           "site.seasonalNotice.showInHeader",
           "site.seasonalNotice.showInHeader must be true or false.",
-          "Toggle 'Show in header banner' on or off."
+          "Toggle 'Show banner at top of site' on or off."
         )
       );
     }
@@ -3190,10 +3190,10 @@
         makeIssue(
           "quiz-copy-prescription",
           "error",
-          "Quiz subtitle",
+          "Banner subtitle",
           "subtitle",
-          'Quiz subtitle uses the word "prescription", which reads like a medical claim.',
-          'Replace "prescription" with "match" or "recommendation" in the Quiz subtitle.'
+          'Banner subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Banner subtitle.'
         )
       );
     }
@@ -3203,10 +3203,10 @@
         makeIssue(
           "quiz-copy-prescription",
           "error",
-          "Quiz popup subtitle",
+          "Quiz window subtitle",
           "modalSubtitle",
-          'Quiz popup subtitle uses the word "prescription", which reads like a medical claim.',
-          'Replace "prescription" with "match" or "recommendation" in the Quiz popup subtitle.'
+          'Quiz window subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Quiz window subtitle.'
         )
       );
     }
@@ -3417,7 +3417,7 @@
                 ' or more", which does not match your new $' +
                 activeThreshold +
                 " threshold.",
-              'After saving Store Settings, open Site Content and update the Announcement bar text to say "orders of $' +
+              'After saving Store Settings, open Site Content and update the Banner wording to say "orders of $' +
                 activeThreshold +
                 ' or more".'
             )
@@ -3444,7 +3444,7 @@
         makeIssue(
           "shipping-over-dollar-wording",
           "error",
-          "Announcement bar text",
+          "Banner wording",
           "site.announcement.text",
           'Announcement bar says "over $..." instead of "$... or more", which leaves orders at the exact threshold unclear.',
           'Change "over $..." to "orders of $... or more" so it matches how free shipping applies at checkout.'
@@ -3464,14 +3464,14 @@
             makeIssue(
               "shipping-threshold-mismatch",
               "error",
-              "Announcement bar text",
+              "Banner wording",
               "site.announcement.text",
               'Announcement bar says "orders of $' +
                 promised[i] +
                 ' or more", which does not match the active free-shipping threshold ($' +
                 activeThreshold +
                 ").",
-              'Update the Announcement bar text to say "orders of $' +
+              'Update the Banner wording to say "orders of $' +
                 activeThreshold +
                 ' or more", or update Free Shipping Threshold in Store Settings first.'
             )
@@ -4564,7 +4564,7 @@
     howToApply: "How to apply",
     ingredientsNote: "Ingredients note",
     extraSynonyms: "Extra search words",
-    modalSubtitle: "Quiz popup subtitle"
+    modalSubtitle: "Quiz window subtitle"
   };
 
   function humanizeFieldKey(key) {

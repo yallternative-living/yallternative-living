@@ -5485,6 +5485,102 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ shop.giftWrap validation & config.yml conditional schema verified");
 
+  // =========================================================================
+  // CMS label parity for seasonalNotice, quiz subtitles, and announcement bar
+  // =========================================================================
+  {
+    const cmsConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const contentSingleton = (cmsConfig.singletons || []).find((s) => s.name === "content");
+    const quizSingleton = (cmsConfig.singletons || []).find((s) => s.name === "quiz");
+    const siteField = (contentSingleton.fields || []).find((f) => f.name === "site");
+    const seasonalField = (siteField.fields || []).find((f) => f.name === "seasonalNotice");
+    const announcementField = (siteField.fields || []).find((f) => f.name === "announcement");
+
+    const showInHeaderLabel = (seasonalField.fields || []).find(
+      (f) => f.name === "showInHeader"
+    ).label;
+    const announcementTextLabel = (announcementField.fields || []).find(
+      (f) => f.name === "text"
+    ).label;
+    const quizSubtitleLabel = (quizSingleton.fields || []).find((f) => f.name === "subtitle").label;
+    const quizModalSubtitleLabel = (quizSingleton.fields || []).find(
+      (f) => f.name === "modalSubtitle"
+    ).label;
+
+    const headerRes = rules.validateEntry(
+      "content",
+      { site: { seasonalNotice: { enabled: true, text: "Hiatus", showInHeader: "yes" } } },
+      SAMPLE_CONTEXT
+    );
+    const headerIssue = headerRes.errors.find((i) => i.ruleId === "seasonal-notice-show-in-header");
+    assert(headerIssue, "Expected seasonal-notice-show-in-header error");
+    assert.strictEqual(headerIssue.field, showInHeaderLabel);
+    assert(
+      headerIssue.fix.includes(showInHeaderLabel),
+      `Expected fix to reference "${showInHeaderLabel}", got: ${headerIssue.fix}`
+    );
+
+    const quizRes = rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Get your prescription here.",
+        modalSubtitle: "Your custom prescription awaits.",
+        questions: []
+      },
+      SAMPLE_CONTEXT
+    );
+    const subIssue = quizRes.errors.find(
+      (i) => i.ruleId === "quiz-copy-prescription" && i.fieldPath === "subtitle"
+    );
+    const modalSubIssue = quizRes.errors.find(
+      (i) => i.ruleId === "quiz-copy-prescription" && i.fieldPath === "modalSubtitle"
+    );
+    assert(subIssue && modalSubIssue, "Expected both quiz-copy-prescription errors");
+    assert.strictEqual(subIssue.field, quizSubtitleLabel);
+    assert.strictEqual(modalSubIssue.field, quizModalSubtitleLabel);
+
+    const overDollarRes = rules.validateEntry(
+      "content",
+      { site: { announcement: { enabled: true, text: "Free shipping on orders over $40" } } },
+      SAMPLE_CONTEXT
+    );
+    const overIssue = overDollarRes.errors.find((i) => i.ruleId === "shipping-over-dollar-wording");
+    assert(overIssue, "Expected shipping-over-dollar-wording error");
+    assert.strictEqual(overIssue.field, announcementTextLabel);
+
+    const mismatchRes = rules.validateEntry(
+      "content",
+      {
+        site: { announcement: { enabled: true, text: "Free shipping on orders of $50 or more" } }
+      },
+      { ...SAMPLE_CONTEXT, freeShippingThreshold: 40 }
+    );
+    const mismatchIssue = mismatchRes.errors.find(
+      (i) => i.ruleId === "shipping-threshold-mismatch"
+    );
+    assert(mismatchIssue, "Expected shipping-threshold-mismatch error");
+    assert.strictEqual(mismatchIssue.field, announcementTextLabel);
+    assert(
+      mismatchIssue.fix.includes(announcementTextLabel),
+      `Expected fix to reference "${announcementTextLabel}", got: ${mismatchIssue.fix}`
+    );
+
+    const staleRes = rules.validateEntry(
+      "storeConfig",
+      { shop: { freeShippingThreshold: 50 } },
+      { ...SAMPLE_CONTEXT, announcementText: "Free shipping on orders of $40 or more" }
+    );
+    const staleIssue = staleRes.warnings.find(
+      (i) => i.ruleId === "shipping-threshold-announcement-stale"
+    );
+    assert(staleIssue, "Expected shipping-threshold-announcement-stale warning");
+    assert(
+      staleIssue.fix.includes(announcementTextLabel),
+      `Expected fix to reference "${announcementTextLabel}", got: ${staleIssue.fix}`
+    );
+  }
+  console.log("✓ Validation field labels match admin/config.yml");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

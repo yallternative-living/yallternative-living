@@ -146,12 +146,12 @@ it anywhere yourself.
 #### A. Changing a Product's Base Price
 1. In `/admin`, click **Products** under **Collections** in the left sidebar.
 2. Click the item you want to edit (e.g., *Y'all Heal Now Miracle Frankincense Salve*). You can filter the catalog with 1-click preset chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*) or use the search bar.
-3. Find the **Price (USD)** field and type the new price (e.g. `20`).
+3. Find the **Price** field and type the new price (e.g. `20`).
 4. Click **Save** in the top bar. All bundle discounts, cart calculations, and SEO tags update automatically!
 
 #### B. Adding Sizes, Scents, or Style Variants (using Price difference)
 For products available in different sizes (e.g. 1 oz vs 2 oz salve, 4 oz vs 8 oz soak) or scent blends:
-1. Open the product and expand the **Variants** section.
+1. Open the product and expand the **Variants (Sizes / Scents)** section.
 2. Set **Variant type** to `Size`, `Scent`, `Blend`, or `Option`.
 3. Under **Options**:
    - **Base Option (Required Rule)**: Exactly **one** option must have a **Price difference** of `0`. This represents your base price entered above (e.g., Option name `2 oz`, Price difference `0`).
@@ -172,7 +172,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
-**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
+**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs (register)** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
 
 
 | Desired Storefront Experience | What Customers See | How to Configure in `/admin` |
@@ -208,7 +208,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
      - Type a specific variant label (e.g. `2 oz`) if the deal only applies to that specific size. (1 oz jars or balves in other sizes remain unaffected).
      - Leave blank if *all* products and sizes in that category qualify.
    - **Minimum quantity**: The quantity threshold needed to activate the discount (e.g. `2`).
-   - **Discounted unit price ($)**: The discounted unit price (e.g. `15`).
+   - **Discounted unit price**: The discounted unit price (e.g. `15`).
    - **Deal badge wording**: The badge copy shown on product cards and cart summaries (e.g. `2+ for $15 each`).
    - **Deal enabled**: Toggle `ON` to run the deal, or toggle `OFF` to pause the promotion anytime without deleting your setup.
 4. Click **Save**.
@@ -230,8 +230,8 @@ Put an entire category on sale at once (e.g. 15% off all *Body & Skin*):
 Put just one item on flash sale:
 1. In **Products**, open the item.
 2. Expand the **Sale** box.
-3. Enter the **Sale price ($)** (e.g. `15.00`) and the **Sale name customers see** (e.g. `Flash Sale`).
-4. Leave **Original price** blank: the crossed-out price fills itself in.
+3. Enter the **Sale price** (e.g. `15.00`) and the **Sale name customers see** (e.g. `Flash Sale`).
+4. Leave **Original price (optional)** blank: the crossed-out price fills itself in.
 5. Click **Save**.
 
 ---
@@ -286,7 +286,12 @@ yours too: **Site Settings → Shop page → Phone filter bar wording**.
 | **Filter button** | Opens the panel. The count of active filters is added for you. | `Filter` |
 | **Sort button** | Opens the panel at the sort choices. | `Sort` |
 | **Panel heading** | The title at the top of the slide-up panel. | `Filter & sort` |
-| **Category group heading** / **Vibe group heading** | The small headings above each group of buttons inside the panel. | `Category` / `Vibe` |
+| **Category group heading** | Sits above the category buttons inside the panel. | `Category` |
+| **Vibe filter label** | What to call the secondary filter row across the shop (updates the mobile filter panel heading). | `Vibe` |
+| **Price filter label** | Heading for the price-range filter pills inside the filter panel. | `Price` |
+| **Formula & sensitivities label** | Heading for the Vegan, Essential Oil Free, Unscented, and Sensitive Safe filter row. | `Formula & Sensitivities` |
+| **Allergen exclusions label** | Heading for the Avoid Ingredients allergen filter row. | `Avoid Ingredients` |
+| **In-Stock Only toggle** | Label for the button that hides Coming Soon and Sold Out items. | `In-Stock Only` |
 | **Apply button** | Closes the panel and shows the results. | `Apply` |
 | **Clear-all button** | Resets every filter and the search box. Shown in the panel and next to the chips. | `Clear all` |
 | **Active filters label** / **Remove-chip word** | Read aloud by screen readers only (the chip row's name, and the word before a chip's name, e.g. "Remove Salves & Balms"). Never shown on screen. | `Active filters` / `Remove` |
@@ -361,20 +366,44 @@ If you never mark an order shipped, nothing breaks: the customer just does not
 get that email, and the "how to use it" one goes out on an assumed 3-day
 shipping window instead of a real one.
 
-#### The two customer-email settings
+#### Customer email settings, automated email wording, and shipping cutoff controls
 
-Both live in **Site Settings → Switches & branding**, near the "Emails to me"
-switches:
+All of these live in **Site Settings → Switches & branding**:
 
-- **Send a "how to use it" note after delivery** — off stops it completely,
-  including the ones already waiting in the queue. Products with the
-  **Usage & care** section left blank are skipped either way.
-- **Days after shipping to send it** — counted from the day you mark the order
-  shipped, not from when it was paid for. Four days is the default, which lands
-  it just after most parcels do.
+##### Customer email settings
 
-The tracking email itself has no switch: it is a fact about somebody's parcel,
-so it always sends.
+- **Emails to customers · Send a 'how to use it' note after delivery** — off stops it completely, including the ones already waiting in the queue. Products with the **Usage & care** section left blank are skipped either way.
+- **Emails to customers · Days after shipping to send it** — shown when the switch above is on. Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe), not from when it was paid for. Four days is the default (`0`–`60`), which lands it just after most parcels do.
+- **Emails to customers · Send a restock reminder for consumables** — sends a one-click reorder link for salves, soaks, body care, and ritual items before they run out. Turning it off also stops reminders already waiting to go out. Apparel, potions, and gift cards are never included.
+- **Emails to customers · Days after shipping to send restock reminder** — shown when the switch above is on. Counted from the day you mark the order shipped (`7`–`180`, default `40` days for 2 oz salves). Leave blank to use category defaults (30 days for soaks, 40 for salves, 45 for body and ritual).
+- **Emails to customers · Remind subscribers before a market** — sends one email the day before each market to people who signed up on the Events page.
+- **Emails to customers · Remind attendees before a workshop** — sends one transactional reminder email the day before each workshop with venue directions, calendar link, and seat-management link.
+
+The tracking email itself has no switch: it is a fact about somebody's parcel, so it always sends.
+
+##### Automated Email Messages
+
+Open **Site Settings → Switches & branding → Automated Email Messages** to customize the opening message customers see in each automatic email. Leave any box blank to use the shop's built-in wording — order items, totals, tracking links, gift codes, and buttons are always added automatically:
+
+- **Order confirmation email** — sent right after checkout, above the item list, totals, and order-status button.
+- **Shipping & tracking email** — sent when an order is marked shipped, above the tracking button and reference number.
+- **Post-delivery 'how to use it' email** — opening line above each product's own **Usage & care** tips (edited on each product page).
+- **Review request email** — sent after delivery with a direct button to review the item they bought. Keep this honest and un-incentivized: never offer a discount code or freebie in exchange for a review.
+- **Replenishment reminder email** — sent weeks after delivery for consumable products, above the item list and one-click restock button.
+- **Back-in-stock alert email** — sent to shoppers who asked to be notified when a sold-out or Coming Soon item returns.
+- **Day-before market reminder email** — sent the day before an upcoming market above the date, hours, and location.
+- **Bundle / gift-set size check email** — sent when someone buys a set that still needs their size or scent pick.
+- **Abandoned cart reminder email** — sent once if a shopper leaves checkout unfinished, above the "Finish checking out" link.
+- **Birthday club email** — shown above their personal birthday discount code box (the dollar amount and code are always added automatically).
+- **Gift card delivery email — extra note from the shop** — optional short welcome line shown under who sent the gift card and before the gift code.
+- **Order history login link email** — shown above the one-time "See my orders" button when a shopper looks up past orders.
+
+##### Shipping cutoff controls
+
+- **Site · Show 'order by' shipping countdown** — off by default. When on, shows "Order within 2h 10m to ship today" on cards, product pages, and the cart, counting down to your daily shipping cutoff time. Turn it on only if you can keep that promise every business day.
+- **Site · Shipping cutoff time (Eastern Time)** — collapsed by default and always editable so you can set your daily cutoff before turning the countdown on:
+  - **Cutoff hour (0–23, Eastern Time)** — 24-hour clock (`12` = noon, `14` = 2:00 PM ET default, `16` = 4:00 PM ET).
+  - **Cutoff minute (0–59)** — minutes past the hour (default `0`, e.g. `0` or `30`).
 
 ---
 
