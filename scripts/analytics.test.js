@@ -339,12 +339,21 @@ const TOP_LEVEL_PAGES = fs
   .sort();
 assert(TOP_LEVEL_PAGES.length >= 14, `found ${TOP_LEVEL_PAGES.length} top-level pages to check`);
 
+const productsJson = JSON.parse(read("assets/data/products.json"));
+const expectedPdps = (Array.isArray(productsJson.products) ? productsJson.products : [])
+  .map((p) => "products/" + p.id + ".html")
+  .sort();
+
 const PDPS = fs
   .readdirSync(path.join(ROOT, "products"))
   .filter((f) => f.endsWith(".html"))
   .map((f) => "products/" + f)
   .sort();
-assert(PDPS.length >= 19, `found ${PDPS.length} product pages to check`);
+eq(
+  PDPS,
+  expectedPdps,
+  `generated product pages (${PDPS.length}) match live products.json (${expectedPdps.length})`
+);
 
 /* offline.html is the service worker's fallback (no network); orders.html
    carries single-use magic-link ?token= URLs and intentionally omits the

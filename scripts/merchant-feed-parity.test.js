@@ -223,7 +223,6 @@ function assertFeedParity(liveItems, staticItems, label) {
   const liveItems = parseFeedItems(liveXml);
   const staticItems = parseFeedItems(staticXml);
 
-  assert(liveItems.length >= 20, `live feed emits >= 20 items (got ${liveItems.length})`);
   const liveGroups = assertNoVariantCollisions(liveItems, "live catalog feed");
   const staticGroups = assertNoVariantCollisions(staticItems, "static catalog feed");
   eq(
@@ -231,14 +230,64 @@ function assertFeedParity(liveItems, staticItems, label) {
     staticGroups.size,
     `live (${liveGroups.size}) and static (${staticGroups.size}) have same number of variant groups`
   );
-  assert(liveGroups.size >= 2, `catalog has >= 2 variant groups (got ${liveGroups.size})`);
-  assertFeedParity(liveItems, staticItems, "catalog");
+  assertFeedParity(liveItems, staticItems, "live catalog");
 
-  // Verify shimmer-oil scent variants & PDP JSON-LD variesBy alignment
-  const shimmerItems = liveItems.filter((it) => it.itemGroupId === "shimmer-oil");
+  // Structural PDP JSON-LD variesBy parity for any live multi-variant product with pattern/material
+  for (const groupId of liveGroups.keys()) {
+    const items = liveItems.filter((it) => it.itemGroupId === groupId);
+    const pdpPath = path.join(ROOT, "products", `${groupId}.html`);
+    assert(fs.existsSync(pdpPath), `products/${groupId}.html exists for live variant group`);
+    const pdpHtml = fs.readFileSync(pdpPath, "utf8");
+    if (items.length > 0 && items.every((it) => it.pattern && it.pattern.length > 0)) {
+      assert(
+        pdpHtml.includes('"https://schema.org/pattern"'),
+        `products/${groupId}.html preserves https://schema.org/pattern variesBy`
+      );
+    }
+    if (items.length > 0 && items.every((it) => it.material && it.material.length > 0)) {
+      assert(
+        pdpHtml.includes('"https://schema.org/material"'),
+        `products/${groupId}.html preserves https://schema.org/material variesBy`
+      );
+    }
+  }
+
+  console.log("2b. Fixed-catalog fixture parity (scripts/fixtures/catalog/products.json)");
+  const fixtureCatalog = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+  );
+  const fixtureLiveXml = buildMerchantFeedXml(fixtureCatalog, null, SITE_ORIGIN);
+  const fixtureStaticXml = buildScript.generateMerchantFeed(
+    fixtureCatalog.products,
+    categoryLabelMap(fixtureCatalog.categories),
+    SITE_ORIGIN,
+    fixtureCatalog.shop
+  );
+  const fixtureLiveItems = parseFeedItems(fixtureLiveXml);
+  const fixtureStaticItems = parseFeedItems(fixtureStaticXml);
+
+  assert(
+    fixtureLiveItems.length >= 20,
+    `fixture feed emits >= 20 items (got ${fixtureLiveItems.length})`
+  );
+  const fixtureLiveGroups = assertNoVariantCollisions(fixtureLiveItems, "fixture live feed");
+  const fixtureStaticGroups = assertNoVariantCollisions(fixtureStaticItems, "fixture static feed");
+  eq(
+    fixtureLiveGroups.size,
+    fixtureStaticGroups.size,
+    `fixture live (${fixtureLiveGroups.size}) and static (${fixtureStaticGroups.size}) have same number of variant groups`
+  );
+  assert(
+    fixtureLiveGroups.size >= 2,
+    `fixture catalog has >= 2 variant groups (got ${fixtureLiveGroups.size})`
+  );
+  assertFeedParity(fixtureLiveItems, fixtureStaticItems, "fixture catalog");
+
+  // Verify fixture shimmer-oil scent variants & PDP JSON-LD variesBy generation
+  const shimmerItems = fixtureLiveItems.filter((it) => it.itemGroupId === "shimmer-oil");
   assert(
     shimmerItems.length >= 2,
-    `shimmer-oil emits >= 2 live variant items (got ${shimmerItems.length})`
+    `fixture shimmer-oil emits >= 2 variant items (got ${shimmerItems.length})`
   );
   assert(
     shimmerItems.every(
@@ -249,19 +298,14 @@ function assertFeedParity(liveItems, staticItems, label) {
         it.productDetails[0].name === "Scent" &&
         it.productDetails[0].value === it.pattern
     ),
-    "all shimmer-oil live feed items emit distinct g:pattern and Scent g:product_detail"
-  );
-  const shimmerPdp = fs.readFileSync(path.join(ROOT, "products/shimmer-oil.html"), "utf8");
-  assert(
-    shimmerPdp.includes('"https://schema.org/pattern"'),
-    "products/shimmer-oil.html preserves https://schema.org/pattern variesBy"
+    "all fixture shimmer-oil feed items emit distinct g:pattern and Scent g:product_detail"
   );
 
-  // Verify protection-keychain blend variants, clean 49-char ID, & PDP JSON-LD variesBy alignment
-  const keychainItems = liveItems.filter((it) => it.itemGroupId === "protection-keychain");
+  // Verify fixture protection-keychain blend variants & clean 49-char ID
+  const keychainItems = fixtureLiveItems.filter((it) => it.itemGroupId === "protection-keychain");
   assert(
     keychainItems.length >= 2,
-    `protection-keychain emits >= 2 live variant items (got ${keychainItems.length})`
+    `fixture protection-keychain emits >= 2 variant items (got ${keychainItems.length})`
   );
   assert(
     keychainItems.every(
@@ -276,20 +320,15 @@ function assertFeedParity(liveItems, staticItems, label) {
         it.productDetails[0].name === "Blend" &&
         it.productDetails[0].value === it.material
     ),
-    "all protection-keychain live feed items emit g:material, Blend g:product_detail, and apparel tags"
+    "all fixture protection-keychain feed items emit g:material, Blend g:product_detail, and apparel tags"
   );
   assert(
     keychainItems.some((it) => it.id === "protection-keychain-black-lava-salt-myrrh-protect"),
-    "live feed emits protection-keychain-black-lava-salt-myrrh-protect without trailing hyphen"
+    "fixture live feed emits protection-keychain-black-lava-salt-myrrh-protect without trailing hyphen"
   );
   assert(
-    staticItems.some((it) => it.id === "protection-keychain-black-lava-salt-myrrh-protect"),
-    "static feed emits protection-keychain-black-lava-salt-myrrh-protect without trailing hyphen"
-  );
-  const keychainPdp = fs.readFileSync(path.join(ROOT, "products/protection-keychain.html"), "utf8");
-  assert(
-    keychainPdp.includes('"https://schema.org/material"'),
-    "products/protection-keychain.html preserves https://schema.org/material variesBy"
+    fixtureStaticItems.some((it) => it.id === "protection-keychain-black-lava-salt-myrrh-protect"),
+    "fixture static feed emits protection-keychain-black-lava-salt-myrrh-protect without trailing hyphen"
   );
 
   console.log(

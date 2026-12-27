@@ -4134,7 +4134,10 @@ assert(
   "socialFeed.posts must carry the section guidance in comment:"
 );
 
-const contentJson = JSON.parse(
+const fixtureContentJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/content.json"), "utf8")
+);
+const liveContentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
 for (const flagKey of [
@@ -4147,10 +4150,22 @@ for (const flagKey of [
   const field = byName(siteFields, flagKey);
   assert(field, `site.${flagKey} must exist in admin/config.yml`);
   assert.strictEqual(
-    field.default,
-    contentJson.site[flagKey],
-    `admin/config.yml default for site.${flagKey} (${field.default}) must match content.json (${contentJson.site[flagKey]})`
+    typeof field.default,
+    "boolean",
+    `admin/config.yml default for site.${flagKey} must be a boolean`
   );
+  assert.strictEqual(
+    field.default,
+    fixtureContentJson.site[flagKey],
+    `admin/config.yml default for site.${flagKey} (${field.default}) must match fixture content.json (${fixtureContentJson.site[flagKey]})`
+  );
+  if (liveContentJson.site && liveContentJson.site[flagKey] !== undefined) {
+    assert.strictEqual(
+      typeof liveContentJson.site[flagKey],
+      "boolean",
+      `live content.json site.${flagKey} must be a boolean`
+    );
+  }
 }
 console.log("✓ CMS bestseller, inStock filters, tags, comments, and defaults verified");
 
