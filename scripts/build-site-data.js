@@ -9331,7 +9331,7 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
       "        </div>\n";
 
     variantSheetHtml =
-      '      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="false" aria-labelledby="pdpStickyVariantSheetTitle" hidden>\n' +
+      '      <div class="pdp-sticky-variant-sheet" id="pdpStickyVariantSheet" role="dialog" aria-modal="true" aria-labelledby="pdpStickyVariantSheetTitle" hidden>\n' +
       '        <div class="pdp-sticky-variant-sheet-head">\n' +
       '          <p class="pdp-sticky-variant-sheet-title" id="pdpStickyVariantSheetTitle" data-i18n-tpl="tpl.chooseVariant" data-i18n-vars="' +
       escapeHtml(JSON.stringify({ variant: vName })) +

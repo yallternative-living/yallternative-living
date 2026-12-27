@@ -628,5 +628,137 @@ test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are
   );
 });
 
+test("trapDialogTabFocus collapses named radio groups to one Tab stop and handles all-disabled radios", () => {
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const documentMock = { activeElement: null };
+  const sandbox = { window: {}, document: documentMock };
+  sandbox.window = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+
+  const makeControl = (tagName, opts = {}) => {
+    const el = {
+      tagName: tagName.toUpperCase(),
+      id: opts.id || "",
+      type: opts.type || "",
+      name: opts.name || "",
+      checked: !!opts.checked,
+      disabled: !!opts.disabled,
+      hidden: !!opts.hidden,
+      tabIndex: typeof opts.tabIndex === "number" ? opts.tabIndex : 0,
+      focusCalls: 0,
+      getAttribute(k) {
+        if (k === "type") return el.type || null;
+        if (k === "name") return el.name || null;
+        return null;
+      },
+      hasAttribute(k) {
+        if (k === "disabled") return el.disabled;
+        if (k === "hidden") return el.hidden;
+        return false;
+      },
+      closest() {
+        return null;
+      },
+      focus() {
+        el.focusCalls++;
+        documentMock.activeElement = el;
+      }
+    };
+    return el;
+  };
+
+  const makeKeyEvent = (shiftKey = false) => ({
+    key: "Tab",
+    shiftKey,
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    }
+  });
+
+  // Case 1: checked radio in the middle of a named group is the sole radio Tab stop
+  const closeBtn = makeControl("button", { id: "pdpStickyVariantSheetClose" });
+  const radioS = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const radioM = makeControl("input", { type: "radio", name: "pdpStickyVariant", checked: true });
+  const radioL = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const container = { querySelectorAll: () => [closeBtn, radioS, radioM, radioL] };
+
+  documentMock.activeElement = radioM;
+  const tabFromRadio = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabFromRadio, container, "*");
+  assert.strictEqual(tabFromRadio.prevented, true, "Tab from checked radio wraps to close button");
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+
+  const tabFromClose = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabFromClose, container, "*");
+  assert.strictEqual(
+    tabFromClose.prevented,
+    false,
+    "Tab from close button allows native move to checked radio"
+  );
+
+  const shiftTabFromClose = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabFromClose, container, "*");
+  assert.strictEqual(
+    shiftTabFromClose.prevented,
+    true,
+    "Shift+Tab from close button wraps to checked radio"
+  );
+  assert.strictEqual(documentMock.activeElement, radioM);
+
+  const shiftTabFromRadio = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabFromRadio, container, "*");
+  assert.strictEqual(
+    shiftTabFromRadio.prevented,
+    false,
+    "Shift+Tab from checked radio allows native move to close button"
+  );
+
+  // Case 2: unchecked group (or checked radio disabled) falls back to first enabled radio
+  const disabledChecked = makeControl("input", {
+    type: "radio",
+    name: "pdpStickyVariant",
+    checked: true,
+    disabled: true
+  });
+  const firstEnabled = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const secondEnabled = makeControl("input", { type: "radio", name: "pdpStickyVariant" });
+  const fallbackContainer = {
+    querySelectorAll: () => [closeBtn, disabledChecked, firstEnabled, secondEnabled]
+  };
+  documentMock.activeElement = closeBtn;
+  const shiftWrap = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftWrap, fallbackContainer, "*");
+  assert.strictEqual(shiftWrap.prevented, true);
+  assert.strictEqual(
+    documentMock.activeElement,
+    firstEnabled,
+    "falls back to first enabled radio when no enabled radio is checked"
+  );
+
+  // Case 3: all radios disabled -> keeps focus on close button without throwing or escaping
+  const disA = makeControl("input", { type: "radio", name: "pdpStickyVariant", disabled: true });
+  const disB = makeControl("input", { type: "radio", name: "pdpStickyVariant", disabled: true });
+  const allDisabledContainer = { querySelectorAll: () => [closeBtn, disA, disB] };
+  documentMock.activeElement = closeBtn;
+  const tabOnlyClose = makeKeyEvent(false);
+  api.trapDialogTabFocus(tabOnlyClose, allDisabledContainer, "*");
+  assert.strictEqual(
+    tabOnlyClose.prevented,
+    true,
+    "Tab trapped on close button when radios disabled"
+  );
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+  const shiftTabOnlyClose = makeKeyEvent(true);
+  api.trapDialogTabFocus(shiftTabOnlyClose, allDisabledContainer, "*");
+  assert.strictEqual(
+    shiftTabOnlyClose.prevented,
+    true,
+    "Shift+Tab trapped on close button when radios disabled"
+  );
+  assert.strictEqual(documentMock.activeElement, closeBtn);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

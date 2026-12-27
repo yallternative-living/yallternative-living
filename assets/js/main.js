@@ -15099,8 +15099,9 @@
       stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) {
         var target =
-          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:checked')) ||
-          (stickyGroup && stickyGroup.querySelector('input[type="radio"]')) ||
+          (stickyGroup &&
+            stickyGroup.querySelector('input[type="radio"]:checked:not(:disabled)')) ||
+          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:not(:disabled)')) ||
           stickySheetClose;
         target?.focus?.();
       } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
@@ -15264,6 +15265,8 @@
         if (e.key === "Escape") {
           e.preventDefault();
           setStickySheetOpen(false, true);
+        } else if (e.key === "Tab") {
+          trapDialogTabFocus(e, stickySheet);
         } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
           e.preventDefault();
           if (!e.target.disabled && !e.target.checked) {
@@ -15272,6 +15275,11 @@
           }
           setStickySheetOpen(false, true);
         }
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape" || stickySheet.hidden) return;
+        e.preventDefault();
+        setStickySheetOpen(false, true);
       });
       document.addEventListener("click", function (e) {
         if (stickySheet.hidden) return;

@@ -933,6 +933,31 @@
       }
       return true;
     });
+    var radioWinners = Object.create(null);
+    focusables.forEach(function (el) {
+      if (
+        String(el.tagName || "").toUpperCase() !== "INPUT" ||
+        (el.type !== "radio" && el.getAttribute?.("type") !== "radio")
+      ) {
+        return;
+      }
+      var name = el.name || el.getAttribute?.("name") || "";
+      if (!name) return;
+      if (!radioWinners[name] || (el.checked && !radioWinners[name].checked)) {
+        radioWinners[name] = el;
+      }
+    });
+    focusables = focusables.filter(function (el) {
+      if (
+        String(el.tagName || "").toUpperCase() !== "INPUT" ||
+        (el.type !== "radio" && el.getAttribute?.("type") !== "radio")
+      ) {
+        return true;
+      }
+      var name = el.name || el.getAttribute?.("name") || "";
+      if (!name) return true;
+      return radioWinners[name] === el;
+    });
     if (!focusables.length) {
       e.preventDefault();
       return;
