@@ -120,7 +120,8 @@ body {
 .cms-preview-theme-btn:focus-visible,
 .cms-section-tab:focus-visible,
 .cms-faq-item summary:focus-visible,
-.cms-size-chart-scroll:focus-visible {
+.cms-size-chart-scroll:focus-visible,
+.cms-gift-wrap-checkbox:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -2111,6 +2112,12 @@ body {
   .cms-free-gift-ingredients-toggle {
     min-height: 44px;
     padding: 8px 0;
+  }
+
+  .cms-gift-wrap-row {
+    min-height: 44px;
+    padding: 11px 0;
+    box-sizing: border-box;
   }
 
   .cms-preview-toolbar {

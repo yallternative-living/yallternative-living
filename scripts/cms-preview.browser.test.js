@@ -2564,7 +2564,17 @@ async function run() {
       const storeInst = new previews.storeConfig({
         entry: {
           data: {
-            shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
+            shop: {
+              name: "Y'allternative Living",
+              rating: 4.9,
+              reviewCount: 35,
+              giftWrap: {
+                enabled: true,
+                price: 5,
+                label: "Add gift wrapping",
+                description: ""
+              }
+            },
             faq: [{ question: "How do I store tallow balms?", answer: "Keep cool and dry." }]
           }
         }
@@ -2591,16 +2601,20 @@ async function run() {
       // so all interactive controls can be measured and keyboard-focused in both themes.
       const featuredCard = journalDom.querySelector(".cms-journal-featured");
       const faqItem = storeDom.querySelector(".cms-faq-item");
+      const giftWrapCard = storeDom.querySelector(".cms-gift-wrap-card");
       const sectionTabs = contentDom.querySelector(".cms-section-tabs");
       if (sectionTabs) productDom.appendChild(sectionTabs);
       if (featuredCard) productDom.appendChild(featuredCard);
       if (faqItem) productDom.appendChild(faqItem);
+      if (giftWrapCard) productDom.appendChild(giftWrapCard);
 
       host.appendChild(productDom);
 
       const wrapperCs = window.getComputedStyle(productDom);
       const pdpSummary = productDom.querySelector(".cms-pdp-summary");
       const faqSummary = productDom.querySelector(".cms-faq-item summary");
+      const giftWrapRow = productDom.querySelector(".cms-gift-wrap-row");
+      const giftWrapDesc = productDom.querySelector(".cms-gift-wrap-desc");
       const scrollRegion = productDom.querySelector(".cms-size-chart-scroll");
       const featuredBody = productDom.querySelector(".cms-journal-featured-body");
       const featuredThumb = productDom.querySelector(".cms-journal-featured-thumb");
@@ -2620,6 +2634,8 @@ async function run() {
         pdpSummaryAlign: pdpSummary ? window.getComputedStyle(pdpSummary).alignItems : "",
         faqSummaryHeight: faqSummary ? faqSummary.getBoundingClientRect().height : 0,
         faqSummaryAlign: faqSummary ? window.getComputedStyle(faqSummary).alignItems : "",
+        giftWrapRowHeight: giftWrapRow ? giftWrapRow.getBoundingClientRect().height : 0,
+        hasGiftWrapDesc: Boolean(giftWrapDesc),
         scrollRole: scrollRegion ? scrollRegion.getAttribute("role") : null,
         scrollAriaLabel: scrollRegion ? scrollRegion.getAttribute("aria-label") : null,
         scrollTabIndex: scrollRegion ? scrollRegion.tabIndex : -1,
@@ -2643,6 +2659,8 @@ async function run() {
       mobilePreviewSetup.pdpSummaryAlign !== "center" ||
       mobilePreviewSetup.faqSummaryHeight < 44 ||
       mobilePreviewSetup.faqSummaryAlign !== "center" ||
+      mobilePreviewSetup.giftWrapRowHeight < 44 ||
+      mobilePreviewSetup.hasGiftWrapDesc ||
       mobilePreviewSetup.scrollRole !== "region" ||
       mobilePreviewSetup.scrollAriaLabel !== "Size chart" ||
       mobilePreviewSetup.scrollTabIndex !== 0 ||
@@ -2665,7 +2683,8 @@ async function run() {
       ".cms-pdp-summary",
       ".cms-size-chart-scroll",
       ".cms-section-tab",
-      ".cms-faq-item summary"
+      ".cms-faq-item summary",
+      ".cms-gift-wrap-checkbox"
     ];
     const focusResults = { dark: {}, light: {} };
     for (const theme of ["dark", "light"]) {

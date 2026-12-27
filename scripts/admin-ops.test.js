@@ -2365,6 +2365,7 @@ async function runSessionRecoveryTests() {
       const headerRule = extractRule(cssBlock, ".fulfillment-workspace__header");
       const tabsRule = extractRule(cssBlock, ".fulfillment-tabs");
       const filterRule = extractRule(cssBlock, ".fulfillment-filter-bar");
+      const statusLiveRule = extractRule(cssBlock, ".fulfillment-status-live");
       const bodyRule = extractRule(cssBlock, ".fulfillment-workspace__body");
       assert(
         headerRule.includes("env(safe-area-inset-top, 0px)") &&
@@ -2381,6 +2382,11 @@ async function runSessionRecoveryTests() {
         filterRule.includes("env(safe-area-inset-left, 0px)") &&
           filterRule.includes("env(safe-area-inset-right, 0px)"),
         `admin/admin.css ${blockName} .fulfillment-filter-bar includes left/right env(safe-area-inset-*) padding`
+      );
+      assert(
+        statusLiveRule.includes("env(safe-area-inset-left, 0px)") &&
+          statusLiveRule.includes("env(safe-area-inset-right, 0px)"),
+        `admin/admin.css ${blockName} .fulfillment-status-live includes left/right env(safe-area-inset-*) margin`
       );
       assert(
         bodyRule.includes("env(safe-area-inset-right, 0px)") &&
