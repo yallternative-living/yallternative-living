@@ -925,7 +925,6 @@ section {
        rows themselves. */
     gap: 2px;
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
     /* A swipe that reaches the end of the drawer must not carry on into the
        page behind it. */
     overscroll-behavior: contain;
@@ -5151,7 +5150,7 @@ section.policy-glance {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -5735,7 +5734,7 @@ hr.rule {
   }
   .card {
     border: 1px solid #ccc !important;
-    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }
 
@@ -5896,7 +5895,6 @@ dialog.gift-modal {
   max-height: 90vh;
   max-height: 90dvh;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   position: fixed;
   top: 50%;
   left: 50%;
@@ -9765,7 +9763,6 @@ dialog.global-search-modal::backdrop {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
-  -webkit-overflow-scrolling: touch;
   padding: 0.5rem 0.25rem 1rem;
   scrollbar-width: thin;
   scrollbar-color: var(--whiskey) transparent;
@@ -11642,7 +11639,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   max-width: 100%;
 }
 
@@ -11677,7 +11673,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
 
 .pdp-size-chart-scroll {
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   max-width: 100%;
 }
 
@@ -11986,7 +11981,6 @@ dialog.yl-compare-modal::backdrop {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  -webkit-overflow-scrolling: touch;
   padding: var(--space-4) var(--space-5);
 }
 
