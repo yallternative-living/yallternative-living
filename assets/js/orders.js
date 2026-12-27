@@ -711,35 +711,53 @@
     var link = safeLinkUrl(url);
     if (!link) return;
     var original = btn ? btn.textContent : "";
-    function showCopied() {
+    function showStatus(text) {
       if (!btn) return;
-      btn.textContent = "Link copied";
+      btn.textContent = text;
       setTimeout(function () {
         btn.textContent = original || "Copy Gift Receipt Link";
       }, 2000);
+    }
+    function showCopied() {
+      showStatus("Link copied");
+    }
+    function showFailed() {
+      showStatus("Couldn't copy link");
     }
     if (
       typeof navigator !== "undefined" &&
       navigator.clipboard &&
       typeof navigator.clipboard.writeText === "function"
     ) {
-      navigator.clipboard.writeText(link).then(showCopied, showCopied);
+      navigator.clipboard.writeText(link).then(showCopied, showFailed);
       return;
     }
+    var copied = false;
+    var ta = null;
     try {
-      var ta = document.createElement("textarea");
-      ta.value = link;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      if (typeof document.execCommand === "function") document.execCommand("copy");
-      document.body.removeChild(ta);
+      if (
+        typeof document !== "undefined" &&
+        typeof document.createElement === "function" &&
+        document.body &&
+        typeof document.execCommand === "function"
+      ) {
+        ta = document.createElement("textarea");
+        ta.value = link;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = Boolean(document.execCommand("copy"));
+      }
     } catch (e) {
       void e;
+      copied = false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
     }
-    showCopied();
+    if (copied) showCopied();
+    else showFailed();
   }
 
   /**
@@ -5059,26 +5077,15 @@
   }
 
   function loadGiftReceipt(token) {
-    return fetch(GIFT_RECEIPT_ENDPOINT + "?token=" + encodeURIComponent(token), {
+    return request(GIFT_RECEIPT_ENDPOINT + "?token=" + encodeURIComponent(token), {
       method: "GET",
       headers: { Accept: "application/json" },
       cache: "no-store"
-    }).then(function (res) {
-      var status = res && typeof res.status === "number" ? res.status : 0;
-      if (!res || typeof res.json !== "function") return { status: status, data: null };
-      return res.json().then(
-        function (data) {
-          return { status: status, data: data };
-        },
-        function () {
-          return { status: status, data: null };
-        }
-      );
     });
   }
 
   function submitGiftClaimRequest(formData, giftToken) {
-    return fetch(CLAIMS_ENDPOINT, {
+    return request(CLAIMS_ENDPOINT, {
       method: "POST",
       headers: {
         Accept: "application/json",
@@ -5086,17 +5093,6 @@
       },
       cache: "no-store",
       body: formData
-    }).then(function (res) {
-      var status = res && typeof res.status === "number" ? res.status : 0;
-      if (!res || typeof res.json !== "function") return { status: status, data: null };
-      return res.json().then(
-        function (data) {
-          return { status: status, data: data };
-        },
-        function () {
-          return { status: status, data: null };
-        }
-      );
     });
   }
 
@@ -5408,9 +5404,9 @@
     confirmBox.id = "giftClaimConfirmation";
     confirmBox.setAttribute("role", "status");
     confirmBox.hidden = true;
-    form.appendChild(confirmBox);
 
     var giftFilesState = { files: [] };
+    var claimSubmitted = false;
 
     typeSelect.addEventListener("change", function () {
       updatePhotoLabel(photoLabel, typeSelect.value);
@@ -5437,6 +5433,7 @@
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (claimSubmitted || submitBtn.disabled) return;
       clearClaimError(errorBox);
       clearClaimFieldErrors(itemsBox, photoInput);
       clearFieldErrorState(emailInput, "giftClaimError");
@@ -5488,9 +5485,10 @@
 
       submitGiftClaimRequest(fd, giftToken).then(
         function (res) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Submit gift request";
           if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
+            claimSubmitted = true;
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Submit gift request";
             var newClaim = res.data.claim || {
               id: res.data.reference,
               claimType: claimType,
@@ -5502,6 +5500,11 @@
             if (!Array.isArray(order.claims)) order.claims = [];
             order.claims.unshift(newClaim);
             paintClaimBadges(badgesWrap, order.claims, []);
+            giftFilesState.files = [];
+            renderSelectedPhotos(photoList, giftFilesState);
+            if (typeof form.reset === "function") form.reset();
+            form.hidden = true;
+            var emailed = Boolean(res.data.emailed);
             while (confirmBox.firstChild) confirmBox.removeChild(confirmBox.firstChild);
             confirmBox.appendChild(
               el(
@@ -5518,7 +5521,9 @@
               el(
                 "p",
                 "muted",
-                "We've sent a private confirmation to your email. Your gift giver will not be notified."
+                emailed
+                  ? "We've sent a private confirmation to your email. Your gift giver will not be notified."
+                  : "Keep this reference handy. A real person will review your request and follow up within 1–2 business days. Your gift giver will not be notified."
               )
             );
             confirmBox.hidden = false;
@@ -5526,6 +5531,8 @@
             if (typeof confirmBox.focus === "function") confirmBox.focus();
             return;
           }
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Submit gift request";
           showClaimError(
             errorBox,
             String(
@@ -5546,6 +5553,7 @@
     });
 
     claimPanel.appendChild(form);
+    claimPanel.appendChild(confirmBox);
     layout.appendChild(claimPanel);
     container.appendChild(layout);
   }
