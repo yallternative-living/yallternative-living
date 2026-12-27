@@ -1757,7 +1757,7 @@ section("Content integrity: claims the rest of the site contradicts");
     var fp = path.join(ROOT, rel);
     if (!fs.existsSync(fp)) return;
     var text = fs.readFileSync(fp, "utf8");
-    if (/Answer 3 quick questions/i.test(text)) quizBannerSeen = true;
+    if (/Answer \d+ quick questions/i.test(text)) quizBannerSeen = true;
     if (/prescription/i.test(text)) drugWordPages.push(rel);
   });
   if (!quizBannerSeen) {
@@ -5977,7 +5977,7 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
             fail("Quiz option " + opt.value, "references unknown category ID '" + cat + "'");
           }
         });
-        if (typeof opt.scoreWeight !== "number" || opt.scoreWeight <= 0) {
+        if (q.type !== "multi" && (typeof opt.scoreWeight !== "number" || opt.scoreWeight <= 0)) {
           allWeightsValid = false;
           fail("Quiz option " + opt.value, "invalid scoreWeight: " + opt.scoreWeight);
         }

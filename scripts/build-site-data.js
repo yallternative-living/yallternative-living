@@ -2800,6 +2800,8 @@ function buildQuizFlowHtml(quiz) {
   questions.forEach(function (q, qIdx) {
     const stepNum = qIdx + 1;
     const isLast = qIdx === total - 1;
+    const isMulti = q.type === "multi";
+    const isOptional = Boolean(q.optional || isMulti);
     const paramName = quizParamName(q, qIdx);
     const rawTitle = (q.title || "").replace(/^Step\s+\d+\s+of\s+\d+:\s*/i, "");
     const cleanTitle = "Step " + stepNum + " of " + total + ": " + rawTitle;
@@ -2808,7 +2810,13 @@ function buildQuizFlowHtml(quiz) {
     const subtitleId = "quiz-step-" + stepNum + "-subtitle";
     out += "            <!-- Step " + stepNum + " -->\n";
     out +=
-      '            <div id="quiz-step-' + stepNum + '" class="quiz-step"' + stepDisplay + ">\n";
+      '            <div id="quiz-step-' +
+      stepNum +
+      '" class="quiz-step"' +
+      (isMulti ? ' data-step-type="multi"' : "") +
+      (isOptional ? ' data-optional="true"' : "") +
+      stepDisplay +
+      ">\n";
     out +=
       '              <h3 class="quiz-step-heading" id="' +
       headingId +
@@ -2824,7 +2832,11 @@ function buildQuizFlowHtml(quiz) {
         "</p>\n";
     }
     out +=
-      '              <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="' +
+      '              <div class="grid grid-2 gap-sm quiz-options-grid' +
+      (isMulti ? " quiz-options-multi" : "") +
+      '" role="' +
+      (isMulti ? "group" : "radiogroup") +
+      '" aria-labelledby="' +
       headingId +
       '"' +
       (q.subtitle ? ' aria-describedby="' + subtitleId + '"' : "") +
@@ -2832,15 +2844,27 @@ function buildQuizFlowHtml(quiz) {
     (q.options || []).forEach(function (opt, optIdx) {
       const val = opt.value || slugify(opt.label) || "opt-" + optIdx;
       const optId = escapeHtml(paramName + "-" + val);
-      out += '                <label class="quiz-option-card" for="' + optId + '">\n';
+      const isExclusive = Boolean(opt.exclusive);
       out +=
-        '                  <input type="radio" class="quiz-option-radio" id="' +
+        '                <label class="quiz-option-card' +
+        (isExclusive ? " quiz-option-exclusive" : "") +
+        '" for="' +
+        optId +
+        '">\n';
+      out +=
+        '                  <input type="' +
+        (isMulti ? "checkbox" : "radio") +
+        '" class="' +
+        (isMulti ? "quiz-option-checkbox" : "quiz-option-radio") +
+        '" id="' +
         optId +
         '" name="' +
         escapeHtml(paramName) +
         '" value="' +
         escapeHtml(val) +
-        '">\n';
+        '"' +
+        (isExclusive ? ' data-exclusive="true"' : "") +
+        ">\n";
       out += "                  <strong>" + escapeHtml(opt.label || "") + "</strong>\n";
       if (opt.description) {
         out +=
@@ -2856,16 +2880,21 @@ function buildQuizFlowHtml(quiz) {
         (stepNum - 1) +
         '">&larr; Back</button>\n';
     }
+    const forwardHidden = isOptional ? "" : " hidden";
     if (isLast) {
       out +=
-        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>\n';
+        '                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward"' +
+        forwardHidden +
+        ">Find My Match &rarr;</button>\n";
     } else {
       out +=
         '                <button type="button" id="quiz-next-btn-' +
         stepNum +
         '" class="btn btn-primary quiz-next-step quiz-forward" data-next="' +
         (stepNum + 1) +
-        '" hidden>Next Step &rarr;</button>\n';
+        '"' +
+        forwardHidden +
+        ">Next Step &rarr;</button>\n";
     }
     out += "              </div>\n";
     out += "            </div>\n";

@@ -846,7 +846,7 @@
         <div class="apothecary-quiz-banner-text">
           <span class="eyebrow apothecary-quiz-eyebrow"><!--YL:quiz.eyebrow-->Apothecary Matchmaker<!--/YL:quiz.eyebrow--></span>
           <h2 id="quizHeading" class="apothecary-quiz-heading"><!--YL:quiz.title-->Find Your Custom Self-Care Match<!--/YL:quiz.title--></h2>
-          <p class="muted apothecary-quiz-sub"><!--YL:quiz.subtitle-->Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or potion match.<!--/YL:quiz.subtitle--></p>
+          <p class="muted apothecary-quiz-sub"><!--YL:quiz.subtitle-->Answer 4 quick questions in our popup quiz to discover your personalized, allergen-safe salve, soak, or potion match.<!--/YL:quiz.subtitle--></p>
         </div>
         <button type="button" id="open-apothecary-quiz-btn" class="btn btn-primary apothecary-quiz-cta">
           <svg class="yl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -862,15 +862,15 @@
           
           <div class="quiz-header">
             <span class="eyebrow apothecary-quiz-eyebrow"><!--YL:quiz.modalEyebrow-->Interactive Apothecary<!--/YL:quiz.modalEyebrow--></span>
-            <h2 id="apothecaryModalHeading" class="quiz-modal-heading"><!--YL:quiz.modalTitle-->Your Three Questions<!--/YL:quiz.modalTitle--></h2>
-            <p class="muted quiz-modal-sub"><!--YL:quiz.modalSubtitle-->Answer 3 quick questions to discover your personalized salve, soak, or potion match.<!--/YL:quiz.modalSubtitle--></p>
+            <h2 id="apothecaryModalHeading" class="quiz-modal-heading"><!--YL:quiz.modalTitle-->Your Apothecary Quiz<!--/YL:quiz.modalTitle--></h2>
+            <p class="muted quiz-modal-sub"><!--YL:quiz.modalSubtitle-->Answer 4 quick questions to discover your personalized, allergen-safe salve, soak, or potion match.<!--/YL:quiz.modalSubtitle--></p>
           </div>
 
           <div id="quiz-flow" class="quiz-flow">
             <!--YL:quiz.flow-->
             <!-- Step 1 -->
             <div id="quiz-step-1" class="quiz-step">
-              <h3 class="quiz-step-heading" id="quiz-step-1-heading" tabindex="-1">Step 1 of 3: Choose Your Current Vibe / Mood</h3>
+              <h3 class="quiz-step-heading" id="quiz-step-1-heading" tabindex="-1">Step 1 of 4: Choose Your Current Vibe / Mood</h3>
               <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-1-heading">
                 <label class="quiz-option-card" for="quiz-vibe-gothic-calm">
                   <input type="radio" class="quiz-option-radio" id="quiz-vibe-gothic-calm" name="quiz-vibe" value="gothic-calm">
@@ -899,7 +899,7 @@
             </div>
             <!-- Step 2 -->
             <div id="quiz-step-2" class="quiz-step" style="display: none;">
-              <h3 class="quiz-step-heading" id="quiz-step-2-heading" tabindex="-1">Step 2 of 3: Primary Skin or Self-Care Need</h3>
+              <h3 class="quiz-step-heading" id="quiz-step-2-heading" tabindex="-1">Step 2 of 4: Primary Skin or Self-Care Need</h3>
               <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-2-heading">
                 <label class="quiz-option-card" for="quiz-need-hydration">
                   <input type="radio" class="quiz-option-radio" id="quiz-need-hydration" name="quiz-need" value="hydration">
@@ -929,7 +929,7 @@
             </div>
             <!-- Step 3 -->
             <div id="quiz-step-3" class="quiz-step" style="display: none;">
-              <h3 class="quiz-step-heading" id="quiz-step-3-heading" tabindex="-1">Step 3 of 3: What is Your Purpose Today?</h3>
+              <h3 class="quiz-step-heading" id="quiz-step-3-heading" tabindex="-1">Step 3 of 4: What is Your Purpose Today?</h3>
               <div class="grid grid-2 gap-sm quiz-options-grid" role="radiogroup" aria-labelledby="quiz-step-3-heading">
                 <label class="quiz-option-card" for="quiz-intent-treat-myself">
                   <input type="radio" class="quiz-option-radio" id="quiz-intent-treat-myself" name="quiz-intent" value="treat-myself">
@@ -949,7 +949,53 @@
               </div>
               <div class="quiz-step-nav">
                 <button type="button" class="btn btn-outline quiz-prev-step" data-prev="2">&larr; Back</button>
-                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward" hidden>Find My Match &rarr;</button>
+                <button type="button" id="quiz-next-btn-3" class="btn btn-primary quiz-next-step quiz-forward" data-next="4" hidden>Next Step &rarr;</button>
+              </div>
+            </div>
+            <!-- Step 4 -->
+            <div id="quiz-step-4" class="quiz-step" data-step-type="multi" data-optional="true" style="display: none;">
+              <h3 class="quiz-step-heading" id="quiz-step-4-heading" tabindex="-1">Step 4 of 4: Any Ingredients to Avoid? (Optional)</h3>
+              <p class="quiz-step-subtitle" id="quiz-step-4-subtitle">Check any sensitivities to filter them out, or choose No Sensitivities.</p>
+              <div class="grid grid-2 gap-sm quiz-options-grid quiz-options-multi" role="group" aria-labelledby="quiz-step-4-heading" aria-describedby="quiz-step-4-subtitle">
+                <label class="quiz-option-card quiz-option-exclusive" for="quiz-allergens-none">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-none" name="quiz-allergens" value="none" data-exclusive="true">
+                  <strong>No Sensitivities</strong>
+                  <p class="quiz-option-desc">Show all matching apothecary picks</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-tree-nuts">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-tree-nuts" name="quiz-allergens" value="tree-nuts">
+                  <strong>Tree Nuts / Almond Oil</strong>
+                  <p class="quiz-option-desc">Sweet almond &amp; nut oils</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-beeswax">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-beeswax" name="quiz-allergens" value="beeswax">
+                  <strong>Beeswax</strong>
+                  <p class="quiz-option-desc">Beeswax salves &amp; balms</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-baking-soda">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-baking-soda" name="quiz-allergens" value="baking-soda">
+                  <strong>Baking Soda</strong>
+                  <p class="quiz-option-desc">Sodium bicarbonate</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-essential-oils">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-essential-oils" name="quiz-allergens" value="essential-oils">
+                  <strong>Essential Oils</strong>
+                  <p class="quiz-option-desc">Botanical oil blends</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-lanolin">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-lanolin" name="quiz-allergens" value="lanolin">
+                  <strong>Lanolin</strong>
+                  <p class="quiz-option-desc">Wool-derived balm base</p>
+                </label>
+                <label class="quiz-option-card" for="quiz-allergens-sls">
+                  <input type="checkbox" class="quiz-option-checkbox" id="quiz-allergens-sls" name="quiz-allergens" value="sls">
+                  <strong>SLS</strong>
+                  <p class="quiz-option-desc">Sodium lauryl sulfate</p>
+                </label>
+              </div>
+              <div class="quiz-step-nav">
+                <button type="button" class="btn btn-outline quiz-prev-step" data-prev="3">&larr; Back</button>
+                <button type="button" id="quiz-submit-btn" class="btn btn-primary quiz-forward">Find My Match &rarr;</button>
               </div>
             </div>
             <!--/YL:quiz.flow-->
@@ -1451,6 +1497,7 @@
 <script src="assets/js/site-reviews-data.js?v=2.0" defer></script>
 <script src="assets/js/social-feed-data.js?v=2.0" defer></script>
 <script src="assets/js/shared-cart.js?v=2.0" defer></script>
+<script src="assets/js/quiz-helpers.js?v=2.0" defer></script>
 <script src="assets/js/shop-tools.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>

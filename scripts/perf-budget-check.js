@@ -45,6 +45,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
+  "assets/js/quiz-helpers.js": 3,
   "assets/js/shared-cart.js": 2,
   "assets/js/order-status.js": 5,
   "assets/js/order-fulfillment.js": 5,
