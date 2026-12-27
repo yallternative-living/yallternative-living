@@ -1120,7 +1120,57 @@ async function run() {
     // Allergens, Formula tags, fallbacks, and full (untruncated) ingredients
     assert(html.includes("Almond Oil / Tree Nuts"), "maps tree-nuts allergen label");
     assert(html.includes("Beeswax"), "maps beeswax allergen label");
-    assert(html.includes("SLS"), "maps sls allergen label");
+    assert(html.includes("Sodium Lauryl Sulfate (SLS)"), "maps sls allergen label");
+    assert(
+      html.includes('data-i18n="compare.allergenTreeNuts"') &&
+        html.includes('data-i18n="compare.allergenBeeswax"') &&
+        html.includes('data-i18n="compare.allergenSls"'),
+      "allergen badges emit data-i18n locale keys"
+    );
+    const esPhrases = require("../assets/data/locales/es.json").phrases;
+    const makeCompare = require("../assets/js/product-compare.js");
+    const esCompare = makeCompare({
+      qsa: () => [],
+      attrEsc: (s) => String(s || ""),
+      rootAbsLink: (u) => "/" + u,
+      rootAbsImage: (u) => "/" + u,
+      getProductMap: () => new Map(),
+      priceHTML: () => "$10",
+      i18nTr: (k, _v, fb) => esPhrases[k] || fb
+    });
+    const allAllergensHtml = esCompare.renderCompareTableHtml([
+      {
+        id: "allergen-test-1",
+        name: "Allergen Test 1",
+        price: 10,
+        inStock: true,
+        allergens: [
+          "tree-nuts",
+          "beeswax",
+          "baking-soda",
+          "essential-oils",
+          "lanolin",
+          "soy",
+          "fragrance",
+          "sls"
+        ]
+      }
+    ]);
+    [
+      "compare.allergenTreeNuts",
+      "compare.allergenBeeswax",
+      "compare.allergenBakingSoda",
+      "compare.allergenEssentialOils",
+      "compare.allergenLanolin",
+      "compare.allergenSoy",
+      "compare.allergenFragrance",
+      "compare.allergenSls"
+    ].forEach((k) => {
+      assert(
+        allAllergensHtml.includes(esPhrases[k]),
+        "compare modal renders Spanish allergen label for " + k
+      );
+    });
     assert(
       html.includes("Vegan") &&
         html.includes("Essential Oil Free") &&

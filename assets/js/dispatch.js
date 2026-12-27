@@ -77,18 +77,17 @@
       for (var i = 0; i < parts.length; i++) {
         p[parts[i].type] = parts[i].value;
       }
-      var hour = parseInt(p.hour, 10);
+      var hour = +p.hour;
       if (hour === 24) hour = 0;
-      var weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-      var weekday = weekdayMap[p.weekday] !== undefined ? weekdayMap[p.weekday] : d.getDay();
+      var w = "SunMonTueWedThuFriSat".indexOf(p.weekday);
       return {
-        year: parseInt(p.year, 10),
-        month: parseInt(p.month, 10),
-        day: parseInt(p.day, 10),
-        weekday: weekday,
+        year: +p.year,
+        month: +p.month,
+        day: +p.day,
+        weekday: w >= 0 ? w / 3 : d.getDay(),
         hour: hour,
-        minute: parseInt(p.minute, 10),
-        second: parseInt(p.second, 10)
+        minute: +p.minute,
+        second: +p.second
       };
     } catch {
       /* fallback below */
@@ -109,20 +108,18 @@
   /* The same-day cutoff is editable in /admin (content.json site.dispatch:
      cutoffHour / cutoffMinute, Eastern). 2:00 PM when unset or nonsense. */
   function dispatchCutoff() {
-    var content =
-      root.YL_CONTENT ||
-      (typeof globalThis !== "undefined" &&
-        (globalThis.YL_CONTENT || (globalThis.window && globalThis.window.YL_CONTENT))) ||
-      null;
-    var site = (content && content.site) || {};
-    var d = site.dispatch || {};
+    var d =
+      (
+        root.YL_CONTENT ||
+        (typeof globalThis !== "undefined" &&
+          (globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT))
+      )?.site?.dispatch || {};
     var h = Number(d.cutoffHour);
     var m = Number(d.cutoffMinute);
     if (!isFinite(h) || h < 0 || h > 23) h = 14;
     if (!isFinite(m) || m < 0 || m > 59) m = 0;
-    var hh = h % 12 === 0 ? 12 : h % 12;
-    var label =
-      hh + (m ? ":" + (m < 10 ? "0" : "") + m : "") + " " + (h >= 12 ? "PM" : "AM") + " ET";
+    var hh = h % 12 || 12;
+    var label = hh + (m ? ":" + pad(m) : "") + " " + (h >= 12 ? "PM" : "AM") + " ET";
     return { hour: h, minute: m, label: label };
   }
 
@@ -141,7 +138,7 @@
       var secondsRemaining = 59 - ny.second;
       var timeStr =
         hoursRemaining > 0
-          ? hoursRemaining + "h " + (minutesRemaining < 10 ? "0" : "") + minutesRemaining + "m"
+          ? hoursRemaining + "h " + pad(minutesRemaining) + "m"
           : minutesRemaining + "m";
       return {
         shipsToday: true,
@@ -184,22 +181,25 @@
 
   function giftDeliverBounds(min) {
     var p = min.split("-");
-    return {
-      min,
-      max: new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 365)).toISOString().slice(0, 10)
-    };
+    return { min, max: iso(+p[0], +p[1] - 1, +p[2] + 365) };
   }
+
+  var tr = (k, fb) => {
+    var o = root.YL_T?.(k);
+    return o && o !== k ? o : fb;
+  };
 
   function giftDeliverError(raw, min) {
     var v = String(raw || "").trim();
     if (!v) return "";
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-    if (!m || new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) !== v) {
-      return "Please pick a valid send date.";
+    if (!m || iso(+m[1], +m[2] - 1, +m[3]) !== v) {
+      return tr("gift.invalidDeliverOn", "Please pick a valid send date.");
     }
     var b = giftDeliverBounds(min);
-    if (v < b.min) return "Send date passed (ET). Pick a new date or Send now.";
-    if (v > b.max) return "Max 365 days ahead (ET).";
+    if (v < b.min)
+      return tr("gift.cartPastDeliverOn", "Send date passed (ET). Pick a new date or Send now.");
+    if (v > b.max) return tr("gift.cartMaxDeliverOn", "Max 365 days ahead (ET).");
     return "";
   }
 
@@ -210,9 +210,9 @@
       c = "yl-cart-deliver",
       id = "yl-d-" + idx;
     return (
-      `<div class="${c}${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">Send on (ET)</label>` +
+      `<div class="${c}${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${esc(tr("gift.cartSendOnEt", "Send on (ET)"))}</label>` +
       `<div class="${c}-row"><input type="date" id="${id}" class="${c}-input" data-cart-action="deliver-date" data-key="${k}" value="${esc(val)}" min="${b.min}" max="${b.max}"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}>` +
-      `<button type="button" class="${c}-now" data-cart-action="deliver-now" data-key="${k}">Send now</button></div>` +
+      `<button type="button" class="${c}-now" data-cart-action="deliver-now" data-key="${k}">${esc(tr("orders.giftSendNow", "Send now"))}</button></div>` +
       (err ? `<p class="${c}-alert" id="${id}e" role="alert">${esc(err)}</p>` : "") +
       "</div>"
     );

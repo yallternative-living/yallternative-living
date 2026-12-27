@@ -3256,9 +3256,13 @@ function buildSiteData() {
   const FREE_SHIPPING = freeShippingDollars(CATALOG.shop);
   applyFreeShippingToAnnouncement(CONTENT.site && CONTENT.site.announcement, FREE_SHIPPING);
   if (FREE_SHIPPING > 0) {
-    Object.values(LOCALES).forEach(function (doc) {
-      Object.keys(doc.phrases || {}).forEach(function (key) {
-        doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+    Object.keys(TRANSLATED_FROM).forEach(function (key) {
+      FREE_SHIPPING_FIGURE.lastIndex = 0;
+      if (!FREE_SHIPPING_FIGURE.test(TRANSLATED_FROM[key])) return;
+      Object.values(LOCALES).forEach(function (doc) {
+        if (doc.phrases && typeof doc.phrases[key] === "string") {
+          doc.phrases[key] = withFreeShippingFigure(doc.phrases[key], FREE_SHIPPING);
+        }
       });
     });
   }
@@ -10058,18 +10062,23 @@ function renderPdpVolumeDealHtml(p, volumePricing) {
   if (!match) return "";
   const minQty = Number(match.minQuantity) || 2;
   const unitPrice = formatMoney(match.unitPrice);
-  const qualifier = match.qualifyingVariant ? " " + escapeHtml(match.qualifyingVariant) : "";
   const itemNoun = match.category === "salves" ? "salves" : "items";
+  const itemText =
+    (match.qualifyingVariant ? String(match.qualifyingVariant) + " " : "") + itemNoun;
   return (
-    '        <p class="pdp-volume-deal">Mix &amp; match: buy ' +
+    '        <p class="pdp-volume-deal" data-i18n-tpl="tpl.pdpVolumeDeal" data-i18n-vars="' +
+    i18nVarsAttr({
+      min: String(minQty),
+      item: itemText,
+      price: unitPrice
+    }) +
+    '">Mix &amp; match: buy ' +
     minQty +
-    "+" +
-    qualifier +
-    " " +
-    itemNoun +
-    " for <strong>" +
-    unitPrice +
-    " each</strong> — applied automatically in your cart.</p>\n"
+    "+ " +
+    escapeHtml(itemText) +
+    " for " +
+    escapeHtml(unitPrice) +
+    " each — applied automatically in your cart.</p>\n"
   );
 }
 
@@ -11022,12 +11031,19 @@ function renderProductPdpHtml(
     enabled: siteCfg.enableLoyaltyPoints !== false
   };
   const pdpBadgePrice = product.id === "yallternative-gift-card" ? 25 : selectedPrice;
+  const pdpPts = Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate);
   const pdpPointsBadgeHtml = loyaltyCfg.enabled
-    ? '          <span class="alt-points-badge">' +
+    ? '          <span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
+      i18nVarsAttr({
+        emoji: loyaltyCfg.emoji,
+        points: String(pdpPts),
+        unit: loyaltyCfg.name
+      }) +
+      '">' +
       escapeHtml(loyaltyCfg.emoji) +
-      ' Earn <span class="pts-val">' +
-      Math.floor(Math.floor(pdpBadgePrice) * loyaltyCfg.rate) +
-      "</span> " +
+      " Earn " +
+      pdpPts +
+      " " +
       escapeHtml(loyaltyCfg.name) +
       "</span>\n"
     : "";

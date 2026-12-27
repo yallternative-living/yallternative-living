@@ -5,7 +5,17 @@
 
   var KEY = "yl-compare",
     MAX = 3,
-    OVERRIDES = { "tree-nuts": "Almond Oil / Tree Nuts", sls: "SLS" },
+    OVERRIDES = { "tree-nuts": "Almond Oil / Tree Nuts", sls: "Sodium Lauryl Sulfate (SLS)" },
+    ALLERGEN_KEYS = {
+      "tree-nuts": "compare.allergenTreeNuts",
+      beeswax: "compare.allergenBeeswax",
+      "baking-soda": "compare.allergenBakingSoda",
+      "essential-oils": "compare.allergenEssentialOils",
+      lanolin: "compare.allergenLanolin",
+      soy: "compare.allergenSoy",
+      fragrance: "compare.allergenFragrance",
+      sls: "compare.allergenSls"
+    },
     isArr = Array.isArray,
     slugLabel = (s) => {
       var k = String(s || "")
@@ -93,14 +103,32 @@
           "</th>" +
           list.map((p) => "<td>" + fn(p) + "</td>").join("") +
           "</tr>",
-        badges = (arr, w, c, empty) => {
+        badges = (arr, w, c, empty, keyMap) => {
           var xs = isArr(arr) ? arr.filter(Boolean) : [];
           return xs.length
             ? '<div class="yl-compare-' +
                 w +
                 '">' +
                 xs
-                  .map((x) => '<span class="yl-compare-' + c + '">' + esc(slugLabel(x)) + "</span>")
+                  .map((x) => {
+                    var k =
+                      keyMap &&
+                      keyMap[
+                        String(x || "")
+                          .trim()
+                          .toLowerCase()
+                      ];
+                    var lbl = slugLabel(x);
+                    return (
+                      '<span class="yl-compare-' +
+                      c +
+                      '"' +
+                      (k ? ' data-i18n="' + k + '"' : "") +
+                      ">" +
+                      esc(k ? tr(k, null, lbl) : lbl) +
+                      "</span>"
+                    );
+                  })
                   .join("") +
                 "</div>"
             : '<span class="yl-compare-none">' + empty + "</span>";
@@ -193,7 +221,7 @@
           );
         }) +
         row("Allergens & Sensitivities", (p) =>
-          badges(p.allergens, "badges", "allergen-badge", "None declared")
+          badges(p.allergens, "badges", "allergen-badge", "None declared", ALLERGEN_KEYS)
         ) +
         row("Formula", (p) => badges(p.tags, "pills", "tag-pill", "N/A")) +
         row("Key Botanicals & Ingredients", (p) =>

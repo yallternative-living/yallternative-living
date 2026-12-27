@@ -6385,6 +6385,73 @@
       ]
     },
     {
+      "key": "compare.allergenBeeswax",
+      "text": "Beeswax",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenBeeswax"
+      ]
+    },
+    {
+      "key": "compare.allergenFragrance",
+      "text": "Fragrance",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenFragrance"
+      ]
+    },
+    {
+      "key": "compare.allergenSls",
+      "text": "Sodium Lauryl Sulfate (SLS)",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSls"
+      ]
+    },
+    {
+      "key": "compare.allergenSoy",
+      "text": "Soy",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "compare.allergenSoy"
+      ]
+    },
+    {
+      "key": "gift.cartMaxDeliverOn",
+      "text": "Max 365 days ahead (ET).",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartMaxDeliverOn",
+        "Max 365 days ahead (ET)."
+      ]
+    },
+    {
+      "key": "gift.cartPastDeliverOn",
+      "text": "Send date passed (ET). Pick a new date or Send now.",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartPastDeliverOn",
+        "Send date passed (ET). Pick a new date or Send now."
+      ]
+    },
+    {
+      "key": "gift.cartSendOnEt",
+      "text": "Send on (ET)",
+      "source": "assets/js/dispatch.js",
+      "verify": [
+        "gift.cartSendOnEt",
+        "Send on (ET)"
+      ]
+    },
+    {
+      "key": "tpl.pdpVolumeDeal",
+      "text": "Mix & match: buy {min}+ {item} for {price} each — applied automatically in your cart.",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "tpl.pdpVolumeDeal"
+      ]
+    },
+    {
       "key": "orders.rewardExpiresToday",
       "text": "Expires today",
       "source": "assets/js/orders.js",
