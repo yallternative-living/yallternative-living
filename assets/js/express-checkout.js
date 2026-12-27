@@ -17,6 +17,7 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./storefront-utils.js")
       : {});
+  var deltaForLabel = utils.deltaForLabel;
   var EXPRESS_URL = "/api/express-checkout";
   var STRIPE_MIN_CHARGE_CENTS = 50;
   var controllers = {};
@@ -191,19 +192,6 @@
       return data.error.trim();
     }
     return "Unable to update shipping. Please check your address and try again.";
-  }
-
-  function deltaForLabel(optionsStr, label) {
-    if (!optionsStr || !label) return 0;
-    var parts = String(optionsStr).split("|");
-    for (var i = 0; i < parts.length; i++) {
-      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
-      if (m && m[1] === label) {
-        var val = parseFloat(m[3]) || 0;
-        return m[2] === "-" ? -val : val;
-      }
-    }
-    return 0;
   }
 
   /**
@@ -814,6 +802,18 @@
                     )
                   : "Full price confirmed — tap Express Checkout again to complete payment.";
               if (msgEl) msgEl.textContent = readyMsg;
+              var a11y =
+                (root && root.YL_A11y) || (typeof window !== "undefined" && window.YL_A11y) || null;
+              var movedFocus =
+                a11y && typeof a11y.focusFallback === "function"
+                  ? a11y.focusFallback([msgEl, wrap, gate.btn], { allowProgrammatic: true })
+                  : false;
+              if (!movedFocus && msgEl && typeof msgEl.focus === "function") {
+                if (typeof msgEl.setAttribute === "function") {
+                  msgEl.setAttribute("tabindex", "-1");
+                }
+                msgEl.focus();
+              }
               if (confirmBtn && confirmBtn.parentNode) {
                 confirmBtn.parentNode.removeChild(confirmBtn);
               }

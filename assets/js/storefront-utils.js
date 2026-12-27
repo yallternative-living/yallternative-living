@@ -222,6 +222,30 @@
       return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
     },
 
+    pickupLabelFor: (evt) =>
+      evt
+        ? (evt.name || "Pop-up Market") +
+          " \u2014 " +
+          (evt.dateLabel || "") +
+          " (" +
+          (evt.location || "Landrum, SC") +
+          ")"
+        : "",
+
+    siteFlagEnabled: (name) => (resolveGlobal("YL_CONTENT")?.site || {})[name] !== false,
+
+    deltaForLabel(optionsStr, label) {
+      if (!optionsStr || !label) return 0;
+      for (var p of String(optionsStr).split("|")) {
+        var m = p.match(/^(.*)\[([+-])([0-9.]+)\]$/);
+        if (m && m[1] === label) {
+          var v = parseFloat(m[3]) || 0;
+          return m[2] === "-" ? -v : v;
+        }
+      }
+      return 0;
+    },
+
     loadStripeJs() {
       var ctor = resolveFn("Stripe");
       if (ctor) return P.resolve(ctor);
@@ -285,6 +309,40 @@
       } catch {
         /* ignore private-mode storage failures */
       }
+    },
+
+    getGiftWrapConfig(shop) {
+      var gw = shop && shop.giftWrap;
+      var p = gw && gw.enabled === true ? Number(gw.price) : 0;
+      if (!Number.isFinite(p) || p <= 0) return null;
+      var c = Math.round(p * 100);
+      if (!(c > 0)) return null;
+      return {
+        enabled: true,
+        label: String(gw.label || "").trim() || "Add gift wrapping",
+        description: String(gw.description || "").trim(),
+        price: c / 100,
+        priceCents: c
+      };
+    },
+
+    renderGiftOptionRow(id, name, chk, title, desc, price) {
+      return (
+        '<label class="yl-gift-opt" for="' +
+        id +
+        '"><input type="checkbox" id="' +
+        id +
+        '" name="' +
+        name +
+        '"' +
+        (chk ? " checked" : "") +
+        "><span>" +
+        (price
+          ? "<span><b>" + title + "</b><em>" + price + "</em></span>"
+          : "<b>" + title + "</b>") +
+        (desc ? "<small>" + desc + "</small>" : "") +
+        "</span></label>"
+      );
     }
   };
 

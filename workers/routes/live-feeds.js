@@ -13,8 +13,7 @@
  * from a database blip.
  */
 
-import { ensureSchema } from "../state/migrations.js";
-import { availableCounts, syncFromCatalog, trackedProductsOf } from "../state/inventory.js";
+import { availabilityForCheckout } from "./inventory.js";
 import { isOptionCounted, productStock, unitFor } from "../state/stock-units.js";
 
 const DEFAULT_ORIGIN = "https://yallternativeliving.com";
@@ -102,25 +101,8 @@ function freeShippingThresholdOf(catalog) {
   return num <= 0 ? 0 : num;
 }
 
-/**
- * Reads live D1 availability for tracked products. Fails open (returns null)
- * when STATE_DB is absent or errors, so feeds always degrade to static stock.
- */
-async function loadLiveAvailability(env, catalog) {
-  if (!env || !env.STATE_DB) return null;
-  try {
-    const tracked = trackedProductsOf(catalog && catalog.products);
-    if (!tracked.length) return new Map();
-    await ensureSchema(env.STATE_DB);
-    await syncFromCatalog(env.STATE_DB, catalog, Date.now());
-    return await availableCounts(
-      env.STATE_DB,
-      tracked.map((p) => p.id)
-    );
-  } catch (err) {
-    console.warn("live-feeds: D1 inventory unavailable, using static stock:", err && err.message);
-    return null;
-  }
+function warnLiveAvailabilityError(err) {
+  console.warn("live-feeds: D1 inventory unavailable, using static stock:", err && err.message);
 }
 
 /**
@@ -482,7 +464,7 @@ export async function handleCatalogJson(request, env, origin, ctx, deps) {
     });
   }
   const catalog = await loadCatalog(env, ctx);
-  const liveMap = await loadLiveAvailability(env, catalog);
+  const liveMap = await availabilityForCheckout(env, catalog, warnLiveAvailabilityError);
   const payload = buildCatalogJson(catalog, liveMap, siteOriginOf(env));
   return new Response(JSON.stringify(payload), {
     status: 200,
@@ -507,7 +489,7 @@ export async function handleMerchantFeed(request, env, origin, ctx, deps) {
     });
   }
   const catalog = await loadCatalog(env, ctx);
-  const liveMap = await loadLiveAvailability(env, catalog);
+  const liveMap = await availabilityForCheckout(env, catalog, warnLiveAvailabilityError);
   const xml = buildMerchantFeedXml(catalog, liveMap, siteOriginOf(env));
   return new Response(xml, {
     status: 200,

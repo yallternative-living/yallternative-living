@@ -17,7 +17,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const VIEWPORT = { width: 390, height: 844 };
@@ -72,7 +72,8 @@ function futureEventsJs() {
 }
 
 function startServer(eventsBodyFn) {
-  const server = createStaticServer(ROOT, {
+  return startStaticServer({
+    root: ROOT,
     onRequest(req, res, ctx) {
       if (ctx.pathname !== "/assets/js/events-data.js") return false;
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
@@ -80,7 +81,6 @@ function startServer(eventsBodyFn) {
       return true;
     }
   });
-  return listenLoopback(server, 0);
 }
 
 async function checkGridRowAlignment(page, gridSelector, label) {
