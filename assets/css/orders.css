@@ -504,15 +504,11 @@
 }
 
 .orders-loyalty-balance {
-  font-family: var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--paper);
-}
-
-.orders-loyalty-balance-num {
-  color: var(--whiskey);
 }
 
 .orders-loyalty-sub {
@@ -538,7 +534,7 @@
 }
 
 .orders-loyalty-status.is-error {
-  color: var(--crimson, #e06c75);
+  color: var(--crimson);
 }
 
 .orders-loyalty-section-title {
@@ -1028,7 +1024,7 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
   background: var(--ink-2);
   color: var(--paper);
@@ -1065,7 +1061,7 @@
   min-height: 36px;
   min-width: 56px;
   padding: 4px 12px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper);
@@ -1340,13 +1336,13 @@
 }
 
 .orders-gift-status.is-sent {
-  border-color: var(--sage, #6e8f6b);
+  border-color: var(--sage);
   color: var(--paper);
 }
 
 .orders-gift-status.is-failed {
-  border-color: var(--error, var(--rose-text));
-  color: var(--error, var(--rose-text));
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .orders-gift-status.is-cancelled,
@@ -1440,7 +1436,7 @@
 
 .orders-gift-edit-input[aria-invalid="true"],
 .orders-gift-edit-textarea[aria-invalid="true"] {
-  border-color: var(--error, var(--rose-text));
+  border-color: var(--error);
 }
 
 .orders-gift-edit-input {
@@ -1462,7 +1458,7 @@
 .orders-gift-edit-error {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--error, var(--rose-text));
+  color: var(--error);
 }
 
 .orders-gift-confirm-text {
@@ -1494,7 +1490,7 @@
 }
 
 .orders-gift-feedback.is-error {
-  color: var(--error, var(--rose-text));
+  color: var(--error);
 }
 
 /* ---- orders.html: gift receipt badge, two-column recipient view & claim panel ---- */
@@ -1747,11 +1743,11 @@
 }
 
 .orders-email-prefs-status.is-saved {
-  color: var(--sage, var(--whiskey));
+  color: var(--sage);
 }
 
 .orders-email-prefs-status.is-error {
-  color: var(--crimson, #ff8a80);
+  color: var(--crimson);
 }
 
 .orders-email-prefs-notice {
