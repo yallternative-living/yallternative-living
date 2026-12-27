@@ -735,7 +735,7 @@ collections:
       # Optional Google Shopping MPN code; left declared as hidden so Sveltia
       # preserves any existing value instead of dropping it on save. Defaults
       # to the product ID at build time when blank.
-      - { name: mpn, widget: hidden, required: false }
+      - { name: mpn, widget: hidden }
       - name: etsyUrl
         label: "Etsy listing link"
         widget: string
@@ -3438,9 +3438,9 @@ singletons:
               # Internal quiz keys: hidden so editors cannot accidentally break
               # quiz links or scoring; left declared so Sveltia preserves saved
               # values, and blank entries are auto-slugged on save and at build.
-              - { name: value, widget: hidden, required: false }
-          - { name: id, widget: hidden, required: false }
-          - { name: name, widget: hidden, required: false }
+              - { name: value, widget: hidden }
+          - { name: id, widget: hidden }
+          - { name: name, widget: hidden }
 
   # ==================================================================
   # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)

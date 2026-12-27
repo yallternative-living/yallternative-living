@@ -4504,7 +4504,7 @@
       '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
       '    <svg class="yl-icon" width="18" height="18" ' +
       _S.a +
-      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line class="pdp-zoom-plus" x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
       '    <span class="pdp-zoom-label">Zoom</span>' +
       "  </button>" +
       '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
@@ -4541,6 +4541,7 @@
 
     function setZoom(nextZoomed, originX, originY) {
       isZoomed = !!nextZoomed;
+      dialog.classList.toggle("is-zoomed", isZoomed);
       if (stageEl) {
         stageEl.classList.toggle("is-zoomed", isZoomed);
       }
@@ -4560,8 +4561,21 @@
       }
       if (zoomBtn) {
         zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
-        zoomBtn.setAttribute("aria-label", isZoomed ? "Reset image zoom" : "Zoom image");
+        zoomBtn.setAttribute(
+          "aria-label",
+          isZoomed
+            ? tr("lightbox.resetZoom", null, "Reset image zoom")
+            : tr("auto.zoomImage.30144a", null, "Zoom image")
+        );
         zoomBtn.classList.toggle("is-active", isZoomed);
+        var zoomLabel = zoomBtn.querySelector(".pdp-zoom-label");
+        if (zoomLabel) {
+          zoomLabel.textContent = isZoomed
+            ? tr("lightbox.zoomOut", null, "Zoom Out")
+            : tr("auto.zoom.9b3cbe", null, "Zoom");
+        }
+        var plusLine = zoomBtn.querySelector(".pdp-zoom-plus");
+        if (plusLine) plusLine.style.display = isZoomed ? "none" : "";
       }
     }
 
@@ -14211,11 +14225,42 @@
       if (resultCount) {
         var hasJournal = (getSearchIndex().journal || []).length > 0;
         var t = typeof window !== "undefined" ? window.YL_T : null;
+        var pluralUnit = function (n, oneKey, manyKey, oneFb, manyFb) {
+          return n + " " + tr(n === 1 ? oneKey : manyKey, null, n === 1 ? oneFb : manyFb);
+        };
+        var prodTxt = pluralUnit(
+          results.products.length,
+          "search.productOne",
+          "search.productOther",
+          "product",
+          "products"
+        );
+        var jrnlTxt = pluralUnit(
+          results.journal.length,
+          "search.articleOne",
+          "search.articleOther",
+          "article",
+          "articles"
+        );
+        var evtTxt = pluralUnit(
+          results.events.length,
+          "search.eventOne",
+          "search.eventOther",
+          "event",
+          "events"
+        );
+        var faqTxt = pluralUnit(
+          results.faq.length,
+          "search.faqOne",
+          "search.faqOther",
+          "FAQ",
+          "FAQs"
+        );
         var summaryVars = {
-          products: results.products.length,
-          journal: hasJournal ? results.journal.length : 0,
-          events: results.events.length,
-          faqs: results.faq.length,
+          products: prodTxt,
+          journal: hasJournal ? jrnlTxt : "",
+          events: evtTxt,
+          faqs: faqTxt,
           query: results.query
         };
         /* Same reasoning as the no-results branch above: this is a live
@@ -14229,13 +14274,13 @@
                 summaryVars
               )
             : "Found " +
-              results.products.length +
-              " products, " +
-              (hasJournal ? results.journal.length + " articles, " : "") +
-              results.events.length +
-              " events, and " +
-              results.faq.length +
-              " FAQs for " +
+              prodTxt +
+              ", " +
+              (hasJournal ? jrnlTxt + ", " : "") +
+              evtTxt +
+              ", and " +
+              faqTxt +
+              " for " +
               results.query;
         resultCount.textContent = summary;
       }

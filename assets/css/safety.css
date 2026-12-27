@@ -179,8 +179,9 @@ hr.rule.safety-rule-tight + #reaction-report {
    target-size minimum without a hand-set width -- the padding does it. */
 .safety-check {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
+  min-height: 44px;
   padding: 7px 4px;
   border-radius: var(--radius);
   cursor: pointer;

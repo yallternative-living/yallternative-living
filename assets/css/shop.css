@@ -607,6 +607,17 @@ dialog.shop-filter-sheet[open]::backdrop {
   padding: 6px 14px;
   font-size: 0.78rem;
 }
+@media (max-width: 1024px), (pointer: coarse) {
+  .shop-sheet-group .concern-pill {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+  }
+  .shop-sheet-group .concern-filter-row {
+    gap: 8px;
+  }
+}
 .shop-sheet-group-sort .shop-sort {
   gap: 12px;
   & #scentFieldWrap,
@@ -694,6 +705,8 @@ body.shop-sheet-open {
     max-width: 520px;
     margin: 0 auto 1.25rem;
     font-size: 0.95rem;
+    text-align: center;
+    text-wrap: balance;
   }
 }
 
