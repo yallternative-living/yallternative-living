@@ -262,7 +262,11 @@ async function run() {
       "usd",
       "sets minimum amount currency to usd"
     );
-    assert(!promoPost.params.has("max_redemptions"), "friend code is reusable across friends");
+    eq(
+      promoPost.params.get("max_redemptions"),
+      "25",
+      "friend code is reusable across friends with a bounded cap"
+    );
     const allMetadataValues = Array.from(promoPost.params.entries())
       .filter(([k]) => k.startsWith("metadata["))
       .map(([, v]) => v)
@@ -522,6 +526,75 @@ async function run() {
     eq(attr.reason, "suppressed", "suppressed referrer reports suppressed reason");
     await drainEmailQueue(env, null, Date.now() + 1000);
     eq(resendCalls.length, 0, "zero emails sent to suppressed referrer");
+  }
+
+  console.log("5. Red-team #450 C1/C2: existing-customer rejection & refund-after-redeem lock");
+  {
+    const { env, db, sessions, promoStore } = await makeEnv();
+    sessions.set("cs_test_rtref12345", {
+      id: "cs_test_rtref12345",
+      status: "complete",
+      payment_status: "paid",
+      customer_details: { email: "referrer.rt@example.com" }
+    });
+    const issueRes = await worker.fetch(
+      new Request(`${SITE}/api/referral`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ sessionId: "cs_test_rtref12345" })
+      }),
+      env
+    );
+    const issued = await issueRes.json();
+    const friendPromo = Array.from(promoStore.values()).find((p) => p.code === issued.code);
+
+    // 5a. Existing customer with prior order cannot trigger a referral reward
+    await recordOrderRow(db, {
+      sessionId: "cs_test_prior_order_9",
+      email: "returning.buyer@example.com",
+      paymentIntent: "pi_prior_9",
+      created: Math.floor(Date.now() / 1000) - 86400,
+      amountTotal: 3500,
+      currency: "usd",
+      items: []
+    });
+    const existingRes = await attributeReferralForOrder(env, null, {
+      id: "cs_test_returning_ref_1",
+      amount_subtotal: 3000,
+      metadata: { promo_id: friendPromo.id },
+      customer_details: { email: "returning.buyer@example.com" }
+    });
+    eq(existingRes.attributed, false, "existing customer cannot trigger referral reward");
+    eq(existingRes.reason, "existing_customer", "reports existing_customer reason");
+
+    // 5b. Refund after referrer already redeemed reward locks attribution as revoked_redeemed
+    const attrSpent = await attributeReferralForOrder(env, null, {
+      id: "cs_test_spent_ref_1",
+      amount_subtotal: 3000,
+      metadata: { promo_id: friendPromo.id },
+      customer_details: { email: "fresh.friend@example.com" }
+    });
+    eq(attrSpent.rewarded, true, "fresh friend triggers referral reward");
+    // Simulate referrer spending the reward via Express/GC (active=false, times_redeemed=0)
+    promoStore.get(attrSpent.rewardPromoId).active = false;
+    const revSpent = await revokeReferralForOrder(env, "cs_test_spent_ref_1", "order_refunded");
+    eq(revSpent.revoked, true, "spent referral attribution transitions to revoked_redeemed");
+    eq(revSpent.alreadyRedeemed, true, "detects Express/GC active=false alreadyRedeemed");
+    const spentRow = await getReferralAttribution(db, "cs_test_spent_ref_1");
+    eq(spentRow.status, "revoked_redeemed", "row status is revoked_redeemed");
+    // Second order by the same friend must STILL be blocked (no infinite farming loop)
+    const repeatRes = await attributeReferralForOrder(env, null, {
+      id: "cs_test_spent_ref_2",
+      amount_subtotal: 3000,
+      metadata: { promo_id: friendPromo.id },
+      customer_details: { email: "fresh.friend@example.com" }
+    });
+    eq(repeatRes.attributed, false, "refund-after-redeem blocks repeat referral farming");
+    eq(repeatRes.reason, "already_referred", "reports already_referred after revoked_redeemed");
   }
 
   console.log(`\nworker-referrals.test.js: ${passed} passed, ${failed} failed`);

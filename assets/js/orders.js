@@ -431,11 +431,12 @@
       : [];
     if (!ids.length) return null;
     var cat = window.YL_PRODUCTS || {};
-    var cfg = (cat.shop && cat.shop.customBox) || {};
+    var cfg = cat.shop && cat.shop.customBox;
+    if (!cfg || !siteFlagEnabled("enableCustomBoxBuilder")) return null;
     var minItems = Number(cfg.minItems) || 3;
     var maxItems = Number(cfg.maxItems) || 5;
     if (ids.length < minItems || ids.length > maxItems) return null;
-    var seen = {};
+    var seen = Object.create(null);
     for (var s = 0; s < ids.length; s++) {
       if (seen[ids[s]]) return null;
       seen[ids[s]] = true;
@@ -738,12 +739,23 @@
       }
     }
     if (!matched.length && items.length) {
+      var workshopOnlyPool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
+        (Array.isArray(data.past) ? data.past : []).filter(function (ev) {
+          return ev && ev.kind === "workshop";
+        })
+      );
+      var orderIsWorkshop =
+        String(o.delivery || "")
+          .trim()
+          .toLowerCase() === "workshop";
       for (var m = 0; m < items.length; m++) {
-        var name = String((items[m] && items[m].name) || "").toLowerCase();
+        var it = items[m];
+        if (!orderIsWorkshop && (!it || it.kind !== "ticket")) continue;
+        var name = String((it && it.name) || "").toLowerCase();
         if (!name) continue;
-        for (var q = 0; q < pool.length; q++) {
-          var wn = String((pool[q] && pool[q].name) || "").toLowerCase();
-          if (wn && name.indexOf(wn) !== -1) add(pool[q]);
+        for (var q = 0; q < workshopOnlyPool.length; q++) {
+          var wn = String((workshopOnlyPool[q] && workshopOnlyPool[q].name) || "").toLowerCase();
+          if (wn && name.indexOf(wn) !== -1) add(workshopOnlyPool[q]);
         }
       }
     }
@@ -1138,7 +1150,7 @@
   function renderLoyalty(loyalty) {
     var box = el("section", "orders-loyalty");
     box.setAttribute("aria-labelledby", "orders-loyalty-heading");
-    var points = Number(loyalty.balance) || 0;
+    var points = Math.max(0, Number(loyalty.balance) || 0);
     var threshold = Number(loyalty.threshold) || 100;
     var rewardCents = Number(loyalty.rewardCents) || 500;
     var name = getLoyaltyPointsName();
@@ -1245,9 +1257,14 @@
           body: JSON.stringify({ idempotencyKey: idemKey })
         })
           .then(function (r) {
-            return r.json().then(function (j) {
-              return { ok: r.ok, data: j };
-            });
+            return r
+              .json()
+              .catch(function () {
+                return null;
+              })
+              .then(function (j) {
+                return { ok: r.ok, data: j };
+              });
           })
           .then(function (res) {
             if (!res.ok || !res.data || !res.data.ok) {

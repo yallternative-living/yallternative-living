@@ -1199,15 +1199,16 @@
   var isFatalPromoReason = (r) => PROMO_FATAL_REASONS.includes(r);
 
   var PROMO_CHECK_TIMEOUT_MS = 15000;
-  var checkPromoCode = (code, items) => {
+  var checkPromoCode = (code, items, giftOpts) => {
     var clean = normalizePromoCode(code);
     if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
     var err = (msg, reason) => Object.assign(new Error(msg), { reason });
-    return postJson(
-      PROMO_PREVIEW_URL,
-      { code: clean, items: toCheckoutPayload(items).items },
-      PROMO_CHECK_TIMEOUT_MS
-    ).then(
+    var payload = { code: clean, items: toCheckoutPayload(items).items };
+    if (giftOpts && giftOpts.isGiftOrder && giftOpts.giftWrap) {
+      payload.isGiftOrder = true;
+      payload.giftWrap = true;
+    }
+    return postJson(PROMO_PREVIEW_URL, payload, PROMO_CHECK_TIMEOUT_MS).then(
       (r) => {
         if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
         if (!r.ok || !r.data || typeof r.data !== "object") {
@@ -2771,6 +2772,7 @@
             sessionToken: ordersSess,
             loyalty,
             appliedPromo: state.appliedPromo,
+            promosAllowed: siteCfg.enablePromoCodes !== false && !buyingGiftCard(),
             escapeHtml,
             tr,
             render,
@@ -4277,7 +4279,8 @@
             : null,
           isGiftOrder: state.isGiftOrder,
           giftMessage: state.giftMessage,
-          ...giftPayloadOpts(),
+          hidePrices: state.hidePrices !== false,
+          giftWrap: false,
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),
@@ -4656,7 +4659,7 @@
     ensureDrawer();
     var capped = [];
     itemsArray.forEach((item) => {
-      if (!item || !item.id) return;
+      if (!item || !item.id || bundleAddBlocked(item)) return;
       var line = makeCartLine(item);
       applyOptionStock(line);
       var asked = line.qty;
@@ -4734,7 +4737,7 @@
   };
 
   var promoCodeToSend = () => {
-    return siteConf().enablePromoCodes === false || !state.appliedPromo
+    return siteConf().enablePromoCodes === false || !state.appliedPromo || buyingGiftCard()
       ? null
       : state.appliedPromo.code;
   };
@@ -4848,7 +4851,15 @@
       pendingPromo("");
       render();
       restoreFooterFocus(".yl-cart-promo-input");
-      runPromo((pb, c) => pb.applyFromDrawer(code, c));
+      runPromo(
+        (pb, c) => pb.applyFromDrawer(code, c),
+        () => {
+          state.promoLoading = false;
+          state.promoError = promoCopy("unavailable");
+          render();
+          restoreFooterFocus(".yl-cart-promo-input");
+        }
+      );
     };
     bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
     var removeBtn = footQuery(".yl-cart-promo-remove");
@@ -4892,7 +4903,8 @@
     promoCartSig = cartSignature(state.items);
     save();
     render();
-    var off = money(promoDiscountFor(normalized, subtotal(state.items)));
+    var t = cartTotals();
+    var off = money(promoDiscountFor(normalized, t.subtotal + (t.giftWrapCost || 0)));
     announce(
       tr(
         "tpl.promoApplied",
@@ -4914,11 +4926,13 @@
   var promoCartSig = null;
   var promoRevalidateTimer = null;
   var cartSignature = (items) => {
-    return (items || [])
-      .map((it) =>
-        [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
-      )
-      .join("|");
+    return (
+      (items || [])
+        .map((it) =>
+          [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
+        )
+        .join("|") + (state.isGiftOrder && state.giftWrap ? "|gw" : "")
+    );
   };
   var schedulePromoRevalidate = () => {
     var sig = cartSignature(state.items);
@@ -4971,9 +4985,7 @@
       );
     }
     var ctx = { sessionToken: tok, tr, applyPromoCode };
-    var mod =
-      root.YL_LOYALTY_DRAWER ||
-      (typeof require === "function" ? require("./loyalty-drawer.js") : null);
+    var mod = root.YL_LOYALTY_DRAWER || (cjsReq ? cjsReq("./loyalty-drawer.js") : null);
     if (mod && typeof mod.redeem === "function") return mod.redeem(o, ctx);
     return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(o, ctx));
   }
@@ -5357,7 +5369,16 @@
       pendingPromo,
       normalizePromoCode,
       normalizeAppliedPromo,
-      checkPromoCode,
+      checkPromoCode: (code, items, giftOpts) =>
+        checkPromoCode(
+          code,
+          items,
+          giftOpts !== undefined
+            ? giftOpts
+            : state.isGiftOrder && state.giftWrap && items === state.items && !shipsNothing(items)
+              ? { isGiftOrder: true, giftWrap: true }
+              : null
+        ),
       applyPromoCode,
       promoDiscountFor,
       promoReasonClass,
@@ -5374,7 +5395,7 @@
   var runPromo = (fn, fb) =>
     loadModule("promo-banner", "YL_PROMO_BANNER").then(
       (pb) => fn(pb, promoCtx()),
-      () => fb
+      () => (typeof fb === "function" ? fb() : fb)
     );
 
   var syncPromoBanner = () => {

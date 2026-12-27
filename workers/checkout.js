@@ -286,6 +286,9 @@ import {
   timingSafeEqualStrings
 } from "./state/crypto.js";
 import { handleReferralIssue } from "./routes/referrals.js";
+import { getRewardByPromoId } from "./state/loyalty.js";
+import { hasPriorBuyerOrder, hasReferredCanonical } from "./state/referrals.js";
+import { canonicalEmailForDedupe, hashEmail, normalizeEmail } from "./state/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
   hasPromoRedemptionCap,
@@ -1587,6 +1590,7 @@ function resolveGiftWrap(catalog) {
   const dollars = Number(gw.price);
   if (!Number.isFinite(dollars) || dollars <= 0) return null;
   const priceCents = Math.round(dollars * 100);
+  if (!(priceCents > 0)) return null;
   const label = String(gw.label || "").trim() || "Add gift wrapping";
   const description = String(gw.description || "").trim();
   return {
@@ -2250,7 +2254,8 @@ const ROUTES = {
     handlePromoPreview(request, env, origin, ctx, {
       loadCatalog,
       priceCart,
-      availabilityForCheckout
+      availabilityForCheckout,
+      resolveGiftWrap
     }),
   "/stripe-webhook": handleStripeWebhook,
   // The market register (routes/square-webhook.js): a Square sale counts the
@@ -2810,7 +2815,7 @@ async function handleCheckout(request, env, ctx, origin) {
 
       // Applied AFTER physicalSubtotalCents, free-shipping, and free-gift
       // thresholds so add-on gift wrap fees never distort merchandise rewards.
-      totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, false);
+      totalCents += applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, true);
 
       const taxEnabled = await isTaxEnabled(env, ctx);
 
@@ -3006,6 +3011,16 @@ async function handleCheckout(request, env, ctx, origin) {
           }
           if (await isPromoExhaustedInD1(env, found)) {
             refuse("expired", PROMO_COPY.expired);
+          }
+          if (env && env.STATE_DB && found.id) {
+            try {
+              const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
+              if (vaultReward && vaultReward.status !== "active") {
+                refuse("expired", PROMO_COPY.expired);
+              }
+            } catch (err) {
+              console.warn("checkout: loyalty_rewards check failed:", err && err.message);
+            }
           }
           if (await welcomeCodeOwnerHasOrdered(env, found)) {
             throw new ClientError(PROMO_COPY.first_order_only, 400, {
@@ -3257,6 +3272,16 @@ async function handleCheckout(request, env, ctx, origin) {
       if (appliedGiftCardCouponId) {
         params.append("discounts[0][coupon]", appliedGiftCardCouponId);
       } else if (appliedPromotionCodeId) {
+        const dueAfterPromoCents =
+          Math.max(0, totalCents - promoDiscountCents) +
+          (hasPhysicalItems && !isPickup ? shippingCents : 0);
+        if (dueAfterPromoCents > 0 && dueAfterPromoCents < STRIPE_MIN_CHARGE_CENTS) {
+          throw new ClientError(
+            "After that code, the remaining balance is under Stripe's $0.50 card minimum. Add another item or remove the code to check out.",
+            400,
+            { promo: { code: metadata.discount_code, applied: false, reason: "rejected" } }
+          );
+        }
         // Stripe refuses a session carrying both `discounts` and
         // `allow_promotion_codes`, so the code box on the hosted page is off
         // when a code is already attached.
@@ -3339,6 +3364,7 @@ async function handleCheckout(request, env, ctx, origin) {
               truncate(li.variant, 80)
             );
           }
+          let bundleVariantsFit = true;
           if (li.bundleVariants && typeof li.bundleVariants === "object") {
             const bvJson = JSON.stringify(li.bundleVariants);
             if (bvJson.length <= 500) {
@@ -3346,9 +3372,11 @@ async function handleCheckout(request, env, ctx, origin) {
                 `line_items[${i}][price_data][product_data][metadata][yl_bundle_variants]`,
                 bvJson
               );
+            } else {
+              bundleVariantsFit = false;
             }
           }
-          if (Array.isArray(li.boxProductIds) && li.boxProductIds.length) {
+          if (bundleVariantsFit && Array.isArray(li.boxProductIds) && li.boxProductIds.length) {
             const boxIdsJson = JSON.stringify(li.boxProductIds);
             if (boxIdsJson.length <= 500) {
               params.append(
@@ -4108,10 +4136,60 @@ async function handleExpressCheckout(request, env, ctx, origin) {
         if (await isPromoExhaustedInD1(env, found)) {
           refuse("expired", PROMO_COPY.expired);
         }
+        if (env && env.STATE_DB && found.id) {
+          try {
+            const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
+            if (vaultReward && vaultReward.status !== "active") {
+              refuse("expired", PROMO_COPY.expired);
+            }
+          } catch (err) {
+            console.warn("express-checkout: loyalty_rewards check failed:", err && err.message);
+          }
+        }
         if (await welcomeCodeOwnerHasOrdered(env, found)) {
           throw new ClientError(PROMO_COPY.first_order_only, 400, {
             promo: { code: promoCode, applied: false, reason: "rejected" }
           });
+        }
+        if (
+          found.metadata &&
+          found.metadata.purpose === "referral_friend" &&
+          body &&
+          typeof body.email === "string" &&
+          body.email.trim()
+        ) {
+          let expressNorm = "";
+          try {
+            expressNorm = normalizeEmail(body.email);
+          } catch {
+            expressNorm = "";
+          }
+          if (expressNorm) {
+            const expressCanon = canonicalEmailForDedupe(expressNorm);
+            const expressCanonHash = await hashEmail(expressCanon);
+            if (
+              found.metadata.referrer_email_hash &&
+              expressCanonHash === String(found.metadata.referrer_email_hash)
+            ) {
+              throw new ClientError(PROMO_COPY.first_order_only, 400, {
+                promo: { code: promoCode, applied: false, reason: "rejected" }
+              });
+            }
+            if (env && env.STATE_DB) {
+              const expressHash = await hashEmail(expressNorm);
+              if (
+                (await hasReferredCanonical(env.STATE_DB, expressCanonHash)) ||
+                (await hasPriorBuyerOrder(env.STATE_DB, {
+                  emailHash: expressHash,
+                  canonicalEmail: expressCanon
+                }))
+              ) {
+                throw new ClientError(PROMO_COPY.first_order_only, 400, {
+                  promo: { code: promoCode, applied: false, reason: "rejected" }
+                });
+              }
+            }
+          }
         }
         promoDiscountCents = Math.min(
           totalCents,

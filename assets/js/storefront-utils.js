@@ -316,6 +316,7 @@
       var p = gw && gw.enabled === true ? Number(gw.price) : 0;
       if (!Number.isFinite(p) || p <= 0) return null;
       var c = Math.round(p * 100);
+      if (!(c > 0)) return null;
       return {
         enabled: true,
         label: String(gw.label || "").trim() || "Add gift wrapping",

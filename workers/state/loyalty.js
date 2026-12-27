@@ -119,9 +119,9 @@ export async function debit(db, args, now = Date.now()) {
       `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
        SELECT ?, ?, NULL, ?, ?, ?
         WHERE (SELECT COALESCE(SUM(points), 0) FROM loyalty_ledger WHERE email = ?) >= ?
-          AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE ref_id = ? AND points < 0)`
+          AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND points < 0)`
     )
-    .bind(email, -points, reason, refId, now, email, points, refId)
+    .bind(email, -points, reason, refId, now, email, points, email, refId)
     .run();
 
   const current = await balance(db, email);
@@ -129,8 +129,10 @@ export async function debit(db, args, now = Date.now()) {
 
   // The conditional insert cannot tell us which clause failed, so ask once.
   const dupe = await db
-    .prepare("SELECT 1 AS hit FROM loyalty_ledger WHERE ref_id = ? AND points < 0 LIMIT 1")
-    .bind(refId)
+    .prepare(
+      "SELECT 1 AS hit FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND points < 0 LIMIT 1"
+    )
+    .bind(email, refId)
     .first();
   return { ok: false, reason: dupe ? "duplicate" : "insufficient", balance: current };
 }
@@ -207,15 +209,44 @@ export async function recordReward(db, args, now = Date.now()) {
 }
 
 /**
- * Fetches a single reward row by its primary key (`ref_id`).
+ * Fetches a single reward row by its primary key (`ref_id`), optionally scoped
+ * to the owning customer email so callers can never read another user's code.
  */
-export async function getRewardById(db, id) {
+export async function getRewardById(db, id, email = null) {
   const clean = typeof id === "string" ? id.trim() : "";
+  if (!clean) return null;
+  let row;
+  if (email !== null && email !== undefined) {
+    const key = normalizeEmail(email);
+    row = await db
+      .prepare(
+        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+           FROM loyalty_rewards WHERE id = ? AND email = ? LIMIT 1`
+      )
+      .bind(clean, key)
+      .first();
+  } else {
+    row = await db
+      .prepare(
+        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+           FROM loyalty_rewards WHERE id = ? LIMIT 1`
+      )
+      .bind(clean)
+      .first();
+  }
+  return serializeRewardRow(row);
+}
+
+/**
+ * Fetches a reward row by its Stripe promotion code ID (`promo_...`).
+ */
+export async function getRewardByPromoId(db, promoId) {
+  const clean = typeof promoId === "string" ? promoId.trim() : "";
   if (!clean) return null;
   const row = await db
     .prepare(
       `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-         FROM loyalty_rewards WHERE id = ? LIMIT 1`
+         FROM loyalty_rewards WHERE promo_id = ? LIMIT 1`
     )
     .bind(clean)
     .first();

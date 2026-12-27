@@ -8558,15 +8558,16 @@
     if (ticket.state === "sold-out") {
       return {
         info: info + '<p class="event-spots sold-out">Sold out</p>',
-        cta:
-          '<button type="button" class="btn btn-outline btn-sm btn-block yl-notify-toggle"' +
-          ' data-notify-for="' +
-          attrEsc(ev.ticketId) +
-          '" data-notify-name="' +
-          attrEsc(ev.name) +
-          '" data-notify-image="' +
-          attrEsc(ev.image || TICKET_IMAGE) +
-          '">Join Waitlist</button>'
+        cta: siteFlagEnabled("enableRestockAlerts")
+          ? '<button type="button" class="btn btn-outline btn-sm btn-block yl-notify-toggle"' +
+            ' data-notify-for="' +
+            attrEsc(ev.ticketId) +
+            '" data-notify-name="' +
+            attrEsc(ev.name) +
+            '" data-notify-image="' +
+            attrEsc(ev.image || TICKET_IMAGE) +
+            '">Join Waitlist</button>'
+          : '<button type="button" class="btn btn-outline btn-sm btn-block" disabled>Sold Out</button>'
       };
     }
     if (ticket.state === "low-stock" || ticket.state === "available") {

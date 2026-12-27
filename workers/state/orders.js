@@ -60,10 +60,9 @@ function normalizeBundleVariants(raw) {
   let count = 0;
   for (const key of Object.keys(obj).sort()) {
     if (count >= MAX_KIT_MEMBERS) break;
-    if (FORBIDDEN_KEYS.has(key)) continue;
     const pid = text(key, 80).trim();
     const label = text(obj[key], 80).trim();
-    if (!pid || !label) continue;
+    if (!pid || !label || FORBIDDEN_KEYS.has(pid)) continue;
     out[pid] = label;
     count += 1;
   }

@@ -42,11 +42,14 @@ import {
   getReferralCodeByCanonical,
   getReferralCodeByPromoId,
   getReferralStats,
+  hasPriorBuyerOrder,
   hasReferredCanonical,
   markReferralAttributionRevoked,
   saveReferralAttribution,
   saveReferralCode
 } from "../state/referrals.js";
+import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
+import { alertOwner } from "./alerts.js";
 import {
   buyerEmailOf,
   createPromotionCode,
@@ -61,6 +64,7 @@ export const REFERRAL_RATE_LIMIT = { limit: 10, period: 60 };
 export const REFERRAL_ADDRESS_RATE_LIMIT = { limit: 10, period: 3600 };
 export const REFERRAL_DISCOUNT_CENTS = 500;
 export const REFERRAL_MIN_SUBTOTAL_CENTS = 2000;
+export const REFERRAL_FRIEND_MAX_REDEMPTIONS = 25;
 export const REFERRAL_REWARD_DAYS = 30;
 
 const ORDERS_SESSION_PURPOSE = "orders-session";
@@ -115,7 +119,7 @@ export async function getOrCreateReferralCode(env, db, rawEmail, now = Date.now(
     env,
     {
       couponId: config.referralCouponId,
-      maxRedemptions: null,
+      maxRedemptions: REFERRAL_FRIEND_MAX_REDEMPTIONS,
       firstTimeTransaction: true,
       minimumAmountCents: REFERRAL_MIN_SUBTOTAL_CENTS,
       metadata: {
@@ -125,7 +129,21 @@ export async function getOrCreateReferralCode(env, db, rawEmail, now = Date.now(
     },
     `referral-friend-${canonicalHash}`
   );
-  if (!promo || !promo.code) return null;
+  if (!promo || !promo.code) {
+    // Another concurrent request may have hit Stripe first (causing a 409 lock)
+    // and saved the code to D1 -- re-check before failing.
+    const raced = await getReferralCodeByCanonical(db, canonical);
+    if (raced && raced.code) {
+      return {
+        configured: true,
+        code: raced.code,
+        promoId: raced.promo_id,
+        shareUrl: buildReferralShareUrl(config.siteOrigin, raced.code),
+        canonicalEmail: canonical
+      };
+    }
+    return null;
+  }
 
   await saveReferralCode(
     db,
@@ -187,10 +205,13 @@ async function resolveBuyerEmailFromSession(env, rawId) {
   const doFetch = (env && env.fetchImpl) || fetch;
 
   if (PAYMENT_INTENT_ID_RE.test(rawId)) {
-    const res = await doFetch(`${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(rawId)}`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-    });
+    const res = await doFetch(
+      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(rawId)}?expand[]=latest_charge`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+      }
+    );
     if (!res || !res.ok) {
       if (res && (res.status === 404 || res.status === 400)) {
         return { status: 404, error: "not_found" };
@@ -208,8 +229,16 @@ async function resolveBuyerEmailFromSession(env, rawId) {
     ) {
       return { status: 404, error: "not_found" };
     }
+    const charge = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    if (charge && (charge.refunded === true || charge.disputed === true)) {
+      return { status: 404, error: "not_found" };
+    }
     const email =
       (typeof pi.receipt_email === "string" && pi.receipt_email.trim()) ||
+      (charge &&
+        charge.billing_details &&
+        typeof charge.billing_details.email === "string" &&
+        charge.billing_details.email.trim()) ||
       (typeof meta.buyer_email === "string" && meta.buyer_email.trim()) ||
       "";
     return email ? { status: 200, email } : { status: 404, error: "not_found" };
@@ -307,13 +336,16 @@ export async function handleReferralIssue(request, env, origin, ctx) {
     return json({ error: "not_found" }, 404, origin, env);
   }
   const canonical = canonicalEmailForDedupe(normalized);
-  const canonicalHash = await hashEmail(canonical);
-  const addrLimit = await checkRateLimit(env, `referral:h:${canonicalHash}`, {
-    ...REFERRAL_ADDRESS_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!addrLimit.success) {
-    return json({ error: "Too many requests. Please try again later." }, 429, origin, env);
+  const existingCode = await getReferralCodeByCanonical(env.STATE_DB, canonical);
+  if (!existingCode || !existingCode.code) {
+    const canonicalHash = await hashEmail(canonical);
+    const addrLimit = await checkRateLimit(env, `referral:h:${canonicalHash}`, {
+      ...REFERRAL_ADDRESS_RATE_LIMIT,
+      failOpen: true
+    });
+    if (!addrLimit.success) {
+      return json({ error: "Too many requests. Please try again later." }, 429, origin, env);
+    }
   }
 
   const issued = await getOrCreateReferralCode(env, env.STATE_DB, normalized);
@@ -344,11 +376,44 @@ function promoIdFromSession(session) {
   if (typeof meta.promo_id === "string" && meta.promo_id.trim()) {
     return meta.promo_id.trim();
   }
-  if (Array.isArray(s.discounts)) {
-    for (const d of s.discounts) {
+  const scan = (list) => {
+    if (!Array.isArray(list)) return "";
+    for (const entry of list) {
+      const d = (entry && entry.discount) || entry;
       const pc = d && d.promotion_code;
       if (typeof pc === "string" && pc.trim()) return pc.trim();
       if (pc && typeof pc.id === "string" && pc.id.trim()) return pc.id.trim();
+    }
+    return "";
+  };
+  return (
+    scan(s.discounts) ||
+    scan(s.total_details && s.total_details.breakdown && s.total_details.breakdown.discounts)
+  );
+}
+
+async function resolvePromoIdForAttribution(env, session) {
+  const direct = promoIdFromSession(session);
+  if (direct) return direct;
+  // Manual promotion codes entered directly inside Stripe's hosted Checkout
+  // (`allow_promotion_codes=true`) do not appear in session.metadata.promo_id
+  // and may not be expanded in the webhook payload.
+  if (
+    env &&
+    env.STRIPE_SECRET_KEY &&
+    session &&
+    typeof session.id === "string" &&
+    session.id.startsWith("cs_") &&
+    Number(session.total_details && session.total_details.amount_discount) > 0
+  ) {
+    try {
+      const expanded = await stripeGet(
+        env,
+        `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=discounts&expand[]=total_details.breakdown`
+      );
+      if (expanded) return promoIdFromSession(expanded);
+    } catch (err) {
+      console.warn("referrals: could not expand manual promo on session:", err && err.message);
     }
   }
   return "";
@@ -379,17 +444,25 @@ function sessionBuyerEmail(session) {
 export async function attributeReferralForOrder(env, ctx, session, now = Date.now()) {
   const db = env && env.STATE_DB;
   if (!db || !session || !session.id) return { attributed: false, reason: "no_db" };
+  await ensureSchema(db);
 
   const site = await loadSiteSettings(env, ctx);
   if (site && site.enablePromoCodes === false) {
     return { attributed: false, reason: "disabled" };
   }
 
-  const promoId = promoIdFromSession(session);
+  const promoId = await resolvePromoIdForAttribution(env, session);
   if (!promoId) return { attributed: false, reason: "no_promo" };
 
   const referral = await getReferralCodeByPromoId(db, promoId);
   if (!referral) return { attributed: false, reason: "not_referral" };
+
+  // Defense-in-depth server-side minimum spend check alongside Stripe's promo
+  // minimum_amount so edited promos or sub-threshold orders never mint rewards.
+  const rawSubtotal = Number(session.amount_subtotal);
+  if (Number.isFinite(rawSubtotal) && rawSubtotal < REFERRAL_MIN_SUBTOTAL_CENTS) {
+    return { attributed: false, reason: "below_minimum" };
+  }
 
   const buyerEmail = sessionBuyerEmail(session);
   if (!buyerEmail) return { attributed: false, reason: "no_buyer_email" };
@@ -407,12 +480,42 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
 
   const existing = await getReferralAttribution(db, session.id);
   if (existing) {
+    // Recover a lost reward email if a previous webhook delivery recorded the
+    // attribution row and died before enqueueEmail() succeeded.
+    if (existing.status === "rewarded" && existing.reward_email_id && existing.reward_code) {
+      await enqueueEmail(
+        db,
+        {
+          id: existing.reward_email_id,
+          kind: "referral-reward",
+          email: referral.email,
+          payload: {
+            code: existing.reward_code,
+            promoId: existing.reward_promo_id,
+            sessionId: session.id,
+            amountCents: REFERRAL_DISCOUNT_CENTS
+          },
+          sendAfter: now
+        },
+        now
+      );
+    }
     return { attributed: false, duplicate: true, status: existing.status };
   }
 
+  const buyerEmailHash = await hashEmail(buyerNormalized);
   const buyerCanonicalHash = await hashEmail(buyerCanonical);
   if (await hasReferredCanonical(db, buyerCanonicalHash)) {
     return { attributed: false, reason: "already_referred" };
+  }
+  if (
+    await hasPriorBuyerOrder(db, {
+      emailHash: buyerEmailHash,
+      canonicalEmail: buyerCanonical,
+      excludeSessionId: session.id
+    })
+  ) {
+    return { attributed: false, reason: "existing_customer" };
   }
 
   const suppressed = await isSuppressed(db, referral.email, "lifecycle");
@@ -475,6 +578,11 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
     now
   );
   if (!saved.recorded) {
+    // Lost a concurrent unique-index race (same session or same canonical
+    // referred buyer): deactivate the unused extra Stripe promo code.
+    if (promo.id && env.STRIPE_SECRET_KEY) {
+      await deactivatePromotionCode(env, promo.id).catch(() => {});
+    }
     return { attributed: false, duplicate: true };
   }
 
@@ -506,27 +614,34 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
 
 /**
  * Revokes an unredeemed referrer reward code and marks the referral
- * attribution `revoked` when the qualifying referred order is fully refunded
- * or disputed. Idempotent per `sessionId`.
+ * attribution `revoked` (or `revoked_redeemed` if already spent) when the
+ * qualifying referred order is fully refunded or disputed. Throws on transient
+ * Stripe failures so the webhook stays in Stripe's retry loop rather than
+ * leaving an unrevoked active promo code. Idempotent per `sessionId`.
  *
  * @param {object} env
  * @param {string} sessionId
  * @param {string} [reason]
  * @param {number} [now]
+ * @param {object|null} [ctx]
  */
 export async function revokeReferralForOrder(
   env,
   sessionId,
   reason = "refund",
-  now = Date.now()
+  now = Date.now(),
+  ctx = null
 ) {
   const db = env && env.STATE_DB;
   const sid = String(sessionId || "").trim();
   if (!db || !sid) return { revoked: false };
+  await ensureSchema(db);
 
   const attribution = await getReferralAttribution(db, sid);
   if (!attribution) return { revoked: false, reason: "no_attribution" };
-  if (attribution.status === "revoked") return { revoked: false, duplicate: true };
+  if (attribution.status === "revoked" || attribution.status === "revoked_redeemed") {
+    return { revoked: false, duplicate: true };
+  }
 
   let emailSkipped = false;
   if (attribution.reward_email_id) {
@@ -538,26 +653,55 @@ export async function revokeReferralForOrder(
   }
 
   let promoDeactivated = false;
+  let alreadyRedeemed = false;
   const rewardPromoId =
     typeof attribution.reward_promo_id === "string" ? attribution.reward_promo_id.trim() : "";
-  if (rewardPromoId && env.STRIPE_SECRET_KEY) {
-    try {
+  if (rewardPromoId) {
+    const exhaustedInD1 = await isPromoExhaustedInD1(env, {
+      id: rewardPromoId,
+      max_redemptions: 1,
+      times_redeemed: 0
+    });
+    if (exhaustedInD1) {
+      alreadyRedeemed = true;
+    } else if (env.STRIPE_SECRET_KEY) {
       const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(rewardPromoId)}`);
-      if (promoObj && Number(promoObj.times_redeemed || 0) === 0) {
-        promoDeactivated = await deactivatePromotionCode(env, rewardPromoId);
+      if (!promoObj) {
+        throw new Error(
+          `referrals: Stripe lookup returned null for reward promo ${rewardPromoId} (${reason})`
+        );
       }
-    } catch (err) {
-      console.warn(
-        `referrals: could not deactivate reward promo ${rewardPromoId} (${reason}):`,
-        err && err.message
-      );
+      if (promoObj.active === false || Number(promoObj.times_redeemed || 0) > 0) {
+        alreadyRedeemed = true;
+      } else {
+        promoDeactivated = await deactivatePromotionCode(env, rewardPromoId);
+        if (!promoDeactivated) {
+          throw new Error(
+            `referrals: Stripe refused to deactivate reward promo ${rewardPromoId} (${reason})`
+          );
+        }
+      }
     }
   }
 
-  const updated = await markReferralAttributionRevoked(db, sid, now);
+  const nextStatus = alreadyRedeemed ? "revoked_redeemed" : "revoked";
+  const updated = await markReferralAttributionRevoked(db, sid, now, nextStatus);
+  if (alreadyRedeemed) {
+    await alertOwner(env, ctx, {
+      key: `referral:redeemed-clawback:${sid}`,
+      subject: `Referral reward already redeemed before ${reason} (${sid})`,
+      details: {
+        "referred order": sid,
+        reason: String(reason || "refund"),
+        "reward promo": rewardPromoId || "(none)",
+        status: "revoked_redeemed (buyer blocked from re-triggering referral)"
+      }
+    });
+  }
   return {
     revoked: updated.revoked,
     promoDeactivated,
+    alreadyRedeemed,
     emailSkipped
   };
 }

@@ -303,7 +303,8 @@ async function it(name, fn) {
       const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
       assert.strictEqual(res.status, 200);
       const p = calls[0].params;
-      assert.strictEqual(p.get("metadata[gift_wrap]"), "false");
+      assert.strictEqual(p.get("metadata[is_gift_order]"), null);
+      assert.strictEqual(p.get("metadata[gift_wrap]"), null);
       assert.strictEqual(p.get("line_items[1][price_data][product_data][name]"), null);
     });
   });

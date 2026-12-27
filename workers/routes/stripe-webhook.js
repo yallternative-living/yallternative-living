@@ -586,7 +586,8 @@ export function ownerOrderEmail(session, items, opts = {}) {
   // Nothing collected for shipping and nothing charged for it: a digital order.
   // Nothing collected but shipping charged is a session shape this code does
   // not expect, and says so rather than guessing.
-  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0);
+  const isWorkshopOnly = deliveryKindOf(session) === "workshop";
+  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0) && !isWorkshopOnly;
   const contents = contentsOf(session);
   const notes = giftNoteRowsOf(session);
   const hasGiftWrap = metadata.gift_wrap === "true";
@@ -639,6 +640,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const PICKUP_REJECTED =
     "Buyer asked for a market pick-up that did not match the calendar -- this order ships.";
   const DIGITAL = "Digital delivery -- no shipping";
+  const WORKSHOP = "In-person workshop -- seat reserved, no shipping";
   const NO_ADDRESS = "(no address on the session -- see Stripe)";
   const PRINT_POINTER = 'A printable copy is in the "Gift note to print" email.';
 
@@ -668,6 +670,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   if (pickupRejected) textParts.push(PICKUP_REJECTED);
   if (pickupMarket) textParts.push(`Local pick-up at ${pickupMarket}`);
   else if (shipTo.length) textParts.push("Ship to:", ...shipTo.map((part) => `  ${part}`));
+  else if (isWorkshopOnly) textParts.push(WORKSHOP);
   else if (isDigital) textParts.push(DIGITAL);
   else textParts.push(`Ship to: ${NO_ADDRESS}`);
   textParts.push("");
@@ -737,9 +740,11 @@ export function ownerOrderEmail(session, items, opts = {}) {
       ? p(`<strong>Local pick-up at</strong> ${escapeHtml(pickupMarket)}`)
       : shipTo.length
         ? h2("Ship to") + p(shipTo.map((part) => escapeHtml(part)).join("<br>"))
-        : isDigital
-          ? p(`<strong>${escapeHtml(DIGITAL)}</strong>`)
-          : p(`<strong>Ship to:</strong> ${escapeHtml(NO_ADDRESS)}`));
+        : isWorkshopOnly
+          ? p(`<strong>${escapeHtml(WORKSHOP)}</strong>`)
+          : isDigital
+            ? p(`<strong>${escapeHtml(DIGITAL)}</strong>`)
+            : p(`<strong>Ship to:</strong> ${escapeHtml(NO_ADDRESS)}`));
 
   const bodyHtml =
     (placedAt ? emailP(escapeHtml(placedAt), { muted: true, margin: "0 0 14px" }) : "") +
@@ -1548,6 +1553,54 @@ async function settleRedemption(session, env) {
     } catch (err) {
       console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
     }
+  } else if (
+    env &&
+    env.STATE_DB &&
+    Number(session && session.total_details && session.total_details.amount_discount) > 0
+  ) {
+    // Handle promotion codes entered manually inside Stripe's hosted Checkout
+    // (`allow_promotion_codes=true`), where metadata.promo_id is absent.
+    const manualPromoIds = new Set();
+    const collectPromoIds = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const entry of list) {
+        const d = (entry && entry.discount) || entry;
+        const pc = d && d.promotion_code;
+        if (typeof pc === "string" && pc.trim()) manualPromoIds.add(pc.trim());
+        else if (pc && typeof pc.id === "string" && pc.id.trim()) manualPromoIds.add(pc.id.trim());
+      }
+    };
+    collectPromoIds(session.discounts);
+    collectPromoIds(session.total_details && session.total_details.breakdown && session.total_details.breakdown.discounts);
+    if (
+      manualPromoIds.size === 0 &&
+      env.STRIPE_SECRET_KEY &&
+      typeof session.id === "string" &&
+      session.id.startsWith("cs_")
+    ) {
+      try {
+        const expanded = await stripeGet(
+          env,
+          `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=total_details.breakdown`
+        );
+        collectPromoIds(expanded && expanded.discounts);
+        collectPromoIds(
+          expanded &&
+            expanded.total_details &&
+            expanded.total_details.breakdown &&
+            expanded.total_details.breakdown.discounts
+        );
+      } catch (err) {
+        console.warn("stripe-webhook: manual promo breakdown lookup failed:", err && err.message);
+      }
+    }
+    for (const promoId of manualPromoIds) {
+      try {
+        await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
+      } catch (err) {
+        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      }
+    }
   }
 
   const redemptions = parseGiftCardRedemptions(metadata);
@@ -1946,15 +1999,11 @@ async function handleChargeRefunded(charge, env, ctx) {
 
   const revoked = await revokePurchasedGiftCards(session, env, ctx, "order_refunded", charge.id);
   try {
-    await revokeLoyaltyForOrder(env, session.id, "order_refunded");
+    await revokeLoyaltyForOrder(env, session.id, "order_refunded", Date.now(), ctx);
   } catch (err) {
     console.warn("stripe-webhook: refund loyalty revoke failed:", err && err.message);
   }
-  try {
-    await revokeReferralForOrder(env, session.id, "order_refunded");
-  } catch (err) {
-    console.warn("stripe-webhook: refund referral revoke failed:", err && err.message);
-  }
+  await revokeReferralForOrder(env, session.id, "order_refunded", Date.now(), ctx);
   if (!redemptions.length) {
     return revoked.cancelledDeliveries > 0 || revoked.voided.length > 0 ? { revoked } : null;
   }
@@ -2341,8 +2390,9 @@ export async function handleDisputeCreated(dispute, env, ctx) {
     }
   }
   if (paymentIntent && env && env.STRIPE_SECRET_KEY) {
+    let disputedSession = null;
     try {
-      let disputedSession = await findSessionByPaymentIntent(env, paymentIntent);
+      disputedSession = await findSessionByPaymentIntent(env, paymentIntent);
       if (!disputedSession) {
         const pi = await stripeGet(
           env,
@@ -2353,14 +2403,18 @@ export async function handleDisputeCreated(dispute, env, ctx) {
       if (disputedSession) {
         await revokePurchasedGiftCards(disputedSession, env, ctx, "order_disputed", disputeId);
       }
-      const loyaltyOrderId =
-        (disputedSession && disputedSession.id) || (order && order.session_id) || "";
-      if (loyaltyOrderId) {
-        await revokeLoyaltyForOrder(env, loyaltyOrderId, "order_disputed");
-        await revokeReferralForOrder(env, loyaltyOrderId, "order_disputed");
-      }
     } catch (err) {
       console.warn("stripe-webhook: dispute gift-card revoke failed:", err && err.message);
+    }
+    const loyaltyOrderId =
+      (disputedSession && disputedSession.id) || (order && order.session_id) || "";
+    if (loyaltyOrderId) {
+      try {
+        await revokeLoyaltyForOrder(env, loyaltyOrderId, "order_disputed", Date.now(), ctx);
+      } catch (err) {
+        console.warn("stripe-webhook: dispute loyalty revoke failed:", err && err.message);
+      }
+      await revokeReferralForOrder(env, loyaltyOrderId, "order_disputed", Date.now(), ctx);
     }
   }
 

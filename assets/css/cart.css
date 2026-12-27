@@ -1473,9 +1473,6 @@
   height: 24px;
   flex-shrink: 0;
 }
-.yl-cart-giftorder-custom-check {
-  display: none;
-}
 .yl-cart-giftorder-title {
   display: flex;
   align-items: center;

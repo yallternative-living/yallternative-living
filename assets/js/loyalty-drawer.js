@@ -9,6 +9,7 @@
 
   var cache = {
     token: "",
+    failedToken: "",
     snapshot: null,
     loading: false,
     redeeming: false,
@@ -30,25 +31,38 @@
     if (snapshot && typeof snapshot === "object") {
       cache.snapshot = snapshot;
       cache.error = "";
+      cache.failedToken = "";
     }
     if (typeof token === "string" && token) cache.token = token;
   }
 
   function reset() {
     cache.token = "";
+    cache.failedToken = "";
     cache.snapshot = null;
     cache.loading = false;
     cache.redeeming = false;
     cache.error = "";
   }
 
+  function clearStoredOrdersSession() {
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.removeItem("yl_orders_session_token");
+      }
+    } catch (e) {
+      void e;
+    }
+  }
+
   function ensureLoaded(ctx) {
     var tok = ctx && typeof ctx.sessionToken === "string" ? ctx.sessionToken : "";
     if (!tok) return Promise.resolve(null);
-    if (cache.token === tok && (cache.snapshot || cache.loading)) {
+    if (cache.token === tok && (cache.snapshot || cache.loading || cache.failedToken === tok)) {
       return Promise.resolve(cache.snapshot);
     }
     cache.token = tok;
+    cache.failedToken = "";
     cache.loading = true;
     cache.error = "";
     if (typeof fetch !== "function") {
@@ -78,13 +92,19 @@
         cache.loading = false;
         if (r.ok && r.data && typeof r.data.balance === "number") {
           cache.snapshot = r.data;
+          cache.failedToken = "";
           if (ctx && typeof ctx.render === "function") ctx.render();
           return r.data;
+        }
+        cache.failedToken = tok;
+        if (r.status === 401 || r.status === 403) {
+          clearStoredOrdersSession();
         }
         return null;
       })
       .catch(function () {
         cache.loading = false;
+        cache.failedToken = tok;
         return null;
       });
   }
@@ -97,22 +117,26 @@
     var snap = cache.snapshot;
 
     if (!snap) {
-      if (!cache.loading && ctx.sessionToken) ensureLoaded(ctx);
+      if (!cache.loading && ctx.sessionToken && cache.failedToken !== ctx.sessionToken) {
+        ensureLoaded(ctx);
+      }
       return "";
     }
 
-    var bal = Number(snap.balance) || 0;
+    var bal = Math.max(0, Number(snap.balance) || 0);
     var threshold = Number(snap.threshold) || 100;
     var rewardCents = Number(snap.rewardCents) || 500;
     var rewards = Array.isArray(snap.rewards) ? snap.rewards : [];
-    var canRedeem = snap.canRedeem === true || (snap.canRedeem !== false && bal >= threshold);
-    var applied = ctx.appliedPromo;
+    var promosAllowed = ctx.promosAllowed !== false;
+    var canRedeem =
+      promosAllowed && (snap.canRedeem === true || (snap.canRedeem !== false && bal >= threshold));
+    var applied = promosAllowed ? ctx.appliedPromo : null;
     var appliedMatchesReward =
       applied &&
       rewards.some(function (rw) {
         return rw && String(rw.code).toUpperCase() === String(applied.code).toUpperCase();
       });
-    var activeReward = rewards.length > 0 ? rewards[0] : null;
+    var activeReward = promosAllowed && rewards.length > 0 ? rewards[0] : null;
     var rewardWhole = moneyWhole(rewardCents);
 
     var html =

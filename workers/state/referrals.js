@@ -172,21 +172,75 @@ export async function saveReferralAttribution(db, record, now = Date.now()) {
 }
 
 /**
- * Marks a referral attribution as revoked.
+ * Returns true if the buyer already has a prior order in `orders` or
+ * `order_signals` (excluding the current `excludeSessionId` when provided).
+ * Prevents returning customers from triggering referral rewards.
+ */
+export async function hasPriorBuyerOrder(
+  db,
+  { emailHash, canonicalEmail = "", excludeSessionId = "" }
+) {
+  if (!db) return false;
+  const ex = String(excludeSessionId || "").trim();
+  if (emailHash) {
+    const orderRow = await db
+      .prepare(
+        ex
+          ? "SELECT 1 AS hit FROM orders WHERE email_hash = ? AND session_id != ? LIMIT 1"
+          : "SELECT 1 AS hit FROM orders WHERE email_hash = ? LIMIT 1"
+      )
+      .bind(...(ex ? [String(emailHash), ex] : [String(emailHash)]))
+      .first();
+    if (orderRow) return true;
+    const sigRow = await db
+      .prepare(
+        ex
+          ? "SELECT 1 AS hit FROM order_signals WHERE email_hash = ? AND order_id != ? LIMIT 1"
+          : "SELECT 1 AS hit FROM order_signals WHERE email_hash = ? LIMIT 1"
+      )
+      .bind(...(ex ? [String(emailHash), ex] : [String(emailHash)]))
+      .first();
+    if (sigRow) return true;
+  }
+  if (canonicalEmail) {
+    const sigByEmail = await db
+      .prepare(
+        ex
+          ? "SELECT 1 AS hit FROM order_signals WHERE LOWER(email) = ? AND order_id != ? LIMIT 1"
+          : "SELECT 1 AS hit FROM order_signals WHERE LOWER(email) = ? LIMIT 1"
+      )
+      .bind(...(ex ? [String(canonicalEmail).toLowerCase(), ex] : [String(canonicalEmail).toLowerCase()]))
+      .first();
+    if (sigByEmail) return true;
+  }
+  return false;
+}
+
+/**
+ * Marks a referral attribution as revoked (or `revoked_redeemed` when the
+ * referrer's reward code was already spent, so `hasReferredCanonical` stays
+ * true and the buyer cannot repeat a refund-after-redeem loop).
  *
  * @param {object} db D1 binding
  * @param {string} sessionId
  * @param {number} [now]
+ * @param {'revoked'|'revoked_redeemed'} [nextStatus='revoked']
  * @returns {Promise<{revoked: boolean}>}
  */
-export async function markReferralAttributionRevoked(db, sessionId, now = Date.now()) {
+export async function markReferralAttributionRevoked(
+  db,
+  sessionId,
+  now = Date.now(),
+  nextStatus = "revoked"
+) {
+  const status = nextStatus === "revoked_redeemed" ? "revoked_redeemed" : "revoked";
   const res = await db
     .prepare(
       `UPDATE referral_attributions
-       SET status = 'revoked', updated_at = ?
-       WHERE referred_session_id = ? AND status != 'revoked'`
+       SET status = ?, updated_at = ?
+       WHERE referred_session_id = ? AND status NOT IN ('revoked', 'revoked_redeemed')`
     )
-    .bind(now, String(sessionId).trim())
+    .bind(status, now, String(sessionId).trim())
     .run();
   return { revoked: Number(res && res.meta && res.meta.changes) > 0 };
 }
@@ -205,7 +259,7 @@ export async function getReferralStats(db, referrerCanonical) {
   const rows = await db
     .prepare(
       `SELECT status FROM referral_attributions
-       WHERE referrer_canonical = ? AND status != 'revoked'`
+       WHERE referrer_canonical = ? AND status NOT IN ('revoked', 'revoked_redeemed')`
     )
     .bind(referrerCanonical)
     .all();

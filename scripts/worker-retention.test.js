@@ -5515,6 +5515,93 @@ async function testRedTeamSuppressionAndLoyalty() {
     eq(retryBody.duplicate, true, "idempotent redeem retry flags duplicate=true");
     eq(retryBody.reward.code, "ALT5-M1K2", "idempotent redeem retry returns same code");
     eq(mintCounter, 1, "idempotent retry does not call Stripe again");
+
+    // 5) Cross-email IDOR guard (Red-team #452 C1): attacker with 0 pts passing
+    //    victim's idempotencyKey must NOT receive victim's active reward code
+    const attackerEmail = "attacker-zero@example.com";
+    await retention.recordOrder(
+      env.STATE_DB,
+      {
+        orderId: "cs_attacker_zero",
+        email: attackerEmail,
+        productIds: ["salve-a"],
+        categories: []
+      },
+      now
+    );
+    const attackerToken = await magicLink.signToken(env.MAGIC_LINK_SECRET, {
+      subject: await magicLink.sealSubject(
+        env.MAGIC_LINK_SECRET,
+        await retention.hashEmail(attackerEmail)
+      ),
+      purpose: "orders-session",
+      ttlSeconds: 1800
+    });
+    const usedKey = r1.status === 200 ? "concurrent-key-1" : "concurrent-key-2";
+    const idorRes = await workerFetch(
+      new Request("https://api.example.test/api/loyalty/redeem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: env.SITE_ORIGIN,
+          Authorization: `Bearer ${attackerToken.token}`
+        },
+        body: JSON.stringify({ idempotencyKey: usedKey })
+      }),
+      redeemEnv,
+      { waitUntil() {} }
+    );
+    eq(idorRes.status, 409, "cross-email idempotencyKey replay is rejected with 409 (no IDOR)");
+    const idorBody = await idorRes.json();
+    assert(
+      !JSON.stringify(idorBody).includes("ALT5-M1K2"),
+      "cross-email idempotencyKey replay never leaks victim's Stripe code"
+    );
+
+    // 6) Refund clawback of manual reward (Red-team #452 C3): refunding the
+    //    earning order revokes the manually minted (order_id IS NULL) reward
+    let deactivatedManualPromo = null;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (
+        u.endsWith("/v1/promotion_codes/promo_manual_1") &&
+        (!init.method || init.method === "GET")
+      ) {
+        return new Response(
+          JSON.stringify({ id: "promo_manual_1", active: true, times_redeemed: 0 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (
+        u.endsWith("/v1/promotion_codes/promo_manual_1") &&
+        String(init.method || "").toUpperCase() === "POST"
+      ) {
+        deactivatedManualPromo = "promo_manual_1";
+        return new Response(
+          JSON.stringify({ id: "promo_manual_1", active: false, times_redeemed: 0 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`unexpected fetch in manual clawback test: ${u}`);
+    };
+    const manualRevoke = await emails.revokeLoyaltyForOrder(
+      redeemEnv,
+      "cs_redeem_seed",
+      "order_refunded",
+      now + 1000
+    );
+    eq(manualRevoke.revoked, true, "refund reverses cs_redeem_seed points");
+    eq(
+      deactivatedManualPromo,
+      "promo_manual_1",
+      "refund deactivates manually redeemed unspent reward in Stripe"
+    );
+    eq(manualRevoke.clawedBackVaultCount, 1, "clawedBackVaultCount=1 for manual reward");
+    eq(
+      await loyalty.balance(env.STATE_DB, redeemEmail),
+      0,
+      "balance returns to 0 after manual reward clawback"
+    );
   } finally {
     globalThis.fetch = origRedeemFetch;
   }

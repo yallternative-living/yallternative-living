@@ -81,7 +81,8 @@ export function giftNotesOf(session) {
   const metadata = (session && session.metadata) || {};
   const notes = [];
   const orderMessage = String(metadata.gift_message || "").trim();
-  if (metadata.is_gift_order === "true") {
+  const hidePrices = metadata.hide_prices !== "false";
+  if (metadata.is_gift_order === "true" && (orderMessage || hidePrices)) {
     notes.push({ kind: "order", message: orderMessage, recipient: "", sender: "" });
   }
   Object.keys(metadata).forEach((key) => {

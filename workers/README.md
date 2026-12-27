@@ -887,6 +887,8 @@ logged only.
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/client-report.js` telemetry  | `client-error:cart`             | A browser JS error matching `cart.js` was reported to `POST /api/client-report` (coarse dedupe key). |
 | `routes/retention-emails.js` drain   | `retention:<kind>`              | A queued customer email hit `MAX_SEND_ATTEMPTS` and was given up on.                     |
+| `routes/retention-emails.js` loyalty | `loyalty:negative-balance:<session id>` | A refunded or disputed order reversed Alt-Points whose minted reward code(s) had already been spent, leaving the customer ledger negative. |
+| `routes/referrals.js` clawback       | `referral:redeemed-clawback:<session id>` | A refunded or disputed referred order's $5 referrer reward code was already redeemed; attribution was locked as `revoked_redeemed`. |
 | `routes/square-webhook.js` top-level | `square-webhook:<event type>`   | A Square handler threw after the D1 claim; the claim was released and Square will retry. |
 | `routes/square-webhook.js` sale      | `square-unmapped:<variation id>` | An item sold at the register has no SKU the site recognises; that line was not counted.  |
 | `routes/square-webhook.js` sale      | `square-short:<product id>`     | The register sold more of a product than the site had; the count stopped at zero.        |
