@@ -731,7 +731,7 @@ async function run() {
           ),
           viewport: window.innerHeight,
           hscroll: document.documentElement.scrollWidth > window.innerWidth,
-          maxCardH: Math.max.apply(null, heights),
+          maxCardH: Math.max(...heights),
           blurbs: cards.filter((c) => c.querySelector(".card-blurb")).length,
           blurbsShown: cards.filter((c) => shown(c.querySelector(".card-blurb"))).length,
           accordionsShown: cards.filter((c) => shown(c.querySelector(".card-ingredients"))).length,
@@ -988,7 +988,7 @@ async function run() {
           id: card.getAttribute("data-id"),
           total: all.length,
           shown: shown.length,
-          minSize: Math.round(Math.min.apply(null, sizes)),
+          minSize: Math.round(Math.min(...sizes)),
           fits: stripW <= mediaW,
           hit: top === shown[1],
           active: slides.findIndex((s) => s.classList.contains("active")),
@@ -1283,8 +1283,8 @@ async function run() {
         return {
           soon: soonList.length,
           buyable: buyList.length,
-          maxSoon: Math.max.apply(null, soonList.map(h)),
-          maxBuyable: Math.max.apply(null, buyList.map(h)),
+          maxSoon: Math.max(...soonList.map(h)),
+          maxBuyable: Math.max(...buyList.map(h)),
           notifyH: notifyH,
           inert: soonList.filter((c) => c.querySelector("button[disabled]")).length,
           priced: soonList.filter((c) => {
@@ -1450,7 +1450,7 @@ async function run() {
         targets.seen > 40 && targets.small.length === 0,
         targets.small.join("; ")
       );
-      const maxStops = Math.max.apply(null, targets.tabStops);
+      const maxStops = Math.max(...targets.tabStops);
       const limit = vp.isMobile ? 5 : 7;
       check(
         `no card takes more than ${limit} tab stops (it was up to 11)`,
@@ -1659,6 +1659,245 @@ async function run() {
         JSON.stringify(flags.filter((f) => f.underHeart).slice(0, 4))
       );
       await page.browserContext().close();
+    }
+
+    {
+      console.log(
+        `\n11. Price-range filter pills, variant matching, gift sets, chips, and URL sync [${DESKTOP.name}]`
+      );
+      const page = await openPage(browser, base, DESKTOP, "/shop.html");
+
+      /* Open the filter drawer and verify the five price pills exist with All Prices active. */
+      await page.click("#shopFilterOpenBtn");
+      await sleep(250);
+      const initialPriceUi = await page.evaluate(() => {
+        const sheet = document.getElementById("shopFilterSheet");
+        const row = document.getElementById("priceFilterRow");
+        const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-price]")) : [];
+        return {
+          sheetOpen: !!(sheet && sheet.open),
+          values: pills.map((b) => b.getAttribute("data-price")),
+          pressed: pills
+            .filter((b) => b.getAttribute("aria-pressed") === "true")
+            .map((b) => b.getAttribute("data-price")),
+          totalCards: document.querySelectorAll("#shopGrid > .card[data-id]").length
+        };
+      });
+      check(
+        "filter drawer renders all five price-range pills with All Prices active",
+        initialPriceUi.sheetOpen &&
+          JSON.stringify(initialPriceUi.values) ===
+            JSON.stringify(["all", "under-15", "15-25", "25-40", "40-plus"]) &&
+          JSON.stringify(initialPriceUi.pressed) === JSON.stringify(["all"]) &&
+          initialPriceUi.totalCards >= 10,
+        JSON.stringify(initialPriceUi)
+      );
+
+      /* Under $15: matches frankincense-salve ($14 1oz option) and gift card ($10 preset),
+         shows removable chip, syncs ?price=under-15, and hides empty gift sets section. */
+      await page.click('#priceFilterRow [data-price="under-15"]');
+      await sleep(250);
+      const under15 = await page.evaluate(() => {
+        const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+          c.getAttribute("data-id")
+        );
+        const chip = document.querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]');
+        const bundlesSec = document.querySelector(".bundles-section");
+        const bundlesHidden =
+          !bundlesSec ||
+          bundlesSec.style.display === "none" ||
+          getComputedStyle(bundlesSec).display === "none";
+        return {
+          ids,
+          chipText: chip ? chip.textContent.replace("×", "").trim() : null,
+          search: window.location.search,
+          bundlesHidden
+        };
+      });
+      check(
+        "Under $15 matches multi-price variants ($14 salve & $10 gift card), renders chip, syncs URL, and hides empty bundles",
+        under15.ids.includes("frankincense-salve") &&
+          under15.ids.includes("yallternative-gift-card") &&
+          under15.ids.length < initialPriceUi.totalCards &&
+          under15.chipText === "Under $15" &&
+          new URLSearchParams(under15.search).get("price") === "under-15" &&
+          under15.bundlesHidden,
+        JSON.stringify(under15)
+      );
+
+      /* $15-$25: still matches frankincense-salve ($20 2oz option), excludes gift card ($10 / $25+),
+         and shows matching gift sets ($23). */
+      await page.click('#priceFilterRow [data-price="15-25"]');
+      await sleep(250);
+      const midPrice = await page.evaluate(() => {
+        const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+          c.getAttribute("data-id")
+        );
+        const bundleCards = document.querySelectorAll("#bundlesList .bundle-card").length;
+        const bundlesSec = document.querySelector(".bundles-section");
+        const bundlesVisible = !!bundlesSec && getComputedStyle(bundlesSec).display !== "none";
+        return { ids, bundleCards, bundlesVisible, search: window.location.search };
+      });
+      check(
+        "$15-$25 matches $20 salve variant, excludes gift card, and shows matching gift sets",
+        midPrice.ids.includes("frankincense-salve") &&
+          !midPrice.ids.includes("yallternative-gift-card") &&
+          midPrice.bundlesVisible &&
+          midPrice.bundleCards >= 1 &&
+          new URLSearchParams(midPrice.search).get("price") === "15-25",
+        JSON.stringify(midPrice)
+      );
+
+      /* $40+ with Gift Sets category: filters gift sets in the main grid by bundle price >= $40. */
+      await page.click('#priceFilterRow [data-price="40-plus"]');
+      await sleep(250);
+      const fortyPlusProducts = await page.evaluate(() => ({
+        ids: Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+          c.getAttribute("data-id")
+        ),
+        bundleCards: document.querySelectorAll("#bundlesList .bundle-card").length
+      }));
+      check(
+        "$40+ matches gift card ($50-$500 presets) and $40+ gift sets",
+        fortyPlusProducts.ids.includes("yallternative-gift-card") &&
+          fortyPlusProducts.bundleCards >= 1,
+        JSON.stringify(fortyPlusProducts)
+      );
+
+      /* Close sheet and switch to Gift Sets category while $40+ is active. */
+      await page.click("#shopSheetApplyBtn");
+      await sleep(250);
+      await page.click('#filterRow .filter-pill[data-filter="gift-sets"]');
+      await sleep(250);
+      const giftSets40Plus = await page.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll("#shopGrid .bundle-card"));
+        return {
+          count: cards.length,
+          prices: cards.map((c) => {
+            const btn = c.querySelector("[data-item-price]");
+            return btn ? Number(btn.getAttribute("data-item-price")) : null;
+          })
+        };
+      });
+      check(
+        "Gift Sets category with $40+ shows only bundles priced >= $40",
+        giftSets40Plus.count >= 1 &&
+          giftSets40Plus.prices.every((p) => typeof p === "number" && p >= 40),
+        JSON.stringify(giftSets40Plus)
+      );
+
+      /* Zero-match combination (Salves + $40+): shows #resetFiltersBtn and hides bundles section. */
+      await page.click('#filterRow .filter-pill[data-filter="salves"]');
+      await sleep(250);
+      const zeroMatch = await page.evaluate(() => {
+        const resetBtn = document.getElementById("resetFiltersBtn");
+        const bundlesSec = document.querySelector(".bundles-section");
+        return {
+          cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+          hasResetBtn: !!resetBtn,
+          bundlesHidden: !bundlesSec || getComputedStyle(bundlesSec).display === "none"
+        };
+      });
+      check(
+        "zero-match combination (Salves + $40+) shows #resetFiltersBtn and hides bundles section",
+        zeroMatch.cards === 0 && zeroMatch.hasResetBtn && zeroMatch.bundlesHidden,
+        JSON.stringify(zeroMatch)
+      );
+
+      /* Removing the price chip resets price to all and drops ?price= from URL. */
+      await page.click('#shopActiveFiltersList .shop-chip[data-chip="price"]');
+      await sleep(250);
+      const afterChipRemove = await page.evaluate(() => ({
+        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+        hasPriceChip: !!document.querySelector(
+          '#shopActiveFiltersList .shop-chip[data-chip="price"]'
+        ),
+        priceParam: new URLSearchParams(window.location.search).get("price"),
+        allPressed:
+          document
+            .querySelector('#priceFilterRow [data-price="all"]')
+            ?.getAttribute("aria-pressed") === "true"
+      }));
+      check(
+        "removing the price chip resets price filter, clears ?price=, and restores Salves results",
+        afterChipRemove.cards >= 1 &&
+          !afterChipRemove.hasPriceChip &&
+          afterChipRemove.priceParam === null &&
+          afterChipRemove.allPressed,
+        JSON.stringify(afterChipRemove)
+      );
+
+      /* Re-select a price pill and click Clear all to reset everything. */
+      await page.click("#shopFilterOpenBtn");
+      await sleep(200);
+      await page.click('#priceFilterRow [data-price="25-40"]');
+      await sleep(200);
+      await page.click("#shopSheetClearBtn");
+      await sleep(250);
+      const afterClearAll = await page.evaluate(() => ({
+        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+        priceParam: new URLSearchParams(window.location.search).get("price"),
+        allPressed:
+          document
+            .querySelector('#priceFilterRow [data-price="all"]')
+            ?.getAttribute("aria-pressed") === "true"
+      }));
+      check(
+        "Clear all resets price pill back to All Prices and restores full catalog",
+        afterClearAll.cards === initialPriceUi.totalCards &&
+          afterClearAll.priceParam === null &&
+          afterClearAll.allPressed,
+        JSON.stringify(afterClearAll)
+      );
+      await page.browserContext().close();
+
+      /* URL reload persistence with valid ?price=25-40 and fallback with invalid ?price=bogus. */
+      const urlPage = await openPage(browser, base, DESKTOP, "/shop.html?price=25-40");
+      const hydrated = await urlPage.evaluate(() => ({
+        pressed:
+          document
+            .querySelector('#priceFilterRow [data-price="25-40"]')
+            ?.getAttribute("aria-pressed") === "true",
+        chipText: document
+          .querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]')
+          ?.textContent.replace("×", "")
+          .trim(),
+        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+        hasGiftCard: !!document.querySelector(
+          '#shopGrid > .card[data-id="yallternative-gift-card"]'
+        )
+      }));
+      check(
+        "loading /shop.html?price=25-40 hydrates the $25-$40 pill, chip, and filtered products",
+        hydrated.pressed &&
+          hydrated.chipText === "$25-$40" &&
+          hydrated.cards >= 1 &&
+          hydrated.cards < initialPriceUi.totalCards &&
+          hydrated.hasGiftCard,
+        JSON.stringify(hydrated)
+      );
+      await urlPage.browserContext().close();
+
+      const invalidPage = await openPage(browser, base, DESKTOP, "/shop.html?price=not-a-band");
+      const invalidHydrated = await invalidPage.evaluate(() => ({
+        allPressed:
+          document
+            .querySelector('#priceFilterRow [data-price="all"]')
+            ?.getAttribute("aria-pressed") === "true",
+        hasPriceChip: !!document.querySelector(
+          '#shopActiveFiltersList .shop-chip[data-chip="price"]'
+        ),
+        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+        priceParam: new URLSearchParams(window.location.search).get("price")
+      }));
+      check(
+        "invalid ?price= query falls back cleanly to All Prices",
+        invalidHydrated.allPressed &&
+          !invalidHydrated.hasPriceChip &&
+          invalidHydrated.cards === initialPriceUi.totalCards,
+        JSON.stringify(invalidHydrated)
+      );
+      await invalidPage.browserContext().close();
     }
   } finally {
     if (browser) await browser.close();

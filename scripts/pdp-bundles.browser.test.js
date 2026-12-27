@@ -250,7 +250,7 @@ async function newPage(browser, base, inventoryBody = "{}") {
         '#customBoxCard label.pdp-variant-option:has(.custom-box-choice-radio[data-product-id="frankincense-salve"][value="1 oz"])';
       await page.evaluate((sel) => {
         const el = document.querySelector(sel);
-        if (el) el.scrollIntoView({ block: "center" });
+        if (el) el.scrollIntoView({ behavior: "instant", block: "center" });
       }, oneOzLabelSel);
       await sleep(100);
       await page.click(oneOzLabelSel);

@@ -851,7 +851,7 @@ async function run() {
     assert(realBundles.length > 0, "products.json has gift sets to test (absent = failure)");
     const MEMBER_STOCK = 4;
     for (const bundle of realBundles) {
-      const catalog = JSON.parse(JSON.stringify(realCatalog));
+      const catalog = structuredClone(realCatalog);
       const units = new Map();
       const bundleVariants = {};
       for (const memberId of bundle.productIds) {

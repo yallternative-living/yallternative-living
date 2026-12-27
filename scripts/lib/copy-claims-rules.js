@@ -82,7 +82,7 @@
 /* ---------------------------------------------------------------
    (a) The hard terms — imported from the shared browser/Node module
        admin/copy-claims-rules.js so the live CMS banner and the post-publish
-       claims review enforce the exact same 68 rules with zero drift.
+       claims review enforce the exact same 70 rules with zero drift.
    --------------------------------------------------------------- */
 
 const { CLAIM_TABLE } = require("../../admin/copy-claims-rules.js");

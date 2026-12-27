@@ -433,19 +433,331 @@
 }
 
 .orders-loyalty {
-  padding: 14px 16px;
+  padding: 20px 22px;
   border: 1px solid var(--hide);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--ink-2);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .orders-loyalty p {
   margin: 0;
 }
 
+.orders-loyalty-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-loyalty-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .orders-loyalty-balance {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+}
+
+.orders-loyalty-balance-num {
+  color: var(--whiskey);
+}
+
+.orders-loyalty-sub {
+  font-size: 0.9rem;
+}
+
+.orders-loyalty-redeem-btn,
+.orders-loyalty-copy-btn,
+.orders-loyalty-apply-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.orders-loyalty-status {
+  font-size: 0.85rem;
+  color: var(--whiskey);
+}
+
+.orders-loyalty-status:empty {
+  display: none;
+}
+
+.orders-loyalty-status.is-error {
+  color: var(--crimson, #e06c75);
+}
+
+.orders-loyalty-section-title {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.orders-loyalty-rewards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.orders-loyalty-reward-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+}
+
+.orders-loyalty-reward-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.orders-loyalty-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.92rem;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+}
+
+.orders-loyalty-reward-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+}
+
+.orders-loyalty-reward-expiry {
+  font-size: 0.85rem;
+}
+
+.orders-loyalty-reward-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-loyalty-table-wrap {
+  overflow-x: auto;
+}
+
+.orders-loyalty-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.orders-loyalty-table th {
+  padding: 8px 10px 8px 0;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-loyalty-table td {
+  padding: 10px 10px 10px 0;
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.orders-loyalty-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.orders-loyalty-date-cell {
+  color: var(--paper-dim);
+  white-space: nowrap;
+}
+
+.orders-loyalty-pts-col,
+.orders-loyalty-pts-cell {
+  text-align: right;
+  padding-right: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.orders-loyalty-pts-cell.is-credit {
+  color: var(--whiskey);
+  font-weight: 600;
+}
+
+.orders-loyalty-pts-cell.is-debit {
+  color: var(--paper-dim);
+}
+
+.yl-workshop-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.yl-workshop-item + .yl-workshop-item {
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+}
+.yl-workshop-name {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--paper);
+}
+.yl-workshop-meta {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.yl-workshop-links {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+}
+.yl-workshop-links a,
+.yl-workshop-meta a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.orders-referral {
+  padding: 16px 18px;
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-md);
+  background: var(--ink-2);
+  margin-bottom: 14px;
+}
+
+.orders-referral-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 12px;
+}
+
+.orders-referral-copy {
+  flex: 1 1 260px;
+}
+
+.orders-referral-eyebrow {
+  display: block;
+  font-size: 0.72rem;
   font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 2px;
+}
+
+.orders-referral-title {
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.orders-referral-copy p.muted {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.orders-referral-stats {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.orders-referral-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 82px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+}
+
+.orders-referral-stat-val {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.orders-referral-stat-label {
+  font-size: 0.74rem;
+  color: var(--paper-dim);
+}
+
+.orders-referral-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.orders-referral-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.orders-referral-copy-btn,
+.orders-referral-share-btn {
+  min-height: 44px;
+}
+
+.orders-referral-code-line {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+}
+
+.orders-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: var(--paper);
 }
 
 .orders-list {
@@ -805,6 +1117,11 @@
 .orders-notice {
   margin: 12px 0 0;
 }
+.orders-rebuild-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
+}
 
 /* =====================================================================
    ORDERS PRINT RECEIPT (@media print)
@@ -859,7 +1176,6 @@
     box-shadow: none !important;
     padding: 20pt !important;
     margin: 0 !important;
-    page-break-inside: avoid;
     break-inside: avoid;
   }
 

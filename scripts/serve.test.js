@@ -757,6 +757,124 @@ function makeFixture() {
       await close(server);
       server = null;
     }
+
+    // startStaticServer: combines createStaticServer + listenLoopback for
+    // ephemeral (default), fixed, and fallback loopback ports, forwarding
+    // root and server options.
+    assert(typeof serve.startStaticServer === "function", "serve.js exports startStaticServer");
+    if (typeof serve.startStaticServer === "function") {
+      // 1. Default ephemeral port with explicit root
+      server = await serve.startStaticServer({ root: site });
+      const ephemAddr = server.address();
+      assert(
+        ephemAddr.address === "127.0.0.1" && ephemAddr.port > 0,
+        "startStaticServer defaults to an ephemeral 127.0.0.1 port (" +
+          JSON.stringify(ephemAddr) +
+          ")"
+      );
+      res = await get(ephemAddr.port, "/index.html");
+      assert(
+        res.status === 200 && res.body.indexOf(INDEX_MARK) !== -1,
+        "startStaticServer serves files from the configured root"
+      );
+      await close(server);
+      server = null;
+
+      // 2. Default root (repository) and default ephemeral port
+      server = await serve.startStaticServer();
+      const defaultAddr = server.address();
+      assert(
+        defaultAddr.address === "127.0.0.1" && defaultAddr.port > 0,
+        "startStaticServer() with no args binds ephemeral loopback"
+      );
+      res = await get(defaultAddr.port, "/index.html");
+      assert(
+        res.status === 200 && /<html/i.test(res.body),
+        "startStaticServer() defaults root to the repository"
+      );
+      await close(server);
+      server = null;
+
+      // 3. Fixed port rejects with EADDRINUSE when occupied
+      let startRefused = null;
+      try {
+        await serve.startStaticServer({ root: site, port: takenPort });
+      } catch (e) {
+        startRefused = e;
+      }
+      assert(
+        startRefused && startRefused.code === "EADDRINUSE",
+        "startStaticServer on a taken fixed port rejects with EADDRINUSE"
+      );
+
+      // 4. Fallback port binds a fresh ephemeral loopback port when occupied
+      server = await serve.startStaticServer({
+        root: site,
+        port: takenPort,
+        fallbackToEphemeral: true
+      });
+      const fbAddr = server.address();
+      assert(
+        fbAddr.address === "127.0.0.1" && fbAddr.port > 0 && fbAddr.port !== takenPort,
+        "startStaticServer with fallbackToEphemeral binds a fresh loopback port (" +
+          JSON.stringify(fbAddr) +
+          ")"
+      );
+      res = await get(fbAddr.port, "/index.html");
+      assert(
+        res.status === 200 && res.body.indexOf(INDEX_MARK) !== -1,
+        "startStaticServer fallback server serves files"
+      );
+      await close(server);
+      server = null;
+
+      // 5. Fixed free port binds the exact requested port and forwards options
+      const probe = net.createServer();
+      await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+      const freePort = probe.address().port;
+      await new Promise((resolve) => probe.close(resolve));
+      server = await serve.startStaticServer({
+        root: site,
+        port: freePort,
+        headers: { "X-Start-Helper": "yes" },
+        mimeTypes: { ".txt": "text/plain; charset=utf-8; x-custom=1" },
+        transform: (body, info) =>
+          info.pathname === "/index.html"
+            ? body.toString("utf8").replace(INDEX_MARK, "start-transformed")
+            : body,
+        onRequest(req, resObj, ctx) {
+          if (ctx.pathname === "/custom-start-hook") {
+            resObj.writeHead(200, { "Content-Type": "text/plain" });
+            resObj.end("hook-ok");
+            return true;
+          }
+          return false;
+        }
+      });
+      assert(
+        server.address().address === "127.0.0.1" && server.address().port === freePort,
+        "startStaticServer binds the exact requested free fixed port"
+      );
+      res = await get(freePort, "/custom-start-hook");
+      assert(
+        res.status === 200 && res.body === "hook-ok",
+        "startStaticServer forwards onRequest option"
+      );
+      res = await get(freePort, "/index.html");
+      assert(
+        res.status === 200 &&
+          res.body.indexOf("start-transformed") !== -1 &&
+          res.headers["x-start-helper"] === "yes",
+        "startStaticServer forwards headers and transform options"
+      );
+      res = await get(freePort, "/../secret.txt");
+      assert(
+        res.status === 404 && res.body.indexOf(SENTINEL) === -1,
+        "startStaticServer preserves path containment"
+      );
+      await close(server);
+      server = null;
+    }
     squatter.close();
 
     // The default root (the repository) still serves its real pages.
@@ -803,8 +921,8 @@ function makeFixture() {
     .filter(
       ([, src]) =>
         /require\(\s*["']\.\/serve(?:\.js)?["']\s*\)/.test(src) &&
-        /\bcreateStaticServer\b/.test(src) &&
-        /\blistenLoopback\b/.test(src)
+        ((/\bcreateStaticServer\b/.test(src) && /\blistenLoopback\b/.test(src)) ||
+          /\bstartStaticServer\b/.test(src))
     )
     .map(([rel]) => rel);
   for (const name of [
