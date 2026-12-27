@@ -350,8 +350,7 @@ self-serve resends from `/orders.html`.
 
 - **Key exports:** `MAX_GIFT_CARD_RESENDS` (`5`),
   `GIFT_CARD_RESEND_COOLDOWN_MS` (5m), `GIFT_CARD_RESEND_COOLDOWN_SECONDS`
-  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`), `BLOCKED_GIFT_CARD_ORDER_STATUSES`
-  (`refunded`, `disputed`, `disputed_lost`),
+  (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`),
   `evaluateGiftCardDeliveryEligibility`, `withGiftCardDeliveryEligibility`,
   `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
   `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
