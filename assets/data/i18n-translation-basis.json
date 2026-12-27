@@ -1238,6 +1238,7 @@
     "orders.printReceiptDateAria": "7813ee31de",
     "orders.processing": "3fab5e6ca5",
     "orders.rateLimited": "9ddc5f8e2a",
+    "orders.rebuildInShop": "949a7d774f",
     "orders.refunded": "d6fbc7a82d",
     "orders.reorder": "33d9978c44",
     "orders.reorderedAll": "c66d119f1f",

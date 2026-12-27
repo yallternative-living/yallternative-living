@@ -31,7 +31,7 @@ import {
   findOrderForChangeRequest,
   listChangeRequestsForOrders
 } from "../state/change-requests.js";
-import { REORDERABLE_KINDS } from "../state/orders.js";
+import { isLineReorderable } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
@@ -57,7 +57,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     }));
   }
   const used = new Set();
@@ -84,7 +86,9 @@ function mergeOrderItems(stripeItems, d1Items) {
       variant: match.variant,
       kind: match.kind,
       unitCents: match.unitCents,
-      reorderable: REORDERABLE_KINDS.includes(match.kind) && Boolean(match.productId)
+      ...(match.bundleVariants ? { bundleVariants: match.bundleVariants } : {}),
+      ...(match.boxProductIds ? { boxProductIds: match.boxProductIds } : {}),
+      reorderable: isLineReorderable(match)
     };
   });
 }

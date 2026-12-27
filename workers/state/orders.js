@@ -39,7 +39,69 @@ export const MAX_ORDERS_LISTED = 25;
 const MAX_LINES = 50;
 
 /** Line kinds the cart can put straight back in the drawer. */
-export const REORDERABLE_KINDS = ["product", "bundle"];
+export const REORDERABLE_KINDS = ["product", "bundle", "gift-set", "custom-box"];
+
+const MAX_KIT_MEMBERS = 20;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function normalizeBundleVariants(raw) {
+  let obj = raw;
+  if (typeof obj === "string") {
+    const trimmed = obj.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const out = {};
+  let count = 0;
+  for (const key of Object.keys(obj).sort()) {
+    if (count >= MAX_KIT_MEMBERS) break;
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    const pid = text(key, 80).trim();
+    const label = text(obj[key], 80).trim();
+    if (!pid || !label) continue;
+    out[pid] = label;
+    count += 1;
+  }
+  return count > 0 ? out : null;
+}
+
+function normalizeBoxProductIds(raw) {
+  let list = raw;
+  if (typeof list === "string") {
+    const trimmed = list.trim();
+    if (!trimmed) return null;
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const entry of list) {
+    if (out.length >= MAX_KIT_MEMBERS) break;
+    if (typeof entry !== "string") continue;
+    const pid = text(entry, 80).trim();
+    if (pid) out.push(pid);
+  }
+  return out.length > 0 ? out : null;
+}
+
+export function isLineReorderable(line) {
+  if (!line || !REORDERABLE_KINDS.includes(line.kind) || !line.productId) return false;
+  if (line.kind === "gift-set") {
+    return Boolean(line.bundleVariants && Object.keys(line.bundleVariants).length > 0);
+  }
+  if (line.kind === "custom-box") {
+    return Array.isArray(line.boxProductIds) && line.boxProductIds.length > 0;
+  }
+  return true;
+}
 
 export function text(value, max) {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -95,7 +157,13 @@ export function normalizeLineItems(items) {
         : Number.isFinite(Number(raw.amount_subtotal)) && qty > 0
           ? Math.round(Number(raw.amount_subtotal) / qty)
           : 0;
-    return {
+    const bundleVariants = normalizeBundleVariants(
+      raw.bundleVariants !== undefined ? raw.bundleVariants : meta.yl_bundle_variants
+    );
+    const boxProductIds = normalizeBoxProductIds(
+      raw.boxProductIds !== undefined ? raw.boxProductIds : meta.yl_box_product_ids
+    );
+    const line = {
       name: text(raw.name || raw.description || (price.nickname ?? ""), 160) || "Item",
       quantity: qty > 0 ? qty : 1,
       unitCents: unit,
@@ -103,6 +171,9 @@ export function normalizeLineItems(items) {
       variant: text(raw.variant || meta.yl_variant, 80),
       kind: text(raw.kind || meta.yl_kind, 24) || "product"
     };
+    if (bundleVariants) line.bundleVariants = bundleVariants;
+    if (boxProductIds) line.boxProductIds = boxProductIds;
+    return line;
   });
 }
 
@@ -507,7 +578,7 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
       delivery: normalizeDelivery(row.delivery),
       items: items.map((line) => ({
         ...line,
-        reorderable: REORDERABLE_KINDS.includes(line.kind) && Boolean(line.productId)
+        reorderable: isLineReorderable(line)
       }))
     };
   });

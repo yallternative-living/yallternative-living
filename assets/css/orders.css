@@ -805,6 +805,11 @@
 .orders-notice {
   margin: 12px 0 0;
 }
+.orders-rebuild-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
+}
 
 /* =====================================================================
    ORDERS PRINT RECEIPT (@media print)

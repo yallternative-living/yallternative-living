@@ -2613,6 +2613,62 @@ delete global.window.YL_PRODUCTS;
   );
 }
 
+// makeCartLine (used by addItem and addItems) preserves normalized bundleVariants and boxProductIds
+{
+  const hydratedSet = cart.makeCartLine({
+    id: "bundle-pride-set",
+    name: "Y'all Means All Pride Set",
+    price: 45,
+    qty: 2,
+    bundleVariants: { "unisex-tshirt": "M", "shimmer-oil": "Lavender", bad: 42 }
+  });
+  eq(
+    hydratedSet.bundleVariants,
+    { "shimmer-oil": "Lavender", "unisex-tshirt": "M" },
+    "makeCartLine preserves normalized bundleVariants and drops non-string entries"
+  );
+  eq(hydratedSet.boxProductIds, undefined, "makeCartLine omits boxProductIds on bundle lines");
+
+  const hydratedBox = cart.makeCartLine({
+    id: "custom-box",
+    name: "Build-Your-Own Box (3 items)",
+    price: 50.4,
+    qty: 1,
+    boxProductIds: ["sleep-salve", "miracle-balm", "shimmer-oil", "  ", 123],
+    bundleVariants: { "shimmer-oil": "Lavender" }
+  });
+  eq(
+    hydratedBox.boxProductIds,
+    ["sleep-salve", "miracle-balm", "shimmer-oil"],
+    "makeCartLine preserves sanitized boxProductIds on custom-box lines"
+  );
+  eq(
+    hydratedBox.bundleVariants,
+    { "shimmer-oil": "Lavender" },
+    "makeCartLine preserves bundleVariants on custom-box lines"
+  );
+
+  let bulk = [];
+  bulk = cart.addToList(bulk, hydratedSet);
+  bulk = cart.addToList(bulk, hydratedBox);
+  const payload = cart.toCheckoutPayload(bulk);
+  eq(
+    payload.items[0].bundleVariants,
+    { "shimmer-oil": "Lavender", "unisex-tshirt": "M" },
+    "hydrated gift-set line carries bundleVariants into checkout payload"
+  );
+  eq(
+    payload.items[1].boxProductIds,
+    ["sleep-salve", "miracle-balm", "shimmer-oil"],
+    "hydrated custom-box line carries boxProductIds into checkout payload"
+  );
+  eq(
+    payload.items[1].bundleVariants,
+    { "shimmer-oil": "Lavender" },
+    "hydrated custom-box line carries bundleVariants into checkout payload"
+  );
+}
+
 Promise.all(asyncChecks).then(
   () => {
     console.log(`\ncart-engine.test.js: ${passed} passed, ${failed} failed`);

@@ -1250,6 +1250,7 @@
     "orders.printReceiptDateAria": "Imprimir recibo del pedido del {date}",
     "orders.processing": "Pagado, en preparación",
     "orders.rateLimited": "Demasiadas solicitudes. Inténtalo de nuevo en diez minutos.",
+    "orders.rebuildInShop": "Volver a armar en la tienda",
     "orders.refunded": "Reembolsado",
     "orders.reorder": "Volver a pedir",
     "orders.reorderedAll": "Agregado a tu carrito. El mismo pedido, las mismas cosas buenas.",

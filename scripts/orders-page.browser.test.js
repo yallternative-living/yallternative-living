@@ -2772,6 +2772,287 @@ async function main() {
       gcA11yPage.pageErrors.join(" | ")
     );
     await gcA11yPage.context.close();
+
+    /* ----------------------------------------------------------------------
+       Scenario 12: Gift set & custom box reorder hydration, sold-out skips,
+       and legacy rebuild links
+       ---------------------------------------------------------------------- */
+    console.log(
+      "\nScenario 12: gift set & custom box reorder hydration, sold-out skips, and legacy rebuild links"
+    );
+    const variantBundle = (catalog.bundles || []).find((b) => {
+      if (!b || b.inStock === false || !Array.isArray(b.productIds) || !b.productIds.length) {
+        return false;
+      }
+      const members = b.productIds.map((pid) => catalog.products.find((p) => p && p.id === pid));
+      if (members.some((m) => !m || m.inStock === false || m.comingSoon)) return false;
+      return members.some(
+        (m) =>
+          m.variants &&
+          Array.isArray(m.variants.options) &&
+          m.variants.options.some((o) => o && !o.soldOut)
+      );
+    });
+    const bundleChoices = {};
+    if (variantBundle) {
+      variantBundle.productIds.forEach((pid) => {
+        const m = catalog.products.find((p) => p && p.id === pid);
+        const open =
+          m && m.variants && Array.isArray(m.variants.options)
+            ? m.variants.options.find((o) => o && !o.soldOut)
+            : null;
+        if (open) bundleChoices[pid] = open.label;
+      });
+    }
+    const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+    const boxEligibleCats = Array.isArray(boxCfg.eligibleCategories)
+      ? boxCfg.eligibleCategories
+      : [];
+    const boxCandidates = catalog.products.filter(
+      (p) =>
+        p &&
+        p.inStock !== false &&
+        !p.comingSoon &&
+        p.id !== "yallternative-gift-card" &&
+        p.id !== "gift-card" &&
+        (!boxEligibleCats.length || boxEligibleCats.includes(p.category))
+    );
+    const boxMemberProducts = boxCandidates.slice(0, Number(boxCfg.minItems) || 3);
+    const boxIds = boxMemberProducts.map((p) => p.id);
+    const boxVariants = {};
+    boxMemberProducts.forEach((p) => {
+      const open =
+        p.variants && Array.isArray(p.variants.options)
+          ? p.variants.options.find((o) => o && !o.soldOut)
+          : null;
+      if (open) boxVariants[p.id] = open.label;
+    });
+
+    check(
+      "live catalog has a variant-bearing bundle and eligible custom-box products for kit reorder test",
+      Boolean(variantBundle && Object.keys(bundleChoices).length > 0 && boxIds.length >= 3)
+    );
+
+    const kitOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_kits_valid",
+          placedAt: 1759000000,
+          amountTotalCents: 9500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 100, // intentionally stale to confirm live kit pricing
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: bundleChoices,
+              reorderable: true
+            },
+            {
+              name: `Build-Your-Own Box (${boxIds.length} items)`,
+              quantity: 1,
+              unitCents: 100,
+              productId: "custom-box",
+              variant: "",
+              kind: "custom-box",
+              boxProductIds: boxIds,
+              ...(Object.keys(boxVariants).length ? { bundleVariants: boxVariants } : {}),
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_legacy",
+          placedAt: 1758000000,
+          amountTotalCents: 4500,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              reorderable: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_kits_soldout_member",
+          placedAt: 1757000000,
+          amountTotalCents: 6300,
+          currency: "usd",
+          status: "shipped",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            },
+            {
+              name: variantBundle.name,
+              quantity: 1,
+              unitCents: 4500,
+              productId: variantBundle.id,
+              variant: "",
+              kind: "gift-set",
+              bundleVariants: {
+                ...bundleChoices,
+                [Object.keys(bundleChoices)[0]]: "Nonexistent Sold-Out Option"
+              },
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 20, threshold: 100, rewardCents: 500, pointsToReward: 80 },
+      claims: [],
+      claimToken: "v1.mock-kit-claim-token.sig"
+    };
+
+    const kitPage = await pageWith(browser, base, {
+      list: { status: 200, body: kitOrdersPayload }
+    });
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 1. Reorder valid gift-set + custom-box
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_valid"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 2, {
+      timeout: 5000
+    });
+    const reorderedKits = await kitPage.page.evaluate(() => {
+      const d = document.getElementById("yl-cart-drawer");
+      return {
+        items: window.YLCart.items(),
+        drawerOpen: Boolean(
+          d &&
+          (d.matches(":popover-open") ||
+            d.getAttribute("data-open") === "true" ||
+            d.classList.contains("open"))
+        ),
+        noteText: document
+          .querySelector(".orders-card:nth-child(1) .orders-reorder-note")
+          .textContent.trim(),
+        hasRebuildLink: Boolean(
+          document.querySelector(".orders-card:nth-child(1) .orders-rebuild-link")
+        )
+      };
+    });
+    const sortObj = (obj) =>
+      Object.fromEntries(
+        Object.keys(obj || {})
+          .sort()
+          .map((k) => [k, obj[k]])
+      );
+    const reorderedSet = reorderedKits.items.find((i) => i.id === `bundle-${variantBundle.id}`);
+    const reorderedBox = reorderedKits.items.find((i) => i.id === "custom-box");
+    check(
+      "reordering a gift set adds bundle-<id> with saved bundleVariants and live kit price",
+      Boolean(
+        reorderedSet &&
+        reorderedSet.price > 1 &&
+        JSON.stringify(sortObj(reorderedSet.bundleVariants)) ===
+          JSON.stringify(sortObj(bundleChoices))
+      ),
+      JSON.stringify(reorderedSet)
+    );
+    check(
+      "reordering a custom box adds custom-box with saved boxProductIds, bundleVariants, and live price",
+      Boolean(
+        reorderedBox &&
+        reorderedBox.price > 1 &&
+        JSON.stringify(reorderedBox.boxProductIds) === JSON.stringify(boxIds) &&
+        (!Object.keys(boxVariants).length ||
+          JSON.stringify(sortObj(reorderedBox.bundleVariants)) ===
+            JSON.stringify(sortObj(boxVariants)))
+      ),
+      JSON.stringify(reorderedBox)
+    );
+    check(
+      "reordering valid kits opens cart drawer with no rebuild link needed",
+      reorderedKits.drawerOpen && !reorderedKits.hasRebuildLink,
+      JSON.stringify({
+        drawerOpen: reorderedKits.drawerOpen,
+        hasRebuildLink: reorderedKits.hasRebuildLink
+      })
+    );
+
+    // Reload to prove sanitizeStoredItems keeps both hydrated kit lines
+    await kitPage.page.reload({ waitUntil: "networkidle2" });
+    const afterReloadKits = await kitPage.page.evaluate(() =>
+      window.YLCart ? window.YLCart.items() : []
+    );
+    check(
+      "reordered gift set and custom box survive page reload without being dropped by sanitizeStoredItems",
+      afterReloadKits.length === 2 &&
+        afterReloadKits.some((i) => i.id === `bundle-${variantBundle.id}`) &&
+        afterReloadKits.some((i) => i.id === "custom-box"),
+      JSON.stringify(afterReloadKits)
+    );
+
+    // Clear cart and reload orders list for legacy + sold-out tests
+    await kitPage.page.evaluate(() => window.YLCart && window.YLCart.clear());
+    await kitPage.page.goto(`${base}/orders.html?token=v1.kits-token-2.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await kitPage.page.waitForSelector(".orders-card", { timeout: 5000 });
+
+    // 2. Legacy gift set (reorderable: false) shows shop.html rebuild link
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_legacy"]');
+    const legacyResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(2) .orders-rebuild-link");
+      return {
+        cartCount: window.YLCart ? window.YLCart.count() : -1,
+        linkHref: link ? link.getAttribute("href") : null,
+        linkText: link ? link.textContent.trim() : ""
+      };
+    });
+    check(
+      "legacy gift set without saved choices skips cart add and shows direct shop.html rebuild link",
+      legacyResult.cartCount === 0 &&
+        legacyResult.linkHref === "shop.html" &&
+        legacyResult.linkText.length > 0,
+      JSON.stringify(legacyResult)
+    );
+
+    // 3. Gift set with sold-out/unknown member option is skipped cleanly while plain product is added + rebuild link shown
+    await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_soldout_member"]');
+    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 1, {
+      timeout: 5000
+    });
+    const soldOutResult = await kitPage.page.evaluate(() => {
+      const link = document.querySelector(".orders-card:nth-child(3) .orders-rebuild-link");
+      return {
+        items: window.YLCart ? window.YLCart.items() : [],
+        linkHref: link ? link.getAttribute("href") : null
+      };
+    });
+    check(
+      "kit with unavailable member option is skipped while valid product is added and shop.html rebuild link is shown",
+      soldOutResult.items.length === 1 &&
+        soldOutResult.items[0].id === plainProduct.id &&
+        soldOutResult.linkHref === "shop.html",
+      JSON.stringify(soldOutResult)
+    );
+    check(
+      "no uncaught page errors during kit reorder flow",
+      kitPage.pageErrors.length === 0,
+      kitPage.pageErrors.join(" | ")
+    );
+    await kitPage.context.close();
   } finally {
     await browser.close();
     server.close();
