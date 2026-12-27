@@ -96,7 +96,8 @@ const liveChecks = [
   ["State layer contract parity", docParity.checkStateLayerContractParity],
   ["Setup guide Stripe webhook parity", docParity.checkSetupGuideWebhookParity],
   ["Setup guide hidden fields parity", docParity.checkSetupGuideHiddenFieldsParity],
-  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity]
+  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity],
+  ["Editing guide parity", docParity.checkEditingGuideParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -453,7 +454,8 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "shop.html",
       "scripts/optimize-images.js",
       ".github/workflows/cms-publish.yml",
-      "admin/cms-labels.js"
+      "admin/cms-labels.js",
+      "cms-auth/wrangler.toml"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -576,6 +578,47 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         ),
       expectedSource: ".github/workflows/cms-publish.yml",
       expectedToken: "debounce"
+    },
+    {
+      name: "stale Tawk.to script not emitted claim in Section 19",
+      mutate: (doc) =>
+        doc.replace(
+          /^## 19\.[\s\S]*?(?=^## 20\.)/m,
+          (sec) =>
+            sec +
+            "\nWhen `enableLiveChat` is `false`, the Tawk.to script is not emitted on site pages.\n"
+        ),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "Tawk.to script is not emitted"
+    },
+    {
+      name: "missing renderTawkChatHtml explanation in Section 19",
+      mutate: (doc) =>
+        doc.replace(/^## 19\.[\s\S]*?(?=^## 20\.)/m, (sec) =>
+          sec.replace(/\brenderTawkChatHtml\b/g, "chatRenderer")
+        ),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "renderTawkChatHtml"
+    },
+    {
+      name: "stale localhost in ALLOWED_DOMAINS in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "yallternativeliving.com,www.yallternativeliving.com",
+          "yallternativeliving.com,localhost"
+        ),
+      expectedSource: "cms-auth/wrangler.toml",
+      expectedToken: "localhost"
+    },
+    {
+      name: "missing live ALLOWED_DOMAINS host www.yallternativeliving.com in Section 20",
+      mutate: (doc) =>
+        doc.replace(
+          "yallternativeliving.com,www.yallternativeliving.com",
+          "yallternativeliving.com"
+        ),
+      expectedSource: "cms-auth/wrangler.toml",
+      expectedToken: "www.yallternativeliving.com"
     }
   ];
 
@@ -605,6 +648,63 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Vacuous-extraction guard: missing ALLOWED_DOMAINS in cms-auth/wrangler.toml must fail
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const wranglerFile = path.join(dir, "cms-auth/wrangler.toml");
+    const before = fs.readFileSync(wranglerFile, "utf8");
+    const after = before.replace(/^\s*ALLOWED_DOMAINS\s*=.*$/m, "# ALLOWED_DOMAINS removed");
+    assert.notStrictEqual(after, before, "wrangler mutator must modify file");
+    fs.writeFileSync(wranglerFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected vacuous-extraction failure when ALLOWED_DOMAINS missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("cms-auth/wrangler.toml") &&
+          f.includes("ALLOWED_DOMAINS") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "failure must name cms-auth/wrangler.toml, ALLOWED_DOMAINS, and docs/DEVELOPMENT.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Vacuous-extraction guard: refactored renderTawkChatHtml in scripts/build-site-data.js must fail
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const buildFile = path.join(dir, "scripts/build-site-data.js");
+    const before = fs.readFileSync(buildFile, "utf8");
+    const after = before.replace(
+      "function renderTawkChatHtml(site)",
+      "function renderRemovedChat(site)"
+    );
+    assert.notStrictEqual(after, before, "build-site-data mutator must modify file");
+    fs.writeFileSync(buildFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected vacuous-extraction failure when renderTawkChatHtml missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/build-site-data.js") &&
+          f.includes("renderTawkChatHtml") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "failure must name scripts/build-site-data.js, renderTawkChatHtml, and docs/DEVELOPMENT.md: " +
+        c.fails.join("; ")
+    );
   });
 });
 
@@ -1211,6 +1311,150 @@ test("Owner guide login label parity passes on clean fixture and rejects Sign in
   });
 });
 
+test("Editing guide parity passes on clean fixture and rejects stale claims and vacuous sources", () => {
+  function seedEditingGuideFixture(dir) {
+    [
+      "docs/EDITING-GUIDE.md",
+      "admin/index.html",
+      "admin/admin.css",
+      "admin/config.yml",
+      "admin/preview-templates.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedEditingGuideFixture(dir);
+    const c = makeCollector();
+    docParity.checkEditingGuideParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: stale claims or missing live contracts must fail
+  const docRegressions = [
+    {
+      name: "stale top-of-screen claims warning banner placement",
+      mutate: (doc) =>
+        doc.replace(
+          "appears in the bottom-right overlay dock above the publish bar",
+          "appears at the top of the screen"
+        ),
+      expectedSource: "admin/index.html",
+      expectedToken: "top of the screen"
+    },
+    {
+      name: "missing bottom-right placement in claims section",
+      mutate: (doc) => doc.replace(/bottom-right/gi, "floating"),
+      expectedSource: "admin/admin.css",
+      expectedToken: "bottom-right"
+    },
+    {
+      name: "stale automatic hidden scoring weights claim",
+      mutate: (doc) =>
+        doc.replace(
+          "Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!",
+          "All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoring weights"
+    },
+    {
+      name: "missing editable Weight (scoreWeight) documentation in Quiz section",
+      mutate: (doc) => doc.replace(/\bscoreWeight\b/g, "removedField"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoreWeight"
+    },
+    {
+      name: "missing Weight preview chip documentation in Quiz section",
+      mutate: (doc) =>
+        doc.replace(/the live Quiz preview shows a `Weight` chip/i, "the editor saves it"),
+      expectedSource: "admin/preview-templates.js",
+      expectedToken: "Weight"
+    }
+  ];
+
+  docRegressions.forEach(({ name, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditingGuideFixture(dir);
+      const docFile = path.join(dir, "docs/EDITING-GUIDE.md");
+      const before = fs.readFileSync(docFile, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify doc`);
+      fs.writeFileSync(docFile, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditingGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/EDITING-GUIDE.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Vacuous-extraction guards: removing any source contract must fail
+  const vacuousCases = [
+    {
+      name: "removed #cms-claims-banner from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="cms-claims-banner"', 'id="cms-other-banner"'),
+      expectedSource: "admin/index.html",
+      expectedToken: "#cms-claims-banner"
+    },
+    {
+      name: "removed bottom/right positioning from .cms-overlay-dock in admin/admin.css",
+      file: "admin/admin.css",
+      mutate: (src) => src.replace(/\.cms-overlay-dock\s*\{/, ".cms-other-dock {"),
+      expectedSource: "admin/admin.css",
+      expectedToken: ".cms-overlay-dock"
+    },
+    {
+      name: "removed scoreWeight from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("name: scoreWeight", "name: removedWeight"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "scoreWeight"
+    },
+    {
+      name: "removed Weight preview chip from admin/preview-templates.js",
+      file: "admin/preview-templates.js",
+      mutate: (src) => src.replace(/opt\.scoreWeight/g, "opt.removedWeight"),
+      expectedSource: "admin/preview-templates.js",
+      expectedToken: "opt.scoreWeight"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditingGuideFixture(dir);
+      const targetFile = path.join(dir, file);
+      const before = fs.readFileSync(targetFile, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(targetFile, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditingGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected vacuous-extraction failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/EDITING-GUIDE.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -1228,7 +1472,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 20 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -1255,7 +1499,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exit
       res.stdout.includes("State layer contract parity") &&
       res.stdout.includes("Setup guide Stripe webhook parity") &&
       res.stdout.includes("Setup guide hidden fields parity") &&
-      res.stdout.includes("Owner guide login label parity"),
+      res.stdout.includes("Owner guide login label parity") &&
+      res.stdout.includes("Editing guide parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
