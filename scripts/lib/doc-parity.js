@@ -3572,10 +3572,10 @@ function checkEditingGuideParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  if (!new RegExp(`\\b${weightLabel}\\b`).test(quizNorm) || !/\bscoreWeight\b/.test(quizNorm)) {
+  if (!new RegExp(`\\b${weightLabel}\\b`).test(quizNorm)) {
     fail(
       `Editing guide parity (${adminConfigPath} -> ${docPath})`,
-      `missing editable "${weightLabel}" (scoreWeight) field documentation in ${docPath} Quiz section required by ${adminConfigPath}`
+      `missing editable "${weightLabel}" field documentation in ${docPath} Quiz section required by ${adminConfigPath}`
     );
     foundFailure = true;
   }
@@ -3585,7 +3585,7 @@ function checkEditingGuideParity(root, { ok, fail }) {
   ) {
     fail(
       `Editing guide parity (${adminConfigPath} -> ${docPath})`,
-      `missing scoreWeight range (${weightMin} to ${weightMax}) or default (${weightDefault}) in ${docPath} Quiz section required by ${adminConfigPath}`
+      `missing ${weightLabel} range (${weightMin} to ${weightMax}) or default (${weightDefault}) in ${docPath} Quiz section required by ${adminConfigPath}`
     );
     foundFailure = true;
   }
@@ -3596,20 +3596,11 @@ function checkEditingGuideParity(root, { ok, fail }) {
     );
     foundFailure = true;
   }
-  for (const key of hiddenQuizKeys) {
-    if (!new RegExp(`\`${key}\``).test(quizNorm)) {
-      fail(
-        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
-        `missing hidden internal quiz key "\`${key}\`" in ${docPath} Quiz section required by ${adminConfigPath}`
-      );
-      foundFailure = true;
-    }
-  }
 
   if (foundFailure) return;
 
   ok(
-    `Editing guide parity: ${docPath} matches #cms-claims-banner bottom-right dock placement and editable Quiz scoreWeight ("${weightLabel}", ${weightMin}-${weightMax}, default ${weightDefault}) contracts`
+    `Editing guide parity: ${docPath} matches bottom-right overlay dock claims banner placement and editable Quiz "${weightLabel}" (${weightMin}-${weightMax}, default ${weightDefault}) contracts`
   );
 }
 
@@ -3695,7 +3686,344 @@ function checkJournalRedirectDocParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all twenty-five zero-dependency code-to-documentation parity checks.
+ * Extracts all `widget: hidden` field names declared in `admin/config.yml`
+ * (supporting both flow-style `{ name: ..., widget: hidden }` and block-style
+ * YAML mappings).
+ *
+ * @param {string} yamlSrc
+ * @returns {string[]}
+ */
+function extractHiddenCmsKeys(yamlSrc) {
+  const keys = new Set();
+  const nonCommentSrc = yamlSrc
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+
+  const flowRe = /-\s*\{([\s\S]*?)\}/g;
+  let fm;
+  while ((fm = flowRe.exec(nonCommentSrc)) !== null) {
+    const body = fm[1];
+    if (!/\bwidget\s*:\s*hidden\b/.test(body)) continue;
+    const nameMatch = /\bname\s*:\s*["']?([A-Za-z0-9_]+)["']?/.exec(body);
+    if (nameMatch) keys.add(nameMatch[1]);
+  }
+
+  const lines = nonCommentSrc.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const startMatch = /^(\s*)-\s+name\s*:\s*["']?([A-Za-z0-9_]+)["']?\s*$/.exec(lines[i]);
+    if (!startMatch) continue;
+    const baseIndent = startMatch[1].length;
+    const fieldName = startMatch[2];
+    let propIndent = null;
+    for (let j = i + 1; j < lines.length; j++) {
+      const nextLine = lines[j];
+      if (!nextLine.trim()) continue;
+      const indent = nextLine.match(/^(\s*)/)[1].length;
+      if (indent <= baseIndent) break;
+      if (propIndent === null) propIndent = indent;
+      if (indent !== propIndent) continue;
+      if (/^\s+widget\s*:\s*hidden\b/.test(nextLine)) {
+        keys.add(fieldName);
+        break;
+      }
+    }
+  }
+
+  return [...keys];
+}
+
+/**
+ * 26. Editor docs hidden-key & workflow drift guard:
+ *     - Extracts all `widget: hidden` keys from `admin/config.yml` and rejects
+ *       backticked/code references to hidden keys (and bare non-ordinary-English
+ *       identifier leaks) in editor-facing sections of `docs/EDITING-GUIDE.md`
+ *       and `admin/help.html`, while ignoring ordinary English prose words such
+ *       as "name", "value", or "id".
+ *     - Enforces promo-stacking parity against `workers/checkout.js` across
+ *       `admin/config.yml`, `docs/EDITING-GUIDE.md`, and `admin/help.html`.
+ *     - Enforces 4-step quiz + optional allergen exclusions parity against
+ *       `assets/js/shop-tools.js` across `admin/config.yml` and
+ *       `docs/EDITING-GUIDE.md`.
+ *     - Enforces `More` -> `Stripe Coupons` and `Print Packing Slip` parity
+ *       against `admin/index.html` and `admin/fulfillment.js`.
+ */
+function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
+  const adminConfigPath = "admin/config.yml";
+  const editingGuidePath = "docs/EDITING-GUIDE.md";
+  const helpHtmlPath = "admin/help.html";
+  const checkoutPath = "workers/checkout.js";
+  const shopToolsPath = "assets/js/shop-tools.js";
+  const adminIndexPath = "admin/index.html";
+  const fulfillmentPath = "admin/fulfillment.js";
+
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const editingGuideSrc = readRel(root, editingGuidePath, { fail });
+  const helpHtmlSrc = readRel(root, helpHtmlPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const shopToolsSrc = readRel(root, shopToolsPath, { fail });
+  const adminIndexSrc = readRel(root, adminIndexPath, { fail });
+  const fulfillmentSrc = readRel(root, fulfillmentPath, { fail });
+
+  if (
+    adminConfigSrc === null ||
+    editingGuideSrc === null ||
+    helpHtmlSrc === null ||
+    checkoutSrc === null ||
+    shopToolsSrc === null ||
+    adminIndexSrc === null ||
+    fulfillmentSrc === null
+  ) {
+    return;
+  }
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  // 1) Non-vacuous extraction of all widget: hidden keys from admin/config.yml
+  const hiddenKeys = extractHiddenCmsKeys(adminConfigSrc);
+  if (hiddenKeys.length < 10) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+      `extracted only ${hiddenKeys.length} widget: hidden keys from ${adminConfigPath} (expected >= 10)`
+    );
+    return;
+  }
+
+  // 2) Non-vacuous source contract: promo stacking in workers/checkout.js
+  const maxGcMatch = /\bconst\s+MAX_GIFT_CARDS_PER_ORDER\s*=\s*(\d+)/.exec(checkoutSrc);
+  if (!maxGcMatch || !/promoDiscountCents\s*\+\s*gcGoodsAppliedCents/.test(checkoutSrc)) {
+    fail(
+      `Editor docs hidden-key & drift guard (${checkoutPath})`,
+      `could not locate MAX_GIFT_CARDS_PER_ORDER and promoDiscountCents + gcGoodsAppliedCents stacking contract in ${checkoutPath}`
+    );
+    return;
+  }
+  const maxGiftCards = maxGcMatch[1];
+
+  // 3) Non-vacuous source contract: enablePromoCodes & scoreWeight hints in admin/config.yml
+  const promoMatch = /\bname:\s*enablePromoCodes\b/.exec(adminConfigSrc);
+  const promoOpenIdx = promoMatch ? adminConfigSrc.lastIndexOf("{", promoMatch.index) : -1;
+  const promoBlock =
+    promoOpenIdx !== -1 ? extractBalancedBlock(adminConfigSrc, promoOpenIdx, "{", "}") : null;
+  const promoHintMatch = promoBlock ? /\bhint:\s*"([^"]+)"/.exec(promoBlock) : null;
+  if (!promoHintMatch) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+      `could not extract enablePromoCodes hint in ${adminConfigPath}`
+    );
+    return;
+  }
+  const promoHint = promoHintMatch[1];
+
+  const weightMatch = /\bname:\s*scoreWeight\b/.exec(adminConfigSrc);
+  const weightOpenIdx = weightMatch ? adminConfigSrc.lastIndexOf("{", weightMatch.index) : -1;
+  const weightBlock =
+    weightOpenIdx !== -1 ? extractBalancedBlock(adminConfigSrc, weightOpenIdx, "{", "}") : null;
+  const weightHintMatch = weightBlock ? /\bhint:\s*"([^"]+)"/.exec(weightBlock) : null;
+  if (!weightHintMatch) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+      `could not extract scoreWeight hint in ${adminConfigPath}`
+    );
+    return;
+  }
+  const weightHint = weightHintMatch[1];
+
+  // 4) Non-vacuous source contract: optional multi-select allergen step in assets/js/shop-tools.js
+  if (
+    !/\bexcludedAllergens\b/.test(shopToolsSrc) ||
+    !/\ballergenStepIdx\b/.test(shopToolsSrc) ||
+    !/type\s*===\s*["']multi["']/.test(shopToolsSrc)
+  ) {
+    fail(
+      `Editor docs hidden-key & drift guard (${shopToolsPath})`,
+      `could not locate multi-select allergen step contract (excludedAllergens / allergenStepIdx) in ${shopToolsPath}`
+    );
+    return;
+  }
+
+  // 5) Non-vacuous source contract: More menu -> Stripe Coupons & Print Packing Slip
+  const moreMenuIdx = adminIndexSrc.indexOf('id="fulfillment-more-btn"');
+  const stripeCouponsIdx = adminIndexSrc.indexOf("Stripe Coupons");
+  if (moreMenuIdx === -1 || stripeCouponsIdx === -1 || stripeCouponsIdx < moreMenuIdx) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath})`,
+      `could not verify #fulfillment-more-btn wrapping Stripe Coupons in ${adminIndexPath}`
+    );
+    return;
+  }
+  if (!fulfillmentSrc.includes("Print Packing Slip")) {
+    fail(
+      `Editor docs hidden-key & drift guard (${fulfillmentPath})`,
+      `could not locate "Print Packing Slip" control in ${fulfillmentPath}`
+    );
+    return;
+  }
+
+  let foundFailure = false;
+
+  // Strip developer-only Section 5 from docs/EDITING-GUIDE.md before scanning editor prose
+  const editorFacingGuide = editingGuideSrc.replace(
+    /^## 5\. The "Edit the File" Way[\s\S]*?(?=^## 6\.)/m,
+    ""
+  );
+  const helpWithoutComments = helpHtmlSrc.replace(/<!--[\s\S]*?-->/g, "");
+  const helpVisibleText = helpWithoutComments.replace(/<[^>]+>/g, " ");
+
+  const ordinaryEnglishHiddenKeys = new Set(["value", "id", "name"]);
+
+  for (const key of hiddenKeys) {
+    const escaped = escapeRe(key);
+    const guideCodeRe = new RegExp("`" + escaped + "`");
+    if (guideCodeRe.test(editorFacingGuide)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+        `widget: hidden key "\`${key}\`" is exposed in editor-facing prose in ${editingGuidePath}`
+      );
+      foundFailure = true;
+    }
+
+    const helpCodeRe = new RegExp(`<code>\\s*${escaped}\\s*</code>|\`${escaped}\``);
+    if (helpCodeRe.test(helpWithoutComments)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+        `widget: hidden key "${key}" is exposed in code markup in ${helpHtmlPath}`
+      );
+      foundFailure = true;
+    }
+
+    if (!ordinaryEnglishHiddenKeys.has(key)) {
+      const bareIdentRe = new RegExp(`\\b${escaped}\\b`);
+      if (bareIdentRe.test(editorFacingGuide)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `widget: hidden identifier "${key}" is exposed in editor-facing prose in ${editingGuidePath}`
+        );
+        foundFailure = true;
+      }
+      if (bareIdentRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `widget: hidden identifier "${key}" is exposed in ${helpHtmlPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // Promo-stacking drift checks
+  const contradictoryPromoRe =
+    /can(?:'t|not)\s+(?:combine|stack)\s+with\s+gift\s+cards|do(?:es)?\s+not\s+(?:combine|stack)\s+with\s+gift\s+cards/i;
+  const promoStackRequiredRe = new RegExp(
+    `(?:stack|combine)s?\\s+with\\s+up\\s+to\\s+${maxGiftCards}\\s+gift\\s+cards`,
+    "i"
+  );
+
+  for (const [labelPath, text] of [
+    [adminConfigPath, promoHint],
+    [editingGuidePath, editingGuideSrc],
+    [helpHtmlPath, helpVisibleText]
+  ]) {
+    const norm = text.replace(/\s+/g, " ");
+    const badMatch = contradictoryPromoRe.exec(norm);
+    if (badMatch) {
+      fail(
+        `Editor docs hidden-key & drift guard (${checkoutPath} -> ${labelPath})`,
+        `contradictory promo-stacking claim "${badMatch[0]}" in ${labelPath} contradicts MAX_GIFT_CARDS_PER_ORDER = ${maxGiftCards} stacking in ${checkoutPath}`
+      );
+      foundFailure = true;
+    }
+    if (!promoStackRequiredRe.test(norm)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${checkoutPath} -> ${labelPath})`,
+        `missing "stack with up to ${maxGiftCards} gift cards" promo-stacking documentation in ${labelPath} required by ${checkoutPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 4-step quiz + optional allergen exclusions drift checks
+  const staleThreeStepRe = /\b(?:3-step|three-step)\s+quiz\b/i;
+  for (const [labelPath, text] of [
+    [editingGuidePath, editingGuideSrc],
+    [helpHtmlPath, helpVisibleText]
+  ]) {
+    const m = staleThreeStepRe.exec(text);
+    if (m) {
+      fail(
+        `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${labelPath})`,
+        `stale "${m[0]}" wording in ${labelPath} contradicts 4-step quiz with optional allergen step in ${shopToolsPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  const quizSection = extractMarkdownSection(
+    editingGuideSrc,
+    /^#### G\. Interactive Apothecary Product Quiz\b/m,
+    /^## /m
+  );
+  const quizNorm = (quizSection || "").replace(/\s+/g, " ");
+  if (!/\b4-step\s+quiz\b/i.test(quizNorm) || !/\ballergen/i.test(quizNorm)) {
+    fail(
+      `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${editingGuidePath})`,
+      `Quiz section in ${editingGuidePath} must document the 4-step quiz and optional allergen exclusions step`
+    );
+    foundFailure = true;
+  }
+  if (
+    /\bthe\s+three\s+answers\b/i.test(weightHint) ||
+    !/\b4-step\s+quiz\b/i.test(weightHint) ||
+    !/\ballergen/i.test(weightHint)
+  ) {
+    fail(
+      `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${adminConfigPath})`,
+      `scoreWeight hint in ${adminConfigPath} must describe the 4-step quiz and optional allergen exclusions step instead of "the three answers"`
+    );
+    foundFailure = true;
+  }
+
+  // More menu -> Stripe Coupons & Print Packing Slip checks
+  const helpNorm = helpWithoutComments.replace(/\s+/g, " ");
+  if (/<b>Orders &amp; Fulfillment<\/b>\s+and\s+press\s+<b>Stripe Coupons<\/b>/i.test(helpNorm)) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${helpHtmlPath})`,
+      `stale direct Stripe Coupons path in ${helpHtmlPath}; must route through <b>More</b> menu per ${adminIndexPath}`
+    );
+    foundFailure = true;
+  }
+  if (
+    !/<b>More<\/b>[^.]{0,40}<b>Stripe Coupons<\/b>/i.test(helpNorm) ||
+    !helpNorm.includes("<b>Print Packing Slip</b>")
+  ) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath}, ${fulfillmentPath} -> ${helpHtmlPath})`,
+      `${helpHtmlPath} must document <b>More</b> -> <b>Stripe Coupons</b> and <b>Print Packing Slip</b>`
+    );
+    foundFailure = true;
+  }
+  if (
+    !/Orders & Fulfillment\s*(?:→|->)\s*More\s*(?:→|->)\s*Stripe Coupons|`Orders & Fulfillment`\s*(?:→|->)\s*`More`\s*(?:→|->)\s*`Stripe Coupons`/.test(
+      editingGuideSrc
+    ) ||
+    !editingGuideSrc.includes("Print Packing Slip")
+  ) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath}, ${fulfillmentPath} -> ${editingGuidePath})`,
+      `${editingGuidePath} must document Orders & Fulfillment -> More -> Stripe Coupons and Print Packing Slip`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Editor docs hidden-key & drift guard: ${hiddenKeys.length} hidden CMS keys scrubbed from ${editingGuidePath} and ${helpHtmlPath}; promo stacking (up to ${maxGiftCards} gift cards), 4-step quiz, More -> Stripe Coupons, and Print Packing Slip synced`
+  );
+}
+
+/**
+ * Runs all twenty-six zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -3726,6 +4054,7 @@ function runDocParityChecks(root, reporters) {
   checkRetiredNetlifyAndLoyaltyDocParity(root, reporters);
   checkEditingGuideParity(root, reporters);
   checkJournalRedirectDocParity(root, reporters);
+  checkEditorDocsHiddenKeysAndDriftParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -3734,6 +4063,7 @@ module.exports = {
   extractBalancedBlock,
   stripJsComments,
   extractYamlChildKeys,
+  extractHiddenCmsKeys,
   checkWorkerRouteParity,
   checkStateModuleParity,
   checkD1SchemaParity,
@@ -3759,6 +4089,7 @@ module.exports = {
   checkRetiredNetlifyAndLoyaltyDocParity,
   checkEditingGuideParity,
   checkJournalRedirectDocParity,
+  checkEditorDocsHiddenKeysAndDriftParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };

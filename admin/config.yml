@@ -2154,7 +2154,7 @@ singletons:
               widget: boolean,
               default: true,
               required: false,
-              hint: "Adds a 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Codes can't combine with gift cards or discount gift-card purchases."
+              hint: "Adds an 'Add promo code' box to the cart that checks the code and shows the discount before checkout. Manage codes in [Stripe Coupons](https://dashboard.stripe.com/coupons) (create a Coupon, then add a Promotion code like YALL10; leave product restrictions unticked). Promo codes stack with up to 5 gift cards at checkout, and never discount gift-card purchases or shipping."
             }
           - name: promoCodePrompt
             label: "Shop · Promo code prompt"
@@ -3433,7 +3433,7 @@ singletons:
                   min: 1,
                   max: 100,
                   required: false,
-                  hint: "How strongly this answer counts towards its recommendations, e.g. 5. The three answers a customer picks are added up for each product and the highest total wins. To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two questions added together."
+                  hint: "How strongly this answer counts towards its recommendations, e.g. 5. In the 4-step quiz, weights from the first three preference questions are added up for each product and the highest total wins (Step 4 is an optional allergen exclusions step that filters out sensitivities without adding weight). To make an answer always decide the result (a gift, a bath), give it more than the biggest weights of the other two scored questions added together."
                 }
               # Internal quiz keys: hidden so editors cannot accidentally break
               # quiz links or scoring; left declared so Sveltia preserves saved
