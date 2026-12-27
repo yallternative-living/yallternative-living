@@ -2993,7 +2993,7 @@
 
   /**
    * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
-   * runs the shared 68-rule copy-claims engine across all visible copy inputs,
+   * runs the shared 70-rule copy-claims engine across all visible copy inputs,
    * textareas, and rich-text/Markdown editors, skipping non-copy controls and
    * overlays. Reports matched phrases and human-readable field labels, and
    * never alters text or stops Save.

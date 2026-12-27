@@ -5045,6 +5045,285 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ Plain-language validation copy and human-readable CMS labels verified");
 
+  // Cross-collection "prescription" pre-save blocking (matches scripts/qa-check.js /prescription/i)
+  console.log("--- Cross-collection 'prescription' pre-save blocking ---");
+  {
+    const faqRes = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: { freeShippingThreshold: 40 },
+        faq: [
+          {
+            question: "Are your salves a prescription?",
+            answer: "No prescriptions are required for any item."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    const faqPrescriptionIssues = faqRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(faqRes.valid, false, "storeConfig FAQ with prescription must be blocked");
+    assert.strictEqual(
+      faqPrescriptionIssues.length,
+      2,
+      "Both FAQ question ('prescription') and answer ('prescriptions') must emit copy-prescription-word"
+    );
+    assert.strictEqual(faqPrescriptionIssues[0].fieldPath, "faq.0.question");
+    assert.strictEqual(faqPrescriptionIssues[0].field, "FAQ #1 -> Question");
+    assert.strictEqual(faqPrescriptionIssues[1].fieldPath, "faq.0.answer");
+    assert.strictEqual(faqPrescriptionIssues[1].field, "FAQ #1 -> Answer");
+    assert(
+      faqPrescriptionIssues[0].fix && faqPrescriptionIssues[0].fix.length > 0,
+      "copy-prescription-word must include plain-language fix guidance"
+    );
+
+    // Content page copy (case-insensitive & hyphenated non-prescription)
+    const contentRes = rules.validateEntry(
+      "content",
+      {
+        home: {
+          heroTitle: "Prescription strength comfort",
+          heroSubtitle: "A non-prescription daily ritual."
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    const contentPrescriptionIssues = contentRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(
+      contentRes.valid,
+      false,
+      "content copy with Prescription/non-prescription must be blocked"
+    );
+    assert.strictEqual(
+      contentPrescriptionIssues.length,
+      2,
+      "Both capitalized 'Prescription' and 'non-prescription' in content must be flagged"
+    );
+    assert(
+      !contentPrescriptionIssues[0].message.includes("heroTitle"),
+      "content prescription message must use readable field label instead of raw camelCase key"
+    );
+
+    // Events
+    const eventsRes = rules.validateEntry(
+      "events",
+      {
+        upcoming: [
+          {
+            name: "Spring Market",
+            startDate: "2027-04-10",
+            endDate: "2027-04-10",
+            description: "Stop by for your apothecary prescription."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !eventsRes.valid &&
+        eventsRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "upcoming.0.description"
+        ),
+      "events entry with 'prescription' must be blocked"
+    );
+
+    // Reviews (wrapped and array forms)
+    const reviewsRes = rules.validateEntry(
+      "reviews",
+      {
+        reviews: [
+          {
+            name: "Ada",
+            date: "2026-09-01",
+            text: "Better than any prescriptions I have tried."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !reviewsRes.valid &&
+        reviewsRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "reviews.0.text"
+        ),
+      "reviews entry with 'prescriptions' must be blocked"
+    );
+    const reviewsArrayRes = rules.validateEntry(
+      "reviews",
+      [{ name: "Ada", date: "2026-09-01", text: "My favorite prescription salve." }],
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !reviewsArrayRes.valid &&
+        reviewsArrayRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "reviews.0.text"
+        ),
+      "array-form reviews entry with 'prescription' must be blocked"
+    );
+
+    // Journal post
+    const journalRes = rules.validateEntry(
+      "journal",
+      {
+        title: "Winter Skincare Notes",
+        slug: "winter-skincare-notes",
+        date: "2026-12-01",
+        body: "No prescription needed for soft winter skin."
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !journalRes.valid &&
+        journalRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "body"
+        ),
+      "journal post with 'prescription' must be blocked"
+    );
+
+    // Social feed
+    const socialRes = rules.validateEntry(
+      "socialFeed",
+      {
+        posts: [
+          {
+            id: "post-1",
+            caption: "Your cozy evening prescription."
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !socialRes.valid &&
+        socialRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "posts.0.caption"
+        ),
+      "socialFeed entry with 'prescription' must be blocked"
+    );
+
+    // Product copy
+    const productRes = rules.validateEntry(
+      "products",
+      {
+        id: "cedar-balm",
+        name: "Cedar Balm",
+        category: "salves",
+        price: 18,
+        blurb: "A gentle non-prescription balm for dry hands.",
+        ingredients: "Shea butter, beeswax, cedarwood oil"
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      !productRes.valid &&
+        productRes.errors.some(
+          (i) => i.ruleId === "copy-prescription-word" && i.fieldPath === "blurb"
+        ),
+      "product entry with 'non-prescription' must be blocked"
+    );
+
+    // Quiz non-subtitle field is caught, while subtitle & modalSubtitle do NOT duplicate quiz-copy-prescription
+    const quizSubtitleRes = rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Get your custom apothecary prescription.",
+        modalSubtitle: "Answer 3 quick questions for your prescription.",
+        questions: [
+          {
+            id: "q1",
+            prompt: "Which prescription vibe fits your evening?",
+            options: []
+          }
+        ]
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      quizSubtitleRes.errors.filter((i) => i.ruleId === "quiz-copy-prescription").length,
+      2,
+      "quiz.subtitle and quiz.modalSubtitle must continue emitting quiz-copy-prescription"
+    );
+    const quizCrossIssues = quizSubtitleRes.errors.filter(
+      (i) => i.ruleId === "copy-prescription-word"
+    );
+    assert.strictEqual(
+      quizCrossIssues.length,
+      1,
+      "quiz.subtitle and quiz.modalSubtitle must not emit duplicate copy-prescription-word errors"
+    );
+    assert.strictEqual(quizCrossIssues[0].fieldPath, "questions.0.prompt");
+
+    // content.search.extraSynonyms must not emit duplicate copy-prescription-word errors
+    const searchSynRes = rules.validateEntry(
+      "content",
+      {
+        search: {
+          extraSynonyms: [{ key: "salve", terms: ["prescription"] }]
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      searchSynRes.errors.some((i) => i.ruleId === "search-synonyms-banned-term"),
+      "content.search.extraSynonyms must still emit search-synonyms-banned-term"
+    );
+    assert.strictEqual(
+      searchSynRes.errors.filter((i) => i.ruleId === "copy-prescription-word").length,
+      0,
+      "content.search.extraSynonyms must not emit duplicate copy-prescription-word errors"
+    );
+
+    // Live repo CMS data must pass validatePrescriptionCopy cleanly
+    const liveFiles = [
+      ["storeConfig", "assets/data/catalog-config.json"],
+      ["content", "assets/data/content.json"],
+      ["events", "assets/data/events.json"],
+      ["reviews", "assets/data/site-reviews.json"],
+      ["quiz", "assets/data/quiz.json"],
+      ["socialFeed", "assets/data/social-feed.json"]
+    ];
+    for (const [target, relPath] of liveFiles) {
+      const fullPath = path.join(ROOT, relPath);
+      if (!fs.existsSync(fullPath)) continue;
+      const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+      const liveIssues = rules.validatePrescriptionCopy(target, parsed);
+      assert.strictEqual(
+        liveIssues.length,
+        0,
+        "Live repo " + relPath + " must pass validatePrescriptionCopy cleanly"
+      );
+    }
+    const productsDir = path.join(ROOT, "assets/data/products");
+    if (fs.existsSync(productsDir)) {
+      for (const file of fs.readdirSync(productsDir)) {
+        if (!file.endsWith(".json")) continue;
+        const parsed = JSON.parse(fs.readFileSync(path.join(productsDir, file), "utf8"));
+        assert.strictEqual(
+          rules.validatePrescriptionCopy("products", parsed).length,
+          0,
+          "Live repo product " + file + " must pass validatePrescriptionCopy cleanly"
+        );
+      }
+    }
+    const journalDir = path.join(ROOT, "assets/data/journal");
+    if (fs.existsSync(journalDir)) {
+      for (const file of fs.readdirSync(journalDir)) {
+        if (!file.endsWith(".json")) continue;
+        const parsed = JSON.parse(fs.readFileSync(path.join(journalDir, file), "utf8"));
+        assert.strictEqual(
+          rules.validatePrescriptionCopy("journal", parsed).length,
+          0,
+          "Live repo journal " + file + " must pass validatePrescriptionCopy cleanly"
+        );
+      }
+    }
+  }
+  console.log("✓ Cross-collection 'prescription' pre-save blocking verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");
