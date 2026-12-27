@@ -1000,6 +1000,16 @@ singletons:
                   default: "Free Handcrafted Pocket Salve",
                   hint: "Shown in the cart drawer, milestone bar, and Stripe Checkout receipt, e.g. Free Handcrafted Pocket Salve."
                 }
+              - name: options
+                label: "Free gift options"
+                widget: relation
+                multiple: true
+                required: false
+                collection: products
+                value_field: id
+                display_fields: ["name"]
+                search_fields: ["name"]
+                hint: "Products shoppers can choose from in the cart drawer once their order reaches the free gift threshold. Out-of-stock or coming-soon items are hidden automatically."
           - name: giftWrap
             label: "Gift wrapping"
             widget: object

@@ -4748,6 +4748,283 @@ runTest(
   }
 );
 
+console.log("\n15. Shop Free Gift Relation Schema & Interactive Preview Selector:");
+
+runTest(
+  "admin/config.yml declares shop.freeGift.options relation without condition rules and preserves auth_methods",
+  () => {
+    const configPath = path.join(__dirname, "..", "admin", "config.yml");
+    const cfg = yaml.load(fs.readFileSync(configPath, "utf8"));
+    assert(
+      cfg && cfg.backend && Array.isArray(cfg.backend.auth_methods),
+      "backend.auth_methods must be defined"
+    );
+    assert.deepStrictEqual(
+      cfg.backend.auth_methods,
+      ["oauth", "token"],
+      "backend.auth_methods must preserve [oauth, token]"
+    );
+    const storeConfig = (cfg.singletons || []).find((s) => s.name === "storeConfig");
+    assert(storeConfig, "storeConfig singleton must exist in admin/config.yml");
+    const shopField = (storeConfig.fields || []).find((f) => f.name === "shop");
+    assert(shopField, "shop field must exist in storeConfig");
+    const freeGiftField = (shopField.fields || []).find((f) => f.name === "freeGift");
+    assert(freeGiftField, "shop.freeGift field must exist");
+    const fgFields = freeGiftField.fields || [];
+    const byName = Object.fromEntries(fgFields.map((f) => [f.name, f]));
+
+    for (const childName of ["threshold", "name", "options"]) {
+      assert(byName[childName], `shop.freeGift.${childName} must exist`);
+      assert.strictEqual(
+        byName[childName].condition,
+        undefined,
+        `shop.freeGift.${childName} must not declare a Sveltia condition rule`
+      );
+    }
+
+    const opts = byName.options;
+    assert.strictEqual(opts.label, "Free gift options");
+    assert.strictEqual(opts.widget, "relation");
+    assert.strictEqual(opts.multiple, true);
+    assert.strictEqual(opts.required, false);
+    assert.strictEqual(opts.collection, "products");
+    assert.strictEqual(opts.value_field, "id");
+    assert.deepStrictEqual(opts.display_fields, ["name"]);
+    assert.deepStrictEqual(opts.search_fields, ["name"]);
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders interactive Free Gift Selector, switches formulas without mutating entry, and supports dark/light themes",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Y'all Heal Now Miracle Frankincense Salve",
+          inStock: true,
+          stock: 173,
+          allergens: ["tree-nuts", "beeswax", "essential-oils"],
+          ingredients: ["Beeswax", "Shea Butter", "Almond Oil", "Frankincense"],
+          ingredientsNote: "Now made with almond oil (a tree nut)."
+        },
+        {
+          id: "sleep-salve",
+          name: "Hush Y'all Magnesium Arnica Sleep Salve",
+          inStock: true,
+          stock: 15,
+          allergens: ["beeswax", "essential-oils"],
+          ingredients: ["Shea Butter", "Arnica", "Magnesium", "Lavender"]
+        },
+        {
+          id: "beard-salve",
+          name: "Bourbon Beard Salve",
+          inStock: true,
+          stock: 188,
+          allergens: ["tree-nuts", "beeswax"],
+          ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax"]
+        }
+      ]
+    });
+
+    const entryData = {
+      shop: {
+        name: "Y'allternative Living",
+        freeShippingThreshold: 40,
+        freeGift: {
+          threshold: 60,
+          name: "Free Handcrafted Pocket Salve",
+          options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+        }
+      }
+    };
+    const snapshotBefore = JSON.stringify(entryData);
+
+    const inst = new StoreConfigPreview({ entry: { data: entryData } });
+    const vdom1 = inst.render();
+    assert.strictEqual(vdom1.props["data-preview-theme"], "dark");
+
+    const card1 = findNodesByClass(vdom1, "cms-free-gift-card")[0];
+    assert(card1, "Active free gift must render Cart Drawer Free Gift Preview card");
+    const chips1 = findNodesByClass(card1, "cms-free-gift-chip");
+    assert.strictEqual(chips1.length, 3, "Should render 3 interactive formula chips");
+    assert.strictEqual(chips1[0].props["aria-pressed"], "true", "First chip active by default");
+    assert.strictEqual(chips1[1].props["aria-pressed"], "false");
+    assert(
+      extractText(chips1[0]).includes("Y'all Heal Now Miracle Frankincense Salve") &&
+        !extractText(chips1[0]).includes("frankincense-salve"),
+      "Chip displays product name rather than internal ID"
+    );
+    const allergens1 = findNodesByClass(card1, "cms-free-gift-allergen").map(extractText);
+    assert.deepStrictEqual(allergens1, [
+      "Contains Tree Nuts (Almond Oil)",
+      "Contains Beeswax",
+      "Contains Essential Oils"
+    ]);
+    assert(
+      extractText(card1).includes("Beeswax, Shea Butter, Almond Oil, Frankincense"),
+      "Displays ingredients for active formula"
+    );
+    assert(
+      extractText(card1).includes("Now made with almond oil (a tree nut)."),
+      "Displays ingredientsNote when present"
+    );
+    assert(
+      extractText(card1).includes("3 of 3 configured formulas in stock for shoppers"),
+      "Displays stock count summary"
+    );
+    assert.strictEqual(
+      findNodesByClass(card1, "cms-free-gift-alert").length,
+      0,
+      "No warning banner when all options are in stock"
+    );
+
+    // Click second chip (sleep-salve)
+    chips1[1].props.onClick();
+    const vdom2 = inst.render();
+    const card2 = findNodesByClass(vdom2, "cms-free-gift-card")[0];
+    const chips2 = findNodesByClass(card2, "cms-free-gift-chip");
+    assert.strictEqual(chips2[0].props["aria-pressed"], "false");
+    assert.strictEqual(chips2[1].props["aria-pressed"], "true", "Second chip becomes active");
+    const allergens2 = findNodesByClass(card2, "cms-free-gift-allergen").map(extractText);
+    assert.deepStrictEqual(allergens2, ["Contains Beeswax", "Contains Essential Oils"]);
+    assert(
+      extractText(card2).includes("Shea Butter, Arnica, Magnesium, Lavender"),
+      "Ingredients update when switching formulas"
+    );
+
+    // Collapse Ingredients disclosure
+    const ingToggle = findNodesByClass(card2, "cms-free-gift-ingredients-toggle")[0];
+    assert.strictEqual(ingToggle.props["aria-expanded"], "true");
+    ingToggle.props.onClick();
+    const vdom3 = inst.render();
+    const card3 = findNodesByClass(vdom3, "cms-free-gift-card")[0];
+    const ingToggle3 = findNodesByClass(card3, "cms-free-gift-ingredients-toggle")[0];
+    assert.strictEqual(ingToggle3.props["aria-expanded"], "false");
+    assert.strictEqual(
+      findNodesByClass(card3, "cms-free-gift-ingredients-copy").length,
+      0,
+      "Collapsed disclosure hides ingredient copy"
+    );
+
+    // Light theme preserves selector
+    inst.setState({ previewTheme: "light" });
+    const lightVdom = inst.render();
+    assert.strictEqual(lightVdom.props["data-preview-theme"], "light");
+    assert.strictEqual(findNodesByClass(lightVdom, "cms-free-gift-card").length, 1);
+
+    // Entry data was never mutated by interactive preview state
+    assert.strictEqual(
+      JSON.stringify(entryData),
+      snapshotBefore,
+      "Interactive formula selection must not mutate CMS entry data"
+    );
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "StoreConfigPreview flags out-of-stock, zero-stock, coming-soon, and missing free gift options and hides selector when threshold is 0",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "ok-salve", name: "Good Salve", inStock: true, stock: 10 },
+        { id: "oos-flag", name: "Sold Out Flag Salve", inStock: false, stock: 5 },
+        { id: "zero-stock", name: "Zero Count Salve", inStock: true, stock: 0 },
+        { id: "soon-salve", name: "Upcoming Salve", inStock: true, stock: 12, comingSoon: true }
+      ]
+    });
+
+    const warnVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            freeGift: {
+              threshold: 60,
+              name: "Free Handcrafted Pocket Salve",
+              options: ["ok-salve", "oos-flag", "zero-stock", "soon-salve", "deleted-id"]
+            }
+          }
+        }
+      }
+    }).render();
+
+    const giftPill = findNodesByClass(warnVdom, "cms-stat-pill").find((p) =>
+      extractText(p).includes("Free Gift")
+    );
+    assert(
+      giftPill && String(giftPill.props.className || "").includes("is-warning"),
+      "Free Gift stat pill carries is-warning class when options are unavailable"
+    );
+
+    const card = findNodesByClass(warnVdom, "cms-free-gift-card")[0];
+    const badges = findNodesByClass(card, "cms-free-gift-chip-badge").map(extractText);
+    assert.deepStrictEqual(badges, ["Out of stock", "Out of stock", "Coming soon", "Missing"]);
+
+    const alertBox = findNodesByClass(card, "cms-free-gift-alert")[0];
+    assert(alertBox && alertBox.props.role === "alert", "Inline role=alert warning must render");
+    const alertText = extractText(alertBox);
+    assert(alertText.includes("4 free gift options are hidden from shoppers"));
+    assert(alertText.includes("Sold Out Flag Salve"));
+    assert(alertText.includes("Zero Count Salve"));
+    assert(alertText.includes("Upcoming Salve"));
+    assert(alertText.includes("deleted-id"));
+    assert(
+      extractText(card).includes("1 of 5 configured formulas in stock for shoppers"),
+      "Status line reflects 1 of 5 in stock"
+    );
+
+    // Threshold 0 hides selector while preserving options on the entry
+    const pausedOptions = ["ok-salve", "oos-flag"];
+    const offEntry = {
+      shop: {
+        freeGift: {
+          threshold: 0,
+          name: "Free Handcrafted Pocket Salve",
+          options: pausedOptions
+        }
+      }
+    };
+    const offVdom = new StoreConfigPreview({ entry: { data: offEntry } }).render();
+    assert.strictEqual(
+      findNodesByClass(offVdom, "cms-free-gift-card").length,
+      0,
+      "Threshold 0 hides Free Gift Selector card"
+    );
+    const offPill = findNodesByClass(offVdom, "cms-stat-pill").find((p) =>
+      extractText(p).includes("Free Gift")
+    );
+    assert.strictEqual(extractText(offPill), "Free Gift: Off");
+    assert.deepStrictEqual(
+      offEntry.shop.freeGift.options,
+      ["ok-salve", "oos-flag"],
+      "Options array remains intact when threshold is 0"
+    );
+
+    // Adversarial prototype-pollution options & allergens do not leak functions
+    const fuzzVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            freeGift: {
+              threshold: 60,
+              name: "Free Gift",
+              options: ["__proto__", "toString", "constructor", null, 42, "ok-salve"]
+            }
+          }
+        }
+      }
+    }).render();
+    const fuzzText = extractText(fuzzVdom);
+    assert(!fuzzText.includes("[Function"), "Prototype keys must never leak function bodies");
+    assert(fuzzText.includes("Good Salve"), "Valid product still renders alongside hostile keys");
+
+    resetCatalogData();
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
