@@ -96,25 +96,82 @@ function readShipping(session) {
 }
 
 /**
- * How the order reaches its buyer, by the same three tests the confirmation
+ * Parses comma-separated workshop IDs recorded on Stripe metadata
+ * (`metadata.workshop_ids`), returning unique trimmed IDs.
+ *
+ * @param {object} metadata
+ * @returns {string[]}
+ */
+export function parseWorkshopIds(metadata) {
+  const raw = metadata && typeof metadata === "object" ? String(metadata.workshop_ids || "") : "";
+  if (!raw.trim()) return [];
+  const seen = new Set();
+  const out = [];
+  for (const part of raw.split(",")) {
+    const clean = part.trim().slice(0, 120);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function sessionHasTicketLine(session) {
+  const data = (session && session.line_items && session.line_items.data) || [];
+  return data.some((item) => {
+    const product = item && item.price && item.price.product;
+    const meta = product && typeof product === "object" ? product.metadata || {} : {};
+    return (
+      meta.yl_kind === "ticket" ||
+      String(meta.yl_product_id || "").startsWith("ticket-")
+    );
+  });
+}
+
+function paymentIntentHasTicketLine(metadata) {
+  const m = metadata || {};
+  const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
+    .filter((v) => typeof v === "string" && v.length > 0)
+    .join("");
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return false;
+    return parsed.some(
+      (entry) =>
+        entry &&
+        typeof entry === "object" &&
+        (entry.k === "ticket" || String(entry.id || "").startsWith("ticket-"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How the order reaches its buyer, by the same four tests the confirmation
  * email applies (routes/stripe-webhook.js): a pick-up market recorded on the
- * session; otherwise nothing collected for shipping and nothing charged for
- * it (a digital order); otherwise a parcel. Keep them in step, or the status
- * page, the confirmation page and the email will promise different things
- * about one order.
+ * session; otherwise a parcel if shipping was collected or charged; otherwise
+ * an in-person workshop when workshop tickets are present; otherwise an
+ * emailed digital order. Keep them in step, or the status page, the
+ * confirmation page and the email will promise different things about one
+ * order.
  *
  * Needs nothing expanded, so routes/order-summary.js calls it on a bare
  * session too.
  *
  * @param {object} session A Stripe Checkout Session.
- * @returns {"pickup"|"digital"|"ship"}
+ * @returns {"pickup"|"workshop"|"digital"|"ship"}
  */
 export function deliveryKindOf(session) {
   const s = session || {};
   const metadata = s.metadata || {};
   if (String(metadata.pickup_market || "").trim()) return "pickup";
   const shippingCents = Number((s.total_details || {}).amount_shipping || 0);
-  return !readShipping(s) && !(shippingCents > 0) ? "digital" : "ship";
+  if (readShipping(s) || shippingCents > 0) return "ship";
+  if (parseWorkshopIds(metadata).length > 0 || sessionHasTicketLine(s)) return "workshop";
+  return "digital";
 }
 
 /**
@@ -199,12 +256,17 @@ function readPaymentIntentItems(metadata) {
   }
 }
 
-function deliveryKindOfPaymentIntent(pi, shipTo) {
+export function deliveryKindOfPaymentIntent(pi, shipTo) {
   const meta = (pi && pi.metadata && typeof pi.metadata === "object" && pi.metadata) || {};
   if (String(meta.pickup_market || "").trim()) return "pickup";
-  if (meta.yl_has_physical === "false") return "digital";
+  const hasWorkshop = parseWorkshopIds(meta).length > 0 || paymentIntentHasTicketLine(meta);
+  if (meta.yl_has_physical === "false") return hasWorkshop ? "workshop" : "digital";
+  const resolvedShipTo =
+    shipTo !== undefined && shipTo !== null ? shipTo : readPaymentIntentShipping(pi);
   const shippingCents = Number.parseInt(meta.yl_shipping_cents, 10) || 0;
-  if (!shipTo && !(shippingCents > 0) && meta.yl_has_physical !== "true") return "digital";
+  if (!resolvedShipTo && !(shippingCents > 0) && meta.yl_has_physical !== "true") {
+    return hasWorkshop ? "workshop" : "digital";
+  }
   return "ship";
 }
 
@@ -308,6 +370,7 @@ export async function lookupOrder(env, args) {
       delivery,
       pickupMarket:
         delivery === "pickup" ? trimText(String(meta.pickup_market || "").trim(), 160) : null,
+      workshopIds: parseWorkshopIds(meta),
       refund: readRefundFromCharge(latestCharge),
       disputed: readDisputedFromCharge(latestCharge)
     };
@@ -354,6 +417,7 @@ export async function lookupOrder(env, args) {
       deliveryKindOf(session) === "pickup"
         ? trimText(String((session.metadata || {}).pickup_market).trim(), 160)
         : null,
+    workshopIds: parseWorkshopIds(session.metadata),
     refund: readRefund(session),
     disputed: readDisputed(session)
   };

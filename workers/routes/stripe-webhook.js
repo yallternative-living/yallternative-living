@@ -92,7 +92,8 @@ import {
   recordOrderRow,
   shortOrderRef
 } from "../state/orders.js";
-import { deliveryKindOf } from "../state/stripe-orders.js";
+import { deliveryKindOf, parseWorkshopIds } from "../state/stripe-orders.js";
+import { workshopIdOf } from "../state/tickets.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -915,6 +916,113 @@ function pickupGoogleCalendarUrl(evt) {
   );
 }
 
+function workshopIdsFromOrder(session, items) {
+  const ids = new Set(parseWorkshopIds(session && session.metadata));
+  const list = Array.isArray(items) ? items : [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const product = item.price && typeof item.price === "object" ? item.price.product : null;
+    const meta = product && typeof product === "object" ? product.metadata || {} : {};
+    const rawId = String(item.productId || meta.yl_product_id || "").trim();
+    if (rawId.startsWith("ticket-")) {
+      const wid = rawId.slice("ticket-".length).trim();
+      if (wid) ids.add(wid);
+    }
+  }
+  return Array.from(ids);
+}
+
+function matchWorkshopEvents(events, workshopIds) {
+  if (!events || !Array.isArray(workshopIds) || !workshopIds.length) return [];
+  const pool = (Array.isArray(events.workshops) ? events.workshops : []).concat(
+    Array.isArray(events.past) ? events.past : []
+  );
+  const matched = [];
+  const seen = new Set();
+  for (const rawId of workshopIds) {
+    const wanted = String(rawId || "").trim();
+    if (!wanted || seen.has(wanted)) continue;
+    const ev = pool.find((entry) => entry && workshopIdOf(entry) === wanted);
+    if (ev) {
+      seen.add(wanted);
+      matched.push(ev);
+    }
+  }
+  return matched;
+}
+
+function workshopGoogleCalendarUrl(evt) {
+  if (!evt) return "";
+  const startRaw = String(evt.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
+  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
+    ? String(evt.endDate).trim()
+    : startRaw;
+  const startStamp = startRaw.replace(/-/g, "");
+  const endStamp = nextDayStamp(endRaw);
+  if (!endStamp) return "";
+  const name = oneLine(evt.name) || "Y'allternative Living Workshop";
+  const title = name.includes("Y'allternative") ? name : `${name} — Y'allternative Living`;
+  const dateLabel = oneLine(evt.dateLabel);
+  const note = oneLine(evt.note) || "Your reserved workshop seat with Y'allternative Living.";
+  const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
+  const location = pickupEventLocation(evt) || "Landrum, SC";
+  return (
+    "https://calendar.google.com/calendar/render?action=TEMPLATE" +
+    `&text=${encodeURIComponent(title)}` +
+    `&dates=${encodeURIComponent(`${startStamp}/${endStamp}`)}` +
+    `&details=${encodeURIComponent(details)}` +
+    `&location=${encodeURIComponent(location)}`
+  );
+}
+
+function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
+  const validEvents = Array.isArray(workshopEvents)
+    ? workshopEvents.filter((ev) => ev && typeof ev === "object")
+    : [];
+  if (!validEvents.length) {
+    return {
+      text: `Workshop seat reserved! Check our events page for venue details and directions: ${eventsUrl}`,
+      html: emailP(
+        `<strong>Workshop seat reserved:</strong> your spot is confirmed. Full venue details and directions are on our ${emailLink(eventsUrl, "events page")}.`
+      )
+    };
+  }
+  const textBlocks = [];
+  const htmlBlocks = [];
+  for (const ev of validEvents) {
+    const evName = oneLine(ev.name) || "Y'allternative Living Workshop";
+    const evDateLabel = oneLine(ev.dateLabel);
+    const evLocation = pickupEventLocation(ev);
+    const mapsUrl = pickupGoogleMapsUrl(ev);
+    const calUrl = workshopGoogleCalendarUrl(ev);
+
+    const tLines = [`Workshop seat reserved: ${evName}`];
+    if (evDateLabel) tLines.push(`When: ${evDateLabel}`);
+    if (evLocation) tLines.push(`Where: ${evLocation}`);
+    if (mapsUrl) tLines.push(`Directions: ${mapsUrl}`);
+    if (calUrl) tLines.push(`Add to Google Calendar: ${calUrl}`);
+    tLines.push(`We'll have your supplies ready—see you there! Workshop details: ${eventsUrl}`);
+    textBlocks.push(tLines.join("\n"));
+
+    const hLines = [`<strong>Workshop seat reserved:</strong> ${escapeHtml(evName)}`];
+    if (evDateLabel) hLines.push(`<strong>When:</strong> ${escapeHtml(evDateLabel)}`);
+    if (evLocation) hLines.push(`<strong>Where:</strong> ${escapeHtml(evLocation)}`);
+    const links = [];
+    if (mapsUrl) links.push(emailLink(mapsUrl, "Get directions"));
+    if (calUrl) links.push(emailLink(calUrl, "Add to Google Calendar"));
+    if (links.length) hLines.push(links.join(" &middot; "));
+    hLines.push(
+      `We&#39;ll have your supplies ready—see you at the workshop! Full details on our ${emailLink(eventsUrl, "events page")}.`
+    );
+    htmlBlocks.push(emailP(hLines.join("<br>")));
+  }
+  return {
+    text: textBlocks.join("\n\n"),
+    html: htmlBlocks.join("")
+  };
+}
+
 /**
  * First-party branded confirmation email for the buyer. Uses `renderEmailShell`
  * (the shared dual light/dark stationery shell) and escapes every user-supplied
@@ -923,7 +1031,7 @@ function pickupGoogleCalendarUrl(evt) {
  *
  * @param {object} session
  * @param {Array|null} items
- * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number, intro?: string, pickupEvent?: object|null}} [opts]
+ * @param {{truncated?: boolean, siteOrigin?: string, loyaltyPoints?: number, intro?: string, pickupEvent?: object|null, workshopEvents?: Array<object>}} [opts]
  * @returns {{subject: string, text: string, html: string}}
  */
 export function buyerOrderConfirmationEmail(session, items, opts = {}) {
@@ -953,7 +1061,13 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const discountCode = oneLine(metadata.discount_code);
   const pickupMarket = oneLine(metadata.pickup_market);
   const shipTo = pickupMarket ? [] : shipToLinesOf(session || {});
-  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0);
+  const workshopEvents = Array.isArray(opts.workshopEvents)
+    ? opts.workshopEvents.filter((ev) => ev && typeof ev === "object")
+    : [];
+  const hasWorkshop =
+    workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
+  const isWorkshopOnly = !pickupMarket && !shipTo.length && !(shippingCents > 0) && hasWorkshop;
+  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0) && !hasWorkshop;
   const notes = giftNoteRowsOf(session || {});
   const isGift = metadata.is_gift_order === "true" || notes.length > 0;
   const buyerName = oneLine(session && session.customer_details && session.customer_details.name);
@@ -985,7 +1099,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   if (giftCardCents > 0) {
     moneyRows.push(["Gift card", `-${dollars(giftCardCents)}`]);
   }
-  if (!pickupMarket && !isDigital) {
+  if (!pickupMarket && !isDigital && !isWorkshopOnly) {
     moneyRows.push(["Shipping", shippingCents > 0 ? dollars(shippingCents) : "Free"]);
   }
   if (taxCents > 0) {
@@ -1039,6 +1153,10 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
         `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
     );
+  } else if (isWorkshopOnly) {
+    const workshopBlock = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
+    fulfillmentText = workshopBlock.text;
+    fulfillmentHtml = workshopBlock.html;
   } else if (isDigital) {
     fulfillmentText =
       "Digital delivery: nothing physical to ship. Your digital items are delivered straight to email.";
@@ -1051,6 +1169,11 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     fulfillmentHtml = emailP(
       "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
     );
+  }
+  if (!isWorkshopOnly && hasWorkshop) {
+    const workshopBlock = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
+    fulfillmentText = `${fulfillmentText}\n\n${workshopBlock.text}`;
+    fulfillmentHtml = `${fulfillmentHtml}${workshopBlock.html}`;
   }
 
   // Plain-text body
@@ -1190,13 +1313,21 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
       (site.automations && typeof site.automations === "object" && site.automations) || {};
     const { items, truncated } = await lineItemsFor(session, env);
     let pickupEvent = opts && opts.pickupEvent ? opts.pickupEvent : null;
+    let workshopEvents = Array.isArray(opts && opts.workshopEvents) ? opts.workshopEvents : null;
     const rawPickupMarket = oneLine(session && session.metadata && session.metadata.pickup_market);
-    if (rawPickupMarket && !pickupEvent) {
+    const workshopIds = workshopIdsFromOrder(session, items);
+    const needEvents = (rawPickupMarket && !pickupEvent) || (workshopIds.length > 0 && !workshopEvents);
+    if (needEvents) {
       try {
         const events = await loadEvents(env, ctx);
-        pickupEvent = matchPickupEvent(events, rawPickupMarket);
+        if (rawPickupMarket && !pickupEvent) {
+          pickupEvent = matchPickupEvent(events, rawPickupMarket);
+        }
+        if (workshopIds.length > 0 && !workshopEvents) {
+          workshopEvents = matchWorkshopEvents(events, workshopIds);
+        }
       } catch (err) {
-        console.warn("Non-fatal: failed to load events for pickup email:", err && err.message);
+        console.warn("Non-fatal: failed to load events for confirmation email:", err && err.message);
       }
     }
     const loyalty = normalizeLoyaltyConfig(site);
@@ -1205,6 +1336,7 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
       loyalty,
       loyaltyPoints: loyalty.enabled ? opts && opts.loyaltyPoints : 0,
       pickupEvent,
+      workshopEvents: workshopEvents || [],
       intro: automations.orderConfirmationIntro,
       truncated,
       siteOrigin: (env && env.SITE_ORIGIN) || "https://yallternativeliving.com"
@@ -1919,12 +2051,16 @@ async function persistOrder(session, env) {
   // and shows the customer an accurate status on /orders.html.
   const isGiftCardOnly =
     normalized.length > 0 && normalized.every((line) => line.kind === "gift-card");
+  const hasTicketLines = normalized.some(
+    (line) => line.kind === "ticket" || String(line.productId || "").startsWith("ticket-")
+  );
   const now = Date.now();
   const hasFutureScheduledGiftCard = giftCardUnitsFrom(session.metadata).some(
     (unit) => Number.isFinite(unit.deliverAtMs) && unit.deliverAtMs > now
   );
   const created = Number(session.created);
-  const delivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
+  const rawDelivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
+  const delivery = rawDelivery === "digital" && hasTicketLines ? "workshop" : rawDelivery;
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,

@@ -263,10 +263,14 @@
       .toLowerCase();
     if (s === "shipped" || s === "fulfilled") {
       if (d === "pickup") return tr("orders.pickedUp", null, "Picked up");
+      if (d === "workshop") return tr("orders.attended", null, "Attended");
       if (d === "digital") return tr("orders.sent", null, "Sent");
       return tr("orders.shipped", null, "Shipped");
     }
-    if (s === "delivered") return tr("orders.delivered", null, "Delivered");
+    if (s === "delivered") {
+      if (d === "workshop") return tr("orders.attended", null, "Attended");
+      return tr("orders.delivered", null, "Delivered");
+    }
     if (s === "refunded") return tr("orders.refunded", null, "Refunded");
     if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
     /* A disputed order fell through to "Paid, being packed". */
@@ -275,6 +279,7 @@
        the money went back, and "Paid, being packed" was untrue twice over. */
     if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
     if (d === "pickup") return tr("orders.pickupProcessing", null, "Paid, market pick-up");
+    if (d === "workshop") return tr("orders.workshopReserved", null, "Seat reserved");
     if (d === "digital") return tr("orders.digitalProcessing", null, "Paid, delivered by email");
     return tr("orders.processing", null, "Paid, being packed");
   }
@@ -542,6 +547,138 @@
     }
   }
 
+  function matchOrderWorkshops(order) {
+    var data = typeof window !== "undefined" ? window.YL_EVENTS : null;
+    if (!data) return [];
+    var pool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
+      Array.isArray(data.upcoming) ? data.upcoming : [],
+      Array.isArray(data.past) ? data.past : []
+    );
+    if (!pool.length) return [];
+    var o = order || {};
+    var ids = [];
+    if (Array.isArray(o.workshopIds)) {
+      for (var i = 0; i < o.workshopIds.length; i++) {
+        var id = String(o.workshopIds[i] || "").trim();
+        if (id && ids.indexOf(id) === -1) ids.push(id);
+      }
+    }
+    var items = Array.isArray(o.items) ? o.items : [];
+    for (var j = 0; j < items.length; j++) {
+      var pid = items[j] && typeof items[j].productId === "string" ? items[j].productId.trim() : "";
+      if (pid.indexOf("ticket-") === 0) {
+        var wid = pid.slice(7).trim();
+        if (wid && ids.indexOf(wid) === -1) ids.push(wid);
+      }
+    }
+    var matched = [];
+    var seen = Object.create(null);
+    var add = function (ev) {
+      var key = ev.id || ev.name;
+      if (key && !seen[key]) {
+        seen[key] = true;
+        matched.push(ev);
+      }
+    };
+    for (var k = 0; k < ids.length; k++) {
+      for (var p = 0; p < pool.length; p++) {
+        if (pool[p] && pool[p].id === ids[k]) {
+          add(pool[p]);
+          break;
+        }
+      }
+    }
+    if (!matched.length && items.length) {
+      for (var m = 0; m < items.length; m++) {
+        var name = String((items[m] && items[m].name) || "").toLowerCase();
+        if (!name) continue;
+        for (var q = 0; q < pool.length; q++) {
+          var wn = String((pool[q] && pool[q].name) || "").toLowerCase();
+          if (wn && name.indexOf(wn) !== -1) add(pool[q]);
+        }
+      }
+    }
+    return matched;
+  }
+
+  function renderWorkshopCard(container, order, safeUrlFn) {
+    if (!container || !order) return null;
+    var workshops = matchOrderWorkshops(order);
+    var isWorkshop =
+      String(order.delivery || "")
+        .trim()
+        .toLowerCase() === "workshop";
+    if (!workshops.length && !isWorkshop) return null;
+    var doc = container.ownerDocument || document;
+    var safeUrl = typeof safeUrlFn === "function" ? safeUrlFn : safeLinkUrl;
+    var wCard = doc.createElement("div");
+    wCard.className = "yl-workshop-card";
+    if (workshops.length) {
+      for (var wi = 0; wi < workshops.length; wi++) {
+        var ev = workshops[wi];
+        var wItem = doc.createElement("div");
+        wItem.className = "yl-workshop-item";
+        var wName = doc.createElement("strong");
+        wName.className = "yl-workshop-name";
+        wName.textContent = ev.name || "Workshop";
+        wItem.appendChild(wName);
+        if (ev.dateLabel) {
+          var wDate = doc.createElement("p");
+          wDate.className = "yl-workshop-meta";
+          wDate.textContent = String(ev.dateLabel);
+          wItem.appendChild(wDate);
+        }
+        var locParts = [ev.venue, ev.address, ev.location].filter(Boolean).join(", ");
+        var loc = ev.zip && locParts.indexOf(ev.zip) === -1 ? locParts + " " + ev.zip : locParts;
+        if (loc) {
+          var wLoc = doc.createElement("p");
+          wLoc.className = "yl-workshop-meta";
+          wLoc.textContent = loc;
+          wItem.appendChild(wLoc);
+          var gUrl = safeUrl(
+            "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(loc)
+          );
+          var aUrl = safeUrl("https://maps.apple.com/?daddr=" + encodeURIComponent(loc));
+          if (gUrl || aUrl) {
+            var links = doc.createElement("p");
+            links.className = "yl-workshop-links";
+            if (gUrl) {
+              var gl = doc.createElement("a");
+              gl.setAttribute("href", gUrl);
+              gl.setAttribute("target", "_blank");
+              gl.setAttribute("rel", "noopener noreferrer");
+              gl.textContent = "Google Maps";
+              links.appendChild(gl);
+            }
+            if (gUrl && aUrl) links.appendChild(doc.createTextNode(" \u00b7 "));
+            if (aUrl) {
+              var al = doc.createElement("a");
+              al.setAttribute("href", aUrl);
+              al.setAttribute("target", "_blank");
+              al.setAttribute("rel", "noopener noreferrer");
+              al.textContent = "Apple Maps";
+              links.appendChild(al);
+            }
+            wItem.appendChild(links);
+          }
+        }
+        wCard.appendChild(wItem);
+      }
+    } else {
+      var fb = doc.createElement("p");
+      fb.className = "yl-workshop-meta";
+      fb.appendChild(doc.createTextNode("View workshop venue & schedule on our "));
+      var evLink = doc.createElement("a");
+      evLink.setAttribute("href", "events.html");
+      evLink.textContent = "Events page";
+      fb.appendChild(evLink);
+      fb.appendChild(doc.createTextNode("."));
+      wCard.appendChild(fb);
+    }
+    container.appendChild(wCard);
+    return wCard;
+  }
+
   /**
    * Renders an order summary card into an article DOM element.
    *
@@ -584,6 +721,7 @@
       );
       renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
+    renderWorkshopCard(card, order, safeLinkUrl);
 
     var badgesWrap = el("div", "orders-claim-badges");
     badgesWrap.hidden = true;
@@ -2925,7 +3063,8 @@
     form.hidden = false;
     successBox.hidden = true;
     var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
-    var noAddressChange = order.delivery === "pickup" || order.delivery === "digital";
+    var noAddressChange =
+      order.delivery === "pickup" || order.delivery === "digital" || order.delivery === "workshop";
     if (editAddrOpt) {
       editAddrOpt.hidden = noAddressChange;
       editAddrOpt.disabled = noAddressChange;
@@ -3522,6 +3661,7 @@
     renderOrders: renderOrders,
     shortOrderRef: shortOrderRef,
     statusWords: statusWords,
+    renderWorkshopCard: renderWorkshopCard,
     money: money,
     safeLinkUrl: safeLinkUrl,
     validateClaimPhotos: validateClaimPhotos,

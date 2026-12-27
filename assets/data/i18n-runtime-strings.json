@@ -4176,6 +4176,46 @@
       "note": "nextStepsLede(): $0, market pick-up with venue card shown"
     },
     {
+      "key": "thankYou.ledeWorkshop",
+      "text": "Your workshop seat is reserved. Your receipt is on its way by email from Stripe, and we've emailed your venue address, directions, and calendar links too.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        ", and we've emailed your venue address, directions, and calendar links too."
+      ],
+      "note": "nextStepsLede(): paid, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopCovered",
+      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living with your venue address, directions, and calendar links.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. ",
+        " with your venue address, directions, and calendar links."
+      ],
+      "note": "nextStepsLede(): $0, workshop"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetails",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below, and we've emailed a copy to your inbox.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "invite links are below, and we've emailed a copy to your inbox."
+      ],
+      "note": "nextStepsLede(): paid, workshop with venue card shown"
+    },
+    {
+      "key": "thankYou.ledeWorkshopWithDetailsCovered",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living.",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Your workshop seat is reserved. Your venue address, directions, and calendar ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation comes by "
+      ],
+      "note": "nextStepsLede(): $0, workshop with venue card shown"
+    },
+    {
       "key": "thankYou.ledeShip",
       "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and we'll send tracking the moment it ships.",
       "source": "assets/js/thank-you.js",
