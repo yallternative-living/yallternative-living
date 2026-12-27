@@ -1567,6 +1567,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const optimizeImagesPath = "scripts/optimize-images.js";
   const cmsPublishPath = ".github/workflows/cms-publish.yml";
   const cmsLabelsPath = "admin/cms-labels.js";
+  const cmsAuthWranglerPath = "cms-auth/wrangler.toml";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1581,6 +1582,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const optimizeImagesSrc = readRel(root, optimizeImagesPath, { fail });
   const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
   const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
+  const cmsAuthWranglerSrc = readRel(root, cmsAuthWranglerPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1594,7 +1596,8 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     shopHtml === null ||
     optimizeImagesSrc === null ||
     cmsPublishSrc === null ||
-    cmsLabelsSrc === null
+    cmsLabelsSrc === null ||
+    cmsAuthWranglerSrc === null
   ) {
     return;
   }
@@ -1706,8 +1709,51 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
+  // Non-vacuous extraction of ALLOWED_DOMAINS from cms-auth/wrangler.toml
+  const allowedDomainsMatch = /^\s*ALLOWED_DOMAINS\s*=\s*["']([^"']+)["']/m.exec(
+    cmsAuthWranglerSrc
+  );
+  const allowedDomains = allowedDomainsMatch
+    ? allowedDomainsMatch[1]
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean)
+    : [];
+  if (allowedDomains.length === 0) {
+    fail(
+      `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+      `could not extract non-empty ALLOWED_DOMAINS in ${cmsAuthWranglerPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous extraction of renderTawkChatHtml() empty-ID no-op contract from scripts/build-site-data.js
+  const renderTawkMatch = /\bfunction\s+renderTawkChatHtml\s*\([^)]*\)\s*\{/.exec(buildSrc);
+  const renderTawkBody = renderTawkMatch
+    ? extractBalancedBlock(
+        buildSrc,
+        renderTawkMatch.index + renderTawkMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    !renderTawkBody ||
+    !/\benableLiveChat\b/.test(renderTawkBody) ||
+    !/propertyId\s*=\s*chatOn\s*\?[^;]*:\s*""/.test(renderTawkBody) ||
+    !/widgetId\s*=\s*chatOn\s*\?[^;]*:\s*""/.test(renderTawkBody) ||
+    !/if\s*\(\s*!propertyId\s*\|\|\s*!widgetId\s*\)\s*return\s*;/.test(renderTawkBody)
+  ) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not verify renderTawkChatHtml() empty-ID no-op loader contract in ${buildPath}`
+    );
+    return;
+  }
+
   const section15 = extractMarkdownSection(doc, /^## 15\./m, /^## \d+\./m);
   const section18 = extractMarkdownSection(doc, /^## 18\./m, /^## \d+\./m);
+  const section19 = extractMarkdownSection(doc, /^## 19\./m, /^## \d+\./m);
   const section20 = extractMarkdownSection(doc, /^## 20\./m, /^## \d+\./m);
   if (!section15) {
     fail(
@@ -1720,6 +1766,13 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     fail(
       `Development guide parity (${shopHtmlPath} -> ${docPath})`,
       `could not locate Section 18 in ${docPath}`
+    );
+    return;
+  }
+  if (!section19) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `could not locate Section 19 in ${docPath}`
     );
     return;
   }
@@ -1930,10 +1983,63 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 11) Section 19 Tawk.to empty-ID no-op loader contract (scripts/build-site-data.js)
+  const section19Norm = section19.replace(/\s+/g, " ");
+  const staleTawkOmittedMatch =
+    /tawk\.to\s+script\s+is\s+(?:not\s+emitted|omitted)|does\s+not\s+emit\s+(?:the\s+)?tawk\.to\s+script/i.exec(
+      section19Norm
+    );
+  if (staleTawkOmittedMatch) {
+    fail(
+      `Development guide parity (${buildPath} -> ${docPath})`,
+      `stale claim "${staleTawkOmittedMatch[0]}" in ${docPath} Section 19 contradicts renderTawkChatHtml() empty-ID no-op loader in ${buildPath}`
+    );
+    foundFailure = true;
+  }
+  for (const [tokenLabel, tokenRe] of [
+    ["renderTawkChatHtml", /\brenderTawkChatHtml\b/],
+    ["propertyId", /\bpropertyId\b/],
+    ["widgetId", /\bwidgetId\b/],
+    ["no-op", /\bno-op\b/i],
+    ["CSP hash", /\bCSP\b[^.\n]{0,60}\bhash\b/i]
+  ]) {
+    if (!tokenRe.test(section19Norm)) {
+      fail(
+        `Development guide parity (${buildPath} -> ${docPath})`,
+        `missing "${tokenLabel}" explanation in ${docPath} Section 19 required by renderTawkChatHtml() in ${buildPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 12) Section 20 ALLOWED_DOMAINS parity with cms-auth/wrangler.toml
+  if (!allowedDomains.includes("localhost")) {
+    const staleLocalhostDomainMatch =
+      /ALLOWED_DOMAINS[^.\n]{0,80}\([^)]*\blocalhost\b[^)]*\)|ALLOWED_DOMAINS\s*=\s*["']?[^"'\n]*\blocalhost\b|yallternativeliving\.com\s*,\s*localhost/i.exec(
+        section20Norm
+      );
+    if (staleLocalhostDomainMatch) {
+      fail(
+        `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+        `stale ALLOWED_DOMAINS localhost entry "${staleLocalhostDomainMatch[0]}" in ${docPath} Section 20 contradicts ALLOWED_DOMAINS (${allowedDomains.join(",")}) in ${cmsAuthWranglerPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const host of allowedDomains) {
+    if (!section20Norm.includes(host)) {
+      fail(
+        `Development guide parity (${cmsAuthWranglerPath} -> ${docPath})`,
+        `missing live ALLOWED_DOMAINS host "${host}" in ${docPath} Section 20 required by ${cmsAuthWranglerPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, gift card, and image optimizer contracts`
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
   );
 }
 
@@ -3123,7 +3229,251 @@ function checkRetiredNetlifyAndLoyaltyDocParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all twenty-three zero-dependency code-to-documentation parity checks.
+ * 24. Editing guide parity: verifies that `docs/EDITING-GUIDE.md` matches the
+ *     live `#cms-claims-banner` placement inside `.cms-overlay-dock`
+ *     (`admin/index.html`, `admin/admin.css`) and the editable Quiz `Weight`
+ *     (`scoreWeight`) field and preview chip (`admin/config.yml`,
+ *     `admin/preview-templates.js`) with only `value`, `id`, and `name` hidden.
+ *
+ *     Reads ONLY code/HTML/CSS/YAML source contracts and `docs/EDITING-GUIDE.md`
+ *     (never live CMS JSON files).
+ */
+function checkEditingGuideParity(root, { ok, fail }) {
+  const docPath = "docs/EDITING-GUIDE.md";
+  const adminIndexPath = "admin/index.html";
+  const adminCssPath = "admin/admin.css";
+  const adminConfigPath = "admin/config.yml";
+  const previewTemplatesPath = "admin/preview-templates.js";
+
+  const doc = readRel(root, docPath, { fail });
+  const adminIndexSrc = readRel(root, adminIndexPath, { fail });
+  const adminCssSrc = readRel(root, adminCssPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const previewTemplatesSrc = readRel(root, previewTemplatesPath, { fail });
+  if (
+    doc === null ||
+    adminIndexSrc === null ||
+    adminCssSrc === null ||
+    adminConfigSrc === null ||
+    previewTemplatesSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract 1: #cms-claims-banner inside #cms-overlay-dock above #publish-now-control
+  const dockIdx = adminIndexSrc.indexOf('id="cms-overlay-dock"');
+  const claimsIdx = adminIndexSrc.indexOf('id="cms-claims-banner"');
+  const publishIdx = adminIndexSrc.indexOf('id="publish-now-control"');
+  const bannerStackIdx = adminIndexSrc.indexOf('class="cms-banner-stack"');
+  if (
+    dockIdx === -1 ||
+    bannerStackIdx === -1 ||
+    claimsIdx === -1 ||
+    publishIdx === -1 ||
+    !(dockIdx < bannerStackIdx && bannerStackIdx < claimsIdx && claimsIdx < publishIdx)
+  ) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not verify #cms-claims-banner inside .cms-banner-stack within #cms-overlay-dock above #publish-now-control in ${adminIndexPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 2: .cms-overlay-dock fixed to bottom-right in admin/admin.css
+  const dockCssMatch = /\.cms-overlay-dock\s*\{/.exec(adminCssSrc);
+  const dockCssBlock = dockCssMatch
+    ? extractBalancedBlock(adminCssSrc, dockCssMatch.index + dockCssMatch[0].length - 1, "{", "}")
+    : null;
+  if (
+    !dockCssBlock ||
+    !/\bposition\s*:\s*fixed\b/.test(dockCssBlock) ||
+    !/\bbottom\s*:/.test(dockCssBlock) ||
+    !/\bright\s*:/.test(dockCssBlock)
+  ) {
+    fail(
+      `Editing guide parity (${adminCssPath} -> ${docPath})`,
+      `could not verify bottom-right fixed positioning on .cms-overlay-dock in ${adminCssPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 3: editable scoreWeight field and hidden value/id/name keys in admin/config.yml
+  const scoreWeightMatch = /\bname:\s*scoreWeight\b/.exec(adminConfigSrc);
+  const scoreWeightOpenIdx = scoreWeightMatch
+    ? adminConfigSrc.lastIndexOf("{", scoreWeightMatch.index)
+    : -1;
+  const scoreWeightBlock =
+    scoreWeightOpenIdx !== -1
+      ? extractBalancedBlock(adminConfigSrc, scoreWeightOpenIdx, "{", "}")
+      : null;
+  const weightLabelMatch = scoreWeightBlock
+    ? /\blabel:\s*["']([^"']+)["']/.exec(scoreWeightBlock)
+    : null;
+  const weightWidgetMatch = scoreWeightBlock ? /\bwidget:\s*(\w+)/.exec(scoreWeightBlock) : null;
+  const weightDefaultMatch = scoreWeightBlock ? /\bdefault:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  const weightMinMatch = scoreWeightBlock ? /\bmin:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  const weightMaxMatch = scoreWeightBlock ? /\bmax:\s*(\d+)/.exec(scoreWeightBlock) : null;
+  if (
+    !scoreWeightBlock ||
+    !weightLabelMatch ||
+    !weightWidgetMatch ||
+    weightWidgetMatch[1] !== "number" ||
+    !weightDefaultMatch ||
+    !weightMinMatch ||
+    !weightMaxMatch
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not extract editable number field scoreWeight (label/default/min/max) in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  const weightLabel = weightLabelMatch[1];
+  const weightDefault = weightDefaultMatch[1];
+  const weightMin = weightMinMatch[1];
+  const weightMax = weightMaxMatch[1];
+
+  const hiddenSlice = adminConfigSrc.slice(
+    scoreWeightOpenIdx + scoreWeightBlock.length,
+    scoreWeightOpenIdx + scoreWeightBlock.length + 600
+  );
+  const hiddenQuizKeys = ["value", "id", "name"];
+  for (const key of hiddenQuizKeys) {
+    const keyRe = new RegExp(`\\bname:\\s*${key}\\b[\\s\\S]{0,60}?\\bwidget:\\s*hidden\\b`);
+    if (!keyRe.test(hiddenSlice)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `could not locate hidden quiz key "${key}" (widget: hidden) after scoreWeight in ${adminConfigPath}`
+      );
+      return;
+    }
+  }
+
+  // Non-vacuous source contract 4: Weight preview chip in admin/preview-templates.js
+  if (
+    !/\bopt\.scoreWeight\b/.test(previewTemplatesSrc) ||
+    !new RegExp(`["']${weightLabel}:\\s*["']`).test(previewTemplatesSrc) ||
+    !/className:\s*["']cms-stat-pill["'][^;\n]{0,80}key:\s*["']weight["']/.test(previewTemplatesSrc)
+  ) {
+    fail(
+      `Editing guide parity (${previewTemplatesPath} -> ${docPath})`,
+      `could not locate opt.scoreWeight "${weightLabel}:" preview chip rendering in ${previewTemplatesPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous section extraction in docs/EDITING-GUIDE.md
+  const claimsSection = extractMarkdownSection(doc, /^### A note on wording\b/m, /^### /m);
+  const quizSection = extractMarkdownSection(
+    doc,
+    /^#### G\. Interactive Apothecary Product Quiz\b/m,
+    /^## /m
+  );
+  if (!claimsSection) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `could not locate "### A note on wording" section in ${docPath}`
+    );
+    return;
+  }
+  if (!quizSection) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate "#### G. Interactive Apothecary Product Quiz" section in ${docPath}`
+    );
+    return;
+  }
+
+  const docNorm = doc.replace(/\s+/g, " ");
+  const claimsNorm = claimsSection.replace(/\s+/g, " ");
+  const quizNorm = quizSection.replace(/\s+/g, " ");
+
+  let foundFailure = false;
+
+  // 1) Claims banner must not be placed at the top of the screen and must document bottom-right dock
+  const staleTopBannerMatch =
+    /warning\s+banner(?:\s*\([^)]*\))?\s+appears\s+at\s+the\s+top\s+of\s+the\s+screen|claims\s+warning\s+banner[^.\n]{0,200}\btop\s+of\s+the\s+screen\b/i.exec(
+      docNorm
+    );
+  if (staleTopBannerMatch) {
+    fail(
+      `Editing guide parity (${adminIndexPath}, ${adminCssPath} -> ${docPath})`,
+      `stale placement "${staleTopBannerMatch[0]}" in ${docPath} contradicts bottom-right .cms-overlay-dock placement of #cms-claims-banner in ${adminIndexPath} and ${adminCssPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\bbottom-right\b/i.test(claimsNorm)) {
+    fail(
+      `Editing guide parity (${adminCssPath} -> ${docPath})`,
+      `missing "bottom-right" placement for #cms-claims-banner in ${docPath} required by .cms-overlay-dock in ${adminCssPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/#cms-claims-banner/.test(claimsNorm) && !/\boverlay\s+dock\b/i.test(claimsNorm)) {
+    fail(
+      `Editing guide parity (${adminIndexPath} -> ${docPath})`,
+      `missing "#cms-claims-banner" / "overlay dock" reference in ${docPath} required by ${adminIndexPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 2) Quiz scoring weights must not be described as hidden/automatic, and must document Weight (scoreWeight) + preview chip + hidden keys
+  const staleHiddenWeightsMatch =
+    /scoring\s+weights[^.\n]{0,80}(?:managed\s+automatically|behind\s+the\s+scenes|hidden)|(?:DOM\s+IDs|input\s+names)[^.\n]{0,60}scoring\s+weights[^.\n]{0,80}(?:automatically|behind\s+the\s+scenes)/i.exec(
+      docNorm
+    );
+  if (staleHiddenWeightsMatch) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale claim "${staleHiddenWeightsMatch[0]}" in ${docPath} contradicts editable scoreWeight ("${weightLabel}") field in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  if (!new RegExp(`\\b${weightLabel}\\b`).test(quizNorm) || !/\bscoreWeight\b/.test(quizNorm)) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing editable "${weightLabel}" (scoreWeight) field documentation in ${docPath} Quiz section required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  if (
+    !new RegExp(`\\b${weightMin}\\b[^.\\n]{0,20}\\b${weightMax}\\b`).test(quizNorm) ||
+    !new RegExp(`default\\s+\`?${weightDefault}\`?`, "i").test(quizNorm)
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing scoreWeight range (${weightMin} to ${weightMax}) or default (${weightDefault}) in ${docPath} Quiz section required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\bpreview\b[^.\n]{0,80}\bWeight\b|\bWeight\b[^.\n]{0,40}\bchip\b/i.test(quizNorm)) {
+    fail(
+      `Editing guide parity (${previewTemplatesPath} -> ${docPath})`,
+      `missing "${weightLabel}" preview chip coverage in ${docPath} Quiz section required by ${previewTemplatesPath}`
+    );
+    foundFailure = true;
+  }
+  for (const key of hiddenQuizKeys) {
+    if (!new RegExp(`\`${key}\``).test(quizNorm)) {
+      fail(
+        `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+        `missing hidden internal quiz key "\`${key}\`" in ${docPath} Quiz section required by ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Editing guide parity: ${docPath} matches #cms-claims-banner bottom-right dock placement and editable Quiz scoreWeight ("${weightLabel}", ${weightMin}-${weightMax}, default ${weightDefault}) contracts`
+  );
+}
+
+/**
+ * Runs all twenty-four zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -3152,6 +3502,7 @@ function runDocParityChecks(root, reporters) {
   checkPromoRedemptionsParity(root, reporters);
   checkStripeOrdersLookupParity(root, reporters);
   checkRetiredNetlifyAndLoyaltyDocParity(root, reporters);
+  checkEditingGuideParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -3183,6 +3534,7 @@ module.exports = {
   checkPromoRedemptionsParity,
   checkStripeOrdersLookupParity,
   checkRetiredNetlifyAndLoyaltyDocParity,
+  checkEditingGuideParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
