@@ -2750,23 +2750,37 @@
     return null;
   }
 
+  function formatPreviewEventStartTime(isoDate) {
+    var m = /T(\d{2}):(\d{2})/.exec(String(isoDate || ""));
+    if (!m) return "";
+    var hour = parseInt(m[1], 10);
+    var minute = m[2];
+    if (isNaN(hour)) return "";
+    var suffix = hour >= 12 ? "pm" : "am";
+    var display = hour % 12;
+    if (display === 0) display = 12;
+    return display + (minute === "00" ? "" : ":" + minute) + suffix;
+  }
+
+  function formatPreviewEventDateLabel(ev) {
+    var startDate = safeString(ev && ev.date);
+    var endDate = safeString(ev && ev.endDate);
+    var rawDateLabel = safeString(ev && ev.dateLabel);
+    if (rawDateLabel) {
+      if (/\d\s*(?:am|pm)/i.test(rawDateLabel)) return rawDateLabel;
+      var startTime = formatPreviewEventStartTime(startDate);
+      return startTime ? rawDateLabel + " · from " + startTime : rawDateLabel;
+    }
+    if (startDate) {
+      return endDate && endDate !== startDate ? startDate + " – " + endDate : startDate;
+    }
+    return "Date TBD";
+  }
+
   function renderEventCard(ev, idx, kind, getAsset) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
-    var startDate = safeString(ev.date);
-    var endDate = safeString(ev.endDate);
-    var rawDateLabel = safeString(ev.dateLabel);
-    var dateLabel;
-    if (rawDateLabel) {
-      dateLabel =
-        endDate && endDate !== startDate && rawDateLabel.indexOf(endDate) === -1
-          ? rawDateLabel + " – " + endDate
-          : rawDateLabel;
-    } else if (startDate) {
-      dateLabel = endDate && endDate !== startDate ? startDate + " – " + endDate : startDate;
-    } else {
-      dateLabel = "Date TBD";
-    }
+    var dateLabel = formatPreviewEventDateLabel(ev);
     var typeLabel = safeString(ev.type, kind === "workshop" ? "Workshop" : "Market");
     var venue = safeString(ev.venue);
     var location = safeString(ev.location);
@@ -2781,15 +2795,18 @@
           .slice(0, 12)
       : [];
 
-    var thumbEl =
-      typeof ev.image === "string" && ev.image.trim()
-        ? h("img", {
-            className: "cms-event-thumb",
-            src: resolveAssetUrl(getAsset, ev.image.trim()),
-            alt: safeString(ev.imageAlt, name),
-            loading: "lazy"
-          })
-        : null;
+    var rawImage = safeString(ev.image);
+    var safeSeoImageUrl = rawImage ? resolveAssetUrl(getAsset, rawImage) : "";
+    var hasValidSeoImage = Boolean(safeSeoImageUrl && safeSeoImageUrl !== PLACEHOLDER_IMAGE);
+    var imageAlt = safeString(ev.imageAlt);
+    var seoImageNoteEl = hasValidSeoImage
+      ? h(
+          "p",
+          { className: "cms-event-seo-note" },
+          "Google Search image attached · Not shown on live card" +
+            (imageAlt ? " · Alt: " + imageAlt : "")
+        )
+      : null;
 
     var ticket = kind === "workshop" ? classifyPreviewWorkshopTicket(ev) : null;
     var priceBadgeText = ticket
@@ -2856,18 +2873,17 @@
           ticketDiag.text
         );
       }
-    } else if (sanitizeLinkUrl(ev.ticketUrl)) {
+    } else if (kind === "upcoming" && sanitizeLinkUrl(ev.url)) {
       ticketCtaEl = h(
         "span",
         { className: "btn btn-primary btn-sm cms-preview-inert-btn" },
-        "Get Tickets"
+        "More Info / RSVP"
       );
     }
 
     return h(
       "article",
       { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
-      thumbEl,
       h(
         "div",
         { className: "cms-event-top" },
@@ -2897,7 +2913,8 @@
       goodToKnow ? h("p", { className: "cms-muted-note" }, goodToKnow) : null,
       ticketNoticeEl,
       ticketCtaEl,
-      ticketDiagnosticEl
+      ticketDiagnosticEl,
+      seoImageNoteEl
     );
   }
 
@@ -3000,7 +3017,18 @@
                   past.slice(0, 12).map(function (ev, idx) {
                     return renderEventCard(ev, idx, "past", getAsset);
                   })
-                )
+                ),
+                past.length > 12
+                  ? h(
+                      "p",
+                      { className: "cms-event-archive-note" },
+                      "+" +
+                        (past.length - 12) +
+                        " more past " +
+                        (past.length - 12 === 1 ? "event" : "events") +
+                        " in archive · Live Events page displays the 3 most recent in a carousel"
+                    )
+                  : null
               )
             : null
         )

@@ -1643,7 +1643,7 @@ runTest(
 );
 
 runTest(
-  "EventsPreview renders all workshop ticketing states, endDate ranges, and sanitized images",
+  "EventsPreview renders workshop ticketing states, storefront-aligned dates, RSVP links, SEO image notes, and archive truncation",
   () => {
     const inst = new EventsPreview({
       getAsset: (p) => ({ url: "/resolved/" + p }),
@@ -1654,8 +1654,28 @@ runTest(
               name: "Autumn Weekend Market",
               date: "2026-10-17",
               endDate: "2026-10-18",
+              url: "https://example.com/rsvp",
               image: "assets/img/market.jpg",
               imageAlt: "Outdoor market table"
+            },
+            {
+              name: "Uncommon Holiday Market",
+              date: "2026-12-05",
+              endDate: "2026-12-06",
+              dateLabel: "December 5–6, 2026 · Sat & Sun, 10am–4pm",
+              url: "https://example.com/holiday-market",
+              image: "assets/img/holiday-flyer.jpg"
+            },
+            {
+              name: "No Link Market",
+              date: "2026-10-24T10:00",
+              dateLabel: "October 24, 2026",
+              ticketUrl: "https://example.com/ignored-ticket-url"
+            },
+            {
+              name: "Unsafe Link Market",
+              date: "2026-10-31",
+              url: "javascript:alert(1)"
             }
           ],
           workshops: [
@@ -1704,7 +1724,14 @@ runTest(
               date: "2026-12-06",
               image: "javascript:alert(1)"
             }
-          ]
+          ],
+          past: Array.from({ length: 22 }, (_, i) => ({
+            name: "Archived Market #" + (i + 1),
+            date: "2025-12-" + String(22 - i).padStart(2, "0"),
+            dateLabel: "December " + (22 - i) + ", 2025 · 11am–4pm",
+            url: "https://example.com/past-rsvp",
+            ticketUrl: "https://example.com/past-ticket"
+          }))
         }
       }
     });
@@ -1713,18 +1740,73 @@ runTest(
     const cards = findNodesByClass(vdom, "cms-event-card");
     const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
 
-    // Upcoming multi-day market + resolved image
+    // Upcoming multi-day market without dateLabel falls back to ISO range, renders RSVP button, omits banner <img>, and shows SEO metadata note with alt
     const marketCard = cardByName("Autumn Weekend Market");
     assert(
       extractText(marketCard).includes("2026-10-17 – 2026-10-18"),
-      "Multi-day date range rendered"
+      "Blank dateLabel falls back to multi-day ISO date range"
     );
-    const marketImgs = findNodesByType(marketCard, "img");
-    assert.strictEqual(marketImgs.length, 1, "Market image thumbnail rendered");
-    assert.strictEqual(marketImgs[0].props.src, "/resolved/assets/img/market.jpg");
-    assert.strictEqual(marketImgs[0].props.alt, "Outdoor market table");
+    assert(
+      extractText(marketCard).includes("More Info / RSVP"),
+      "Upcoming event with valid ev.url renders More Info / RSVP button"
+    );
+    assert.strictEqual(
+      findNodesByType(marketCard, "img").length,
+      0,
+      "Event card must not render phantom banner <img> elements"
+    );
+    const marketSeoNotes = findNodesByClass(marketCard, "cms-event-seo-note");
+    assert.strictEqual(marketSeoNotes.length, 1, "Valid ev.image renders SEO metadata note");
+    assert(
+      extractText(marketSeoNotes[0]).includes(
+        "Google Search image attached · Not shown on live card · Alt: Outdoor market table"
+      ),
+      "SEO metadata note includes alt text when provided"
+    );
 
-    // Sold Out (spots === 0)
+    // Multi-day event with formatted dateLabel must NOT append raw ISO endDate
+    const holidayCard = cardByName("Uncommon Holiday Market");
+    const holidayText = extractText(holidayCard);
+    assert(
+      holidayText.includes("December 5–6, 2026 · Sat & Sun, 10am–4pm"),
+      "Formatted multi-day dateLabel preserved verbatim"
+    );
+    assert(
+      !holidayText.includes("2026-12-06"),
+      "Formatted dateLabel must not append raw ISO endDate suffix"
+    );
+    assert(
+      holidayText.includes("More Info / RSVP"),
+      "Upcoming holiday market renders More Info / RSVP button"
+    );
+    const holidaySeoNotes = findNodesByClass(holidayCard, "cms-event-seo-note");
+    assert.strictEqual(holidaySeoNotes.length, 1, "Valid ev.image without alt renders SEO note");
+    assert.strictEqual(
+      extractText(holidaySeoNotes[0]),
+      "Google Search image attached · Not shown on live card"
+    );
+
+    // Upcoming event without ev.url (even with ev.ticketUrl) renders no RSVP button; ISO start time appends when dateLabel lacks hours
+    const noLinkCard = cardByName("No Link Market");
+    assert(
+      extractText(noLinkCard).includes("October 24, 2026 · from 10am"),
+      "dateLabel without hours appends start time from ISO date matching eventDateLabelWithTime"
+    );
+    assert.strictEqual(
+      findNodesByClass(noLinkCard, "cms-preview-inert-btn").length,
+      0,
+      "Upcoming event without ev.url must not render RSVP or Get Tickets button"
+    );
+
+    // Unsafe ev.url must not render RSVP button
+    const unsafeLinkCard = cardByName("Unsafe Link Market");
+    assert.strictEqual(
+      findNodesByClass(unsafeLinkCard, "cms-preview-inert-btn").length,
+      0,
+      "Upcoming event with unsafe ev.url must not render RSVP button"
+    );
+
+    // Sold Out (spots === 0) + SEO image note without banner <img>
     const soldOutCard = cardByName("Sold Out Salve Class");
     assert(extractText(soldOutCard).includes("Sold Out"), "spots: 0 renders Sold Out button");
     assert(extractText(soldOutCard).includes("Sold out"), "spots: 0 renders Sold out notice");
@@ -1732,11 +1814,19 @@ runTest(
       !extractText(soldOutCard).includes("Buy Tickets"),
       "spots: 0 must not render Buy Tickets"
     );
-    const soldOutImgs = findNodesByType(soldOutCard, "img");
-    assert.strictEqual(soldOutImgs[0].props.src, "/resolved/assets/img/salve-class.jpg");
-    assert.strictEqual(soldOutImgs[0].props.alt, "Salve pouring jars");
+    assert.strictEqual(
+      findNodesByType(soldOutCard, "img").length,
+      0,
+      "Workshop card must not render phantom banner <img>"
+    );
+    const soldOutSeoNotes = findNodesByClass(soldOutCard, "cms-event-seo-note");
+    assert.strictEqual(soldOutSeoNotes.length, 1, "Workshop ev.image renders SEO metadata note");
+    assert(
+      extractText(soldOutSeoNotes[0]).includes("Alt: Salve pouring jars"),
+      "Workshop SEO metadata note includes imageAlt"
+    );
 
-    // Low stock (spots === 3) + endDate appended to dateLabel
+    // Low stock (spots === 3) + dateLabel preserved without ISO endDate suffix
     const lowStockCard = cardByName("Low Stock Soak Class");
     assert(
       extractText(lowStockCard).includes("Only 3 spots left"),
@@ -1747,8 +1837,9 @@ runTest(
       "spots: 3 renders Buy Tickets CTA"
     );
     assert(
-      extractText(lowStockCard).includes("2026-11-09"),
-      "endDate rendered alongside dateLabel"
+      extractText(lowStockCard).includes("Sun Nov 8") &&
+        !extractText(lowStockCard).includes("2026-11-09"),
+      "Workshop dateLabel must not append raw ISO endDate"
     );
 
     // Singular low stock (spots === 1)
@@ -1785,15 +1876,58 @@ runTest(
       "Blank spots must never render Sold Out or Buy Tickets"
     );
 
-    // Malicious image URL sanitized
+    // Malicious image URL sanitized: zero <img> tags and zero SEO image note
     const evilCard = cardByName("Evil Image Workshop");
-    const evilImgs = findNodesByType(evilCard, "img");
-    assert.strictEqual(evilImgs.length, 1);
+    assert.strictEqual(findNodesByType(evilCard, "img").length, 0);
+    assert.strictEqual(
+      findNodesByClass(evilCard, "cms-event-seo-note").length,
+      0,
+      "Malicious ev.image URL must not render SEO image metadata note"
+    );
+
+    // Past events archive: 22 entries -> 12 rendered past cards, zero action buttons, and +10 archive truncation notice
+    const pastCards = findNodesByClass(vdom, "is-past");
+    assert.strictEqual(pastCards.length, 12, "Past events grid slices to 12 cards");
+    pastCards.forEach((pc) => {
+      assert.strictEqual(
+        findNodesByClass(pc, "cms-preview-inert-btn").length,
+        0,
+        "Past event cards must not render action buttons"
+      );
+    });
+    const archiveNotes = findNodesByClass(vdom, "cms-event-archive-note");
+    assert.strictEqual(archiveNotes.length, 1, "Archive truncation notice rendered when past > 12");
     assert(
-      !String(evilImgs[0].props.src || "")
-        .toLowerCase()
-        .includes("javascript:"),
-      "Malicious workshop image URL must be sanitized"
+      extractText(archiveNotes[0]).includes("+10 more past events in archive"),
+      "Archive truncation notice displays exact omitted count (+10 more past events in archive)"
+    );
+
+    // Boundary check: 13 past events uses singular "event", 12 past events omits archive notice
+    const inst13 = new EventsPreview({
+      entry: {
+        data: {
+          past: Array.from({ length: 13 }, (_, i) => ({ name: "Past #" + (i + 1) }))
+        }
+      }
+    });
+    const note13 = findNodesByClass(inst13.render(), "cms-event-archive-note");
+    assert.strictEqual(note13.length, 1, "13 past events renders archive truncation notice");
+    assert(
+      extractText(note13[0]).includes("+1 more past event in archive"),
+      "13 past events uses singular 'event'"
+    );
+
+    const inst12 = new EventsPreview({
+      entry: {
+        data: {
+          past: Array.from({ length: 12 }, (_, i) => ({ name: "Past #" + (i + 1) }))
+        }
+      }
+    });
+    assert.strictEqual(
+      findNodesByClass(inst12.render(), "cms-event-archive-note").length,
+      0,
+      "12 or fewer past events omits archive truncation notice"
     );
   }
 );
