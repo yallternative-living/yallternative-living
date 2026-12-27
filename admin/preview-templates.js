@@ -313,6 +313,21 @@
         cleanSite[k] = rawSite[k];
       }
     });
+    if (
+      Object.prototype.hasOwnProperty.call(rawSite, "ritualDefaults") &&
+      rawSite.ritualDefaults &&
+      typeof rawSite.ritualDefaults === "object" &&
+      !Array.isArray(rawSite.ritualDefaults)
+    ) {
+      var cleanRitualDefaults = Object.create(null);
+      if (Object.prototype.hasOwnProperty.call(rawSite.ritualDefaults, "title")) {
+        var defaultRitualTitle = safeString(rawSite.ritualDefaults.title);
+        if (defaultRitualTitle) {
+          cleanRitualDefaults.title = defaultRitualTitle;
+        }
+      }
+      cleanSite.ritualDefaults = cleanRitualDefaults;
+    }
     catalogState.content = { site: cleanSite };
   }
 
@@ -812,77 +827,86 @@
   function renderPdpDetailsSection(data) {
     var sections = [];
 
-    // a. Scent Profile
-    if (data.scentProfile && typeof data.scentProfile === "object") {
-      var sp = data.scentProfile;
-      var top = safeString(sp.top);
-      var heart = safeString(sp.heart);
-      var base = safeString(sp.base);
-      var intensity = safeString(sp.intensity);
-      var scoreNum = Number(sp.intensityScore);
-      var hasScore = isFinite(scoreNum) && scoreNum > 0;
-      var clampedScore = hasScore ? Math.max(1, Math.min(5, Math.round(scoreNum))) : 0;
+    // a. Scent & Scent Profile
+    var scentSummary = safeString(data.scent);
+    var sp = data.scentProfile && typeof data.scentProfile === "object" ? data.scentProfile : null;
+    var top = sp ? safeString(sp.top) : "";
+    var heart = sp ? safeString(sp.heart) : "";
+    var base = sp ? safeString(sp.base) : "";
+    var intensity = sp ? safeString(sp.intensity) : "";
+    var scoreNum = sp ? Number(sp.intensityScore) : NaN;
+    var hasScore = isFinite(scoreNum) && scoreNum > 0;
+    var clampedScore = hasScore ? Math.max(1, Math.min(5, Math.round(scoreNum))) : 0;
 
-      if (top || heart || base || intensity || hasScore) {
-        var noteRows = [];
-        if (top) {
-          noteRows.push(
-            h("div", { className: "cms-pdp-note-row", key: "top" }, h("strong", null, "Top: "), top)
-          );
-        }
-        if (heart) {
-          noteRows.push(
-            h(
-              "div",
-              { className: "cms-pdp-note-row", key: "heart" },
-              h("strong", null, "Heart: "),
-              heart
-            )
-          );
-        }
-        if (base) {
-          noteRows.push(
-            h(
-              "div",
-              { className: "cms-pdp-note-row", key: "base" },
-              h("strong", null, "Base: "),
-              base
-            )
-          );
-        }
-        var intensityEl = null;
-        if (intensity || hasScore) {
-          var dots = [];
-          for (var d = 1; d <= 5; d++) {
-            dots.push(
-              h("span", {
-                key: d,
-                className: "cms-intensity-dot" + (d <= clampedScore ? " is-filled" : ""),
-                "aria-hidden": "true"
-              })
-            );
-          }
-          intensityEl = h(
-            "div",
-            { className: "cms-pdp-intensity" },
-            h(
-              "span",
-              { className: "cms-pdp-intensity-label" },
-              "Intensity: " + (intensity || clampedScore + "/5")
-            ),
-            hasScore ? h("span", { className: "cms-intensity-dots" }, dots) : null
-          );
-        }
-        sections.push(
+    if (scentSummary || top || heart || base || intensity || hasScore) {
+      var noteRows = [];
+      if (scentSummary) {
+        noteRows.push(
           h(
             "div",
-            { className: "cms-pdp-block", key: "scent" },
-            h("h4", { className: "cms-pdp-heading" }, "Scent Profile"),
-            noteRows,
-            intensityEl
+            { className: "cms-pdp-note-row", key: "scent" },
+            h("strong", null, "Scent: "),
+            scentSummary
           )
         );
       }
+      if (top) {
+        noteRows.push(
+          h("div", { className: "cms-pdp-note-row", key: "top" }, h("strong", null, "Top: "), top)
+        );
+      }
+      if (heart) {
+        noteRows.push(
+          h(
+            "div",
+            { className: "cms-pdp-note-row", key: "heart" },
+            h("strong", null, "Heart: "),
+            heart
+          )
+        );
+      }
+      if (base) {
+        noteRows.push(
+          h(
+            "div",
+            { className: "cms-pdp-note-row", key: "base" },
+            h("strong", null, "Base: "),
+            base
+          )
+        );
+      }
+      var intensityEl = null;
+      if (intensity || hasScore) {
+        var dots = [];
+        for (var d = 1; d <= 5; d++) {
+          dots.push(
+            h("span", {
+              key: d,
+              className: "cms-intensity-dot" + (d <= clampedScore ? " is-filled" : ""),
+              "aria-hidden": "true"
+            })
+          );
+        }
+        intensityEl = h(
+          "div",
+          { className: "cms-pdp-intensity" },
+          h(
+            "span",
+            { className: "cms-pdp-intensity-label" },
+            "Intensity: " + (intensity || clampedScore + "/5")
+          ),
+          hasScore ? h("span", { className: "cms-intensity-dots" }, dots) : null
+        );
+      }
+      sections.push(
+        h(
+          "div",
+          { className: "cms-pdp-block", key: "scent" },
+          h("h4", { className: "cms-pdp-heading" }, "Scent Profile"),
+          noteRows,
+          intensityEl
+        )
+      );
     }
 
     // b. Usage Guide
@@ -1010,11 +1034,20 @@
           return h("span", { className: "cms-pair-pill", key: idx }, label);
         });
       if (pairChips.length > 0) {
+        var siteRitualDefaults =
+          catalogState.content &&
+          catalogState.content.site &&
+          catalogState.content.site.ritualDefaults;
+        var defaultRitualTitle =
+          siteRitualDefaults && typeof siteRitualDefaults === "object"
+            ? safeString(siteRitualDefaults.title, "Botanical Pairing")
+            : "Botanical Pairing";
+        var ritualTitle = safeString(data.ritualTitle, defaultRitualTitle);
         sections.push(
           h(
             "div",
             { className: "cms-pdp-block", key: "pairsWith" },
-            h("h4", { className: "cms-pdp-heading" }, "Pairs Well With"),
+            h("h4", { className: "cms-pdp-heading" }, "Complete the Ritual: " + ritualTitle),
             h("div", { className: "cms-pdp-chips" }, pairChips)
           )
         );
@@ -1318,6 +1351,8 @@
       var cardMetaEl = null;
       if (loyalty && loyalty.enabled) {
         var earnedPts = Math.floor(pricing.effectivePrice * loyalty.rate);
+        var singularUnit = safeString(loyalty.singular);
+        var loyaltyUnit = earnedPts === 1 && singularUnit ? singularUnit : loyalty.name;
         cardMetaEl = h(
           "div",
           { className: "card-meta" },
@@ -1326,7 +1361,7 @@
             { className: "alt-points-badge" },
             loyalty.emoji + " Earn ",
             h("span", { className: "pts-val" }, String(earnedPts)),
-            " " + loyalty.name
+            " " + loyaltyUnit
           )
         );
       }
@@ -1381,7 +1416,11 @@
       var buttonText = "Add to Cart";
       var buttonClass = "btn btn-primary btn-sm";
       var buttonDisabled = false;
-      if (data.comingSoon) {
+      if (safeString(data.id) === "yallternative-gift-card") {
+        buttonText = "Configure Card";
+        buttonClass = "btn btn-outline btn-sm";
+        buttonDisabled = false;
+      } else if (data.comingSoon) {
         buttonText = "Coming Soon";
         buttonClass = "btn btn-outline btn-sm";
         buttonDisabled = true;
