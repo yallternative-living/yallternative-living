@@ -847,9 +847,20 @@
     var heart = sp ? safeString(sp.heart) : "";
     var base = sp ? safeString(sp.base) : "";
     var intensity = sp ? safeString(sp.intensity) : "";
-    var scoreNum = sp ? Number(sp.intensityScore) : NaN;
-    var hasScore = isFinite(scoreNum) && scoreNum > 0;
-    var clampedScore = hasScore ? Math.max(1, Math.min(5, Math.round(scoreNum))) : 0;
+    var rawScoreVal = sp ? sp.intensityScore : undefined;
+    var hasRawScore =
+      (typeof rawScoreVal === "number" && isFinite(rawScoreVal)) ||
+      (typeof rawScoreVal === "string" &&
+        rawScoreVal.trim() !== "" &&
+        isFinite(Number(rawScoreVal)));
+    var scoreNum = hasRawScore ? Number(rawScoreVal) : NaN;
+    var isUnscented = intensity === "Unscented" || (hasRawScore && scoreNum === 0);
+    var hasScore = isUnscented || (hasRawScore && scoreNum > 0);
+    var clampedScore = isUnscented
+      ? 0
+      : hasScore
+        ? Math.max(1, Math.min(5, Math.round(scoreNum)))
+        : 0;
 
     if (scentSummary || top || heart || base || intensity || hasScore) {
       var noteRows = [];
@@ -900,24 +911,45 @@
             })
           );
         }
+        var intensityLabelText = isUnscented
+          ? "Intensity: Unscented (0/5)"
+          : "Intensity: " + (intensity || clampedScore + "/5");
+        var intensityValueText = isUnscented
+          ? "Unscented (0 out of 5)"
+          : (intensity ? intensity + " (" : "") +
+            clampedScore +
+            " out of 5" +
+            (intensity ? ")" : "");
         intensityEl = h(
           "div",
-          { className: "cms-pdp-intensity" },
-          h(
-            "span",
-            { className: "cms-pdp-intensity-label" },
-            "Intensity: " + (intensity || clampedScore + "/5")
-          ),
+          {
+            className: "cms-pdp-intensity",
+            role: hasScore ? "meter" : undefined,
+            "aria-label": hasScore ? "Scent intensity" : undefined,
+            "aria-valuemin": hasScore ? 0 : undefined,
+            "aria-valuemax": hasScore ? 5 : undefined,
+            "aria-valuenow": hasScore ? clampedScore : undefined,
+            "aria-valuetext": hasScore ? intensityValueText : undefined
+          },
+          h("span", { className: "cms-pdp-intensity-label" }, intensityLabelText),
           hasScore ? h("span", { className: "cms-intensity-dots" }, dots) : null
         );
       }
+      var unscentedNoteEl = isUnscented
+        ? h(
+            "p",
+            { className: "cms-pdp-copy cms-pdp-unscented-note" },
+            "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin."
+          )
+        : null;
       sections.push(
         h(
           "div",
           { className: "cms-pdp-block", key: "scent" },
           h("h4", { className: "cms-pdp-heading" }, "Scent Profile"),
           noteRows,
-          intensityEl
+          intensityEl,
+          unscentedNoteEl
         )
       );
     }
@@ -1103,10 +1135,18 @@
       syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
-      // 1. Product Images & Gallery
+      // Title, Blurb & Main Image Alt (Type guarded to avoid React child object errors)
+      var nameText = safeString(data.name, "Untitled Product");
+      var blurbText = safeString(data.blurb, "No description provided yet.");
+      var imageAltText = safeString(data.imageAlt, nameText);
+
+      // 1. Product Images & Gallery (preserve per-photo alt text, dedupe by resolved URL)
       var rawImages = [];
       if (typeof data.image === "string" && data.image.trim()) {
-        rawImages.push(data.image.trim());
+        rawImages.push({
+          rawSrc: data.image.trim(),
+          alt: imageAltText
+        });
       }
       if (Array.isArray(data.images)) {
         data.images.forEach(function (img) {
@@ -1116,20 +1156,30 @@
               : img && typeof img.photo === "string"
                 ? img.photo.trim()
                 : "";
-          if (src && rawImages.indexOf(src) === -1) {
-            rawImages.push(src);
-          }
+          if (!src) return;
+          var alt = img && typeof img === "object" ? safeString(img.alt, nameText) : nameText;
+          rawImages.push({ rawSrc: src, alt: alt });
         });
       }
 
-      var resolvedImages = rawImages
-        .map(function (imgPath) {
-          return resolveAssetUrl(getAsset, imgPath);
-        })
-        .filter(Boolean);
+      var resolvedImages = [];
+      var seenUrls = Object.create(null);
+      rawImages.forEach(function (item) {
+        var resolvedSrc = resolveAssetUrl(getAsset, item.rawSrc);
+        if (resolvedSrc && !seenUrls[resolvedSrc]) {
+          seenUrls[resolvedSrc] = true;
+          resolvedImages.push({
+            src: resolvedSrc,
+            alt: item.alt
+          });
+        }
+      });
 
       if (!resolvedImages.length) {
-        resolvedImages.push(PLACEHOLDER_IMAGE);
+        resolvedImages.push({
+          src: PLACEHOLDER_IMAGE,
+          alt: imageAltText
+        });
       }
 
       var activeIdx = parseInt(this.state && this.state.activeImageIndex, 10) || 0;
@@ -1204,10 +1254,7 @@
         }
       }
 
-      // 5. Title, Blurb, Image Alt & Draft Banner (Type guarded to avoid React child object errors)
-      var nameText = safeString(data.name, "Untitled Product");
-      var blurbText = safeString(data.blurb, "No description provided yet.");
-      var imageAltText = safeString(data.imageAlt, nameText);
+      // 5. Draft Banner
       var isDraft = data.draft === true;
       var draftBannerEl = isDraft
         ? h(
@@ -1506,8 +1553,8 @@
               "div",
               { className: "card-media" },
               h("img", {
-                src: currentImage,
-                alt: imageAltText,
+                src: currentImage.src,
+                alt: currentImage.alt,
                 loading: "lazy"
               }),
               cardFlagEl,
@@ -1678,6 +1725,21 @@
     var scentLabel = safeString(product.scent);
     var prodName = safeString(product.name, cleanId);
     var prodBlurb = safeString(product.blurb);
+    var isGiftCard = safeString(product.id, cleanId) === "yallternative-gift-card";
+    var isComingSoon = !!product.comingSoon;
+    var isSoldOut = isSoldOutProduct(product);
+    var ctaLabel = "+ Add to Cart";
+    var ctaClass = "btn btn-primary btn-sm cms-preview-inert-btn";
+    if (isGiftCard) {
+      ctaLabel = "Configure Card";
+      ctaClass = "btn btn-primary btn-sm cms-preview-inert-btn";
+    } else if (isComingSoon) {
+      ctaLabel = "Coming Soon";
+      ctaClass = "btn btn-outline btn-sm cms-preview-inert-btn";
+    } else if (isSoldOut) {
+      ctaLabel = "Sold Out";
+      ctaClass = "btn btn-outline btn-sm cms-preview-inert-btn";
+    }
 
     return h(
       "aside",
@@ -1730,11 +1792,36 @@
                   ]
                 : null
             ),
-            h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, "View Product")
+            h("span", { className: ctaClass }, ctaLabel)
           )
         )
       )
     );
+  }
+
+  var JOURNAL_MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+  ];
+
+  function formatJournalDate(iso) {
+    var str = String(iso == null ? "" : iso);
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+    if (!m) return str;
+    var monthIdx = Number(m[2]) - 1;
+    var day = Number(m[3]);
+    if (!(monthIdx >= 0 && monthIdx < 12) || !(day >= 1 && day <= 31)) return str;
+    return JOURNAL_MONTHS[monthIdx] + " " + day + ", " + m[1];
   }
 
   var JournalPreview = createClass({
@@ -1781,7 +1868,11 @@
       var heroEl = null;
       if (typeof data.image === "string" && data.image.trim()) {
         var resolvedUrl = resolveAssetUrl(getAsset, data.image.trim());
-        heroEl = h("img", { className: "cms-journal-hero", src: resolvedUrl, alt: title });
+        heroEl = h("img", {
+          className: "cms-journal-hero",
+          src: resolvedUrl,
+          alt: safeString(data.imageAlt, "")
+        });
       }
 
       var tagsEl = null;
@@ -1800,7 +1891,7 @@
       }
 
       var metaParts = [];
-      if (dateStr) metaParts.push(dateStr);
+      if (dateStr) metaParts.push("Published on " + formatJournalDate(dateStr));
       metaParts.push(readingTime);
 
       var featuredProductEl = renderJournalFeaturedProduct(data.featuredProductId);

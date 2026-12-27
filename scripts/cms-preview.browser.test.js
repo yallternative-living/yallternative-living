@@ -632,6 +632,97 @@ async function run() {
         sharedStockInst.componentWillUnmount();
       }
 
+      // Preview parity checks: unscented 0/5 meter, gallery per-photo alt cycling,
+      // journal hero alt, formatted dates, and featured product CTA buttons
+      const findNodes = (node, pred, acc = []) => {
+        if (!node || typeof node !== "object") return acc;
+        if (Array.isArray(node)) {
+          node.forEach((n) => findNodes(n, pred, acc));
+          return acc;
+        }
+        if (pred(node)) acc.push(node);
+        getChildren(node).forEach((child) => findNodes(child, pred, acc));
+        return acc;
+      };
+
+      const unscentedInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Unscented Miracle Balm",
+            image: "assets/img/shea-butter.jpg",
+            imageAlt: "Main balm jar",
+            images: [
+              { photo: "assets/img/logo.png", alt: "Close-up balm texture" },
+              { photo: "assets/img/og-image.jpg", alt: "" }
+            ],
+            scentProfile: { intensityScore: 0 }
+          }
+        }
+      });
+      const uTree0 = unscentedInst.render();
+      const uImg0 = findNodes(uTree0, (n) => n.type === "img")[0];
+      const uDots = findNodes(uTree0, (n) =>
+        ((n.props && n.props.className) || "").split(/\s+/).includes("cms-intensity-dot")
+      );
+      const uFilledDots = uDots.filter((n) =>
+        ((n.props && n.props.className) || "").split(/\s+/).includes("is-filled")
+      );
+      const uText = extractTreeText(uTree0);
+
+      unscentedInst.state = Object.assign({}, unscentedInst.state, { activeImageIndex: 1 });
+      const uImg1 = findNodes(unscentedInst.render(), (n) => n.type === "img")[0];
+      unscentedInst.state = Object.assign({}, unscentedInst.state, { activeImageIndex: 2 });
+      const uImg2 = findNodes(unscentedInst.render(), (n) => n.type === "img")[0];
+
+      const JournalComp = previews.journal;
+      previews.setCatalogData({
+        products: [
+          {
+            id: "yallternative-gift-card",
+            name: "Gift Card",
+            category: "gift-cards",
+            price: 25
+          },
+          { id: "soon-item", name: "Soon Salve", category: "salves", price: 18, comingSoon: true },
+          { id: "sold-item", name: "Sold Salve", category: "salves", price: 18, stock: 0 },
+          { id: "live-item", name: "Live Salve", category: "salves", price: 18, stock: 5 }
+        ]
+      });
+      const renderJournalCta = (featuredProductId, extraData = {}) => {
+        const jInst = new JournalComp({
+          entry: {
+            data: Object.assign(
+              {
+                title: "Parity Journal Post",
+                date: "2026-12-01",
+                image: "assets/img/shea-butter.jpg",
+                featuredProductId,
+                content: "Body copy."
+              },
+              extraData
+            )
+          }
+        });
+        const jTree = jInst.render();
+        const hero = findNodes(jTree, (n) =>
+          ((n.props && n.props.className) || "").split(/\s+/).includes("cms-journal-hero")
+        )[0];
+        const cta = findNodes(jTree, (n) =>
+          ((n.props && n.props.className) || "").split(/\s+/).includes("cms-preview-inert-btn")
+        )[0];
+        return {
+          heroAlt: hero && hero.props ? hero.props.alt : null,
+          ctaText: cta ? extractTreeText(cta) : null,
+          fullText: extractTreeText(jTree)
+        };
+      };
+      const jLive = renderJournalCta("live-item");
+      const jGift = renderJournalCta("yallternative-gift-card", {
+        imageAlt: "Custom journal cover"
+      });
+      const jSoon = renderJournalCta("soon-item");
+      const jSold = renderJournalCta("sold-item");
+
       return {
         results,
         storeConfigBundleText,
@@ -640,6 +731,28 @@ async function run() {
           lowStockHasOnly3: lowStockVariantText.includes("Only 3 left"),
           backToWellStockedHasBadge: backToWellStockedText.includes("Only "),
           sharedStockHasOnly4: sharedStockText.includes("Only 4 left")
+        },
+        parityCheck: {
+          unscentedLabelOk: uText.includes("Intensity: Unscented (0/5)"),
+          unscentedNoteOk: uText.includes(
+            "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin."
+          ),
+          unscentedDotCount: uDots.length,
+          unscentedFilledCount: uFilledDots.length,
+          galleryAlts: [
+            uImg0 && uImg0.props.alt,
+            uImg1 && uImg1.props.alt,
+            uImg2 && uImg2.props.alt
+          ],
+          journalBlankHeroAlt: jLive.heroAlt,
+          journalCustomHeroAlt: jGift.heroAlt,
+          journalFormattedDateOk: jLive.fullText.includes("Published on December 1, 2026"),
+          journalCtas: {
+            live: jLive.ctaText,
+            gift: jGift.ctaText,
+            soon: jSoon.ctaText,
+            sold: jSold.ctaText
+          }
         }
       };
     });
@@ -667,6 +780,26 @@ async function run() {
     ) {
       throw new Error(
         `ProductPreview variant stock threshold mismatch in browser preview: ${JSON.stringify(vsc)}`
+      );
+    }
+    const pc = previewRenderCheck.parityCheck;
+    if (
+      !pc.unscentedLabelOk ||
+      !pc.unscentedNoteOk ||
+      pc.unscentedDotCount !== 5 ||
+      pc.unscentedFilledCount !== 0 ||
+      JSON.stringify(pc.galleryAlts) !==
+        JSON.stringify(["Main balm jar", "Close-up balm texture", "Unscented Miracle Balm"]) ||
+      pc.journalBlankHeroAlt !== "" ||
+      pc.journalCustomHeroAlt !== "Custom journal cover" ||
+      !pc.journalFormattedDateOk ||
+      pc.journalCtas.live !== "+ Add to Cart" ||
+      pc.journalCtas.gift !== "Configure Card" ||
+      pc.journalCtas.soon !== "Coming Soon" ||
+      pc.journalCtas.sold !== "Sold Out"
+    ) {
+      throw new Error(
+        `Product/Journal preview parity mismatch in browser preview: ${JSON.stringify(pc)}`
       );
     }
     console.log(
