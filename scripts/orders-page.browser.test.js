@@ -2442,6 +2442,300 @@ async function main() {
       gcPage.pageErrors.join(" | ")
     );
     await gcPage.context.close();
+
+    /* ----------------------------------------------------------------------
+       11. Server-driven order change action capabilities (EN & ES, history + lookup)
+       ---------------------------------------------------------------------- */
+    const CAP_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_cap_ship_1111",
+          placedAt: Math.floor(Date.now() / 1000) - 3600,
+          amountTotalCents: 3800,
+          currency: "usd",
+          status: "processing",
+          delivery: "ship",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order", "edit_address"],
+          changeRequestEligible: true,
+          items: [{ name: "Sleep Salve", quantity: 1, productId: "sleep-salve", kind: "product" }]
+        },
+        {
+          sessionId: "cs_cap_pickup_2222",
+          placedAt: Math.floor(Date.now() / 1000) - 7200,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order"],
+          changeRequestEligible: true,
+          items: [{ name: "Sleep Salve", quantity: 1, productId: "sleep-salve", kind: "product" }]
+        },
+        {
+          sessionId: "cs_cap_dig_unsent_3333",
+          placedAt: Math.floor(Date.now() / 1000) - 10800,
+          amountTotalCents: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          trackingUrl: null,
+          allowedChangeActions: ["cancel_order"],
+          changeRequestEligible: true,
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_cap_dig_unsent_3333",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "future@example.com",
+              status: "scheduled",
+              deliverOn: "2027-01-15",
+              canAct: true
+            }
+          ],
+          items: [{ name: "Digital Gift Card ($25.00)", quantity: 1, kind: "gift-card" }]
+        },
+        {
+          sessionId: "cs_cap_dig_sent_4444",
+          placedAt: Math.floor(Date.now() / 1000) - 14400,
+          amountTotalCents: 5000,
+          currency: "usd",
+          status: "processing",
+          delivery: "digital",
+          trackingUrl: null,
+          allowedChangeActions: [],
+          changeRequestEligible: false,
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_cap_dig_sent_4444",
+              unitKey: "1-1",
+              amountCents: 2500,
+              recipientEmail: "sent@example.com",
+              status: "sent",
+              sentAt: Math.floor(Date.now() / 1000) - 1000,
+              canAct: true
+            },
+            {
+              sessionId: "cs_cap_dig_sent_4444",
+              unitKey: "1-2",
+              amountCents: 2500,
+              recipientEmail: "later@example.com",
+              status: "scheduled",
+              deliverOn: "2027-02-01",
+              canAct: true
+            }
+          ],
+          items: [{ name: "Digital Gift Card ($25.00)", quantity: 2, kind: "gift-card" }]
+        }
+      ],
+      loyalty: null,
+      claimToken: "v1.cap-claim.sig",
+      sessionToken: "v1.cap-session.sig"
+    };
+
+    const capPage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: CAP_ORDERS }),
+      orderStatus: ({ body }) => {
+        const req = JSON.parse(body || "{}");
+        const isSentDigital = req.sessionId === "cs_test_capdigsent4444";
+        return {
+          status: 200,
+          body: {
+            found: true,
+            sessionId: req.sessionId,
+            status: "complete",
+            paymentStatus: "paid",
+            amountTotal: 2500,
+            amountTotalCents: 2500,
+            currency: "usd",
+            placedAt: Math.floor(Date.now() / 1000) - 3600,
+            items: [{ name: "Digital Gift Card ($25.00)", quantity: 1, kind: "gift-card" }],
+            shipping: null,
+            fulfillment: { status: "processing", trackingUrl: null, shippedAt: null },
+            delivery: isSentDigital ? "digital" : "pickup",
+            pickupMarket: isSentDigital ? "" : "Landrum Farmers Market",
+            refund: "",
+            disputed: false,
+            claimToken: "v1.cap-single.sig",
+            claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
+            claims: [],
+            changeRequests: [],
+            allowedChangeActions: isSentDigital ? [] : ["cancel_order"],
+            changeRequestEligible: !isSentDigital
+          }
+        };
+      }
+    });
+
+    await capPage.page.goto(`${base}/orders.html?token=v1.cap-test.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(capPage.page, () => document.querySelectorAll(".orders-card").length === 4);
+
+    const enCards = await capPage.page.evaluate(() =>
+      Array.from(document.querySelectorAll(".orders-card")).map((card) => {
+        const changeBtn = card.querySelector(".orders-change-btn");
+        const claimBtn = card.querySelector(".orders-claim-btn");
+        return {
+          changeText: changeBtn ? changeBtn.textContent.trim() : null,
+          changeAria: changeBtn ? changeBtn.getAttribute("aria-label") : null,
+          hasClaimBtn: !!claimBtn
+        };
+      })
+    );
+    check(
+      "order history renders Cancel or edit address for ship, Cancel order for pickup/unsent digital, and hides button for sent digital (EN)",
+      enCards[0].changeText === "Cancel or edit address" &&
+        enCards[1].changeText === "Cancel order" &&
+        /^Cancel order\b/.test(enCards[1].changeAria || "") &&
+        enCards[2].changeText === "Cancel order" &&
+        enCards[3].changeText === null &&
+        enCards[3].hasClaimBtn === true,
+      JSON.stringify(enCards)
+    );
+
+    // Open cancel-only dialog for pickup order -> cancel-only heading, hidden type selector, focus on notes
+    await capPage.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    const pickupDialog = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      const typeField = document.getElementById("ordersChangeTypeField");
+      const editOpt = document.querySelector('#ordersChangeType option[value="edit_address"]');
+      return {
+        title: title ? title.textContent.trim() : "",
+        typeFieldHidden: !!(typeField && typeField.hidden),
+        editOptHidden: !!(editOpt && editOpt.hidden && editOpt.disabled),
+        activeId: document.activeElement ? document.activeElement.id : ""
+      };
+    });
+    check(
+      "cancel-only dialog for pickup order shows Cancel order heading, hides request-type selector, and focuses notes",
+      pickupDialog.title === "Cancel order" &&
+        pickupDialog.typeFieldHidden === true &&
+        pickupDialog.editOptHidden === true &&
+        pickupDialog.activeId === "ordersChangeNotes",
+      JSON.stringify(pickupDialog)
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Open ship dialog -> combined heading and visible request-type selector
+    await capPage.page.click(".orders-card:nth-child(1) .orders-change-btn");
+    const shipDialog = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      const typeField = document.getElementById("ordersChangeTypeField");
+      return {
+        title: title ? title.textContent.trim() : "",
+        typeFieldHidden: !!(typeField && typeField.hidden)
+      };
+    });
+    check(
+      "ship order dialog shows combined heading and visible request-type selector",
+      shipDialog.title === "Cancel order or update shipping address" &&
+        shipDialog.typeFieldHidden === false,
+      JSON.stringify(shipDialog)
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Switch to Spanish (es) and verify localized button labels & cancel-only dialog title
+    await capPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("es");
+      }
+    });
+    const esCards = await waitFor(capPage.page, () => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      if (cards.length !== 4) return null;
+      const firstBtn = cards[0].querySelector(".orders-change-btn");
+      if (!firstBtn || !/Cancelar o editar/.test(firstBtn.textContent.trim())) return null;
+      return cards.map((card) => {
+        const changeBtn = card.querySelector(".orders-change-btn");
+        return {
+          changeText: changeBtn ? changeBtn.textContent.trim() : null,
+          changeAria: changeBtn ? changeBtn.getAttribute("aria-label") : null
+        };
+      });
+    });
+    check(
+      "Spanish locale renders Cancelar o editar dirección for ship and Cancelar pedido for pickup/unsent digital",
+      !!esCards &&
+        esCards[0].changeText === "Cancelar o editar dirección" &&
+        esCards[1].changeText === "Cancelar pedido" &&
+        /^Cancelar el pedido\b/.test(esCards[1].changeAria || "") &&
+        esCards[2].changeText === "Cancelar pedido" &&
+        esCards[3].changeText === null,
+      JSON.stringify(esCards)
+    );
+    await capPage.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    const esDialogTitle = await capPage.page.evaluate(() => {
+      const title = document.getElementById("ordersChangeTitle");
+      return title ? title.textContent.trim() : "";
+    });
+    check(
+      "Spanish cancel-only dialog shows Cancelar pedido heading",
+      esDialogTitle === "Cancelar pedido",
+      JSON.stringify({ esDialogTitle })
+    );
+    await capPage.page.click("#ordersChangeCloseBtn");
+
+    // Switch back to EN and check single-order lookup for pickup (Cancel order) and sent digital (hidden)
+    await capPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("en");
+      }
+      sessionStorage.clear();
+    });
+    await capPage.page.goto(`${base}/orders.html?session_id=cs_test_cappickup2222`, {
+      waitUntil: "networkidle2"
+    });
+    await capPage.page.type("#orderEmailInput", "cap@example.com");
+    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await capPage.page.click("#orderLookupSubmitBtn");
+    const singlePickupBtn = await waitFor(capPage.page, () => {
+      const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
+      return btn
+        ? { text: btn.textContent.trim(), aria: btn.getAttribute("aria-label") || "" }
+        : null;
+    });
+    check(
+      "single-order lookup renders Cancel order for pickup order",
+      !!singlePickupBtn &&
+        singlePickupBtn.text === "Cancel order" &&
+        /^Cancel order\b/.test(singlePickupBtn.aria),
+      JSON.stringify(singlePickupBtn)
+    );
+
+    await capPage.page.evaluate(() => {
+      const refInput = document.getElementById("orderQueryInput");
+      if (refInput) refInput.value = "cs_test_capdigsent4444";
+    });
+    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await capPage.page.click("#orderLookupSubmitBtn");
+    const singleSentState = await waitFor(capPage.page, () => {
+      const heading = document.querySelector(
+        "#orderTimelineContainer .order-status-result-heading"
+      );
+      if (!heading || !/email/i.test(heading.textContent.trim())) return null;
+      return {
+        hasChangeBtn: !!document.querySelector("#orderTimelineContainer .orders-change-btn"),
+        hasClaimBtn: !!document.querySelector("#orderTimelineContainer .orders-claim-btn")
+      };
+    });
+    check(
+      "single-order lookup hides change button for sent digital order while keeping claim button",
+      !!singleSentState &&
+        singleSentState.hasChangeBtn === false &&
+        singleSentState.hasClaimBtn === true,
+      JSON.stringify(singleSentState)
+    );
+    check(
+      "no uncaught page errors during server-driven change action capability flow",
+      capPage.pageErrors.length === 0,
+      capPage.pageErrors.join(" | ")
+    );
+    await capPage.context.close();
   } finally {
     await browser.close();
     server.close();

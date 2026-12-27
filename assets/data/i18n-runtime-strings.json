@@ -1989,6 +1989,33 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.changeCancelBtn",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtn"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelBtnAria",
+      "text": "Cancel order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelBtnAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeCancelDialogTitle",
+      "text": "Cancel order",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeCancelDialogTitle"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.changeClose",
       "text": "Close pre-fulfillment request dialog",
       "source": "assets/js/orders.js",

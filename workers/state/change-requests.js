@@ -12,8 +12,126 @@ import { findOrderForEmailHash, text } from "./orders.js";
 export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
 
+const CLOSED_CHANGE_STATUS_SET = new Set(CLOSED_CHANGE_REQUEST_STATUSES);
+
 function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
+}
+
+/**
+ * Returns true if any `gift_card_deliveries` row for `sessionId` is already `sent`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @returns {Promise<boolean>}
+ */
+export async function hasSentGiftCardDelivery(db, sessionId) {
+  const sid = text(sessionId, 255).trim();
+  if (!db || !sid) return false;
+  try {
+    const row = await db
+      .prepare("SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1")
+      .bind(sid)
+      .first();
+    return Boolean(row);
+  } catch (err) {
+    if (isNoSuchTable(err)) return false;
+    throw err;
+  }
+}
+
+function hasOpenChangeRequestInList(list) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.some((req) => {
+    if (!req || typeof req !== "object") return false;
+    const status = String(req.status || "pending")
+      .trim()
+      .toLowerCase();
+    return !CLOSED_CHANGE_STATUS_SET.has(status);
+  });
+}
+
+function hasSentGiftCardInList(list) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.some(
+    (card) =>
+      card &&
+      typeof card === "object" &&
+      String(card.status || "")
+        .trim()
+        .toLowerCase() === "sent"
+  );
+}
+
+/**
+ * Evaluates pre-fulfillment change-request capabilities for an order.
+ * Shared across GET /api/orders, POST /api/order-status, and POST /api/orders/change-request.
+ *
+ * @param {object} order Order record (`status`, `trackingUrl`, `delivery`, etc.)
+ * @param {object} [context] Optional overrides (`hasTracking`, `isShipped`, `refund`,
+ *   `disputed`, `activeChangeRequest`, `hasActiveChangeRequest`, `changeRequests`,
+ *   `hasSentGiftCard`, `giftCardDeliveries`)
+ * @returns {Array<"cancel_order"|"edit_address">}
+ */
+export function getAllowedChangeActions(order, context = {}) {
+  if (!order || typeof order !== "object") return [];
+  const ctx = context && typeof context === "object" ? context : {};
+
+  const status = String(ctx.status != null ? ctx.status : order.status || "")
+    .trim()
+    .toLowerCase();
+  if (status !== "processing") return [];
+
+  const hasTracking = Boolean(
+    ctx.hasTracking ||
+      order.trackingUrl ||
+      (order.fulfillment && order.fulfillment.trackingUrl) ||
+      (order.fulfilment && order.fulfilment.trackingUrl)
+  );
+  if (hasTracking) return [];
+
+  const fulfillmentStatus = String(
+    (order.fulfillment && order.fulfillment.status) ||
+      (order.fulfilment && order.fulfilment.status) ||
+      ""
+  );
+  const isShipped = Boolean(
+    ctx.isShipped || /shipped|delivered|fulfilled|complete/i.test(fulfillmentStatus)
+  );
+  if (isShipped) return [];
+
+  if (ctx.refund || order.refund) return [];
+  if (ctx.disputed === true || order.disputed === true) return [];
+
+  const hasActiveChange = Boolean(
+    ctx.hasActiveChangeRequest ||
+      ctx.activeChangeRequest ||
+      hasOpenChangeRequestInList(
+        ctx.changeRequests != null ? ctx.changeRequests : order.changeRequests
+      )
+  );
+  if (hasActiveChange) return [];
+
+  const delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
+    .trim()
+    .toLowerCase();
+
+  if (delivery === "digital") {
+    const hasSentGiftCard = Boolean(
+      ctx.hasSentGiftCard ||
+        hasSentGiftCardInList(
+          ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
+        )
+    );
+    if (hasSentGiftCard) return [];
+    return ["cancel_order"];
+  }
+
+  if (delivery === "pickup") {
+    return ["cancel_order"];
+  }
+
+  return ["cancel_order", "edit_address"];
 }
 
 /**

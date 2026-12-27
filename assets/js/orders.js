@@ -668,24 +668,16 @@
     });
     actions.appendChild(printBtn);
 
-    if (isProcessingWithoutTracking(order)) {
-      var activeChange = findActiveChangeRequest(order);
-      var changeBtn = el(
-        "button",
-        "btn btn-outline btn-sm orders-change-btn",
-        tr("orders.changeBtn", null, "Cancel or edit address")
-      );
+    var activeChange = findActiveChangeRequest(order);
+    var changeMeta = getChangeActionMeta(order, ref);
+    if (changeMeta.eligible || (activeChange && isProcessingWithoutTracking(order))) {
+      var changeBtn = el("button", "btn btn-outline btn-sm orders-change-btn", changeMeta.label);
       changeBtn.type = "button";
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
       if (activeChange) {
         markChangeBtnActiveHold(changeBtn, activeChange.id, ref);
       } else {
-        label(
-          changeBtn,
-          ref
-            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-            : tr("orders.changeBtn", null, "Cancel or edit address")
-        );
+        label(changeBtn, changeMeta.ariaLabel);
         changeBtn.addEventListener("click", function () {
           openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
         });
@@ -916,14 +908,39 @@
     return null;
   }
 
+  function hasSentGiftCardDelivery(order) {
+    if (!order || !Array.isArray(order.giftCardDeliveries)) return false;
+    for (var i = 0; i < order.giftCardDeliveries.length; i++) {
+      var card = order.giftCardDeliveries[i];
+      if (
+        card &&
+        typeof card === "object" &&
+        String(card.status || "")
+          .trim()
+          .toLowerCase() === "sent"
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
     var track = String(
       order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
     ).trim();
     if (track) return false;
-    if (typeof order.changeRequestEligible === "boolean") {
-      return order.changeRequestEligible;
+    var delivery = String(order.delivery || "")
+      .trim()
+      .toLowerCase();
+    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
+    if (Array.isArray(order.allowedChangeActions)) {
+      if (order.allowedChangeActions.length > 0) return true;
+      if (!findActiveChangeRequest(order)) return false;
+    } else if (typeof order.changeRequestEligible === "boolean") {
+      if (order.changeRequestEligible) return true;
+      if (!findActiveChangeRequest(order)) return false;
     }
     var rawStatus =
       order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
@@ -933,8 +950,71 @@
     return s === "processing";
   }
 
+  function getAllowedChangeActions(order) {
+    if (!order || !order.sessionId) return [];
+    var track = String(
+      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
+    ).trim();
+    if (track) return [];
+    if (findActiveChangeRequest(order)) return [];
+    var delivery = String(order.delivery || "")
+      .trim()
+      .toLowerCase();
+    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return [];
+
+    if (Array.isArray(order.allowedChangeActions)) {
+      var filtered = [];
+      for (var i = 0; i < order.allowedChangeActions.length; i++) {
+        var act = order.allowedChangeActions[i];
+        if ((act === "cancel_order" || act === "edit_address") && filtered.indexOf(act) === -1) {
+          filtered.push(act);
+        }
+      }
+      return filtered;
+    }
+
+    if (!isProcessingWithoutTracking(order)) return [];
+    if (delivery === "pickup" || delivery === "digital") return ["cancel_order"];
+    return ["cancel_order", "edit_address"];
+  }
+
   function isEligibleForChangeRequest(order) {
-    return isProcessingWithoutTracking(order) && !findActiveChangeRequest(order);
+    return getAllowedChangeActions(order).length > 0;
+  }
+
+  function getChangeActionMeta(order, orderRef) {
+    var actions = getAllowedChangeActions(order);
+    var eligible = actions.length > 0;
+    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order && order.sessionId);
+    var delivery = String((order && order.delivery) || "")
+      .trim()
+      .toLowerCase();
+    var cancelOnly = eligible
+      ? actions.indexOf("edit_address") === -1
+      : delivery === "pickup" || delivery === "digital";
+
+    var btnLabel = cancelOnly
+      ? tr("orders.changeCancelBtn", null, "Cancel order")
+      : tr("orders.changeBtn", null, "Cancel or edit address");
+    var ariaLabel = cancelOnly
+      ? ref
+        ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
+        : btnLabel
+      : ref
+        ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+        : btnLabel;
+    var dialogTitle = cancelOnly
+      ? tr("orders.changeCancelDialogTitle", null, "Cancel order")
+      : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
+
+    return {
+      actions: actions,
+      eligible: eligible,
+      cancelOnly: cancelOnly,
+      label: btnLabel,
+      ariaLabel: ariaLabel,
+      dialogTitle: dialogTitle
+    };
   }
 
   function markChangeBtnActiveHold(btn, reference, orderRef) {
@@ -2510,6 +2590,7 @@
 
     /* Request type */
     var typeField = el("div", "orders-claim-field");
+    typeField.id = "ordersChangeTypeField";
     var typeLabel = el(
       "label",
       "",
@@ -2909,8 +2990,10 @@
       subtitle.textContent = changeOrderPart + changeDatePart;
     }
 
+    var titleEl = document.getElementById("ordersChangeTitle");
     var form = document.getElementById("ordersChangeForm");
     var successBox = document.getElementById("ordersChangeSuccess");
+    var typeField = document.getElementById("ordersChangeTypeField");
     var typeSelect = document.getElementById("ordersChangeType");
     var addrFieldset = document.getElementById("ordersChangeAddressFields");
     var nameInput = document.getElementById("ordersChangeAddrName");
@@ -2922,13 +3005,17 @@
     var notesInput = document.getElementById("ordersChangeNotes");
     var errorBox = document.getElementById("ordersChangeError");
 
+    var changeMeta = getChangeActionMeta(order, ref);
+    var cancelOnly = changeMeta.cancelOnly;
+    if (titleEl) titleEl.textContent = changeMeta.dialogTitle;
+    if (typeField) typeField.hidden = cancelOnly;
+
     form.hidden = false;
     successBox.hidden = true;
     var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
-    var noAddressChange = order.delivery === "pickup" || order.delivery === "digital";
     if (editAddrOpt) {
-      editAddrOpt.hidden = noAddressChange;
-      editAddrOpt.disabled = noAddressChange;
+      editAddrOpt.hidden = cancelOnly;
+      editAddrOpt.disabled = cancelOnly;
     }
     typeSelect.value = "cancel_order";
     addrFieldset.hidden = true;
@@ -2947,7 +3034,11 @@
     } else {
       dlg.setAttribute("open", "");
     }
-    typeSelect.focus();
+    if (cancelOnly) {
+      notesInput.focus();
+    } else {
+      typeSelect.focus();
+    }
   }
 
   function restoreChangeDrawerFocus() {
@@ -3532,6 +3623,8 @@
     reorder: reorder,
     printOrderCard: printOrderCard,
     isEligibleForChangeRequest: isEligibleForChangeRequest,
+    getAllowedChangeActions: getAllowedChangeActions,
+    getChangeActionMeta: getChangeActionMeta,
     validateUsShippingAddress: validateUsShippingAddress
   };
 
