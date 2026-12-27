@@ -4240,6 +4240,15 @@ try {
 section("Feature flags (main.js reads content.json, not a baked-in literal)");
 try {
   var mainJsSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  var buildSiteDataMod = require("./build-site-data.js");
+  var runtimeSiteAllowlist = buildSiteDataMod.RUNTIME_CONTENT_SITE_KEYS || [];
+  var contentDataSandbox = { window: {} };
+  require("vm").runInNewContext(
+    fs.readFileSync(path.join(ROOT, "assets/js/content-data.js"), "utf8"),
+    contentDataSandbox
+  );
+  var emittedSite =
+    (contentDataSandbox.window.YL_CONTENT && contentDataSandbox.window.YL_CONTENT.site) || {};
   var flagMarkers = mainJsSrc.match(/\/\*YL:site\.([a-zA-Z0-9]+)\*\//g) || [];
   var seenFlags = [];
   flagMarkers.forEach(function (marker) {
@@ -4258,6 +4267,32 @@ try {
   if (!seenFlags.length) {
     fail("feature flag markers found in main.js", "expected at least one YL:site marker");
   }
+
+  var directSiteRefs = mainJsSrc.match(/window\.YL_CONTENT\.site\.([a-zA-Z0-9_]+)/g) || [];
+  var referencedSiteKeys = [];
+  seenFlags.forEach(function (k) {
+    if (referencedSiteKeys.indexOf(k) === -1) referencedSiteKeys.push(k);
+  });
+  directSiteRefs.forEach(function (ref) {
+    var key = ref.replace("window.YL_CONTENT.site.", "");
+    if (referencedSiteKeys.indexOf(key) === -1) referencedSiteKeys.push(key);
+  });
+  if (!referencedSiteKeys.length) {
+    fail(
+      "main.js YL_CONTENT.site references found",
+      "expected at least one window.YL_CONTENT.site.<key> reference in assets/js/main.js"
+    );
+  }
+  referencedSiteKeys.forEach(function (key) {
+    if (runtimeSiteAllowlist.indexOf(key) !== -1 && Object.hasOwn(emittedSite, key)) {
+      ok("content-data.js allowlist emits site." + key + " referenced by main.js");
+    } else {
+      fail(
+        "content-data.js allowlist emits site." + key + " referenced by main.js",
+        "key is missing from RUNTIME_CONTENT_SITE_KEYS or emitted assets/js/content-data.js"
+      );
+    }
+  });
 } catch (e) {
   fail("feature flag single-source-of-truth check", e.message);
 }

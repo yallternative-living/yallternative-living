@@ -3213,6 +3213,76 @@ function umamiPreconnectHtml() {
   return "";
 }
 
+/* ---------- Runtime YL_CONTENT allowlist ----------
+   assets/js/content-data.js loads on every storefront page. Keep only the
+   keys actually read by browser scripts so build-only HTML copy and
+   Cloudflare Worker automation settings stay out of the core JS bundle. */
+const RUNTIME_CONTENT_SITE_KEYS = [
+  "announcement",
+  "seasonalNotice",
+  "social",
+  "welcomeCode",
+  "enablePromoCodes",
+  "promoCodePrompt",
+  "stripePublishableKey",
+  "turnstileSiteKey",
+  "enableJournal",
+  "enableSocialFeed",
+  "instagramFeedId",
+  "enableRestockAlerts",
+  "showLiveStock",
+  "enableCustomBoxBuilder",
+  "enableScentFilter",
+  "enableAllergenFilters",
+  "enableIngredientsModal",
+  "enableLocalPickup",
+  "enableCountdownTicker",
+  "enableOrderStatusLookup",
+  "enableOrderHistory",
+  "enableLoyaltyPoints",
+  "enableEventJsonLd",
+  "loyaltyPointsName",
+  "loyaltyPointsSingular",
+  "loyaltyPointsPerDollar",
+  "loyaltyBadgeEmoji",
+  "enableApothecaryQuiz",
+  "enableDispatchCountdown",
+  "dispatch"
+];
+
+const RUNTIME_CONTENT_SECTION_KEYS = {
+  shop: ["safetyNotes"],
+  contact: ["email"],
+  journal: ["title"],
+  search: ["popularChips"],
+  quiz: ["eyebrow", "title", "subtitle", "questions"]
+};
+
+function pickAllowedKeys(source, allowedKeys) {
+  if (!source || typeof source !== "object") return undefined;
+  const out = {};
+  let hasAny = false;
+  for (const key of allowedKeys) {
+    if (Object.hasOwn(source, key)) {
+      out[key] = source[key];
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
+function projectRuntimeContent(content) {
+  const src = content && typeof content === "object" ? content : {};
+  const projected = {};
+  const site = pickAllowedKeys(src.site, RUNTIME_CONTENT_SITE_KEYS);
+  if (site) projected.site = site;
+  for (const [section, keys] of Object.entries(RUNTIME_CONTENT_SECTION_KEYS)) {
+    const sectionObj = pickAllowedKeys(src[section], keys);
+    if (sectionObj) projected[section] = sectionObj;
+  }
+  return projected;
+}
+
 function buildSiteData() {
   PRODUCTS_BY_ID = {};
   const CATALOG = loadCatalog();
@@ -3723,26 +3793,25 @@ function buildSiteData() {
   writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
 
   /* ---------- assets/js/content-data.js ----------
-   window.YL_CONTENT wrapper around assets/data/content.json.
+   window.YL_CONTENT runtime projection of assets/data/content.json + quiz.json.
 
-   assets/js/cart.js and assets/js/main.js already read
-   window.YL_CONTENT.site to decide whether loyalty points and local market
-   pick-up are switched on -- but nothing ever emitted that global, so those
-   reads always saw undefined. Both gates are written defensively as
-   `site.enableX !== false`, which means undefined evaluated to TRUE and the
-   features were permanently on: flipping either toggle in the CMS did
-   nothing at all. Emitting the file makes those two switches real, and gives
-   any future runtime flag a single place to come from. */
+   assets/js/cart.js and assets/js/main.js read window.YL_CONTENT.site for
+   runtime feature switches and config, plus narrow sub-keys in shop, contact,
+   journal, search, and quiz. Project through an explicit allowlist so
+   build-only static HTML copy and Worker-only automation settings never leak
+   into the core browser bundle. */
+  const runtimeContent = projectRuntimeContent(CONTENT);
   const contentDataJs =
     "/**\n" +
-    " * @fileoverview Auto-generated site content/config.\n" +
-    " * Wrap of assets/data/content.json into a global variable YL_CONTENT.\n" +
+    " * @fileoverview Auto-generated runtime site content/config.\n" +
+    " * Allowlisted runtime projection of assets/data/content.json (and quiz.json)\n" +
+    " * into a global variable YL_CONTENT.\n" +
     " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
     " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_CONTENT = " +
-    JSON.stringify(CONTENT, null, 2) +
+    JSON.stringify(runtimeContent, null, 2) +
     ";\n";
   writeFile("assets/js/content-data.js", contentDataJs);
 
@@ -13941,6 +14010,9 @@ if (typeof module !== "undefined" && module.exports) {
     logoPictureHtml: logoPictureHtml,
     replaceLogoBlocks: replaceLogoBlocks,
     renderPdpGalleryHtml: renderPdpGalleryHtml,
+    RUNTIME_CONTENT_SITE_KEYS: RUNTIME_CONTENT_SITE_KEYS,
+    RUNTIME_CONTENT_SECTION_KEYS: RUNTIME_CONTENT_SECTION_KEYS,
+    projectRuntimeContent: projectRuntimeContent,
     buildSiteData: buildSiteData
   };
 }
