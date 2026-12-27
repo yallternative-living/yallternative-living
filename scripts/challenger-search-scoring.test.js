@@ -19,46 +19,7 @@ const { fastest } = require("./lib/perf-budget.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// Setup mock DOM environment for Node execution
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  return {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-}
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const mockDocument = {
   documentElement: createMockElement("html"),

@@ -37,7 +37,7 @@ function makeFakeElement(tag) {
       attrs[k] = String(v);
     },
     getAttribute(k) {
-      return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      return Object.hasOwn(attrs, k) ? attrs[k] : null;
     },
     appendChild(child) {
       children.push(child);

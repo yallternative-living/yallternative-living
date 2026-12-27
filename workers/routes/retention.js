@@ -23,7 +23,15 @@
  *   customer.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readJson } from "./http.js";
+import {
+  ClientError,
+  clientIp,
+  escapeHtml,
+  isFormContentType,
+  json,
+  readJson,
+  readRequestBody
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
@@ -65,33 +73,6 @@ export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
 export const WELCOME_CODE_RATE_LIMIT = { limit: 5, period: 60 };
 export const BIRTHDAY_RATE_LIMIT = { limit: 5, period: 60 };
 export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
-
-/**
- * Body reader that accepts BOTH a JSON fetch and a plain HTML form post, so
- * every form here still works with JavaScript switched off.
- *
- * @returns {Promise<{data: object, isForm: boolean}>}
- */
-function isFormContentType(request) {
-  const type = String(request.headers.get("Content-Type") || "").toLowerCase();
-  return type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data");
-}
-
-async function readBody(request) {
-  const isForm = isFormContentType(request);
-  const bounded = await readBoundedRequest(
-    request,
-    MAX_TEXT_FORM_BYTES,
-    "Request body is too large."
-  );
-  if (isForm) {
-    const form = await bounded.formData();
-    const data = {};
-    for (const [key, value] of form.entries()) data[key] = typeof value === "string" ? value : "";
-    return { data, isForm: true };
-  }
-  return { data: await readJson(bounded), isForm: false };
-}
 
 async function limited(request, env, key, limit) {
   const result = await checkRateLimit(env, `${key}:${clientIp(request)}`, {
@@ -1027,7 +1008,7 @@ export async function handleNewsletterSignup(request, env, origin) {
   };
 
   try {
-    ({ data, isForm } = await readBody(request));
+    ({ data, isForm } = await readRequestBody(request));
   } catch (err) {
     if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
     throw err;
@@ -1316,7 +1297,7 @@ export async function handleBirthdayClub(request, env, origin) {
   };
 
   try {
-    ({ data, isForm } = await readBody(request));
+    ({ data, isForm } = await readRequestBody(request));
   } catch (err) {
     if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
     throw err;

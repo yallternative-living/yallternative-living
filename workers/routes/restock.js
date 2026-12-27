@@ -43,7 +43,14 @@
  * idempotency keys carry a SHA-256 of the address, never the address.
  */
 
-import { json, readJson, clientIp, escapeHtml, stripControlChars } from "./http.js";
+import {
+  cleanSingleLine,
+  clientIp,
+  escapeHtml,
+  json,
+  readJson,
+  stripControlChars
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { isOptionCounted, optionKey, optionsOf, productStock } from "../state/stock-units.js";
@@ -86,16 +93,6 @@ const SITE_ORIGIN_FALLBACK = "https://yallternativeliving.com";
 
 /** A product id, as the catalogue spells them: `sleep-salve`, `tank-top`. */
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
-
-/** Control characters (CR/LF included) never reach a header or subject line. */
-function clean(value) {
-  return (
-    String(value === null || value === undefined ? "" : value)
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x1F\x7F]/g, " ")
-      .trim()
-  );
-}
 
 function siteOriginOf(env) {
   return (env && env.SITE_ORIGIN) || SITE_ORIGIN_FALLBACK;
@@ -149,7 +146,7 @@ export function isInStock(entry) {
  */
 export function findProduct(index, candidates) {
   if (!index || !index.size) return null;
-  const wanted = candidates.map((c) => clean(c)).filter(Boolean);
+  const wanted = candidates.map((c) => cleanSingleLine(c)).filter(Boolean);
   for (const value of wanted) {
     const hit = index.get(value);
     if (hit) return hit;
@@ -168,11 +165,11 @@ export function findProduct(index, candidates) {
  * Matches trimmed case-insensitively and returns the canonical option object.
  */
 export function findVariantOption(entry, rawVariant) {
-  const wanted = clean(rawVariant).toLowerCase();
+  const wanted = cleanSingleLine(rawVariant).toLowerCase();
   if (!wanted || !entry) return null;
   const options = optionsOf(entry);
   for (const opt of options) {
-    if (clean(opt.label).toLowerCase() === wanted) return opt;
+    if (cleanSingleLine(opt.label).toLowerCase() === wanted) return opt;
   }
   return null;
 }
@@ -182,7 +179,7 @@ export function findVariantOption(entry, rawVariant) {
  * right now?
  */
 export function isVariantInStock(entry, variant, liveCounts) {
-  const wanted = clean(variant);
+  const wanted = cleanSingleLine(variant);
   if (!wanted) return isInStock(entry);
   if (!entry || entry.comingSoon || entry.inStock === false) return false;
   const opt = findVariantOption(entry, wanted);
@@ -204,12 +201,12 @@ export function isVariantInStock(entry, variant, liveCounts) {
  * around it is fixed, because the product name and the link have to be right.
  */
 export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
-  const cleanVariant = clean(variant);
+  const cleanVariant = cleanSingleLine(variant);
   const baseName = (product && product.name) || "the thing you asked about";
   const name = cleanVariant ? `${baseName} (${cleanVariant})` : baseName;
   const baseUrl = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
   const url = cleanVariant ? `${baseUrl}?variant=${encodeURIComponent(cleanVariant)}` : baseUrl;
-  const lead = clean(intro) || DEFAULT_RESTOCK_INTRO;
+  const lead = cleanSingleLine(intro) || DEFAULT_RESTOCK_INTRO;
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     emailP(
@@ -291,10 +288,11 @@ export function lowStockEmail(rows, threshold, siteOrigin) {
 export async function handleRestock(request, env, origin) {
   const body = await readJson(request, "Invalid request payload.");
 
-  const email = clean(body.email);
-  const product = clean(
-    body.product || body.product_name || body.product_id || body.productId
-  ).slice(0, 200);
+  const email = cleanSingleLine(body.email);
+  const product = cleanSingleLine(
+    body.product || body.product_name || body.product_id || body.productId,
+    200
+  );
   const honeypot = body.website_hp || body.hp_field;
 
   // Silent honeypot rejection: same body, same status, nothing sent, nothing
@@ -367,7 +365,7 @@ export async function handleRestock(request, env, origin) {
     );
   }
 
-  const rawVariant = clean(body.variant).slice(0, 120);
+  const rawVariant = cleanSingleLine(body.variant, 120);
   let canonicalVariant = "";
   if (rawVariant) {
     if (entry) {
@@ -408,8 +406,8 @@ export async function handleRestock(request, env, origin) {
   // whole point of the try/catch.
   const productId =
     (entry && entry.id) ||
-    (PRODUCT_ID_RE.test(clean(body.product_id || body.productId || body.product))
-      ? clean(body.product_id || body.productId || body.product)
+    (PRODUCT_ID_RE.test(cleanSingleLine(body.product_id || body.productId || body.product))
+      ? cleanSingleLine(body.product_id || body.productId || body.product)
       : "");
   let alreadyStored = false;
   if (!env.STATE_DB) {
@@ -571,7 +569,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
   for (const row of pending) {
     if (budget <= 0) break;
     const product = index.get(row.productId);
-    const variant = clean(row.variant);
+    const variant = cleanSingleLine(row.variant);
     if (!product || !isVariantInStock(product, variant)) continue;
 
     const signups = await pendingRestockSignups(db, row.productId, budget, variant);
