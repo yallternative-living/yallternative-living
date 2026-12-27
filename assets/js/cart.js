@@ -1272,9 +1272,32 @@
     return payload;
   };
 
+  var makeCartLine = (item) => {
+    var line = {
+      id: item.id,
+      name: item.name || item.id,
+      price: Number(item.price) || 0,
+      image: item.image || "",
+      category: item.category || "",
+      variantName: item.variantName || "",
+      variantLabel: item.variantLabel || item.variant || "",
+      variantDelta: Number(item.variantDelta) || 0,
+      maxQty: item.maxQty || null,
+      qty: Number(item.qty) > 0 ? Number(item.qty) : 1
+    };
+    var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
+    if (addBundleChoices) line.bundleVariants = addBundleChoices;
+    if (isArr(item.boxProductIds) && item.boxProductIds.length) {
+      var boxIds = item.boxProductIds.map((pid) => (isStr(pid) ? pid.trim() : "")).filter(Boolean);
+      if (boxIds.length) line.boxProductIds = boxIds;
+    }
+    return line;
+  };
+
   // Expose the pure helpers to Node for testing without touching the DOM layer.
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+      makeCartLine,
       sanitizeStoredItems,
       lineKey,
       bundleVariantKey,
@@ -4541,27 +4564,10 @@
 
   /* ---------------- Public add methods ---------------- */
 
-  var makeCartLine = (item) => {
-    return {
-      id: item.id,
-      name: item.name || item.id,
-      price: Number(item.price) || 0,
-      image: item.image || "",
-      category: item.category || "",
-      variantName: item.variantName || "",
-      variantLabel: item.variantLabel || item.variant || "",
-      variantDelta: Number(item.variantDelta) || 0,
-      maxQty: item.maxQty || null,
-      qty: Number(item.qty) > 0 ? Number(item.qty) : 1
-    };
-  };
-
   var addItem = (item) => {
     if (!item || !item.id || bundleAddBlocked(item)) return;
     ensureDrawer();
     var line = makeCartLine(item);
-    var addBundleChoices = normalizeBundleVariants(item.bundleVariants);
-    if (addBundleChoices) line.bundleVariants = addBundleChoices;
     var askedQty = line.qty;
     applyOptionStock(line);
     var before = lineQty(line);

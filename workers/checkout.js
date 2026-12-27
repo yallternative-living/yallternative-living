@@ -1787,6 +1787,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
             `${encodeURIComponent(String(pid))}=${encodeURIComponent(boxChoiceMap.get(String(pid)) || "")}`
         )
         .join("|");
+      const boxBundleVariants = boxChoices.length
+        ? Object.fromEntries(
+            boxChoices
+              .map((c) => [c.productId, c.label])
+              .sort(([a], [b]) => a.localeCompare(b))
+          )
+        : null;
+      const boxIds = ids.map((pid) => String(pid));
       recoveryTokens.push(`${CUSTOM_BOX_ID}:${boxQty}:~${boxPairs}`);
       return {
         name: `Build-Your-Own Box (${ids.length} items)`,
@@ -1801,7 +1809,9 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         taxCode: TAX_CODE_GOODS,
         productId: CUSTOM_BOX_ID,
         variant: "",
-        kind: "custom-box"
+        kind: "custom-box",
+        boxProductIds: boxIds,
+        ...(boxBundleVariants ? { bundleVariants: boxBundleVariants } : {})
       };
     }
 
@@ -2044,9 +2054,8 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
 
     /* What the order history needs to put this line back in the cart
        (routes/orders.js, assets/js/orders.js): the catalog id, the
-       option that was matched server-side, and what kind of line it is.
-       A gift set with per-member choices and a gift card are recorded
-       but not reorderable -- their choices live in session metadata. */
+       option that was matched server-side, per-member choices for gift
+       sets, and what kind of line it is. */
     const kind = isGiftCard
       ? "gift-card"
       : isTicket
@@ -2056,6 +2065,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
             ? "gift-set"
             : "bundle"
           : "product";
+    const bundleVariants =
+      isBundle && bundleChoices.length
+        ? Object.fromEntries(
+            bundleChoices
+              .map((c) => [c.productId, c.label])
+              .sort(([a], [b]) => a.localeCompare(b))
+          )
+        : null;
     return {
       name,
       image,
@@ -2067,7 +2084,8 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       taxCode,
       productId: String(entry.id),
       variant: variantOption ? variantOption.label : "",
-      kind
+      kind,
+      ...(bundleVariants ? { bundleVariants } : {})
     };
   });
   return {
@@ -3249,6 +3267,24 @@ async function handleCheckout(request, env, ctx, origin) {
               `line_items[${i}][price_data][product_data][metadata][yl_variant]`,
               truncate(li.variant, 80)
             );
+          }
+          if (li.bundleVariants && typeof li.bundleVariants === "object") {
+            const bvJson = JSON.stringify(li.bundleVariants);
+            if (bvJson.length <= 500) {
+              params.append(
+                `line_items[${i}][price_data][product_data][metadata][yl_bundle_variants]`,
+                bvJson
+              );
+            }
+          }
+          if (Array.isArray(li.boxProductIds) && li.boxProductIds.length) {
+            const boxIdsJson = JSON.stringify(li.boxProductIds);
+            if (boxIdsJson.length <= 500) {
+              params.append(
+                `line_items[${i}][price_data][product_data][metadata][yl_box_product_ids]`,
+                boxIdsJson
+              );
+            }
           }
         }
         params.append(`line_items[${i}][price_data][unit_amount]`, String(li.unitAmount));

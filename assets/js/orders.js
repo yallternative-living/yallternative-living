@@ -346,49 +346,244 @@
 
   /* ---------------------------------------------------------- the catalog */
 
-  /**
-   * Resolves a product or bundle ID against the in-memory catalog data.
-   *
-   * @param {string} id Product or bundle identifier.
-   * @return {?Object} Matching catalog entry item or null if not found.
-   */
-  function catalogEntry(id) {
+  function catalogProduct(id) {
     var cat = window.YL_PRODUCTS || {};
-    var lists = [cat.products, cat.bundles];
-    for (var i = 0; i < lists.length; i++) {
-      var list = Array.isArray(lists[i]) ? lists[i] : [];
-      for (var j = 0; j < list.length; j++) {
-        if (list[j] && list[j].id === id) return list[j];
-      }
+    var list = Array.isArray(cat.products) ? cat.products : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return list[i];
     }
     return null;
+  }
+
+  function catalogBundle(id) {
+    var bare = String(id || "").replace(/^bundle-/, "");
+    if (!bare) return null;
+    var cat = window.YL_PRODUCTS || {};
+    var list = Array.isArray(cat.bundles) ? cat.bundles : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === bare) return list[i];
+    }
+    return null;
+  }
+
+  function isUnavailableEntry(entry) {
+    return (
+      !entry ||
+      entry.inStock === false ||
+      entry.comingSoon === true ||
+      (typeof entry.stock === "number" && entry.stock <= 0)
+    );
+  }
+
+  function isOptionUnavailable(opt) {
+    return (
+      !opt ||
+      opt.inStock === false ||
+      opt.soldOut === true ||
+      (typeof opt.stock === "number" && opt.stock <= 0)
+    );
+  }
+
+  function matchVariantOption(options, wanted) {
+    var clean = String(wanted || "").trim();
+    if (!clean) return null;
+    for (var k = 0; k < options.length; k++) {
+      var o = options[k] || {};
+      if (o.label === clean || o.name === clean || o.id === clean) return o;
+    }
+    return null;
+  }
+
+  function isKitLine(line) {
+    var kind = String((line && line.kind) || "");
+    var pid = String((line && line.productId) || "");
+    return (
+      kind === "gift-set" ||
+      kind === "bundle" ||
+      kind === "custom-box" ||
+      pid === "custom-box" ||
+      Boolean(pid && catalogBundle(pid))
+    );
+  }
+
+  function liveBundlePrice(bundle, baseSum, deltaSum) {
+    var utils = window.YL_UTILS;
+    if (utils && typeof utils.bundlePriceFor === "function") {
+      return utils.bundlePriceFor(bundle, baseSum, deltaSum);
+    }
+    var explicit = Number(bundle.price);
+    if (explicit > 0) return Math.round((explicit + deltaSum) * 100) / 100;
+    var pct = Number(bundle.discountPercent) || 0;
+    return Math.round((baseSum + deltaSum) * (1 - pct / 100) * 100) / 100;
+  }
+
+  function rebuildBundleCartLine(line, bundle) {
+    if (
+      isUnavailableEntry(bundle) ||
+      !Array.isArray(bundle.productIds) ||
+      !bundle.productIds.length
+    ) {
+      return null;
+    }
+    var saved =
+      line.bundleVariants &&
+      typeof line.bundleVariants === "object" &&
+      !Array.isArray(line.bundleVariants)
+        ? line.bundleVariants
+        : {};
+    var picked = {};
+    var hasPicked = false;
+    var baseSum = 0;
+    var deltaSum = 0;
+    var firstMember = null;
+    for (var m = 0; m < bundle.productIds.length; m++) {
+      var pid = String(bundle.productIds[m] || "");
+      var member = catalogProduct(pid);
+      if (isUnavailableEntry(member)) return null;
+      if (!firstMember) firstMember = member;
+      baseSum += Number(member.originalPrice) || Number(member.price) || 0;
+      var opts =
+        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      if (opts && opts.length) {
+        var opt = matchVariantOption(opts, saved[pid]);
+        if (isOptionUnavailable(opt)) return null;
+        picked[pid] = opt.label || String(saved[pid]).trim();
+        hasPicked = true;
+        if (typeof opt.priceDelta === "number") deltaSum += opt.priceDelta;
+      }
+    }
+    var cartLine = {
+      id: "bundle-" + bundle.id,
+      name: bundle.name || line.name || bundle.id,
+      price: liveBundlePrice(bundle, baseSum, deltaSum),
+      image: bundle.image || (firstMember && firstMember.image) || "",
+      category: bundle.category || "",
+      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
+    };
+    if (hasPicked) cartLine.bundleVariants = picked;
+    return cartLine;
+  }
+
+  function rebuildCustomBoxCartLine(line) {
+    var ids = Array.isArray(line.boxProductIds)
+      ? line.boxProductIds
+          .map(function (id) {
+            return String(id || "").trim();
+          })
+          .filter(Boolean)
+      : [];
+    if (!ids.length) return null;
+    var cat = window.YL_PRODUCTS || {};
+    var cfg = (cat.shop && cat.shop.customBox) || {};
+    var minItems = Number(cfg.minItems) || 3;
+    var maxItems = Number(cfg.maxItems) || 5;
+    if (ids.length < minItems || ids.length > maxItems) return null;
+    var seen = {};
+    for (var s = 0; s < ids.length; s++) {
+      if (seen[ids[s]]) return null;
+      seen[ids[s]] = true;
+    }
+    var eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
+    var saved =
+      line.bundleVariants &&
+      typeof line.bundleVariants === "object" &&
+      !Array.isArray(line.bundleVariants)
+        ? line.bundleVariants
+        : {};
+    var picked = {};
+    var hasPicked = false;
+    var sum = 0;
+    var firstMember = null;
+    for (var m = 0; m < ids.length; m++) {
+      var pid = ids[m];
+      if (pid === "yallternative-gift-card" || pid === "gift-card") return null;
+      var member = catalogProduct(pid);
+      if (isUnavailableEntry(member)) return null;
+      if (eligible.length && eligible.indexOf(member.category) === -1) return null;
+      if (!firstMember) firstMember = member;
+      var delta = 0;
+      var opts =
+        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      if (opts && opts.length) {
+        var opt = matchVariantOption(opts, saved[pid]);
+        if (!opt && !saved[pid]) {
+          var openOpts = opts.filter(function (o) {
+            return !isOptionUnavailable(o);
+          });
+          if (openOpts.length === 1) opt = openOpts[0];
+        }
+        if (isOptionUnavailable(opt)) return null;
+        picked[pid] = opt.label || String(saved[pid]).trim();
+        hasPicked = true;
+        if (typeof opt.priceDelta === "number") delta = opt.priceDelta;
+      }
+      sum += Math.max(0, (Number(member.price) || 0) + delta);
+    }
+    var pct = Number(cfg.discountPercent) || 0;
+    var boxLine = {
+      id: "custom-box",
+      name: "Build-Your-Own Box (" + ids.length + " items)",
+      price: Math.round(sum * (1 - pct / 100) * 100) / 100,
+      image: (firstMember && firstMember.image) || "assets/img/gift-card.png",
+      category: "",
+      variantLabel: "",
+      variantDelta: 0,
+      boxProductIds: ids.slice(),
+      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
+    };
+    if (hasPicked) boxLine.bundleVariants = picked;
+    return boxLine;
   }
 
   /**
    * Converts past order line items into cart item structures for reordering.
    *
    * Maps lines into live catalog entries (name, price, image, category), matching
-   * purchased options by label against current catalog options. Lines marked
-   * non-reorderable (gift cards, boxes, customized sets) or out of stock are
-   * skipped and tallied.
+   * purchased options and saved kit choices against current catalog options.
+   * Lines marked non-reorderable or with sold-out/removed members are skipped
+   * and tallied.
    *
    * @param {!Object} order Order record containing items list and metadata.
-   * @return {{items: !Array<!Object>, skipped: number}} Reorder plan with items and count of skipped lines.
+   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Reorder plan with items and skipped counts.
    */
   function cartLinesFor(order) {
     var items = [];
     var skipped = 0;
+    var skippedKits = 0;
     var lines = (order && order.items) || [];
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i] || {};
-      var entry = line.reorderable && line.productId ? catalogEntry(line.productId) : null;
-      if (
-        !entry ||
-        entry.inStock === false ||
-        entry.comingSoon === true ||
-        (typeof entry.stock === "number" && entry.stock <= 0)
-      ) {
+      var kit = isKitLine(line);
+      if (!line.reorderable || !line.productId) {
         skipped++;
+        if (kit) skippedKits++;
+        continue;
+      }
+      if (line.kind === "custom-box" || line.productId === "custom-box") {
+        var boxLine = rebuildCustomBoxCartLine(line);
+        if (!boxLine) {
+          skipped++;
+          skippedKits++;
+          continue;
+        }
+        items.push(boxLine);
+        continue;
+      }
+      var bundle = catalogBundle(line.productId);
+      if (bundle) {
+        var bundleLine = rebuildBundleCartLine(line, bundle);
+        if (!bundleLine) {
+          skipped++;
+          skippedKits++;
+          continue;
+        }
+        items.push(bundleLine);
+        continue;
+      }
+      var entry = catalogProduct(line.productId);
+      if (isUnavailableEntry(entry)) {
+        skipped++;
+        if (kit) skippedKits++;
         continue;
       }
       var cartLine = {
@@ -404,20 +599,8 @@
         entry.variants && Array.isArray(entry.variants.options) ? entry.variants.options : null;
       if (options && options.length) {
         var wanted = String(line.variant || "").trim();
-        var opt = null;
-        for (var k = 0; k < options.length; k++) {
-          var o = options[k] || {};
-          if (o.label === wanted || o.name === wanted || o.id === wanted) {
-            opt = o;
-            break;
-          }
-        }
-        if (
-          !opt ||
-          opt.inStock === false ||
-          opt.soldOut === true ||
-          (typeof opt.stock === "number" && opt.stock <= 0)
-        ) {
+        var opt = matchVariantOption(options, wanted);
+        if (isOptionUnavailable(opt)) {
           skipped++;
           continue;
         }
@@ -427,7 +610,19 @@
       }
       items.push(cartLine);
     }
-    return { items: items, skipped: skipped };
+    return { items: items, skipped: skipped, skippedKits: skippedKits };
+  }
+
+  function appendRebuildShopLink(statusEl) {
+    if (!statusEl) return;
+    statusEl.appendChild(document.createTextNode(" "));
+    var link = el(
+      "a",
+      "orders-rebuild-link",
+      tr("orders.rebuildInShop", null, "Rebuild in the shop")
+    );
+    link.setAttribute("href", "shop.html");
+    statusEl.appendChild(link);
   }
 
   /**
@@ -435,7 +630,7 @@
    *
    * @param {!Object} order Order data structure containing line items.
    * @param {?HTMLElement=} statusEl Optional DOM element for displaying status feedback.
-   * @return {{items: !Array<!Object>, skipped: number}} Resulting reorder plan.
+   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Resulting reorder plan.
    */
   function reorder(order, statusEl) {
     var plan = cartLinesFor(order);
@@ -446,6 +641,7 @@
           null,
           "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
         );
+        if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
       }
       return plan;
     }
@@ -468,6 +664,7 @@
             { count: plan.items.length },
             "Added to your cart. Same order, same good stuff."
           );
+      if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
     }
     return plan;
   }

@@ -1241,6 +1241,7 @@
     "orders.printReceiptDateAria": "Print Receipt for order placed {date}",
     "orders.processing": "Paid, being packed",
     "orders.rateLimited": "Too many requests. Please try again in ten minutes.",
+    "orders.rebuildInShop": "Rebuild in the shop",
     "orders.refunded": "Refunded",
     "orders.reorder": "Reorder",
     "orders.reorderedAll": "Added to your cart. Same order, same good stuff.",
