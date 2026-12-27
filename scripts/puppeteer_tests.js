@@ -1888,8 +1888,8 @@ function createStaticServer(port = 8082) {
       }
     }
 
-    // 12. PDP photo lightbox: the bundle copy carries no duplicate ids, and its labels drive its own boxes
-    console.log("--- Testing PDP photo lightbox ritual bundle (ids & labels) ---");
+    // 12. PDP photo lightbox: focused photo viewer (no ritual upsell, no duplicate ids, full-height mobile) and on-page ritual works
+    console.log("--- Testing PDP photo lightbox focus & on-page ritual bundle ---");
     {
       const pdp = await browser.newPage();
       try {
@@ -1902,30 +1902,74 @@ function createStaticServer(port = 8082) {
         );
         if (!hasSubjects) throw new Error("bug-spray.html has no ritual section or gallery button");
         await pdp.click("#pdpGalleryOpen");
-        await pdp.waitForSelector("#lightboxRitualWrap #modalRitualSection .pdp-ritual-checkbox", {
+        await pdp.waitForSelector("#imageLightboxModal[open] #lightboxImage", {
           visible: true,
           timeout: 5000
         });
-        const ids = await pdp.evaluate(() => {
+        const lbDesktop = await pdp.evaluate(() => {
+          const dialog = document.getElementById("imageLightboxModal");
+          const content = dialog.querySelector(".lightbox-content");
+          const dlgRect = dialog.getBoundingClientRect();
+          const contentRect = content.getBoundingClientRect();
           const seen = {};
           document.querySelectorAll("[id]").forEach((el) => {
             seen[el.id] = (seen[el.id] || 0) + 1;
           });
           return {
-            total: Object.keys(seen).length,
+            hasRitualWrap: !!document.getElementById("lightboxRitualWrap"),
+            hasModalRitual: !!document.getElementById("modalRitualSection"),
+            scrollOverflow: dialog.scrollHeight > dialog.clientHeight + 2,
+            centerDelta: Math.abs(
+              contentRect.left + contentRect.width / 2 - (dlgRect.left + dlgRect.width / 2)
+            ),
+            totalIds: Object.keys(seen).length,
             dups: Object.keys(seen).filter((k) => seen[k] > 1)
           };
         });
-        if (ids.total > 50 && ids.dups.length === 0) {
-          console.log(`✅ No duplicate ids with the lightbox open (${ids.total} ids checked).`);
+        if (
+          !lbDesktop.hasRitualWrap &&
+          !lbDesktop.hasModalRitual &&
+          !lbDesktop.scrollOverflow &&
+          lbDesktop.centerDelta <= 4 &&
+          lbDesktop.totalIds > 50 &&
+          lbDesktop.dups.length === 0
+        ) {
+          console.log(
+            `✅ Desktop lightbox renders no ritual upsell, centers cleanly, and has zero duplicate ids (${lbDesktop.totalIds} ids checked).`
+          );
         } else {
-          console.log("❌ Duplicate ids with the lightbox open:", ids);
+          console.log("❌ Desktop lightbox check failed:", lbDesktop);
           exitCode = 1;
         }
+
+        // Verify mobile viewport (<768px): no 44dvh cap and no vertical modal scrolling
+        await pdp.setViewport({ width: 390, height: 844 });
+        await new Promise((r) => setTimeout(r, 150));
+        const lbMobile = await pdp.evaluate(() => {
+          const dialog = document.getElementById("imageLightboxModal");
+          const content = dialog.querySelector(".lightbox-content");
+          const style = getComputedStyle(content);
+          return {
+            scrollOverflow: dialog.scrollHeight > dialog.clientHeight + 2,
+            contentHeight: Math.round(content.getBoundingClientRect().height),
+            maxHeight: style.maxHeight
+          };
+        });
+        if (!lbMobile.scrollOverflow && lbMobile.contentHeight > 844 * 0.5) {
+          console.log(
+            `✅ Mobile lightbox uses full viewport stage (${lbMobile.contentHeight}px) without vertical scrolling.`
+          );
+        } else {
+          console.log("❌ Mobile lightbox layout check failed:", lbMobile);
+          exitCode = 1;
+        }
+
+        await pdp.click("#imageLightboxModal .lightbox-close");
+        await pdp.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
+
         const click = await pdp.evaluate(async () => {
-          const modal = document.querySelector("#lightboxRitualWrap #modalRitualSection");
           const page = document.getElementById("pdpRitualSection");
-          const tiles = modal.querySelectorAll(".pdp-ritual-item");
+          const tiles = page.querySelectorAll(".pdp-ritual-item");
           const tile = Array.from(tiles).find((t) => {
             const cb = t.querySelector(".pdp-ritual-checkbox");
             return cb && !cb.disabled;
@@ -1933,41 +1977,31 @@ function createStaticServer(port = 8082) {
           if (!tile) return { missing: true };
           const own = tile.querySelector(".pdp-ritual-checkbox");
           const pid = tile.getAttribute("data-product-id");
-          const pageRow = page.querySelector('.pdp-ritual-item[data-product-id="' + pid + '"]');
-          const pageBox = pageRow && pageRow.querySelector(".pdp-ritual-checkbox");
-          const total = () => modal.querySelector(".pdp-ritual-total-price").textContent.trim();
-          const before = { own: own.checked, page: pageBox && pageBox.checked, total: total() };
-          const nameEl = tile.querySelector(".pdp-ritual-item-name");
-          if (nameEl) nameEl.click();
-          const afterNameClick = own.checked;
+          const total = () => page.querySelector(".pdp-ritual-total-price").textContent.trim();
+          const before = { own: own.checked, total: total() };
           own.click();
           await new Promise((r) => setTimeout(r, 200));
           return {
             pid,
             before,
-            afterNameClick,
-            after: { own: own.checked, page: pageBox && pageBox.checked, total: total() },
-            pageBoxFound: !!pageBox
+            after: { own: own.checked, total: total() }
           };
         });
         if (
           !click.missing &&
-          click.pageBoxFound &&
           click.before.own === true &&
-          click.afterNameClick === true &&
           click.after.own === false &&
-          click.after.page === click.before.page &&
           click.after.total !== click.before.total
         ) {
           console.log(
-            `✅ Lightbox checkbox toggles its own ${click.pid} box (total ${click.before.total} -> ${click.after.total}); name click and page box are untouched.`
+            `✅ On-page #pdpRitualSection checkbox toggles ${click.pid} (total ${click.before.total} -> ${click.after.total}).`
           );
         } else {
-          console.log("❌ Lightbox ritual checkbox interaction failed:", click);
+          console.log("❌ On-page PDP ritual checkbox interaction failed:", click);
           exitCode = 1;
         }
       } catch (e) {
-        console.log("❌ PDP lightbox ritual check errored:", e.message);
+        console.log("❌ PDP lightbox check errored:", e.message);
         exitCode = 1;
       } finally {
         await pdp.close();

@@ -1369,7 +1369,6 @@
     "pdp.stripeNote": "Apple Pay, Google Pay, Link & major cards at checkout via Stripe.",
     "pdp.thisItem": "This Item",
     "pdp.topNotes": "Top Notes",
-    "pdp.unlocksFreeShipping": "✓ Unlocks Free Tracked Shipping!",
     "pdp.usageGuidelines": "Product usage, care, and safety guidelines",
     "pdp.viewInGiftSets": "View in Gift Sets",
     "pdp.youMightAlsoLike": "You Might Also Like",

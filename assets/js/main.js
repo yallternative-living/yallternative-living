@@ -4448,7 +4448,6 @@
       '  <button type="button" class="lightbox-next" aria-label="Next image">&#10095;</button>' +
       "</div>" +
       '<div class="lightbox-dots" id="lightboxDots"></div>' +
-      '<div class="lightbox-ritual-wrap" id="lightboxRitualWrap"></div>' +
       '<div class="sr-only" id="lightboxStatus" aria-live="polite" aria-atomic="true"></div>';
     document.body.appendChild(dialog);
 
@@ -4463,7 +4462,6 @@
     var imgEl = dialog.querySelector("#lightboxImage");
     var zoomBtn = dialog.querySelector("#lightboxZoomBtn");
     var dotsContainer = dialog.querySelector("#lightboxDots");
-    var ritualWrap = dialog.querySelector("#lightboxRitualWrap");
 
     function updateZoomOrigin(clientX, clientY) {
       if (!isZoomed || !stageEl || !imgEl) return;
@@ -4728,32 +4726,6 @@
       } else {
         dialog.querySelector(".lightbox-prev").style.display = "none";
         dialog.querySelector(".lightbox-next").style.display = "none";
-      }
-
-      if (ritualWrap) {
-        if (productId) {
-          var pMap = getProductMap();
-          var prod = pMap ? pMap.get(productId) : null;
-          if (!prod && window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.products)) {
-            prod = window.YL_SEARCH_INDEX.products.find((p) => {
-              return p && p.id === productId;
-            });
-          }
-          if (prod && Array.isArray(prod.pairsWith) && prod.pairsWith.length) {
-            ritualWrap.innerHTML = renderModalRitualHtml(prod, pMap);
-            ritualWrap.style.display = "block";
-            var modalRitualSec = ritualWrap.querySelector("#modalRitualSection");
-            if (modalRitualSec) {
-              initPdpRitualSection(modalRitualSec);
-            }
-          } else {
-            ritualWrap.innerHTML = "";
-            ritualWrap.style.display = "none";
-          }
-        } else {
-          ritualWrap.innerHTML = "";
-          ritualWrap.style.display = "none";
-        }
       }
 
       if (!dialog.open) {
@@ -14529,310 +14501,7 @@
   }
 
   /**
-   * Milestone 4 / R2: "Complete the Ritual" Smart Cross-Sells
-   * Renders compact modal ritual bundle HTML for the shop quick-view / photo viewer.
-   */
-  function renderModalRitualHtml(product, pMap) {
-    if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
-      return "";
-    }
-    /* The current product is part of the ritual's "Add All": a coming-soon
-       or sold-out product must not be sold through the side door. */
-    if (product.comingSoon || product.stock === 0) return "";
-    var map = pMap || getProductMap();
-    var pairedItems = product.pairsWith
-      .map(function (id) {
-        return map ? map.get(id) : null;
-      })
-      .filter(function (p) {
-        /* Never offer something that cannot be bought: "Add All" used to
-           drop a Coming-Soon product into the cart. */
-        return p && !p.comingSoon && p.stock !== 0;
-      });
-    if (!pairedItems.length) return "";
-
-    function resolveModalOption(p, preferredLabel) {
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return null;
-      }
-      if (preferredLabel) {
-        var match = p.variants.options.find(function (o) {
-          return o && o.label === preferredLabel && !o.soldOut;
-        });
-        if (match) return match;
-      }
-      return (
-        p.variants.options.find(function (o) {
-          return o && !o.soldOut;
-        }) || null
-      );
-    }
-
-    function modalRitualVariantHtml(p, preferredLabel) {
-      if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
-        return "";
-      }
-      var vName = p.variants.name || "Option";
-      var basePrice = typeof p.price === "number" ? p.price : 0;
-      var pricesDiffer = p.variants.options.some(function (o) {
-        return o && Number(o.priceDelta);
-      });
-      var chosen = resolveModalOption(p, preferredLabel);
-      var chosenLabel = chosen ? chosen.label : null;
-      var radioName = "modal_ritual_variant_" + attrEsc(p.id);
-      var optionsHtml = p.variants.options
-        .map(function (o) {
-          var delta = Number(o.priceDelta) || 0;
-          var stateAttrs = o.soldOut
-            ? ' disabled aria-disabled="true" data-sold-out="true"'
-            : chosenLabel && o.label === chosenLabel
-              ? " checked"
-              : "";
-          var suffixHtml = o.soldOut
-            ? " <small>sold out</small>"
-            : pricesDiffer && typeof p.price === "number"
-              ? ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>"
-              : "";
-          return (
-            '<label class="pdp-variant-option' +
-            (o.soldOut ? " is-sold-out" : "") +
-            '">' +
-            '<input type="radio" class="pdp-ritual-variant-radio" name="' +
-            radioName +
-            '" value="' +
-            attrEsc(o.label) +
-            '" data-delta="' +
-            delta +
-            '" data-product-id="' +
-            attrEsc(p.id) +
-            '"' +
-            stateAttrs +
-            ">" +
-            "<span>" +
-            attrEsc(o.label) +
-            suffixHtml +
-            "</span>" +
-            "</label>"
-          );
-        })
-        .join("");
-
-      return (
-        '<fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
-        attrEsc(p.id) +
-        '">' +
-        '<legend class="pdp-ritual-variant-label">' +
-        attrEsc(vName) +
-        "</legend>" +
-        optionsHtml +
-        "</fieldset>"
-      );
-    }
-
-    var preferredMainLabel = null;
-    if (
-      typeof document !== "undefined" &&
-      document.body &&
-      document.body.classList &&
-      document.body.classList.contains("pdp-page")
-    ) {
-      var pageRitual = byId("pdpRitualSection");
-      var pageThisCb = pageRitual
-        ? pageRitual.querySelector(".pdp-ritual-checkbox[disabled]")
-        : null;
-      var pageThisRow = pageThisCb?.closest?.(".pdp-ritual-item");
-      var pagePid = pageThisRow ? pageThisRow.getAttribute("data-product-id") : null;
-      if (pagePid === product.id) {
-        var pdpRadio = qs('.pdp-variant-group input[type="radio"]:checked');
-        if (pdpRadio && pdpRadio.value) preferredMainLabel = pdpRadio.value;
-      }
-    }
-
-    var mainOpt = resolveModalOption(product, preferredMainLabel);
-    var mainPrice = Math.max(
-      0,
-      (typeof product.price === "number" ? product.price : 0) +
-        (mainOpt ? Number(mainOpt.priceDelta) || 0 : 0)
-    );
-    var total = mainPrice;
-    var pairedPrices = pairedItems.map(function (it) {
-      var opt = resolveModalOption(it, null);
-      var pr = Math.max(
-        0,
-        (typeof it.price === "number" ? it.price : 0) + (opt ? Number(opt.priceDelta) || 0 : 0)
-      );
-      total += pr;
-      return pr;
-    });
-
-    var allIds = [product.id]
-      .concat(
-        pairedItems.map(function (p) {
-          return p.id;
-        })
-      )
-      .join(",");
-
-    /* No ids and no `for` in here. This markup is rendered into the photo
-       lightbox ON TOP OF a product page whose own ritual section already
-       carries id="ritual-item-<id>" (and pdpRitualTotalPrice and friends):
-       the copies duplicated every id, and a lightbox label's `for` resolved
-       to the FIRST match -- the hidden page checkbox -- so tapping an item in
-       the lightbox toggled the page's box and left the lightbox total wrong
-       (red team, 2026-10-09). Outer tiles are <div> containers so tapping
-       the inline <select> never toggles the checkbox, each checkbox carries
-       its own aria-label, each variant <select> is wrapped in its own <label>,
-       and initPdpRitualSection() finds controls by class within the section. */
-    var itemsHtml =
-      '<div class="pdp-ritual-item is-checked" data-product-id="' +
-      attrEsc(product.id) +
-      '">' +
-      '<div class="pdp-ritual-item-body">' +
-      '<div class="pdp-ritual-item-head">' +
-      '<div class="pdp-ritual-item-thumb">' +
-      /* Through the manifest, like every other photo on the site. A bare
-         <img> here pointed at the 1400px original to paint a 44px square
-         (live audit 2026-09-02, H-2); `single` picks the smallest generated
-         variant, which is all a 44px box can use. */
-      pictureHTML(product, {
-        single: true,
-        alt: "",
-        width: 44,
-        height: 44,
-        loading: "lazy"
-      }) +
-      "</div>" +
-      '<input type="checkbox" name="ritual_item_' +
-      attrEsc(product.id) +
-      '" class="pdp-ritual-checkbox" checked disabled aria-label="Include ' +
-      attrEsc(product.name) +
-      ' (Current product)" data-price="' +
-      mainPrice.toFixed(2) +
-      '">' +
-      "</div>" +
-      '<div class="pdp-ritual-item-details">' +
-      '<span class="pdp-ritual-item-tag">This Item</span>' +
-      '<span class="pdp-ritual-item-name">' +
-      attrEsc(product.name) +
-      "</span>" +
-      '<span class="pdp-ritual-item-price">' +
-      formatMoney(mainPrice) +
-      "</span>" +
-      "</div>" +
-      "</div>" +
-      modalRitualVariantHtml(product, preferredMainLabel) +
-      "</div>";
-
-    pairedItems.forEach(function (p, idx) {
-      var pPrice = pairedPrices[idx];
-      itemsHtml +=
-        '<span class="pdp-ritual-plus" aria-hidden="true">+</span>' +
-        '<div class="pdp-ritual-item is-checked" data-product-id="' +
-        attrEsc(p.id) +
-        '">' +
-        '<div class="pdp-ritual-item-body">' +
-        '<div class="pdp-ritual-item-head">' +
-        '<div class="pdp-ritual-item-thumb">' +
-        pictureHTML(p, {
-          single: true,
-          alt: "",
-          width: 44,
-          height: 44,
-          loading: "lazy"
-        }) +
-        "</div>" +
-        '<input type="checkbox" name="ritual_item_' +
-        attrEsc(p.id) +
-        '" class="pdp-ritual-checkbox" checked aria-label="Include ' +
-        attrEsc(p.name) +
-        '" data-price="' +
-        pPrice.toFixed(2) +
-        '">' +
-        "</div>" +
-        '<div class="pdp-ritual-item-details">' +
-        '<span class="pdp-ritual-item-tag">Pairing ' +
-        (idx + 1) +
-        "</span>" +
-        '<span class="pdp-ritual-item-name">' +
-        attrEsc(p.name) +
-        "</span>" +
-        '<span class="pdp-ritual-item-price">' +
-        formatMoney(pPrice) +
-        "</span>" +
-        "</div>" +
-        "</div>" +
-        modalRitualVariantHtml(p, null) +
-        "</div>";
-    });
-
-    var rawModalShip =
-      window.YL_PRODUCTS && window.YL_PRODUCTS.shop
-        ? window.YL_PRODUCTS.shop.freeShippingThreshold
-        : undefined;
-    var modalShipThresh =
-      rawModalShip === null || rawModalShip === undefined || rawModalShip === ""
-        ? 40
-        : isFinite(Number(rawModalShip))
-          ? Number(rawModalShip)
-          : 40;
-    var unlocksFreeShipping = modalShipThresh > 0 && total >= modalShipThresh;
-    var ritualDefaults =
-      (window.YL_CONTENT && window.YL_CONTENT.site && window.YL_CONTENT.site.ritualDefaults) || {};
-    var defaultTitle = ritualDefaults.title || "Botanical Pairing";
-    var defaultSubtitle =
-      ritualDefaults.subtitle ||
-      "Pair this item with complementary botanicals crafted to work together.";
-    var title = product.ritualTitle || defaultTitle;
-
-    return (
-      '<div class="pdp-ritual-section pdp-ritual-compact" id="modalRitualSection">' +
-      '<div class="pdp-ritual-header">' +
-      '<span class="eyebrow">Complete the Ritual</span>' +
-      '<h4 class="pdp-ritual-title" data-i18n-tpl="tpl.completeTheRitual" data-i18n-vars="' +
-      i18nVarsAttr({ ritual: title }) +
-      '">Complete the Ritual: ' +
-      attrEsc(title) +
-      "</h4>" +
-      (defaultSubtitle ? '<p class="pdp-ritual-sub">' + attrEsc(defaultSubtitle) + "</p>" : "") +
-      "</div>" +
-      '<div class="pdp-ritual-card">' +
-      '<div class="pdp-ritual-items-grid">' +
-      itemsHtml +
-      "</div>" +
-      '<div class="pdp-ritual-footer">' +
-      '<div class="pdp-ritual-total-wrap">' +
-      '<span class="pdp-ritual-total-label">Selected Total:</span>' +
-      '<span class="pdp-ritual-total-price">' +
-      formatMoney(total) +
-      "</span>" +
-      '<span class="pdp-ritual-shipping-badge"' +
-      (unlocksFreeShipping ? "" : ' hidden=""') +
-      ">✓ Unlocks Free Tracked Shipping!</span>" +
-      "</div>" +
-      '<button type="button" class="btn btn-primary btn-sm pdp-ritual-add-btn" data-ritual-ids="' +
-      attrEsc(allIds) +
-      '">' +
-      '<svg class="yl-icon" width="16" height="16" ' +
-      _S.a +
-      ">" +
-      _S.cart +
-      "</svg>" +
-      "<span>" +
-      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
-      ' · <span class="ritual-btn-price">' +
-      formatMoney(total) +
-      "</span></span>" +
-      "</button>" +
-      "</div>" +
-      "</div>" +
-      "</div>"
-    );
-  }
-
-  /**
-   * Initializes PDP and modal ritual sections, dynamic bundle pricing, and 1-click add to cart.
+   * Initializes the PDP ritual section, dynamic bundle pricing, and 1-click add to cart.
    */
   /* A cart line for a ritual/cross-sell add. Reads the tile's inline variant
      <select> first so shoppers confirm sizes, scents, or blends directly inside
@@ -14901,11 +14570,9 @@
   }
 
   var pdpRitualRefresh = null;
-  var modalRitualRefresh = null;
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("yl-language-changed", function () {
       if (pdpRitualRefresh) pdpRitualRefresh();
-      if (modalRitualRefresh) modalRitualRefresh();
     });
   }
 
@@ -15066,18 +14733,13 @@
     });
 
     /* The page's own block follows the size picker, the sticky bar's picker
-       (syncVariant, which fires no event) and the live count. The photo
-       viewer's is built fresh each time it opens. */
+       (syncVariant, which fires no event) and the live count. */
     if (!containerEl) {
       pdpRitualRefresh = updateTotals;
       stockListeners.push(updateTotals);
       qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
         radio.addEventListener("change", updateTotals);
       });
-    } else {
-      modalRitualRefresh = function () {
-        if (section.isConnected) updateTotals();
-      };
     }
 
     if (addBtn) {
@@ -16268,7 +15930,6 @@
       recordRecentlyViewed: recordRecentlyViewed,
       renderRecentlyViewedCarousel: renderRecentlyViewedCarousel,
       initRecentlyViewed: initRecentlyViewed,
-      renderModalRitualHtml: renderModalRitualHtml,
       initPdpRitualSection: initPdpRitualSection,
       initPdpStickyBar: initPdpStickyBar,
       announcementBar: announcementBar,
