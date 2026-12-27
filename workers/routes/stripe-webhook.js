@@ -92,7 +92,7 @@ import {
   recordOrderRow,
   shortOrderRef
 } from "../state/orders.js";
-import { deliveryKindOf } from "../state/stripe-orders.js";
+import { decodeExpressItemsMetadata, deliveryKindOf } from "../state/stripe-orders.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
@@ -2350,44 +2350,23 @@ function isExpressPaymentIntent(pi) {
  * identically to Checkout Sessions.
  */
 function parseExpressLineItems(metadata) {
-  const m = metadata || {};
-  const raw = [m.yl_items, m.yl_items_1, m.yl_items_2, m.yl_items_3, m.yl_items_4]
-    .filter((v) => typeof v === "string" && v.length > 0)
-    .join("");
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((entry) => entry && typeof entry === "object")
-      .map((entry) => {
-        const qty = Math.max(1, Number(entry.q) || 1);
-        const unitAmount = Math.max(0, Number(entry.a) || 0);
-        const baseName = String(entry.n || entry.id || "Item");
-        const variant = typeof entry.v === "string" ? entry.v.trim() : "";
-        const fullName =
-          variant && !baseName.endsWith(` (${variant})`) ? `${baseName} (${variant})` : baseName;
-        return {
-          description: fullName,
-          quantity: qty,
-          amount_subtotal: unitAmount * qty,
-          amount_total: unitAmount * qty,
-          price: {
-            unit_amount: unitAmount,
-            product: {
-              name: fullName,
-              metadata: {
-                yl_product_id: String(entry.id || ""),
-                yl_variant: variant,
-                yl_kind: String(entry.k || "product")
-              }
-            }
-          }
-        };
-      });
-  } catch {
-    return [];
-  }
+  return decodeExpressItemsMetadata(metadata).map((item) => ({
+    description: item.name,
+    quantity: item.quantity,
+    amount_subtotal: item.unitAmount * item.quantity,
+    amount_total: item.unitAmount * item.quantity,
+    price: {
+      unit_amount: item.unitAmount,
+      product: {
+        name: item.name,
+        metadata: {
+          yl_product_id: item.id,
+          yl_variant: item.variant,
+          yl_kind: item.kind
+        }
+      }
+    }
+  }));
 }
 
 /**

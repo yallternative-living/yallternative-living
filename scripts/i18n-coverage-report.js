@@ -30,6 +30,7 @@ const fs = require("fs");
 const puppeteer = require("puppeteer");
 const {
   DOM_SKIP_RULES,
+  installDomSkipHelper,
   openSearchModal,
   openQuizModal,
   createStaticServer,
@@ -44,19 +45,6 @@ const PORT = 8088;
    surface -- the cart drawer, the search modal, the quiz -- so a dynamic
    surface is not scored against the whole page it happens to sit on. */
 function snapshotTextNodes(rootSelector, skipRules) {
-  function shouldSkipElement(el) {
-    if (!el || el.nodeType !== 1) return false;
-    const tag = el.tagName ? el.tagName.toUpperCase() : "";
-    if (skipRules.tags.indexOf(tag) !== -1) return true;
-    if (el.id && skipRules.ids.indexOf(el.id) !== -1) return true;
-    if (el.getAttribute && el.getAttribute("translate") === "no") return true;
-    if (el.classList) {
-      for (let i = 0; i < skipRules.classes.length; i++) {
-        if (el.classList.contains(skipRules.classes[i])) return true;
-      }
-    }
-    return false;
-  }
   const out = [];
   if (!document.body) return out;
   let root = document.body;
@@ -69,7 +57,9 @@ function snapshotTextNodes(rootSelector, skipRules) {
     acceptNode: function (n) {
       let curr = n.parentNode;
       while (curr && curr !== document.documentElement) {
-        if (curr.nodeType === 1 && shouldSkipElement(curr)) return NodeFilter.FILTER_REJECT;
+        if (curr.nodeType === 1 && window.__ylShouldSkipElement(curr, skipRules)) {
+          return NodeFilter.FILTER_REJECT;
+        }
         curr = curr.parentNode;
       }
       return NodeFilter.FILTER_ACCEPT;
@@ -251,6 +241,7 @@ async function load(browser, boundPort, pageName) {
     window.YL_TRANSLATOR._resetInternalState();
     await window.YL_TRANSLATOR.init();
   });
+  await installDomSkipHelper(page);
   await pause(150);
   return page;
 }

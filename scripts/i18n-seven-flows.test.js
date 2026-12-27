@@ -78,7 +78,7 @@ function makeFakeElement(id) {
     setAttribute: (k, v) => {
       attrs[k] = String(v);
     },
-    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+    getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
     removeAttribute: (k) => {
       delete attrs[k];
     },

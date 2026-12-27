@@ -4,76 +4,9 @@ var assert = require("assert");
 var fs = require("fs");
 var path = require("path");
 
-// Mock browser environment for pure Node.js execution
-var storage = new Map();
-var mockLocalStorage = {
-  getItem: function (key) {
-    return storage.get(key) || null;
-  },
-  setItem: function (key, val) {
-    storage.set(key, String(val));
-  },
-  removeItem: function (key) {
-    storage.delete(key);
-  },
-  clear: function () {
-    storage.clear();
-  }
-};
-
-function createMockElement(tagName) {
-  tagName = tagName || "div";
-  var attrs = new Map();
-  var children = [];
-  var el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: function (name, val) {
-      attrs.set(name, String(val));
-    },
-    getAttribute: function (name) {
-      return attrs.get(name) || null;
-    },
-    removeAttribute: function (name) {
-      attrs.delete(name);
-    },
-    hasAttribute: function (name) {
-      return attrs.has(name);
-    },
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function () {
-        for (var i = 0; i < arguments.length; i++) this._list.add(arguments[i]);
-      },
-      remove: function () {
-        for (var i = 0; i < arguments.length; i++) this._list.delete(arguments[i]);
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: function () {},
-    removeEventListener: function () {},
-    appendChild: function (child) {
-      children.push(child);
-      return child;
-    },
-    querySelector: function () {
-      return createMockElement("div");
-    },
-    querySelectorAll: function () {
-      return [];
-    }
-  };
-  return el;
-}
+var mockDom = require("./lib/mock-dom.js");
+var createMockElement = mockDom.createMockElement;
+var mockLocalStorage = mockDom.createMockStorage();
 
 var mockDocument = {
   documentElement: createMockElement("html"),

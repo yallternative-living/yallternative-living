@@ -287,6 +287,130 @@
     return false;
   }
 
+  function isElementInsideOpenDialog(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    var dlg = el.closest('dialog, [role="alertdialog"], [role="dialog"]');
+    if (!dlg) return false;
+    var isNativeDialog = dlg.tagName && String(dlg.tagName).toUpperCase() === "DIALOG";
+    if (isNativeDialog) {
+      return Boolean(dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open")));
+    }
+    var ariaHidden = typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
+    return ariaHidden !== "true" && dlg.hidden !== true;
+  }
+
+  function isRestorableFocusTarget(el, banner, doc) {
+    if (!el || typeof el.focus !== "function") return false;
+    if (doc && (el === doc.body || el === doc.documentElement)) return false;
+    if (el.isConnected === false) return false;
+    if (
+      banner &&
+      (el === banner || (typeof banner.contains === "function" && banner.contains(el)))
+    ) {
+      return false;
+    }
+    if (
+      el.tagName &&
+      String(el.tagName).toUpperCase() === "INPUT" &&
+      String(el.type || "").toLowerCase() === "hidden"
+    ) {
+      return false;
+    }
+    if (isElementHidden(el)) return false;
+    if (el.disabled) return false;
+    if (typeof el.getAttribute === "function" && el.getAttribute("aria-disabled") === "true") {
+      return false;
+    }
+    if (isElementInsideOpenDialog(el)) return false;
+    return true;
+  }
+
+  function captureValidationBannerReturnFocus(banner) {
+    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    var activeEl = doc ? doc.activeElement : null;
+    if (isRestorableFocusTarget(activeEl, banner, doc)) {
+      preSaveBannerState.returnFocusEl = activeEl;
+      return activeEl;
+    }
+    if (isRestorableFocusTarget(preSaveBannerState.returnFocusEl, banner, doc)) {
+      return preSaveBannerState.returnFocusEl;
+    }
+    preSaveBannerState.returnFocusEl = null;
+    return null;
+  }
+
+  function tryFocusElement(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    try {
+      el.focus({ preventScroll: true });
+      return true;
+    } catch {
+      try {
+        el.focus();
+        return true;
+      } catch {
+        // Ignore focus failures in constrained environments.
+      }
+    }
+    return false;
+  }
+
+  function isFallbackExcludedContainer(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(
+      el.closest("#cms-overlay-dock, #unsaved-guard-dialog, #fulfillment-workspace")
+    );
+  }
+
+  function restoreValidationBannerFocus(banner, candidateEl) {
+    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    if (isRestorableFocusTarget(candidateEl, banner, doc)) {
+      if (tryFocusElement(candidateEl)) return candidateEl;
+    }
+    if (!doc) return null;
+
+    var saveBtn = findEditorSaveButton(doc);
+    if (isRestorableFocusTarget(saveBtn, banner, doc)) {
+      if (tryFocusElement(saveBtn)) return saveBtn;
+    }
+
+    var publishBtn =
+      (typeof doc.getElementById === "function" ? doc.getElementById("publish-now-btn") : null) ||
+      (typeof doc.querySelector === "function" ? doc.querySelector("#publish-now-btn") : null);
+    if (isRestorableFocusTarget(publishBtn, banner, doc)) {
+      if (tryFocusElement(publishBtn)) return publishBtn;
+    }
+
+    if (typeof doc.querySelectorAll === "function") {
+      var fields = doc.querySelectorAll(
+        'input:not([type="hidden"]), textarea, select, [contenteditable="true"]'
+      );
+      for (var i = 0; i < fields.length; i++) {
+        var field = fields[i];
+        if (isFallbackExcludedContainer(field)) continue;
+        if (isRestorableFocusTarget(field, banner, doc)) {
+          if (tryFocusElement(field)) return field;
+        }
+      }
+
+      var headings = doc.querySelectorAll("h1, h2");
+      for (var h = 0; h < headings.length; h++) {
+        var heading = headings[h];
+        if (isFallbackExcludedContainer(heading)) continue;
+        if (!isRestorableFocusTarget(heading, banner, doc)) continue;
+        if (
+          typeof heading.setAttribute === "function" &&
+          (typeof heading.hasAttribute !== "function" || !heading.hasAttribute("tabindex"))
+        ) {
+          heading.setAttribute("tabindex", "-1");
+        }
+        if (tryFocusElement(heading)) return heading;
+      }
+    }
+
+    return null;
+  }
+
   var postDismissFocusGuardCleanup = null;
 
   function armPostDismissBannerFocusGuard(banner) {
@@ -2761,6 +2885,12 @@
 
   var CLAIMS_SCAN_DEBOUNCE_MS = 180;
   var claimsScanTimer = null;
+  var claimsBannerState = {
+    dismissedWarning: "",
+    dismissedRoute: "",
+    renderedWarning: "",
+    renderedBanner: null
+  };
 
   function getCopyClaimsRules() {
     if (typeof window !== "undefined" && window.CopyClaimsRules) {
@@ -2993,7 +3123,7 @@
 
   /**
    * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
-   * runs the shared 68-rule copy-claims engine across all visible copy inputs,
+   * runs the shared 70-rule copy-claims engine across all visible copy inputs,
    * textareas, and rich-text/Markdown editors, skipping non-copy controls and
    * overlays. Reports matched phrases and human-readable field labels, and
    * never alters text or stops Save.
@@ -3096,14 +3226,77 @@
     if (!scope || typeof scope.getElementById !== "function") return;
     var banner = scope.getElementById("cms-claims-banner");
     if (!banner) return;
+    var route = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    if (claimsBannerState.dismissedRoute && claimsBannerState.dismissedRoute !== route) {
+      claimsBannerState.dismissedWarning = "";
+      claimsBannerState.dismissedRoute = "";
+    }
     var warning = inspectEditorClaimInputs(scope, hash);
-    if (warning) {
-      if (banner.textContent !== warning) banner.textContent = warning;
-      if (banner.hidden !== false) banner.hidden = false;
-    } else {
+    if (!warning) {
+      claimsBannerState.dismissedWarning = "";
+      claimsBannerState.dismissedRoute = "";
+      claimsBannerState.renderedWarning = "";
+      claimsBannerState.renderedBanner = null;
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
+      return;
     }
+    if (
+      claimsBannerState.dismissedWarning === warning &&
+      claimsBannerState.dismissedRoute === route
+    ) {
+      if (banner.hidden !== true) banner.hidden = true;
+      return;
+    }
+    claimsBannerState.dismissedWarning = "";
+    claimsBannerState.dismissedRoute = "";
+
+    var canBuildDom =
+      typeof scope.createElement === "function" && typeof banner.appendChild === "function";
+    if (canBuildDom) {
+      var hasRenderedChildren =
+        banner.childNodes && typeof banner.childNodes.length === "number"
+          ? banner.childNodes.length > 0
+          : true;
+      if (
+        claimsBannerState.renderedBanner !== banner ||
+        claimsBannerState.renderedWarning !== warning ||
+        !hasRenderedChildren
+      ) {
+        banner.textContent = "";
+        var header = scope.createElement("div");
+        header.className = "cms-error-card__header";
+
+        var textEl = scope.createElement("p");
+        textEl.className = "cms-claims-banner__text";
+        textEl.textContent = warning;
+        header.appendChild(textEl);
+
+        var dismissBtn = scope.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "cms-error-card__dismiss";
+        dismissBtn.textContent = "Dismiss";
+        if (typeof dismissBtn.setAttribute === "function") {
+          dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
+        }
+        if (typeof dismissBtn.addEventListener === "function") {
+          dismissBtn.addEventListener("click", function () {
+            claimsBannerState.dismissedWarning = warning;
+            claimsBannerState.dismissedRoute = route;
+            banner.hidden = true;
+          });
+        }
+        header.appendChild(dismissBtn);
+        banner.appendChild(header);
+        claimsBannerState.renderedWarning = warning;
+        claimsBannerState.renderedBanner = banner;
+      }
+    } else {
+      if (banner.textContent !== warning) banner.textContent = warning;
+      claimsBannerState.renderedWarning = warning;
+      claimsBannerState.renderedBanner = banner;
+    }
+    if (banner.hidden !== false) banner.hidden = false;
   }
 
   function scheduleClaimsWarningBanner(delayMs, root, hash) {
@@ -3125,7 +3318,9 @@
   var preSaveBannerState = {
     active: false,
     route: "",
-    suppressErrorDialog: false
+    suppressErrorDialog: false,
+    pendingBannerFocus: false,
+    returnFocusEl: null
   };
 
   function getValidationRules() {
@@ -4118,9 +4313,17 @@
       dismissBtn.textContent = "Dismiss";
       dismissBtn.setAttribute("aria-label", "Dismiss validation message");
       dismissBtn.addEventListener("click", function () {
+        var returnTarget = preSaveBannerState.returnFocusEl;
+        if (typeof postDismissFocusGuardCleanup === "function") {
+          postDismissFocusGuardCleanup();
+          postDismissFocusGuardCleanup = null;
+        }
         preSaveBannerState.active = false;
         preSaveBannerState.suppressErrorDialog = false;
+        preSaveBannerState.pendingBannerFocus = false;
+        preSaveBannerState.returnFocusEl = null;
         renderValidationBanner(banner, []);
+        restoreValidationBannerFocus(banner, returnTarget);
       });
       header.appendChild(dismissBtn);
     }
@@ -4164,20 +4367,35 @@
     if (!preSaveBannerState.active) return;
     preSaveBannerState.active = false;
     preSaveBannerState.suppressErrorDialog = false;
+    preSaveBannerState.pendingBannerFocus = false;
+    preSaveBannerState.returnFocusEl = null;
     syncVariantValidationBanner();
   }
 
-  function syncVariantValidationBanner() {
-    if (typeof document === "undefined") return;
-    var banner = document.getElementById("cms-validation-banner");
+  function syncVariantValidationBanner(root, hash) {
+    var doc =
+      root && typeof root.getElementById === "function"
+        ? root
+        : typeof document !== "undefined"
+          ? document
+          : null;
+    if (!doc) return;
+    var banner = doc.getElementById("cms-validation-banner");
     if (!banner) return;
-    var currentHash = typeof location !== "undefined" ? String(location.hash || "") : "";
+    var currentHash =
+      typeof hash === "string"
+        ? hash
+        : typeof location !== "undefined"
+          ? String(location.hash || "")
+          : "";
     if (preSaveBannerState.active) {
       if (preSaveBannerState.route === currentHash) return;
       preSaveBannerState.active = false;
       preSaveBannerState.suppressErrorDialog = false;
+      preSaveBannerState.pendingBannerFocus = false;
+      preSaveBannerState.returnFocusEl = null;
     }
-    var warning = inspectProductVariantInputs(document);
+    var warning = inspectProductVariantInputs(doc);
     if (warning) {
       renderValidationBanner(
         banner,
@@ -4636,6 +4854,7 @@
       clearPendingSaveAndLeave();
       pendingExit = null;
       if (banner) {
+        captureValidationBannerReturnFocus(banner);
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
         preSaveBannerState.suppressErrorDialog = true;
@@ -4656,6 +4875,7 @@
 
     if (result.warnings && result.warnings.length > 0) {
       if (banner) {
+        captureValidationBannerReturnFocus(banner);
         preSaveBannerState.active = true;
         preSaveBannerState.route = route;
         renderValidationBanner(banner, result.warnings, { dismissible: true });
@@ -4665,6 +4885,8 @@
 
     if (banner) {
       preSaveBannerState.active = false;
+      preSaveBannerState.pendingBannerFocus = false;
+      preSaveBannerState.returnFocusEl = null;
       renderValidationBanner(banner, []);
     }
   }
@@ -4939,6 +5161,9 @@
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
       focusValidationBanner: focusValidationBanner,
+      restoreValidationBannerFocus: restoreValidationBannerFocus,
+      clearPreSaveBannerOnEdit: clearPreSaveBannerOnEdit,
+      syncVariantValidationBanner: syncVariantValidationBanner,
       preSaveBannerState: preSaveBannerState,
       PRE_SAVE_BLOCKED_PREFIX: PRE_SAVE_BLOCKED_PREFIX,
       resolveCmsViewState: resolveCmsViewState,
