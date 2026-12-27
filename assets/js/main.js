@@ -15524,12 +15524,12 @@
     var q =
       typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
     var pts = loyaltyPointsForPrice(price, q, loyalty);
-    var ptsVal = typeof badge.querySelector === "function" ? badge.querySelector(".pts-val") : null;
-    if (ptsVal) {
-      ptsVal.textContent = String(pts);
-    } else {
-      badge.textContent = loyalty.emoji + " Earn " + pts + " " + loyalty.name;
-    }
+    var ptsUnit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    setTpl(badge, loyalty.emoji + " Earn " + pts + " " + ptsUnit, "tpl.earnPoints", {
+      emoji: loyalty.emoji,
+      points: String(pts),
+      unit: ptsUnit
+    });
   }
 
   function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {

@@ -3058,9 +3058,7 @@ assert(
   try {
     const pdpLayoutEl = createMockElement("article");
     const pdpBadgeEl = createMockElement("span");
-    const pdpPtsValEl = createMockElement("span");
-    pdpPtsValEl.textContent = "13";
-    pdpBadgeEl.querySelector = (sel) => (sel === ".pts-val" ? pdpPtsValEl : null);
+    pdpBadgeEl.textContent = "★ Earn 13 Alt-Points";
     const pdpQtyEl = createMockElement("input");
     pdpQtyEl.id = "pdpQty";
     pdpQtyEl.value = "1";
@@ -3082,13 +3080,27 @@ assert(
       return prevQsa(sel);
     };
 
-    // Variant change to 4oz ($19.99) updates badge to 19
+    // Variant change to 4oz ($19.99) updates badge to 19 via setTpl
     testStickyVariantSelect.selectedIndex = 1;
     testStickyVariantSelect.value = "4oz";
     if (testStickyVariantSelect._listeners["change"]) {
       testStickyVariantSelect._listeners["change"].forEach((fn) => fn());
     }
-    eq(pdpPtsValEl.textContent, "19", "PDP variant change to $19.99 updates .pts-val to 19");
+    eq(
+      pdpBadgeEl.getAttribute("data-i18n-tpl"),
+      "tpl.earnPoints",
+      "PDP variant change sets data-i18n-tpl=tpl.earnPoints on badge"
+    );
+    eq(
+      JSON.parse(pdpBadgeEl.getAttribute("data-i18n-vars")).points,
+      "19",
+      "PDP variant change to $19.99 updates data-i18n-vars.points to 19"
+    );
+    eq(
+      pdpBadgeEl.textContent,
+      "★ Earn 19 Alt-Points",
+      "PDP variant change to $19.99 updates badge textContent"
+    );
 
     // Wire #pdpQty via initPdpEnhancements and change qty to 3 -> Math.floor(19.99 * 3) = 59
     if (typeof main.initPdpEnhancements === "function") {
@@ -3097,7 +3109,11 @@ assert(
       if (pdpQtyEl._listeners["change"]) {
         pdpQtyEl._listeners["change"].forEach((fn) => fn());
       }
-      eq(pdpPtsValEl.textContent, "59", "PDP #pdpQty change to 3 at $19.99 updates .pts-val to 59");
+      eq(
+        JSON.parse(pdpBadgeEl.getAttribute("data-i18n-vars")).points,
+        "59",
+        "PDP #pdpQty change to 3 at $19.99 updates points to 59"
+      );
 
       // Custom rate 2 -> Math.floor(Math.floor(19.99 * 3) * 2) = 118
       mockWindow.YL_CONTENT = { site: { enableLoyaltyPoints: true, loyaltyPointsPerDollar: 2 } };
@@ -3105,7 +3121,7 @@ assert(
         pdpQtyEl._listeners["change"].forEach((fn) => fn());
       }
       eq(
-        pdpPtsValEl.textContent,
+        JSON.parse(pdpBadgeEl.getAttribute("data-i18n-vars")).points,
         "118",
         "PDP #pdpQty change multiplies floored total by custom loyalty rate"
       );

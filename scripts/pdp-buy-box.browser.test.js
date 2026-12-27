@@ -1088,12 +1088,13 @@ async function run() {
       const page = await openPage(browser, base, "/products/backroad-soak.html", DESKTOP);
       const initial = await page.evaluate(() => {
         const badge = document.querySelector(".pdp-price-row .alt-points-badge");
-        const pts = badge ? badge.querySelector(".pts-val") : null;
+        const vars = badge ? JSON.parse(badge.getAttribute("data-i18n-vars") || "{}") : {};
         const priceEl = document.querySelector(".pdp-price-row .pdp-price-value");
         const radios = [...document.querySelectorAll(".pdp-variant-group input[type='radio']")];
         return {
           hasBadge: !!badge,
-          pts: pts ? Number(pts.textContent.trim()) : null,
+          tpl: badge ? badge.getAttribute("data-i18n-tpl") : null,
+          pts: vars.points ? Number(vars.points) : null,
           price: priceEl ? Number(priceEl.textContent.trim()) : null,
           radios: radios.map((r) => ({
             value: r.value,
@@ -1105,7 +1106,10 @@ async function run() {
       });
       check(
         "backroad-soak PDP renders .alt-points-badge inside .pdp-price-row with default variant earn count",
-        initial.hasBadge && initial.price > 0 && initial.pts === Math.floor(initial.price),
+        initial.hasBadge &&
+          initial.tpl === "tpl.earnPoints" &&
+          initial.price > 0 &&
+          initial.pts === Math.floor(initial.price),
         JSON.stringify(initial)
       );
 
@@ -1118,10 +1122,11 @@ async function run() {
         }, higherIdx);
         await sleep(150);
         const afterVariant = await page.evaluate(() => {
-          const pts = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+          const badge = document.querySelector(".pdp-price-row .alt-points-badge");
+          const vars = badge ? JSON.parse(badge.getAttribute("data-i18n-vars") || "{}") : {};
           const priceEl = document.querySelector(".pdp-price-row .pdp-price-value");
           return {
-            pts: pts ? Number(pts.textContent.trim()) : null,
+            pts: vars.points ? Number(vars.points) : null,
             price: priceEl ? Number(priceEl.textContent.trim()) : null
           };
         });
@@ -1138,10 +1143,11 @@ async function run() {
         });
         await sleep(150);
         const afterQty = await page.evaluate(() => {
-          const pts = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
+          const badge = document.querySelector(".pdp-price-row .alt-points-badge");
+          const vars = badge ? JSON.parse(badge.getAttribute("data-i18n-vars") || "{}") : {};
           const qty = document.getElementById("pdpQty");
           return {
-            pts: pts ? Number(pts.textContent.trim()) : null,
+            pts: vars.points ? Number(vars.points) : null,
             qty: qty ? Number(qty.value) : null
           };
         });

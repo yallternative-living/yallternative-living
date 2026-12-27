@@ -543,9 +543,27 @@
     }
   }
 
+  function renderGiftPointsBadge(amount) {
+    var badge = document.querySelector(".pdp-price-row .alt-points-badge");
+    if (!badge || !window.YL_UTILS || typeof window.YL_UTILS.loyaltyPointsForPrice !== "function") {
+      return;
+    }
+    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+    var emoji = site.loyaltyBadgeEmoji || "★";
+    var unit = site.loyaltyPointsName || "Alt-Points";
+    var pts = String(window.YL_UTILS.loyaltyPointsForPrice(amount, 1));
+    var vars = { emoji: emoji, points: pts, unit: unit };
+    var english = emoji + " Earn " + pts + " " + unit;
+    badge.setAttribute("data-i18n-tpl", "tpl.earnPoints");
+    badge.setAttribute("data-i18n-vars", JSON.stringify(vars));
+    badge.__ylOriginalText = english;
+    badge.textContent = say("tpl.earnPoints", vars, english);
+  }
+
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("yl-language-changed", function () {
       renderGiftButtonText(lastGiftAmount);
+      renderGiftPointsBadge(lastGiftAmount);
     });
   }
 
@@ -600,14 +618,7 @@
     if (giftCardAmountDisplay) {
       giftCardAmountDisplay.textContent = "$" + finalAmount;
     }
-    var gcPtsVal = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
-    if (
-      gcPtsVal &&
-      window.YL_UTILS &&
-      typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
-    ) {
-      gcPtsVal.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(finalAmount, 1));
-    }
+    renderGiftPointsBadge(finalAmount);
     var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
     if (stickyPrice) {
       stickyPrice.textContent = "$" + finalAmount;

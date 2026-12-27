@@ -6778,10 +6778,112 @@ section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
      this fails rather than the payload quietly tripling. */
   expectedLocales.forEach(function (code) {
     var localeFile = path.join(ROOT, "assets/js/locales/" + code + ".js");
-    if (fs.existsSync(localeFile)) {
-      ok("assets/js/locales/" + code + ".js exists on disk");
-    } else {
+    var sourceJsonFile = path.join(ROOT, "assets/data/locales/" + code + ".json");
+    if (!fs.existsSync(localeFile)) {
       fail("assets/js/locales/" + code + ".js", "missing -- run npm run build-data");
+      return;
+    }
+    ok("assets/js/locales/" + code + ".js exists on disk");
+    if (!fs.existsSync(sourceJsonFile)) {
+      fail("assets/js/locales/" + code + ".js", "source JSON missing for parity check");
+      return;
+    }
+    try {
+      var sourceDoc = JSON.parse(fs.readFileSync(sourceJsonFile, "utf8"));
+      var resolvedLocale = require.resolve(localeFile);
+      delete require.cache[resolvedLocale];
+      var compiledDoc = require(resolvedLocale);
+      if (
+        !compiledDoc ||
+        typeof compiledDoc !== "object" ||
+        !compiledDoc.phrases ||
+        typeof compiledDoc.phrases !== "object"
+      ) {
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "exported module missing phrases object -- run npm run build-data"
+        );
+        return;
+      }
+      var srcPhrases = sourceDoc.phrases || {};
+      var cmpPhrases = compiledDoc.phrases;
+      var srcKeys = Object.keys(srcPhrases);
+      var cmpKeys = Object.keys(cmpPhrases);
+      if (!srcKeys.length) {
+        fail("assets/data/locales/" + code + ".json", "has no phrases to compare");
+        return;
+      }
+      var missingInCompiled = [];
+      var valueDiffs = [];
+      srcKeys.forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(cmpPhrases, k)) {
+          missingInCompiled.push(k);
+        } else if (cmpPhrases[k] !== srcPhrases[k]) {
+          valueDiffs.push(k);
+        }
+      });
+      var extraInCompiled = cmpKeys.filter(function (k) {
+        return !Object.prototype.hasOwnProperty.call(srcPhrases, k);
+      });
+      var metaDiffs = Object.keys(sourceDoc)
+        .filter(function (k) {
+          return k !== "phrases";
+        })
+        .filter(function (k) {
+          return JSON.stringify(compiledDoc[k]) !== JSON.stringify(sourceDoc[k]);
+        });
+      if (
+        missingInCompiled.length ||
+        extraInCompiled.length ||
+        valueDiffs.length ||
+        metaDiffs.length
+      ) {
+        var parts = [];
+        if (missingInCompiled.length) {
+          parts.push(
+            missingInCompiled.length +
+              " missing key(s) (" +
+              missingInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (extraInCompiled.length) {
+          parts.push(
+            extraInCompiled.length +
+              " extra key(s) (" +
+              extraInCompiled.slice(0, 5).join(", ") +
+              ")"
+          );
+        }
+        if (valueDiffs.length) {
+          parts.push(
+            valueDiffs.length + " mismatched value(s) (" + valueDiffs.slice(0, 5).join(", ") + ")"
+          );
+        }
+        if (metaDiffs.length) {
+          parts.push("metadata mismatch (" + metaDiffs.join(", ") + ")");
+        }
+        fail(
+          "assets/js/locales/" + code + ".js",
+          "out of sync with assets/data/locales/" +
+            code +
+            ".json: " +
+            parts.join("; ") +
+            " -- run npm run build-data"
+        );
+      } else {
+        ok(
+          "assets/js/locales/" +
+            code +
+            ".js matches assets/data/locales/" +
+            code +
+            ".json (" +
+            srcKeys.length +
+            " phrases)"
+        );
+      }
+    } catch (err) {
+      fail("assets/js/locales/" + code + ".js", "parity check failed: " + err.message);
     }
   });
   if (fs.existsSync(localesBundlePath)) {
