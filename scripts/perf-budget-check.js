@@ -22,11 +22,11 @@ const ROOT = path.resolve(__dirname, "..");
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 34,
-  "assets/css/cart.css": 7.3,
+  "assets/css/cart.css": 7.6,
   "assets/js/storefront-utils.js": 3.5,
   "assets/js/dispatch.js": 2,
   "assets/js/main.js": 78,
-  "assets/js/cart.js": 30.5,
+  "assets/js/cart.js": 31.2,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
@@ -37,7 +37,7 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 185;
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
   "assets/css/journal.css": 3,
-  "assets/css/orders.css": 4.5,
+  "assets/css/orders.css": 4.8,
   "assets/css/pdp.css": 3,
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 4,
@@ -45,6 +45,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
+  "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2,
   "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
@@ -57,7 +58,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
-  "assets/js/loyalty-drawer.js": 3
+  "assets/js/loyalty-drawer.js": 3.4
 };
 
 async function measureAsset(rel) {

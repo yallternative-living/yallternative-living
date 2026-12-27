@@ -358,6 +358,9 @@ export async function lookupOrder(env, args) {
     const shipTo = readPaymentIntentShipping(pi);
     const delivery = deliveryKindOfPaymentIntent(pi, shipTo);
     const { status, paymentStatus } = mapPaymentIntentStatus(pi);
+    const isGiftOrder = meta.is_gift_order === "true";
+    const hidePrices =
+      meta.hide_prices === "true" || (isGiftOrder && meta.hide_prices !== "false");
 
     return {
       found: true,
@@ -375,7 +378,9 @@ export async function lookupOrder(env, args) {
         delivery === "pickup" ? trimText(String(meta.pickup_market || "").trim(), 160) : null,
       workshopIds: parseWorkshopIds(meta),
       refund: readRefundFromCharge(latestCharge),
-      disputed: readDisputedFromCharge(latestCharge)
+      disputed: readDisputedFromCharge(latestCharge),
+      isGiftOrder,
+      hidePrices
     };
   }
 
@@ -402,6 +407,11 @@ export async function lookupOrder(env, args) {
   );
   if (!onFile || onFile !== email) return { ...NOT_FOUND };
 
+  const sessionMeta = (session && session.metadata) || {};
+  const isGiftOrder = sessionMeta.is_gift_order === "true";
+  const hidePrices =
+    sessionMeta.hide_prices === "true" || (isGiftOrder && sessionMeta.hide_prices !== "false");
+
   return {
     found: true,
     sessionId: session.id,
@@ -418,10 +428,12 @@ export async function lookupOrder(env, args) {
     // has passed by this point).
     pickupMarket:
       deliveryKindOf(session) === "pickup"
-        ? trimText(String((session.metadata || {}).pickup_market).trim(), 160)
+        ? trimText(String(sessionMeta.pickup_market).trim(), 160)
         : null,
-    workshopIds: parseWorkshopIds(session.metadata),
+    workshopIds: parseWorkshopIds(sessionMeta),
     refund: readRefund(session),
-    disputed: readDisputed(session)
+    disputed: readDisputed(session),
+    isGiftOrder,
+    hidePrices
   };
 }

@@ -59,9 +59,11 @@ import {
   burnToken,
   openSubject,
   sealSubject,
+  sealText,
   signToken,
   verifyToken
 } from "../state/magic-link.js";
+import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
@@ -75,6 +77,7 @@ import {
   withGiftCardDeliveryEligibility
 } from "../state/gift-card-deliveries.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
+import { giftReceiptLink } from "./gift-receipt.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -92,10 +95,14 @@ export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
  *  emails a day to one inbox from callers rotating addresses of their own. */
 export const ORDERS_LINK_DAILY_LIMIT = { limit: 10, period: 86400 };
 export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
+export const ORDERS_VERIFY_EMAIL_RATE_LIMIT = { limit: 10, period: 600 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 export const ORDERS_SESSION_PURPOSE = "orders-session";
+export const ORDERS_SESSION_EMAIL_DOMAIN = "orders-session-email";
 export const ORDERS_SESSION_TTL_SECONDS = 30 * 60;
+export const ORDERS_CODE_TTL_SECONDS = 10 * 60;
+export const ORDERS_CODE_MAX_ATTEMPTS = 5;
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
@@ -103,8 +110,17 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 export const NEUTRAL_MESSAGE =
   "If we have orders for that address, a link is on its way. It works once and expires in 24 hours.";
 
+/** The one answer request-code gives for any address. */
+export const NEUTRAL_CODE_MESSAGE =
+  "If we have orders for that address, a 6-digit code is on its way. It expires in 10 minutes.";
+
 /** The one refusal the list endpoint gives, whatever went wrong with the token. */
 const BAD_LINK_MESSAGE = "That link is not valid any more. Ask for a fresh one below.";
+
+/** Refusal for missing, mismatched, or expired 6-digit codes. */
+const BAD_CODE_MESSAGE = "That code is invalid or has expired. Request a new code to try again.";
+
+const CODE_SECRET_ERROR = "orders-code: signing secret is missing or too short.";
 
 function unavailable(origin, env, message) {
   return json({ error: message }, 503, origin, env);
@@ -212,20 +228,6 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
   if (!perClient.success) {
     return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
   }
-  const perAddress = await checkRateLimit(env, `orders-link:h:${emailHash}`, {
-    ...ORDERS_LINK_RATE_LIMIT,
-    failOpen: true
-  });
-  const perAddressDaily = await checkRateLimit(env, `orders-link:d:${emailHash}`, {
-    ...ORDERS_LINK_DAILY_LIMIT,
-    failOpen: true
-  });
-  if (!perAddress.success || !perAddressDaily.success) {
-    // Return the same neutral 200 without sending so an attacker flooding a
-    // victim's email cannot turn the daily allowance into a visible lockout
-    // or existence oracle.
-    return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
-  }
 
   const turnstileToken =
     typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
@@ -249,6 +251,21 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     );
   }
 
+  const perAddress = await checkRateLimit(env, `orders-link:h:${emailHash}`, {
+    ...ORDERS_LINK_RATE_LIMIT,
+    failOpen: true
+  });
+  const perAddressDaily = await checkRateLimit(env, `orders-auth:d:${emailHash}`, {
+    ...ORDERS_LINK_DAILY_LIMIT,
+    failOpen: true
+  });
+  if (!perAddress.success || !perAddressDaily.success) {
+    // Return the same neutral 200 without sending so an attacker flooding a
+    // victim's email cannot turn the daily allowance into a visible lockout
+    // or existence oracle.
+    return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
+  }
+
   await ensureSchema(env.STATE_DB);
   // Behind waitUntil so the answer takes the same time whether or not an
   // email goes out. A ctx without waitUntil (the unit harness) awaits it.
@@ -266,6 +283,304 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
   else await work;
 
   return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
+}
+
+/* ------------------------------------------- POST /api/orders/request-code */
+
+function generateSixDigitCode() {
+  // Rejection sampling eliminates modulo bias over 0..999999.
+  const limit = Math.floor(0x100000000 / 1000000) * 1000000;
+  const buf = new Uint32Array(1);
+  let value;
+  do {
+    crypto.getRandomValues(buf);
+    value = buf[0];
+  } while (value >= limit);
+  return String(value % 1000000).padStart(6, "0");
+}
+
+async function hashOrderCode(secret, emailHash, code) {
+  const bytes = await hmacSha256(secret, `order-code:${emailHash}:${code}`, CODE_SECRET_ERROR);
+  return bytesToHex(bytes);
+}
+
+/**
+ * The email carrying the 6-digit verification code for inline cart sign-in.
+ */
+export function orderCodeEmail(code) {
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  const bodyHtml =
+    emailP(
+      "Use this 6-digit code in your cart drawer to view and redeem your Y'allternative Living Alt-Points:"
+    ) +
+    `<p style="margin:18px 0;padding:14px 18px;background:#1e1b19;border:1px solid #544437;border-radius:6px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.25em;color:#ffb77a;">${escapeHtml(spaced)}</p>` +
+    emailP(
+      "This code works once and expires in 10 minutes. If you did not ask for it, you can ignore this email.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `Your Y'allternative Living verification code is ${code}.`,
+    heading: "Your 6-digit sign-in code",
+    bodyHtml
+  });
+  const text =
+    "Your 6-digit sign-in code\n\n" +
+    `Use this code in your cart drawer to view and redeem your Alt-Points: ${code}\n\n` +
+    "This code works once and expires in 10 minutes. If you did not ask for it, ignore this email.";
+  return { subject: `${code} is your Y'allternative Living code`, html, text };
+}
+
+async function hasOrdersOrRewards(db, email, emailHash) {
+  if (await hasOrders(db, emailHash)) return true;
+  const [ledgerRow, rewardRow, refRow] = await Promise.all([
+    db.prepare("SELECT 1 FROM loyalty_ledger WHERE email = ? LIMIT 1").bind(email).first(),
+    db.prepare("SELECT 1 FROM loyalty_rewards WHERE email = ? LIMIT 1").bind(email).first(),
+    db.prepare("SELECT 1 FROM referral_codes WHERE email_hash = ? LIMIT 1").bind(emailHash).first()
+  ]);
+  return Boolean(ledgerRow || rewardRow || refRow);
+}
+
+/**
+ * Generates, hashes, stores, and emails a 10-minute 6-digit verification code
+ * when the address has past orders or Alt-Points/referral records and is not
+ * hard-bounced.
+ *
+ * @returns {Promise<{sent: boolean, reason?: string}>}
+ */
+export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
+  const db = env.STATE_DB;
+  const config = retentionConfig(env);
+  if (!(await hasOrdersOrRewards(db, email, emailHash))) {
+    return { sent: false, reason: "no-orders" };
+  }
+  const suppressed = await suppressionReason(db, email);
+  if (suppressed === "bounce" || suppressed === "invalid") {
+    return { sent: false, reason: "suppressed" };
+  }
+
+  const code = generateSixDigitCode();
+  const codeHash = await hashOrderCode(config.signingSecret, emailHash, code);
+  const nowSeconds = Math.floor(now / 1000);
+  const expiresAt = nowSeconds + ORDERS_CODE_TTL_SECONDS;
+
+  await db
+    .prepare(
+      `INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(email_hash) DO UPDATE SET
+         code_hash = excluded.code_hash,
+         attempts = 0,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`
+    )
+    .bind(emailHash, codeHash, expiresAt, nowSeconds)
+    .run();
+
+  const body = orderCodeEmail(code);
+  const delivery = await sendEmail(
+    env,
+    { from: fromAddress(env), to: email, reply_to: REPLY_TO, ...body },
+    `orders-code-${emailHash.slice(0, 12)}-${now}`
+  );
+  if (!delivery.ok) {
+    console.error(`orders: Resend refused the code email (${delivery.status})`);
+    return { sent: false, reason: "resend-refused" };
+  }
+  return { sent: true };
+}
+
+export async function handleOrdersRequestCode(request, env, origin, ctx) {
+  const body = await readJson(request);
+  let email;
+  try {
+    email = normalizeEmail(body.email);
+  } catch {
+    throw new ClientError("Please enter the email address you ordered with.");
+  }
+
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  const site = await loadSiteSettings(env, ctx);
+  if (site.enableOrderHistory === false && site.enableLoyaltyPoints === false) {
+    return switchedOff(origin, env);
+  }
+
+  const emailHash = await hashEmail(email);
+  const perClient = await checkRateLimit(env, `orders-code:${clientIp(request)}`, {
+    ...ORDERS_LINK_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!perClient.success) {
+    return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
+  }
+
+  const turnstileToken =
+    typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: TURNSTILE_ACTIONS.ORDER_CODE
+  });
+  if (!turnstileCheck.ok) {
+    return json(
+      {
+        error:
+          turnstileCheck.reason === "unavailable"
+            ? "Verification is temporarily unavailable. Please try again in a minute."
+            : "Bot check failed. Please try again."
+      },
+      turnstileCheck.reason === "unavailable" ? 503 : 403,
+      origin,
+      env
+    );
+  }
+
+  const perAddress = await checkRateLimit(env, `orders-code:h:${emailHash}`, {
+    ...ORDERS_LINK_RATE_LIMIT,
+    failOpen: true
+  });
+  const perAddressDaily = await checkRateLimit(env, `orders-auth:d:${emailHash}`, {
+    ...ORDERS_LINK_DAILY_LIMIT,
+    failOpen: true
+  });
+  if (!perAddress.success || !perAddressDaily.success) {
+    return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const work = sendOrderCode(env, email, emailHash, Date.now()).catch((err) => {
+    console.error("orders: code send failed:", err && err.message);
+    return { sent: false, reason: "threw" };
+  });
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
+  else await work;
+
+  return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
+}
+
+/* -------------------------------------------- POST /api/orders/verify-code */
+
+export async function handleOrdersVerifyCode(request, env, origin, ctx) {
+  const body = await readJson(request);
+  let email;
+  try {
+    email = normalizeEmail(body.email);
+  } catch {
+    throw new ClientError("Please enter the email address you ordered with.");
+  }
+  const rawCode = typeof body.code === "string" ? body.code.replace(/[\s-]+/g, "") : "";
+  if (!/^\d{6}$/.test(rawCode)) {
+    throw new ClientError("Please enter the 6-digit code from your email.");
+  }
+
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  const site = await loadSiteSettings(env, ctx);
+  if (site.enableOrderHistory === false && site.enableLoyaltyPoints === false) {
+    return switchedOff(origin, env);
+  }
+
+  const emailHash = await hashEmail(email);
+  const ipLimit = await checkRateLimit(env, `orders-verify:${clientIp(request)}`, {
+    ...ORDERS_LIST_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!ipLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+  const emailLimit = await checkRateLimit(env, `orders-verify:h:${emailHash}`, {
+    ...ORDERS_VERIFY_EMAIL_RATE_LIMIT,
+    failOpen: false
+  });
+  if (!emailLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  // Atomically reserve an attempt slot BEFORE comparing digests so concurrent
+  // verify requests cannot bypass the 5-attempt cap.
+  const claimed = await env.STATE_DB.prepare(
+    `UPDATE order_auth_codes
+        SET attempts = attempts + 1
+      WHERE email_hash = ?
+        AND expires_at > ?
+        AND attempts < ?
+     RETURNING code_hash, attempts`
+  )
+    .bind(emailHash, nowSeconds, ORDERS_CODE_MAX_ATTEMPTS)
+    .first();
+
+  if (!claimed) {
+    await env.STATE_DB.prepare(
+      "DELETE FROM order_auth_codes WHERE email_hash = ? AND (expires_at <= ? OR attempts >= ?)"
+    )
+      .bind(emailHash, nowSeconds, ORDERS_CODE_MAX_ATTEMPTS)
+      .run();
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+
+  const providedHash = await hashOrderCode(config.signingSecret, emailHash, rawCode);
+  let matches;
+  try {
+    matches = timingSafeEqualBytes(
+      hexToBytes(String(claimed.code_hash)),
+      hexToBytes(providedHash)
+    );
+  } catch {
+    matches = false;
+  }
+
+  if (!matches) {
+    if (Number(claimed.attempts) >= ORDERS_CODE_MAX_ATTEMPTS) {
+      await env.STATE_DB.prepare(
+        "DELETE FROM order_auth_codes WHERE email_hash = ? AND code_hash = ?"
+      )
+        .bind(emailHash, String(claimed.code_hash))
+        .run();
+    }
+    // Always return the same neutral 403 whether the account has a live code,
+    // no code, or just hit lockout -- preventing an account-existence oracle.
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+
+  // Burn the challenge atomically so two concurrent requests cannot both win.
+  const burned = await env.STATE_DB.prepare(
+    "DELETE FROM order_auth_codes WHERE email_hash = ? AND code_hash = ?"
+  )
+    .bind(emailHash, String(claimed.code_hash))
+    .run();
+  if (!burned || !burned.meta || Number(burned.meta.changes) !== 1) {
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+
+  // Loyalty-only accounts without an order_signals/referral_codes row still
+  // need /api/loyalty-balance and /api/loyalty/redeem to resolve their email.
+  // Seal the verified email under AES-256-GCM into the Bearer session scope
+  // only when emailForHash cannot already resolve it.
+  const existingEmail = await emailForHash(env.STATE_DB, emailHash);
+  const sealedEmail = existingEmail
+    ? undefined
+    : await sealText(config.signingSecret, email, ORDERS_SESSION_EMAIL_DOMAIN);
+
+  const session = await signToken(config.signingSecret, {
+    subject: await sealSubject(config.signingSecret, emailHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ...(sealedEmail ? { scope: sealedEmail } : {}),
+    ttlSeconds: ORDERS_SESSION_TTL_SECONDS
+  });
+
+  return json(
+    { ok: true, sessionToken: session.token, expiresAt: session.expiresAt },
+    200,
+    origin,
+    env
+  );
 }
 
 /* ----------------------------------------------------------- GET /api/orders */
@@ -343,22 +658,38 @@ export async function handleOrdersList(request, env, origin, ctx) {
     if (bucket) bucket.push(card);
     else giftCardsBySession.set(card.sessionId, [card]);
   }
-  const ordersWithClaims = orders.map((order) => {
-    const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
-    const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
-    const allowedChangeActions = getAllowedChangeActions(order, {
-      changeRequests: orderChangeRequests,
-      giftCardDeliveries: orderGiftCards
-    });
-    return {
-      ...order,
-      claims: claimsBySession.get(order.sessionId) || [],
-      changeRequests: orderChangeRequests,
-      giftCardDeliveries: orderGiftCards,
-      allowedChangeActions,
-      changeRequestEligible: allowedChangeActions.length > 0
-    };
-  });
+  const ordersWithClaims = await Promise.all(
+    orders.map(async (order) => {
+      const orderChangeRequests = changeRequestsBySession.get(order.sessionId) || [];
+      const orderGiftCards = giftCardsBySession.get(order.sessionId) || [];
+      const allowedChangeActions = getAllowedChangeActions(order, {
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards
+      });
+      const baseOrder = {
+        ...order,
+        claims: claimsBySession.get(order.sessionId) || [],
+        changeRequests: orderChangeRequests,
+        giftCardDeliveries: orderGiftCards,
+        allowedChangeActions,
+        changeRequestEligible: allowedChangeActions.length > 0
+      };
+      if ((order.isGiftOrder || order.hidePrices) && config.signingSecret) {
+        try {
+          const giftLink = await giftReceiptLink(
+            config.signingSecret,
+            order.sessionId,
+            config.siteOrigin
+          );
+          baseOrder.giftReceiptToken = giftLink.token;
+          baseOrder.giftReceiptUrl = giftLink.url;
+        } catch {
+          // Non-fatal: omit giftReceiptUrl if order id is not eligible.
+        }
+      }
+      return baseOrder;
+    })
+  );
 
   let sessionToken = null;
   if (usingMagicLink) {

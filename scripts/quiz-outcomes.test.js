@@ -374,6 +374,182 @@ console.log("\n6. the scorer's rules, on fixtures");
   );
 }
 
+console.log("\n7. allergen exclusions & URL state helpers");
+{
+  const shippedQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+  const shippedProductsData = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+  );
+  const shippedProducts = shippedProductsData.products || [];
+  const shippedBundles = (shippedProductsData.bundles || []).map((b) =>
+    Object.assign({}, b, { isBundle: true })
+  );
+  const shippedItems = shippedProducts.concat(shippedBundles);
+  const prodById = new Map(shippedProducts.map((p) => [p.id, p]));
+  const CANONICAL = ["tree-nuts", "beeswax", "baking-soda", "essential-oils", "lanolin", "sls"];
+
+  const step4 = (shippedQuiz.questions || []).find((q) => q.type === "multi");
+  assert(
+    !!step4 &&
+      CANONICAL.every((k) => step4.options.some((o) => o.value === k)) &&
+      step4.options.some((o) => o.exclusive),
+    "shipped quiz.json has Step 4 with all 6 canonical allergens plus an exclusive No Sensitivities option"
+  );
+
+  // Leaving Step 4 unchecked produces the exact same top-match rankings as the 3-step quiz.
+  let sameTopMatch = true;
+  const threeStepQs = shippedQuiz.questions.filter((q) => q.type !== "multi");
+  for (const v of threeStepQs[0].options) {
+    for (const n of threeStepQs[1].options) {
+      for (const p of threeStepQs[2].options) {
+        const r3 = main.rankQuizItems(threeStepQs, [v.value, n.value, p.value], shippedItems);
+        const r4Empty = main.rankQuizItems(
+          shippedQuiz.questions,
+          [v.value, n.value, p.value, []],
+          shippedItems,
+          []
+        );
+        const r4None = main.rankQuizItems(
+          shippedQuiz.questions,
+          [v.value, n.value, p.value, ["none"]],
+          shippedItems,
+          ["none"]
+        );
+        if (r3[0]?.item?.id !== r4Empty[0]?.item?.id || r3[0]?.item?.id !== r4None[0]?.item?.id) {
+          sameTopMatch = false;
+        }
+      }
+    }
+  }
+  assert(
+    sameTopMatch,
+    "leaving Step 4 unchecked or choosing No Sensitivities preserves identical 3-step top-match rankings"
+  );
+
+  // Every single allergen and combined exclusion removes all conflicting products AND bundles.
+  const exclCombos = [
+    ...CANONICAL.map((k) => [k]),
+    ["tree-nuts", "beeswax"],
+    ["baking-soda", "essential-oils"],
+    CANONICAL.slice()
+  ];
+  let leakFound = null;
+  for (const excl of exclCombos) {
+    const ranked = main.rankQuizItems(
+      shippedQuiz.questions,
+      ["gothic-calm", "muscle-soak", "ritual-bath", excl],
+      shippedItems,
+      excl
+    );
+    for (const r of ranked) {
+      const it = r.item;
+      if (it.isBundle) {
+        const members = (it.productIds || []).map((id) => prodById.get(id)).filter(Boolean);
+        if (members.some((m) => (m.allergens || []).some((a) => excl.includes(a)))) {
+          leakFound = `bundle ${it.id} leaked under [${excl.join(",")}]`;
+        }
+      } else if ((it.allergens || []).some((a) => excl.includes(a))) {
+        leakFound = `product ${it.id} leaked under [${excl.join(",")}]`;
+      }
+    }
+  }
+  assert(
+    !leakFound,
+    "selecting any canonical allergen or combination excludes every matching product and bundle",
+    leakFound || ""
+  );
+
+  // Fixture-level check for bundle allergen filtering & zero-match exclusion.
+  const nutSalve = { id: "nut-salve", category: "salves", allergens: ["tree-nuts"] };
+  const safeSoak = { id: "safe-soak", category: "soaks", allergens: [] };
+  const nutBundle = { id: "nut-set", isBundle: true, productIds: ["nut-salve", "safe-soak"] };
+  const safeBundle = { id: "safe-set", isBundle: true, productIds: ["safe-soak"] };
+  const fQs = [
+    { options: [{ value: "a", recommendedProductIds: ["nut-salve"], matchBundles: true }] }
+  ];
+  const filtered = main.rankQuizItems(
+    fQs,
+    ["a"],
+    [nutSalve, safeSoak, nutBundle, safeBundle],
+    ["tree-nuts"]
+  );
+  const filteredIds = filtered.map((r) => r.item.id);
+  assert(
+    !filteredIds.includes("nut-salve") &&
+      !filteredIds.includes("nut-set") &&
+      filteredIds.includes("safe-soak") &&
+      filteredIds.includes("safe-set"),
+    "bundle allergen exclusion filters bundles containing any excluded member allergen",
+    filteredIds.join(", ")
+  );
+
+  // Fail-closed bundle allergen filtering: empty or unresolved member productIds are excluded.
+  const emptyBundle = { id: "empty-set", isBundle: true, productIds: [] };
+  const unknownMemberBundle = {
+    id: "ghost-set",
+    isBundle: true,
+    productIds: ["safe-soak", "missing-product-id"]
+  };
+  const failClosedIds = main
+    .rankQuizItems(fQs, ["a"], [safeSoak, emptyBundle, unknownMemberBundle], ["tree-nuts"])
+    .map((r) => r.item.id);
+  assert(
+    !failClosedIds.includes("empty-set") &&
+      !failClosedIds.includes("ghost-set") &&
+      failClosedIds.includes("safe-soak"),
+    "bundle allergen filter fails closed on empty or unresolved productIds",
+    failClosedIds.join(", ")
+  );
+
+  // Availability rules: inStock:false and all-variants-sold-out are marked unavailable.
+  const outByFlag = { id: "flag-out", category: "soaks", inStock: false };
+  const outByVariants = {
+    id: "var-out",
+    category: "soaks",
+    variants: {
+      options: [
+        { label: "Small", soldOut: true },
+        { label: "Large", stock: 0 }
+      ]
+    }
+  };
+  const availRanked = main.rankQuizItems(fQs, ["a"], [outByFlag, outByVariants, safeSoak], []);
+  assert(
+    availRanked[0].item.id === "safe-soak" &&
+      availRanked.find((r) => r.item.id === "flag-out").available === 0 &&
+      availRanked.find((r) => r.item.id === "var-out").available === 0,
+    "inStock:false and all-variants-sold-out items rank as unavailable",
+    availRanked.map((r) => `${r.item.id}:${r.available}`).join(", ")
+  );
+
+  // URL state encode/parse helpers.
+  const qh = require("../assets/js/quiz-helpers.js");
+  const encoded = qh.encodeQuizState(
+    ["gothic-calm", "muscle-soak", "ritual-bath"],
+    ["beeswax", "tree-nuts"]
+  );
+  assert(
+    encoded === "gothic-calm.muscle-soak.ritual-bath~beeswax,tree-nuts",
+    "encodeQuizState builds compact sorted ?quiz= parameter",
+    encoded
+  );
+  const parsed = qh.parseQuizState("?quiz=" + encoded, shippedQuiz.questions);
+  assert(
+    !!parsed &&
+      parsed.singleVals.join(".") === "gothic-calm.muscle-soak.ritual-bath" &&
+      parsed.allergenVals.join(",") === "beeswax,tree-nuts",
+    "parseQuizState validates and restores answers and allergen exclusions"
+  );
+  assert(
+    qh.parseQuizState("?quiz=bad.value.here", shippedQuiz.questions) === null &&
+      qh.parseQuizState(
+        "?quiz=gothic-calm.muscle-soak.ritual-bath~not-an-allergen",
+        shippedQuiz.questions
+      ) === null,
+    "parseQuizState rejects invalid answer or allergen tokens"
+  );
+}
+
 if (process.env.QUIZ_TABLE) {
   console.log("\nEvery outcome:");
   for (const o of outcomes) {

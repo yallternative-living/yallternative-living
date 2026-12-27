@@ -2186,6 +2186,10 @@ async function persistOrder(session, env) {
   const created = Number(session.created);
   const rawDelivery = isGiftCardOnly ? "digital" : deliveryKindOf(session);
   const delivery = rawDelivery === "digital" && hasTicketLines ? "workshop" : rawDelivery;
+  const metadata = (session && session.metadata) || {};
+  const isGiftOrder = metadata.is_gift_order === "true";
+  const hidePrices =
+    metadata.hide_prices === "true" || (isGiftOrder && metadata.hide_prices !== "false");
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
@@ -2195,6 +2199,8 @@ async function persistOrder(session, env) {
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,
+    isGiftOrder,
+    hidePrices,
     items: items || []
   });
   // Only a TRANSIENT failure is worth a redelivery: Stripe answering 4xx

@@ -679,11 +679,12 @@ const { startStaticServer } = require("./serve.js");
         console.log("❌ #open-apothecary-quiz-btn not found inside #apothecary-quiz-section.");
         exitCode = 1;
       }
-      /* One question to a screen, and a click on an answer moves on (there
-         is no Next to press on the way through; scripts/quiz-flow.browser
-         .test.js covers Back, the keyboard path and the result). Each wait
-         is for the NEXT screen, so a quiz that stopped advancing fails here
-         by timing out rather than by clicking a hidden radio. */
+      /* One question to a screen: clicking an answer on Steps 1–3 moves on
+         automatically, and Step 4 (optional multi-select allergen exclusions)
+         submits via #quiz-submit-btn (scripts/quiz-flow.browser.test.js covers
+         Back, multi-select exclusions, the keyboard path, and URL state). Each
+         wait is for the NEXT screen, so a quiz that stopped advancing fails
+         here by timing out rather than by clicking a hidden input. */
       const preChecked = await page.$$eval(
         '#apothecary-quiz-modal .quiz-step input[type="radio"]',
         (radios) => ({ total: radios.length, checked: radios.filter((r) => r.checked).length })
@@ -709,6 +710,10 @@ const { startStaticServer } = require("./serve.js");
 
       await readQuestion();
       await page.click('#quiz-step-3 input[type="radio"]');
+      await page.waitForSelector("#quiz-step-4", { visible: true, timeout: 5000 });
+
+      await readQuestion();
+      await page.click("#quiz-submit-btn");
       await page.waitForSelector("#quiz-results-container .quiz-recommended-card", {
         visible: true,
         timeout: 5000
@@ -717,7 +722,7 @@ const { startStaticServer } = require("./serve.js");
       const recCard = await page.$(".quiz-recommended-card");
       if (recCard) {
         console.log(
-          "✅ Apothecary Quiz completed 3-step flow and rendered its recommendation card."
+          "✅ Apothecary Quiz completed 4-step flow and rendered its recommendation card."
         );
       } else {
         console.log("❌ Apothecary Quiz failed to render recommendation card.");
