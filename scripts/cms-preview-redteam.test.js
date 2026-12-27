@@ -4748,6 +4748,271 @@ runTest(
   }
 );
 
+runTest(
+  "ProductPreview renders Unscented 0/5 meter with 5 unfilled dots and note for intensityScore: 0 or Unscented, and ignores blank/null scores",
+  () => {
+    const expectedNote =
+      "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin.";
+
+    // 1. intensityScore: 0 (numeric) without intensity string
+    const vdomZero = new ProductPreview({
+      entry: {
+        data: {
+          name: "Miracle Balm",
+          scentProfile: { intensityScore: 0 }
+        }
+      }
+    }).render();
+    const zeroMeters = findNodesByClass(vdomZero, "cms-pdp-intensity");
+    assert.strictEqual(zeroMeters.length, 1, "intensityScore: 0 must render intensity meter");
+    assert.strictEqual(zeroMeters[0].props.role, "meter");
+    assert.strictEqual(zeroMeters[0].props["aria-valuenow"], 0);
+    assert.strictEqual(zeroMeters[0].props["aria-valuetext"], "Unscented (0 out of 5)");
+    assert(
+      extractText(zeroMeters[0]).includes("Intensity: Unscented (0/5)"),
+      "intensityScore: 0 must display Intensity: Unscented (0/5)"
+    );
+    const zeroDots = findNodesByClass(vdomZero, "cms-intensity-dot");
+    assert.strictEqual(zeroDots.length, 5, "0/5 meter must render 5 dots");
+    assert.strictEqual(
+      findNodesByClass(vdomZero, "is-filled").length,
+      0,
+      "0/5 meter must have 0 filled dots"
+    );
+    const zeroNotes = findNodesByClass(vdomZero, "cms-pdp-unscented-note");
+    assert.strictEqual(zeroNotes.length, 1, "Unscented note must render for intensityScore: 0");
+    assert.strictEqual(extractText(zeroNotes[0]), expectedNote);
+
+    // 2. intensity: "Unscented" without intensityScore
+    const vdomUnscentedLabel = new ProductPreview({
+      entry: {
+        data: {
+          name: "Naked Whipped Butter",
+          scentProfile: { intensity: "Unscented" }
+        }
+      }
+    }).render();
+    const labelMeters = findNodesByClass(vdomUnscentedLabel, "cms-pdp-intensity");
+    assert.strictEqual(labelMeters.length, 1);
+    assert(extractText(labelMeters[0]).includes("Intensity: Unscented (0/5)"));
+    assert.strictEqual(findNodesByClass(vdomUnscentedLabel, "cms-intensity-dot").length, 5);
+    assert.strictEqual(findNodesByClass(vdomUnscentedLabel, "is-filled").length, 0);
+    assert.strictEqual(
+      extractText(findNodesByClass(vdomUnscentedLabel, "cms-pdp-unscented-note")[0]),
+      expectedNote
+    );
+
+    // 3. Empty string, whitespace, null, and false intensityScore must NOT coerce to 0
+    for (const emptyScore of ["", "   ", null, undefined, false]) {
+      const vdomEmpty = new ProductPreview({
+        entry: {
+          data: {
+            name: "Draft Salve",
+            scentProfile: { intensityScore: emptyScore }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdomEmpty, "cms-pdp-intensity").length,
+        0,
+        `intensityScore: ${JSON.stringify(emptyScore)} must not render 0/5 meter`
+      );
+      assert.strictEqual(
+        findNodesByClass(vdomEmpty, "cms-pdp-unscented-note").length,
+        0,
+        `intensityScore: ${JSON.stringify(emptyScore)} must not render unscented note`
+      );
+    }
+  }
+);
+
+runTest(
+  "ProductPreview binds per-photo alt text across gallery dots, falls back to nameText, and deduplicates by resolved URL",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Bourbon Beard Salve",
+          image: "assets/img/beard-main.jpg",
+          imageAlt: "2 oz amber tin of Bourbon Beard Salve",
+          images: [
+            // Duplicate of primary image with leading slash — should be deduplicated
+            { photo: "/assets/img/beard-main.jpg", alt: "Duplicate primary" },
+            { photo: "assets/img/beard-open.jpg", alt: "Open tin showing golden beeswax texture" },
+            { photo: "assets/img/beard-label.jpg", alt: "   " },
+            "assets/img/beard-lifestyle.jpg"
+          ]
+        }
+      }
+    });
+
+    const vdom0 = inst.render();
+    const dots0 = findNodesByClass(vdom0, "card-gallery-dot");
+    assert.strictEqual(
+      dots0.length,
+      4,
+      "Duplicate primary URL must be deduplicated, leaving 4 unique slides"
+    );
+    const img0 = findNodesByType(vdom0, "img")[0];
+    assert.strictEqual(img0.props.src, "/assets/img/beard-main.jpg");
+    assert.strictEqual(img0.props.alt, "2 oz amber tin of Bourbon Beard Salve");
+
+    // Click dot 1 -> custom per-photo alt
+    dots0[1].props.onClick();
+    const vdom1 = inst.render();
+    const img1 = findNodesByType(vdom1, "img")[0];
+    assert.strictEqual(img1.props.src, "/assets/img/beard-open.jpg");
+    assert.strictEqual(img1.props.alt, "Open tin showing golden beeswax texture");
+
+    // Click dot 2 -> blank alt falls back to nameText (not data.imageAlt)
+    findNodesByClass(vdom1, "card-gallery-dot")[2].props.onClick();
+    const vdom2 = inst.render();
+    const img2 = findNodesByType(vdom2, "img")[0];
+    assert.strictEqual(img2.props.src, "/assets/img/beard-label.jpg");
+    assert.strictEqual(img2.props.alt, "Bourbon Beard Salve");
+
+    // Click dot 3 -> string path entry falls back to nameText
+    findNodesByClass(vdom2, "card-gallery-dot")[3].props.onClick();
+    const vdom3 = inst.render();
+    const img3 = findNodesByType(vdom3, "img")[0];
+    assert.strictEqual(img3.props.src, "/assets/img/beard-lifestyle.jpg");
+    assert.strictEqual(img3.props.alt, "Bourbon Beard Salve");
+  }
+);
+
+runTest(
+  "JournalPreview uses imageAlt (blank stays decorative), formats dates as 'Published on Month D, YYYY', and matches featured product CTAs",
+  () => {
+    // 1. Decorative hero alt when imageAlt is omitted or whitespace + formatted ISO date
+    const vdomBlankAlt = new JournalPreview({
+      entry: {
+        data: {
+          title: "Winter Pouring Notes",
+          date: "2026-07-15",
+          image: "assets/img/journal-hero.jpg",
+          imageAlt: "   ",
+          content: "Warm beeswax and botanicals."
+        }
+      }
+    }).render();
+    const blankHero = findNodesByClass(vdomBlankAlt, "cms-journal-hero")[0];
+    assert.strictEqual(
+      blankHero.props.alt,
+      "",
+      "Blank or whitespace journal imageAlt must stay decorative empty string"
+    );
+    const metaText = extractText(findNodesByClass(vdomBlankAlt, "cms-journal-meta")[0]);
+    assert(
+      metaText.includes("Published on July 15, 2026"),
+      `Expected formatted journal date, got: ${metaText}`
+    );
+
+    // 2. Custom hero alt + unparseable date fallback
+    const vdomCustomAlt = new JournalPreview({
+      entry: {
+        data: {
+          title: "Autumn Apothecary",
+          date: "Fall 2026",
+          image: "assets/img/journal-hero.jpg",
+          imageAlt: "Dried calendula petals on a wooden apothecary table",
+          content: "Harvest notes."
+        }
+      }
+    }).render();
+    const customHero = findNodesByClass(vdomCustomAlt, "cms-journal-hero")[0];
+    assert.strictEqual(
+      customHero.props.alt,
+      "Dried calendula petals on a wooden apothecary table",
+      "Custom journal imageAlt must bind to hero img alt"
+    );
+    const rawMetaText = extractText(findNodesByClass(vdomCustomAlt, "cms-journal-meta")[0]);
+    assert(
+      rawMetaText.includes("Published on Fall 2026"),
+      `Invalid ISO date must fall back to raw string, got: ${rawMetaText}`
+    );
+
+    // 3. Featured product CTA parity across all 4 storefront states
+    setCatalogData({
+      products: [
+        {
+          id: "yallternative-gift-card",
+          name: "Digital Gift Card",
+          category: "gift-cards",
+          price: 25
+        },
+        {
+          id: "soon-salve",
+          name: "Solstice Salve",
+          category: "salves",
+          price: 20,
+          comingSoon: true
+        },
+        {
+          id: "sold-out-soak",
+          name: "Midnight Soak",
+          category: "soaks",
+          price: 16,
+          stock: 0
+        },
+        {
+          id: "all-variants-out",
+          name: "Apparel Tee",
+          category: "apparel",
+          price: 28,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", soldOut: true },
+              { label: "M", stock: 0 }
+            ]
+          }
+        },
+        {
+          id: "in-stock-balm",
+          name: "Miracle Balm",
+          category: "salves",
+          price: 14,
+          inStock: true,
+          stock: 8
+        }
+      ]
+    });
+
+    const cases = [
+      { id: "yallternative-gift-card", label: "Configure Card", cls: "btn-primary" },
+      { id: "soon-salve", label: "Coming Soon", cls: "btn-outline" },
+      { id: "sold-out-soak", label: "Sold Out", cls: "btn-outline" },
+      { id: "all-variants-out", label: "Sold Out", cls: "btn-outline" },
+      { id: "in-stock-balm", label: "+ Add to Cart", cls: "btn-primary" }
+    ];
+
+    for (const c of cases) {
+      const vdom = new JournalPreview({
+        entry: {
+          data: {
+            title: "CTA Parity Post",
+            featuredProductId: c.id,
+            content: "Body copy."
+          }
+        }
+      }).render();
+      const ctaNodes = findNodesByClass(vdom, "cms-preview-inert-btn");
+      assert.strictEqual(ctaNodes.length, 1, `Expected 1 featured CTA for ${c.id}`);
+      assert.strictEqual(
+        extractText(ctaNodes[0]),
+        c.label,
+        `Featured CTA label mismatch for ${c.id}`
+      );
+      assert(
+        ctaNodes[0].props.className.split(" ").includes(c.cls),
+        `Featured CTA class mismatch for ${c.id}: ${ctaNodes[0].props.className}`
+      );
+    }
+
+    resetCatalogData();
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {
