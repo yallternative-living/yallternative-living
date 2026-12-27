@@ -3728,7 +3728,7 @@ const contentJson = JSON.parse(
 );
 ["enableOrderStatusLookup", "enableCountdownTicker", "enableApothecaryQuiz"].forEach((flag) => {
   assert(
-    Object.prototype.hasOwnProperty.call(contentJson.site, flag),
+    Object.hasOwn(contentJson.site, flag),
     `content.json still declares ${flag}, so main.js has something to read`
   );
 });

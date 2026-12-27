@@ -508,7 +508,7 @@ async function runAllTests() {
      TEST SCENARIO 12: Dynamic Multi-Rule Concurrent Volume Pricing
      ========================================================================= */
   console.log("--- Scenario 12: Multi-Rule Concurrent Volume Pricing ---");
-  const customCatalog = JSON.parse(JSON.stringify(catalogData));
+  const customCatalog = structuredClone(catalogData);
   customCatalog.volumePricing = customCatalog.shop.volumePricing = [
     {
       id: "salves-2oz",

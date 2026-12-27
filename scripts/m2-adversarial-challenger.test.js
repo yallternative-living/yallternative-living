@@ -553,7 +553,7 @@ adversarialParams.forEach((tc) => {
   assert(threw === null, `parsePickupMarketParam does not throw for ${tc.desc}`);
   assert(result === null, `parsePickupMarketParam ignores an unknown market for ${tc.desc}`);
   assert(
-    !Object.prototype.hasOwnProperty.call(Object.prototype, "marketName"),
+    !Object.hasOwn(Object.prototype, "marketName"),
     `Global prototype was not polluted by ${tc.desc}`
   );
 });

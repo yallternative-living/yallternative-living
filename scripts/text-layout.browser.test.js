@@ -210,7 +210,7 @@ const COLLECT = function () {
 
     const lines = lineBoxes(el);
     if (!lines.length) return;
-    const widest = Math.max.apply(null, lines);
+    const widest = Math.max(...lines);
     const last = lines[lines.length - 1];
 
     const flags = [];
@@ -290,7 +290,7 @@ async function run() {
   console.log(`\n--- Clipped text (${PAGES.length} pages x ${VIEWPORTS.length} viewports) ---`);
   clipped.forEach((c) => {
     console.error(
-      `  ${c.page} @${c.viewport}px  ${c.selector}  text ${Math.max.apply(null, c.lines)}px in a ` +
+      `  ${c.page} @${c.viewport}px  ${c.selector}  text ${Math.max(...c.lines)}px in a ` +
         `${c.boxWidth}px box :: "${c.text}"`
     );
   });

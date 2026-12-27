@@ -745,7 +745,7 @@ async function run() {
           ),
           viewport: window.innerHeight,
           hscroll: document.documentElement.scrollWidth > window.innerWidth,
-          maxCardH: Math.max.apply(null, heights),
+          maxCardH: Math.max(...heights),
           blurbs: cards.filter((c) => c.querySelector(".card-blurb")).length,
           blurbsShown: cards.filter((c) => shown(c.querySelector(".card-blurb"))).length,
           accordionsShown: cards.filter((c) => shown(c.querySelector(".card-ingredients"))).length,
@@ -1002,7 +1002,7 @@ async function run() {
           id: card.getAttribute("data-id"),
           total: all.length,
           shown: shown.length,
-          minSize: Math.round(Math.min.apply(null, sizes)),
+          minSize: Math.round(Math.min(...sizes)),
           fits: stripW <= mediaW,
           hit: top === shown[1],
           active: slides.findIndex((s) => s.classList.contains("active")),
@@ -1297,8 +1297,8 @@ async function run() {
         return {
           soon: soonList.length,
           buyable: buyList.length,
-          maxSoon: Math.max.apply(null, soonList.map(h)),
-          maxBuyable: Math.max.apply(null, buyList.map(h)),
+          maxSoon: Math.max(...soonList.map(h)),
+          maxBuyable: Math.max(...buyList.map(h)),
           notifyH: notifyH,
           inert: soonList.filter((c) => c.querySelector("button[disabled]")).length,
           priced: soonList.filter((c) => {
@@ -1464,7 +1464,7 @@ async function run() {
         targets.seen > 40 && targets.small.length === 0,
         targets.small.join("; ")
       );
-      const maxStops = Math.max.apply(null, targets.tabStops);
+      const maxStops = Math.max(...targets.tabStops);
       const limit = vp.isMobile ? 5 : 7;
       check(
         `no card takes more than ${limit} tab stops (it was up to 11)`,

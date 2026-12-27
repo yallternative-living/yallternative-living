@@ -219,7 +219,7 @@ function stubFetch(response) {
     return Promise.resolve({
       status: response.status,
       json: () =>
-        Object.prototype.hasOwnProperty.call(response, "body")
+        Object.hasOwn(response, "body")
           ? Promise.resolve(response.body)
           : Promise.reject(new SyntaxError("not JSON"))
     });

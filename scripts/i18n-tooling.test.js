@@ -45,7 +45,7 @@ function makeEl(opts) {
     tagName: opts.tagName || "DIV",
     id: opts.id || "",
     getAttribute: function (name) {
-      return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
+      return Object.hasOwn(attrs, name) ? attrs[name] : null;
     },
     classList: {
       contains: function (cls) {
@@ -121,6 +121,7 @@ function getHttp(port, reqPath) {
   );
 
   // Serializable for page.evaluate()
+  // eslint-disable-next-line no-restricted-syntax -- intentionally verifies JSON-serializability for page.evaluate()
   const roundTripped = JSON.parse(JSON.stringify(tooling.DOM_SKIP_RULES));
   assertEqual(
     JSON.stringify(roundTripped),

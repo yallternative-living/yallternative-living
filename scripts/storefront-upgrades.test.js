@@ -148,7 +148,7 @@ function createMockElement(tagName = "div") {
     },
     querySelector: function (sel) {
       if (!this._qs) this._qs = {};
-      if (Object.prototype.hasOwnProperty.call(this._qs, sel)) return this._qs[sel];
+      if (Object.hasOwn(this._qs, sel)) return this._qs[sel];
       for (const c of children) {
         if (sel.startsWith("#") && c.id === sel.slice(1)) return c;
         if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) return c;
@@ -266,8 +266,8 @@ const productsJson = JSON.parse(
 const contentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
-mockWindow.YL_PRODUCTS = JSON.parse(JSON.stringify(productsJson));
-mockWindow.YL_CONTENT = JSON.parse(JSON.stringify(contentJson));
+mockWindow.YL_PRODUCTS = structuredClone(productsJson);
+mockWindow.YL_CONTENT = structuredClone(contentJson);
 require(path.join(ROOT, "scripts/fixtures/catalog/search-data.js"));
 
 const telemetry = require(path.join(ROOT, "assets/js/telemetry.js"));
@@ -1005,7 +1005,7 @@ async function run() {
 
       // Unreachable mosquitos alias removed; medical term safety STILL holds for 'eczema' and 'mosquitos'
       assert(
-        !Object.prototype.hasOwnProperty.call(mainJs.SPANISH_SEARCH_ALIASES, "mosquitos"),
+        !Object.hasOwn(mainJs.SPANISH_SEARCH_ALIASES, "mosquitos"),
         "'mosquitos' removed from SPANISH_SEARCH_ALIASES"
       );
       assert.deepStrictEqual(mainJs.searchGlobal("eczema").products, [], "'eczema' still blocked");
