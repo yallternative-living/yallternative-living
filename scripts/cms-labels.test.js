@@ -5650,16 +5650,16 @@ assert(
       null,
       "events branches must be ignored"
     );
-    assert.strictEqual(
-      resolvePendingBranchTarget("cms/_singletons/quiz"),
-      null,
-      "quiz branches must be ignored"
-    );
-    assert.strictEqual(
-      resolvePendingBranchTarget("cms/_singletons/socialFeed"),
-      null,
-      "socialFeed branches must be ignored"
-    );
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/quiz"), {
+      kind: "quiz",
+      slug: "quiz",
+      path: "assets/data/quiz.json"
+    });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/socialFeed"), {
+      kind: "socialFeed",
+      slug: "socialFeed",
+      path: "assets/data/social-feed.json"
+    });
     assert.strictEqual(
       resolvePendingBranchTarget("cms/products/../evil"),
       null,
@@ -6088,6 +6088,42 @@ assert(
               })
             };
           }
+          if (url.includes("assets/data/quiz.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  questions: [
+                    {
+                      id: "vibe",
+                      options: [
+                        {
+                          value: "calm",
+                          label: "Calm",
+                          shopConcern: "sleep",
+                          categories: ["salves"]
+                        }
+                      ]
+                    }
+                  ]
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/social-feed.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  posts: [{ id: "ugc-pending", productId: "moon-balm", caption: "Pending post" }]
+                })
+              })
+            };
+          }
         }
         return { ok: false, status: 404, json: async () => null };
       };
@@ -6134,15 +6170,25 @@ assert(
         "Pending reviews branch must update reviewedProductIds"
       );
       assert.strictEqual(
-        ghContentsCalls.length,
-        6,
-        "Only the 6 validation-relevant branches should fetch /contents/ (events/quiz/socialFeed ignored)"
+        reloadedCtx.quiz &&
+          reloadedCtx.quiz.questions &&
+          reloadedCtx.quiz.questions[0].options[0].shopConcern,
+        "sleep",
+        "Pending quiz branch must update ctx.quiz"
       );
       assert(
-        ghContentsCalls.every(
-          (u) => !u.includes("events") && !u.includes("quiz") && !u.includes("social-feed")
-        ),
-        "Ignored cms/* branches must not trigger /contents/ requests"
+        Array.isArray(reloadedCtx.socialFeedPosts) &&
+          reloadedCtx.socialFeedPosts.some((p) => p.id === "ugc-pending"),
+        "Pending socialFeed branch must update ctx.socialFeedPosts"
+      );
+      assert.strictEqual(
+        ghContentsCalls.length,
+        8,
+        "Only the 8 validation-relevant branches should fetch /contents/ (events ignored)"
+      );
+      assert(
+        ghContentsCalls.every((u) => !u.includes("events")),
+        "Ignored cms/* branches (events) must not trigger /contents/ requests"
       );
 
       // Companion Site Content save for $55 passes after reload!
@@ -7194,6 +7240,206 @@ assert(
         serpBanner.hidden,
         false,
         "Over-155 explicit blurb error must display #cms-validation-banner"
+      );
+
+      // Quiz & socialFeed overlay sync: resolvePendingBranchTarget, pending branch sync, session override, and storeConfig validation
+      const rules = require("../admin/cms-validation-rules.js");
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/quiz"),
+        { kind: "quiz", slug: "quiz", path: "assets/data/quiz.json" },
+        "resolvePendingBranchTarget must resolve cms/quiz"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/_singletons/quiz"),
+        { kind: "quiz", slug: "quiz", path: "assets/data/quiz.json" },
+        "resolvePendingBranchTarget must resolve cms/_singletons/quiz"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/socialFeed"),
+        { kind: "socialFeed", slug: "socialFeed", path: "assets/data/social-feed.json" },
+        "resolvePendingBranchTarget must resolve cms/socialFeed"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/_singletons/socialFeed"),
+        { kind: "socialFeed", slug: "socialFeed", path: "assets/data/social-feed.json" },
+        "resolvePendingBranchTarget must resolve cms/_singletons/socialFeed"
+      );
+
+      invalidateValidationContext();
+      const liveQuizSocialBase = {
+        "/assets/data/products.json": {
+          products: [
+            {
+              id: "sleep-salve",
+              name: "Sleep Salve",
+              category: "salves",
+              concerns: ["dry-skin"],
+              price: 18,
+              inStock: true
+            }
+          ]
+        },
+        "/assets/data/catalog-config.json": {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [
+            { id: "sleep-relaxation", name: "Wind-Down & Relaxation" },
+            { id: "dry-skin", name: "Dry Skin" }
+          ],
+          bundles: []
+        },
+        "/assets/data/site-reviews.json": { reviews: [] },
+        "/assets/data/content.json": { site: {} },
+        "/assets/data/quiz.json": {
+          questions: [
+            {
+              id: "vibe",
+              options: [
+                {
+                  value: "gothic-calm",
+                  label: "Southern Gothic Calm",
+                  shopConcern: "sleep-relaxation",
+                  categories: ["salves"]
+                }
+              ]
+            }
+          ]
+        },
+        "/assets/data/journal-refs.json": { posts: [] },
+        "/assets/data/social-feed.json": {
+          posts: [{ id: "ugc-live", productId: "sleep-salve", caption: "Live post" }]
+        },
+        "/assets/data/product-draft-refs.json": { drafts: [] }
+      };
+      let pendingQuizPayload = {
+        questions: [
+          {
+            id: "vibe",
+            options: [
+              {
+                value: "gothic-calm",
+                label: "Southern Gothic Calm",
+                shopConcern: "dry-skin",
+                categories: ["salves"]
+              }
+            ]
+          }
+        ]
+      };
+      let pendingSocialPayload = {
+        posts: [{ id: "ugc-branch", productId: "sleep-salve", caption: "Branch post" }]
+      };
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          return { ok: true, status: 200, json: async () => liveQuizSocialBase[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        if (url.includes("/contents/assets/data/quiz.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ encoding: "base64", content: encodeB64(pendingQuizPayload) })
+          };
+        }
+        if (url.includes("/contents/assets/data/social-feed.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ encoding: "base64", content: encodeB64(pendingSocialPayload) })
+          };
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      const baseQsCtx = await loadValidationContext();
+      const staleWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        baseQsCtx
+      );
+      assert(
+        staleWarnings.some((i) => i.ruleId === "store-config-removed-concern-in-use"),
+        "Before quiz overlay update, removing sleep-relaxation must warn about live quiz answer"
+      );
+
+      // Sync pending cms/quiz and cms/socialFeed branches
+      await syncPendingBranchOverlayFromRefs([
+        { ref: "refs/heads/cms/quiz", object: { sha: "sha-quiz-branch-1" } },
+        { ref: "refs/heads/cms/socialFeed", object: { sha: "sha-social-branch-1" } }
+      ]);
+      const branchQsCtx = await loadValidationContext();
+      assert.strictEqual(
+        branchQsCtx.quiz.questions[0].options[0].shopConcern,
+        "dry-skin",
+        "Pending cms/quiz branch must update ctx.quiz"
+      );
+      assert.deepStrictEqual(
+        branchQsCtx.socialFeedPosts.map((p) => p.id),
+        ["ugc-branch"],
+        "Pending cms/socialFeed branch must update ctx.socialFeedPosts"
+      );
+      const afterBranchWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        branchQsCtx
+      );
+      assert.strictEqual(
+        afterBranchWarnings.filter((i) => i.ruleId === "store-config-removed-concern-in-use")
+          .length,
+        0,
+        "After pending quiz branch cleans up sleep-relaxation, validateStoreConfig must emit 0 stale warnings"
+      );
+
+      // Session saves override pending branches for both quiz and socialFeed
+      recordSessionSave("quiz", {
+        questions: [
+          {
+            id: "vibe",
+            options: [
+              {
+                value: "gothic-calm",
+                label: "Southern Gothic Calm",
+                shopConcern: "sleep-relaxation",
+                categories: ["salves"]
+              }
+            ]
+          }
+        ]
+      });
+      recordSessionSave("socialFeed", {
+        posts: [{ id: "ugc-session", productId: "sleep-salve", caption: "Session post" }]
+      });
+      const sessionQsCtx = await loadValidationContext();
+      assert.strictEqual(
+        sessionQsCtx.quiz.questions[0].options[0].shopConcern,
+        "sleep-relaxation",
+        "recordSessionSave('quiz') must override pending branch quiz"
+      );
+      assert.deepStrictEqual(
+        sessionQsCtx.socialFeedPosts.map((p) => p.id),
+        ["ugc-session"],
+        "recordSessionSave('socialFeed') must override pending branch socialFeed"
+      );
+      const afterSessionWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        sessionQsCtx
+      );
+      assert.strictEqual(
+        afterSessionWarnings.filter((i) => i.ruleId === "store-config-removed-concern-in-use")
+          .length,
+        1,
+        "After session quiz save re-adds sleep-relaxation, validateStoreConfig must warn again"
       );
     } finally {
       clearPublishTimers();
