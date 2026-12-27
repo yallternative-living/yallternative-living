@@ -46,21 +46,33 @@
       .catch(() => ({}));
   }
 
-  function ensureLoaded(ctx) {
+  function ensureLoaded(ctx, retry) {
     const tok = ctx?.sessionToken || "";
-    if (!tok || (cache.token === tok && (cache.snapshot || cache.loading || cache.failed))) {
+    if (
+      !tok ||
+      (!retry && cache.token === tok && (cache.snapshot || cache.loading || cache.failed))
+    ) {
       return Promise.resolve(tok ? cache.snapshot || null : null);
     }
-    cache = { token: tok, loading: 1 };
+    cache = { token: tok, loading: 1, retrying: retry ? 1 : 0 };
+    if (retry) ctx?.render?.();
     return postJson("/api/loyalty-balance", {}, tok).then((r) => {
       cache.loading = 0;
+      cache.retrying = 0;
       if (r.ok && typeof r.data?.balance === "number") {
         cache.snapshot = r.data;
+        cache.error = "";
         ctx?.render?.();
         return r.data;
       }
       cache.failed = tok;
-      if (r.status === 401 || r.status === 403) ctx?.onSession?.("");
+      if (r.status === 401 || r.status === 403) {
+        cache.error = "";
+        ctx?.onSession?.("");
+      } else {
+        cache.error = r.data?.error || "Could not load Alt-Points right now. Try again.";
+        ctx?.render?.();
+      }
       return null;
     });
   }
@@ -78,20 +90,34 @@
 
     if (!snap) {
       if (tok) {
-        ensureLoaded(ctx);
-        return "";
+        if (cache.token === tok && (cache.failed || cache.retrying)) {
+          body =
+            (ctx.earnHtml ? ctx.earnHtml + '<hr class="yl-cart-lv-hr">' : "") +
+            btn(
+              "retry",
+              cache.loading ? "Loading…" : "Try again",
+              cache.loading ? " disabled" : ""
+            );
+          err = cache.loading
+            ? ""
+            : cache.error || "Could not load Alt-Points right now. Try again.";
+        } else {
+          ensureLoaded(ctx);
+          return "";
+        }
+      } else {
+        if (!(ctx.signInOpen || auth.step)) return "";
+        const c = auth.step === "code";
+        const dis = auth.busy ? " disabled" : "";
+        body =
+          (ctx.earnHtml ? ctx.earnHtml + '<hr class="yl-cart-lv-hr">' : "") +
+          (c
+            ? `<div class="yl-cart-lv-head"><p class="yl-cart-lv-note">${esc(auth.notice || "")}</p>${btn("change", "Change", dis)}</div>`
+            : '<p class="yl-cart-lv-note">Email for a 6-digit code.</p>') +
+          `<form class="yl-cart-lv-form" data-turnstile-action="order_code" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" name="${c ? "code" : "email"}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" autocomplete="email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required>${btn("submit", c ? (auth.busy === "verify" ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code", dis, "submit")}</form>` +
+          (c ? btn("resend", auth.busy === "send" ? "Sending…" : "Resend code", dis) : "");
+        err = auth.error;
       }
-      if (!(ctx.signInOpen || auth.step)) return "";
-      const c = auth.step === "code";
-      const dis = auth.busy ? " disabled" : "";
-      body =
-        (ctx.earnHtml ? ctx.earnHtml + '<hr class="yl-cart-lv-hr">' : "") +
-        (c
-          ? `<div class="yl-cart-lv-head"><p class="yl-cart-lv-note">${esc(auth.notice || "")}</p>${btn("change", "Change")}</div>`
-          : '<p class="yl-cart-lv-note">Email for a 6-digit code.</p>') +
-        `<form class="yl-cart-lv-form" data-turnstile-action="order_code" novalidate><label class="sr-only" for="yl-cart-lv-in">${c ? "6-digit code" : "Email"}</label><input id="yl-cart-lv-in" class="yl-cart-lv-input${c ? " yl-cart-lv-otp" : ""}" name="${c ? "code" : "email"}" type="${c ? 'text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000' : 'email" autocomplete="email" placeholder="you@example.com'}" value="${esc(auth[c ? "code" : "email"] || "")}" required>${btn("submit", c ? (auth.busy ? "Verifying…" : "Verify & unlock") : auth.busy ? "Sending…" : "Send 6-digit code", dis, "submit")}</form>` +
-        (c ? btn("resend", "Resend code", dis) : "");
-      err = auth.error;
     } else {
       const name = ctx.loyalty?.name || "Alt-Points";
       const bal = +snap.balance > 0 ? +snap.balance : 0;
@@ -181,11 +207,11 @@
       return focusIn();
     }
     if (!isCode) auth.email = clean;
-    auth.busy = 1;
+    auth.busy = isCode ? "verify" : "send";
     auth.error = "";
+    ctx.render();
     const tel = root.YL_TELEMETRY;
     Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card)).then((ts) => {
-      ctx.render();
       return postJson(
         "/api/orders/" + (isCode ? "verify-code" : "request-code"),
         isCode
@@ -218,7 +244,9 @@
     if (!card) return;
     const on = (ev, fn) => card.addEventListener(ev, fn);
     on("input", (e) => {
-      auth[auth.step === "code" ? "code" : "email"] = e.target.value;
+      if (e.target?.id === "yl-cart-lv-in") {
+        auth[auth.step === "code" ? "code" : "email"] = e.target.value;
+      }
     });
     on("submit", (e) => {
       e.preventDefault();
@@ -236,6 +264,8 @@
         focusIn();
       } else if (is("resend") && !auth.busy) {
         submitAuth(0, auth.email, card, ctx);
+      } else if (is("retry") && !cache.loading) {
+        ensureLoaded(ctx, 1);
       } else if (is("apply")) {
         const code = b.getAttribute("data-code");
         if (code) ctx.applyPromoCode(promoObj(code, +b.getAttribute("data-cents")));

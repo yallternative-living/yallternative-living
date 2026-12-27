@@ -2734,17 +2734,50 @@ assert(
       "Loyalty inline sign-in: invalid code displays inline alert error"
     );
 
-    // Resend code calls /api/orders/request-code again
+    // Input listener ignores events from elements other than #yl-cart-lv-in
+    fakeCardListeners.input({ target: { id: "yl-cart-lv-in", value: "112233" } });
+    fakeCardListeners.input({ target: { id: "cf-turnstile-input", value: "NOISE" } });
+    const scopedInputHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      scopedInputHtml.includes('value="112233"') && !scopedInputHtml.includes("NOISE"),
+      "Loyalty inline sign-in: input listener updates auth only for #yl-cart-lv-in"
+    );
+
+    // Resend code renders busy state BEFORE Turnstile resolves and shows Sending… instead of Verifying…
+    let resolveTurnstile = null;
+    const savedTelemetry = global.window.YL_TELEMETRY;
+    global.window.YL_TELEMETRY = {
+      waitForTurnstileToken: () =>
+        new Promise((resolve) => {
+          resolveTurnstile = resolve;
+        }),
+      resetTurnstile: () => {}
+    };
     const reqCountBefore = apiCalls.filter((c) => c.url === "/api/orders/request-code").length;
+    const rendersBeforeResend = signInStepRenders;
     fakeCardListeners.click({
       target: {
         closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-resend" } })
       }
     });
-    await new Promise((r) => setTimeout(r, 10));
+    const resendingHtml = loyaltyDrawer.renderHTML(signInCtx);
     assert(
-      apiCalls.filter((c) => c.url === "/api/orders/request-code").length === reqCountBefore + 1,
-      "Loyalty inline sign-in: Resend code requests a fresh code"
+      signInStepRenders === rendersBeforeResend + 1 &&
+        typeof resolveTurnstile === "function" &&
+        !resendingHtml.includes("Verifying…") &&
+        resendingHtml.includes("Sending…") &&
+        resendingHtml.includes("disabled"),
+      "Loyalty inline sign-in: Resend code renders busy Sending… state before Turnstile resolves and never shows Verifying…"
+    );
+    resolveTurnstile("ts_unit_tok_1");
+    await new Promise((r) => setTimeout(r, 10));
+    global.window.YL_TELEMETRY = savedTelemetry;
+    const reqCallsAfterResend = apiCalls.filter((c) => c.url === "/api/orders/request-code");
+    assert(
+      reqCallsAfterResend.length === reqCountBefore + 1 &&
+        reqCallsAfterResend[reqCallsAfterResend.length - 1].body["cf-turnstile-response"] ===
+          "ts_unit_tok_1",
+      "Loyalty inline sign-in: Resend code requests a fresh code with Turnstile token"
     );
 
     // Valid code -> verifies, saves session token, calls ensureLoaded -> renders live vault
@@ -2762,6 +2795,115 @@ assert(
         signInStepRenders >= 3,
       "Loyalty inline sign-in: valid code stores session token and immediately unlocks live vault"
     );
+
+    // Non-401/403 balance failures (500, 429, network) trigger render(), show alert + retry, and recover on retry
+    for (const errMode of [
+      {
+        label: "500",
+        res: () =>
+          Promise.resolve({ ok: false, status: 500, json: async () => ({ error: "Server busy." }) })
+      },
+      {
+        label: "429",
+        res: () =>
+          Promise.resolve({
+            ok: false,
+            status: 429,
+            json: async () => ({ error: "Rate limited." })
+          })
+      },
+      { label: "network", res: () => Promise.reject(new Error("offline")) }
+    ]) {
+      loyaltyDrawer.reset();
+      signInCtx.sessionToken = "sess_err_" + errMode.label;
+      let errRenders = 0;
+      let balanceCalls = 0;
+      const errCtx = {
+        ...signInCtx,
+        render: () => {
+          errRenders++;
+        }
+      };
+      global.fetch = async (url) => {
+        if (url === "/api/loyalty-balance") {
+          balanceCalls++;
+          if (balanceCalls === 1) return errMode.res();
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              balance: 120,
+              threshold: 100,
+              rewardCents: 500,
+              canRedeem: true,
+              rewards: []
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      };
+      await loyaltyDrawer.ensureLoaded(errCtx);
+      const failHtml = loyaltyDrawer.renderHTML(errCtx);
+      assert(
+        errRenders >= 1 &&
+          failHtml.includes('role="alert"') &&
+          failHtml.includes("yl-cart-lv-retry") &&
+          !failHtml.includes("Verifying…"),
+        `Loyalty balance ${errMode.label} failure: triggers render() and displays retryable alert error`
+      );
+      loyaltyDrawer.bind(fakeFoot, errCtx);
+      fakeCardListeners.click({
+        target: {
+          closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-retry" } })
+        }
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      const recoveredHtml = loyaltyDrawer.renderHTML(errCtx);
+      assert(
+        balanceCalls === 2 && recoveredHtml.includes("120 Alt-Points available"),
+        `Loyalty balance ${errMode.label} failure: clicking retry recovers into live vault`
+      );
+    }
+
+    // 401 and 403 balance failures clear the session via onSession("")
+    for (const code of [401, 403]) {
+      loyaltyDrawer.reset();
+      let cleared = null;
+      const authErrCtx = {
+        ...signInCtx,
+        sessionToken: "sess_expired_" + code,
+        onSession: (t) => {
+          cleared = t;
+        }
+      };
+      global.fetch = async () => ({
+        ok: false,
+        status: code,
+        json: async () => ({ error: "Unauthorized" })
+      });
+      await loyaltyDrawer.ensureLoaded(authErrCtx);
+      assert(cleared === "", `Loyalty balance ${code}: clears session via onSession("")`);
+    }
+
+    // Restore fetch mock for BroadcastChannel tests
+    global.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : {};
+      apiCalls.push({ url, body, auth: init.headers?.Authorization || "" });
+      if (url === "/api/loyalty-balance") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            balance: 140,
+            threshold: 100,
+            rewardCents: 500,
+            canRedeem: true,
+            rewards: [{ code: "ALT5-LIVE", amountCents: 500, status: "active" }]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
 
     // BroadcastChannel sync from /orders.html unlocks cart drawer
     let bcInstance = null;
@@ -2801,6 +2943,11 @@ assert(
           (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_from_orders_tab"
         ),
       "Loyalty BroadcastChannel: session broadcast from /orders.html unlocks cart drawer automatically"
+    );
+    bcInstance.listeners.message({ data: { type: "clear" } });
+    assert(
+      !ssMap.has("yl_orders_session_token"),
+      "Loyalty BroadcastChannel: clear broadcast removes stored session token"
     );
     global.window.BroadcastChannel = origBC;
     global.sessionStorage = origSS;

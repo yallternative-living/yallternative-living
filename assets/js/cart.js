@@ -3057,9 +3057,13 @@
               "100 " + loyalty.name + " = $5 off code emailed automatically."
             )
           ) +
-          '</span> <button type="button" class="yl-cart-loyalty-signin">' +
-          escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
-          "</button></div></div>";
+          "</span>" +
+          (ordersSess
+            ? ""
+            : ' <button type="button" class="yl-cart-loyalty-signin">' +
+              escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
+              "</button>") +
+          "</div></div>";
       }
     }
 
