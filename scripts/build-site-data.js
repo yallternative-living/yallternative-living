@@ -9034,6 +9034,22 @@ function renderUsageAccordionsHtml(product) {
   );
 }
 
+function getBuyableRitualPartnerIds(product, productsMap) {
+  if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
+    return [];
+  }
+  // The current product is the ritual's disabled "This Item" row and is part
+  // of "Add All": a coming-soon or sold-out product must not be sold this way.
+  if (product.comingSoon || product.stock === 0) return [];
+  const map = productsMap || {};
+  return product.pairsWith.filter(function (id) {
+    const p = map[id];
+    // Never offer something that cannot be bought: "Add All" used to drop
+    // a Coming-Soon product into the cart from the static ritual markup.
+    return Boolean(p && !p.comingSoon && p.stock !== 0);
+  });
+}
+
 function renderRitualSectionHtml(
   product,
   productsMap,
@@ -9042,32 +9058,20 @@ function renderRitualSectionHtml(
   imageManifest
 ) {
   const manifest = imageManifest || {};
-  if (!product || !Array.isArray(product.pairsWith) || !product.pairsWith.length) {
+  const map = productsMap || {};
+  const pairedIds = getBuyableRitualPartnerIds(product, map);
+  if (!pairedIds.length) {
     return "";
   }
-  // The current product is the ritual's disabled "This Item" row and is part
-  // of "Add All": a coming-soon or sold-out product must not be sold this way.
-  if (product.comingSoon || product.stock === 0) return "";
-  const map = productsMap || {};
   const catMap = categoryLabelMap || {};
   const defaults = ritualDefaults || {};
   const defaultTitle = defaults.title || "Botanical Pairing";
   const defaultSubtitle =
     defaults.subtitle || "Pair this item with complementary botanicals crafted to work together.";
 
-  const pairedProducts = product.pairsWith
-    .map(function (id) {
-      return map[id];
-    })
-    .filter(function (p) {
-      // Never offer something that cannot be bought: "Add All" used to drop
-      // a Coming-Soon product into the cart from the static ritual markup.
-      return p && !p.comingSoon && p.stock !== 0;
-    });
-
-  if (!pairedProducts.length) {
-    return "";
-  }
+  const pairedProducts = pairedIds.map(function (id) {
+    return map[id];
+  });
 
   function defaultRitualOption(p) {
     if (!p || !p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) {
@@ -10545,21 +10549,51 @@ function renderPdpReviewsHtml(p, reviews, options) {
   );
 }
 
-function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest) {
+function toIdSet(value) {
+  if (!value) return new Set();
+  if (value instanceof Set) return value;
+  if (Array.isArray(value)) return new Set(value);
+  return new Set();
+}
+
+function renderRelatedProductsHtml(p, products, categoryLabelMap, manifest, exclusions) {
   const list = Array.isArray(products) ? products : [];
-  const sameCat = list.filter(function (q) {
-    return q && q.id !== p.id && q.category === p.category && q.id !== "yallternative-gift-card";
+  let ritualExcluded;
+  let bundleExcluded;
+  if (exclusions instanceof Set || Array.isArray(exclusions)) {
+    ritualExcluded = toIdSet(exclusions);
+    bundleExcluded = new Set();
+  } else if (exclusions && typeof exclusions === "object") {
+    ritualExcluded = toIdSet(exclusions.ritualIds);
+    bundleExcluded = toIdSet(exclusions.bundleIds);
+  } else {
+    ritualExcluded = new Set();
+    bundleExcluded = new Set();
+  }
+
+  const eligible = list.filter(function (q) {
+    return q && q.id !== p.id && q.id !== "yallternative-gift-card";
   });
-  const others = list.filter(function (q) {
-    return (
-      q &&
-      q.id !== p.id &&
-      q.category !== p.category &&
-      q.id !== "yallternative-gift-card" &&
-      q.featured
-    );
+  const withoutRitual = eligible.filter(function (q) {
+    return !ritualExcluded.has(q.id);
   });
-  const picks = sameCat.concat(others).slice(0, 4);
+  const withoutBoth = withoutRitual.filter(function (q) {
+    return !bundleExcluded.has(q.id);
+  });
+  // Primary exclusion removes #pdpRitualSection companions; secondary exclusion
+  // also removes #pdpBundlesSection members whenever at least 4 candidates remain.
+  const pool = withoutBoth.length >= 4 ? withoutBoth : withoutRitual;
+
+  const sameCat = pool.filter(function (q) {
+    return q.category === p.category;
+  });
+  const otherFeatured = pool.filter(function (q) {
+    return q.category !== p.category && q.featured;
+  });
+  const otherRest = pool.filter(function (q) {
+    return q.category !== p.category && !q.featured;
+  });
+  const picks = sameCat.concat(otherFeatured, otherRest).slice(0, 4);
   if (!picks.length) return "";
   const cards = picks
     .map(function (q) {
@@ -11192,6 +11226,17 @@ function renderProductPdpHtml(
     productsById,
     manifest
   );
+  const ritualPartnerIds = getBuyableRitualPartnerIds(product, productsById);
+  const bundleMemberIds = [];
+  if (pdpSavings && Array.isArray(pdpSavings.bundles)) {
+    pdpSavings.bundles.forEach(function (b) {
+      if (b && Array.isArray(b.productIds)) {
+        b.productIds.forEach(function (id) {
+          if (id && id !== product.id) bundleMemberIds.push(id);
+        });
+      }
+    });
+  }
   const ritualSectionHtml = renderRitualSectionHtml(
     product,
     productsById,
@@ -11416,10 +11461,13 @@ function renderProductPdpHtml(
     renderPdpGoodToKnowHtml(product, sizeLabel) +
     "      </aside>\n" +
     "    </section>\n" +
+    renderPdpReviewsHtml(product, c.reviews) +
     bundlesSectionHtml +
     ritualSectionHtml +
-    renderPdpReviewsHtml(product, c.reviews) +
-    renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest) +
+    renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest, {
+      ritualIds: ritualPartnerIds,
+      bundleIds: bundleMemberIds
+    }) +
     '    <section class="section-tight recently-viewed-section" id="pdpRecentlyViewedSection" aria-labelledby="pdpRecentlyViewedHeading" hidden>\n' +
     '      <div class="section-head">\n' +
     '        <h2 id="pdpRecentlyViewedHeading">Recently Viewed</h2>\n' +
@@ -13896,6 +13944,7 @@ if (typeof module !== "undefined" && module.exports) {
     injectSameAs: injectSameAs,
     workshopOfferAvailability: workshopOfferAvailability,
     renderRitualSectionHtml: renderRitualSectionHtml,
+    renderRelatedProductsHtml: renderRelatedProductsHtml,
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
