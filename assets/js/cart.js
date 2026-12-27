@@ -1269,6 +1269,7 @@
     }
     var uiMode = isStr(o.uiMode) ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
     if (uiMode === "embedded") payload.uiMode = "embedded";
+    payload.checkoutSource = "buy_now";
     return payload;
   };
 

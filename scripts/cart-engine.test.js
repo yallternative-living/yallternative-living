@@ -1124,6 +1124,56 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     "thank-you: confirmed order says so"
   );
 
+  // Single-item Buy Now / PDP Express Checkout: server-verified checkoutSource="buy_now"
+  // fires Purchase once and claims the session, but leaves the saved cart intact.
+  const buyNowSession = runThankYou("?session_id=cs_test_buyNow001", null, {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowSession.purchases.length,
+    1,
+    "thank-you: buy_now session still fires one Purchase event"
+  );
+  eq(buyNowSession.cleared, 0, "thank-you: buy_now session does not clear YLCart");
+
+  const buyNowRepeat = runThankYou("?session_id=cs_test_buyNow001", "cs_test_buyNow001", {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowRepeat.purchases.length,
+    0,
+    "thank-you: repeating a claimed buy_now session does not re-fire Purchase"
+  );
+  eq(buyNowRepeat.cleared, 0, "thank-you: repeating a claimed buy_now session does not clear cart");
+
+  const buyNowExpress = runThankYou("?payment_intent=pi_test_pdpExpress01", null, {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowExpress.purchases.length,
+    1,
+    "thank-you: buy_now Express PaymentIntent still fires one Purchase event"
+  );
+  eq(buyNowExpress.cleared, 0, "thank-you: buy_now Express PaymentIntent does not clear YLCart");
+
+  // Full-cart checkout (explicit "cart" or legacy omitted) still clears YLCart once,
+  // and client-editable URL query parameters cannot override the server verdict.
+  const cartWithTamperedQuery = runThankYou(
+    "?session_id=cs_test_cartTamper1&checkoutSource=buy_now&checkout_source=buy_now",
+    null,
+    { summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "cart" }) }
+  );
+  eq(
+    cartWithTamperedQuery.purchases.length,
+    1,
+    "thank-you: cart session with tampered query fires one Purchase event"
+  );
+  eq(
+    cartWithTamperedQuery.cleared,
+    1,
+    "thank-you: cart session ignores URL checkoutSource param and clears YLCart"
+  );
+
   // The same redirect with the Worker unable to vouch for it: nothing is
   // booked, nothing is cleared, and nothing says "paid" (verify-D H-1).
   const unconfirmed = runThankYou("?session_id=cs_live_totallyMadeUp&amount=9999.99", null, {

@@ -52,6 +52,10 @@ function centsOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
 }
 
+function checkoutSourceOf(metadata) {
+  return metadata && metadata.yl_checkout_source === "buy_now" ? "buy_now" : "cart";
+}
+
 export async function handleOrderSummary(request, env, origin) {
   const limit = await checkRateLimit(env, `order-summary:${clientIp(request)}`, {
     ...ORDER_SUMMARY_RATE_LIMIT,
@@ -137,7 +141,8 @@ export async function handleOrderSummary(request, env, origin) {
         giftCardAppliedCents: giftCardApplied,
         createdAt: Number.isFinite(pi.created) ? pi.created : null,
         currency: typeof pi.currency === "string" ? pi.currency.slice(0, 8) : "usd",
-        fulfillment
+        fulfillment,
+        checkoutSource: checkoutSourceOf(meta)
       },
       200,
       origin,
@@ -197,7 +202,8 @@ export async function handleOrderSummary(request, env, origin) {
         Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
       createdAt: Number.isFinite(session.created) ? session.created : null,
       currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
-      fulfillment: deliveryKindOf(session)
+      fulfillment: deliveryKindOf(session),
+      checkoutSource: checkoutSourceOf(metadata)
     },
     200,
     origin,

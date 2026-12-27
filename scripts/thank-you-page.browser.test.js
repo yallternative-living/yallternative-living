@@ -326,6 +326,45 @@ async function testUnconfirmedAndRetry(browser, base) {
   check("with no session id the page asks the Worker nothing", bare.calls.length === 0);
   check("...and leaves the cart alone", (await cartLines(bare.page)) === 1);
   await bare.page.close();
+
+  const buyNow = await openPage(browser, base, {
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "ship", checkoutSource: "buy_now" })
+    })
+  });
+  await buyNow.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "confirmed buy_now order displays receipt confirmation",
+    (await text(buyNow.page, "#thankYouEyebrow")) === "Order Confirmed · Receipt Issued"
+  );
+  check(
+    "...and preserves the shopper's saved cart items in localStorage",
+    (await cartLines(buyNow.page)) === 1
+  );
+  await buyNow.page.close();
+
+  const cartOrder = await openPage(browser, base, {
+    query: "?session_id=" + SESSION + "&checkoutSource=buy_now",
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "ship", checkoutSource: "cart" })
+    })
+  });
+  await cartOrder.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  check(
+    "confirmed cart order clears saved cart even if URL query attempts checkoutSource=buy_now",
+    (await cartLines(cartOrder.page)) === 0
+  );
+  await cartOrder.page.close();
 }
 
 async function testBirthday(browser, base) {

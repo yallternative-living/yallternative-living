@@ -498,6 +498,7 @@
                 var billingDetails = (ev && ev.billingDetails) || {};
                 var createBody = Object.assign({}, payload, {
                   action: "create",
+                  checkoutSource: ctrl.surface === "pdp" ? "buy_now" : "cart",
                   shippingAddress: shippingAddress,
                   shippingName:
                     (ev && ev.shippingAddress && ev.shippingAddress.name) ||
