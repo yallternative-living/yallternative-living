@@ -3937,6 +3937,91 @@ async function run() {
   );
 
   await checkAsync(
+    "syncPdp keeps #pdpExpressCheckout mounted on physical products when cart opts.isPickup() is true",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      let mountedCount = 0;
+      let unmountedCount = 0;
+
+      const mountEl = {
+        id: "pdpExpressCheckout",
+        hidden: true,
+        parentNode: null,
+        setAttribute() {},
+        getAttribute() {
+          return null;
+        }
+      };
+      const buyBtn = {
+        id: "pdpBuyNow",
+        hidden: false,
+        disabled: false,
+        dataset: {
+          itemId: "sleep-salve",
+          itemName: "Sleep Salve",
+          itemPrice: "22",
+          itemQuantity: "1"
+        },
+        getAttribute(name) {
+          if (name === "data-item-id") return this.dataset.itemId;
+          if (name === "data-item-price") return this.dataset.itemPrice;
+          if (name === "data-item-quantity") return this.dataset.itemQuantity;
+          return null;
+        }
+      };
+      global.window = {
+        Stripe: () => ({
+          elements: () => ({
+            create: () => ({
+              on: (ev, cb) => {
+                if (ev === "ready") cb({ availablePaymentMethods: { applePay: true } });
+              },
+              mount: () => {
+                mountedCount++;
+              },
+              unmount: () => {
+                unmountedCount++;
+              },
+              destroy: () => {}
+            }),
+            update: () => {}
+          })
+        })
+      };
+      global.document = {
+        getElementById: (id) =>
+          id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyBtn : null
+      };
+
+      try {
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+        const res = await freshClient.syncPdp({
+          pk: "pk_test_pdp_pickup_decoupled",
+          mountEl,
+          buyNowBtn: buyBtn,
+          freeShippingThresholdCents: 4000,
+          isPickup: () => true,
+          readBuyNowItem: () => ({ id: "sleep-salve", qty: 1 }),
+          buildBuyNowPayload: (it, extra) => ({ items: [it], ...(extra || {}) })
+        });
+        assert.strictEqual(
+          res.mounted,
+          true,
+          "physical PDP stays mounted even when isPickup() is true"
+        );
+        assert.strictEqual(mountedCount, 1, "mounts Express Checkout element");
+        assert.strictEqual(unmountedCount, 0, "never unmounts due to cart pickup flag");
+        assert.strictEqual(mountEl.hidden, false, "#pdpExpressCheckout remains visible");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
     "Round 3: shippingTampered settles GC/inventory/order while halting fulfillment and alerting owner",
     async () => {
       const origFetch = global.fetch;
