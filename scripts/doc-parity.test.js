@@ -96,7 +96,8 @@ const liveChecks = [
   ["State layer contract parity", docParity.checkStateLayerContractParity],
   ["Setup guide Stripe webhook parity", docParity.checkSetupGuideWebhookParity],
   ["Setup guide hidden fields parity", docParity.checkSetupGuideHiddenFieldsParity],
-  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity]
+  ["Owner guide login label parity", docParity.checkOwnerGuideLoginLabelParity],
+  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -610,9 +611,14 @@ test("Development guide parity passes on clean fixture and rejects each retired 
 
 test("Project i18n parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
   function seedProjectFixture(dir) {
-    ["PROJECT.md", "assets/js/main.js", "faq.html", "reviews.html"].forEach((rel) =>
-      copyRel(dir, rel)
-    );
+    [
+      "PROJECT.md",
+      "assets/js/main.js",
+      "assets/js/cart.js",
+      "workers/checkout.js",
+      "faq.html",
+      "reviews.html"
+    ].forEach((rel) => copyRel(dir, rel));
   }
 
   // Positive fixture: clean copy passes
@@ -644,6 +650,13 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       snippet: "\n- **`data-i18n` is not used in the shipped markup.**\n",
       expectedSource: "faq.html",
       expectedToken: "data-i18n"
+    },
+    {
+      name: "retired Stripe Checkout no-locale claim",
+      snippet:
+        "\n- **Checkout strings are out of reach.** `workers/checkout.js` returns English JSON error strings, with no `locale` passed.\n",
+      expectedSource: "workers/checkout.js",
+      expectedToken: "Checkout strings are out of reach"
     }
   ];
 
@@ -662,6 +675,24 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
         `failure for ${name} must name ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Negative fixture: omitting Stripe locale mapping tokens from PROJECT.md must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const docPath = path.join(dir, "PROJECT.md");
+    const mutated = fs.readFileSync(docPath, "utf8").replace(/es-419/g, "REDACTED_LOCALE");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when es-419 is omitted from PROJECT.md");
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/checkout.js") && f.includes("es-419") && f.includes("PROJECT.md")
+      ),
+      "failure must name workers/checkout.js, es-419, and PROJECT.md: " + c.fails.join("; ")
+    );
   });
 
   // Non-vacuous source check: stripping data-i18n from shipped HTML must fail
@@ -684,6 +715,56 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "failure must report 0 data-i18n attributes and PROJECT.md: " + c.fails.join("; ")
     );
   });
+
+  // Non-vacuous source check: removing locale: checkoutLocale() from assets/js/cart.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const cartPath = path.join(dir, "assets/js/cart.js");
+    const mutated = fs
+      .readFileSync(cartPath, "utf8")
+      .replace(/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/, "removedLocale: null");
+    fs.writeFileSync(cartPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when cart.js omits checkoutLocale");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart.js") &&
+          f.includes("locale: checkoutLocale()") &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name assets/js/cart.js, locale: checkoutLocale(), and PROJECT.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: removing Stripe locale append from workers/checkout.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const checkoutPath = path.join(dir, "workers/checkout.js");
+    const mutated = fs
+      .readFileSync(checkoutPath, "utf8")
+      .replace(/params\.append\(\s*["']locale["']\s*,\s*checkoutLocale\s*\)/, "/* removed */");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when workers/checkout.js omits params.append('locale', checkoutLocale)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes('params.append("locale", checkoutLocale)') &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name workers/checkout.js, params.append, and PROJECT.md: " + c.fails.join("; ")
+    );
+  });
 });
 
 test("Test infra parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
@@ -693,7 +774,9 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "scripts/translator-lazy-locales.browser.test.js",
       "scripts/i18n-new-strings.js",
       "assets/js/main.js",
-      "assets/js/locales/es.js"
+      "assets/js/locales/es.js",
+      "scripts/search-enrich.test.js",
+      "scripts/claims-review.test.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -727,6 +810,20 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
         "\n- **The note is English in both shipped locales.** It has **no dictionary key**.\n",
       expectedSource: "assets/js/locales/es.js",
       expectedToken: "The note is English in both shipped locales"
+    },
+    {
+      name: "resolved TODO(legal-brief) claim",
+      snippet:
+        "\n### TODO(legal-brief): where the build and the policy currently disagree\n\n`scripts/search-enrich.test.js` pins it at exactly those three words.\n",
+      expectedSource: "scripts/search-enrich.test.js",
+      expectedToken: "TODO(legal-brief)"
+    },
+    {
+      name: "retired 1-hit live-catalogue canary claim",
+      snippet:
+        "\nA pin asserts that **exactly one** string in `assets/data/products.json` trips a new category today.\n",
+      expectedSource: "scripts/claims-review.test.js",
+      expectedToken: "exactly one"
     }
   ];
 
@@ -768,6 +865,63 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
           f.includes("TEST_INFRA.md")
       ),
       "failure must name assets/js/locales/es.js, search.medicalNoteLede, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating QUERY_SIDE_BLOCKED_BY_BUILD_ONLY [] assertion must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const searchTestPath = path.join(dir, "scripts/search-enrich.test.js");
+    const mutated = fs
+      .readFileSync(searchTestPath, "utf8")
+      .replace(
+        /assertDeep\(\s*rules\.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY\s*,\s*\[\s*\]/,
+        'assertDeep(rules.QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, ["wound"]'
+      );
+    fs.writeFileSync(searchTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when search-enrich.test.js no longer asserts []"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/search-enrich.test.js") &&
+          f.includes("QUERY_SIDE_BLOCKED_BY_BUILD_ONLY") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name scripts/search-enrich.test.js, QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating liveHits.length === 0 canary assertion must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const claimsTestPath = path.join(dir, "scripts/claims-review.test.js");
+    const mutated = fs
+      .readFileSync(claimsTestPath, "utf8")
+      .replace(/assertEqual\(\s*liveHits\.length\s*,\s*0\b/, "assertEqual(liveHits.length, 1");
+    fs.writeFileSync(claimsTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when claims-review.test.js no longer asserts 0 live hits"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/claims-review.test.js") &&
+          f.includes("liveHits.length === 0") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name scripts/claims-review.test.js, liveHits.length === 0, and TEST_INFRA.md: " +
         c.fails.join("; ")
     );
   });
@@ -1211,6 +1365,118 @@ test("Owner guide login label parity passes on clean fixture and rejects Sign in
   });
 });
 
+test("Journal redirect doc parity passes on clean fixture and rejects stale main.js claims and vacuous sources", () => {
+  function seedJournalFixture(dir) {
+    ["AGENTS.md", "assets/js/journal-engine.js", "assets/js/main.js"].forEach((rel) =>
+      copyRel(dir, rel)
+    );
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixture 1: reintroducing main.js as #post- redirect handler in AGENTS.md must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const agentsPath = path.join(dir, "AGENTS.md");
+    const mutated = fs
+      .readFileSync(agentsPath, "utf8")
+      .replace(
+        "`routeJournal()` in `assets/js/journal-engine.js` redirects",
+        "`main.js` redirects"
+      );
+    fs.writeFileSync(agentsPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when AGENTS.md attributes #post- to main.js");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("main.js") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, main.js, and AGENTS.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 2: omitting routeJournal() attribution from AGENTS.md must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const agentsPath = path.join(dir, "AGENTS.md");
+    const mutated = fs.readFileSync(agentsPath, "utf8").replace(/routeJournal\(\)/g, "REDACTED()");
+    fs.writeFileSync(agentsPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when routeJournal() is omitted from AGENTS.md");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("routeJournal()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, routeJournal(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check 1: removing routeJournal() from assets/js/journal-engine.js must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const journalPath = path.join(dir, "assets/js/journal-engine.js");
+    const mutated = fs
+      .readFileSync(journalPath, "utf8")
+      .replace(/function\s+routeJournal\s*\(/, "function removedRouter(");
+    fs.writeFileSync(journalPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when routeJournal() is missing from journal-engine.js"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/journal-engine.js") &&
+          f.includes("routeJournal()") &&
+          f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/journal-engine.js, routeJournal(), and AGENTS.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check 2: adding #post- routing into assets/js/main.js must fail
+  withTempDir((dir) => {
+    seedJournalFixture(dir);
+    const mainPath = path.join(dir, "assets/js/main.js");
+    fs.appendFileSync(mainPath, '\nvar legacyHash = "#post-";\n', "utf8");
+
+    const c = makeCollector();
+    docParity.checkJournalRedirectDocParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when assets/js/main.js handles #post-"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("assets/js/main.js") && f.includes("#post-") && f.includes("AGENTS.md")
+      ),
+      "failure must name assets/js/main.js, #post-, and AGENTS.md: " + c.fails.join("; ")
+    );
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -1228,7 +1494,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 20 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -1255,7 +1521,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 19 parity checks and exit
       res.stdout.includes("State layer contract parity") &&
       res.stdout.includes("Setup guide Stripe webhook parity") &&
       res.stdout.includes("Setup guide hidden fields parity") &&
-      res.stdout.includes("Owner guide login label parity"),
+      res.stdout.includes("Owner guide login label parity") &&
+      res.stdout.includes("Journal redirect doc parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
