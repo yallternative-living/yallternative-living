@@ -10887,11 +10887,32 @@
       var sheet = byId("shopFilterSheet");
       var controls = byId("shopControls");
       var sortOpenBtn = byId("shopSortOpenBtn");
+      var sheetTitle = byId("shopFilterSheetTitle");
       var closeBtn = byId("shopFilterSheetClose");
       var applyBtn = byId("shopSheetApplyBtn");
       var sheetClearBtn = byId("shopSheetClearBtn");
       var chipsClearBtn = byId("shopClearFiltersBtn");
       if (!sheet || !controls || !filterOpenBtn) return;
+
+      function readOriginalText(el) {
+        if (!el) return "";
+        if (el.childNodes && el.childNodes.length) {
+          for (var i = 0; i < el.childNodes.length; i++) {
+            var child = el.childNodes[i];
+            if (child && child.nodeType === 3 && child.__ylOriginalText !== undefined) {
+              var orig = String(child.__ylOriginalText).trim();
+              if (orig) return orig;
+            }
+          }
+        }
+        return (el.textContent || "").trim();
+      }
+      var filterOpenLabel =
+        typeof filterOpenBtn.querySelector === "function"
+          ? filterOpenBtn.querySelector("span:not(.shop-filter-count)")
+          : null;
+      var phoneSheetTitle = readOriginalText(sheetTitle);
+      var desktopSheetTitle = readOriginalText(filterOpenLabel) || phoneSheetTitle;
 
       /* Both Clear buttons say the same CMS word; the chips-row one carries
          the marker (build-data fills a marker once per page). */
@@ -10914,6 +10935,23 @@
       });
       var phoneMQ = window.matchMedia("(max-width: 767px)");
       var onPhone = false;
+
+      function syncSheetTitle() {
+        if (!sheetTitle) return;
+        var baseTitle = phoneMQ.matches ? phoneSheetTitle : desktopSheetTitle;
+        if (!baseTitle) return;
+        var translator = window.YL_TRANSLATOR;
+        var lang =
+          translator && typeof translator.getCurrentLanguage === "function"
+            ? translator.getCurrentLanguage()
+            : "en";
+        if (lang && lang !== "en" && typeof translator.translateTree === "function") {
+          sheetTitle.textContent = baseTitle;
+          translator.translateTree(sheetTitle, lang);
+        } else if (sheetTitle.textContent.trim() !== baseTitle) {
+          sheetTitle.textContent = baseTitle;
+        }
+      }
 
       function moveIn() {
         if (onPhone) return;
@@ -10951,6 +10989,7 @@
         } else {
           moveOut();
         }
+        syncSheetTitle();
       }
 
       var lastTrigger = null;
@@ -11070,6 +11109,7 @@
       watchHeaderBottom(applyBarTop);
       applyViewport();
       phoneMQ.addEventListener("change", applyViewport);
+      document.addEventListener("yl-language-changed", syncSheetTitle);
     }
     initShopFilterSheet();
 

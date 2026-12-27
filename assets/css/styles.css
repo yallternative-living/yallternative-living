@@ -5764,10 +5764,8 @@ hr.rule {
     & p.shop-lede {
       margin: 0;
       font-size: 0.82rem;
-      max-width: 54ch;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.45;
+      max-width: 60ch;
     }
   }
   .shop-hero-layout {
