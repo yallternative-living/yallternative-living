@@ -85,8 +85,10 @@
  * v20 (2026-12-26) added `loyalty_rewards` -- self-serve Alt-Points reward
  * vault storing minted Stripe promotion codes and statuses (`active`,
  * `redeemed`, `revoked`).
+ * v21 (2026-12-26) added `order_auth_codes` -- hashed 10-minute 6-digit codes
+ * with a 5-attempt cap for inline cart-drawer sign-in.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -409,7 +411,16 @@ export const SCHEMA_STATEMENTS = [
   updated_at   INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at)`,
-  `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`
+  `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
+  // v21: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
+  `CREATE TABLE IF NOT EXISTS order_auth_codes (
+  email_hash TEXT PRIMARY KEY,
+  code_hash  TEXT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`
 ];
 
 /**
@@ -502,9 +513,7 @@ export async function applyMigrations(db, now = Date.now()) {
   // v18 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
   // any pre-v18 gift_card_deliveries table lacking the 'cancelled' status.
   const gcTableRow = await db
-    .prepare(
-      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'"
-    )
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gift_card_deliveries'")
     .first();
   if (gcTableRow && typeof gcTableRow.sql === "string" && !gcTableRow.sql.includes("'cancelled'")) {
     await db

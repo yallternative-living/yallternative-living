@@ -4136,6 +4136,15 @@
         if (!store) return "";
         if (op === "set" && typeof value === "string" && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
+          try {
+            if (typeof BroadcastChannel === "function") {
+              var ch = new BroadcastChannel("yl_orders_session");
+              ch.postMessage({ type: "session", token: value });
+              ch.close();
+            }
+          } catch (bcErr) {
+            void bcErr;
+          }
         } else if (op === "clear") {
           store.removeItem(SESSION_TOKEN_KEY);
         }

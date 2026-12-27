@@ -685,4 +685,23 @@ CREATE TABLE IF NOT EXISTS loyalty_rewards (
 CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at);
 CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
 
+-- ---------------------------------------------------------------------------
+-- v21 (2026-12-26): order_auth_codes -- short-lived 6-digit verification
+-- codes for inline cart-drawer sign-in (POST /api/orders/request-code and
+-- POST /api/orders/verify-code in workers/routes/orders.js).
+--
+-- Keyed by SHA-256 of the normalised address (no raw email). Stores only an
+-- HMAC-SHA-256 digest of the 6-digit code (keyed with MAGIC_LINK_SECRET),
+-- attempt count (5-attempt cap), and 10-minute expiry. Burned on success.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS order_auth_codes (
+  email_hash TEXT PRIMARY KEY,
+  code_hash  TEXT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at);
+
+
 

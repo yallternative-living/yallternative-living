@@ -251,7 +251,12 @@ import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
-import { handleOrdersList, handleOrdersRequestLink } from "./routes/orders.js";
+import {
+  handleOrdersList,
+  handleOrdersRequestCode,
+  handleOrdersRequestLink,
+  handleOrdersVerifyCode
+} from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
 import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
 import { handleGiftCardResend } from "./routes/gift-card-deliveries.js";
@@ -279,12 +284,7 @@ import {
   renderUnsubscribeErrorResponse,
   wantsUnsubscribeHtml
 } from "./routes/retention.js";
-import {
-  bytesToHex,
-  hmacSha256,
-  isUsableSecret,
-  timingSafeEqualStrings
-} from "./state/crypto.js";
+import { bytesToHex, hmacSha256, isUsableSecret, timingSafeEqualStrings } from "./state/crypto.js";
 import { handleReferralIssue } from "./routes/referrals.js";
 import { getRewardByPromoId } from "./state/loyalty.js";
 import { hasPriorBuyerOrder, hasReferredCanonical } from "./state/referrals.js";
@@ -905,9 +905,7 @@ function boxVariantMembers(catalog, productIds) {
     seen.add(id);
     const p = productMap.get(id);
     if (!hasVariantOptions(p)) continue;
-    const boxable = p.variants.options.filter(
-      (o) => o && typeof o.label === "string" && o.label
-    );
+    const boxable = p.variants.options.filter((o) => o && typeof o.label === "string" && o.label);
     members.push({ productId: id, product: p, boxable, open: boxable.filter((o) => !o.soldOut) });
   }
   return members;
@@ -1148,7 +1146,11 @@ function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
       `${reason}: ${memberName}, so the ${setName} can't be made up right now.`,
       400,
       {
-        ...unavailableDetails({ id: lineId || bundle.id, reason: "member_unavailable", member: id }),
+        ...unavailableDetails({
+          id: lineId || bundle.id,
+          reason: "member_unavailable",
+          member: id
+        }),
         errorCode: "bundle_member_unavailable",
         errorParams: { product: String(memberName), set: String(setName) }
       }
@@ -1605,10 +1607,10 @@ function resolveGiftWrap(catalog) {
 function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, requirePhysical) {
   const isGift = Boolean(
     body &&
-      (body.is_gift_order === true ||
-        body.is_gift_order === "true" ||
-        body.isGiftOrder === true ||
-        body.isGiftOrder === "true")
+    (body.is_gift_order === true ||
+      body.is_gift_order === "true" ||
+      body.isGiftOrder === true ||
+      body.isGiftOrder === "true")
   );
   if (!isGift || (requirePhysical && !hasPhysicalItems)) return 0;
   metadata.is_gift_order = "true";
@@ -1630,10 +1632,10 @@ function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, 
 
   const giftWrapRequested = Boolean(
     body &&
-      (body.gift_wrap === true ||
-        body.gift_wrap === "true" ||
-        body.giftWrap === true ||
-        body.giftWrap === "true")
+    (body.gift_wrap === true ||
+      body.gift_wrap === "true" ||
+      body.giftWrap === true ||
+      body.giftWrap === "true")
   );
   const giftWrap = hasPhysicalItems && giftWrapRequested ? resolveGiftWrap(catalog) : null;
   if (giftWrap) {
@@ -1681,10 +1683,14 @@ function resolveCustomBoxCents(catalog, productIds, live, rawChoices) {
   const minItems = Number.isFinite(cfg.minItems) ? cfg.minItems : 1;
   const maxItems = Number.isFinite(cfg.maxItems) ? cfg.maxItems : 12;
   if (productIds.length < minItems || productIds.length > maxItems) {
-    throw new ClientError(`A custom box must contain between ${minItems} and ${maxItems} items.`, 400, {
-      errorCode: "custom_box_count",
-      errorParams: { min: String(minItems), max: String(maxItems) }
-    });
+    throw new ClientError(
+      `A custom box must contain between ${minItems} and ${maxItems} items.`,
+      400,
+      {
+        errorCode: "custom_box_count",
+        errorParams: { min: String(minItems), max: String(maxItems) }
+      }
+    );
   }
 
   const eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : null;
@@ -1880,9 +1886,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         .join("|");
       const boxBundleVariants = boxChoices.length
         ? Object.fromEntries(
-            boxChoices
-              .map((c) => [c.productId, c.label])
-              .sort(([a], [b]) => a.localeCompare(b))
+            boxChoices.map((c) => [c.productId, c.label]).sort(([a], [b]) => a.localeCompare(b))
           )
         : null;
       const boxIds = ids.map((pid) => String(pid));
@@ -2009,16 +2013,20 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     const qty = allocated.qty;
     if (qty <= 0) {
       const chosenOpt = !isGiftCard && !isBundle ? findVariantOption(entry, item.variant) : null;
-      throw new ClientError(`Sold out: ${(staticUnit && staticUnit.name) || entry.name || item.id}`, 400, {
-        ...unavailableDetails(
-          Object.assign(
-            { id: String(item.id), reason: "sold_out" },
-            chosenOpt ? { variant: chosenOpt.label } : {}
-          )
-        ),
-        errorCode: "item_sold_out",
-        errorParams: { item: String(entry.name || item.id) }
-      });
+      throw new ClientError(
+        `Sold out: ${(staticUnit && staticUnit.name) || entry.name || item.id}`,
+        400,
+        {
+          ...unavailableDetails(
+            Object.assign(
+              { id: String(item.id), reason: "sold_out" },
+              chosenOpt ? { variant: chosenOpt.label } : {}
+            )
+          ),
+          errorCode: "item_sold_out",
+          errorParams: { item: String(entry.name || item.id) }
+        }
+      );
     }
 
     // The variant in the line name comes from the catalog option that was
@@ -2092,7 +2100,11 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       }
       const rawDeliverOn =
         item.giftDeliverOn !== undefined ? item.giftDeliverOn : item.gift_deliver_on;
-      if (rawDeliverOn !== undefined && rawDeliverOn !== null && String(rawDeliverOn).trim() !== "") {
+      if (
+        rawDeliverOn !== undefined &&
+        rawDeliverOn !== null &&
+        String(rawDeliverOn).trim() !== ""
+      ) {
         const deliverCheck = validateGiftCardDeliverOn(rawDeliverOn);
         if (!deliverCheck || !deliverCheck.valid) {
           throw new ClientError(
@@ -2159,9 +2171,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     const bundleVariants =
       isBundle && bundleChoices.length
         ? Object.fromEntries(
-            bundleChoices
-              .map((c) => [c.productId, c.label])
-              .sort(([a], [b]) => a.localeCompare(b))
+            bundleChoices.map((c) => [c.productId, c.label]).sort(([a], [b]) => a.localeCompare(b))
           )
         : null;
     return {
@@ -2295,6 +2305,8 @@ const ROUTES = {
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
   "/orders/request-link": handleOrdersRequestLink,
+  "/orders/request-code": handleOrdersRequestCode,
+  "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
@@ -2410,10 +2422,7 @@ async function reclaimUnpaidHolds(env, ledger, availableCents, ownSessionIds) {
       try {
         await releasePromoRedemption(env.STATE_DB, hold.sessionId);
       } catch (err) {
-        console.error(
-          `checkout: releasing superseded D1 promo hold ${hold.sessionId} threw:`,
-          err
-        );
+        console.error(`checkout: releasing superseded D1 promo hold ${hold.sessionId} threw:`, err);
       }
     }
   }
@@ -2752,7 +2761,11 @@ async function handleCheckout(request, env, ctx, origin) {
         new Set(
           lineItems
             .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
-            .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+            .map((li) =>
+              String(li.productId || "")
+                .replace(/^ticket-/, "")
+                .trim()
+            )
             .filter(Boolean)
         )
       );
@@ -2799,7 +2812,11 @@ async function handleCheckout(request, env, ctx, origin) {
       // of the order proper. No tax code: a promotional $0 line has no
       // taxable value, and taxing zero is still zero.
       const freeGift = resolveFreeGift(catalog);
-      if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
+      if (
+        freeGift &&
+        freeGift.thresholdCents > 0 &&
+        physicalSubtotalCents >= freeGift.thresholdCents
+      ) {
         metadata.free_gift = "true";
         lineItems.push({
           name: freeGift.lineName,
@@ -3187,10 +3204,7 @@ async function handleCheckout(request, env, ctx, origin) {
         if (activeGiftCardRedemptions.length > 0 && combinedGoodsDiscountCents > 0) {
           const couponName =
             promoDiscountCents > 0
-              ? truncate(
-                  `Promo + Gift Card${activeGiftCardRedemptions.length > 1 ? "s" : ""}`,
-                  40
-                )
+              ? truncate(`Promo + Gift Card${activeGiftCardRedemptions.length > 1 ? "s" : ""}`, 40)
               : activeGiftCardRedemptions.length === 1
                 ? `Gift Card (${activeGiftCardRedemptions[0].code})`
                 : `Gift Cards (${activeGiftCardRedemptions.length})`;
@@ -3779,7 +3793,10 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
     }
     const netAmount = Math.max(0, lineGross - lineDiscount);
     params.append(`line_items[${idx}][amount]`, String(netAmount));
-    params.append(`line_items[${idx}][reference]`, truncate(li.productId || li.name || `L${idx}`, 64));
+    params.append(
+      `line_items[${idx}][reference]`,
+      truncate(li.productId || li.name || `L${idx}`, 64)
+    );
     params.append(`line_items[${idx}][tax_behavior]`, "exclusive");
     if (li.taxCode) params.append(`line_items[${idx}][tax_code]`, li.taxCode);
     idx++;
@@ -3850,7 +3867,13 @@ function buildExpressShippingRates(hasPhysicalItems, shippingCents, gcShippingAp
   ];
 }
 
-function buildExpressDisplayLineItems(lineItems, discountCents, giftCardDiscountCents, shippingCents, taxCents) {
+function buildExpressDisplayLineItems(
+  lineItems,
+  discountCents,
+  giftCardDiscountCents,
+  shippingCents,
+  taxCents
+) {
   const out = lineItems.map((li) => ({
     name: li.qty > 1 ? `${li.name} x${li.qty}` : li.name,
     amount: li.unitAmount * li.qty
@@ -4028,7 +4051,11 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       new Set(
         lineItems
           .filter((li) => li.isTicket || String(li.productId || "").startsWith("ticket-"))
-          .map((li) => String(li.productId || "").replace(/^ticket-/, "").trim())
+          .map((li) =>
+            String(li.productId || "")
+              .replace(/^ticket-/, "")
+              .trim()
+          )
           .filter(Boolean)
       )
     );
@@ -4043,13 +4070,26 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const hasPhysicalItems = physicalSubtotalCents > 0;
     metadata.yl_has_physical = hasPhysicalItems ? "true" : "false";
 
-    const shippingAddress = normalizeExpressAddress(body && (body.shippingAddress || body.shipping_address));
-    const billingAddress = normalizeExpressAddress(body && (body.billingAddress || body.billing_address));
+    const shippingAddress = normalizeExpressAddress(
+      body && (body.shippingAddress || body.shipping_address)
+    );
+    const billingAddress = normalizeExpressAddress(
+      body && (body.billingAddress || body.billing_address)
+    );
 
-    if (hasPhysicalItems && shippingAddress && shippingAddress.country && shippingAddress.country !== "US") {
-      throw new ClientError("We currently ship physical orders within the United States only.", 400, {
-        errorCode: "express_us_shipping_only"
-      });
+    if (
+      hasPhysicalItems &&
+      shippingAddress &&
+      shippingAddress.country &&
+      shippingAddress.country !== "US"
+    ) {
+      throw new ClientError(
+        "We currently ship physical orders within the United States only.",
+        400,
+        {
+          errorCode: "express_us_shipping_only"
+        }
+      );
     }
     if (
       action === "create" &&
@@ -4071,11 +4111,14 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     const flatShippingRateCents = 1000;
     const qualifiesForFreeShipping =
       freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
-    const shippingCents =
-      hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
+    const shippingCents = hasPhysicalItems && !qualifiesForFreeShipping ? flatShippingRateCents : 0;
 
     const freeGift = resolveFreeGift(catalog);
-    if (freeGift && freeGift.thresholdCents > 0 && physicalSubtotalCents >= freeGift.thresholdCents) {
+    if (
+      freeGift &&
+      freeGift.thresholdCents > 0 &&
+      physicalSubtotalCents >= freeGift.thresholdCents
+    ) {
       metadata.free_gift = "true";
       lineItems.push({
         name: freeGift.lineName,
@@ -4373,9 +4416,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
     if (taxEnabled) {
       const hasTaxableItems = hasTaxableExpressItems(lineItems, chargeShippingCents);
       const hasRequiredTaxAddress = Boolean(
-        taxAddress &&
-          taxAddress.country &&
-          (taxAddress.country !== "US" || taxAddress.postal_code)
+        taxAddress && taxAddress.country && (taxAddress.country !== "US" || taxAddress.postal_code)
       );
       if (action === "create" && hasTaxableItems && !hasRequiredTaxAddress) {
         throw new ClientError(
@@ -5039,12 +5080,9 @@ export default {
                 }
                 return true;
               };
-              const inv = await (await import("./state/inventory.js")).sweepStaleHolds(
-                env.STATE_DB,
-                undefined,
-                undefined,
-                { beforeRelease }
-              );
+              const inv = await (
+                await import("./state/inventory.js")
+              ).sweepStaleHolds(env.STATE_DB, undefined, undefined, { beforeRelease });
               const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
                 beforeRelease
               });

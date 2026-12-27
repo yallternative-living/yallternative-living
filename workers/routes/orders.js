@@ -62,6 +62,7 @@ import {
   signToken,
   verifyToken
 } from "../state/magic-link.js";
+import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
@@ -93,6 +94,8 @@ export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 export const ORDERS_SESSION_PURPOSE = "orders-session";
 export const ORDERS_SESSION_TTL_SECONDS = 30 * 60;
+export const ORDERS_CODE_TTL_SECONDS = 10 * 60;
+export const ORDERS_CODE_MAX_ATTEMPTS = 5;
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
@@ -100,8 +103,17 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 export const NEUTRAL_MESSAGE =
   "If we have orders for that address, a link is on its way. It works once and expires in 24 hours.";
 
+/** The one answer request-code gives for any address. */
+export const NEUTRAL_CODE_MESSAGE =
+  "If we have orders for that address, a 6-digit code is on its way. It expires in 10 minutes.";
+
 /** The one refusal the list endpoint gives, whatever went wrong with the token. */
 const BAD_LINK_MESSAGE = "That link is not valid any more. Ask for a fresh one below.";
+
+/** Refusal for missing, mismatched, or expired 6-digit codes. */
+const BAD_CODE_MESSAGE = "That code is invalid or has expired. Request a new code to try again.";
+
+const CODE_SECRET_ERROR = "orders-code: signing secret is missing or too short.";
 
 function unavailable(origin, env, message) {
   return json({ error: message }, 503, origin, env);
@@ -263,6 +275,279 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
   else await work;
 
   return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
+}
+
+/* ------------------------------------------- POST /api/orders/request-code */
+
+function generateSixDigitCode() {
+  // Rejection sampling eliminates modulo bias over 0..999999.
+  const limit = Math.floor(0x100000000 / 1000000) * 1000000;
+  const buf = new Uint32Array(1);
+  let value;
+  do {
+    crypto.getRandomValues(buf);
+    value = buf[0];
+  } while (value >= limit);
+  return String(value % 1000000).padStart(6, "0");
+}
+
+async function hashOrderCode(secret, emailHash, code) {
+  const bytes = await hmacSha256(secret, `order-code:${emailHash}:${code}`, CODE_SECRET_ERROR);
+  return bytesToHex(bytes);
+}
+
+/**
+ * The email carrying the 6-digit verification code for inline cart sign-in.
+ */
+export function orderCodeEmail(code) {
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  const bodyHtml =
+    emailP(
+      "Use this 6-digit code in your cart drawer to view and redeem your Y'allternative Living Alt-Points:"
+    ) +
+    `<p style="margin:18px 0;padding:14px 18px;background:#1e1b19;border:1px solid #544437;border-radius:6px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.25em;color:#ffb77a;">${escapeHtml(spaced)}</p>` +
+    emailP(
+      "This code works once and expires in 10 minutes. If you did not ask for it, you can ignore this email.",
+      { muted: true, margin: "0" }
+    );
+  const html = renderEmailShell({
+    preheader: `Your Y'allternative Living verification code is ${code}.`,
+    heading: "Your 6-digit sign-in code",
+    bodyHtml
+  });
+  const text =
+    "Your 6-digit sign-in code\n\n" +
+    `Use this code in your cart drawer to view and redeem your Alt-Points: ${code}\n\n` +
+    "This code works once and expires in 10 minutes. If you did not ask for it, ignore this email.";
+  return { subject: `${code} is your Y'allternative Living code`, html, text };
+}
+
+/**
+ * Generates, hashes, stores, and emails a 10-minute 6-digit verification code
+ * when the address has past orders and is not hard-bounced.
+ *
+ * @returns {Promise<{sent: boolean, reason?: string}>}
+ */
+export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
+  const db = env.STATE_DB;
+  const config = retentionConfig(env);
+  if (!(await hasOrders(db, emailHash))) return { sent: false, reason: "no-orders" };
+  const suppressed = await suppressionReason(db, email);
+  if (suppressed === "bounce" || suppressed === "invalid") {
+    return { sent: false, reason: "suppressed" };
+  }
+
+  const code = generateSixDigitCode();
+  const codeHash = await hashOrderCode(config.signingSecret, emailHash, code);
+  const nowSeconds = Math.floor(now / 1000);
+  const expiresAt = nowSeconds + ORDERS_CODE_TTL_SECONDS;
+
+  await db
+    .prepare(
+      `INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(email_hash) DO UPDATE SET
+         code_hash = excluded.code_hash,
+         attempts = 0,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`
+    )
+    .bind(emailHash, codeHash, expiresAt, nowSeconds)
+    .run();
+
+  const body = orderCodeEmail(code);
+  const delivery = await sendEmail(
+    env,
+    { from: fromAddress(env), to: email, reply_to: REPLY_TO, ...body },
+    `orders-code-${emailHash.slice(0, 12)}-${now}`
+  );
+  if (!delivery.ok) {
+    console.error(`orders: Resend refused the code email (${delivery.status})`);
+    return { sent: false, reason: "resend-refused" };
+  }
+  return { sent: true };
+}
+
+export async function handleOrdersRequestCode(request, env, origin, ctx) {
+  const body = await readJson(request);
+  let email;
+  try {
+    email = normalizeEmail(body.email);
+  } catch {
+    throw new ClientError("Please enter the email address you ordered with.");
+  }
+
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  const site = await loadSiteSettings(env, ctx);
+  if (site.enableOrderHistory === false) return switchedOff(origin, env);
+
+  const emailHash = await hashEmail(email);
+  const perClient = await checkRateLimit(env, `orders-code:${clientIp(request)}`, {
+    ...ORDERS_LINK_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!perClient.success) {
+    return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
+  }
+  const perAddress = await checkRateLimit(env, `orders-code:h:${emailHash}`, {
+    ...ORDERS_LINK_RATE_LIMIT,
+    failOpen: true
+  });
+  const perAddressDaily = await checkRateLimit(env, `orders-code:d:${emailHash}`, {
+    ...ORDERS_LINK_DAILY_LIMIT,
+    failOpen: true
+  });
+  if (!perAddress.success || !perAddressDaily.success) {
+    return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
+  }
+
+  const turnstileToken =
+    typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
+  const turnstileCheck = await verifyTurnstileToken({
+    request,
+    env,
+    token: turnstileToken,
+    expectedAction: TURNSTILE_ACTIONS.ORDER_CODE
+  });
+  if (!turnstileCheck.ok) {
+    return json(
+      {
+        error:
+          turnstileCheck.reason === "unavailable"
+            ? "Verification is temporarily unavailable. Please try again in a minute."
+            : "Bot check failed. Please try again."
+      },
+      turnstileCheck.reason === "unavailable" ? 503 : 403,
+      origin,
+      env
+    );
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const work = sendOrderCode(env, email, emailHash, Date.now()).catch((err) => {
+    console.error("orders: code send failed:", err && err.message);
+    return { sent: false, reason: "threw" };
+  });
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
+  else await work;
+
+  return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
+}
+
+/* -------------------------------------------- POST /api/orders/verify-code */
+
+export async function handleOrdersVerifyCode(request, env, origin, ctx) {
+  const body = await readJson(request);
+  let email;
+  try {
+    email = normalizeEmail(body.email);
+  } catch {
+    throw new ClientError("Please enter the email address you ordered with.");
+  }
+  const rawCode = typeof body.code === "string" ? body.code.replace(/[\s-]+/g, "") : "";
+  if (!/^\d{6}$/.test(rawCode)) {
+    throw new ClientError("Please enter the 6-digit code from your email.");
+  }
+
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+
+  const limit = await checkRateLimit(env, `orders-verify:${clientIp(request)}`, {
+    ...ORDERS_LIST_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!limit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const emailHash = await hashEmail(email);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const row = await env.STATE_DB.prepare(
+    "SELECT code_hash, attempts, expires_at FROM order_auth_codes WHERE email_hash = ?"
+  )
+    .bind(emailHash)
+    .first();
+
+  if (!row) {
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+  if (Number(row.expires_at) <= nowSeconds) {
+    await env.STATE_DB.prepare("DELETE FROM order_auth_codes WHERE email_hash = ?")
+      .bind(emailHash)
+      .run();
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+  const attempts = Number(row.attempts) || 0;
+  if (attempts >= ORDERS_CODE_MAX_ATTEMPTS) {
+    await env.STATE_DB.prepare("DELETE FROM order_auth_codes WHERE email_hash = ?")
+      .bind(emailHash)
+      .run();
+    return json(
+      { error: "Too many incorrect attempts. Please request a new code." },
+      429,
+      origin,
+      env
+    );
+  }
+
+  const providedHash = await hashOrderCode(config.signingSecret, emailHash, rawCode);
+  let matches;
+  try {
+    matches = timingSafeEqualBytes(hexToBytes(String(row.code_hash)), hexToBytes(providedHash));
+  } catch {
+    matches = false;
+  }
+
+  if (!matches) {
+    const nextAttempts = attempts + 1;
+    if (nextAttempts >= ORDERS_CODE_MAX_ATTEMPTS) {
+      await env.STATE_DB.prepare("DELETE FROM order_auth_codes WHERE email_hash = ?")
+        .bind(emailHash)
+        .run();
+      return json(
+        { error: "Too many incorrect attempts. Please request a new code." },
+        429,
+        origin,
+        env
+      );
+    }
+    await env.STATE_DB.prepare(
+      "UPDATE order_auth_codes SET attempts = attempts + 1 WHERE email_hash = ?"
+    )
+      .bind(emailHash)
+      .run();
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+
+  // Burn the challenge atomically so two concurrent requests cannot both win.
+  const burned = await env.STATE_DB.prepare(
+    "DELETE FROM order_auth_codes WHERE email_hash = ? AND code_hash = ?"
+  )
+    .bind(emailHash, String(row.code_hash))
+    .run();
+  if (!burned || !burned.meta || Number(burned.meta.changes) < 1) {
+    return json({ error: BAD_CODE_MESSAGE }, 403, origin, env);
+  }
+
+  const session = await signToken(config.signingSecret, {
+    subject: await sealSubject(config.signingSecret, emailHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: ORDERS_SESSION_TTL_SECONDS
+  });
+
+  return json(
+    { ok: true, sessionToken: session.token, expiresAt: session.expiresAt },
+    200,
+    origin,
+    env
+  );
 }
 
 /* ----------------------------------------------------------- GET /api/orders */

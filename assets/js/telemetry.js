@@ -18,7 +18,7 @@
   var REPORT_URL = "/api/client-report";
   var TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   var TURNSTILE_FORM_SELECTOR =
-    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm";
+    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm, .yl-cart-loyalty-vault";
   var MAX_ERROR_REPORTS = 5;
   /* Set by an active Turnstile loader: mounts the widget into a form. */
   var mountTurnstileInto = null;

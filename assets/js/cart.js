@@ -887,6 +887,8 @@
   };
 
   var ORDERS_SESSION_KEY = "yl_orders_session_token";
+  var ORDERS_SESSION_CHANNEL = "yl_orders_session";
+  var ordersSessionChannel = null;
   var getOrdersSessionToken = () => {
     try {
       return (
@@ -894,6 +896,16 @@
       );
     } catch {
       return "";
+    }
+  };
+  var setOrdersSessionToken = (tok) => {
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        if (tok) sessionStorage.setItem(ORDERS_SESSION_KEY, tok);
+        else sessionStorage.removeItem(ORDERS_SESSION_KEY);
+      }
+    } catch {
+      /* ignore */
     }
   };
 
@@ -2766,65 +2778,84 @@
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
     var ordersSess = loyalty.enabled ? getOrdersSessionToken() : "";
+    var lvCtx = null;
     if (loyalty.enabled) {
-      var lvCtx = ordersSess
-        ? {
-            sessionToken: ordersSess,
-            loyalty,
-            appliedPromo: state.appliedPromo,
-            promosAllowed: siteCfg.enablePromoCodes !== false && !buyingGiftCard(),
-            escapeHtml,
-            tr,
-            render,
-            applyPromoCode,
-            removePromo,
-            redeemLoyaltyPoints
+      var promoOff =
+        siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
+          ? promoDiscountFor(state.appliedPromo, sub)
+          : 0;
+      var gcGoodsOff = buyingGiftCard()
+        ? 0
+        : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
+      var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
+      var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
+      var earnHtml = "";
+      if (earnedPts > 0) {
+        var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+        earnHtml =
+          '<div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
+          escapeHtml(
+            tr(
+              "tpl.cartLoyaltyEarn",
+              { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+              loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+            )
+          ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
+          "</span></div>";
+      }
+      if (ordersSess || state.loyaltySignInOpen) {
+        lvCtx = {
+          sessionToken: ordersSess,
+          signInOpen: !ordersSess && !!state.loyaltySignInOpen,
+          earnHtml,
+          loyalty,
+          appliedPromo: state.appliedPromo,
+          promosAllowed: siteCfg.enablePromoCodes !== false && !buyingGiftCard(),
+          escapeHtml,
+          tr,
+          render,
+          applyPromoCode,
+          removePromo,
+          redeemLoyaltyPoints,
+          onSession: (tok) => {
+            setOrdersSessionToken(tok);
+            state.loyaltySignInOpen = false;
+            if (tok) {
+              try {
+                ordersSessionChannel?.postMessage({ type: "session", token: tok });
+              } catch {
+                /* ignore */
+              }
+            }
           }
-        : null;
+        };
+      }
       if (lvCtx && root.YL_LOYALTY_DRAWER) {
         loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
       } else if (lvCtx) {
         loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
-          (m) => m.ensureLoaded(lvCtx),
+          (m) => (ordersSess ? m.ensureLoaded(lvCtx) : m.openSignIn(lvCtx)),
           () => {}
         );
       }
-      if (!loyaltyHTML) {
-        var promoOff =
-          siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
-            ? promoDiscountFor(state.appliedPromo, sub)
-            : 0;
-        var gcGoodsOff = buyingGiftCard()
-          ? 0
-          : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
-        var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
-        var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
-        if (earnedPts > 0) {
-          var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
-          var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
-          loyaltyHTML =
-            '<div class="yl-cart-loyalty-card"' +
-            (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
-            '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
-            escapeHtml(
-              tr(
-                "tpl.cartLoyaltyEarn",
-                { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
-                loyalty.emoji + " This order earns __PTS__ " + ptsLabel
-              )
-            ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
-            '</span></div><div class="yl-cart-loyalty-summary"><span>' +
-            escapeHtml(
-              tr(
-                "tpl.cartLoyaltyRate",
-                { unit: loyalty.name },
-                "100 " + loyalty.name + " = $5 off code emailed automatically."
-              )
-            ) +
-            '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
-            escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
-            "</a></div></div>";
-        }
+      if (!loyaltyHTML && earnHtml) {
+        var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+        loyaltyHTML =
+          '<div class="yl-cart-loyalty-card"' +
+          (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
+          ">" +
+          earnHtml +
+          '<div class="yl-cart-loyalty-summary"><span>' +
+          escapeHtml(
+            tr(
+              "tpl.cartLoyaltyRate",
+              { unit: loyalty.name },
+              "100 " + loyalty.name + " = $5 off code emailed automatically."
+            )
+          ) +
+          '</span> <button type="button" class="yl-cart-loyalty-signin">' +
+          escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
+          "</button></div></div>";
       }
     }
 
@@ -3416,6 +3447,18 @@
 
     bindPromoControls();
     if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
+    var loyaltySignInBtn = footQuery(".yl-cart-loyalty-signin");
+    if (loyaltySignInBtn) {
+      loyaltySignInBtn.addEventListener("click", () => {
+        state.loyaltySignInOpen = true;
+        var open = (m) => {
+          if (m && typeof m.openSignIn === "function") m.openSignIn({ render });
+          else render();
+        };
+        if (root.YL_LOYALTY_DRAWER) open(root.YL_LOYALTY_DRAWER);
+        else loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, () => {});
+      });
+    }
 
     var bindGiftCb = (id, fn) => {
       var sel = "#yl-cart-" + id + "-checkbox";
@@ -5218,6 +5261,22 @@
       if (drawerIsOpen) render();
       if (state.appliedPromo || pendingPromo()) syncPromoBanner();
     });
+
+    if (typeof root.BroadcastChannel === "function") {
+      try {
+        if (ordersSessionChannel) ordersSessionChannel.close();
+        ordersSessionChannel = new root.BroadcastChannel(ORDERS_SESSION_CHANNEL);
+        ordersSessionChannel.addEventListener("message", (ev) => {
+          var d = ev && ev.data;
+          if (!d || d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
+          setOrdersSessionToken(d.token.trim());
+          state.loyaltySignInOpen = false;
+          render();
+        });
+      } catch {
+        /* BroadcastChannel unavailable */
+      }
+    }
 
     // Add to Cart (buttons keep their existing classes/attributes --
     // .yl-add-item is a holdover name for "the add-to-cart button class,"
