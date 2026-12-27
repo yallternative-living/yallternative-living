@@ -2327,7 +2327,10 @@ const workshopSoldOut = main.eventCardHTML(
   Object.assign({}, workshopBase, { spots: 12, ticketId: "ticket-potions-night", liveSpots: 0 })
 );
 assert(
-  workshopSoldOut.includes("Sold Out") && !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
+  workshopSoldOut.includes("Sold out") &&
+    workshopSoldOut.includes("Join Waitlist") &&
+    workshopSoldOut.includes("yl-notify-toggle") &&
+    !workshopSoldOut.includes("yl-add-item event-ticket-btn"),
   "a live count of 0 sells the workshop out"
 );
 assert(

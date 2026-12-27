@@ -194,7 +194,10 @@ async function run() {
       "card, blank spots with a ticketId anyway: still 'Tickets coming soon'"
     );
     const zero = card({ ...blankBuilt, spots: 0, ticketId: "ticket-blank-2099-12-05" });
-    assert(/Sold Out/.test(zero), "card, an explicit 0 spots: Sold Out");
+    assert(
+      /Sold out/i.test(zero) && zero.includes("Join Waitlist") && zero.includes("yl-notify-toggle"),
+      "card, an explicit 0 spots: Sold out with Join Waitlist CTA"
+    );
     const twelve = card({ ...blankBuilt, spots: 12, ticketId: "ticket-blank-2099-12-05" });
     assert(twelve.includes("Buy Tickets"), "card, 12 spots: Buy Tickets");
   }

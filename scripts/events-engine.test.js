@@ -1733,5 +1733,69 @@ function buildCarouselFixture() {
   }
 }
 
+console.log("\nSold-out workshop waitlist CTA & events.html modal:");
+{
+  const soldOutStatic = main.eventCardHTML({
+    id: "salve-workshop-2099-05-10",
+    kind: "workshop",
+    name: "Herbal Salve Night",
+    date: "2099-05-10",
+    dateLabel: "May 10, 2099",
+    location: "Landrum, SC",
+    price: 45,
+    spots: 0,
+    ticketId: "ticket-salve-workshop-2099-05-10"
+  });
+  assert(
+    soldOutStatic.includes("yl-notify-toggle") && soldOutStatic.includes("Join Waitlist"),
+    "sold-out workshop card (spots: 0) renders .yl-notify-toggle Join Waitlist button"
+  );
+  assert(
+    soldOutStatic.includes('data-notify-for="ticket-salve-workshop-2099-05-10"'),
+    "sold-out workshop waitlist button carries data-notify-for with ticketId"
+  );
+  assert(
+    soldOutStatic.includes('data-notify-name="Herbal Salve Night"'),
+    "sold-out workshop waitlist button carries data-notify-name"
+  );
+  assert(
+    soldOutStatic.includes('data-notify-image="assets/img/logo.png"'),
+    "sold-out workshop waitlist button falls back to TICKET_IMAGE when ev.image is absent"
+  );
+  assert(
+    !soldOutStatic.includes("disabled>Sold Out"),
+    "sold-out workshop card no longer renders a disabled Sold Out button"
+  );
+
+  const soldOutLive = main.eventCardHTML({
+    id: "potion-night-2099-06-12",
+    kind: "workshop",
+    name: "Potion Night",
+    date: "2099-06-12",
+    dateLabel: "June 12, 2099",
+    location: "Greenville, SC",
+    price: 55,
+    spots: 12,
+    liveSpots: 0,
+    image: "assets/img/workshop-potion.jpg",
+    ticketId: "ticket-potion-night-2099-06-12"
+  });
+  assert(
+    soldOutLive.includes("yl-notify-toggle") &&
+      soldOutLive.includes('data-notify-image="assets/img/workshop-potion.jpg"'),
+    "sold-out workshop card (liveSpots: 0) uses ev.image on data-notify-image"
+  );
+
+  const eventsHtml = fs.readFileSync(path.join(__dirname, "..", "events.html"), "utf8");
+  assert(
+    eventsHtml.includes('id="restock-alert-modal"'),
+    "events.html contains #restock-alert-modal dialog"
+  );
+  assert(
+    eventsHtml.includes('id="restockAlertForm"'),
+    "events.html contains #restockAlertForm inside the modal"
+  );
+}
+
 console.log(`\nevents-engine.test.js: ${passed} passed, ${failed} failed.`);
 process.exit(failed ? 1 : 0);

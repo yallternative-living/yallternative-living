@@ -131,11 +131,11 @@ export function stockLevel(entry, liveCounts) {
  * reads, in the same order: `comingSoon` wins, then an explicit
  * `inStock: false`, then the unit count if there is one.
  */
-export function isInStock(entry) {
+export function isInStock(entry, liveCounts) {
   if (!entry) return false;
   if (entry.comingSoon) return false;
   if (entry.inStock === false) return false;
-  const count = stockLevel(entry);
+  const count = stockLevel(entry, liveCounts);
   return count === null || count > 0;
 }
 
@@ -183,7 +183,7 @@ export function findVariantOption(entry, rawVariant) {
  */
 export function isVariantInStock(entry, variant, liveCounts) {
   const wanted = clean(variant);
-  if (!wanted) return isInStock(entry);
+  if (!wanted) return isInStock(entry, liveCounts);
   if (!entry || entry.comingSoon || entry.inStock === false) return false;
   const opt = findVariantOption(entry, wanted);
   if (!opt || opt.soldOut === true) return false;
@@ -207,9 +207,37 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
   const cleanVariant = clean(variant);
   const baseName = (product && product.name) || "the thing you asked about";
   const name = cleanVariant ? `${baseName} (${cleanVariant})` : baseName;
+  const isTicket = Boolean(product && product.isTicket);
+  const lead = clean(intro) || DEFAULT_RESTOCK_INTRO;
+  if (isTicket) {
+    const workshopId =
+      (product && product.workshopId) ||
+      String((product && product.id) || "").replace(/^ticket-/, "");
+    const url = `${siteOrigin}/events.html#${encodeURIComponent(workshopId)}`;
+    const bodyHtml =
+      emailP(escapeHtml(lead)) +
+      emailP(
+        "You joined the waitlist for this workshop, and a spot just opened up. Seats are limited, so grab yours while it is open."
+      ) +
+      renderEmailButton(url, "Claim a spot") +
+      emailP(
+        "If you have already moved on, no hard feelings — this is the only email you get about it.",
+        { muted: true, margin: "0" }
+      );
+    const html = renderEmailShell({
+      preheader: `Spots just opened up for ${name}.`,
+      heading: `${name} has open seats`,
+      bodyHtml
+    });
+    const text =
+      `${name} has open seats.\n\n${lead}\n\n` +
+      "You joined the waitlist for this workshop, and a spot just opened up. " +
+      `Seats are limited, so grab yours while it is open:\n\n${url}\n\n` +
+      "This is the only email you get about it.";
+    return { subject: `Spot open: ${name}`, html, text };
+  }
   const baseUrl = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
   const url = cleanVariant ? `${baseUrl}?variant=${encodeURIComponent(cleanVariant)}` : baseUrl;
-  const lead = clean(intro) || DEFAULT_RESTOCK_INTRO;
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     emailP(
@@ -557,6 +585,25 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     return { skipped: "no-catalog" };
   }
 
+  // Overlay live D1 inventory counts so sold-out workshops and products with
+  // positive static CMS seed counts do not send false alerts, and reopened
+  // D1 seats trigger alerts immediately.
+  const trackedIds = trackedProductsOf([...index.values()]).map((p) => p.id);
+  let liveCounts = null;
+  if (trackedIds.length) {
+    try {
+      liveCounts = await withD1Retry(() => availableCounts(db, trackedIds), {
+        label: "restock-alerts:availableCounts"
+      });
+    } catch (err) {
+      console.error(
+        "restock alerts: live inventory lookup failed; skipping this tick:",
+        err && err.message
+      );
+      return { skipped: "inventory-unavailable" };
+    }
+  }
+
   const { sendMarketingEmail } = await import("./retention-emails.js");
   const { hashEmail } = await import("../state/retention.js");
   const siteOrigin = siteOriginOf(env);
@@ -572,7 +619,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     if (budget <= 0) break;
     const product = index.get(row.productId);
     const variant = clean(row.variant);
-    if (!product || !isVariantInStock(product, variant)) continue;
+    if (!product || !isVariantInStock(product, variant, liveCounts)) continue;
 
     const signups = await pendingRestockSignups(db, row.productId, budget, variant);
     if (!signups.length) continue;
