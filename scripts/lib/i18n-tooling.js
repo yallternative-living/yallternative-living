@@ -19,7 +19,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer: createSiteServer, listenLoopback } = require("../serve.js");
+const { startStaticServer } = require("../serve.js");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -64,6 +64,27 @@ function shouldSkipElement(el, rules) {
     }
   }
   return false;
+}
+
+/**
+ * Injects `shouldSkipElement` (bound to `DOM_SKIP_RULES`) onto
+ * `window.__ylShouldSkipElement` on a Puppeteer page so `page.evaluate`
+ * callbacks can reuse the canonical predicate without local copies.
+ *
+ * Uses a string expression so Puppeteer evaluates it via CDP `Runtime.evaluate`
+ * without requiring `'unsafe-eval'` in the page's Content Security Policy.
+ *
+ * @param {!Object} page Puppeteer Page instance.
+ * @return {!Promise<void>}
+ */
+async function installDomSkipHelper(page) {
+  await page.evaluate(
+    "(() => { const DOM_SKIP_RULES = " +
+      JSON.stringify(DOM_SKIP_RULES) +
+      "; " +
+      shouldSkipElement.toString() +
+      "; window.__ylShouldSkipElement = shouldSkipElement; })()"
+  );
 }
 
 /**
@@ -147,7 +168,7 @@ function createStaticServer(port, root) {
   // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
   // lived in the scripts served /../../etc/passwd, /.git and node_modules and
   // had no symlink or Host check (red team, 2026-10-09).
-  return listenLoopback(createSiteServer(root || ROOT), port, { fallbackToEphemeral: true });
+  return startStaticServer({ root: root || ROOT, port, fallbackToEphemeral: true });
 }
 
 /**
@@ -212,6 +233,7 @@ async function openQuizModal(page) {
 module.exports = {
   DOM_SKIP_RULES: DOM_SKIP_RULES,
   shouldSkipElement: shouldSkipElement,
+  installDomSkipHelper: installDomSkipHelper,
   templateIsSpecificEnough: templateIsSpecificEnough,
   buildTemplateMatchers: buildTemplateMatchers,
   matchingTemplateKey: matchingTemplateKey,

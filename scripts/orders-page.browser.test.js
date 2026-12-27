@@ -28,17 +28,9 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // Ephemeral port: several suites run in parallel in the integration pool.
-  return listenLoopback(createSiteServer(ROOT), 0);
-}
 
 let passed = 0;
 let failed = 0;
@@ -327,7 +319,7 @@ async function main() {
     !!(variantProduct && liveOption)
   );
   check("control: the catalog has a plain in-stock product", !!plainProduct);
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   console.log(`\n=== orders.html (${base}) ===\n`);
 
@@ -2443,12 +2435,350 @@ async function main() {
     );
     await gcPage.context.close();
 
+    // ------------------------------------------------------------------
+    // Scenario 11: Gift card button Label in Name (EN/ES) & focus fallback
+    // ------------------------------------------------------------------
+    console.log("Scenario 11: gift card button Label in Name (EN/ES) & focus fallback");
+    const GC_A11Y_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_gc_a11y_order",
+          placedAt: 1760100000,
+          amountTotalCents: 10000,
+          currency: "usd",
+          status: "paid",
+          delivery: "digital",
+          items: [
+            {
+              name: "Digital Gift Card",
+              option: "$25",
+              quantity: 4,
+              amountTotalCents: 10000,
+              unitAmountCents: 2500
+            }
+          ],
+          claims: [],
+          changeRequests: [],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-sched",
+              amountCents: 2500,
+              recipientEmail: "sched-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: "2027-08-20",
+              deliverAt: 1818766800,
+              status: "scheduled",
+              sentAt: null,
+              resendCount: 0,
+              lastResentAt: null,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: true
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-sent",
+              amountCents: 2500,
+              recipientEmail: "resend-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 4,
+              lastResentAt: 1760100120,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: false
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-limit",
+              amountCents: 2500,
+              recipientEmail: "limit-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 5,
+              lastResentAt: 1760100180,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: false,
+              blockedReason: "resend_limit_reached",
+              requiresConfirmation: false
+            },
+            {
+              sessionId: "cs_gc_a11y_order",
+              unitKey: "u-retry",
+              amountCents: 2500,
+              recipientEmail: "retry-a11y@example.com",
+              senderName: "Alex",
+              deliverOn: null,
+              deliverAt: 1760100000,
+              status: "sent",
+              sentAt: 1760100060,
+              resendCount: 1,
+              lastResentAt: 1760100100,
+              maxResends: 5,
+              cooldownSeconds: 300,
+              canAct: true,
+              blockedReason: null,
+              requiresConfirmation: false
+            }
+          ]
+        }
+      ],
+      loyalty: null,
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.gc-a11y-claim-token.sig"
+    };
+
+    const gcA11yPage = await pageWith(browser, base, {
+      list: { status: 200, body: GC_A11Y_ORDERS },
+      giftCardResend: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        if (parsedBody.unit_key === "u-sent") {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              action: "resent",
+              delivery: {
+                sessionId: "cs_gc_a11y_order",
+                unitKey: "u-sent",
+                amountCents: 2500,
+                recipientEmail: "resend-a11y@example.com",
+                senderName: "Alex",
+                deliverOn: null,
+                deliverAt: 1760100000,
+                status: "sent",
+                sentAt: 1760100060,
+                resendCount: 5,
+                lastResentAt: 1760100999,
+                maxResends: 5,
+                cooldownSeconds: 300,
+                canAct: false,
+                blockedReason: "resend_limit_reached",
+                requiresConfirmation: false
+              }
+            }
+          };
+        }
+        if (parsedBody.unit_key === "u-sched") {
+          return {
+            status: 409,
+            body: {
+              ok: false,
+              error: "This gift card delivery was cancelled and cannot be resent.",
+              delivery: {
+                sessionId: "cs_gc_a11y_order",
+                unitKey: "u-sched",
+                amountCents: 2500,
+                recipientEmail: "sched-a11y@example.com",
+                senderName: "Alex",
+                deliverOn: "2027-08-20",
+                deliverAt: 1818766800,
+                status: "cancelled",
+                sentAt: null,
+                resendCount: 0,
+                lastResentAt: null,
+                maxResends: 5,
+                cooldownSeconds: 300,
+                canAct: false,
+                blockedReason: "cancelled",
+                requiresConfirmation: false
+              }
+            }
+          };
+        }
+        return {
+          status: 500,
+          body: { ok: false, error: "Temporary delivery outage." }
+        };
+      }
+    });
+
+    await gcA11yPage.page.goto(`${base}/orders.html?token=v1.gc-a11y.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const gcA11yReady = await waitFor(
+      gcA11yPage.page,
+      () => document.querySelectorAll(".orders-gift-card-row").length === 4
+    );
+    check("four gift card rows rendered for a11y & focus fallback scenario", !!gcA11yReady);
+
+    const readGiftBtnLabels = () =>
+      gcA11yPage.page.evaluate(() => {
+        const keys = ["u-sched", "u-sent", "u-limit"];
+        return keys.map((unitKey) => {
+          const btn = document.querySelector(
+            `.orders-gift-card-row[data-unit-key="${unitKey}"] .orders-gift-resend-btn`
+          );
+          const visible = btn ? btn.textContent.trim() : "";
+          const aria = btn ? btn.getAttribute("aria-label") || "" : "";
+          const tpl = btn ? btn.getAttribute("data-i18n-tpl-aria-label") || "" : "";
+          return {
+            unitKey,
+            visible,
+            aria,
+            tpl,
+            labelInName: Boolean(visible && aria.toLowerCase().includes(visible.toLowerCase())),
+            startsWithLabel: Boolean(
+              visible && aria.toLowerCase().startsWith(visible.toLowerCase())
+            )
+          };
+        });
+      });
+
+    const enLabels = await readGiftBtnLabels();
+    check(
+      "EN gift card action buttons start aria-label with exact visible text for scheduled, resend, and resend_limit_reached",
+      enLabels.length === 3 &&
+        enLabels.every((r) => r.labelInName && r.startsWithLabel) &&
+        enLabels[0].visible === "Send now" &&
+        enLabels[0].aria === "Send now: gift card to sched-a11y@example.com" &&
+        enLabels[0].tpl === "orders.giftSendNowAria" &&
+        enLabels[1].visible === "Resend gift card" &&
+        enLabels[1].aria === "Resend gift card to resend-a11y@example.com" &&
+        enLabels[1].tpl === "orders.giftResendAria" &&
+        enLabels[2].visible === "Resend limit reached" &&
+        enLabels[2].aria === "Resend limit reached for limit-a11y@example.com" &&
+        enLabels[2].tpl === "orders.giftResendLimitAria",
+      JSON.stringify(enLabels)
+    );
+
+    // Switch live to Spanish and verify Label in Name + no stale aria-labels
+    await gcA11yPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("es", { persist: false });
+      }
+    });
+    const esLabels = await readGiftBtnLabels();
+    check(
+      "ES gift card action buttons start aria-label with exact visible text for scheduled, resend, and resend_limit_reached",
+      esLabels.length === 3 &&
+        esLabels.every((r) => r.labelInName && r.startsWithLabel) &&
+        esLabels[0].visible === "Enviar ahora" &&
+        esLabels[0].aria === "Enviar ahora: tarjeta de regalo a sched-a11y@example.com" &&
+        esLabels[1].visible === "Reenviar tarjeta de regalo" &&
+        esLabels[1].aria === "Reenviar tarjeta de regalo a resend-a11y@example.com" &&
+        esLabels[2].visible === "Límite de reenvíos alcanzado" &&
+        esLabels[2].aria === "Límite de reenvíos alcanzado para limit-a11y@example.com",
+      JSON.stringify(esLabels)
+    );
+
+    // Switch back to EN for focus fallback assertions
+    await gcA11yPage.page.evaluate(async () => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("en", { persist: false });
+      }
+    });
+
+    // 1) Resending u-sent transitions to resend_limit_reached (disabled button) -> focus moves to .orders-gift-feedback
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sent"] .orders-gift-resend-btn'
+    );
+    const limitFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-sent"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || !btn.disabled) return null;
+      return {
+        btnDisabled: btn.disabled,
+        btnHidden: btn.hidden,
+        btnText: btn.textContent.trim(),
+        btnAria: btn.getAttribute("aria-label") || "",
+        fbTabindex: fb.getAttribute("tabindex"),
+        activeIsFeedback: document.activeElement === fb,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "send response entering resend_limit_reached focuses .orders-gift-feedback with tabindex=-1 and updates aria-label",
+      !!limitFocusState &&
+        limitFocusState.btnDisabled &&
+        !limitFocusState.btnHidden &&
+        limitFocusState.btnText === "Resend limit reached" &&
+        limitFocusState.btnAria === "Resend limit reached for resend-a11y@example.com" &&
+        limitFocusState.fbTabindex === "-1" &&
+        limitFocusState.activeIsFeedback,
+      JSON.stringify(limitFocusState)
+    );
+
+    // 2) Early-sending u-sched returns cancelled (hidden button) -> focus moves to .orders-gift-feedback
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sched"] .orders-gift-resend-btn'
+    );
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-sched"] .orders-gift-confirm-send'
+    );
+    const cancelledFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-sched"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || !btn.hidden) return null;
+      return {
+        btnHidden: btn.hidden,
+        fbTabindex: fb.getAttribute("tabindex"),
+        activeIsFeedback: document.activeElement === fb,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "send response entering hidden cancelled state focuses .orders-gift-feedback with tabindex=-1 instead of dropping to body",
+      !!cancelledFocusState &&
+        cancelledFocusState.btnHidden &&
+        cancelledFocusState.fbTabindex === "-1" &&
+        cancelledFocusState.activeIsFeedback,
+      JSON.stringify(cancelledFocusState)
+    );
+
+    // 3) Transient 500 on u-retry keeps actionBtn enabled -> focus returns to actionBtn for immediate retry
+    await gcA11yPage.page.click(
+      '.orders-gift-card-row[data-unit-key="u-retry"] .orders-gift-resend-btn'
+    );
+    const retryFocusState = await waitFor(gcA11yPage.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="u-retry"]');
+      const btn = row.querySelector(".orders-gift-resend-btn");
+      const fb = row.querySelector(".orders-gift-feedback");
+      if (!fb || fb.hidden || btn.disabled) return null;
+      return {
+        btnDisabled: btn.disabled,
+        btnHidden: btn.hidden,
+        activeIsBtn: document.activeElement === btn,
+        activeTag: document.activeElement ? document.activeElement.tagName : ""
+      };
+    });
+    check(
+      "transient send error leaving button enabled restores focus to the action button",
+      !!retryFocusState &&
+        !retryFocusState.btnDisabled &&
+        !retryFocusState.btnHidden &&
+        retryFocusState.activeIsBtn,
+      JSON.stringify(retryFocusState)
+    );
+
+    check(
+      "no uncaught page errors during gift card a11y & focus fallback scenario",
+      gcA11yPage.pageErrors.length === 0,
+      gcA11yPage.pageErrors.join(" | ")
+    );
+    await gcA11yPage.context.close();
+
     /* ----------------------------------------------------------------------
-       Scenario 11: Gift set & custom box reorder hydration, sold-out skips,
+       Scenario 12: Gift set & custom box reorder hydration, sold-out skips,
        and legacy rebuild links
        ---------------------------------------------------------------------- */
     console.log(
-      "\nScenario 11: gift set & custom box reorder hydration, sold-out skips, and legacy rebuild links"
+      "\nScenario 12: gift set & custom box reorder hydration, sold-out skips, and legacy rebuild links"
     );
     const variantBundle = (catalog.bundles || []).find((b) => {
       if (!b || b.inStock === false || !Array.isArray(b.productIds) || !b.productIds.length) {

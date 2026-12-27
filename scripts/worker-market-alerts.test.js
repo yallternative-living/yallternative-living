@@ -319,6 +319,26 @@ function subscribe(env, email, createdAt, consentText) {
       }
       const malformed = await worker.fetch(postJson("{not json"), env, noCtx);
       assert.equal(malformed.status, 400, "a malformed JSON body is a 400, not a 500");
+
+      const malformedForm = await worker.fetch(
+        new Request(`${SITE}/api/market-alerts`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "multipart/form-data",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: "not a valid multipart body"
+        }),
+        env,
+        noCtx
+      );
+      assert.equal(
+        malformedForm.status,
+        400,
+        "a malformed multipart form body is a 400, not a 500"
+      );
+      assert.deepEqual(await malformedForm.json(), { error: "Invalid request payload." });
     });
     assert.equal(subscribers(env).length, 0);
   });

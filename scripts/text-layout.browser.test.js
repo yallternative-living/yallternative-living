@@ -34,7 +34,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -91,14 +91,6 @@ function productPages() {
    grid columns are at their narrowest relative to the type; 1440 is the widest
    the .container ever gets. */
 const VIEWPORTS = [320, 375, 430, 768, 1024, 1440];
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // Ephemeral port: several suites run in parallel in the integration pool.
-  return listenLoopback(createSiteServer(ROOT), 0);
-}
 
 let passed = 0;
 let failed = 0;
@@ -210,7 +202,7 @@ const COLLECT = function () {
 
     const lines = lineBoxes(el);
     if (!lines.length) return;
-    const widest = Math.max.apply(null, lines);
+    const widest = Math.max(...lines);
     const last = lines[lines.length - 1];
 
     const flags = [];
@@ -243,7 +235,7 @@ const COLLECT = function () {
 };
 
 async function run() {
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   const clipped = [];
   const orphans = [];
@@ -290,7 +282,7 @@ async function run() {
   console.log(`\n--- Clipped text (${PAGES.length} pages x ${VIEWPORTS.length} viewports) ---`);
   clipped.forEach((c) => {
     console.error(
-      `  ${c.page} @${c.viewport}px  ${c.selector}  text ${Math.max.apply(null, c.lines)}px in a ` +
+      `  ${c.page} @${c.viewport}px  ${c.selector}  text ${Math.max(...c.lines)}px in a ` +
         `${c.boxWidth}px box :: "${c.text}"`
     );
   });

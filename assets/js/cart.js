@@ -24,7 +24,9 @@
     loyaltyPointsForCents,
     getProductMap: getCartProductMap,
     escapeHtml,
-    safeLinkUrl
+    safeLinkUrl,
+    pickupLabelFor,
+    deltaForLabel
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -283,22 +285,6 @@
      workers/checkout.js enforces (GIFT_CARD_MIN / GIFT_CARD_MAX). */
   var GIFT_CARD_MIN_DOLLARS = 10;
   var GIFT_CARD_MAX_DOLLARS = 500;
-
-  // Parse Snipcart-style custom-field options ("M[+0.00]|L[+2.00]") and return
-  // the price delta for a chosen label. Keeps the cart reading the exact same
-  // attribute the buttons already emit.
-  var deltaForLabel = (optionsStr, label) => {
-    if (!optionsStr || !label) return 0;
-    var parts = optionsStr.split("|");
-    for (var i = 0; i < parts.length; i++) {
-      var m = parts[i].match(/^(.*)\[([+-])([0-9.]+)\]$/);
-      if (m && m[1] === label) {
-        var val = parseFloat(m[3]) || 0;
-        return m[2] === "-" ? -val : val;
-      }
-    }
-    return 0;
-  };
 
   // cap: an optional per-product ceiling (from data-item-max-quantity, a
   // real stock count -- see main.js's addToCartHTML()), always additionally
@@ -1432,18 +1418,6 @@
 
   /* Shown when there are no upcoming markets to choose from (see render()). */
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
-
-  function pickupLabelFor(evt) {
-    if (!evt) return "";
-    return (
-      (evt.name || "Pop-up Market") +
-      " — " +
-      (evt.dateLabel || "") +
-      " (" +
-      (evt.location || "Landrum, SC") +
-      ")"
-    );
-  }
 
   /* What the pick-up <select> SHOWS for a market. The option's value stays
      the canonical label above -- it is what state, the deep link in main.js

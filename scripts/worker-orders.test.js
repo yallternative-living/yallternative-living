@@ -145,7 +145,7 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.stripe.com/v1/checkout/sessions")) {
       if (u.includes("payment_intent=")) {
         calls.sessionLookups.push(u);
-        const found = Object.prototype.hasOwnProperty.call(options, "session")
+        const found = Object.hasOwn(options, "session")
           ? options.session
           : { id: "cs_test_shipped", customer_details: { email: "parcel@example.com" } };
         return jsonRes({ data: found ? [found] : [] });

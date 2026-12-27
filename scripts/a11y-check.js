@@ -56,7 +56,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
 const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
@@ -69,14 +69,6 @@ const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-
    <html> -- the same attribute the site's own inline theme script sets -- so
    axe resolves the real computed colours for each. */
 const THEMES = ["dark", "light"];
-
-/* serve.js's server on 127.0.0.1 (a taken port moves to a free one). The
-   copy that lived here joined req.url straight onto the repository, so
-   /../../../etc/passwd, /.git and node_modules were readable while the gate
-   ran, and it had no Host check (red team, 2026-10-09). */
-function createStaticServer(port) {
-  return listenLoopback(createSiteServer(ROOT), port, { fallbackToEphemeral: true });
-}
 
 /* The budget for one "<page> [<theme>]" label: its own entry, else the
    generated-directory entry ("journal/*.html [dark]") for a page under that
@@ -1177,7 +1169,7 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
     : "";
 
   const axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-  const server = await createStaticServer(PORT);
+  const server = await startStaticServer({ root: ROOT, port: PORT, fallbackToEphemeral: true });
   const boundPort = server.address().port;
   console.log(
     `Starting Accessibility Gate (axe-core, WCAG 2.2 AA) on ${myPages.length} pages ` +

@@ -12,24 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
-
-/**
- * Starts serve.js's static server on 127.0.0.1 for test execution -- the
- * same containment, dot-file/node_modules/symlink rules and Host check as
- * `node scripts/serve.js`. The copy that lived here resolved the path but
- * never checked where a symlink really pointed, and answered a missing link
- * with 404.html and a 200, so the broken-link crawl below could not see one
- * (red team, 2026-10-09). A taken port moves to a free one: the suite never
- * tests whatever server already holds 8082.
- * @param {number} [port=8082] Port number to listen on.
- * @return {Promise<http.Server>} Resolves with the running HTTP server instance.
- */
-function createStaticServer(port = 8082) {
-  return listenLoopback(createSiteServer(path.resolve(__dirname, "..")), port, {
-    fallbackToEphemeral: true
-  });
-}
+const { startStaticServer } = require("./serve.js");
 
 (async () => {
   console.log("Starting Puppeteer tests...");
@@ -39,7 +22,11 @@ function createStaticServer(port = 8082) {
   let url;
 
   try {
-    localServer = await createStaticServer(8082);
+    localServer = await startStaticServer({
+      root: path.resolve(__dirname, ".."),
+      port: 8082,
+      fallbackToEphemeral: true
+    });
     url = `http://127.0.0.1:${localServer.address().port}`;
     console.log(`Started local static server on ${url}`);
 

@@ -43,7 +43,7 @@ live behind the same router:
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
-| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` orders; `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
+| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter) |
@@ -68,15 +68,18 @@ inventory and per-module storage contracts).
 [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
 the way it does and what it costs on the free plan.
 
-**`netlify/functions/` no longer exists.** Its four handlers moved here, because
+**`netlify/functions/` no longer exists.** Its handlers moved here, because
 the state above lives in Cloudflare Durable Objects and D1 which a Netlify
 Function cannot reach, and because audit H-23 found the Netlify free plan pauses
-_every_ project at its monthly credit cap, the Stripe webhook included. The
-four old URLs answer `410 Gone` at the edge (see the rules in
-`scripts/build-security-headers.js`). `redeem-points` was not ported at all:
-audit C-1 found it minted real, cash-like store credit for anyone who could POST
-to it, and there is no server-side points ledger for a rebuilt version to spend
-from.
+_every_ project at its monthly credit cap, the Stripe webhook included. Netlify
+reserves the `/.netlify/functions/` path prefix and rejects redirect rules on
+it, so `scripts/build-security-headers.js` emits no redirect rules for the old
+URLs and the deleted functions answer `404` on their own. The legacy
+`redeem-points` function was deleted rather than ported (audit C-1 found it
+minted real, cash-like store credit from client-side `localStorage`); loyalty
+points are now tracked in the live append-only D1 `loyalty_ledger` table via
+`workers/state/loyalty.js` (earning on verified Stripe webhooks and spending
+atomically via `debit()`).
 
 `cms-auth/sveltia-auth.js` is the **CMS sign-in service**, the permanent "Sign in
 with GitHub" button for the Sveltia CMS product editor at `/admin`. It replaces

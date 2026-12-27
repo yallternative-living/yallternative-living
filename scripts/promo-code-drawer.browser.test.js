@@ -30,17 +30,9 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // Ephemeral port: several suites run in parallel in the integration pool.
-  return listenLoopback(createSiteServer(ROOT), 0);
-}
 
 let passed = 0;
 let failed = 0;
@@ -228,7 +220,7 @@ async function storedPromo(page) {
 }
 
 async function run() {
-  const server = await createServer();
+  const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
 
