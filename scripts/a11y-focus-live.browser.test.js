@@ -783,6 +783,191 @@ async function run() {
       wishReset.btnText.includes("Share Wishlist") && wishReset.activeId === "wishShareBtn",
       JSON.stringify(wishReset)
     );
+
+    /* 12. Mobile navigation drawer modal dialog semantics, ancestor-aware inert, Tab trap & Spanish label (WCAG 2.4.3 / 2.5.3 / 4.1.2) */
+    console.log("\n[12] Mobile nav drawer modal a11y @390x844 (WCAG 2.4.3 / 2.5.3 / 4.1.2)");
+    const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const mobilePage = await mobileCtx.newPage();
+    try {
+      await mobilePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+      await mobilePage.waitForFunction(() => !!window.YL_A11y);
+
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+
+      const openDialogState = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const brand = document.querySelector(".brand");
+        const toggle = document.querySelector(".nav-toggle");
+        const ctaSiblings = Array.from(document.querySelectorAll(".nav-cta > *")).filter(
+          (el) => el !== toggle
+        );
+        const main = document.querySelector("main");
+        const firstLink = nav.querySelector("a");
+        return {
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          firstFocused: document.activeElement === firstLink,
+          brandInert: brand?.hasAttribute("inert") && brand?.getAttribute("data-nav-inert") === "1",
+          mainInert: main?.hasAttribute("inert") && main?.getAttribute("data-nav-inert") === "1",
+          toggleNotInert: !toggle.hasAttribute("inert"),
+          ctaCount: ctaSiblings.length,
+          allCtaSiblingsInert:
+            ctaSiblings.length > 0 &&
+            ctaSiblings.every(
+              (el) => el.hasAttribute("inert") && el.getAttribute("data-nav-inert") === "1"
+            )
+        };
+      });
+      check(
+        "Open mobile drawer exposes dialog semantics and marks .brand, non-toggle .nav-cta buttons, and main inert",
+        openDialogState.role === "dialog" &&
+          openDialogState.ariaModal === "true" &&
+          Boolean(openDialogState.ariaLabel) &&
+          openDialogState.firstFocused &&
+          openDialogState.brandInert &&
+          openDialogState.mainInert &&
+          openDialogState.toggleNotInert &&
+          openDialogState.allCtaSiblingsInert,
+        JSON.stringify(openDialogState)
+      );
+
+      if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+        await mobilePage.waitForTimeout(450);
+        await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-en.png" });
+      }
+
+      // Backward Shift+Tab from first drawer link -> .nav-toggle -> #mobileLangSelect
+      await mobilePage.keyboard.press("Shift+Tab");
+      const afterShiftTab1 = await mobilePage.evaluate(
+        () => document.activeElement?.classList.contains("nav-toggle") || false
+      );
+      await mobilePage.keyboard.press("Shift+Tab");
+      const afterShiftTab2 = await mobilePage.evaluate(() => document.activeElement?.id || "");
+      check(
+        "Backward Shift+Tab from first drawer link moves to .nav-toggle and then #mobileLangSelect",
+        afterShiftTab1 && afterShiftTab2 === "mobileLangSelect",
+        JSON.stringify({ afterShiftTab1, afterShiftTab2 })
+      );
+
+      // Forward Tab from #mobileLangSelect -> .nav-toggle -> first drawer link
+      await mobilePage.keyboard.press("Tab");
+      const afterTab1 = await mobilePage.evaluate(
+        () => document.activeElement?.classList.contains("nav-toggle") || false
+      );
+      await mobilePage.keyboard.press("Tab");
+      const afterTab2 = await mobilePage.evaluate(
+        () => document.activeElement === document.querySelector("ul.nav-links a")
+      );
+      check(
+        "Forward Tab from #mobileLangSelect moves directly to .nav-toggle and wraps to first drawer link",
+        afterTab1 && afterTab2,
+        JSON.stringify({ afterTab1, afterTab2 })
+      );
+
+      // Escape closes drawer and restores focus to .nav-toggle
+      await mobilePage.keyboard.press("Escape");
+      const afterEsc = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const toggle = document.querySelector(".nav-toggle");
+        return {
+          open: nav.classList.contains("open"),
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          remainingNavInert: document.querySelectorAll('[data-nav-inert="1"]').length,
+          focusedToggle: document.activeElement === toggle
+        };
+      });
+      check(
+        "Escape closes mobile drawer, removes dialog/inert attrs, and restores focus to .nav-toggle",
+        !afterEsc.open &&
+          afterEsc.role === null &&
+          afterEsc.ariaModal === null &&
+          afterEsc.ariaLabel === null &&
+          afterEsc.remainingNavInert === 0 &&
+          afterEsc.focusedToggle,
+        JSON.stringify(afterEsc)
+      );
+
+      // Reopen, resize above 1024px -> removes dialog attrs and data-nav-inert
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+      await mobilePage.setViewportSize({ width: 1200, height: 800 });
+      await mobilePage.waitForTimeout(100);
+      const afterDesktopResize = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        return {
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          navInert: nav.hasAttribute("inert"),
+          remainingNavInert: document.querySelectorAll('[data-nav-inert="1"]').length
+        };
+      });
+      check(
+        "Resizing above 1024px removes dialog attrs and releases all data-nav-inert markers",
+        afterDesktopResize.role === null &&
+          afterDesktopResize.ariaModal === null &&
+          afterDesktopResize.ariaLabel === null &&
+          !afterDesktopResize.navInert &&
+          afterDesktopResize.remainingNavInert === 0,
+        JSON.stringify(afterDesktopResize)
+      );
+
+      // Spanish mode: #mobileLangSelect exposes accessible name "Idioma" and keeps native option names
+      await mobilePage.setViewportSize({ width: 390, height: 844 });
+      await mobilePage.evaluate(() => {
+        localStorage.setItem("yl-lang", "es");
+      });
+      await mobilePage.reload({ waitUntil: "networkidle" });
+      await mobilePage.waitForFunction(
+        () =>
+          document.querySelector('label[for="mobileLangSelect"]')?.textContent.trim() === "Idioma"
+      );
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+
+      const esState = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const sel = document.getElementById("mobileLangSelect");
+        const lbl = document.querySelector('label[for="mobileLangSelect"]');
+        const options = Array.from(sel.options).map((o) => ({
+          value: o.value,
+          text: o.textContent.trim(),
+          lang: o.getAttribute("lang")
+        }));
+        return {
+          navAriaLabel: nav.getAttribute("aria-label"),
+          selectAriaLabel: sel.getAttribute("aria-label"),
+          selectTranslate: sel.getAttribute("translate"),
+          labelText: lbl ? lbl.textContent.trim() : "",
+          options
+        };
+      });
+      const esLangBox = await mobilePage.getByRole("combobox", { name: "Idioma" }).count();
+      check(
+        "Spanish mode exposes accessible name 'Idioma' on #mobileLangSelect while preserving native option labels",
+        esState.selectAriaLabel === null &&
+          esState.selectTranslate === "no" &&
+          esState.labelText === "Idioma" &&
+          esLangBox === 1 &&
+          esState.navAriaLabel === "Navegación principal" &&
+          esState.options.some(
+            (o) => o.value === "en" && o.text === "English" && o.lang === "en"
+          ) &&
+          esState.options.some((o) => o.value === "es" && o.text === "Español" && o.lang === "es"),
+        JSON.stringify({ esState, esLangBox })
+      );
+
+      if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+        await mobilePage.waitForTimeout(450);
+        await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-es.png" });
+      }
+    } finally {
+      await mobileCtx.close();
+    }
   } finally {
     await browser.close();
     server.close();

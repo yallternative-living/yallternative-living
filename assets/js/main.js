@@ -609,32 +609,40 @@
     var navMQ = window.matchMedia("(max-width: 1024px)");
     function syncNavInert() {
       var open = navLinks.classList.contains("open");
+      var isModal = !!(navMQ.matches && open);
       if (navMQ.matches && !open) {
         navLinks.setAttribute("inert", "");
       } else {
         navLinks.removeAttribute("inert");
       }
-      /* The open panel overlays a scroll-locked page: Tab must not walk out
-         of it into links that are off-screen and cannot be scrolled to.
-         Everything outside the header is made inert while it is open, and
-         only what this code made inert is released on close (an element
-         that was inert for its own reasons stays that way). */
+      var navItems = Array.from(navLinks.children || []).filter((el) => el.tagName === "LI");
+      if (isModal) {
+        navLinks.setAttribute("role", "dialog");
+        navLinks.setAttribute("aria-modal", "true");
+        navLinks.setAttribute("data-i18n-aria-label", "nav.mainNavigation");
+        navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
+        navLinks.__ylOriginalAriaLabel = "Main Navigation";
+        navItems.forEach((li) => li.setAttribute("role", "none"));
+      } else {
+        navLinks.removeAttribute("role");
+        navLinks.removeAttribute("aria-modal");
+        navLinks.removeAttribute("aria-label");
+        navLinks.removeAttribute("data-i18n-aria-label");
+        delete navLinks.__ylOriginalAriaLabel;
+        navItems.forEach((li) => {
+          if (li.getAttribute("role") === "none") li.removeAttribute("role");
+        });
+      }
+      /* The open panel overlays a scroll-locked page: Tab and assistive tech
+         must stay inside the drawer and its toggle button. Ancestor-aware
+         inert marks both non-header body children and sibling header controls
+         (.brand and non-toggle .nav-cta buttons) inert while coordinating
+         managed data-*-inert claims with cart, wishlist, and search modals. */
       var header = navLinks?.closest?.("header") ?? null;
-      var bodyChildren = document.body && document.body.children ? document.body.children : [];
-      [...bodyChildren].forEach((el) => {
-        if (el === header || (header && header.contains(el))) return;
-        if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.tagName === "LINK") return;
-        if (navMQ.matches && open) {
-          if (!el.hasAttribute("inert")) {
-            el.setAttribute("inert", "");
-            el.setAttribute("data-nav-inert", "1");
-          }
-        } else if (el.getAttribute("data-nav-inert") === "1") {
-          el.removeAttribute("inert");
-          el.removeAttribute("data-nav-inert");
-        }
+      a11y?.setSiblingsInert?.(isModal, [navLinks, navToggle], "data-nav-inert", {
+        ancestorAware: true
       });
-      syncNavSheet(navMQ.matches && open, header);
+      syncNavSheet(isModal, header);
     }
 
     /* The comment above has always said "scroll-locked page", and nothing
@@ -703,6 +711,9 @@
         { passive: true }
       );
     }
+    if (typeof navMQ.addEventListener === "function") {
+      navMQ.addEventListener("change", syncNavInert);
+    }
     syncNavInert();
     var menuIconSVG =
       '<svg class="yl-icon" width="20" height="20" ' +
@@ -713,19 +724,27 @@
       _S.a +
       '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
-    function closeNav() {
+    function closeNav(restoreFocus) {
       navLinks.classList.remove("open");
       navToggle.setAttribute("aria-expanded", "false");
       navToggle.setAttribute("aria-label", "Open menu");
       navToggle.innerHTML = menuIconSVG;
       syncNavInert();
+      if (restoreFocus === true) {
+        if (a11y && a11y.restoreOpener) a11y.restoreOpener(navToggle);
+        else navToggle.focus();
+      }
     }
 
     navToggle.addEventListener("click", () => {
-      var open = navLinks.classList.toggle("open");
-      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
-      navToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-      navToggle.innerHTML = open ? closeIconSVG : menuIconSVG;
+      if (navLinks.classList.contains("open")) {
+        closeNav(true);
+        return;
+      }
+      navLinks.classList.add("open");
+      navToggle.setAttribute("aria-expanded", "true");
+      navToggle.setAttribute("aria-label", "Close menu");
+      navToggle.innerHTML = closeIconSVG;
       syncNavInert();
       /* nav-toggle sits after nav-links in the DOM (it lives inside
          nav-cta), so a keyboard user who just opened the menu and hits
@@ -733,11 +752,13 @@
          opened -- there's nothing later in tab order pointing back at
          it. Moving focus straight into the first link sidesteps the
          whole DOM-order problem instead of fighting it. */
-      if (open) {
-        var firstLink = navLinks.querySelector("a");
-        /* preventScroll: focus() honours scroll-padding-top, and each open
-           walked the page behind the menu up by 16px (900, 884, 868...). */
-        if (firstLink) {
+      var firstLink = navLinks.querySelector("a");
+      /* preventScroll: focus() honours scroll-padding-top, and each open
+         walked the page behind the menu up by 16px (900, 884, 868...). */
+      if (firstLink) {
+        if (a11y && a11y.focusQuietly) {
+          a11y.focusQuietly(firstLink);
+        } else {
           try {
             firstLink.focus({ preventScroll: true });
           } catch {
@@ -847,7 +868,6 @@
       langSelect.id = "mobileLangSelect";
       langSelect.name = "mobile_language";
       langSelect.className = "nav-mobile-lang-select";
-      langSelect.setAttribute("aria-label", "Select language");
       /* Each option is the language's own name for itself ("Deutsch", "日本語"),
          so it must never be translated -- the desktop selector is skipped for
          the same reason -- and each carries its own lang so a screen reader
@@ -920,6 +940,9 @@
         if (e.detail && e.detail.lang) {
           langSelect.value = e.detail.lang;
         }
+        if (navMQ.matches && navLinks.classList.contains("open")) {
+          navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
+        }
       });
       langRow.appendChild(langLabel);
       langRow.appendChild(langSelect);
@@ -929,38 +952,20 @@
     })();
 
     navLinks.querySelectorAll("a").forEach((a) => {
-      a.addEventListener("click", closeNav);
+      a.addEventListener("click", () => closeNav(false));
     });
 
-    /* Tab used to walk off the end of the open drawer onto document.body for
-       one stop before wrapping back round to the logo (live audit L8). The
-       inert-everything-else approach keeps Tab inside the header, but the
-       header is not the drawer -- so wrap explicitly, the same way the
-       wishlist and restock dialogs do. */
+    /* Tab cycles strictly between the open drawer's focusable controls and
+       .nav-toggle via the shared YL_A11y dialog trap, while ancestor-aware
+       inert keeps sibling .nav-cta buttons out of the tab order and AT tree. */
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Tab") return;
-      if (!navLinks.classList.contains("open")) return;
-      var stops = [].slice
-        .call(navLinks.querySelectorAll("a, button, select"))
-        .filter((el) => {
-          return !el.hasAttribute("hidden") && el.getAttribute("aria-hidden") !== "true";
-        })
-        .concat([navToggle]);
-      if (!stops.length) return;
-      var first = stops[0];
-      var last = stops[stops.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (!navMQ.matches || !navLinks.classList.contains("open")) return;
+      trapDialogTabFocus(e, navLinks, { extraStops: [navToggle] });
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && navLinks.classList.contains("open")) {
-        closeNav();
-        navToggle.focus();
+      if (e.key === "Escape" && navMQ.matches && navLinks.classList.contains("open")) {
+        closeNav(true);
       }
     });
     document.addEventListener("click", (e) => {
@@ -969,7 +974,7 @@
         !navLinks.contains(e.target) &&
         !navToggle.contains(e.target)
       ) {
-        closeNav();
+        closeNav(false);
       }
     });
   }
@@ -3985,8 +3990,8 @@
   var DIALOG_FOCUSABLE_SELECTOR =
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
 
-  function trapDialogTabFocus(e, container) {
-    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR);
+  function trapDialogTabFocus(e, container, opts) {
+    a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR, opts);
   }
 
   document.addEventListener("keydown", (e) => {
