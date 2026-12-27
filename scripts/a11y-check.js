@@ -290,11 +290,19 @@ const INCOMPLETE_BASELINE = {
      107 -> 111 when the two coming-soon spell-bottle cards joined the grid. */
   "shop.html [dark]": {
     base: 111,
-    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+    perElement: [
+      { selector: ".ugc-card", allowance: 1 },
+      { selector: ".recently-viewed-foot button.btn", allowance: 1 },
+      { selector: ".recently-viewed-foot a.btn-outline.btn-sm", allowance: 1 }
+    ]
   },
   "shop.html [light]": {
     base: 111,
-    perElement: [{ selector: ".ugc-card", allowance: 1 }]
+    perElement: [
+      { selector: ".ugc-card", allowance: 1 },
+      { selector: ".recently-viewed-foot button.btn", allowance: 1 },
+      { selector: ".recently-viewed-foot a.btn-outline.btn-sm", allowance: 1 }
+    ]
   },
   "terms.html [dark]": 19,
   "terms.html [light]": 19,

@@ -650,11 +650,13 @@
     width: 44px;
     height: 44px;
   }
-  .yl-cart-variant-select {
+  .yl-cart-variant-select,
+  .yl-cart-deliver-input {
     min-height: 44px;
     font-size: 16px;
   }
-  .yl-cart-save-btn {
+  .yl-cart-save-btn,
+  .yl-cart-deliver-now {
     min-height: 44px;
     min-width: 44px;
   }

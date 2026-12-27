@@ -19,6 +19,13 @@ export const GIFT_CARD_RESEND_COOLDOWN_SECONDS = Math.floor(GIFT_CARD_RESEND_COO
 /** Maximum failed cron delivery attempts before marking `failed` and alerting the owner. */
 export const MAX_DELIVERY_ATTEMPTS = 5;
 
+/** Atomic send lease duration so cron, send-now, and edits never race on Resend. */
+export const GIFT_CARD_SEND_LEASE_MS = 5 * 60 * 1000;
+
+function isCancelledOrderStatus(orderStatus) {
+  return orderStatus === "cancelled" || orderStatus === "canceled";
+}
+
 function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
 }
@@ -48,7 +55,7 @@ export function evaluateGiftCardDeliveryEligibility(delivery, context = {}) {
   const resendCount = Number(d.resendCount != null ? d.resendCount : d.resend_count) || 0;
   const maxResends = Number(d.maxResends) || MAX_GIFT_CARD_RESENDS;
 
-  if (status === "cancelled") {
+  if (status === "cancelled" || isCancelledOrderStatus(orderStatus)) {
     return { canAct: false, blockedReason: "cancelled", requiresConfirmation: false };
   }
   if (orderStatus === "refunded") {
@@ -107,7 +114,7 @@ export function evaluateGiftCardEditEligibility(delivery, context = {}) {
   if (status === "sent") {
     return { canEdit: false, blockedReason: "already_sent" };
   }
-  if (status === "cancelled") {
+  if (status === "cancelled" || isCancelledOrderStatus(orderStatus)) {
     return { canEdit: false, blockedReason: "cancelled" };
   }
   if (orderStatus === "refunded") {
@@ -226,19 +233,23 @@ export async function recordGiftCardDelivery(db, entry, now = Date.now()) {
 export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50) {
   if (!db) return [];
   const cap = Math.max(1, Math.min(200, Math.floor(Number(limit) || 50)));
+  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
   let res;
   try {
     res = await db
       .prepare(
         `SELECT d.session_id, d.unit_key, d.buyer_email_hash, d.amount_cents, d.recipient_email,
                 d.sender_name, d.personal_message, d.deliver_on, d.deliver_at, d.status,
-                d.attempts, d.sent_at, d.resend_count, d.last_resent_at, d.created_at, d.updated_at
+                d.attempts, d.sent_at, d.sending_at, d.edit_version, d.resend_count,
+                d.last_resent_at, d.created_at, d.updated_at
            FROM gift_card_deliveries d
           WHERE d.status = 'scheduled' AND d.deliver_at <= ?
+            AND d.sent_at IS NULL
+            AND (d.sending_at IS NULL OR d.sending_at < ?)
             AND NOT EXISTS (
               SELECT 1 FROM orders o
                WHERE o.session_id = d.session_id
-                 AND o.status IN ('refunded', 'disputed', 'disputed_lost')
+                 AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
             )
             AND NOT EXISTS (
               SELECT 1 FROM order_change_requests r
@@ -249,7 +260,7 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
           ORDER BY d.deliver_at ASC, d.session_id ASC, d.unit_key ASC
           LIMIT ?`
       )
-      .bind(now, cap)
+      .bind(now, leaseCutoff, cap)
       .all();
   } catch (err) {
     if (isNoSuchTable(err)) return [];
@@ -268,11 +279,83 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
     status: row.status,
     attempts: Number(row.attempts) || 0,
     sentAt: row.sent_at == null ? null : Number(row.sent_at),
+    sendingAt: row.sending_at == null ? null : Number(row.sending_at),
+    editVersion: Number(row.edit_version) || 0,
     resendCount: Number(row.resend_count) || 0,
     lastResentAt: row.last_resent_at == null ? null : Number(row.last_resent_at),
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0
   }));
+}
+
+/**
+ * Atomically claims an in-flight send lease on a `scheduled` or `failed` gift
+ * card row before calling Resend, preventing concurrent cron ticks, "Send now"
+ * clicks, and recipient edits from racing and duplicating bearer codes.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId
+ * @param {string} unitKey
+ * @param {number} [now]
+ * @param {{ expectedUpdatedAt?: number }} [options]
+ * @returns {Promise<{claimed: boolean, leaseAt: number}>}
+ */
+export async function claimGiftCardDeliveryForSend(
+  db,
+  sessionId,
+  unitKey,
+  now = Date.now(),
+  options = {}
+) {
+  if (!db) return { claimed: false, leaseAt: 0 };
+  const sid = text(sessionId, 255).trim();
+  const ukey = text(unitKey, 64).trim();
+  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
+  const expectedUpdatedAt =
+    options && Number.isFinite(Number(options.expectedUpdatedAt))
+      ? Math.floor(Number(options.expectedUpdatedAt))
+      : null;
+  const res = await db
+    .prepare(
+      `UPDATE gift_card_deliveries
+          SET sending_at = ?
+        WHERE session_id = ?
+          AND unit_key = ?
+          AND status IN ('scheduled', 'failed')
+          AND sent_at IS NULL
+          AND (sending_at IS NULL OR sending_at < ?)
+          AND (? IS NULL OR updated_at = ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM orders o
+             WHERE o.session_id = gift_card_deliveries.session_id
+               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM order_change_requests r
+             WHERE r.session_id = gift_card_deliveries.session_id
+               AND r.request_type = 'cancel_order'
+               AND r.status = 'pending'
+          )`
+    )
+    .bind(now, sid, ukey, leaseCutoff, expectedUpdatedAt, expectedUpdatedAt)
+    .run();
+  return { claimed: Number((res && res.meta && res.meta.changes) || 0) === 1, leaseAt: now };
+}
+
+/**
+ * Releases a claimed send lease after an immediate Resend error so the buyer
+ * or next tick does not have to wait out the full lease window.
+ */
+export async function releaseGiftCardDeliveryLease(db, sessionId, unitKey, leaseAt) {
+  if (!db || !leaseAt) return;
+  await db
+    .prepare(
+      `UPDATE gift_card_deliveries
+          SET sending_at = NULL
+        WHERE session_id = ? AND unit_key = ? AND sending_at = ?`
+    )
+    .bind(text(sessionId, 255).trim(), text(unitKey, 64).trim(), leaseAt)
+    .run();
 }
 
 /**
@@ -282,32 +365,45 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
  * @param {string} sessionId
  * @param {string} unitKey
  * @param {number} [now]
+ * @param {number|null} [leaseAt]
  * @returns {Promise<{updated: boolean}>}
  */
-export async function markGiftCardDeliverySent(db, sessionId, unitKey, now = Date.now()) {
+export async function markGiftCardDeliverySent(
+  db,
+  sessionId,
+  unitKey,
+  now = Date.now(),
+  leaseAt = null
+) {
   if (!db) return { updated: false };
   const res = await db
     .prepare(
       `UPDATE gift_card_deliveries
           SET status = 'sent',
               sent_at = COALESCE(sent_at, ?),
+              sending_at = NULL,
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ? AND status IN ('scheduled', 'failed')`
+        WHERE session_id = ?
+          AND unit_key = ?
+          AND status IN ('scheduled', 'failed')
+          AND (? IS NULL OR sending_at = ?)`
     )
-    .bind(now, now, text(sessionId, 255).trim(), text(unitKey, 64).trim())
+    .bind(now, now, text(sessionId, 255).trim(), text(unitKey, 64).trim(), leaseAt, leaseAt)
     .run();
   return { updated: Boolean(res && res.meta && res.meta.changes > 0) };
 }
 
 /**
  * Records a failed cron delivery attempt; flips status to `'failed'` once
- * `attempts >= maxAttempts`.
+ * `attempts >= maxAttempts`. Does NOT increment `edit_version`, so retries
+ * reuse the same Resend idempotency key.
  *
  * @param {object} db D1 binding
  * @param {string} sessionId
  * @param {string} unitKey
  * @param {number} [now]
  * @param {number} [maxAttempts]
+ * @param {number|null} [leaseAt]
  * @returns {Promise<{attempts: number, failed: boolean}>}
  */
 export async function recordGiftCardDeliveryAttemptFailure(
@@ -315,7 +411,8 @@ export async function recordGiftCardDeliveryAttemptFailure(
   sessionId,
   unitKey,
   now = Date.now(),
-  maxAttempts = MAX_DELIVERY_ATTEMPTS
+  maxAttempts = MAX_DELIVERY_ATTEMPTS,
+  leaseAt = null
 ) {
   if (!db) return { attempts: 0, failed: false };
   const sid = text(sessionId, 255).trim();
@@ -326,10 +423,14 @@ export async function recordGiftCardDeliveryAttemptFailure(
       `UPDATE gift_card_deliveries
           SET attempts = attempts + 1,
               status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE status END,
+              sending_at = NULL,
               updated_at = ?
-        WHERE session_id = ? AND unit_key = ? AND status = 'scheduled'`
+        WHERE session_id = ?
+          AND unit_key = ?
+          AND status = 'scheduled'
+          AND (? IS NULL OR sending_at = ?)`
     )
-    .bind(cap, now, sid, ukey)
+    .bind(cap, now, sid, ukey, leaseAt, leaseAt)
     .run();
   const row = await db
     .prepare(
@@ -414,7 +515,8 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
       .prepare(
         `SELECT session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
                 sender_name, personal_message, deliver_on, deliver_at, status,
-                attempts, sent_at, resend_count, last_resent_at, created_at, updated_at
+                attempts, sent_at, sending_at, edit_version, resend_count,
+                last_resent_at, created_at, updated_at
            FROM gift_card_deliveries
           WHERE session_id = ? AND unit_key = ? AND buyer_email_hash = ?`
       )
@@ -438,6 +540,8 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
     status: row.status,
     attempts: Number(row.attempts) || 0,
     sentAt: row.sent_at == null ? null : Number(row.sent_at),
+    sendingAt: row.sending_at == null ? null : Number(row.sending_at),
+    editVersion: Number(row.edit_version) || 0,
     resendCount: Number(row.resend_count) || 0,
     lastResentAt: row.last_resent_at == null ? null : Number(row.last_resent_at),
     createdAt: Number(row.created_at) || 0,
@@ -549,7 +653,8 @@ export async function updateGiftCardDelivery(
   buyerEmailHash,
   patch,
   now = Date.now(),
-  context = {}
+  context = {},
+  options = {}
 ) {
   if (!db) return null;
   const sid = text(sessionId, 255).trim();
@@ -561,6 +666,11 @@ export async function updateGiftCardDelivery(
   const personalMessage = text(p.personalMessage, 1000).trim();
   const deliverOn = p.deliverOn ? text(p.deliverOn, 16).trim() : null;
   const deliverAt = Number.isFinite(Number(p.deliverAt)) ? Math.floor(Number(p.deliverAt)) : now;
+  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
+  const expectedUpdatedAt =
+    options && Number.isFinite(Number(options.expectedUpdatedAt))
+      ? Math.floor(Number(options.expectedUpdatedAt))
+      : null;
 
   const res = await db
     .prepare(
@@ -571,13 +681,41 @@ export async function updateGiftCardDelivery(
               deliver_at = ?,
               status = 'scheduled',
               attempts = 0,
+              edit_version = edit_version + 1,
               updated_at = CASE WHEN ? > updated_at THEN ? ELSE updated_at + 1 END
         WHERE session_id = ?
           AND unit_key = ?
           AND buyer_email_hash = ?
-          AND status IN ('scheduled', 'failed')`
+          AND status IN ('scheduled', 'failed')
+          AND sent_at IS NULL
+          AND (sending_at IS NULL OR sending_at < ?)
+          AND (? IS NULL OR updated_at = ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM orders o
+             WHERE o.session_id = gift_card_deliveries.session_id
+               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM order_change_requests r
+             WHERE r.session_id = gift_card_deliveries.session_id
+               AND r.request_type = 'cancel_order'
+               AND r.status = 'pending'
+          )`
     )
-    .bind(recipientEmail, personalMessage, deliverOn, deliverAt, now, now, sid, ukey, hash)
+    .bind(
+      recipientEmail,
+      personalMessage,
+      deliverOn,
+      deliverAt,
+      now,
+      now,
+      sid,
+      ukey,
+      hash,
+      leaseCutoff,
+      expectedUpdatedAt,
+      expectedUpdatedAt
+    )
     .run();
   if (Number((res && res.meta && res.meta.changes) || 0) !== 1) return null;
   return getSerializedGiftCardDelivery(db, sid, ukey, context);

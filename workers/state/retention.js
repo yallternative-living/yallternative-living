@@ -511,11 +511,11 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
   const key = normalizeEmail(email);
   const keys = emailLookupKeys(key);
   const reason = await suppressionReason(db, key);
-  if (NON_OVERRIDABLE_REASONS.has(reason)) {
+  if (reason !== null && reason !== "unsubscribe") {
     return {
       updated: false,
       bounced: reason === "bounce",
-      manualSuppressed: reason === "manual",
+      manualSuppressed: reason !== "bounce",
       topics: allTopicsMap(false)
     };
   }
@@ -531,13 +531,11 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
     await suppressEmail(db, key, "unsubscribe", now);
     return { updated: true, bounced: false, manualSuppressed: false, topics };
   }
-  // At least one topic is enabled: remove any non-bounce, non-manual global
-  // suppression row and persist explicit per-topic rows for all four topics.
+  // At least one topic is enabled: remove only self-service 'unsubscribe'
+  // suppression rows and persist explicit per-topic rows for all four topics.
   for (const k of keys) {
     await db
-      .prepare(
-        "DELETE FROM email_suppression WHERE email = ? AND reason NOT IN ('bounce', 'manual')"
-      )
+      .prepare("DELETE FROM email_suppression WHERE email = ? AND reason = 'unsubscribe'")
       .bind(k)
       .run();
     for (const topic of EMAIL_TOPICS) {

@@ -1363,7 +1363,10 @@
       var loyalty = resolveLoyaltyConfig();
       var cardMetaEl = null;
       if (loyalty && loyalty.enabled) {
-        var earnedPts = Math.floor(pricing.effectivePrice * loyalty.rate);
+        var earnedPts =
+          sharedUtils && typeof sharedUtils.loyaltyPointsForPrice === "function"
+            ? sharedUtils.loyaltyPointsForPrice(pricing.effectivePrice, 1, loyalty)
+            : Math.floor(Math.floor(pricing.effectivePrice) * loyalty.rate);
         var singularUnit = safeString(loyalty.singular);
         var loyaltyUnit = earnedPts === 1 && singularUnit ? singularUnit : loyalty.name;
         cardMetaEl = h(
@@ -2230,11 +2233,18 @@
           (customBoxEligibleCount !== null ? " \u00b7 " + customBoxEligibleCount + " eligible" : "")
         : "";
 
-      var giftWrap = shop.giftWrap && typeof shop.giftWrap === "object" ? shop.giftWrap : null;
+      var rawGiftWrap = shop.giftWrap;
+      var giftWrap =
+        rawGiftWrap && typeof rawGiftWrap === "object" && !Array.isArray(rawGiftWrap)
+          ? rawGiftWrap
+          : null;
       var giftWrapEnabled = Boolean(giftWrap && giftWrap.enabled === true);
       var giftWrapIssues =
-        giftWrap && validationRules && typeof validationRules.validateGiftWrap === "function"
-          ? validationRules.validateGiftWrap(giftWrap)
+        rawGiftWrap !== undefined &&
+        rawGiftWrap !== null &&
+        validationRules &&
+        typeof validationRules.validateGiftWrap === "function"
+          ? validationRules.validateGiftWrap(rawGiftWrap)
           : [];
       var giftWrapErrors = giftWrapIssues.filter(function (issue) {
         return issue && issue.severity === "error";

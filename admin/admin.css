@@ -2339,6 +2339,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 }
 
+@media (min-width: 769px) and (pointer: coarse), (min-width: 769px) and (max-height: 500px) {
+  .admin-help-link:not([data-cms-view="editor"]) {
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  }
+}
+
 @media (max-height: 500px) {
   .fulfillment-workspace__panel {
     overflow-y: auto;

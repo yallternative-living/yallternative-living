@@ -1315,7 +1315,7 @@ async function testSelfServeGiftCardUpdate() {
     eq(failFixBody.delivery.personalMessage, "Fixed address note", "failed card message updated");
 
     const dbRow = await env.STATE_DB.prepare(
-      `SELECT attempts, status, created_at, updated_at FROM gift_card_deliveries
+      `SELECT attempts, status, edit_version, created_at, updated_at FROM gift_card_deliveries
         WHERE session_id = 'cs_edit_active' AND unit_key = '1-2'`
     ).first();
     eq(Number(dbRow.attempts), 0, "failed card attempts reset to 0 in D1");
@@ -1353,18 +1353,130 @@ async function testSelfServeGiftCardUpdate() {
     const expectedKey = giftCardDeliveryIdempotencyKey({
       sessionId: "cs_edit_active",
       unitKey: "1-2",
-      createdAt: dbRow.created_at,
-      updatedAt: dbRow.updated_at
+      editVersion: dbRow.edit_version
     });
     eq(
       sentEmails[0].idempotencyKey,
       expectedKey,
-      "edited retry uses versioned Resend idempotency key"
+      "edited retry uses edit_version-based Resend idempotency key"
     );
     assert(
       expectedKey !== "gift-email-cs_edit_active-1-2",
       "edited retry idempotency key differs from original failed attempt key"
     );
+
+    // Failed cron retry mutates updated_at but must NOT change edit_version or idempotency key
+    const {
+      claimGiftCardDeliveryForSend,
+      recordGiftCardDeliveryAttemptFailure,
+      releaseGiftCardDeliveryLease
+    } = await import("../workers/state/gift-card-deliveries.js");
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const { suppressEmail } = await import("../workers/state/retention.js");
+
+    const preFailRow = await env.STATE_DB.prepare(
+      "SELECT edit_version, updated_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+    )
+      .bind("cs_edit_active", "1-1")
+      .first();
+    const keyBeforeRetry = giftCardDeliveryIdempotencyKey({
+      sessionId: "cs_edit_active",
+      unitKey: "1-1",
+      editVersion: preFailRow.edit_version
+    });
+    const retryClaim = await claimGiftCardDeliveryForSend(
+      env.STATE_DB,
+      "cs_edit_active",
+      "1-1",
+      now + 1000
+    );
+    eq(retryClaim.claimed, true, "claimGiftCardDeliveryForSend acquires atomic lease");
+    // While send lease is active, concurrent edit must fail with 409
+    const leasedEditRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "race@example.com"
+    });
+    eq(leasedEditRes.status, 409, "concurrent edit while send lease is active returns 409");
+    await recordGiftCardDeliveryAttemptFailure(
+      env.STATE_DB,
+      "cs_edit_active",
+      "1-1",
+      now + 2000,
+      5,
+      retryClaim.leaseAt
+    );
+    const postFailRow = await env.STATE_DB.prepare(
+      "SELECT edit_version, sending_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+    )
+      .bind("cs_edit_active", "1-1")
+      .first();
+    eq(
+      postFailRow.edit_version,
+      preFailRow.edit_version,
+      "cron retry failure preserves edit_version so Resend deduplicates retries"
+    );
+    eq(postFailRow.sending_at, null, "cron retry failure releases send lease");
+    eq(
+      giftCardDeliveryIdempotencyKey({
+        sessionId: "cs_edit_active",
+        unitKey: "1-1",
+        editVersion: postFailRow.edit_version
+      }),
+      keyBeforeRetry,
+      "idempotency key stays identical across cron retry failures"
+    );
+
+    // Editing recipient_email MUST synchronize GiftCardLedger DO recipient_email
+    // so later spend/refund emails never leak the live bearer code to the old address.
+    const cardCode = await deriveGiftCardCode("cs_edit_active", "1-1", env.STRIPE_WEBHOOK_SECRET);
+    await giftCardLedger(env, cardCode).issue({
+      initialCents: 5000,
+      recipientEmail: "old-typo@example.com",
+      source: "checkout"
+    });
+    const syncRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "synced-friend@example.com"
+    });
+    eq(syncRes.status, 200, "recipient update with issued GiftCardLedger returns 200");
+    const ledgerSnap = await giftCardLedger(env, cardCode).getBalance();
+    eq(
+      ledgerSnap.recipientEmail,
+      "synced-friend@example.com",
+      "GiftCardLedger DO recipientEmail synchronized on gift-card-update"
+    );
+
+    // Reject whitespace inside recipient email, non-string payloads, and hard-bounced addresses
+    const spaceEmailRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "friend@example.com extra"
+    });
+    eq(spaceEmailRes.status, 400, "recipient email with embedded whitespace returns 400");
+    const nonStrDateRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      deliver_on: []
+    });
+    eq(nonStrDateRes.status, 400, "non-string deliver_on returns 400");
+    const nonStrMsgRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "sam@example.com",
+      personal_message: { text: "hi" }
+    });
+    eq(nonStrMsgRes.status, 400, "non-string personal_message returns 400");
+    await suppressEmail(env.STATE_DB, "bounced-recipient@example.com", "bounce", now);
+    const bouncedRecipRes = await postUpdate({
+      session_id: "cs_edit_active",
+      unit_key: "1-1",
+      recipient_email: "bounced-recipient@example.com"
+    });
+    eq(bouncedRecipRes.status, 400, "hard-bounced recipient email returns 400");
+    void releaseGiftCardDeliveryLease;
 
     // 7c. Blocked statuses & parent order states return 409
     const blockedTargets = [

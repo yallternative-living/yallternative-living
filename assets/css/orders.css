@@ -1198,6 +1198,7 @@
       .orders-list-heading,
       .orders-loyalty,
       .orders-referral,
+      .orders-email-prefs,
       .orders-actions,
       .orders-reorder-note,
       .orders-card:not([data-print-active="true"]),
@@ -1433,8 +1434,13 @@
   font-family: inherit;
   color: var(--paper);
   background: var(--ink);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
+}
+
+.orders-gift-edit-input[aria-invalid="true"],
+.orders-gift-edit-textarea[aria-invalid="true"] {
+  border-color: var(--error, var(--rose-text));
 }
 
 .orders-gift-edit-input {

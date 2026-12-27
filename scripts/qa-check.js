@@ -1028,6 +1028,29 @@ try {
   } else {
     ok("No custom box config defined (skipping)");
   }
+  var giftWrapCfg =
+    catalogConfig && catalogConfig.shop && catalogConfig.shop.giftWrap !== undefined
+      ? catalogConfig.shop.giftWrap
+      : RAW_CATALOG.shop && RAW_CATALOG.shop.giftWrap;
+  if (
+    giftWrapCfg !== undefined &&
+    giftWrapCfg !== null &&
+    typeof cmsRules.validateGiftWrap === "function"
+  ) {
+    var giftWrapIssues = cmsRules.validateGiftWrap(giftWrapCfg).filter(function (issue) {
+      return issue && issue.severity === "error";
+    });
+    giftWrapIssues.forEach(function (issue) {
+      fail(issue.field || "giftWrap", issue.message);
+    });
+    if (!giftWrapIssues.length) {
+      ok(
+        "Gift wrap config is valid (" +
+          (giftWrapCfg.enabled === true ? "$" + Number(giftWrapCfg.price).toFixed(2) : "paused") +
+          ")"
+      );
+    }
+  }
 } catch (e) {
   fail("catalog-config.json", "could not validate custom box config: " + e.message);
 }

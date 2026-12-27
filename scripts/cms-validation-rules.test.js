@@ -5466,13 +5466,17 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     assert(gwField, "shop must define giftWrap field");
     const gwFieldsByName = Object.fromEntries((gwField.fields || []).map((f) => [f.name, f]));
     for (const childName of ["label", "description", "price"]) {
-      assert.deepStrictEqual(
+      assert.strictEqual(
         gwFieldsByName[childName] && gwFieldsByName[childName].condition,
-        { field: "enabled", eq: true },
-        `shop.giftWrap.${childName} must declare condition: { field: enabled, eq: true }`
+        undefined,
+        `shop.giftWrap.${childName} must omit condition so pausing preserves saved wording and price`
       );
     }
-    assert.strictEqual(gwFieldsByName.price.min, 0.01, "shop.giftWrap.price min must be 0.01");
+    assert.strictEqual(
+      gwFieldsByName.price.min,
+      0,
+      "shop.giftWrap.price min must be 0 so paused entries are not trapped"
+    );
     assert.strictEqual(gwFieldsByName.price.step, 0.01, "shop.giftWrap.price step must be 0.01");
     assert(
       typeof gwFieldsByName.price.hint === "string" && gwFieldsByName.price.hint.trim().length > 0,

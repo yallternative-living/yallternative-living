@@ -1154,13 +1154,17 @@
     return name || "Alt-Points";
   }
 
+  var inMemorySessionToken = "";
+
   function readSavedSessionToken() {
     try {
-      return (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+      var stored =
+        (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
+      if (stored) return stored;
     } catch (e) {
       void e;
-      return "";
     }
+    return inMemorySessionToken || "";
   }
 
   function formatShortDate(ms) {
@@ -1981,28 +1985,20 @@
       statusEl.classList.remove("is-saved");
       statusEl.textContent = tr("orders.emailPrefsSaving", null, "Saving preferences…");
 
-      fetch(EMAIL_PREFS_ENDPOINT, {
+      request(EMAIL_PREFS_ENDPOINT, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "application/json",
           Authorization: "Bearer " + sessionToken
         },
+        cache: "no-store",
         body: JSON.stringify(payload)
       })
-        .then(function (r) {
-          return r
-            .json()
-            .catch(function () {
-              return null;
-            })
-            .then(function (j) {
-              return { ok: r.ok, status: r.status, data: j };
-            });
-        })
         .then(function (res) {
-          if (!res.ok || !res.data || !res.data.emailPreferences) {
+          if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
             throw new Error(
-              (res.data && res.data.error) ||
+              (res && res.data && res.data.error) ||
                 tr(
                   "orders.emailPrefsSaveError",
                   null,
@@ -2015,7 +2011,22 @@
           if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
             var readOnlyCard = renderEmailPreferences(nextPrefs);
             if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
+            var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
+            if (noticeEl) {
+              noticeEl.setAttribute("tabindex", "-1");
+              if (typeof noticeEl.focus === "function") noticeEl.focus();
+            }
             return;
+          }
+          if (res.data.ok !== true) {
+            throw new Error(
+              (res.data && res.data.error) ||
+                tr(
+                  "orders.emailPrefsSaveError",
+                  null,
+                  "Could not update email preferences right now."
+                )
+            );
           }
           var nextTopics = nextPrefs.topics || {};
           var anyOn = false;
@@ -2528,7 +2539,16 @@
     var date = String(deliverOn || "").trim();
     if (date) {
       var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-      if (!dm) {
+      var parsedCal = dm
+        ? new Date(Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3])))
+        : null;
+      if (
+        !dm ||
+        !parsedCal ||
+        parsedCal.getUTCFullYear() !== Number(dm[1]) ||
+        parsedCal.getUTCMonth() + 1 !== Number(dm[2]) ||
+        parsedCal.getUTCDate() !== Number(dm[3])
+      ) {
         return {
           field: "date",
           error: tr("orders.giftEditBadDate", null, "Please enter a valid send date (YYYY-MM-DD).")
@@ -2587,7 +2607,7 @@
     var resendCount = Number(s.resendCount) || 0;
     var maxResends = Number(s.maxResends) || 5;
 
-    if (status === "cancelled") {
+    if (status === "cancelled" || orderStatus === "cancelled" || orderStatus === "canceled") {
       return { canAct: false, blockedReason: "cancelled", requiresConfirmation: false };
     }
     if (orderStatus === "refunded") {
@@ -3258,6 +3278,7 @@
                 "We couldn't save those gift card changes right now. Please try again."
               );
               editError.hidden = false;
+              focusControl(saveEditBtn);
             });
         });
 
@@ -5833,9 +5854,14 @@
       }
     }
     function storeSession(op, value) {
+      if (op === "set" && typeof value === "string" && value) {
+        inMemorySessionToken = value;
+      } else if (op === "clear") {
+        inMemorySessionToken = "";
+      }
       try {
         var store = window.sessionStorage;
-        if (!store) return "";
+        if (!store) return inMemorySessionToken || "";
         if (op === "set" && typeof value === "string" && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
           try {
@@ -5859,10 +5885,10 @@
             void bcClearErr;
           }
         }
-        return store.getItem(SESSION_TOKEN_KEY) || "";
+        return store.getItem(SESSION_TOKEN_KEY) || inMemorySessionToken || "";
       } catch (e) {
         void e;
-        return "";
+        return inMemorySessionToken || "";
       }
     }
 

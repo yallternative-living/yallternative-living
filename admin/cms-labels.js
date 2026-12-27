@@ -317,6 +317,7 @@
       return false;
     }
     if (isElementHidden(el)) return false;
+    if (el.inert || (typeof el.closest === "function" && el.closest("[inert]"))) return false;
     if (el.disabled) return false;
     if (typeof el.getAttribute === "function" && el.getAttribute("aria-disabled") === "true") {
       return false;
@@ -351,14 +352,21 @@
     return captureBannerReturnFocus(banner, preSaveBannerState, docFallback);
   }
 
-  function tryFocusElement(el) {
+  function tryFocusElement(el, doc) {
     if (!el || typeof el.focus !== "function") return false;
+    var isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
     try {
       el.focus({ preventScroll: true });
+      if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+        return false;
+      }
       return true;
     } catch {
       try {
         el.focus();
+        if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+          return false;
+        }
         return true;
       } catch {
         // Ignore focus failures in constrained environments.
@@ -377,20 +385,20 @@
   function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
     var doc = resolveBannerDocument(banner, docFallback);
     if (isRestorableFocusTarget(candidateEl, banner, doc)) {
-      if (tryFocusElement(candidateEl)) return candidateEl;
+      if (tryFocusElement(candidateEl, doc)) return candidateEl;
     }
     if (!doc) return null;
 
     var saveBtn = findEditorSaveButton(doc);
     if (isRestorableFocusTarget(saveBtn, banner, doc)) {
-      if (tryFocusElement(saveBtn)) return saveBtn;
+      if (tryFocusElement(saveBtn, doc)) return saveBtn;
     }
 
     var publishBtn =
       (typeof doc.getElementById === "function" ? doc.getElementById("publish-now-btn") : null) ||
       (typeof doc.querySelector === "function" ? doc.querySelector("#publish-now-btn") : null);
     if (isRestorableFocusTarget(publishBtn, banner, doc)) {
-      if (tryFocusElement(publishBtn)) return publishBtn;
+      if (tryFocusElement(publishBtn, doc)) return publishBtn;
     }
 
     if (typeof doc.querySelectorAll === "function") {
@@ -401,7 +409,7 @@
         var field = fields[i];
         if (isFallbackExcludedContainer(field)) continue;
         if (isRestorableFocusTarget(field, banner, doc)) {
-          if (tryFocusElement(field)) return field;
+          if (tryFocusElement(field, doc)) return field;
         }
       }
 
@@ -416,7 +424,7 @@
         ) {
           heading.setAttribute("tabindex", "-1");
         }
-        if (tryFocusElement(heading)) return heading;
+        if (tryFocusElement(heading, doc)) return heading;
       }
     }
 
@@ -3265,7 +3273,10 @@
     }
     claimsBannerState.dismissedWarning = "";
     claimsBannerState.dismissedRoute = "";
-    if (claimsBannerState.renderedBanner && claimsBannerState.renderedBanner !== banner) {
+    if (
+      (claimsBannerState.renderedBanner && claimsBannerState.renderedBanner !== banner) ||
+      (claimsBannerState.renderedRoute && claimsBannerState.renderedRoute !== route)
+    ) {
       claimsBannerState.returnFocusEl = null;
     }
     captureBannerReturnFocus(banner, claimsBannerState, scope);
@@ -3280,6 +3291,7 @@
       if (
         claimsBannerState.renderedBanner !== banner ||
         claimsBannerState.renderedWarning !== warning ||
+        claimsBannerState.renderedRoute !== route ||
         !hasRenderedChildren
       ) {
         banner.textContent = "";
@@ -3308,8 +3320,8 @@
           });
           dismissBtn.addEventListener("click", function () {
             var returnTarget = claimsBannerState.returnFocusEl;
-            claimsBannerState.dismissedWarning = warning;
-            claimsBannerState.dismissedRoute = route;
+            claimsBannerState.dismissedWarning = claimsBannerState.renderedWarning || warning;
+            claimsBannerState.dismissedRoute = claimsBannerState.renderedRoute || route;
             claimsBannerState.returnFocusEl = null;
             banner.hidden = true;
             restoreValidationBannerFocus(banner, returnTarget, scope);
@@ -3319,11 +3331,13 @@
         banner.appendChild(header);
         claimsBannerState.renderedWarning = warning;
         claimsBannerState.renderedBanner = banner;
+        claimsBannerState.renderedRoute = route;
       }
     } else {
       if (banner.textContent !== warning) banner.textContent = warning;
       claimsBannerState.renderedWarning = warning;
       claimsBannerState.renderedBanner = banner;
+      claimsBannerState.renderedRoute = route;
     }
     if (banner.hidden !== false) banner.hidden = false;
   }

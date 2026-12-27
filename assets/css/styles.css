@@ -9870,7 +9870,8 @@ dialog.global-search-modal::backdrop {
     box-shadow 0.2s ease;
 }
 
-.recently-viewed-card:hover {
+.recently-viewed-card:hover,
+.recently-viewed-card:has(:focus-visible) {
   transform: translateY(-2px);
   border-color: var(--whiskey);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
@@ -9970,8 +9971,8 @@ dialog.global-search-modal::backdrop {
 }
 
 .recently-viewed-foot .pdp-variant-option {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 4px 10px;
   font-size: 0.76rem;
 }
@@ -9993,7 +9994,7 @@ dialog.global-search-modal::backdrop {
   width: 100%;
   font-size: 0.78rem;
   padding: 6px 10px;
-  min-height: 40px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10012,8 +10013,8 @@ dialog.global-search-modal::backdrop {
     font-size: 0.88rem;
   }
   .recently-viewed-foot .pdp-variant-option {
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 3px 8px;
     font-size: 0.72rem;
   }

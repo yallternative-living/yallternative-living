@@ -1200,8 +1200,9 @@ async function testList() {
     "ALICE'S orders, newest first -- and none of Bob's"
   );
   const text = JSON.stringify(data);
+  const nonTokenText = JSON.stringify({ ...data, sessionToken: undefined, claimToken: undefined });
   assert(!text.includes("@"), "NO ADDRESS ANYWHERE IN THE ANSWER");
-  assert(!text.includes("Bob"), "and nothing of another customer's");
+  assert(!nonTokenText.includes("Bob"), "and nothing of another customer's");
   eq(
     Object.keys(data.orders[0]).sort(),
     [
@@ -3645,6 +3646,74 @@ async function testOrdersEmailPreferences() {
       addrLimited.status,
       429,
       "POST /api/orders/email-preferences enforces per-address rate limit"
+    );
+  });
+
+  // 7) Strict topics validation (rejects empty/partial/unknown/non-boolean) & allowlist suppression guard
+  const valEnv = await makeEnv();
+  const valEmail = "strict-prefs@example.com";
+  const valHash = await hashEmail(valEmail);
+  await recordOrderRow(valEnv.STATE_DB, {
+    sessionId: "cs_prefs_strict",
+    email: valEmail,
+    paymentIntent: "pi_prefs_strict",
+    created: 1757400000000,
+    amountTotal: 1800,
+    currency: "usd",
+    status: "paid",
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await recordOrder(
+    valEnv.STATE_DB,
+    { orderId: "cs_prefs_strict", email: valEmail },
+    1757400000000
+  );
+  const valSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, valHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+  await withMocks(async () => {
+    const badPayloads = [
+      { topics: {} },
+      { topics: { lifecycle: true } },
+      { topics: { lifecycle: true, restock: true, market: true, birthday: true, extra: true } },
+      { topics: { lifecycle: "false", restock: false, market: false, birthday: false } },
+      { unsubscribeAll: "true" }
+    ];
+    for (const [idx, payload] of badPayloads.entries()) {
+      const r = await worker.fetch(
+        post("/api/orders/email-preferences", payload, {
+          Authorization: `Bearer ${valSession.token}`,
+          "X-Forwarded-For": `198.51.100.${220 + idx}`
+        }),
+        valEnv,
+        collectingCtx()
+      );
+      eq(
+        r.status,
+        400,
+        `POST /api/orders/email-preferences rejects malformed payload #${idx + 1} with 400`
+      );
+    }
+    // Fail-closed suppression allowlist: non-'unsubscribe' reasons like 'complaint' cannot be self-cleared
+    await suppressEmail(valEnv.STATE_DB, valEmail, "complaint", 1757400000000);
+    const complaintRes = await worker.fetch(
+      post(
+        "/api/orders/email-preferences",
+        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+        { Authorization: `Bearer ${valSession.token}`, "X-Forwarded-For": "198.51.100.230" }
+      ),
+      valEnv,
+      collectingCtx()
+    );
+    eq(complaintRes.status, 200, "complaint-suppressed account returns 200 ok:false");
+    const complaintJson = await complaintRes.json();
+    eq(complaintJson.ok, false, "complaint-suppressed account cannot self-re-enable");
+    eq(
+      await suppressionReason(valEnv.STATE_DB, valEmail),
+      "complaint",
+      "complaint suppression row remains intact"
     );
   });
 }

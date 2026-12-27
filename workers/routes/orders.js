@@ -796,12 +796,25 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
   }
 
   const body = await readJson(request);
+  if (body && body.unsubscribeAll !== undefined && typeof body.unsubscribeAll !== "boolean") {
+    throw new ClientError("Invalid unsubscribeAll flag.", 400);
+  }
   const nextTopics = {};
   if (body && body.unsubscribeAll === true) {
     for (const topic of EMAIL_TOPICS) nextTopics[topic] = false;
   } else if (body && body.topics && typeof body.topics === "object" && !Array.isArray(body.topics)) {
+    const keys = Object.keys(body.topics);
+    if (!keys.every((k) => EMAIL_TOPICS.includes(k))) {
+      throw new ClientError("Unknown email preference topic.", 400);
+    }
     for (const topic of EMAIL_TOPICS) {
-      nextTopics[topic] = Boolean(body.topics[topic]);
+      if (
+        !Object.prototype.hasOwnProperty.call(body.topics, topic) ||
+        typeof body.topics[topic] !== "boolean"
+      ) {
+        throw new ClientError("Please specify a boolean preference for every email topic.", 400);
+      }
+      nextTopics[topic] = body.topics[topic];
     }
   } else {
     throw new ClientError("Please specify your email topic preferences.");

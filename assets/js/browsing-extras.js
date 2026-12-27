@@ -275,8 +275,24 @@
       targetSection.removeAttribute("hidden");
       if (!track) return;
 
-      /* Preserve keyboard focus when a live /api/inventory refresh re-renders
-         the shelf while a user is focused inside a Recently Viewed card. */
+      /* Preserve chosen variants and keyboard focus across live /api/inventory
+         re-renders so background stock updates never silently revert a shopper's
+         picked size/scent or drop focus onto a newly disabled radio. */
+      var savedSelections = new Map();
+      if (typeof track.querySelectorAll === "function") {
+        var existingCards = track.querySelectorAll(".recently-viewed-card[data-id]");
+        for (var cIdx = 0; cIdx < existingCards.length; cIdx++) {
+          var existingCard = existingCards[cIdx];
+          var existingId = existingCard.getAttribute("data-id");
+          var checkedRadio = existingCard.querySelector(
+            '.variant-pill-group input[type="radio"]:checked'
+          );
+          if (existingId && checkedRadio && checkedRadio.value) {
+            savedSelections.set(existingId, checkedRadio.value);
+          }
+        }
+      }
+
       var activeEl = typeof document !== "undefined" ? document.activeElement : null;
       var focusCardId = null;
       var focusSelector = null;
@@ -408,6 +424,33 @@
         })
         .join("");
 
+      if (savedSelections.size && typeof track.querySelectorAll === "function") {
+        var nextCards = track.querySelectorAll(".recently-viewed-card[data-id]");
+        for (var nIdx = 0; nIdx < nextCards.length; nIdx++) {
+          var nextCard = nextCards[nIdx];
+          var nextId = nextCard.getAttribute("data-id");
+          var wantedVal = nextId ? savedSelections.get(nextId) : null;
+          if (!wantedVal) continue;
+          var escapedVal = String(wantedVal).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+          var matchedRadio = nextCard.querySelector(
+            '.variant-pill-group input[type="radio"][value="' + escapedVal + '"]'
+          );
+          if (
+            matchedRadio &&
+            !matchedRadio.disabled &&
+            matchedRadio.getAttribute("aria-disabled") !== "true" &&
+            !matchedRadio.checked
+          ) {
+            matchedRadio.checked = true;
+            try {
+              matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
+            } catch {
+              /* ignore synthetic event errors in test stubs */
+            }
+          }
+        }
+      }
+
       if (focusCardId && typeof track.querySelector === "function") {
         var escapedCardId = focusCardId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
         var freshCard = track.querySelector(
@@ -422,9 +465,17 @@
               targetEl = null;
             }
           }
+          if (
+            targetEl &&
+            (targetEl.disabled ||
+              (typeof targetEl.getAttribute === "function" &&
+                targetEl.getAttribute("aria-disabled") === "true"))
+          ) {
+            targetEl = null;
+          }
           if (!targetEl) {
             targetEl = freshCard.querySelector(
-              ".yl-add-item, .yl-notify-toggle, .recently-viewed-btn, .recently-viewed-title a"
+              'input[type="radio"]:checked:not(:disabled), .yl-add-item, .yl-notify-toggle, .recently-viewed-btn, .recently-viewed-title a'
             );
           }
           if (targetEl && typeof targetEl.focus === "function") {

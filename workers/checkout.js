@@ -32,6 +32,7 @@
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
  *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
+ *   POST /api/orders/gift-card-update self-serve gift card recipient/schedule/message editor (routes/gift-card-deliveries.js)
  *   POST /api/orders/email-preferences self-serve email topic preferences (routes/orders.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
@@ -1683,9 +1684,12 @@ function formatGiftWrapLineName(label) {
 function resolveGiftWrap(catalog) {
   const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
   const gw = shop ? shop.giftWrap : undefined;
-  if (!gw || typeof gw !== "object" || gw.enabled !== true) return null;
+  if (!gw || typeof gw !== "object" || Array.isArray(gw) || gw.enabled !== true) return null;
+  if (typeof gw.price === "boolean" || (typeof gw.price === "object" && gw.price !== null)) {
+    return null;
+  }
   const dollars = Number(gw.price);
-  if (!Number.isFinite(dollars) || dollars <= 0) return null;
+  if (!Number.isFinite(dollars) || dollars < 0.01 || dollars > 100) return null;
   const priceCents = Math.round(dollars * 100);
   if (!(priceCents > 0)) return null;
   const label = String(gw.label || "").trim() || "Add gift wrapping";

@@ -20,6 +20,7 @@
 import { ClientError, cleanText, json, readJson, stripControlChars } from "./http.js";
 import { findOrderForEmailHash } from "../state/orders.js";
 import {
+  claimGiftCardDeliveryForSend,
   evaluateGiftCardDeliveryEligibility,
   evaluateGiftCardEditEligibility,
   findGiftCardDelivery,
@@ -33,9 +34,12 @@ import {
   MAX_GIFT_CARD_RESENDS,
   recordGiftCardDeliveryAttemptFailure,
   recordGiftCardResend,
+  releaseGiftCardDeliveryLease,
   serializeGiftCardDelivery,
   updateGiftCardDelivery
 } from "../state/gift-card-deliveries.js";
+import { giftCardLedger } from "../state/gift-card-ledger.js";
+import { suppressionReason } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { CANONICAL_ORDERS_EMAIL } from "./email-shell.js";
@@ -64,14 +68,14 @@ const BAD_SESSION_MESSAGE =
 /**
  * Builds the Resend idempotency key for an initial, scheduled, or edited-retry
  * gift card delivery. Unedited rows retain `gift-email-${sessionId}-${unitKey}`;
- * edited rows append `-v${updatedAt}` so Resend accepts the updated payload.
+ * edited rows append `-v${editVersion}` so failed retries of the same version
+ * still deduplicate while buyer edits mint a fresh Resend key.
  */
 export function giftCardDeliveryIdempotencyKey(row) {
   const base = `gift-email-${row.sessionId}-${row.unitKey}`;
-  const createdAt = Number(row.createdAt) || 0;
-  const updatedAt = Number(row.updatedAt) || 0;
-  if (updatedAt > 0 && createdAt > 0 && updatedAt > createdAt) {
-    return `${base}-v${updatedAt}`;
+  const editVersion = Number(row.editVersion != null ? row.editVersion : row.edit_version) || 0;
+  if (editVersion > 0) {
+    return `${base}-v${editVersion}`;
   }
   return base;
 }
@@ -107,6 +111,15 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
   let retried = 0;
 
   for (const row of due) {
+    const claim = await claimGiftCardDeliveryForSend(
+      env.STATE_DB,
+      row.sessionId,
+      row.unitKey,
+      now,
+      { expectedUpdatedAt: row.updatedAt }
+    );
+    if (!claim.claimed) continue;
+
     let deliveryOk = false;
     let errorDetail = "";
     try {
@@ -136,7 +149,7 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
 
     if (deliveryOk) {
       try {
-        await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now);
+        await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now, claim.leaseAt);
         await fulfillDigitalOrderIfAllGiftCardsSent(env.STATE_DB, row.sessionId, now);
       } catch (err) {
         console.error(
@@ -153,7 +166,8 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
           row.sessionId,
           row.unitKey,
           now,
-          MAX_DELIVERY_ATTEMPTS
+          MAX_DELIVERY_ATTEMPTS,
+          claim.leaseAt
         );
       } catch (err) {
         console.error(
@@ -329,6 +343,36 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
     execute: async ({ env: execEnv, origin: execOrigin, site, validated, prepared, now }) => {
       const { delivery, eligibilityContext } = prepared;
       const isEarlyOrRetrySend = delivery.status === "scheduled" || delivery.status === "failed";
+      let sendLeaseAt = null;
+      if (isEarlyOrRetrySend) {
+        const claim = await claimGiftCardDeliveryForSend(
+          execEnv.STATE_DB,
+          validated.sessionId,
+          validated.unitKey,
+          now,
+          { expectedUpdatedAt: delivery.updatedAt }
+        );
+        if (!claim.claimed) {
+          const current = await getSerializedGiftCardDelivery(
+            execEnv.STATE_DB,
+            validated.sessionId,
+            validated.unitKey,
+            eligibilityContext
+          );
+          return json(
+            {
+              error: "This gift card is already being delivered or was just updated.",
+              code: "status_changed",
+              delivery: current
+            },
+            409,
+            execOrigin,
+            execEnv
+          );
+        }
+        sendLeaseAt = claim.leaseAt;
+      }
+
       const automations =
         (site && site.automations && typeof site.automations === "object" && site.automations) ||
         {};
@@ -364,6 +408,14 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           idempotencyKey
         );
       } catch (err) {
+        if (sendLeaseAt) {
+          await releaseGiftCardDeliveryLease(
+            execEnv.STATE_DB,
+            validated.sessionId,
+            validated.unitKey,
+            sendLeaseAt
+          ).catch(() => {});
+        }
         console.error("gift-card-resend: send threw:", err && err.message);
         return json(
           { error: "We couldn't send the gift card right now. Please try again in a moment." },
@@ -373,6 +425,14 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         );
       }
       if (!sendRes || !sendRes.ok) {
+        if (sendLeaseAt) {
+          await releaseGiftCardDeliveryLease(
+            execEnv.STATE_DB,
+            validated.sessionId,
+            validated.unitKey,
+            sendLeaseAt
+          ).catch(() => {});
+        }
         console.error(
           `gift-card-resend: Resend refused (${sendRes ? sendRes.status : "unknown"}) for ${validated.sessionId}/${validated.unitKey}`
         );
@@ -390,7 +450,8 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           execEnv.STATE_DB,
           validated.sessionId,
           validated.unitKey,
-          now
+          now,
+          sendLeaseAt
         );
         await fulfillDigitalOrderIfAllGiftCardsSent(execEnv.STATE_DB, validated.sessionId, now);
         updated = await getSerializedGiftCardDelivery(
@@ -439,16 +500,28 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
 }
 
 function validateUpdatedRecipientEmail(raw) {
-  const clean = stripControlChars(raw).replace(/\s+/g, "");
-  if (!clean || clean.length > MAX_RECIPIENT_EMAIL_LEN || !RECIPIENT_EMAIL_RE.test(clean)) {
+  if (typeof raw !== "string") {
     throw new ClientError("Please enter a valid email address for your gift card recipient.", 400);
   }
-  return clean;
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.length > MAX_RECIPIENT_EMAIL_LEN ||
+    stripControlChars(trimmed) !== trimmed ||
+    /\s/.test(trimmed) ||
+    !RECIPIENT_EMAIL_RE.test(trimmed)
+  ) {
+    throw new ClientError("Please enter a valid email address for your gift card recipient.", 400);
+  }
+  return trimmed;
 }
 
 function validateUpdatedPersonalMessage(raw) {
   if (raw === undefined || raw === null) return "";
-  const clean = stripControlChars(String(raw).replace(/\r\n?/g, "\n")).trim();
+  if (typeof raw !== "string") {
+    throw new ClientError("Personal message must be text.", 400);
+  }
+  const clean = stripControlChars(raw.replace(/\r\n?/g, "\n")).trim();
   if (clean.length > MAX_PERSONAL_MESSAGE_LEN) {
     throw new ClientError(
       `Personal message must be ${MAX_PERSONAL_MESSAGE_LEN} characters or fewer.`,
@@ -499,8 +572,11 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
       let deliverAtMs = null;
       if (hasDeliverOn) {
         deliverOnProvided = true;
+        if (rawDeliverOn !== null && rawDeliverOn !== undefined && typeof rawDeliverOn !== "string") {
+          throw new ClientError("Please enter a valid send date (YYYY-MM-DD).", 400);
+        }
         const trimmedDate =
-          rawDeliverOn === null || rawDeliverOn === undefined ? "" : String(rawDeliverOn).trim();
+          rawDeliverOn === null || rawDeliverOn === undefined ? "" : rawDeliverOn.trim();
         if (trimmedDate) {
           const dateCheck = validateGiftCardDeliverOn(trimmedDate);
           if (!dateCheck || !dateCheck.valid) {
@@ -578,6 +654,13 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
           }
         };
       }
+      const suppressed = await suppressionReason(db, validated.recipientEmail);
+      if (suppressed === "bounce" || suppressed === "invalid") {
+        throw new ClientError(
+          "Emails to that recipient address have previously bounced. Please double-check the address or enter a different one.",
+          400
+        );
+      }
       return { delivery, eligibilityContext };
     },
     execute: async ({ env: execEnv, origin: execOrigin, order, validated, prepared, now }) => {
@@ -611,15 +694,24 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
           deliverAt: nextDeliverAt
         },
         now,
-        eligibilityContext
+        eligibilityContext,
+        { expectedUpdatedAt: delivery.updatedAt }
       );
 
       if (!updated) {
+        const [freshOrder, freshPendingCancel] = await Promise.all([
+          findOrderForEmailHash(execEnv.STATE_DB, validated.sessionId, order.emailHash),
+          hasPendingCancelRequest(execEnv.STATE_DB, validated.sessionId)
+        ]);
+        const freshContext = {
+          orderStatus: (freshOrder && freshOrder.status) || order.status,
+          hasPendingCancel: freshPendingCancel
+        };
         const current = await getSerializedGiftCardDelivery(
           execEnv.STATE_DB,
           validated.sessionId,
           validated.unitKey,
-          eligibilityContext
+          freshContext
         );
         return json(
           {
@@ -631,6 +723,28 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
           execOrigin,
           execEnv
         );
+      }
+
+      // Keep GiftCardLedger DO's recipient_email synchronized so future balance
+      // updates or refunds never email the live bearer code to the old address.
+      if (execEnv.GIFT_CARD_LEDGER && execEnv.STRIPE_WEBHOOK_SECRET) {
+        try {
+          const code = await deriveGiftCardCode(
+            validated.sessionId,
+            validated.unitKey,
+            execEnv.STRIPE_WEBHOOK_SECRET
+          );
+          await giftCardLedger(execEnv, code).updateRecipientEmail({
+            recipientEmail: validated.recipientEmail
+          });
+        } catch (err) {
+          if (!err || err.code !== "not_issued") {
+            console.error(
+              `gift-card-update: ledger recipient sync failed for ${validated.sessionId}/${validated.unitKey}:`,
+              err && err.message
+            );
+          }
+        }
       }
 
       return json(
