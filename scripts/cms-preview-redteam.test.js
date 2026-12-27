@@ -4318,6 +4318,368 @@ runTest(
   }
 );
 
+// --- SECTION 14: SITE SETTINGS STOREFRONT PREVIEW CARDS, SOCIAL LABELS & PARAGRAPH SPLITTING ---
+console.log("\n14. Site Settings Storefront Preview Cards, Social Labels & Paragraph Splitting:");
+
+runTest(
+  "ContentPreview renders loyalty rewards card with custom branding, earn rate, singular/plural, and inactive toggle",
+  () => {
+    const defaultVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            enableLoyaltyPoints: true,
+            loyaltyBadgeEmoji: "★",
+            loyaltyPointsName: "Alt-Points",
+            loyaltyPointsSingular: "Alt-Point",
+            loyaltyPointsPerDollar: 1
+          }
+        }
+      }
+    }).render();
+
+    const loyaltyCards = findNodesByClass(defaultVdom, "cms-storefront-card").filter(
+      (n) => n.props["data-preview-card"] === "loyalty"
+    );
+    assert.strictEqual(loyaltyCards.length, 1, "Should render loyalty preview card");
+    assert.strictEqual(loyaltyCards[0].props["data-card-active"], "true");
+    const defaultText = extractText(loyaltyCards[0]);
+    assert(defaultText.includes("★ Earn 24 Alt-Points"), "Default plural badge sample");
+    assert(
+      defaultText.includes("1 pt per $1 · Singular: ★ Earn 1 Alt-Point"),
+      "Default rate & singular"
+    );
+    assert(defaultText.includes("Active"), "Active status label");
+
+    // Custom branding & earn rate
+    const customVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            enableLoyaltyPoints: true,
+            loyaltyBadgeEmoji: "✨",
+            loyaltyPointsName: "Porch Points",
+            loyaltyPointsSingular: "Porch Point",
+            loyaltyPointsPerDollar: 1.5
+          }
+        }
+      }
+    }).render();
+    const customCard = findNodesByClass(customVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "loyalty"
+    );
+    const customText = extractText(customCard);
+    assert(
+      customText.includes("✨ Earn 36 Porch Points"),
+      "Custom rate 1.5 * $24 = 36 Porch Points"
+    );
+    assert(
+      customText.includes("1.5 pts per $1 · Singular: ✨ Earn 1 Porch Point"),
+      "Custom plural pts and singular label"
+    );
+
+    // Disabled state marks card inactive
+    const disabledVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            enableLoyaltyPoints: false,
+            loyaltyBadgeEmoji: "✨",
+            loyaltyPointsName: "Porch Points",
+            loyaltyPointsSingular: "Porch Point",
+            loyaltyPointsPerDollar: 2
+          }
+        }
+      }
+    }).render();
+    const disabledCard = findNodesByClass(disabledVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "loyalty"
+    );
+    assert.strictEqual(disabledCard.props["data-card-active"], "false");
+    assert(disabledCard.props.className.includes("is-inactive"), "Disabled card has is-inactive");
+    assert(extractText(disabledCard).includes("Inactive"), "Disabled card shows Inactive");
+
+    // Adversarial invalid/non-numeric inputs safely fall back without throwing
+    const badVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            loyaltyBadgeEmoji: "   ",
+            loyaltyPointsName: { bad: true },
+            loyaltyPointsSingular: null,
+            loyaltyPointsPerDollar: -999
+          }
+        }
+      }
+    }).render();
+    const badCard = findNodesByClass(badVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "loyalty"
+    );
+    const badText = extractText(badCard);
+    assert(badText.includes("★ Earn 24 Alt-Points"), "Adversarial loyalty inputs fall back safely");
+    assert(badText.includes("1 pt per $1 · Singular: ★ Earn 1 Alt-Point"));
+  }
+);
+
+runTest(
+  "ContentPreview renders shipping cutoff card in Eastern Time with fallback and countdown toggle",
+  () => {
+    const cases = [
+      { dispatch: { cutoffHour: 14, cutoffMinute: 0 }, expected: "2 PM ET" },
+      { dispatch: { cutoffHour: 16, cutoffMinute: 30 }, expected: "4:30 PM ET" },
+      { dispatch: { cutoffHour: 0, cutoffMinute: 5 }, expected: "12:05 AM ET" },
+      { dispatch: { cutoffHour: 12, cutoffMinute: 0 }, expected: "12 PM ET" },
+      { dispatch: { cutoffHour: "", cutoffMinute: "" }, expected: "2 PM ET" },
+      { dispatch: { cutoffHour: -3, cutoffMinute: 99 }, expected: "2 PM ET" },
+      { dispatch: { cutoffHour: 24, cutoffMinute: "abc" }, expected: "2 PM ET" },
+      { dispatch: { cutoffHour: NaN, cutoffMinute: Infinity }, expected: "2 PM ET" },
+      { dispatch: null, expected: "2 PM ET" }
+    ];
+
+    cases.forEach(({ dispatch, expected }) => {
+      const vdom = new ContentPreview({
+        entry: { data: { site: { dispatch, enableDispatchCountdown: false } } }
+      }).render();
+      const card = findNodesByClass(vdom, "cms-storefront-card").find(
+        (n) => n.props["data-preview-card"] === "dispatch"
+      );
+      assert(card, "Dispatch card must render");
+      const text = extractText(card);
+      assert(
+        text.includes(`Order by ${expected} to ship today`),
+        `Expected '${expected}' for ${JSON.stringify(dispatch)}, got: ${text}`
+      );
+      assert.strictEqual(card.props["data-card-active"], "false");
+      assert(text.includes("Countdown paused"));
+    });
+
+    const activeVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: { enableDispatchCountdown: true, dispatch: { cutoffHour: 15, cutoffMinute: 15 } }
+        }
+      }
+    }).render();
+    const activeCard = findNodesByClass(activeVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "dispatch"
+    );
+    assert.strictEqual(activeCard.props["data-card-active"], "true");
+    assert(!activeCard.props.className.includes("is-inactive"));
+    assert(extractText(activeCard).includes("Order by 3:15 PM ET to ship today"));
+    assert(extractText(activeCard).includes("Countdown live"));
+  }
+);
+
+runTest(
+  "ContentPreview renders inert cart promo prompt with trimming, fallback, and paused state",
+  () => {
+    const customVdom = new ContentPreview({
+      entry: { data: { site: { enablePromoCodes: true, promoCodePrompt: "  Have a code?  " } } }
+    }).render();
+    const customCard = findNodesByClass(customVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "promo"
+    );
+    assert.strictEqual(customCard.props["data-card-active"], "true");
+    assert(extractText(customCard).includes("Have a code?"));
+    assert(extractText(customCard).includes("Active in cart"));
+    assert.strictEqual(findNodesByType(customCard, "form").length, 0, "Promo preview has no form");
+    assert.strictEqual(findNodesByType(customCard, "a").length, 0, "Promo preview has no links");
+
+    const fallbackVdom = new ContentPreview({
+      entry: { data: { site: { enablePromoCodes: false, promoCodePrompt: "   " } } }
+    }).render();
+    const fallbackCard = findNodesByClass(fallbackVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "promo"
+    );
+    assert.strictEqual(fallbackCard.props["data-card-active"], "false");
+    assert(fallbackCard.props.className.includes("is-inactive"));
+    assert(extractText(fallbackCard).includes("Add promo code"), "Blank prompt defaults cleanly");
+    assert(extractText(fallbackCard).includes("Paused"));
+  }
+);
+
+runTest(
+  "ContentPreview renders post-purchase email delays with clamping, category defaults, and active/paused states",
+  () => {
+    // Default/active state with blank replenishment -> category defaults
+    const blankRepVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            enableUsageGuideEmails: true,
+            usageGuideDelayDays: 4,
+            enableReplenishmentEmails: true,
+            replenishmentDelayDays: ""
+          }
+        }
+      }
+    }).render();
+    const emailCard = findNodesByClass(blankRepVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "emails"
+    );
+    const blankText = extractText(emailCard);
+    assert(blankText.includes("Usage Guide — 4 days after shipping"));
+    assert(
+      blankText.includes(
+        "Restock Reminder — Category defaults (30d soaks · 40d salves · 45d body & ritual)"
+      ),
+      "Blank replenishmentDelayDays shows category defaults"
+    );
+
+    // Clamping boundaries + singular day + paused switches
+    const clampedVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            enableUsageGuideEmails: false,
+            usageGuideDelayDays: 999,
+            enableReplenishmentEmails: false,
+            replenishmentDelayDays: 2
+          }
+        }
+      }
+    }).render();
+    const clampedCard = findNodesByClass(clampedVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "emails"
+    );
+    const clampedText = extractText(clampedCard);
+    assert(
+      clampedText.includes("Usage Guide — 60 days after shipping"),
+      "Usage guide clamped at 60"
+    );
+    assert(
+      clampedText.includes("Restock Reminder — 7 days after shipping"),
+      "Restock clamped at min 7"
+    );
+    const rows = findNodesByClass(clampedCard, "cms-email-row");
+    assert.strictEqual(rows.length, 2);
+    assert.strictEqual(rows[0].props["data-email-active"], "false");
+    assert.strictEqual(rows[1].props["data-email-active"], "false");
+
+    // Upper clamp (180), 0-day usage guide, negative/NaN fallbacks
+    const edgeVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            usageGuideDelayDays: 0,
+            replenishmentDelayDays: 500
+          }
+        }
+      }
+    }).render();
+    const edgeCard = findNodesByClass(edgeVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "emails"
+    );
+    const edgeText = extractText(edgeCard);
+    assert(
+      edgeText.includes("Usage Guide — 0 days after shipping"),
+      "0 days is valid for usage guide"
+    );
+    assert(
+      edgeText.includes("Restock Reminder — 180 days after shipping"),
+      "Restock clamped at max 180"
+    );
+
+    const invalidVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            usageGuideDelayDays: -5,
+            replenishmentDelayDays: -10
+          }
+        }
+      }
+    }).render();
+    const invalidCard = findNodesByClass(invalidVdom, "cms-storefront-card").find(
+      (n) => n.props["data-preview-card"] === "emails"
+    );
+    const invalidText = extractText(invalidCard);
+    assert(
+      invalidText.includes("Usage Guide — 4 days after shipping"),
+      "Negative usage guide falls back to 4"
+    );
+    assert(
+      invalidText.includes("Category defaults"),
+      "Negative replenishment falls back to category defaults"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview maps site.social keys to formatted platform labels with prototype-safe fallback",
+  () => {
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            social: {
+              instagram: "https://instagram.com/yall",
+              tiktok: "https://tiktok.com/@yall",
+              facebook: "https://facebook.com/yall",
+              etsy: "https://etsy.com/shop/yall",
+              pinterest: "https://pinterest.com/yall",
+              youtube: "https://youtube.com/@yall",
+              bluesky: "https://bsky.app/profile/yall",
+              toString: "https://example.com/safe"
+            }
+          }
+        }
+      }
+    }).render();
+
+    const socialNode = findNodesByClass(vdom, "cms-muted-note").find(
+      (n) => n.props && n.props["data-social-profiles"] === "true"
+    );
+    assert(socialNode, "Social profiles line must render");
+    const text = extractText(socialNode);
+    assert.strictEqual(
+      text,
+      "Social profiles: Instagram, TikTok, Facebook, Etsy shop, Pinterest, YouTube, bluesky, toString"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview splits blank-line-separated home.story.body and about.bio into multiple <p> elements",
+  () => {
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          home: {
+            story: {
+              title: "Small Batch, Big Feels",
+              body: "First story paragraph.\n\nSecond story paragraph.\r\n\r\n   \nThird story paragraph."
+            }
+          },
+          about: {
+            bioHeading: "Meet Savanna",
+            bio: "First bio paragraph.\n\nSecond bio paragraph."
+          }
+        }
+      }
+    }).render();
+
+    const storyCopyWrap = findNodesByClass(vdom, "cms-copy-paragraphs").find(
+      (n) => n.props["data-copy-field"] === "home.story.body"
+    );
+    assert(storyCopyWrap, "home.story.body paragraph wrapper must render");
+    const storyParas = findNodesByType(storyCopyWrap, "p");
+    assert.strictEqual(storyParas.length, 3, "home.story.body splits into 3 <p> elements");
+    assert.strictEqual(extractText(storyParas[0]), "First story paragraph.");
+    assert.strictEqual(extractText(storyParas[1]), "Second story paragraph.");
+    assert.strictEqual(extractText(storyParas[2]), "Third story paragraph.");
+
+    const bioCopyWrap = findNodesByClass(vdom, "cms-copy-paragraphs").find(
+      (n) => n.props["data-copy-field"] === "about.bio"
+    );
+    assert(bioCopyWrap, "about.bio paragraph wrapper must render");
+    const bioParas = findNodesByType(bioCopyWrap, "p");
+    assert.strictEqual(bioParas.length, 2, "about.bio splits into 2 <p> elements");
+    assert.strictEqual(extractText(bioParas[0]), "First bio paragraph.");
+    assert.strictEqual(extractText(bioParas[1]), "Second bio paragraph.");
+  }
+);
+
 console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
 
 if (failed > 0) {

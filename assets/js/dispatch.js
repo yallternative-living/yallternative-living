@@ -107,20 +107,26 @@
 
   /* The same-day cutoff is editable in /admin (content.json site.dispatch:
      cutoffHour / cutoffMinute, Eastern). 2:00 PM when unset or nonsense. */
-  function dispatchCutoff() {
-    var d =
+  function dispatchCutoff(d) {
+    d =
+      d ||
       (
         root.YL_CONTENT ||
         (typeof globalThis !== "undefined" &&
           (globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT))
-      )?.site?.dispatch || {};
-    var h = Number(d.cutoffHour);
-    var m = Number(d.cutoffMinute);
-    if (!isFinite(h) || h < 0 || h > 23) h = 14;
-    if (!isFinite(m) || m < 0 || m > 59) m = 0;
-    var hh = h % 12 || 12;
-    var label = hh + (m ? ":" + pad(m) : "") + " " + (h >= 12 ? "PM" : "AM") + " ET";
-    return { hour: h, minute: m, label: label };
+      )?.site?.dispatch ||
+      {};
+    var p = (v, max, fb) =>
+      v === "" || v == null || typeof v === "boolean" || !isFinite((v = +v)) || v < 0 || v > max
+        ? fb
+        : Math.floor(v);
+    var h = p(d.cutoffHour, 23, 14),
+      m = p(d.cutoffMinute, 59, 0);
+    return {
+      hour: h,
+      minute: m,
+      label: (h % 12 || 12) + (m ? ":" + pad(m) : "") + (h < 12 ? " AM" : " PM") + " ET"
+    };
   }
 
   function calculateDispatchStatus(now) {
@@ -220,11 +226,12 @@
 
   root.YL_DISPATCH = {
     status: calculateDispatchStatus,
-    getPostalHolidays: getPostalHolidays,
+    cutoff: dispatchCutoff,
+    getPostalHolidays,
     isBusinessDay: isDispatchBusinessDay,
-    giftDeliverBounds: giftDeliverBounds,
-    giftDeliverError: giftDeliverError,
-    giftDeliverHtml: giftDeliverHtml
+    giftDeliverBounds,
+    giftDeliverError,
+    giftDeliverHtml
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.YL_DISPATCH;
 })(typeof window !== "undefined" ? window : this);
