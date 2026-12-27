@@ -2036,17 +2036,18 @@
 
     var table = document.createElement("table");
     table.className = "inventory-table";
+    table.setAttribute("role", "table");
     table.innerHTML =
       "<caption>Live inventory stock counts</caption>" +
-      "<thead><tr>" +
-      '<th scope="col">Product</th>' +
-      '<th scope="col">On Hand</th>' +
-      '<th scope="col">Reserved</th>' +
-      '<th scope="col">Available</th>' +
-      '<th scope="col">Waitlist</th>' +
-      '<th scope="col">Updated</th>' +
+      '<thead role="rowgroup"><tr role="row">' +
+      '<th scope="col" role="columnheader">Product</th>' +
+      '<th scope="col" role="columnheader">On Hand</th>' +
+      '<th scope="col" role="columnheader">Reserved</th>' +
+      '<th scope="col" role="columnheader">Available</th>' +
+      '<th scope="col" role="columnheader">Waitlist</th>' +
+      '<th scope="col" role="columnheader">Updated</th>' +
       "</tr></thead>" +
-      "<tbody></tbody>";
+      '<tbody role="rowgroup"></tbody>';
 
     var tbody = table.querySelector("tbody");
 
@@ -2070,11 +2071,12 @@
 
       var tr = document.createElement("tr");
       tr.className = "inventory-row";
+      tr.setAttribute("role", "row");
       tr.setAttribute("data-search", name + " " + productId);
       tr.setAttribute("data-available", String(available));
       tr.setAttribute("data-waitlist", String(restockWaiting));
       tr.innerHTML =
-        '<th scope="row" class="inventory-cell inventory-cell--product">' +
+        '<th scope="row" role="rowheader" class="inventory-cell inventory-cell--product">' +
         '<span class="inventory-product-name">' +
         escapeHtml(name) +
         "</span>" +
@@ -2082,7 +2084,7 @@
         escapeHtml(productId) +
         "</span>" +
         "</th>" +
-        '<td class="inventory-cell inventory-cell--onhand" data-label="On Hand">' +
+        '<td role="cell" class="inventory-cell inventory-cell--onhand" data-label="On Hand">' +
         '<form class="inventory-edit-form" novalidate>' +
         '<input type="number" name="onHand" class="inventory-input" min="0" max="10000" step="1" inputmode="numeric" value="' +
         escapeHtml(String(onHand)) +
@@ -2103,22 +2105,22 @@
         escapeHtml(feedbackId) +
         '" class="inventory-row-feedback" role="status" aria-live="polite" hidden></span>' +
         "</td>" +
-        '<td class="inventory-cell inventory-cell--reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
+        '<td role="cell" class="inventory-cell inventory-cell--reserved" data-label="Reserved"><span class="inventory-count inventory-count--reserved">' +
         escapeHtml(String(reserved)) +
         "</span></td>" +
-        '<td class="inventory-cell inventory-cell--available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
+        '<td role="cell" class="inventory-cell inventory-cell--available" data-label="Available"><span class="inventory-count inventory-available-badge ' +
         inventoryBadgeClass(available) +
         '">' +
         escapeHtml(formatInventoryAvailableBadge(available)) +
         "</span></td>" +
-        '<td class="inventory-cell inventory-cell--waitlist" data-label="Waitlist">' +
+        '<td role="cell" class="inventory-cell inventory-cell--waitlist" data-label="Waitlist">' +
         (restockWaiting > 0
           ? '<span class="inventory-waitlist-badge">' +
             escapeHtml(String(restockWaiting)) +
             " waiting</span>"
           : '<span class="inventory-waitlist-none">—</span>') +
         "</td>" +
-        '<td class="inventory-cell inventory-cell--updated inventory-updated" data-label="Updated">' +
+        '<td role="cell" class="inventory-cell inventory-cell--updated inventory-updated" data-label="Updated">' +
         escapeHtml(updated) +
         "</td>";
 

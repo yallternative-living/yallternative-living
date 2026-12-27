@@ -1181,7 +1181,15 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           if (sel === ".empty-state") {
             return node.className.split(/\s+/).includes("empty-state");
           }
+          if (sel === "table") return node.tagName === "TABLE";
           if (sel === "caption") return node.tagName === "CAPTION";
+          if (sel === "thead") return node.tagName === "THEAD";
+          if (sel === "thead tr") {
+            return node.tagName === "TR" && node.parentNode && node.parentNode.tagName === "THEAD";
+          }
+          if (sel === "tbody tr") {
+            return node.tagName === "TR" && node.parentNode && node.parentNode.tagName === "TBODY";
+          }
           if (sel === "thead th") {
             return (
               node.tagName === "TH" &&
@@ -2100,8 +2108,36 @@ async function runSessionRecoveryTests() {
       h.tabInventory.click();
       await flushMicrotasks();
 
+      const table = h.els.app.querySelector("table");
+      assert(Boolean(table), "inventory table renders a <table>");
+      eq(
+        table && table.getAttribute("role"),
+        "table",
+        'inventory <table> carries explicit role="table" to preserve semantics on mobile'
+      );
+
       const caption = h.els.app.querySelector("caption");
       assert(Boolean(caption && caption.textContent.trim()), "inventory table renders a <caption>");
+
+      const thead = h.els.app.querySelector("thead");
+      const tbody = h.els.app.querySelector("tbody");
+      eq(
+        thead && thead.getAttribute("role"),
+        "rowgroup",
+        'inventory <thead> carries explicit role="rowgroup"'
+      );
+      eq(
+        tbody && tbody.getAttribute("role"),
+        "rowgroup",
+        'inventory <tbody> carries explicit role="rowgroup"'
+      );
+
+      const headerRow = h.els.app.querySelector("thead tr");
+      eq(
+        headerRow && headerRow.getAttribute("role"),
+        "row",
+        'inventory <thead> <tr> carries explicit role="row"'
+      );
 
       const colHeaders = h.els.app.querySelectorAll("thead th");
       eq(colHeaders.length, 6, "inventory table renders 6 column headers");
@@ -2109,12 +2145,27 @@ async function runSessionRecoveryTests() {
         colHeaders.every((th) => th.getAttribute("scope") === "col"),
         'all inventory table <thead> <th> cells carry scope="col"'
       );
+      assert(
+        colHeaders.every((th) => th.getAttribute("role") === "columnheader"),
+        'all inventory table <thead> <th> cells carry explicit role="columnheader"'
+      );
+
+      const bodyRows = h.els.app.querySelectorAll("tbody tr");
+      eq(bodyRows.length, 2, "inventory table renders 2 body rows");
+      assert(
+        bodyRows.every((tr) => tr.getAttribute("role") === "row"),
+        'all inventory table <tbody> <tr> rows carry explicit role="row"'
+      );
 
       const rowHeaders = h.els.app.querySelectorAll("tbody th");
       eq(rowHeaders.length, 2, "inventory table renders <th scope=row> for each product row");
       assert(
         rowHeaders.every((th) => th.getAttribute("scope") === "row"),
         'all inventory product cells carry scope="row"'
+      );
+      assert(
+        rowHeaders.every((th) => th.getAttribute("role") === "rowheader"),
+        'all inventory product cells carry explicit role="rowheader"'
       );
 
       const firstRow = h.els.app.querySelector(".inventory-row");
@@ -2186,8 +2237,13 @@ async function runSessionRecoveryTests() {
         "updated .inventory-available-badge includes In stock text label"
       );
 
-      // Mobile card labels on inventory cells
+      // Mobile card labels and explicit cell roles on inventory cells
       const labeledCells = h.els.app.querySelectorAll("tbody td");
+      eq(labeledCells.length, 10, "inventory table renders 5 data cells per product row");
+      assert(
+        labeledCells.every((td) => td.getAttribute("role") === "cell"),
+        'all inventory table <tbody> <td> cells carry explicit role="cell"'
+      );
       assert(
         labeledCells.length >= 5 &&
           labeledCells.some((td) => td.getAttribute("data-label") === "On Hand") &&
@@ -2256,6 +2312,11 @@ async function runSessionRecoveryTests() {
         landscapeCss.includes(".fulfillment-workspace__body") &&
         landscapeCss.includes("overflow-y: visible"),
       "admin/admin.css compacts the header and scrolls panel chrome on short viewports (max-height: 500px)"
+    );
+    assert(
+      mobileCss.includes("content: attr(data-label);") &&
+        mobileCss.includes('content: attr(data-label) / ""'),
+      'admin/admin.css includes CSS Content Level 3 empty alt text (content: attr(data-label) / "") after fallback on mobile inventory cell labels'
     );
 
     // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class

@@ -2207,6 +2207,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .fulfillment-workspace .inventory-table tbody td.inventory-cell::before {
     content: attr(data-label);
+    content: attr(data-label) / "";
     display: block;
     font-size: 11px;
     font-weight: 700;
