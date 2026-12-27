@@ -3296,9 +3296,8 @@ section {
 
   &.is-optional {
     background: transparent;
-    border: 1px dashed var(--hide);
+    border: 1px dashed color-mix(in srgb, var(--hide) 70%, transparent);
     color: var(--paper-dim);
-    opacity: 0.8;
   }
 
   & picture img {
