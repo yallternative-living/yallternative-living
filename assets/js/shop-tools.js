@@ -7,16 +7,28 @@
     byId = (id) => document.getElementById(id),
     qs = (el, sel) => el.querySelector(sel),
     qsa = (el, sel) => el.querySelectorAll(sel),
-    isOff = (p) => !!(p?.comingSoon || p?.stock === 0),
+    isOff = (p) =>
+      !!(
+        p?.comingSoon ||
+        p?.inStock === false ||
+        p?.stock === 0 ||
+        (isArr(p?.variants?.options) &&
+          p.variants.options.length > 0 &&
+          !p.variants.options.some((o) => o && !o.soldOut && o.stock !== 0))
+      ),
     prodImg = (p, i = p?.images?.[0]) =>
       p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
     discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
     CHECK_SVG =
-      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    getQH = () =>
+      root.YL_QUIZ_HELPERS || (typeof require === "function" ? require("./quiz-helpers.js") : {});
 
   var optionDelta = (p, label) => {
     var opts = label && p?.variants?.options;
-    var opt = isArr(opts) ? opts.find((o) => o && !o.soldOut && o.label === label) : null;
+    var opt = isArr(opts)
+      ? opts.find((o) => o && !o.soldOut && o.stock !== 0 && o.label === label)
+      : null;
     return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
   };
 
@@ -559,12 +571,35 @@
      * @return {Array<{item: Object, score: number, fitsPurpose: number,
      *     available: number}>}
      */
-    var rankQuizItems = (questions, answers, items) => {
-      var chosen = questions.map((q, i) => {
+    var rankQuizItems = (questions, answers, items, excludedAllergens) => {
+      var excl = isArr(excludedAllergens) ? excludedAllergens.filter((k) => k && k !== "none") : [];
+      var pMap = null;
+      if (excl.length) {
+        pMap = new Map();
+        items.forEach((it) => {
+          if (it && !it.isBundle) pMap.set(it.id, it);
+        });
+      }
+      var hasExcl = (arr) => isArr(arr) && excl.some((k) => arr.includes(k));
+      var itemSafe = (item) => {
+        if (!excl.length) return true;
+        if (item.isBundle) {
+          if (!isArr(item.productIds) || !item.productIds.length) return false;
+          return item.productIds.every((id) => {
+            var m = pMap.get(id);
+            return Boolean(m) && !hasExcl(m.allergens);
+          });
+        }
+        return !hasExcl(item.allergens);
+      };
+      var chosen = [];
+      questions.forEach((q, i) => {
+        if (!q || q.type === "multi") return;
         var v = answers?.[i] ?? q.options?.[0]?.value ?? null;
-        return q.options?.find((o) => o.value === v) || null;
+        chosen.push(q.options?.find((o) => o.value === v) || null);
       });
       return items
+        .filter(itemSafe)
         .map((item) => {
           var score = 0,
             fitsPurpose = 0;
@@ -649,70 +684,90 @@
       var quizCfg = window.YL_CONTENT?.quiz,
         quizQuestions = quizCfg?.questions || quizCfg?.steps;
 
-      /* A recommendation that is only sold as a size/scent/blend must carry a
-         variant or the Worker refuses the whole checkout (verify-B C-1): give
-         the add button the product's first available option, the same default
-         its own page pre-selects, in the attribute shape cart.js reads. */
-      /* True when a single product has more than one option still on sale:
-         the shopper has to choose, and does so on the result itself (see
-         quizVariantPickerHTML). */
       var quizNeedsChoice = (p) =>
         !p?.isBundle &&
         isArr(p?.variants?.options) &&
-        p.variants.options.filter((o) => o && !o.soldOut).length > 1;
+        p.variants.options.filter((o) => o && !o.soldOut && o.stock !== 0).length > 1;
 
       var quizVariantAttrs = variantAttrs || (() => "");
 
-      /* One radio-group name per question, in screen order: screen N holds
-         question N. With no questions in the CMS the three shipped names stand
-         in, the same fallback the scorer below has. */
       var quizGroupNames =
         isArr(quizQuestions) && quizQuestions.length
           ? quizQuestions.map(quizParamName)
           : ["quiz-vibe", "quiz-need", "quiz-intent"];
 
-      var quizStepEls = () => {
-        return [...qsa(quizSection, ".quiz-step")];
+      var quizStepEls = () => [...qsa(quizSection, ".quiz-step")];
+
+      var isMultiStep = (idx, el) =>
+        !!(
+          (el || quizStepEls()[idx])?.dataset?.stepType === "multi" ||
+          quizQuestions?.[idx]?.type === "multi"
+        );
+
+      var isOptionalStep = (idx, el) =>
+        !!(
+          (el || quizStepEls()[idx])?.dataset?.optional === "true" ||
+          quizQuestions?.[idx]?.optional ||
+          isMultiStep(idx, el)
+        );
+
+      var allergenStepIdx = () => {
+        var steps = quizStepEls();
+        for (var i = 0; i < Math.max(steps.length, quizGroupNames.length); i++) {
+          if (isMultiStep(i, steps[i])) return i;
+        }
+        return -1;
       };
 
-      /* The answer given to question `idx`, or null. No answer ships checked,
-         so null really does mean "not answered yet". */
       var quizAnswer = (idx) => {
         var name = quizGroupNames[idx];
         if (!name) return null;
+        if (isMultiStep(idx)) {
+          return [...qsa(quizSection, 'input[name="' + cssAttrEsc(name) + '"]:checked')]
+            .map((c) => c.value)
+            .filter((v) => v && v !== "none");
+        }
         var checked = qs(quizSection, 'input[name="' + cssAttrEsc(name) + '"]:checked');
         return checked ? checked.value : null;
       };
 
-      /* Next / Find My Match appear once their question has an answer: they are
-         the keyboard path, and the way forward for someone who came Back. Reset
-         appears once there is an answer to throw away, and steps aside on the
-         result, where "Take Quiz Again" is the same button. */
+      var quizExcludedAllergens = () => {
+        var idx = allergenStepIdx();
+        return idx === -1 ? [] : quizAnswer(idx);
+      };
+
+      var allergenLabels = (keys) => {
+        var idx = allergenStepIdx();
+        var opts = (idx !== -1 && quizQuestions?.[idx]?.options) || [];
+        return keys.map((k) => opts.find((o) => o.value === k)?.label || k);
+      };
+
+      var qh = getQH();
+      var encodeQuizParam = () => {
+        var singleVals = [];
+        for (var i = 0; i < quizGroupNames.length; i++) {
+          if (isMultiStep(i)) continue;
+          var a = quizAnswer(i);
+          if (a === null) return null;
+          singleVals.push(a);
+        }
+        return qh.encodeQuizState?.(singleVals, quizExcludedAllergens()) || null;
+      };
+
       var syncQuizControls = () => {
         var anyAnswer = false;
         quizStepEls().forEach((stepEl, idx) => {
-          var answered = quizAnswer(idx) !== null;
-          if (answered) anyAnswer = true;
+          var multi = isMultiStep(idx, stepEl);
+          var ans = quizAnswer(idx);
+          var hasChecked = multi ? qsa(stepEl, "input:checked").length > 0 : ans !== null;
+          if (hasChecked) anyAnswer = true;
           var forward = qs(stepEl, ".quiz-forward");
-          if (forward) forward.hidden = !answered;
+          if (forward) forward.hidden = !isOptionalStep(idx, stepEl) && ans === null;
         });
         if (resetBtn) resetBtn.hidden = !anyAnswer || results?.style.display === "block";
       };
 
-      /* Shows one question and moves focus to its heading, which is what tells
-         a screen reader "Step 2 of 3: ..." (the options below are a radiogroup
-         named by that same heading). */
-      /* A tap on an answer moves the quiz on 220ms later, and the next screen
-         arrives under the same finger: a double tap answered a question the
-         shopper had never seen, and on the last question it landed on the
-         result's "24 oz · $18" size and chose it for them. For a moment after
-         a screen changes, pointer taps on an answer or on the result do
-         nothing. Back, Next, Reset and Close are never held back, and neither
-         is the keyboard (detail 0). */
       var quizScreenShownAt = 0;
-      /* Capture phase: stops the tap before the size pill is checked and
-         before the cart's own document listener sees an Add to Cart. */
-
       quizSection.addEventListener(
         "click",
         (e) => {
@@ -741,28 +796,34 @@
       var showQuizStep = (stepEl) => {
         if (!stepEl) return;
         quizScreenShownAt = Date.now();
+        if (results) results.style.display = "none";
         quizStepEls().forEach((el) => {
           el.style.display = el === stepEl ? "block" : "none";
         });
-        focusEl(qs(stepEl, "h3, legend, input[type='radio']"));
+        focusEl(qs(stepEl, "h3, legend, input[type='radio'], input[type='checkbox']"));
         syncQuizControls();
       };
 
-      /* On from an answered question: the next one, or the result after the
-         last. Does nothing for a question with no answer. */
       var advanceQuizFrom = (stepEl) => {
         var steps = quizStepEls();
         var idx = steps.indexOf(stepEl);
-        if (idx === -1 || quizAnswer(idx) === null) return;
+        if (idx === -1) return;
+        if (!isOptionalStep(idx, stepEl) && quizAnswer(idx) === null) return;
         if (idx >= steps.length - 1) showQuizResults();
         else showQuizStep(steps[idx + 1]);
       };
 
+      var activeRoutineUpdater = null;
+
       var resetQuiz = () => {
         clearTimeout(quizAdvanceTimer);
-        qsa(quizSection, ".quiz-step input[type='radio']").forEach((r) => {
-          r.checked = false;
+        qsa(
+          quizSection,
+          ".quiz-step input[type='radio'], .quiz-step input[type='checkbox']"
+        ).forEach((inp) => {
+          inp.checked = false;
         });
+        qh.syncQuizUrl?.(null);
         if (results) {
           results.style.display = "none";
           results.innerHTML = "";
@@ -829,18 +890,12 @@
             if (pointsEl) pointsEl.textContent = String(calcPts(price, 1, getLoyaltyConfig()));
             if (hint) hint.textContent = "";
             if (group) group.classList.remove("is-missing");
+            if (activeRoutineUpdater) activeRoutineUpdater();
           });
         }
       };
       wireQuizBody();
 
-      /* Tap an answer to move on. Only a real tap or mouse click does it
-         (`detail` counts the presses, so it is 1 or more): the arrow keys and
-         Space also fire `click` on a radio, as does the click a <label> passes
-         on to its input, all with detail 0. Those choose an answer; moving
-         through the options with the arrow keys must not throw a keyboard user
-         onto the next question. The short wait lets the chosen card show its
-         selected state before the screen changes. */
       var QUIZ_ADVANCE_MS = 220;
       var quizAdvanceTimer = null;
       quizSection.addEventListener("click", (e) => {
@@ -848,17 +903,31 @@
         var card = e.target.closest(".quiz-option-card");
         if (!card) return;
         var stepEl = card.closest(".quiz-step");
+        if (!stepEl || stepEl.dataset.stepType === "multi") return;
         clearTimeout(quizAdvanceTimer);
         quizAdvanceTimer = setTimeout(() => {
           advanceQuizFrom(stepEl);
         }, QUIZ_ADVANCE_MS);
       });
 
-      /* Keyboard: arrows and Space choose (native radio behaviour) and reveal
-         the Next button; Enter on an option chooses it and moves on. */
       quizSection.addEventListener("change", (e) => {
-        if (e.target?.matches?.(".quiz-option-radio")) syncQuizControls();
+        var t = e.target;
+        if (t?.matches?.(".quiz-option-checkbox")) {
+          var stepEl = t.closest(".quiz-step");
+          if (t.checked && stepEl) {
+            var isExcl = t.dataset.exclusive === "true" || t.value === "none";
+            qsa(stepEl, ".quiz-option-checkbox").forEach((cb) => {
+              if (cb === t) return;
+              var cbExcl = cb.dataset.exclusive === "true" || cb.value === "none";
+              if (isExcl || cbExcl) cb.checked = false;
+            });
+          }
+          syncQuizControls();
+        } else if (t?.matches?.(".quiz-option-radio")) {
+          syncQuizControls();
+        }
       });
+
       quizSection.addEventListener("keydown", (e) => {
         var radio =
           e.key === "Enter" && e.target?.matches?.(".quiz-option-radio") ? e.target : null;
@@ -873,8 +942,10 @@
       quizSection.addEventListener("click", (e) => {
         var nextBtn = e.target.closest(".quiz-next-step");
         if (nextBtn) {
-          var fromIdx = quizStepEls().indexOf(nextBtn.closest(".quiz-step"));
-          if (fromIdx !== -1 && quizAnswer(fromIdx) === null) return;
+          var fromStep = nextBtn.closest(".quiz-step");
+          var fromIdx = quizStepEls().indexOf(fromStep);
+          if (fromIdx !== -1 && !isOptionalStep(fromIdx, fromStep) && quizAnswer(fromIdx) === null)
+            return;
           return showQuizStep(byId("quiz-step-" + nextBtn.getAttribute("data-next")));
         }
         var prevBtn = e.target.closest(".quiz-prev-step");
@@ -882,63 +953,13 @@
         else if (e.target.closest("#quiz-submit-btn")) showQuizResults();
       });
 
-      /* The inline size / scent / blend picker of a result that has a choice to
-         make: the product page's own radio pills, so it looks and behaves like
-         the one the shopper will meet there. Sold-out options are shown and
-         disabled, and NOTHING is pre-picked -- a size nobody chose used to go
-         into the cart as the first one in the list (2026-12 audit) -- so the
-         button beside it only becomes an add button once one is. */
-      var quizVariantPickerHTML = (p) => {
-        var v = p.variants;
-        var hasPriceSpread = v.options.some((o) => (Number(o?.priceDelta) || 0) !== 0);
-        var pills = v.options
-          .map((o, i) => {
-            var delta = +o.priceDelta || 0;
-            var id = "quizRecVariant" + i;
-            return (
-              '<label class="pdp-variant-option' +
-              (o.soldOut ? " is-sold-out" : "") +
-              '" for="' +
-              id +
-              '"><input type="radio" name="quizRecVariant" id="' +
-              id +
-              '" value="' +
-              attrEsc(o.label) +
-              '" data-delta="' +
-              delta +
-              '"' +
-              (o.soldOut ? " disabled" : "") +
-              "><span>" +
-              attrEsc(o.label) +
-              (o.soldOut
-                ? " <small>sold out</small>"
-                : hasPriceSpread
-                  ? ' <small class="pdp-variant-price">&middot; ' +
-                    formatMoney(p.price + delta) +
-                    "</small>"
-                  : "") +
-              "</span></label>"
-            );
-          })
-          .join("");
-        return (
-          '<fieldset class="pdp-variant-group quiz-rec-variants"><legend>' +
-          attrEsc(v.name || "Option") +
-          "</legend>" +
-          pills +
-          "</fieldset>"
-        );
-      };
+      var quizVariantPickerHTML = (p) => qh.quizVariantPickerHTML?.(p, attrEsc, formatMoney) || "";
 
       // Quiz Submission & Recommendation Calculation
       var showQuizResults = () => {
         quizScreenShownAt = Date.now();
-        /* Every question answered, or back to the first one that is not. The
-           scorer's "missing answer means the first option" fallback is for
-           callers without a form; the shopper is never matched on an answer
-           they did not give. */
         for (var u = 0; u < quizGroupNames.length; u++) {
-          if (quizAnswer(u) === null) {
+          if (!isOptionalStep(u) && quizAnswer(u) === null) {
             showQuizStep(quizStepEls()[u]);
             return;
           }
@@ -946,83 +967,81 @@
 
         var catalog = window.YL_PRODUCTS?.products || [],
           bundles = window.YL_PRODUCTS?.bundles || [];
+        var pMap = getProductMap();
         var allItems = catalog.concat(
           bundles.map((b) => {
-            /* A set is on sale while everything in it is (the Worker refuses
-               it otherwise), so it ranks like any sold-out product. */
-            var short = (b.productIds || []).some((id) => isOff(getProductMap().get(id)));
+            var short = (b.productIds || []).some((id) => isOff(pMap.get(id)));
             return Object.assign({}, b, { isBundle: true, stock: short ? 0 : undefined });
           })
         );
-
         if (!allItems.length) return;
 
+        var excl = quizExcludedAllergens();
         var scored =
           isArr(quizQuestions) && quizQuestions.length
             ? rankQuizItems(
                 quizQuestions,
                 quizQuestions.map((_, i) => quizAnswer(i)),
-                allItems
+                allItems,
+                excl
               )
-            : allItems
-                .map((it) => {
-                  var qv = (n, d) =>
-                      qs(quizSection, 'input[name="quiz-' + n + '"]:checked')?.value || d,
-                    v = qv("vibe", "gothic-calm"),
-                    n = qv("need", "hydration"),
-                    t = qv("intent", "treat-myself"),
-                    id = it.id,
-                    c = it.category,
-                    hit = (m, k, s) => {
-                      var xs = s.split(" ");
-                      return m === k && (xs.includes(id) || xs.includes(c));
-                    },
-                    score =
-                      (hit(
-                        v,
-                        "gothic-calm",
-                        "sleep-salve lavender-soak bath-tea night-ritual-set"
-                      ) ||
-                      hit(
-                        v,
-                        "ritual-rest",
-                        "shea-butter bath-tea cleansing-spray night-ritual-set"
-                      ) ||
-                      hit(
-                        v,
-                        "hexing-energy",
-                        "protection-keychain shimmer-oil porch-sweep-spray pride-set"
-                      ) ||
-                      hit(v, "daily-soothe", "frankincense-salve miracle-balm hand-scrub bug-spray")
-                        ? 5
-                        : 0) +
-                      (hit(n, "hydration", "salves body") ||
-                      hit(n, "muscle-soak", "soaks sleep-salve") ||
-                      hit(n, "herbal-salve", "salves bug-spray") ||
-                      hit(n, "apparel-lifestyle", "apparel potions ritual")
-                        ? 4
-                        : 0) +
-                      (t === "gift-bestie" &&
-                      (it.isBundle ||
-                        id === "yallternative-gift-card" ||
-                        id === "protection-keychain")
-                        ? 6
-                        : 0) +
-                      (hit(t, "ritual-bath", "soaks bath-tea cleansing-spray") ? 5 : 0) +
-                      (t === "treat-myself" && (id === "shimmer-oil" || it.featured) ? 3 : 0) -
-                      (isOff(it) ? 20 : 0);
-                  return { item: it, score, fitsPurpose: 0 };
-                })
-                .sort((x, y) => y.score - x.score);
+            : qh.legacyScoreQuizItems?.(allItems, quizSection, isOff) || [];
+
+        var quizParam = encodeQuizParam();
+        if (quizParam) qh.syncQuizUrl?.(quizParam);
+
+        var exclLabelList = allergenLabels(excl);
+        var safetyBarHtml = qh.buildSafetyBarHtml?.(exclLabelList, CHECK_SVG, attrEsc) || "";
+
+        var goToAllergenStep = () => {
+          var aIdx = allergenStepIdx();
+          var steps = quizStepEls();
+          if (aIdx !== -1 && steps[aIdx]) showQuizStep(steps[aIdx]);
+        };
+
+        var availableScored = scored.filter((r) => r.available);
+        var noMatches =
+          !availableScored.length || (excl.length > 0 && !availableScored.some((r) => r.score > 0));
+
+        quizStepEls().forEach((el) => {
+          el.style.display = "none";
+        });
+
+        if (results && noMatches) {
+          activeRoutineUpdater = null;
+          results.innerHTML = qh.buildEmptyStateHtml?.(safetyBarHtml, exclLabelList, attrEsc) || "";
+          results.style.display = "block";
+          var emptyLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          if (emptyLang && emptyLang !== "en")
+            root.YL_TRANSLATOR.translateTree?.(results, emptyLang);
+          syncQuizControls();
+          wireReveal(results);
+          focusEl(qs(results, "h3"));
+          byId("quizEditAllergensBtn")?.addEventListener("click", goToAllergenStep);
+          byId("quizEditAllergensCta")?.addEventListener("click", goToAllergenStep);
+          byId("quizClearAllergensBtn")?.addEventListener("click", () => {
+            var aIdx = allergenStepIdx();
+            var step = aIdx !== -1 ? quizStepEls()[aIdx] : null;
+            if (step) {
+              qsa(step, ".quiz-option-checkbox").forEach((cb) => {
+                cb.checked = false;
+              });
+            }
+            showQuizResults();
+          });
+          byId("quizRetakeBtn")?.addEventListener("click", resetQuiz);
+          return;
+        }
+
         var match = scored[0] ? scored[0].item : allItems[0];
 
-        // Build human-readable rationale from actual option labels (never raw slugs).
         var selectedLabels = isArr(quizQuestions)
           ? quizQuestions
-              .map(
-                (q, i) =>
-                  q.options?.find((o) => o.value === (quizAnswer(i) ?? q.options?.[0]?.value))
-                    ?.label
+              .map((q, i) =>
+                q.type === "multi"
+                  ? null
+                  : q.options?.find((o) => o.value === (quizAnswer(i) ?? q.options?.[0]?.value))
+                      ?.label
               )
               .filter(Boolean)
           : [];
@@ -1032,40 +1051,17 @@
             ? "Picked for your answers: " + picks + "."
             : "Picked based on your answers.";
 
-        var pMap = getProductMap();
         var quizItemImage = (item) =>
           prodImg(item) ||
           prodImg(item.isBundle && isArr(item.productIds) && pMap.get(item.productIds[0])) ||
           "assets/img/logo.png";
         var itemImage = quizItemImage(match);
-        /* A product has a page; a gift set lives in the sets section of this
-           one. */
-        var quizItemHref = (item) => {
-          return rootAbsLink(
-            item.isBundle ? "shop.html#set-" + item.id : "products/" + item.id + ".html"
-          );
-        };
+        var quizItemHref = (item) =>
+          rootAbsLink(item.isBundle ? "shop.html#set-" + item.id : "products/" + item.id + ".html");
 
-        var getRecPrice = (it) =>
-          typeof it.price == "number"
-            ? it.price
-            : typeof it.bundlePrice == "number"
-              ? it.bundlePrice
-              : typeof it.regularPrice == "number"
-                ? it.regularPrice
-                : isArr(it.productIds)
-                  ? bundlePriceFor(
-                      it,
-                      it.productIds.reduce((s, id) => {
-                        var p = pMap.get(id);
-                        return s + (p ? p.originalPrice || p.price || 0 : 0);
-                      }, 0),
-                      0
-                    )
-                  : 0;
+        var getRecPrice = (it) => qh.getRecPrice?.(it, pMap, bundlePriceFor) || 0;
 
         var recPrice = Number(getRecPrice(match)) || 0;
-
         var loyalty = getLoyaltyConfig();
         var quizPointsBadgeHTML = loyalty.enabled
           ? '<div class="quiz-rec-points"><span class="alt-points-badge"><span aria-hidden="true">' +
@@ -1077,12 +1073,14 @@
             "</span></div>"
           : "";
 
-        quizStepEls().forEach((el) => {
-          el.style.display = "none";
-        });
-
         if (results) {
           var isCardItem = (it) => it.id === "yallternative-gift-card";
+          var bundleHasVariantMembers = (it) =>
+            it.isBundle &&
+            isArr(it.productIds) &&
+            it.productIds.some((pid) => pMap.get(pid)?.variants?.options?.length > 0);
+          var isDirectAddReady = (it) =>
+            !isOff(it) && !isCardItem(it) && !quizNeedsChoice(it) && !bundleHasVariantMembers(it);
           var itemPriceHtml = (it, priceVal) => {
             var isCard = isCardItem(it),
               fl = it.isBundle || isCard ? null : pricePrefixFrom(it);
@@ -1090,34 +1088,20 @@
               ? priceFromHTML(fl !== null ? fl : priceVal)
               : formatMoney(priceVal);
           };
+          var itemAddAttrs = (it, priceVal) =>
+            qh.itemAddAttrs?.(it, priceVal, { attrEsc, quizItemImage }) || "";
+
           var isGiftCardMatch = isCardItem(match);
-          var bundleVariantMembers =
-            match.isBundle && isArr(match.productIds)
-              ? match.productIds.filter((pid) => pMap.get(pid)?.variants?.options?.length > 0)
-              : [];
+          var matchBundleVariants = bundleHasVariantMembers(match);
           var needsChoice = !isGiftCardMatch && quizNeedsChoice(match);
-          var addAttrs =
-            ' data-item-id="' +
-            attrEsc(match.isBundle ? "bundle-" + match.id : match.id) +
-            '" data-item-name="' +
-            attrEsc(match.name) +
-            '" data-item-price="' +
-            recPrice.toFixed(2) +
-            '" data-item-image="' +
-            attrEsc(itemImage) +
-            '" data-item-description="' +
-            attrEsc(match.blurb || "") +
-            '"' +
-            (typeof match.stock == "number" && match.stock > 0
-              ? ' data-item-max-quantity="' + match.stock + '"'
-              : "");
+          var addAttrs = itemAddAttrs(match, recPrice);
           var recCtaHtml = isGiftCardMatch
             ? '<a class="btn btn-primary btn-block" href="' +
               attrEsc(rootAbsLink("shop.html#gift-cards")) +
               '" data-i18n="quiz.chooseGiftCardAmount">' +
               attrEsc(tr("quiz.chooseGiftCardAmount", null, "Choose Gift Card Amount")) +
               "</a>"
-            : bundleVariantMembers.length
+            : matchBundleVariants
               ? '<a class="btn btn-primary btn-block" href="' +
                 attrEsc(quizItemHref(match)) +
                 '"' +
@@ -1140,32 +1124,40 @@
                     attrEsc(tr("shop.addToCart", null, "Add to Cart")) +
                     "</button>");
           var recPriceHtml = itemPriceHtml(match, recPrice);
-          var runnersHtml = scored
+
+          var runnerItems = scored
             .filter((r) => r.item !== match && r.score > 0 && !isOff(r.item))
             .slice(0, 2)
-            .map((r) => {
-              var it = r.item;
-              return (
-                '<li><a class="quiz-runner" href="' +
-                attrEsc(quizItemHref(it)) +
-                '">' +
-                pictureHTML(
-                  { name: it.name, image: quizItemImage(it) },
-                  { single: true, alt: "", width: 56, height: 56 }
-                ) +
-                '<span class="quiz-runner-name">' +
-                attrEsc(it.name) +
-                '</span><span class="quiz-runner-price">' +
-                itemPriceHtml(it, getRecPrice(it)) +
-                "</span></a></li>"
-              );
-            })
-            .join("");
+            .map((r) => r.item);
+
+          var helperCtx = {
+            getRecPrice,
+            isDirectAddReady,
+            itemAddAttrs,
+            quizVariantAttrs,
+            attrEsc,
+            isCardItem,
+            rootAbsLink,
+            quizItemHref,
+            pictureHTML,
+            quizItemImage,
+            itemPriceHtml,
+            optionDelta,
+            isOff,
+            isGiftCardMatch,
+            matchBundleVariants,
+            needsChoice,
+            results
+          };
+          var runnersHtml = qh.buildRunnersHtml?.(runnerItems, helperCtx) || "";
+          var getReadyRoutine = () => qh.getReadyRoutine?.(match, runnerItems, helperCtx) || [];
 
           results.innerHTML =
             '<div class="card quiz-recommended-card reveal"><span class="card-cat" data-i18n="quiz.resultsTitle">' +
             attrEsc(tr("quiz.resultsTitle", null, "Your Apothecary Match")) +
-            '</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
+            "</span>" +
+            safetyBarHtml +
+            '<div class="quiz-rec-main"><div class="quiz-rec-media">' +
             pictureHTML(
               { name: match.name, image: itemImage },
               { single: true, alt: "", width: 160, height: 160, loading: "eager" }
@@ -1202,21 +1194,24 @@
                 runnersHtml +
                 "</ul></div>"
               : "") +
-            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn" data-i18n="quiz.retake">' +
-            attrEsc(tr("quiz.retake", null, "Take Quiz Again")) +
-            "</button></div>";
+            (qh.buildResultFooterHtml?.(tr("quiz.retake", null, "Take Quiz Again"), attrEsc) || "");
+
+          activeRoutineUpdater =
+            qh.wireResultActions?.({
+              byId,
+              getReadyRoutine,
+              formatMoney,
+              modal,
+              closeQuizModal,
+              goToAllergenStep
+            }) || null;
 
           results.style.display = "block";
+          var resLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          if (resLang && resLang !== "en") root.YL_TRANSLATOR.translateTree?.(results, resLang);
           syncQuizControls();
           wireReveal(results);
-          /* The match's name, not the "Your Apothecary Match" label above it
-             (which "h3, .card-cat" found first, being first in the document). */
           focusEl(qs(results, "h3") || qs(results, ".card-cat"));
-          /* Fires where the recommendation is actually painted, not where it is
-             scored, so an abandoned quiz never counts. The catalogue id of what
-             it recommended is the whole point -- it says which answers the quiz
-             is really steering people toward. The answers themselves are not
-             reported. */
           if (window.plausible) {
             window.plausible("Quiz Completed", {
               props: { result: match?.id || "unknown" }
@@ -1226,6 +1221,14 @@
           var retakeBtn = byId("quizRetakeBtn");
           retakeBtn && retakeBtn.addEventListener("click", resetQuiz);
         }
+      };
+
+      var restoreFromQuizUrl = () => {
+        var parsed = qh.parseQuizState?.(window.location?.search, quizQuestions);
+        if (!parsed) return;
+        if (modal) openQuizModal();
+        qh.restoreQuizInputs?.(quizSection, quizGroupNames, parsed, cssAttrEsc);
+        showQuizResults();
       };
 
       onLang?.(() => {
@@ -1239,6 +1242,7 @@
       /* A reload can bring a checked radio back with it (form restoration);
          start the buttons from what is actually checked. */
       syncQuizControls();
+      restoreFromQuizUrl();
     };
 
     return {

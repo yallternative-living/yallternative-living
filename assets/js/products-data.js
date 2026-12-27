@@ -1985,7 +1985,12 @@ window.YL_PRODUCTS = {
     "freeShippingThreshold": 40,
     "freeGift": {
       "threshold": 60,
-      "name": "Free Handcrafted Pocket Salve"
+      "name": "Free Handcrafted Pocket Salve",
+      "options": [
+        "frankincense-salve",
+        "sleep-salve",
+        "beard-salve"
+      ]
     },
     "giftWrap": {
       "enabled": true,

@@ -366,6 +366,143 @@ async function it(name, fn) {
     });
   });
 
+  await it("Standard Checkout omits $0 free gift line item and records declined metadata on opt-out", async () => {
+    const prevFreeGift = testCatalog.shop.freeGift;
+    const prevProducts = testCatalog.products.slice();
+    testCatalog.products.push(
+      {
+        id: "frankincense-salve",
+        name: "Y'all Heal Now Miracle Frankincense Salve",
+        price: 20,
+        category: "salves",
+        stock: 10,
+        ingredients: ["Beeswax", "Almond Oil"],
+        ingredientsNote: "Contains almond oil (tree nut)."
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        price: 20,
+        category: "salves",
+        stock: 10,
+        ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax"]
+      }
+    );
+    testCatalog.shop.freeGift = {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve",
+      options: ["frankincense-salve", "sleep-salve"]
+    };
+    try {
+      await withMockedFetch(async (calls) => {
+        const req = new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "salve-b", qty: 2 }],
+            free_gift_opt_out: true
+          })
+        });
+        const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
+        assert.strictEqual(res.status, 200);
+        const p = calls[0].params;
+        assert.strictEqual(p.get("metadata[free_gift]"), "declined");
+        assert.strictEqual(p.get("metadata[free_gift_id]"), null);
+        assert.strictEqual(p.get("line_items[1][price_data][product_data][name]"), null);
+      });
+
+      await withMockedFetch(async (calls) => {
+        const req = new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "salve-b", qty: 2 }],
+            freeGiftId: "sleep-salve"
+          })
+        });
+        const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
+        assert.strictEqual(res.status, 200);
+        const p = calls[0].params;
+        assert.strictEqual(p.get("metadata[free_gift]"), "true");
+        assert.strictEqual(p.get("metadata[free_gift_id]"), "sleep-salve");
+        assert.strictEqual(
+          p.get("line_items[1][price_data][product_data][name]"),
+          "Free Handcrafted Pocket Salve — Hush Y'all Magnesium Arnica Sleep Salve (gift)"
+        );
+        assert.ok(
+          String(p.get("line_items[1][price_data][product_data][description]") || "").includes(
+            "Sweet Almond Oil"
+          ),
+          "Stripe line item description includes selected salve ingredients"
+        );
+        assert.strictEqual(p.get("line_items[1][price_data][unit_amount]"), "0");
+      });
+
+      await withMockedFetch(async (calls) => {
+        const req = new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "salve-b", qty: 2 }],
+            freeGiftId: "unknown-salve-id"
+          })
+        });
+        const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
+        assert.strictEqual(res.status, 200, "unknown freeGiftId does not reject checkout");
+        const p = calls[0].params;
+        assert.strictEqual(p.get("metadata[free_gift]"), "true");
+        assert.strictEqual(
+          p.get("metadata[free_gift_id]"),
+          "frankincense-salve",
+          "unknown freeGiftId falls back to default configured salve"
+        );
+        assert.ok(
+          String(p.get("line_items[1][price_data][product_data][description]") || "").includes(
+            "Contains almond oil (tree nut)."
+          ),
+          "fallback salve description includes ingredientsNote"
+        );
+      });
+
+      // Sold-out requested formula falls back to next in-stock configured option
+      const sleepItem = testCatalog.products.find((p) => p.id === "sleep-salve");
+      sleepItem.stock = 0;
+      await withMockedFetch(async (calls) => {
+        const req = new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "salve-b", qty: 2 }],
+            freeGiftId: "sleep-salve"
+          })
+        });
+        const res = await worker.fetch(req, makeEnv(), { waitUntil: () => {} });
+        assert.strictEqual(res.status, 200);
+        const p = calls[0].params;
+        assert.strictEqual(
+          p.get("metadata[free_gift_id]"),
+          "frankincense-salve",
+          "sold-out requested freeGiftId falls back to next in-stock salve"
+        );
+      });
+    } finally {
+      testCatalog.shop.freeGift = prevFreeGift;
+      testCatalog.products = prevProducts;
+    }
+  });
+
   console.log(`\ngift-wrap-and-receipt.test.js: ${passed} passed, ${failed} failed`);
   if (failed) {
     console.log("FAILED:\n  " + failures.join("\n  "));

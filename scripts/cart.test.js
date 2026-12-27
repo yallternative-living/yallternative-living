@@ -949,9 +949,10 @@ assert(
     assert(html.includes("Free Handcrafted Pocket Salve"), "...named for what it is");
     assert(/yl-cart-gift-price">Free</.test(html), '...priced "Free"');
     assert(
-      !/<button|<input|<a\b|data-key|data-cart-action/.test(html),
-      "...with nothing to press: no quantity, no remove, no key"
+      !/data-key|data-cart-action="(?:inc|dec|remove|save)"/.test(html),
+      "...with no key and no line quantity/remove controls"
     );
+    assert(html.includes('data-cart-action="decline-free-gift"'), "...with an opt-out control");
     assert(
       !giftLines[0].className.split(/\s+/).includes("yl-cart-line"),
       "...and not a .yl-cart-line, so nothing that counts the shopper's lines sees it"
@@ -959,6 +960,177 @@ assert(
     eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
   }
   eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+
+  /* Free gift formula options, allergen tags, collapsible ingredients, opt-out persistence, and payload. */
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Y'all Heal Now Miracle Frankincense Salve",
+        price: 20,
+        category: "salves",
+        ingredients: ["Beeswax", "Almond Oil", "Essential Oils (Lavender)"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"],
+        ingredientsNote:
+          "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy."
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        price: 20,
+        category: "salves",
+        ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax", "Essential Oils (Lavender)"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"]
+      },
+      {
+        id: "beard-salve",
+        name: "Bourbon Beard Salve",
+        price: 14,
+        category: "body",
+        ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax", "Fragrance & Essential Oils"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"]
+      }
+    ],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+      }
+    }
+  };
+  const resolvedGift = internals.freeGiftFor(60);
+  eq(resolvedGift && resolvedGift.options.length, 3, "freeGiftFor resolves all 3 salve options");
+  eq(
+    resolvedGift.options[0].ingredientsNote,
+    "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy.",
+    "freeGiftFor preserves ingredientsNote on resolved option"
+  );
+  eq(
+    resolvedGift.options[1].allergens.join(","),
+    "tree-nuts,beeswax,essential-oils",
+    "freeGiftFor resolves allergen list on each option"
+  );
+
+  storage.delete("yl_free_gift_id");
+  storage.delete("yl_decline_free_gift");
+  const salveHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    salveHtml.includes('data-cart-action="free-gift-select"') &&
+      salveHtml.includes('value="frankincense-salve"') &&
+      salveHtml.includes('value="sleep-salve"') &&
+      salveHtml.includes('value="beard-salve"'),
+    "drawer renders formula selector with all configured salve options"
+  );
+  assert(
+    salveHtml.includes('data-allergen="tree-nuts"') &&
+      salveHtml.includes('data-allergen="beeswax"') &&
+      salveHtml.includes('data-allergen="essential-oils"'),
+    "drawer renders allergen tags for tree-nuts, beeswax, and essential-oils"
+  );
+  assert(
+    salveHtml.includes('<details class="yl-cart-gift-ing">') &&
+      salveHtml.includes("Now made with almond oil (a tree nut)"),
+    "drawer renders collapsible ingredient list and nut allergy note"
+  );
+
+  storage.set("yl_free_gift_id", "sleep-salve");
+  const sleepSelectedHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    sleepSelectedHtml.includes('value="sleep-salve" selected'),
+    "persisted yl_free_gift_id selects Sleep Salve on reload"
+  );
+
+  storage.set("yl_decline_free_gift", "true");
+  const declinedHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    declinedHtml.includes("yl-cart-gift-line is-declined") &&
+      declinedHtml.includes('data-cart-action="restore-free-gift"') &&
+      !declinedHtml.includes('data-cart-action="free-gift-select"'),
+    "persisted opt-out renders declined state with restore button"
+  );
+
+  const declinedUnderHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 1,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    !declinedUnderHtml.includes("yl-cart-gift-line") &&
+      storage.get("yl_decline_free_gift") === "true",
+    "declined flag stays inert below $60 while remaining persisted"
+  );
+  const declinedAgainHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    declinedAgainHtml.includes("yl-cart-gift-line is-declined"),
+    "declined state resumes when cart qualifies at $60+ again"
+  );
+  storage.delete("yl_free_gift_id");
+  storage.delete("yl_decline_free_gift");
+
+  const payloadOptOut = internals.toCheckoutPayload(
+    [{ id: "physical-item", qty: 2 }],
+    null,
+    null,
+    false,
+    "",
+    null,
+    null,
+    { optOut: true }
+  );
+  eq(payloadOptOut.freeGiftOptOut, true, "toCheckoutPayload sets freeGiftOptOut");
+  eq(payloadOptOut.free_gift_opt_out, true, "toCheckoutPayload sets free_gift_opt_out");
+  eq(payloadOptOut.freeGiftId, undefined, "toCheckoutPayload omits freeGiftId on opt-out");
+
+  const payloadFormula = internals.toCheckoutPayload(
+    [{ id: "physical-item", qty: 2 }],
+    null,
+    null,
+    false,
+    "",
+    null,
+    null,
+    { id: "beard-salve" }
+  );
+  eq(payloadFormula.freeGiftId, "beard-salve", "toCheckoutPayload sets freeGiftId");
+  eq(payloadFormula.free_gift_id, "beard-salve", "toCheckoutPayload sets free_gift_id");
+  eq(
+    payloadFormula.freeGiftOptOut,
+    undefined,
+    "toCheckoutPayload omits freeGiftOptOut when active"
+  );
 
   /* Drawer with freeGift disabled hides gift line even above $60. */
   mockWindow.YL_PRODUCTS = {
@@ -1325,8 +1497,10 @@ assert(
   "Loyalty: Explains 100-point $5 automatic email reward rule"
 );
 assert(
-  footHTML.includes('href="/orders.html"'),
-  "Loyalty: Links to /orders.html for balance lookup"
+  footHTML.includes("yl-cart-loyalty-signin") &&
+    footHTML.includes("Sign in to redeem") &&
+    !footHTML.includes('href="/orders.html"'),
+  "Loyalty: Renders inline Sign in to redeem button instead of /orders.html navigation"
 );
 assert(
   !footHTML.includes("yl-loyalty-wallet-balance") && !footHTML.includes("150"),
@@ -2428,6 +2602,210 @@ assert(
       );
       YLCart.init({ force: true });
     }
+
+    // Verify inline two-step sign-in flow in loyalty-drawer.js + BroadcastChannel sync
+    const loyaltyDrawer = require("../assets/js/loyalty-drawer.js");
+    loyaltyDrawer.reset();
+    global.window.YL_LOYALTY_DRAWER = loyaltyDrawer;
+
+    const apiCalls = [];
+    let signInStepRenders = 0;
+    let savedTok = "";
+    const fakeCardListeners = {};
+    const fakeInput = { value: "" };
+    const fakeCard = {
+      addEventListener(ev, fn) {
+        fakeCardListeners[ev] = fn;
+      },
+      querySelector(sel) {
+        return sel === "#yl-cart-lv-in" ? fakeInput : null;
+      }
+    };
+    const fakeFoot = {
+      querySelector(sel) {
+        return sel === ".yl-cart-loyalty-vault" ? fakeCard : null;
+      }
+    };
+    const signInCtx = {
+      sessionToken: "",
+      signInOpen: true,
+      earnHtml: '<div class="yl-cart-earn-points">Earn <strong>36</strong> Alt-Points</div>',
+      loyalty: { name: "Alt-Points", pointsPerDollar: 1, rewardThreshold: 100, rewardCents: 500 },
+      appliedPromo: null,
+      promosAllowed: true,
+      escapeHtml: (s) =>
+        String(s || "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+        ),
+      tr: (_k, p, fb) => (typeof p === "string" ? p : fb || ""),
+      render: () => {
+        signInStepRenders++;
+      },
+      applyPromoCode: () => {},
+      removePromo: () => {},
+      redeemLoyaltyPoints: () => Promise.resolve({}),
+      onSession: (tok) => {
+        savedTok = tok;
+        signInCtx.sessionToken = tok;
+      }
+    };
+
+    loyaltyDrawer.openSignIn(signInCtx);
+    const emailStepHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      emailStepHtml.includes('data-turnstile-action="order_code"') &&
+        emailStepHtml.includes('type="email"') &&
+        emailStepHtml.includes("Send 6-digit code"),
+      "Loyalty inline sign-in: renders email step with Turnstile hook"
+    );
+
+    global.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : {};
+      apiCalls.push({ url, body, auth: init.headers?.Authorization || "" });
+      if (url === "/api/orders/request-code") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, message: "Code sent to shopper@example.com." })
+        };
+      }
+      if (url === "/api/orders/verify-code") {
+        if (body.code === "000000") {
+          return {
+            ok: false,
+            status: 403,
+            json: async () => ({ error: "That code is invalid or expired." })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            sessionToken: "sess_inline_tok_123",
+            expiresInSeconds: 1800
+          })
+        };
+      }
+      if (url === "/api/loyalty-balance") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            balance: 140,
+            threshold: 100,
+            rewardCents: 500,
+            canRedeem: true,
+            rewards: [{ code: "ALT5-LIVE", amountCents: 500, status: "active" }]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    loyaltyDrawer.bind(fakeFoot, signInCtx);
+    fakeInput.value = "shopper@example.com";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+
+    const codeStepHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      apiCalls.some(
+        (c) => c.url === "/api/orders/request-code" && c.body.email === "shopper@example.com"
+      ),
+      "Loyalty inline sign-in: submitting email posts /api/orders/request-code"
+    );
+    assert(
+      codeStepHtml.includes('inputmode="numeric"') &&
+        codeStepHtml.includes('autocomplete="one-time-code"') &&
+        codeStepHtml.includes("Verify & unlock") &&
+        codeStepHtml.includes("Resend code"),
+      "Loyalty inline sign-in: transitions to 6-digit numeric code step with Resend control"
+    );
+
+    // Wrong code -> inline role="alert" error
+    fakeInput.value = "000000";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+    const errHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      errHtml.includes('role="alert"') && errHtml.includes("invalid or expired"),
+      "Loyalty inline sign-in: invalid code displays inline alert error"
+    );
+
+    // Resend code calls /api/orders/request-code again
+    const reqCountBefore = apiCalls.filter((c) => c.url === "/api/orders/request-code").length;
+    fakeCardListeners.click({
+      target: {
+        closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-resend" } })
+      }
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    assert(
+      apiCalls.filter((c) => c.url === "/api/orders/request-code").length === reqCountBefore + 1,
+      "Loyalty inline sign-in: Resend code requests a fresh code"
+    );
+
+    // Valid code -> verifies, saves session token, calls ensureLoaded -> renders live vault
+    fakeInput.value = "654 321";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+    const vaultHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      savedTok === "sess_inline_tok_123" &&
+        apiCalls.some(
+          (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_inline_tok_123"
+        ) &&
+        vaultHtml.includes("140 Alt-Points available") &&
+        vaultHtml.includes("ALT5-LIVE") &&
+        signInStepRenders >= 3,
+      "Loyalty inline sign-in: valid code stores session token and immediately unlocks live vault"
+    );
+
+    // BroadcastChannel sync from /orders.html unlocks cart drawer
+    let bcInstance = null;
+    const origBC = global.window.BroadcastChannel;
+    global.window.BroadcastChannel = class FakeBC {
+      constructor(name) {
+        this.name = name;
+        this.listeners = {};
+        bcInstance = this;
+      }
+      addEventListener(ev, fn) {
+        this.listeners[ev] = fn;
+      }
+      postMessage() {}
+      close() {}
+    };
+    const ssMap = new Map();
+    const origSS = global.sessionStorage;
+    global.sessionStorage = {
+      getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+      setItem: (k, v) => ssMap.set(k, String(v)),
+      removeItem: (k) => ssMap.delete(k)
+    };
+    loyaltyDrawer.reset();
+    YLCart.init({ force: true });
+    assert(
+      bcInstance &&
+        bcInstance.name === "yl_orders_session" &&
+        typeof bcInstance.listeners.message === "function",
+      "Loyalty BroadcastChannel: cart subscribes to yl_orders_session"
+    );
+    bcInstance.listeners.message({ data: { type: "session", token: "sess_from_orders_tab" } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert(
+      ssMap.get("yl_orders_session_token") === "sess_from_orders_tab" &&
+        apiCalls.some(
+          (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_from_orders_tab"
+        ),
+      "Loyalty BroadcastChannel: session broadcast from /orders.html unlocks cart drawer automatically"
+    );
+    global.window.BroadcastChannel = origBC;
+    global.sessionStorage = origSS;
+    loyaltyDrawer.reset();
+    delete global.window.YL_LOYALTY_DRAWER;
 
     global.fetch = originalFetch;
 
