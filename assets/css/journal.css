@@ -123,7 +123,7 @@ button.back-link {
   justify-content: space-between;
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   padding: 10px 16px;
   margin-bottom: 1.5rem;
   font-size: 0.9rem;
@@ -158,7 +158,7 @@ button.back-link {
   margin: 2.5rem 0 1.5rem;
   background: var(--ink-2);
   border: 1px solid rgba(214, 155, 92, 0.35);
-  border-radius: var(--radius-lg, 12px);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   overflow: hidden;
   transition:
@@ -221,7 +221,7 @@ button.back-link {
 .journal-featured-thumb {
   width: 96px;
   height: 96px;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   object-fit: cover;
   border: 1px solid var(--hide);
   flex-shrink: 0;
@@ -246,8 +246,8 @@ button.back-link {
   letter-spacing: 0.06em;
   font-weight: 700;
   padding: 2px 7px;
-  border-radius: var(--radius-sm, 4px);
-  background: var(--ink-1, #120e0b);
+  border-radius: var(--radius-sm);
+  background: var(--ink-1);
   border: 1px solid var(--hide);
   color: var(--paper-dim);
 }
@@ -264,7 +264,7 @@ button.back-link {
 
 .journal-featured-title {
   margin: 4px 0 6px;
-  font-family: var(--font-heading, "Gloock", Georgia, serif);
+  font-family: var(--font-heading);
   font-size: 1.25rem;
   line-height: 1.25;
 }

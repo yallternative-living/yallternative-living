@@ -209,17 +209,12 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2rem;
-  --space-8: 3rem;
-  --space-10: 4rem;
-  --space-12: 5.5rem;
 
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
   --font-size-md: 1.125rem;
   --font-size-lg: 1.35rem;
-  --font-size-xl: clamp(1.75rem, 3vw, 2.5rem);
-  --font-size-2xl: clamp(2.25rem, 4.5vw, 3.5rem);
 }
 
 /* ---------------------------------------------------------
@@ -1017,10 +1012,10 @@ section {
 
 @media (max-width: 1024px) {
   .announcement-bar + .site-header .nav-links {
-    min-height: calc(100vh - var(--header-h, 66px) - var(--announcement-h, 40px));
-    min-height: calc(100dvh - var(--header-h, 66px) - var(--announcement-h, 40px));
-    max-height: calc(100vh - var(--header-h, 66px) - var(--announcement-h, 40px));
-    max-height: calc(100dvh - var(--header-h, 66px) - var(--announcement-h, 40px));
+    min-height: calc(100vh - var(--header-h, 66px) - var(--announcement-h));
+    min-height: calc(100dvh - var(--header-h, 66px) - var(--announcement-h));
+    max-height: calc(100vh - var(--header-h, 66px) - var(--announcement-h));
+    max-height: calc(100dvh - var(--header-h, 66px) - var(--announcement-h));
   }
 }
 
@@ -1090,7 +1085,7 @@ section {
   background: var(--ink-3);
   color: var(--paper);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   padding: 6px 12px;
   /* 16px, not 0.9rem: iOS Safari zooms the page into any form control
      under 16px the moment it takes focus, and this select only exists in
@@ -2053,7 +2048,7 @@ section {
   margin: 0;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--rose-text, var(--rose));
+  color: var(--rose-text);
 }
 
 .bundle-full-price,
@@ -2541,7 +2536,7 @@ section {
   padding: 10px 14px 10px 42px !important;
   background: var(--ink-2);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   color: var(--paper);
   /* 1rem/16px: `.search-input-wrap input[type="text"]` (this element wrapped
      in `.search-input-wrap`, e.g. order-status.html's #orderQueryInput) is
@@ -3590,7 +3585,7 @@ section {
   margin: 1rem 0 0;
   padding: 16px;
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   background: var(--ink-3);
   color: var(--paper-dim);
   font-size: 0.88rem;
@@ -3842,7 +3837,7 @@ section {
   color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.12);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.25);
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
   white-space: nowrap;
   line-height: 1.3;
@@ -4434,23 +4429,6 @@ section {
   }
 }
 
-.event-directions-links {
-  font-size: 0.85em;
-  color: var(--paper-muted);
-}
-
-.event-directions-links .event-map-link {
-  color: var(--whiskey);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  transition: color 0.15s ease;
-}
-
-.event-directions-links .event-map-link:hover,
-.event-directions-links .event-map-link:focus-visible {
-  color: var(--paper);
-}
-
 .pickup-market-notice {
   margin: 1.5rem 0 1rem;
 }
@@ -4458,7 +4436,7 @@ section {
 .pickup-notice-inner {
   background: var(--ink-2);
   border: 1px solid var(--whiskey);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   padding: 0.85rem 1.25rem;
   display: flex;
   align-items: center;
@@ -5501,7 +5479,7 @@ hr.rule {
 }
 .countdown-card-title {
   margin: 0.4rem 0 0.6rem;
-  font-family: var(--font-heading, var(--font-display));
+  font-family: var(--font-heading);
   font-size: clamp(1.05rem, 2.5vw, 1.35rem);
   font-weight: 400;
   letter-spacing: 0.02em;
@@ -6130,7 +6108,7 @@ dialog.gift-modal::backdrop {
   background: var(--ink-3);
   border: 1px solid var(--control-border);
   color: var(--paper);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   /* 4px horizontal was tight enough that "Custom" (54.8px unwrapped) missed
      its 54px content box (64px column - padding - the 1px border each
      side) by 0.8px and broke mid-word into "Custo"/"m" the moment M4's
@@ -6215,7 +6193,7 @@ dialog.gift-modal::backdrop {
   background: var(--ink-2);
   border: 1px solid var(--control-border);
   color: var(--paper);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   font-size: 1rem;
   font-weight: 600;
   width: 100%;
@@ -6256,7 +6234,7 @@ dialog.gift-modal::backdrop {
   padding: 10px 14px;
   background: var(--ink-2);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius, 8px);
+  border-radius: var(--radius);
   color: var(--paper);
   font-size: 0.9rem;
   font-family: inherit;
@@ -6711,11 +6689,6 @@ dialog.gift-modal::backdrop {
 .event-calendar-pills a:focus-visible svg {
   opacity: 1;
 }
-.event-cta {
-  margin-top: auto;
-  padding-top: 12px;
-  width: 100%;
-}
 .btn-block {
   width: 100%;
   text-align: center;
@@ -6763,7 +6736,7 @@ dialog.gift-modal::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body);
   font-size: 0.92rem;
   text-align: left;
   cursor: pointer;
@@ -7694,7 +7667,7 @@ dialog.restock-alert-modal {
 .thank-you-card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   padding: 28px 32px;
   max-width: 580px;
   margin: 0 auto 32px;
@@ -7714,9 +7687,9 @@ dialog.restock-alert-modal {
   gap: 8px;
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--success, #5ca86c);
-  background: oklch(from var(--success, #5ca86c) l c h / 0.12);
-  border: 1px solid oklch(from var(--success, #5ca86c) l c h / 0.3);
+  color: var(--success);
+  background: oklch(from var(--success) l c h / 0.12);
+  border: 1px solid oklch(from var(--success) l c h / 0.3);
   padding: 4px 12px;
   border-radius: 20px;
 }
@@ -7881,7 +7854,7 @@ dialog.restock-alert-modal {
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-top: 2px solid var(--whiskey);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   padding: 26px 30px;
   max-width: 720px;
   margin: 0 auto 30px;
@@ -8017,7 +7990,7 @@ dialog.restock-alert-modal {
   border-top: 1px solid var(--hide);
 }
 .workshop-card-name {
-  font-family: var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
   font-size: 1.15rem;
   font-weight: 600;
   margin: 0 0 8px;
@@ -8203,7 +8176,7 @@ dialog.restock-alert-modal {
   padding: 14px 20px;
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 10px);
+  border-radius: var(--radius);
   text-align: left;
   font-size: 0.86rem;
   color: var(--paper-dim);
@@ -8234,14 +8207,6 @@ dialog.restock-alert-modal {
   }
   .thank-you-card {
     padding: 20px 18px;
-  }
-  .session-code {
-    /* On a phone, wrap the reference instead of cutting it to 22
-       characters: the shopper may need to read it to support, and the Copy
-       button handles the rest. */
-    max-width: none;
-    white-space: normal;
-    word-break: break-all;
   }
   .thank-you-timeline {
     position: relative;
@@ -9108,7 +9073,7 @@ dialog.global-search-modal::backdrop {
   flex-direction: column;
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
   overflow: hidden;
   width: 100%;
@@ -9229,7 +9194,7 @@ dialog.global-search-modal::backdrop {
 }
 
 .global-search-chips-title {
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   text-transform: uppercase;
   font-size: 0.75rem;
   letter-spacing: 1px;
@@ -9353,7 +9318,7 @@ dialog.global-search-modal::backdrop {
   background: var(--ink-3);
   border-top: 1px solid var(--hide);
   border-bottom: 1px solid var(--hide);
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   font-size: 0.85rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -9752,7 +9717,7 @@ dialog.global-search-modal::backdrop {
 }
 
 .search-empty-title {
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   font-size: 1.25rem;
   color: var(--paper);
   margin: 0 0 6px 0;
@@ -9931,7 +9896,7 @@ dialog.global-search-modal::backdrop {
 
 .recently-viewed-title {
   font-size: 0.95rem;
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   font-weight: 600;
   line-height: 1.3;
   margin: 0 0 0.5rem 0;
@@ -10031,8 +9996,8 @@ dialog.global-search-modal::backdrop {
    ========================================================================== */
 .announcement-accent-whiskey,
 #yl-countdown-ticker.announcement-accent-whiskey {
-  background-color: var(--whiskey, #e08a3c);
-  color: var(--ink, #120f0d);
+  background-color: var(--whiskey);
+  color: var(--ink);
 }
 [data-theme="dark"] .announcement-accent-whiskey,
 [data-theme="dark"] #yl-countdown-ticker.announcement-accent-whiskey {
@@ -10058,10 +10023,10 @@ dialog.global-search-modal::backdrop {
 .pdp-batch-date,
 .badge-batch-date {
   display: inline-block;
-  background: var(--ink-3, #24201c);
-  color: var(--whiskey, #e08a3c);
-  border: 1px solid var(--whiskey, #e08a3c);
-  border-radius: var(--radius-sm, 6px);
+  background: var(--ink-3);
+  color: var(--whiskey);
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius-sm);
   padding: 2px 8px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -10107,7 +10072,7 @@ dialog.global-search-modal::backdrop {
   border: 0;
   background: none;
   cursor: zoom-in;
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .pdp-gallery-main:focus-visible {
@@ -10382,7 +10347,7 @@ dialog.global-search-modal::backdrop {
   gap: 10px;
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 10px);
+  border-radius: var(--radius);
   font-size: 0.86rem;
   color: var(--paper-dim);
 }
@@ -10426,7 +10391,7 @@ dialog.global-search-modal::backdrop {
   padding: 18px 20px;
   background: var(--ink-2);
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 10px);
+  border-radius: var(--radius);
   display: grid;
   gap: 12px;
 }
@@ -10521,7 +10486,7 @@ dialog.global-search-modal::backdrop {
 .related-card-link:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: -2px;
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-lg);
 }
 /* A title is one 18px line; its tap target is 44px (the same invisible
    ::after the heart, the pills and the nav buttons use), so the card is no
@@ -10557,7 +10522,7 @@ dialog.global-search-modal::backdrop {
   margin: 18px 0 0;
   padding: 16px 18px;
   border: 1px solid var(--hide);
-  border-radius: var(--radius, 10px);
+  border-radius: var(--radius);
   background: var(--ink-2);
 }
 .pdp-safety-title {
@@ -10623,11 +10588,6 @@ dialog.global-search-modal::backdrop {
    they are the bar's usual heights at each breakpoint. */
 :root {
   --announcement-h: 46px;
-}
-@media (min-width: 376px) {
-  :root {
-    --announcement-h: 46px;
-  }
 }
 @media (min-width: 712px) {
   :root {
@@ -10875,7 +10835,7 @@ html[data-yl-lang="es"] {
   grid-column: 1 / -1;
   min-height: inherit;
   border: 1px solid var(--hide);
-  border-radius: var(--radius-lg, 14px);
+  border-radius: var(--radius-lg);
   background: linear-gradient(
     100deg,
     var(--ink-2) 30%,
@@ -10962,7 +10922,7 @@ html[data-yl-lang="es"] {
   padding: 10px 14px;
   border-left: 3px solid var(--whiskey);
   background: var(--ink-3);
-  border-radius: 0 var(--radius-md, 8px) var(--radius-md, 8px) 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   font-size: 0.9rem;
 }
 .review-owner-reply-label {
@@ -10991,7 +10951,7 @@ html[data-yl-lang="es"] {
   height: 72px;
   flex: 0 0 auto;
   border: 1px solid var(--hide);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--ink-3);
   cursor: pointer;
@@ -11065,7 +11025,7 @@ html[data-yl-lang="es"] {
   position: relative;
   aspect-ratio: 1 / 1;
   width: 100%;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   overflow: hidden;
   border: 1px solid var(--hide);
   background: var(--ink-3);
@@ -11112,7 +11072,7 @@ html[data-yl-lang="es"] {
 .review-photo-remove:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
 }
 .review-photo-meta {
   display: flex;
@@ -11142,7 +11102,7 @@ html[data-yl-lang="es"] {
   min-height: 44px;
   padding: 8px;
   border: 2px dashed var(--control-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   background: var(--ink);
   color: var(--paper);
   display: flex;
@@ -11217,7 +11177,7 @@ html[data-yl-lang="es"] {
   padding: 10px 14px;
   background: var(--ink-2);
   border: 1px solid var(--control-border);
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   color: var(--paper);
   font-size: 0.9rem;
 }
@@ -12256,48 +12216,6 @@ dialog.yl-compare-modal::backdrop {
   border-color: var(--whiskey);
 }
 
-.yl-compare-badges,
-.yl-compare-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.yl-compare-allergen-badge,
-.yl-compare-tag-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.yl-compare-allergen-badge {
-  background: rgba(185, 68, 56, 0.18);
-  border: 1px solid rgba(224, 114, 102, 0.45);
-  color: #f7c5be;
-}
-
-:root[data-theme="light"] .yl-compare-allergen-badge {
-  background: rgba(164, 42, 34, 0.1);
-  border-color: rgba(164, 42, 34, 0.35);
-  color: #7c1d17;
-}
-
-.yl-compare-tag-pill {
-  background: rgba(224, 138, 60, 0.14);
-  border: 1px solid rgba(224, 138, 60, 0.38);
-  color: var(--paper);
-}
-
-:root[data-theme="light"] .yl-compare-tag-pill {
-  background: rgba(164, 88, 24, 0.1);
-  border-color: rgba(164, 88, 24, 0.32);
-  color: var(--paper);
-}
-
 .yl-compare-none {
   color: var(--paper-dim);
   font-style: italic;
@@ -12395,7 +12313,7 @@ dialog.yl-compare-modal::backdrop {
 }
 
 .search-recent-title {
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   text-transform: uppercase;
   font-size: var(--font-size-xs);
   letter-spacing: 1px;

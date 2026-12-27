@@ -699,13 +699,13 @@ body.shop-sheet-open {
   }
   .custom-box-option {
     min-height: 44px;
-    scroll-margin-top: var(--sticky-top-offset, 144px);
+    scroll-margin-top: var(--sticky-top-offset);
     scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   }
   .custom-box-choices,
   .custom-box-choice-group,
   .custom-box-choice-error {
-    scroll-margin-top: var(--sticky-top-offset, 144px);
+    scroll-margin-top: var(--sticky-top-offset);
     scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   }
   /* scroll-margin-bottom does not inherit; apply it directly to focusable

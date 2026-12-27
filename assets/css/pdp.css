@@ -22,7 +22,7 @@
 }
 
 .pdp-ritual-title {
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   font-size: 1.55rem;
   margin: 0.25rem 0 0.4rem 0;
   color: var(--paper);
@@ -39,7 +39,7 @@
 .pdp-ritual-card {
   background: var(--ink-2);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
-  border-radius: var(--radius-lg, 12px);
+  border-radius: var(--radius-lg);
   padding: 1.5rem;
   box-shadow: var(--shadow);
 }
@@ -68,9 +68,9 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
-  background: var(--ink-3, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--border-color, var(--hide));
-  border-radius: var(--radius-md, 8px);
+  background: var(--ink-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
   padding: 14px;
   flex: 1 1 210px;
   min-width: 190px;
@@ -149,7 +149,7 @@
   width: 64px;
   height: 64px;
   object-fit: cover;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
   display: block;
   transition: opacity 0.2s ease;
@@ -271,7 +271,7 @@ a.pdp-ritual-item-name:focus-visible {
   background: oklch(from var(--success) l c h / 0.12);
   border: 1px solid oklch(from var(--success) l c h / 0.3);
   padding: 3px 8px;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
 }
@@ -338,8 +338,8 @@ a.pdp-ritual-item-name:focus-visible {
      full-width Add-to-Cart bar floating on top of the panel. 90 puts it below
      every one of them and still above all in-flow content. */
   z-index: 90;
-  background: var(--ink-2, #181513);
-  border-top: 1px solid var(--hide, #3a322d);
+  background: var(--ink-2);
+  border-top: 1px solid var(--hide);
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.45);
   padding: 10px 14px max(10px, env(safe-area-inset-bottom, 10px));
   transform: translateY(100%);
@@ -378,9 +378,9 @@ a.pdp-ritual-item-name:focus-visible {
   width: 44px;
   height: 44px;
   min-width: 44px;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-sm);
   object-fit: cover;
-  border: 1px solid var(--hide, #3a322d);
+  border: 1px solid var(--hide);
   flex-shrink: 0;
 }
 
@@ -395,7 +395,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-title {
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--paper, #f5efe6);
+  color: var(--paper);
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -406,13 +406,13 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-price {
   font-size: 0.88rem;
   font-weight: 700;
-  color: var(--whiskey, #e08a3c);
+  color: var(--whiskey);
   margin: 2px 0 0;
   line-height: 1.2;
 }
 
 :root[data-theme="light"] .pdp-sticky-price {
-  color: var(--whiskey-dim, #b8651b);
+  color: var(--whiskey-dim);
 }
 
 .pdp-sticky-variant-wrap {
@@ -433,9 +433,9 @@ a.pdp-ritual-item-name:focus-visible {
   font-family: inherit;
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--paper, #f5efe6);
-  background: var(--ink-3, #24201c);
-  border: 1px solid var(--control-border, var(--hide, #4a4039));
+  color: var(--paper);
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -447,11 +447,11 @@ a.pdp-ritual-item-name:focus-visible {
 
 .pdp-sticky-variant-trigger:hover,
 .pdp-sticky-variant-trigger[aria-expanded="true"] {
-  border-color: var(--whiskey, #e08a3c);
+  border-color: var(--whiskey);
 }
 
 .pdp-sticky-variant-trigger:focus-visible {
-  outline: 2px solid var(--whiskey, #e08a3c);
+  outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
 
@@ -479,9 +479,9 @@ a.pdp-ritual-item-name:focus-visible {
   max-width: 600px;
   margin: 0 auto;
   padding: 14px 16px 16px;
-  background: var(--ink-2, #181513);
-  border: 1px solid var(--hide, #3a322d);
-  border-radius: var(--radius-lg, 12px);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
   z-index: 91;
 }
@@ -497,7 +497,7 @@ a.pdp-ritual-item-name:focus-visible {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--paper, #f5efe6);
+  color: var(--paper);
 }
 
 .pdp-sticky-variant-sheet-close {
@@ -519,7 +519,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-sticky-variant-sheet-close:hover,
 .pdp-sticky-variant-sheet-close:focus-visible {
   color: var(--paper);
-  outline: 2px solid var(--whiskey, #e08a3c);
+  outline: 2px solid var(--whiskey);
   outline-offset: 1px;
 }
 
@@ -597,7 +597,7 @@ a.pdp-ritual-item-name:focus-visible {
   margin: 0.75rem 0 0.25rem;
   padding: 10px 14px;
   min-height: 44px;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
   background: var(--ink-2);
   color: var(--paper);
@@ -621,11 +621,11 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 :root[data-theme="light"] .pdp-bundle-jump {
-  border-color: oklch(from var(--whiskey-dim, #8f4c14) l c h / 0.45);
+  border-color: oklch(from var(--whiskey-dim) l c h / 0.45);
 }
 
 :root[data-theme="light"] .pdp-bundle-jump-arrow {
-  color: var(--whiskey-dim, #8f4c14);
+  color: var(--whiskey-dim);
 }
 
 .pdp-bundle-jump[hidden],
@@ -656,11 +656,11 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 :root[data-theme="light"] .pdp-bundles-header .eyebrow {
-  color: var(--whiskey-dim, #8f4c14);
+  color: var(--whiskey-dim);
 }
 
 .pdp-bundles-title {
-  font-family: var(--font-heading, serif);
+  font-family: var(--font-heading);
   font-size: 1.55rem;
   margin: 0.25rem 0 0.4rem;
   color: var(--paper);
@@ -702,7 +702,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 :root[data-theme="light"] .bundle-savings-badge {
-  background: var(--whiskey-dim, #8f4c14);
+  background: var(--whiskey-dim);
   color: #fffdf9;
 }
 
@@ -719,7 +719,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 :root[data-theme="light"] .pdp-bundle-shop-link {
-  color: var(--whiskey-dim, #8f4c14);
+  color: var(--whiskey-dim);
 }
 
 .pdp-custom-box-card {
