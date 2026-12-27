@@ -4723,13 +4723,45 @@
                         .slice(0, MAX_QUIZ_OPTIONS)
                     : [];
                   var stepSubtitle = safeString(q.subtitle);
+                  var isMulti = safeString(q.type) === "multi";
+                  var isOptional = Boolean(q.optional || isMulti);
+                  var stepBadges = [];
+                  if (isMulti) {
+                    stepBadges.push(
+                      h(
+                        "span",
+                        { className: "cms-quiz-badge cms-quiz-badge-multi", key: "multi" },
+                        "Multi-select filter"
+                      )
+                    );
+                  }
+                  if (isOptional) {
+                    stepBadges.push(
+                      h(
+                        "span",
+                        { className: "cms-quiz-badge cms-quiz-badge-optional", key: "optional" },
+                        "Optional"
+                      )
+                    );
+                  }
                   return h(
                     "div",
-                    { className: "cms-quiz-step", key: qIdx },
+                    {
+                      className: "cms-quiz-step" + (isMulti ? " is-multi" : ""),
+                      "data-step-type": isMulti ? "multi" : "single",
+                      key: qIdx
+                    },
                     h(
-                      "h4",
-                      { className: "cms-quiz-step-title" },
-                      safeString(q.title, "Step " + (qIdx + 1))
+                      "div",
+                      { className: "cms-quiz-step-header" },
+                      h(
+                        "h4",
+                        { className: "cms-quiz-step-title" },
+                        safeString(q.title, "Step " + (qIdx + 1))
+                      ),
+                      stepBadges.length > 0
+                        ? h("div", { className: "cms-quiz-step-badges" }, stepBadges)
+                        : null
                     ),
                     stepSubtitle
                       ? h("p", { className: "cms-muted-note cms-quiz-step-subtitle" }, stepSubtitle)
@@ -4789,9 +4821,14 @@
                               .filter(Boolean)
                               .slice(0, MAX_TAG_PILLS)
                           : [];
-                        var ruleChips = [
-                          h("span", { className: "cms-stat-pill", key: "weight" }, weightText)
-                        ];
+                        var optIcon = safeString(opt.icon);
+                        var isExclusive = Boolean(opt.exclusive);
+                        var ruleChips = [];
+                        if (!isMulti) {
+                          ruleChips.push(
+                            h("span", { className: "cms-stat-pill", key: "weight" }, weightText)
+                          );
+                        }
                         if (shopConcernLabel) {
                           ruleChips.push(
                             h(
@@ -4828,15 +4865,33 @@
                             )
                           );
                         }
-                        return h(
+                        var optionBody = h(
                           "div",
-                          { className: "cms-mini-card", key: oIdx },
-                          h("strong", null, safeString(opt.label, "Option " + (oIdx + 1))),
+                          { className: "cms-quiz-option-body" },
+                          h(
+                            "strong",
+                            { className: "cms-quiz-option-label" },
+                            optIcon
+                              ? h(
+                                  "span",
+                                  { className: "cms-quiz-option-icon", "aria-hidden": "true" },
+                                  optIcon
+                                )
+                              : null,
+                            safeString(opt.label, "Option " + (oIdx + 1))
+                          ),
                           safeString(opt.description)
                             ? h(
                                 "p",
                                 { className: "cms-mini-card-copy" },
                                 safeString(opt.description)
+                              )
+                            : null,
+                          isExclusive
+                            ? h(
+                                "span",
+                                { className: "cms-quiz-badge cms-quiz-exclusive-badge" },
+                                "Clears other choices"
                               )
                             : null,
                           recProdCount || recBundleCount
@@ -4870,7 +4925,24 @@
                                 "Bundles: " + recBundleNames.join(", ")
                               )
                             : null,
-                          h("div", { className: "cms-chip-list cms-quiz-rule-chips" }, ruleChips)
+                          ruleChips.length > 0
+                            ? h("div", { className: "cms-chip-list cms-quiz-rule-chips" }, ruleChips)
+                            : null
+                        );
+                        return h(
+                          "div",
+                          {
+                            className:
+                              "cms-mini-card" + (isMulti ? " cms-quiz-option-multi" : ""),
+                            key: oIdx
+                          },
+                          isMulti
+                            ? h("span", {
+                                className: "cms-quiz-checkbox",
+                                "aria-hidden": "true"
+                              })
+                            : null,
+                          optionBody
                         );
                       })
                     )
