@@ -1,18 +1,26 @@
 # A catalogue that does not move
 
-Copies of `assets/data/products.json`, `assets/js/search-data.js`,
+Copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
+`assets/data/content.json`, `assets/data/events.json`, `assets/js/search-data.js`,
 `assets/data/quiz.json`, `assets/data/site-reviews.json` and the posts in
-`assets/data/journal/`, taken 2026-12-11, for suites that test CODE against a
-realistic catalogue: cart pricing, checkout, search ranking, the quiz.
+`assets/data/journal/`, for suites that test CODE against a realistic catalogue:
+cart pricing, checkout, CMS previews, gift wrap, workshops, event deep-links,
+merchant feeds, search ranking, and the quiz.
 
-Those suites used to read the live files, with today's prices and stock written
-into their assertions. `npm test` is also what `.github/workflows/cms-publish.yml`
-runs before it publishes a save from `/admin`, so raising a price or marking a
-salve sold out failed the run and never reached the shop.
+`events.json` keeps fixed future `upcoming` entries alongside `workshops` and
+`past` so calendar, deep-link, and workshop tests stay deterministic even when
+the live schedule has no upcoming dates booked.
+
+Those suites used to read the live files, with today's prices, toggles, counts,
+and stock written into their assertions. `npm test` is also what
+`.github/workflows/cms-publish.yml` runs before it publishes a save from `/admin`,
+so adding a product, turning off gift wrap or rewards, or clearing workshops
+failed the run and never reached the shop.
 
 - Tests code? Load it from here.
 - Checks what the shop says right now (claims, JSON-LD, links, images, totals)?
-  Read the live file, and never name a product, a price or a count in it.
+  Read the live file, and never name a product, a price, an active toggle, or a
+  count in it (`scripts/live-data-test-policy.test.js` enforces this rule).
 
 Refresh by copying the files over these when the catalogue's SHAPE changes,
 not when its contents do.

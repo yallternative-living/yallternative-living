@@ -892,6 +892,211 @@ async function run() {
       "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
     );
 
+    // 1c. ContentPreview storefront experience cards (loyalty, dispatch, promo, emails),
+    // formatted social platform labels, and multi-paragraph story/bio splitting in dark & light themes
+    const storefrontPreviewCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const ContentPreview = previews.content;
+
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const extractText = (node) => {
+        if (node === null || node === undefined || node === false) return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(extractText).join(" ");
+        return extractText(getChildren(node));
+      };
+      const walk = (node, fn) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach((n) => walk(n, fn));
+          return;
+        }
+        fn(node);
+        getChildren(node).forEach((child) => walk(child, fn));
+      };
+      const findByProp = (tree, prop, val) => {
+        const out = [];
+        walk(tree, (n) => {
+          if (n.props && n.props[prop] !== undefined) {
+            if (val === undefined || n.props[prop] === val) out.push(n);
+          }
+        });
+        return out;
+      };
+      const findByType = (tree, type) => {
+        const out = [];
+        walk(tree, (n) => {
+          if (n.type === type) out.push(n);
+        });
+        return out;
+      };
+
+      const sharedHelpersLoaded =
+        typeof window.YL_UTILS?.formatLoyaltyBadgeText === "function" &&
+        typeof window.YL_UTILS?.promoCodePromptFor === "function" &&
+        typeof window.YL_DISPATCH?.cutoff === "function";
+
+      const sampleData = {
+        site: {
+          social: {
+            instagram: "https://instagram.com/yallternativeliving",
+            tiktok: "https://tiktok.com/@yallternativeliving",
+            facebook: "https://facebook.com/yallternativeliving",
+            etsy: "https://etsy.com/shop/YallternativeLivinCO"
+          },
+          enableLoyaltyPoints: true,
+          loyaltyBadgeEmoji: "✨",
+          loyaltyPointsName: "Porch Points",
+          loyaltyPointsSingular: "Porch Point",
+          loyaltyPointsPerDollar: 2,
+          enableDispatchCountdown: true,
+          dispatch: { cutoffHour: 15, cutoffMinute: 30 },
+          enablePromoCodes: true,
+          promoCodePrompt: "  Got a code?  ",
+          enableUsageGuideEmails: true,
+          usageGuideDelayDays: 5,
+          enableReplenishmentEmails: true,
+          replenishmentDelayDays: ""
+        },
+        home: {
+          story: {
+            title: "Small Batch, Big Feels",
+            body: "First porch paragraph.\n\nSecond porch paragraph."
+          }
+        },
+        about: {
+          bioHeading: "Meet Savanna",
+          bio: "Bio paragraph one.\n\nBio paragraph two."
+        }
+      };
+
+      const tree = new ContentPreview({ entry: { data: sampleData } }).render();
+      const loyaltyCard = findByProp(tree, "data-preview-card", "loyalty")[0];
+      const dispatchCard = findByProp(tree, "data-preview-card", "dispatch")[0];
+      const promoCard = findByProp(tree, "data-preview-card", "promo")[0];
+      const emailCard = findByProp(tree, "data-preview-card", "emails")[0];
+      const socialLine = findByProp(tree, "data-social-profiles", "true")[0];
+      const storyCopy = findByProp(tree, "data-copy-field", "home.story.body")[0];
+      const bioCopy = findByProp(tree, "data-copy-field", "about.bio")[0];
+
+      // Verify disabled/paused states
+      const pausedTree = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              enableLoyaltyPoints: false,
+              enableDispatchCountdown: false,
+              dispatch: { cutoffHour: "", cutoffMinute: "" },
+              enablePromoCodes: false,
+              promoCodePrompt: "  ",
+              enableUsageGuideEmails: false,
+              usageGuideDelayDays: 99,
+              enableReplenishmentEmails: false,
+              replenishmentDelayDays: 3
+            }
+          }
+        }
+      }).render();
+      const pausedLoyalty = findByProp(pausedTree, "data-preview-card", "loyalty")[0];
+      const pausedDispatch = findByProp(pausedTree, "data-preview-card", "dispatch")[0];
+      const pausedPromo = findByProp(pausedTree, "data-preview-card", "promo")[0];
+      const pausedEmails = findByProp(pausedTree, "data-preview-card", "emails")[0];
+
+      // Verify computed CSS styles in dark and light themes
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-storefront-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const themeStyles = {};
+      for (const theme of ["dark", "light"]) {
+        host.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "cms-preview-wrapper";
+        wrap.setAttribute("data-preview-theme", theme);
+        const pill = document.createElement("span");
+        pill.className = "cms-loyalty-pill";
+        pill.textContent = "★ Earn 24 Alt-Points";
+        const promoBox = document.createElement("div");
+        promoBox.className = "cms-promo-prompt-box";
+        promoBox.textContent = "Add promo code";
+        wrap.appendChild(pill);
+        wrap.appendChild(promoBox);
+        host.appendChild(wrap);
+        const pillCs = window.getComputedStyle(pill);
+        const promoCs = window.getComputedStyle(promoBox);
+        themeStyles[theme] = {
+          pillBg: pillCs.backgroundColor,
+          pillColor: pillCs.color,
+          promoBg: promoCs.backgroundColor,
+          promoPointerEvents: promoCs.pointerEvents
+        };
+      }
+      styleEl.remove();
+      host.remove();
+
+      return {
+        sharedHelpersLoaded,
+        loyaltyText: extractText(loyaltyCard),
+        dispatchText: extractText(dispatchCard),
+        promoText: extractText(promoCard),
+        emailText: extractText(emailCard),
+        socialText: extractText(socialLine),
+        storyParaCount: findByType(storyCopy, "p").length,
+        bioParaCount: findByType(bioCopy, "p").length,
+        promoHasFormOrLink:
+          findByType(promoCard, "form").length + findByType(promoCard, "a").length > 0,
+        pausedLoyaltyActive: pausedLoyalty?.props?.["data-card-active"],
+        pausedDispatchText: extractText(pausedDispatch),
+        pausedPromoText: extractText(pausedPromo),
+        pausedEmailText: extractText(pausedEmails),
+        themeStyles
+      };
+    });
+
+    if (
+      !storefrontPreviewCheck.sharedHelpersLoaded ||
+      !storefrontPreviewCheck.loyaltyText.includes("✨ Earn 48 Porch Points") ||
+      !storefrontPreviewCheck.loyaltyText.includes(
+        "2 pts per $1 · Singular: ✨ Earn 1 Porch Point"
+      ) ||
+      !storefrontPreviewCheck.dispatchText.includes("Order by 3:30 PM ET to ship today") ||
+      !storefrontPreviewCheck.promoText.includes("Got a code?") ||
+      storefrontPreviewCheck.promoHasFormOrLink ||
+      !storefrontPreviewCheck.emailText.includes("Usage Guide — 5 days after shipping") ||
+      !storefrontPreviewCheck.emailText.includes("Category defaults") ||
+      storefrontPreviewCheck.socialText !==
+        "Social profiles: Instagram, TikTok, Facebook, Etsy shop" ||
+      storefrontPreviewCheck.storyParaCount !== 2 ||
+      storefrontPreviewCheck.bioParaCount !== 2 ||
+      storefrontPreviewCheck.pausedLoyaltyActive !== "false" ||
+      !storefrontPreviewCheck.pausedDispatchText.includes("Order by 2 PM ET to ship today") ||
+      !storefrontPreviewCheck.pausedPromoText.includes("Add promo code") ||
+      !storefrontPreviewCheck.pausedEmailText.includes("Usage Guide — 60 days after shipping") ||
+      !storefrontPreviewCheck.pausedEmailText.includes(
+        "Restock Reminder — 7 days after shipping"
+      ) ||
+      storefrontPreviewCheck.themeStyles.dark.pillColor ===
+        storefrontPreviewCheck.themeStyles.light.pillColor ||
+      storefrontPreviewCheck.themeStyles.dark.promoPointerEvents !== "none" ||
+      storefrontPreviewCheck.themeStyles.light.promoPointerEvents !== "none"
+    ) {
+      throw new Error(
+        `ContentPreview storefront cards/social/paragraphs browser check failed: ${JSON.stringify(storefrontPreviewCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ ContentPreview verifies storefront cards (loyalty, dispatch, promo, emails), social labels, paragraph splitting & dark/light CSS"
+    );
+
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
     // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
     const signedOutToggle = await page.evaluate(() => {

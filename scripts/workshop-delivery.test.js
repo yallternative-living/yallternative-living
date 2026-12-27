@@ -8,16 +8,16 @@ const { DatabaseSync } = require("node:sqlite");
 const { makeD1 } = require("./lib/d1-emulator.js");
 
 const ROOT = path.resolve(__dirname, "..");
-const eventsData = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/events.json"), "utf8"));
+const FIXTURES_DIR = path.join(ROOT, "scripts/fixtures/catalog");
+const eventsData = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, "events.json"), "utf8"));
 const sampleWorkshop = (eventsData.workshops || [])[0];
-assert(sampleWorkshop && sampleWorkshop.id, "events.json must contain at least one workshop");
+assert(
+  sampleWorkshop && sampleWorkshop.id,
+  "fixture events.json must contain at least one workshop"
+);
 
-const productsData = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-);
-const contentData = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
-);
+const productsData = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, "products.json"), "utf8"));
+const contentData = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, "content.json"), "utf8"));
 const plainProduct = productsData.products.find(
   (p) =>
     p.inStock !== false &&
@@ -26,7 +26,10 @@ const plainProduct = productsData.products.find(
     typeof p.price === "number" &&
     !(p.variants && Array.isArray(p.variants.options) && p.variants.options.length)
 );
-assert(plainProduct && plainProduct.id, "products.json must contain at least one plain product");
+assert(
+  plainProduct && plainProduct.id,
+  "fixture products.json must contain at least one plain product"
+);
 
 let passed = 0;
 let failed = 0;

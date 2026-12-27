@@ -96,8 +96,10 @@
  * receipt controls without backfilling existing v22 rows.
  * v24 (2026-12-26) added `order_auth_codes` -- hashed 10-minute 6-digit codes
  * with a 5-attempt cap for inline cart-drawer sign-in.
+ * v25 (2026-12-27) added `sending_at` (atomic send lease) and `edit_version`
+ * (monotonic edit counter for Resend idempotency keys) to `gift_card_deliveries`.
  */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -371,6 +373,8 @@ export const SCHEMA_STATEMENTS = [
   status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
   attempts         INTEGER NOT NULL DEFAULT 0,
   sent_at          INTEGER,
+  sending_at       INTEGER,
+  edit_version     INTEGER NOT NULL DEFAULT 0,
   resend_count     INTEGER NOT NULL DEFAULT 0,
   last_resent_at   INTEGER,
   created_at       INTEGER NOT NULL,
@@ -454,7 +458,9 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE orders ADD COLUMN shipped_at TEXT`,
   `ALTER TABLE orders ADD COLUMN delivery TEXT`,
   `ALTER TABLE orders ADD COLUMN is_gift_order INTEGER NOT NULL DEFAULT 0`,
-  `ALTER TABLE orders ADD COLUMN hide_prices INTEGER NOT NULL DEFAULT 0`
+  `ALTER TABLE orders ADD COLUMN hide_prices INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE gift_card_deliveries ADD COLUMN sending_at INTEGER`,
+  `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`
 ];
 
 function isDuplicateColumn(err) {
@@ -546,6 +552,8 @@ export async function applyMigrations(db, now = Date.now()) {
   status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
   attempts         INTEGER NOT NULL DEFAULT 0,
   sent_at          INTEGER,
+  sending_at       INTEGER,
+  edit_version     INTEGER NOT NULL DEFAULT 0,
   resend_count     INTEGER NOT NULL DEFAULT 0,
   last_resent_at   INTEGER,
   created_at       INTEGER NOT NULL,

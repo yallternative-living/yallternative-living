@@ -14,7 +14,14 @@
     formatMoney,
     getProductMap,
     safeImageSrc,
-    rootAbsImage
+    rootAbsImage,
+    cardFlagHTML,
+    cardPriceHTML,
+    stockBadgeHTML,
+    variantSelectHTML,
+    addToCartHTML,
+    cardHasPicker,
+    isSoldOutProduct
   }) => {
     var initHoverPrefetch = () => {
       if (typeof document === "undefined" || typeof window === "undefined") {
@@ -168,6 +175,7 @@
     var RECENTLY_VIEWED_KEY = "yl-recently-viewed";
     var MAX_RECENTLY_VIEWED = 8;
     var recentlyViewedCache = null;
+    var renderedIds = new Set();
 
     var getRecentlyViewed = () => {
       if (recentlyViewedCache !== null) return recentlyViewedCache;
@@ -256,6 +264,7 @@
         targetSection.querySelector("#pdpRecentlyViewedTrack");
 
       if (displayList.length < 2) {
+        renderedIds.clear();
         targetSection.hidden = true;
         targetSection.setAttribute("hidden", "");
         if (track) track.innerHTML = "";
@@ -265,6 +274,59 @@
       targetSection.hidden = false;
       targetSection.removeAttribute("hidden");
       if (!track) return;
+
+      /* Preserve chosen variants and keyboard focus across live /api/inventory
+         re-renders so background stock updates never silently revert a shopper's
+         picked size/scent or drop focus onto a newly disabled radio. */
+      var savedSelections = new Map();
+      if (typeof track.querySelectorAll === "function") {
+        var existingCards = track.querySelectorAll(".recently-viewed-card[data-id]");
+        for (var cIdx = 0; cIdx < existingCards.length; cIdx++) {
+          var existingCard = existingCards[cIdx];
+          var existingId = existingCard.getAttribute("data-id");
+          var checkedRadio = existingCard.querySelector(
+            '.variant-pill-group input[type="radio"]:checked'
+          );
+          if (existingId && checkedRadio && checkedRadio.value) {
+            savedSelections.set(existingId, checkedRadio.value);
+          }
+        }
+      }
+
+      var activeEl = typeof document !== "undefined" ? document.activeElement : null;
+      var focusCardId = null;
+      var focusSelector = null;
+      if (
+        activeEl &&
+        typeof track.contains === "function" &&
+        track.contains(activeEl) &&
+        typeof activeEl.closest === "function"
+      ) {
+        var activeCard = activeEl.closest(".recently-viewed-card[data-id]");
+        if (activeCard) {
+          focusCardId = activeCard.getAttribute("data-id");
+          if (
+            activeEl.tagName &&
+            activeEl.tagName.toLowerCase() === "input" &&
+            activeEl.type === "radio"
+          ) {
+            focusSelector =
+              'input[type="radio"][value="' +
+              String(activeEl.value || "")
+                .replace(/\\/g, "\\\\")
+                .replace(/"/g, '\\"') +
+              '"]';
+          } else {
+            var cls = String(activeEl.className || "")
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean);
+            focusSelector =
+              String(activeEl.tagName || "").toLowerCase() +
+              (cls.length ? "." + cls.join(".") : "");
+          }
+        }
+      }
 
       var catLabels = {
         apparel: "Apparel",
@@ -276,19 +338,53 @@
         "gift-cards": "Gift Cards"
       };
 
+      var liveRvMap = getProductMap();
+      renderedIds = new Set(displayList.map((item) => item.id));
+
       track.innerHTML = displayList
         .map((item) => {
-          var cat = catLabels[item.category] || item.category || "Handmade";
+          var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
+          var catKey = (liveRvProd && liveRvProd.category) || item.category;
+          var cat = catLabels[catKey] || catKey || "Handmade";
+          var displayName = (liveRvProd && liveRvProd.name) || item.name;
           var rawImg = String(item.image || "").replace(/^(?:\.\.\/)+/, "");
           var pdpUrl = (isPdp ? "" : "products/") + attrEsc(item.id) + ".html";
-          var priceDisplay = item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price);
-
-          var liveRvMap = getProductMap();
-          var liveRvProd = liveRvMap ? liveRvMap.get(item.id) : null;
           var trustedImg =
             (liveRvProd && liveRvProd.image) || safeImageSrc(rawImg) || "assets/img/logo.png";
+
+          var unavailable = !!(
+            liveRvProd &&
+            (liveRvProd.comingSoon ||
+              (typeof isSoldOutProduct === "function" && isSoldOutProduct(liveRvProd)))
+          );
+          var flagHtml =
+            liveRvProd && typeof cardFlagHTML === "function" ? cardFlagHTML(liveRvProd) : "";
+          var pickerHtml =
+            liveRvProd &&
+            typeof cardHasPicker === "function" &&
+            cardHasPicker(liveRvProd) &&
+            typeof variantSelectHTML === "function"
+              ? variantSelectHTML(liveRvProd, "rv-variant-")
+              : "";
+          var priceHtml =
+            liveRvProd && typeof cardPriceHTML === "function"
+              ? cardPriceHTML(liveRvProd)
+              : '<span class="price">' +
+                (item.priceRange ? attrEsc(item.priceRange) : formatMoney(item.price)) +
+                "</span>";
+          var stockHtml =
+            liveRvProd && typeof stockBadgeHTML === "function" ? stockBadgeHTML(liveRvProd) : "";
+          var actionHtml =
+            liveRvProd && typeof addToCartHTML === "function"
+              ? addToCartHTML(liveRvProd, "recently-viewed-btn", { notifyOnly: true })
+              : '<a href="' +
+                pdpUrl +
+                '" class="btn btn-outline btn-sm recently-viewed-btn">View</a>';
+
           return (
-            '<div class="card recently-viewed-card" data-id="' +
+            '<div class="card recently-viewed-card' +
+            (unavailable ? " card-unavailable" : "") +
+            '" data-id="' +
             attrEsc(item.id) +
             '">' +
             '  <div class="recently-viewed-media">' +
@@ -298,9 +394,10 @@
             '      <img class="recently-viewed-img" src="' +
             attrEsc(rootAbsImage(trustedImg)) +
             '" alt="' +
-            attrEsc(item.name) +
+            attrEsc(displayName) +
             '" width="240" height="240" loading="lazy">' +
             "    </a>" +
+            flagHtml +
             "  </div>" +
             '  <div class="recently-viewed-body">' +
             '    <span class="recently-viewed-cat">' +
@@ -309,21 +406,90 @@
             '    <h3 class="recently-viewed-title"><a href="' +
             pdpUrl +
             '">' +
-            attrEsc(item.name) +
+            attrEsc(displayName) +
             "</a></h3>" +
-            '    <div class="recently-viewed-foot">' +
-            '      <span class="price">' +
-            priceDisplay +
-            "</span>" +
-            '      <a href="' +
-            pdpUrl +
-            '" class="btn btn-outline btn-sm recently-viewed-btn">View</a>' +
+            '    <div class="card-foot recently-viewed-foot">' +
+            pickerHtml +
+            '      <div class="card-foot-row recently-viewed-foot-row">' +
+            '        <div class="card-price-block">' +
+            priceHtml +
+            stockHtml +
+            "        </div>" +
+            actionHtml +
+            "      </div>" +
             "    </div>" +
             "  </div>" +
             "</div>"
           );
         })
         .join("");
+
+      if (savedSelections.size && typeof track.querySelectorAll === "function") {
+        var nextCards = track.querySelectorAll(".recently-viewed-card[data-id]");
+        for (var nIdx = 0; nIdx < nextCards.length; nIdx++) {
+          var nextCard = nextCards[nIdx];
+          var nextId = nextCard.getAttribute("data-id");
+          var wantedVal = nextId ? savedSelections.get(nextId) : null;
+          if (!wantedVal) continue;
+          var escapedVal = String(wantedVal).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+          var matchedRadio = nextCard.querySelector(
+            '.variant-pill-group input[type="radio"][value="' + escapedVal + '"]'
+          );
+          if (
+            matchedRadio &&
+            !matchedRadio.disabled &&
+            matchedRadio.getAttribute("aria-disabled") !== "true" &&
+            !matchedRadio.checked
+          ) {
+            matchedRadio.checked = true;
+            try {
+              matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
+            } catch {
+              /* ignore synthetic event errors in test stubs */
+            }
+          }
+        }
+      }
+
+      if (focusCardId && typeof track.querySelector === "function") {
+        var escapedCardId = focusCardId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        var freshCard = track.querySelector(
+          '.recently-viewed-card[data-id="' + escapedCardId + '"]'
+        );
+        if (freshCard && typeof freshCard.querySelector === "function") {
+          var targetEl = null;
+          if (focusSelector) {
+            try {
+              targetEl = freshCard.querySelector(focusSelector);
+            } catch {
+              targetEl = null;
+            }
+          }
+          if (
+            targetEl &&
+            (targetEl.disabled ||
+              (typeof targetEl.getAttribute === "function" &&
+                targetEl.getAttribute("aria-disabled") === "true"))
+          ) {
+            targetEl = null;
+          }
+          if (!targetEl) {
+            targetEl = freshCard.querySelector(
+              'input[type="radio"]:checked:not(:disabled), .yl-add-item, .yl-notify-toggle, .recently-viewed-btn, .recently-viewed-title a'
+            );
+          }
+          if (targetEl && typeof targetEl.focus === "function") {
+            targetEl.focus({ preventScroll: true });
+          }
+        }
+      }
+    };
+
+    var refreshForStock = (ids) => {
+      if (!Array.isArray(ids) || !ids.length || !renderedIds.size) return false;
+      if (!ids.some((id) => renderedIds.has(id))) return false;
+      renderRecentlyViewedCarousel();
+      return true;
     };
 
     var initRecentlyViewed = () => {
@@ -376,9 +542,11 @@
       getRecentlyViewed,
       recordRecentlyViewed,
       renderRecentlyViewedCarousel,
+      refreshForStock,
       initRecentlyViewed,
       _reset: () => {
         recentlyViewedCache = null;
+        renderedIds.clear();
       }
     };
   };

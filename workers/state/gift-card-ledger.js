@@ -96,6 +96,7 @@ export const GIFT_CARD_SCHEMA = [
 /** Methods the fetch dispatcher will route to. Anything else 404s. */
 const RPC_METHODS = new Set([
   "issue",
+  "updateRecipientEmail",
   "getBalance",
   "reserve",
   "extend",
@@ -293,6 +294,33 @@ export class GiftCardLedger {
       this.#appendSync(now, "issue", initialCents, initialCents, source || "issued", promoId);
     });
     return { ...this.#snapshot(), alreadyIssued: false };
+  }
+
+  /**
+   * Updates `card.recipient_email` when the buyer edits a scheduled or failed
+   * gift card's recipient before delivery, so future balance-update and refund
+   * emails NEVER leak the live bearer gift code to the old recipient address.
+   *
+   * @param {{recipientEmail: string}} args
+   */
+  async updateRecipientEmail(args) {
+    const params = args || {};
+    const raw = typeof params.recipientEmail === "string" ? params.recipientEmail.trim().toLowerCase() : "";
+    if (!raw || raw.length > 254 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(raw)) {
+      throw new LedgerError("invalid_recipient", "Valid recipientEmail is required.", 400);
+    }
+    return this.ctx.storage.transactionSync(() => {
+      const card = this.#card();
+      if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
+      const voided = this.sql
+        .exec("SELECT 1 FROM ledger WHERE kind = 'void' LIMIT 1")
+        .toArray()[0];
+      if (voided) {
+        throw new LedgerError("already_voided", "Cannot update recipient on a voided gift card.", 409);
+      }
+      this.sql.exec("UPDATE card SET recipient_email = ? WHERE code = ?", raw, card.code);
+      return this.#snapshot();
+    });
   }
 
   /**
@@ -830,6 +858,7 @@ export function giftCardLedger(env, code, bindingName = "GIFT_CARD_LEDGER") {
   return {
     code: normalized,
     issue: (args) => call("issue", { ...args, code: normalized }),
+    updateRecipientEmail: (args) => call("updateRecipientEmail", args),
     getBalance: () => call("getBalance", {}),
     reserve: (args) => call("reserve", args),
     extend: (args) => call("extend", args),

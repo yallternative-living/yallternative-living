@@ -9,6 +9,7 @@
     assign = Object.assign,
     err = (m) => new Error(m),
     str = (v) => String(v ?? ""),
+    strTrim = (v) => (typeof v == "string" ? v.trim() : ""),
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
     posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
@@ -105,10 +106,10 @@
       var s = c?.site || resolveGlobal("YL_CONTENT")?.site || {},
         n = "Alt-Point";
       return {
-        name: s.loyaltyPointsName || n + "s",
-        singular: s.loyaltyPointsSingular || n,
+        name: strTrim(s.loyaltyPointsName) || n + "s",
+        singular: strTrim(s.loyaltyPointsSingular) || n,
         rate: posNum(s.loyaltyPointsPerDollar) || 1,
-        emoji: s.loyaltyBadgeEmoji || "★",
+        emoji: strTrim(s.loyaltyBadgeEmoji) || "★",
         enabled: s.enableLoyaltyPoints !== false
       };
     },
@@ -119,6 +120,18 @@
         : 0,
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
+
+    formatLoyaltyBadgeText(price, c = api.getLoyaltyConfig()) {
+      var pts = api.loyaltyPointsForPrice(price, 1, c);
+      var unit = pts === 1 && c.singular ? c.singular : c.name;
+      return {
+        points: pts,
+        unit: unit,
+        text: c.emoji + " Earn " + pts + " " + unit
+      };
+    },
+
+    promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
 
     escapeHtml: (s) =>
       str(s).replace(
@@ -313,8 +326,11 @@
 
     getGiftWrapConfig(shop) {
       var gw = shop && shop.giftWrap;
-      var p = gw && gw.enabled === true ? Number(gw.price) : 0;
-      if (!Number.isFinite(p) || p <= 0) return null;
+      if (!gw || typeof gw != "object" || Array.isArray(gw) || gw.enabled !== true) return null;
+      if (typeof gw.price == "boolean" || (typeof gw.price == "object" && gw.price !== null))
+        return null;
+      var p = Number(gw.price);
+      if (!Number.isFinite(p) || p < 0.01 || p > 100) return null;
       var c = Math.round(p * 100);
       if (!(c > 0)) return null;
       return {
@@ -342,6 +358,24 @@
           : "<b>" + title + "</b>") +
         (desc ? "<small>" + desc + "</small>" : "") +
         "</span></label>"
+      );
+    },
+
+    isValidGiftEmail(raw) {
+      var v = String(raw || "").trim();
+      return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
+    },
+
+    giftRecipientHtml(email, key, idx, lbl, err) {
+      var v = String(email || "").trim(),
+        e = api.escapeHtml,
+        c = "yl-cart-deliver",
+        id = "yl-r-" + idx;
+      return (
+        `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
+        `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
+        (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
+        "</div>"
       );
     },
 

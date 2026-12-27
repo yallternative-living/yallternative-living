@@ -317,6 +317,7 @@
       return false;
     }
     if (isElementHidden(el)) return false;
+    if (el.inert || (typeof el.closest === "function" && el.closest("[inert]"))) return false;
     if (el.disabled) return false;
     if (typeof el.getAttribute === "function" && el.getAttribute("aria-disabled") === "true") {
       return false;
@@ -325,28 +326,47 @@
     return true;
   }
 
-  function captureValidationBannerReturnFocus(banner) {
-    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  function resolveBannerDocument(banner, docFallback) {
+    if (banner && banner.ownerDocument) return banner.ownerDocument;
+    if (docFallback && docFallback.ownerDocument) return docFallback.ownerDocument;
+    if (docFallback) return docFallback;
+    return typeof document !== "undefined" ? document : null;
+  }
+
+  function captureBannerReturnFocus(banner, state, docFallback) {
+    if (!state) return null;
+    var doc = resolveBannerDocument(banner, docFallback);
     var activeEl = doc ? doc.activeElement : null;
     if (isRestorableFocusTarget(activeEl, banner, doc)) {
-      preSaveBannerState.returnFocusEl = activeEl;
+      state.returnFocusEl = activeEl;
       return activeEl;
     }
-    if (isRestorableFocusTarget(preSaveBannerState.returnFocusEl, banner, doc)) {
-      return preSaveBannerState.returnFocusEl;
+    if (isRestorableFocusTarget(state.returnFocusEl, banner, doc)) {
+      return state.returnFocusEl;
     }
-    preSaveBannerState.returnFocusEl = null;
+    state.returnFocusEl = null;
     return null;
   }
 
-  function tryFocusElement(el) {
+  function captureValidationBannerReturnFocus(banner, docFallback) {
+    return captureBannerReturnFocus(banner, preSaveBannerState, docFallback);
+  }
+
+  function tryFocusElement(el, doc) {
     if (!el || typeof el.focus !== "function") return false;
+    var isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
     try {
       el.focus({ preventScroll: true });
+      if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+        return false;
+      }
       return true;
     } catch {
       try {
         el.focus();
+        if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+          return false;
+        }
         return true;
       } catch {
         // Ignore focus failures in constrained environments.
@@ -362,23 +382,23 @@
     );
   }
 
-  function restoreValidationBannerFocus(banner, candidateEl) {
-    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
+    var doc = resolveBannerDocument(banner, docFallback);
     if (isRestorableFocusTarget(candidateEl, banner, doc)) {
-      if (tryFocusElement(candidateEl)) return candidateEl;
+      if (tryFocusElement(candidateEl, doc)) return candidateEl;
     }
     if (!doc) return null;
 
     var saveBtn = findEditorSaveButton(doc);
     if (isRestorableFocusTarget(saveBtn, banner, doc)) {
-      if (tryFocusElement(saveBtn)) return saveBtn;
+      if (tryFocusElement(saveBtn, doc)) return saveBtn;
     }
 
     var publishBtn =
       (typeof doc.getElementById === "function" ? doc.getElementById("publish-now-btn") : null) ||
       (typeof doc.querySelector === "function" ? doc.querySelector("#publish-now-btn") : null);
     if (isRestorableFocusTarget(publishBtn, banner, doc)) {
-      if (tryFocusElement(publishBtn)) return publishBtn;
+      if (tryFocusElement(publishBtn, doc)) return publishBtn;
     }
 
     if (typeof doc.querySelectorAll === "function") {
@@ -389,7 +409,7 @@
         var field = fields[i];
         if (isFallbackExcludedContainer(field)) continue;
         if (isRestorableFocusTarget(field, banner, doc)) {
-          if (tryFocusElement(field)) return field;
+          if (tryFocusElement(field, doc)) return field;
         }
       }
 
@@ -404,7 +424,7 @@
         ) {
           heading.setAttribute("tabindex", "-1");
         }
-        if (tryFocusElement(heading)) return heading;
+        if (tryFocusElement(heading, doc)) return heading;
       }
     }
 
@@ -2889,7 +2909,8 @@
     dismissedWarning: "",
     dismissedRoute: "",
     renderedWarning: "",
-    renderedBanner: null
+    renderedBanner: null,
+    returnFocusEl: null
   };
 
   function getCopyClaimsRules() {
@@ -3230,6 +3251,7 @@
     if (claimsBannerState.dismissedRoute && claimsBannerState.dismissedRoute !== route) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
+      claimsBannerState.returnFocusEl = null;
     }
     var warning = inspectEditorClaimInputs(scope, hash);
     if (!warning) {
@@ -3237,6 +3259,7 @@
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.renderedWarning = "";
       claimsBannerState.renderedBanner = null;
+      claimsBannerState.returnFocusEl = null;
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
       return;
@@ -3250,6 +3273,13 @@
     }
     claimsBannerState.dismissedWarning = "";
     claimsBannerState.dismissedRoute = "";
+    if (
+      (claimsBannerState.renderedBanner && claimsBannerState.renderedBanner !== banner) ||
+      (claimsBannerState.renderedRoute && claimsBannerState.renderedRoute !== route)
+    ) {
+      claimsBannerState.returnFocusEl = null;
+    }
+    captureBannerReturnFocus(banner, claimsBannerState, scope);
 
     var canBuildDom =
       typeof scope.createElement === "function" && typeof banner.appendChild === "function";
@@ -3261,6 +3291,7 @@
       if (
         claimsBannerState.renderedBanner !== banner ||
         claimsBannerState.renderedWarning !== warning ||
+        claimsBannerState.renderedRoute !== route ||
         !hasRenderedChildren
       ) {
         banner.textContent = "";
@@ -3280,21 +3311,33 @@
           dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
         }
         if (typeof dismissBtn.addEventListener === "function") {
+          dismissBtn.addEventListener("focus", function (ev) {
+            var related = ev && ev.relatedTarget ? ev.relatedTarget : null;
+            var doc = resolveBannerDocument(banner, scope);
+            if (isRestorableFocusTarget(related, banner, doc)) {
+              claimsBannerState.returnFocusEl = related;
+            }
+          });
           dismissBtn.addEventListener("click", function () {
-            claimsBannerState.dismissedWarning = warning;
-            claimsBannerState.dismissedRoute = route;
+            var returnTarget = claimsBannerState.returnFocusEl;
+            claimsBannerState.dismissedWarning = claimsBannerState.renderedWarning || warning;
+            claimsBannerState.dismissedRoute = claimsBannerState.renderedRoute || route;
+            claimsBannerState.returnFocusEl = null;
             banner.hidden = true;
+            restoreValidationBannerFocus(banner, returnTarget, scope);
           });
         }
         header.appendChild(dismissBtn);
         banner.appendChild(header);
         claimsBannerState.renderedWarning = warning;
         claimsBannerState.renderedBanner = banner;
+        claimsBannerState.renderedRoute = route;
       }
     } else {
       if (banner.textContent !== warning) banner.textContent = warning;
       claimsBannerState.renderedWarning = warning;
       claimsBannerState.renderedBanner = banner;
+      claimsBannerState.renderedRoute = route;
     }
     if (banner.hidden !== false) banner.hidden = false;
   }

@@ -613,6 +613,8 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
   status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),
   attempts         INTEGER NOT NULL DEFAULT 0,
   sent_at          INTEGER,
+  sending_at       INTEGER,
+  edit_version     INTEGER NOT NULL DEFAULT 0,
   resend_count     INTEGER NOT NULL DEFAULT 0,
   last_resent_at   INTEGER,
   created_at       INTEGER NOT NULL,

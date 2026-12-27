@@ -3174,7 +3174,7 @@
      deltaForLabel()); data-delta feeds the price-update math in the
      change handler below. Real <select> means full keyboard/AT support
      for free -- no custom listbox widget needed for something this simple. */
-  function variantSelectHTML(p) {
+  function variantSelectHTML(p, namePrefix) {
     if (p.id === "yallternative-gift-card") return "";
     if (!p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) return "";
     var firstAvailableSelected = false;
@@ -3182,7 +3182,7 @@
     var pricesDiffer = p.variants.options.some((o) => {
       return o && Number(o.priceDelta);
     });
-    var radioName = "variant-" + attrEsc(p.id);
+    var radioName = attrEsc((namePrefix || "variant-") + p.id);
     var options = p.variants.options
       .map((o) => {
         var delta = Number(o.priceDelta) || 0;
@@ -6690,17 +6690,22 @@
 
   function renderPointsBadgeHTML(price, loyalty) {
     if (!loyalty || !loyalty.enabled) return "";
-    var pts = loyaltyPointsForPrice(price, 1, loyalty);
-    var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+    var badge = utils.formatLoyaltyBadgeText
+      ? utils.formatLoyaltyBadgeText(price, loyalty)
+      : (function () {
+          var pts = loyaltyPointsForPrice(price, 1, loyalty);
+          var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
+          return {
+            points: pts,
+            unit: unit,
+            text: loyalty.emoji + " Earn " + pts + " " + unit
+          };
+        })();
     return (
       '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
-      i18nVarsAttr({ emoji: loyalty.emoji, points: String(pts), unit: unit }) +
+      i18nVarsAttr({ emoji: loyalty.emoji, points: String(badge.points), unit: badge.unit }) +
       '">' +
-      attrEsc(loyalty.emoji) +
-      " Earn " +
-      pts +
-      " " +
-      attrEsc(unit) +
+      attrEsc(badge.text) +
       "</span>"
     );
   }
@@ -14772,11 +14777,23 @@
         formatMoney: formatMoney,
         getProductMap: getProductMap,
         safeImageSrc: safeImageSrc,
-        rootAbsImage: rootAbsImage
+        rootAbsImage: rootAbsImage,
+        cardFlagHTML: cardFlagHTML,
+        cardPriceHTML: cardPriceHTML,
+        stockBadgeHTML: stockBadgeHTML,
+        variantSelectHTML: variantSelectHTML,
+        addToCartHTML: addToCartHTML,
+        cardHasPicker: cardHasPicker,
+        isSoldOutProduct: isSoldOutProduct
       });
     }
     return browsingExtras;
   }
+  stockListeners.push(function (ids) {
+    if (browsingExtras && typeof browsingExtras.refreshForStock === "function") {
+      browsingExtras.refreshForStock(ids);
+    }
+  });
   if (typeof window !== "undefined" && window.YL_BROWSING_EXTRAS) {
     ensureBrowsingExtras(window.YL_BROWSING_EXTRAS);
   } else if (typeof module !== "undefined" && module.exports && typeof require === "function") {
@@ -16242,6 +16259,7 @@
       sortProducts: sortProducts,
       lowStockBadgeHTML: lowStockBadgeHTML,
       applyLiveInventory: applyLiveInventory,
+      tellStockChanged: tellStockChanged,
       LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
       getMatchingVolumeRule: getMatchingVolumeRule,
       priceHTML: priceHTML,

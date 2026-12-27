@@ -2849,6 +2849,22 @@
       ]
     },
     {
+      "key": "orders.giftEditDetailsAria",
+      "text": "Edit details for gift card to {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftEditDetailsAria"
+      ]
+    },
+    {
+      "key": "orders.giftEditSaved",
+      "text": "Gift card details updated for {email}.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftEditSaved"
+      ]
+    },
+    {
       "key": "orders.giftResendAria",
       "text": "Resend gift card to {email}",
       "source": "assets/js/orders.js",
@@ -6800,6 +6816,231 @@
         "orders.historyColPoints"
       ],
       "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.emailPrefsAria",
+      "text": "Email preferences",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsAria"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsEyebrow",
+      "text": "Email preferences",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsEyebrow"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsHeading",
+      "text": "Manage your automated emails",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsHeading"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsIntro",
+      "text": "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsIntro"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsPausedHeading",
+      "text": "Email delivery is paused",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsPausedHeading"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsBouncedBody",
+      "text": "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsBouncedBody"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsManualBody",
+      "text": "Automated emails to this address are currently paused and topic settings cannot be changed here.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsManualBody"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSupportPrefix",
+      "text": "To restore delivery, email us at ",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSupportPrefix"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSupportSuffix",
+      "text": " and we'll get you sorted out.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSupportSuffix"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsLegend",
+      "text": "Email topics",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsLegend"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsLifecycleLabel",
+      "text": "Order follow-ups & loyalty",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsLifecycleLabel"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsLifecycleDesc",
+      "text": "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsLifecycleDesc"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsRestockLabel",
+      "text": "Back-in-stock alerts",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsRestockLabel"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsRestockDesc",
+      "text": "One-time notifications when a sold-out item you asked about returns.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsRestockDesc"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsMarketLabel",
+      "text": "Local market reminders",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsMarketLabel"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsMarketDesc",
+      "text": "A day-before heads-up when we'll have a table at an upcoming market.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsMarketDesc"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsBirthdayLabel",
+      "text": "Birthday club rewards",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsBirthdayLabel"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsBirthdayDesc",
+      "text": "Your annual birthday treat and birthday date confirmations.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsBirthdayDesc"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSaveBtn",
+      "text": "Save preferences",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSaveBtn"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsUnsubBtn",
+      "text": "Unsubscribe from all emails",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsUnsubBtn"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSessionExpired",
+      "text": "Your orders session expired. Request a fresh link to update email preferences.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSessionExpired"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSaving",
+      "text": "Saving preferences…",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSaving"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSaveError",
+      "text": "Could not update email preferences right now.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSaveError"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSaved",
+      "text": "Preferences saved",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsSaved"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsUnsubSaved",
+      "text": "Unsubscribed from automated emails",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.emailPrefsUnsubSaved"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
     },
     {
       "key": "cart.loyaltyAuthRequired",

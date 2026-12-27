@@ -1222,6 +1222,108 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
   }
 }
 
+async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
+  const viewport = { width: 812, height: 375, hasTouch: true, isMobile: true };
+  const label = `${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections/products/entries/cleansing-spray`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
+    await new Promise((r) => setTimeout(r, 400));
+
+    const overlayAudit = await page.evaluate(() => {
+      const content = document.querySelector(".app-shell .content");
+      const helpLink = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishBtn = document.getElementById("publish-now-btn");
+      const validationBanner = document.getElementById("cms-validation-banner");
+      if (!content || !helpLink || !publishControl || !publishBtn || !validationBanner) {
+        return { missing: true };
+      }
+
+      const prevPublishHidden = publishControl.hidden;
+      publishControl.hidden = false;
+
+      const prevBannerHidden = validationBanner.hidden;
+      const probeBtn = document.createElement("button");
+      probeBtn.type = "button";
+      probeBtn.className = "cms-error-card__dismiss";
+      probeBtn.textContent = "Dismiss";
+      validationBanner.appendChild(probeBtn);
+      validationBanner.hidden = false;
+
+      const helpRect = helpLink.getBoundingClientRect();
+      const publishRect = publishBtn.getBoundingClientRect();
+      const dismissRect = probeBtn.getBoundingClientRect();
+      const paddingBottom = parseFloat(window.getComputedStyle(content).paddingBottom) || 0;
+
+      probeBtn.remove();
+      validationBanner.hidden = prevBannerHidden;
+      publishControl.hidden = prevPublishHidden;
+
+      return {
+        missing: false,
+        paddingBottom,
+        help: { width: helpRect.width, height: helpRect.height },
+        publish: { width: publishRect.width, height: publishRect.height },
+        dismiss: { width: dismissRect.width, height: dismissRect.height }
+      };
+    });
+
+    if (overlayAudit.missing) {
+      throw new Error(`[${label}] Missing overlay elements in landscape touch audit`);
+    }
+    if (overlayAudit.paddingBottom < 76) {
+      throw new Error(
+        `[${label}] Expected .app-shell .content padding-bottom >= 76px in landscape touch editor view, got ${overlayAudit.paddingBottom}px`
+      );
+    }
+    for (const [name, rect] of [
+      ["#admin-help-link", overlayAudit.help],
+      ["#publish-now-btn", overlayAudit.publish],
+      [".cms-error-card__dismiss", overlayAudit.dismiss]
+    ]) {
+      if (rect.width < 43.5 || rect.height < 43.5) {
+        throw new Error(
+          `[${label}] ${name} below 44x44px on landscape touch viewport: ${JSON.stringify(rect)}`
+        );
+      }
+    }
+
+    await verifyEditorScrollAndClaimsDismiss(page, label, true);
+
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label} landscape touch overlays: #admin-help-link=${Math.round(overlayAudit.help.width)}x${Math.round(overlayAudit.help.height)}, #publish-now-btn=${Math.round(overlayAudit.publish.width)}x${Math.round(overlayAudit.publish.height)}, .cms-error-card__dismiss=${Math.round(overlayAudit.dismiss.width)}x${Math.round(overlayAudit.dismiss.height)}, paddingBottom=${Math.round(overlayAudit.paddingBottom)}px`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyDesktopBaseline(browser, baseUrl, tree) {
   const page = await browser.newPage();
   await page.setRequestInterception(true);
@@ -1265,12 +1367,27 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
       const checkbox = document.querySelector('.app-shell button[role="checkbox"]');
       const iframe = document.querySelector("iframe");
       const themeBtn = iframe.contentDocument.querySelector(".cms-preview-theme-btn");
+      const content = document.querySelector(".app-shell .content");
+      const helpLink = document.getElementById("admin-help-link");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishBtn = document.getElementById("publish-now-btn");
+      const prevPublishHidden = publishControl ? publishControl.hidden : true;
+      if (publishControl) publishControl.hidden = false;
+      const helpHeight = helpLink ? helpLink.getBoundingClientRect().height : 0;
+      const publishHeight = publishBtn ? publishBtn.getBoundingClientRect().height : 0;
+      const contentPaddingBottom = content
+        ? parseFloat(window.getComputedStyle(content).paddingBottom) || 0
+        : 0;
+      if (publishControl) publishControl.hidden = prevPublishHidden;
       return {
         inputFontSize: parseFloat(window.getComputedStyle(input).fontSize),
         inputHeight: input.getBoundingClientRect().height,
         backHeight: backBtn.getBoundingClientRect().height,
         checkboxHeight: checkbox ? checkbox.getBoundingClientRect().height : 0,
-        themeBtnHeight: themeBtn.getBoundingClientRect().height
+        themeBtnHeight: themeBtn.getBoundingClientRect().height,
+        helpHeight,
+        publishHeight,
+        contentPaddingBottom
       };
     });
 
@@ -1280,7 +1397,13 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
       desktop.backHeight > 36 ||
       desktop.checkboxHeight === 0 ||
       desktop.checkboxHeight > 24 ||
-      desktop.themeBtnHeight > 32
+      desktop.themeBtnHeight > 32 ||
+      desktop.helpHeight === 0 ||
+      desktop.helpHeight > 36 ||
+      desktop.publishHeight === 0 ||
+      desktop.publishHeight > 36 ||
+      desktop.contentPaddingBottom < 62 ||
+      desktop.contentPaddingBottom > 66
     ) {
       throw new Error(`Desktop 1280x800 baseline altered unexpectedly: ${JSON.stringify(desktop)}`);
     }
@@ -1288,7 +1411,175 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
     await verifyEditorScrollAndClaimsDismiss(page, "1280x800", false);
 
     console.log(
-      `  ✓ 1280x800 desktop baseline unchanged (input=${desktop.inputFontSize}px/${Math.round(desktop.inputHeight)}px, toolbar=${Math.round(desktop.backHeight)}px, previewBtn=${Math.round(desktop.themeBtnHeight)}px) + Product ID scroll clearance & claims dismiss verified`
+      `  ✓ 1280x800 desktop baseline unchanged (input=${desktop.inputFontSize}px/${Math.round(desktop.inputHeight)}px, toolbar=${Math.round(desktop.backHeight)}px, previewBtn=${Math.round(desktop.themeBtnHeight)}px, help=${Math.round(desktop.helpHeight)}px, publish=${Math.round(desktop.publishHeight)}px, paddingBottom=${Math.round(desktop.contentPaddingBottom)}px) + Product ID scroll clearance & claims dismiss verified`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, viewport) {
+  const label = `${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  const collectionRoutes = ["#/collections/products", "#/collections/journal"];
+
+  try {
+    for (let i = 0; i < collectionRoutes.length; i++) {
+      const hash = collectionRoutes[i];
+      if (i === 0) {
+        await page.goto(`${baseUrl}/admin/index.html${hash}`, {
+          waitUntil: "networkidle2",
+          timeout: 25000
+        });
+      } else {
+        await navigateHash(page, hash);
+      }
+
+      await page.waitForFunction(
+        () => {
+          const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+          const dock = document.querySelector(".cms-overlay-dock");
+          if (!createBtn || !dock) return false;
+          const r = createBtn.getBoundingClientRect();
+          return (
+            r.width > 0 && r.height > 0 && dock.getAttribute("data-cms-view") === "collection-list"
+          );
+        },
+        { timeout: 12000 }
+      );
+      await new Promise((r) => setTimeout(r, 250));
+
+      const audit = await page.evaluate(() => {
+        const dock = document.querySelector(".cms-overlay-dock");
+        const publishControl = document.getElementById("publish-now-control");
+        const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+        if (!dock || !publishControl || !createBtn) {
+          return {
+            missing: {
+              dock: !dock,
+              publishControl: !publishControl,
+              createBtn: !createBtn
+            }
+          };
+        }
+
+        const prevHidden = publishControl.hidden;
+        publishControl.hidden = false;
+
+        const dockView = dock.getAttribute("data-cms-view");
+        const publishRect = publishControl.getBoundingClientRect();
+        const createRect = createBtn.getBoundingClientRect();
+
+        const overlapWidth = Math.max(
+          0,
+          Math.min(publishRect.right, createRect.right) -
+            Math.max(publishRect.left, createRect.left)
+        );
+        const overlapHeight = Math.max(
+          0,
+          Math.min(publishRect.bottom, createRect.bottom) -
+            Math.max(publishRect.top, createRect.top)
+        );
+        const overlapArea = overlapWidth * overlapHeight;
+
+        const cx = createRect.left + createRect.width / 2;
+        const cy = createRect.top + createRect.height / 2;
+        const hitCenter = document.elementFromPoint(cx, cy);
+        const describeEl = (el) =>
+          el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+        const result = {
+          dockView,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          publishRect: {
+            top: publishRect.top,
+            bottom: publishRect.bottom,
+            left: publishRect.left,
+            right: publishRect.right,
+            width: publishRect.width,
+            height: publishRect.height
+          },
+          createRect: {
+            top: createRect.top,
+            bottom: createRect.bottom,
+            left: createRect.left,
+            right: createRect.right,
+            width: createRect.width,
+            height: createRect.height
+          },
+          overlapArea,
+          centerHitsCreate: hitCenter === createBtn || createBtn.contains(hitCenter),
+          hitCenterDesc: describeEl(hitCenter)
+        };
+
+        publishControl.hidden = prevHidden;
+        return result;
+      });
+
+      if (audit.missing) {
+        throw new Error(
+          `[${label}] Missing elements on ${hash} for collection-list overlay check: ${JSON.stringify(audit.missing)}`
+        );
+      }
+      if (audit.dockView !== "collection-list") {
+        throw new Error(
+          `[${label}] Expected .cms-overlay-dock data-cms-view="collection-list" on ${hash}, got "${audit.dockView}"`
+        );
+      }
+      if (audit.publishRect.width <= 0 || audit.publishRect.height <= 0) {
+        throw new Error(
+          `[${label}] #publish-now-control not visible on ${hash}: ${JSON.stringify(audit.publishRect)}`
+        );
+      }
+      if (audit.publishRect.top < 0 || audit.publishRect.bottom > audit.innerHeight + 0.5) {
+        throw new Error(
+          `[${label}] #publish-now-control clipped outside viewport on ${hash}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (audit.overlapArea > 0) {
+        throw new Error(
+          `[${label}] #publish-now-control overlaps Create New Entry button on ${hash}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (!audit.centerHitsCreate) {
+        throw new Error(
+          `[${label}] elementFromPoint at Create New Entry center on ${hash} was intercepted by ${audit.hitCenterDesc}: ${JSON.stringify(audit)}`
+        );
+      }
+      if (audit.scrollWidth > audit.innerWidth + 1) {
+        throw new Error(
+          `[${label}] Horizontal overflow on ${hash}: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+        );
+      }
+    }
+
+    if (pageErrors.length > 0) {
+      throw new Error(
+        `[${label}] Uncaught page errors during collection-list check: ${pageErrors.join("; ")}`
+      );
+    }
+
+    console.log(
+      `  ✓ ${label}: collection-list #publish-now-control clears Create New Entry button on products & journal (0px overlap, center hit-test passed)`
     );
   } finally {
     await page.close();
@@ -1316,6 +1607,15 @@ async function run() {
 
     await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
     await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
+      width: 375,
+      height: 812
+    });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
+      width: 667,
+      height: 375
+    });
+    await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
 
     console.log("All CMS mobile typography & 44px touch-target checks passed.");

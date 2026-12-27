@@ -5324,6 +5324,167 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ Cross-collection 'prescription' pre-save blocking verified");
 
+  // ---------------------------------------------------------------------------
+  // shop.giftWrap paid-only validation & admin/config.yml conditional schema
+  // ---------------------------------------------------------------------------
+  console.log("--- shop.giftWrap validation & config.yml conditional schema ---");
+  {
+    assert.strictEqual(
+      typeof rules.validateGiftWrap,
+      "function",
+      "CmsValidationRules must export validateGiftWrap"
+    );
+
+    // Valid enabled configuration
+    const validGw = {
+      enabled: true,
+      label: "Add gift wrapping",
+      description: "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+      price: 5
+    };
+    assert.strictEqual(
+      rules.validateGiftWrap(validGw).length,
+      0,
+      "Valid enabled giftWrap must pass with zero issues"
+    );
+    assert.strictEqual(
+      rules.validateGiftWrap({ enabled: true, label: "Gift wrap", price: 0.01 }).length,
+      0,
+      "Minimum boundary $0.01 giftWrap must pass"
+    );
+    assert.strictEqual(
+      rules.validateGiftWrap({ enabled: true, label: "Gift wrap", price: 100 }).length,
+      0,
+      "Maximum boundary $100.00 giftWrap must pass"
+    );
+
+    // Disabled configuration preserves stored copy/price without blocking
+    for (const disabledGw of [
+      null,
+      undefined,
+      { enabled: false, label: "", description: "", price: 0 },
+      { enabled: false, label: "", price: "" },
+      { enabled: false, price: -5 }
+    ]) {
+      assert.strictEqual(
+        rules.validateGiftWrap(disabledGw).length,
+        0,
+        "Disabled or omitted giftWrap must emit zero issues"
+      );
+    }
+
+    // Blank, zero, negative, sub-cent, non-numeric, and over-max prices block when enabled
+    for (const [desc, badPrice] of [
+      ["blank string", ""],
+      ["whitespace string", "   "],
+      ["null", null],
+      ["undefined", undefined],
+      ["zero", 0],
+      ["string zero", "0"],
+      ["negative", -5],
+      ["sub-cent", 0.001],
+      ["over max", 100.01],
+      ["non-numeric string", "free"],
+      ["NaN", NaN],
+      ["boolean", true]
+    ]) {
+      const issues = rules.validateGiftWrap({
+        enabled: true,
+        label: "Add gift wrapping",
+        price: badPrice
+      });
+      const priceErrors = issues.filter(
+        (i) => i.ruleId === "gift-wrap-price" && i.severity === "error"
+      );
+      assert.strictEqual(
+        priceErrors.length,
+        1,
+        `Enabled giftWrap with ${desc} price must emit 1 blocking gift-wrap-price error`
+      );
+      assert.strictEqual(priceErrors[0].fieldPath, "shop.giftWrap.price");
+      assert(priceErrors[0].fix && priceErrors[0].fix.length > 0, "Error must include fix text");
+    }
+
+    // Blank label emits non-blocking warning explaining fallback copy
+    const blankLabelRes = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          giftWrap: {
+            enabled: true,
+            label: "   ",
+            description: "Kraft paper",
+            price: 5
+          }
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      blankLabelRes.valid,
+      true,
+      "Blank giftWrap label must be a non-blocking warning"
+    );
+    const labelWarns = blankLabelRes.warnings.filter((i) => i.ruleId === "gift-wrap-label-blank");
+    assert.strictEqual(labelWarns.length, 1, "Must emit gift-wrap-label-blank warning");
+    assert(
+      labelWarns[0].message.includes("Add gift wrapping"),
+      "Warning must tell editor about the fallback label"
+    );
+
+    // validateStoreConfig / validateEntry blocks save when enabled with $0 price
+    const zeroPriceRes = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          giftWrap: {
+            enabled: true,
+            label: "Add gift wrapping",
+            price: 0
+          }
+        }
+      },
+      SAMPLE_CONTEXT
+    );
+    assert.strictEqual(
+      zeroPriceRes.valid,
+      false,
+      "validateEntry('storeConfig') must block enabled giftWrap with $0 price"
+    );
+    assert(
+      zeroPriceRes.errors.some((i) => i.ruleId === "gift-wrap-price"),
+      "Blocked save must include gift-wrap-price error"
+    );
+
+    // Verify admin/config.yml shop.giftWrap condition rules and price widget bounds
+    const cmsConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const storeSingleton = (cmsConfig.singletons || []).find((s) => s.name === "storeConfig");
+    assert(storeSingleton, "admin/config.yml must define storeConfig singleton");
+    const shopField = (storeSingleton.fields || []).find((f) => f.name === "shop");
+    assert(shopField, "storeConfig must define shop field");
+    const gwField = (shopField.fields || []).find((f) => f.name === "giftWrap");
+    assert(gwField, "shop must define giftWrap field");
+    const gwFieldsByName = Object.fromEntries((gwField.fields || []).map((f) => [f.name, f]));
+    for (const childName of ["label", "description", "price"]) {
+      assert.strictEqual(
+        gwFieldsByName[childName] && gwFieldsByName[childName].condition,
+        undefined,
+        `shop.giftWrap.${childName} must omit condition so pausing preserves saved wording and price`
+      );
+    }
+    assert.strictEqual(
+      gwFieldsByName.price.min,
+      0,
+      "shop.giftWrap.price min must be 0 so paused entries are not trapped"
+    );
+    assert.strictEqual(gwFieldsByName.price.step, 0.01, "shop.giftWrap.price step must be 0.01");
+    assert(
+      typeof gwFieldsByName.price.hint === "string" && gwFieldsByName.price.hint.trim().length > 0,
+      "shop.giftWrap.price must include positive-price hint text"
+    );
+  }
+  console.log("✓ shop.giftWrap validation & config.yml conditional schema verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");
