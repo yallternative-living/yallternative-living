@@ -2064,6 +2064,25 @@ async function testFreeGiftLine(browser, base) {
     milestoneLabels.count >= 2 && milestoneLabels.inside && milestoneLabels.minGap >= 8,
     JSON.stringify(milestoneLabels)
   );
+  const giftSelectWraps = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    return Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
+  });
+  check(
+    `${tag}: .yl-select-wrap matches <select> width and right edge within 1px`,
+    giftSelectWraps.length > 0 &&
+      giftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(giftSelectWraps)
+  );
   await page.close();
 }
 
@@ -2146,11 +2165,22 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     const gcSave = saveBtns.some((b) =>
       (b.getAttribute("data-key") || "").startsWith("yallternative-gift-card")
     );
+    const wrapGaps = Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
     return {
       selectCount: selects.length,
       saveCount: saveBtns.length,
       gcSave,
       overflow,
+      wrapGaps,
       disabledSoldOut: !!(
         disabledOpt &&
         disabledOpt.disabled &&
@@ -2172,6 +2202,12 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     JSON.stringify(initial)
   );
   check(`${tag}: no horizontal overflow with long variant labels`, !initial.overflow);
+  check(
+    `${tag}: desktop .yl-select-wrap matches <select> width and right edge within 1px`,
+    initial.wrapGaps.length === 3 &&
+      initial.wrapGaps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(initial.wrapGaps)
+  );
 
   // Switch backroad-soak to its positive-delta option and verify total + focus restoration
   const switched = await page.evaluate(() => {
@@ -2283,11 +2319,22 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     const drawer = document.getElementById("yl-cart-drawer");
     const sel = drawer.querySelector("select.yl-cart-variant-select");
     const save = drawer.querySelector("button.yl-cart-save-btn");
+    const wrapGaps = Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
     return {
       overflow: drawer.scrollWidth > drawer.clientWidth + 1,
       selH: sel ? Math.round(sel.getBoundingClientRect().height) : 0,
       selFont: sel ? parseFloat(getComputedStyle(sel).fontSize) : 0,
-      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+      wrapGaps
     };
   });
   check(
@@ -2297,6 +2344,12 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
       mobMetrics.selFont >= 16 &&
       mobMetrics.saveH >= 44,
     JSON.stringify(mobMetrics)
+  );
+  check(
+    `${tag}: mobile 375x667 .yl-select-wrap matches <select> width and right edge within 1px`,
+    mobMetrics.wrapGaps.length > 0 &&
+      mobMetrics.wrapGaps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(mobMetrics.wrapGaps)
   );
   await mob.close();
 }

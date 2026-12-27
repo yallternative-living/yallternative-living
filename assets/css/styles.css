@@ -10644,7 +10644,9 @@ dialog.yl-compare-modal::backdrop {
 .yl-select-wrap {
   position: relative;
   display: inline-flex;
+  width: fit-content;
   max-width: 100%;
+  min-width: 0;
 }
 .yl-select-wrap-block {
   display: flex;
