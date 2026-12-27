@@ -7778,6 +7778,208 @@ assert(
       syncClaimsWarningBanner(domDoc, "#/collections/products");
     }
 
+    // 11i. Claims banner dismissal restores keyboard focus to prior field, relatedTarget, or fallback
+    {
+      const makeFocusableEl = (docRef, tagName, extras = {}) => {
+        const el = {
+          tagName: String(tagName || "div").toUpperCase(),
+          className: "",
+          type: "",
+          id: "",
+          _textContent: "",
+          hidden: false,
+          disabled: false,
+          isConnected: true,
+          attributes: {},
+          listeners: {},
+          childNodes: [],
+          focusCount: 0,
+          get textContent() {
+            if (this.childNodes.length) {
+              return this.childNodes.map((c) => c.textContent).join("");
+            }
+            return this._textContent;
+          },
+          set textContent(val) {
+            this._textContent = String(val == null ? "" : val);
+            this.childNodes = [];
+          },
+          setAttribute(name, value) {
+            this.attributes[name] = String(value);
+          },
+          getAttribute(name) {
+            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+          },
+          hasAttribute(name) {
+            return Object.hasOwn(this.attributes, name);
+          },
+          addEventListener(type, fn) {
+            if (!this.listeners[type]) this.listeners[type] = [];
+            this.listeners[type].push(fn);
+          },
+          focus() {
+            this.focusCount += 1;
+            docRef.activeElement = this;
+          },
+          dispatchFocus(relatedTarget) {
+            docRef.activeElement = this;
+            const fns = this.listeners.focus || [];
+            for (const fn of fns) fn({ target: this, relatedTarget });
+          },
+          click() {
+            const fns = this.listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          appendChild(child) {
+            this.childNodes.push(child);
+            return child;
+          },
+          contains(node) {
+            if (node === this) return true;
+            return this.childNodes.some((child) =>
+              typeof child.contains === "function" ? child.contains(node) : child === node
+            );
+          },
+          ...extras
+        };
+        return el;
+      };
+
+      const focusDoc = {
+        body: { tagName: "BODY" },
+        documentElement: { tagName: "HTML" },
+        activeElement: null,
+        buttons: [],
+        publishBtn: null,
+        headings: [],
+        controls: [],
+        createElement(tag) {
+          return makeFocusableEl(focusDoc, tag);
+        },
+        getElementById(id) {
+          if (id === "cms-claims-banner") return claimsBanner;
+          if (id === "publish-now-btn") return focusDoc.publishBtn;
+          return null;
+        },
+        querySelector(sel) {
+          if (sel === "#publish-now-btn") return focusDoc.publishBtn;
+          return null;
+        },
+        querySelectorAll(sel) {
+          if (sel === "button") return focusDoc.buttons;
+          if (sel === "h1, h2") return focusDoc.headings;
+          return focusDoc.controls;
+        }
+      };
+
+      // Intentionally omit claimsBanner.ownerDocument to verify docFallback/scope support
+      const claimsBanner = makeFocusableEl(focusDoc, "div", { hidden: true });
+      const blurbField = makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: "blurb",
+        label: "Short blurb",
+        value: "Soothes inflamed skin fast."
+      });
+      blurbField.isConnected = true;
+      blurbField.focusCount = 0;
+      blurbField.focus = function () {
+        this.focusCount += 1;
+        focusDoc.activeElement = this;
+      };
+
+      const titleField = makeMockControl({
+        tagName: "INPUT",
+        type: "text",
+        keyPath: "name",
+        label: "Product name",
+        value: "Woodland Salve"
+      });
+      titleField.isConnected = true;
+      titleField.focusCount = 0;
+      titleField.focus = function () {
+        this.focusCount += 1;
+        focusDoc.activeElement = this;
+      };
+
+      const saveBtn = makeFocusableEl(focusDoc, "button", { _textContent: "Save" });
+      const publishBtn = makeFocusableEl(focusDoc, "button", { id: "publish-now-btn" });
+      const editorHeading = makeFocusableEl(focusDoc, "h1", { _textContent: "Edit Product" });
+
+      focusDoc.controls = [blurbField, titleField];
+      focusDoc.buttons = [saveBtn];
+      focusDoc.publishBtn = publishBtn;
+      focusDoc.headings = [editorHeading];
+
+      const routeFocus = "#/collections/products/entries/woodland-salve";
+
+      // 1) Dismissing restores focus to the prior focused editor field captured on show
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      assert.strictEqual(claimsBanner.hidden, false, "Claims banner must show for focus test");
+      let dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      // Simulate focus moving into dismiss button without a relatedTarget (e.g. pointer click)
+      dismissBtn.dispatchFocus(null);
+      dismissBtn.click();
+      assert.strictEqual(claimsBanner.hidden, true, "Dismiss must hide claims banner");
+      assert.strictEqual(
+        focusDoc.activeElement,
+        blurbField,
+        "Dismissing claims banner must restore focus to the prior focused editor field"
+      );
+      assert.strictEqual(blurbField.focusCount, 1, "Prior editor field must receive focus()");
+
+      // 2) Focusing dismissBtn with a new restorable relatedTarget updates the return target;
+      //    non-restorable relatedTarget (body / banner child) must not overwrite it
+      blurbField.value = "Soothes inflamed skin and keeps mosquitoes away.";
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      assert.strictEqual(claimsBanner.hidden, false, "Changed claim must re-show claims banner");
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      dismissBtn.dispatchFocus(titleField);
+      dismissBtn.dispatchFocus(focusDoc.body);
+      dismissBtn.dispatchFocus(claimsBanner.childNodes[0]);
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        titleField,
+        "Dismissing claims banner must restore focus to updated relatedTarget control"
+      );
+      assert.strictEqual(titleField.focusCount, 1, "Updated relatedTarget must receive focus()");
+
+      // 3) Detached captured element falls back through Save -> #publish-now-btn -> visible editor field -> heading
+      blurbField.value = "Cures eczema overnight.";
+      focusDoc.activeElement = blurbField;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      blurbField.isConnected = false;
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        saveBtn,
+        "Detached captured field must fall back to visible Save button"
+      );
+
+      // 4) Absent captured element (activeElement was document.body) with disabled Save & hidden Publish
+      //    falls back to first visible editor field
+      blurbField.isConnected = true;
+      blurbField.value = "Heals cuts and repels ticks.";
+      saveBtn.disabled = true;
+      publishBtn.hidden = true;
+      focusDoc.activeElement = focusDoc.body;
+      syncClaimsWarningBanner(focusDoc, routeFocus);
+      dismissBtn = claimsBanner.childNodes[0].childNodes[1];
+      dismissBtn.dispatchFocus(focusDoc.body);
+      dismissBtn.click();
+      assert.strictEqual(
+        focusDoc.activeElement,
+        blurbField,
+        "Absent captured target with unavailable Save/Publish must fall back to visible editor field"
+      );
+
+      // Clean up module state
+      syncClaimsWarningBanner(focusDoc, "#/collections/products");
+    }
+
     // 11h. Editor bottom scroll padding & claims dismiss CSS invariants
     assert(
       adminCss.includes(

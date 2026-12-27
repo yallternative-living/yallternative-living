@@ -325,18 +325,30 @@
     return true;
   }
 
-  function captureValidationBannerReturnFocus(banner) {
-    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  function resolveBannerDocument(banner, docFallback) {
+    if (banner && banner.ownerDocument) return banner.ownerDocument;
+    if (docFallback && docFallback.ownerDocument) return docFallback.ownerDocument;
+    if (docFallback) return docFallback;
+    return typeof document !== "undefined" ? document : null;
+  }
+
+  function captureBannerReturnFocus(banner, state, docFallback) {
+    if (!state) return null;
+    var doc = resolveBannerDocument(banner, docFallback);
     var activeEl = doc ? doc.activeElement : null;
     if (isRestorableFocusTarget(activeEl, banner, doc)) {
-      preSaveBannerState.returnFocusEl = activeEl;
+      state.returnFocusEl = activeEl;
       return activeEl;
     }
-    if (isRestorableFocusTarget(preSaveBannerState.returnFocusEl, banner, doc)) {
-      return preSaveBannerState.returnFocusEl;
+    if (isRestorableFocusTarget(state.returnFocusEl, banner, doc)) {
+      return state.returnFocusEl;
     }
-    preSaveBannerState.returnFocusEl = null;
+    state.returnFocusEl = null;
     return null;
+  }
+
+  function captureValidationBannerReturnFocus(banner, docFallback) {
+    return captureBannerReturnFocus(banner, preSaveBannerState, docFallback);
   }
 
   function tryFocusElement(el) {
@@ -362,8 +374,8 @@
     );
   }
 
-  function restoreValidationBannerFocus(banner, candidateEl) {
-    var doc = (banner && banner.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
+    var doc = resolveBannerDocument(banner, docFallback);
     if (isRestorableFocusTarget(candidateEl, banner, doc)) {
       if (tryFocusElement(candidateEl)) return candidateEl;
     }
@@ -2889,7 +2901,8 @@
     dismissedWarning: "",
     dismissedRoute: "",
     renderedWarning: "",
-    renderedBanner: null
+    renderedBanner: null,
+    returnFocusEl: null
   };
 
   function getCopyClaimsRules() {
@@ -3230,6 +3243,7 @@
     if (claimsBannerState.dismissedRoute && claimsBannerState.dismissedRoute !== route) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
+      claimsBannerState.returnFocusEl = null;
     }
     var warning = inspectEditorClaimInputs(scope, hash);
     if (!warning) {
@@ -3237,6 +3251,7 @@
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.renderedWarning = "";
       claimsBannerState.renderedBanner = null;
+      claimsBannerState.returnFocusEl = null;
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
       return;
@@ -3250,6 +3265,10 @@
     }
     claimsBannerState.dismissedWarning = "";
     claimsBannerState.dismissedRoute = "";
+    if (claimsBannerState.renderedBanner && claimsBannerState.renderedBanner !== banner) {
+      claimsBannerState.returnFocusEl = null;
+    }
+    captureBannerReturnFocus(banner, claimsBannerState, scope);
 
     var canBuildDom =
       typeof scope.createElement === "function" && typeof banner.appendChild === "function";
@@ -3280,10 +3299,20 @@
           dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
         }
         if (typeof dismissBtn.addEventListener === "function") {
+          dismissBtn.addEventListener("focus", function (ev) {
+            var related = ev && ev.relatedTarget ? ev.relatedTarget : null;
+            var doc = resolveBannerDocument(banner, scope);
+            if (isRestorableFocusTarget(related, banner, doc)) {
+              claimsBannerState.returnFocusEl = related;
+            }
+          });
           dismissBtn.addEventListener("click", function () {
+            var returnTarget = claimsBannerState.returnFocusEl;
             claimsBannerState.dismissedWarning = warning;
             claimsBannerState.dismissedRoute = route;
+            claimsBannerState.returnFocusEl = null;
             banner.hidden = true;
+            restoreValidationBannerFocus(banner, returnTarget, scope);
           });
         }
         header.appendChild(dismissBtn);
